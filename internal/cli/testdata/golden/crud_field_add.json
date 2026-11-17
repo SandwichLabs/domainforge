@@ -5,7 +5,16 @@
     "action": "created",
     "element": "field Ordering.Customer.phone",
     "uri": "df://com.example.checkout/ordering/Customer/phone#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "field",
+      "label": "field Ordering.Customer.phone",
+      "uri": "df://com.example.checkout/ordering/Customer/phone#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/ordering/objects/customer.yaml"
+      ]
+    },
     "also": [],
+    "also_refs": [],
     "files": [
       {
         "op": "update",
@@ -13,7 +22,12 @@
         "added": 4,
         "removed": 0
       }
-    ]
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
   },
   "problems": [],
   "next": [

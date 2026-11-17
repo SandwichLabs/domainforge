@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"reflect"
+	"slices"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -26,8 +27,15 @@ import (
 // calls it, so all operations report results and errors the same way.
 func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) error {
 	env, err := op.Envelope(cmd.Context(), a.deps, in)
-	if err != nil && a.confirm(cmd, err) && setYes(&in) {
-		env, err = op.Envelope(cmd.Context(), a.deps, in)
+	if err != nil && a.canConfirm(err) {
+		if shown := contract.ProblemsOf(err)[1:]; a.confirm(cmd, err) && setYes(&in) {
+			env, err = op.Envelope(cmd.Context(), a.deps, in)
+			// Text mode: what would break was just shown; do not repeat it.
+			env.Problems = slices.DeleteFunc(env.Problems, func(p contract.Problem) bool { return slices.Contains(shown, p) })
+		} else {
+			// Declined: what would break was just shown; report the refusal only.
+			env.Problems = env.Problems[:1]
+		}
 	}
 	var ce *contract.Error
 	if err != nil && !errors.As(err, &ce) {
@@ -44,18 +52,21 @@ func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) 
 	return err
 }
 
-// confirm asks on the terminal whether to go ahead with a destructive
-// write that core refused for want of yes (confirm.required). It asks only
-// in text mode with a terminal and without --no-input; agents and scripts
-// get the error, which lists what would break, and pass --yes.
+// canConfirm reports whether the CLI may ask on the terminal to go ahead
+// with a destructive write that core refused for want of yes
+// (confirm.required): in text mode, without --no-input, with stdin and
+// stderr (where the question goes) both terminals. Agents and scripts get
+// the error, which lists what would break, and pass --yes.
+func (a *app) canConfirm(err error) bool {
+	ps := contract.ProblemsOf(err)
+	return len(ps) > 0 && ps[0].Code == core.CodeConfirmRequired && a.opts.Interactive && a.opts.StderrTerminal &&
+		!a.cfg.NoInput && a.cfg.Output == config.OutputText
+}
+
+// confirm shows what a removal would break and asks whether to go ahead.
 func (a *app) confirm(cmd *cobra.Command, err error) bool {
 	ps := contract.ProblemsOf(err)
-	if len(ps) == 0 || ps[0].Code != core.CodeConfirmRequired || !a.opts.Interactive || a.cfg.NoInput || a.cfg.Output != config.OutputText {
-		return false
-	}
-	for _, p := range ps[1:] {
-		writeProblems(a.stderr, []contract.Problem{p})
-	}
+	writeProblems(a.stderr, ps[1:])
 	msg, _, _ := strings.Cut(ps[0].Message, " needs confirmation")
 	_, _ = fmt.Fprintf(a.stderr, "Go ahead with %s? [y/N] ", printable(msg))
 	line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
@@ -109,7 +120,11 @@ func (a *app) renderError(err error) {
 
 func writeProblems(w io.Writer, ps []contract.Problem) {
 	for _, p := range ps {
-		_, _ = fmt.Fprintf(w, "%s: %s\n", p.Severity, printable(p.Message))
+		msg := p.Message
+		if p.Code == core.CodeConfirmRequired {
+			msg = strings.Replace(msg, "confirm the removal", "confirm the removal (--yes)", 1)
+		}
+		_, _ = fmt.Fprintf(w, "%s: %s\n", p.Severity, printable(msg))
 		if p.Location != "" {
 			_, _ = fmt.Fprintf(w, "  at:  %s\n", printable(p.Location))
 		}

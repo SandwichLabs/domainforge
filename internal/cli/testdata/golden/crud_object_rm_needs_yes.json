@@ -5,7 +5,7 @@
     {
       "code": "confirm.required",
       "severity": "error",
-      "message": "removing object Ordering.Money needs confirmation: pass --yes (yes: true over MCP); it would leave 4 problems, listed after this one",
+      "message": "removing object Ordering.Money needs confirmation: confirm the removal to go ahead; it would leave 4 problems, listed after this one",
       "hint": "domainforge object rm Ordering.Money --yes"
     },
     {

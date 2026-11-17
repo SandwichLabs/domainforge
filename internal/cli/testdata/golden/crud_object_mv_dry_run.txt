@@ -1,4 +1,8 @@
 Would move object Payments.Money.
+  also field Ordering.OrderLine.price
+  also field Ordering.OrderPlaced.total
+  also field Ordering.Order.total
+  also field Payments.Payment.amount
 Would write 5 files:
   update  contexts/ordering/objects/order-line.yaml                                         +2 -2
   update  contexts/ordering/objects/order-placed.yaml                                       +2 -2
@@ -51,7 +55,7 @@ Would write 5 files:
    - name: total
 -    type: Money
 +    type: Payments.Money
-     schema: schema:totalPaymentDue
+     custom: true
    - name: status
      type: string
 @@ -37,5 +37,5 @@

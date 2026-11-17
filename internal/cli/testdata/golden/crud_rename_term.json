@@ -5,7 +5,16 @@
     "action": "renamed",
     "element": "term Purchase",
     "uri": "df://com.example.checkout/glossary/Purchase#01M7N59SS6PJ04DZJ5AED0TV75",
+    "element_ref": {
+      "kind": "term",
+      "label": "term Purchase",
+      "uri": "df://com.example.checkout/glossary/Purchase#01M7N59SS6PJ04DZJ5AED0TV75",
+      "paths": [
+        "glossary.yaml"
+      ]
+    },
     "also": [],
+    "also_refs": [],
     "files": [
       {
         "op": "update",
@@ -13,7 +22,12 @@
         "added": 2,
         "removed": 2
       }
-    ]
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 1
+    }
   },
   "problems": [
     {

@@ -70,7 +70,7 @@ func TermAdd() Op[TermAddIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionCreated, termLabel(t), model.TermURI(e.p, t), nil, []string{"domainforge term list"}), nil
+			return e.result(in.DryRun, ActionCreated, termEl(t).ref(e.p), nil, []string{"domainforge term list"}), nil
 		},
 	}
 }
@@ -148,8 +148,8 @@ func namedLike(name string, words []string) bool {
 type TermEditIn struct {
 	Term       string    `json:"term" arg:"term" jsonschema:"the term's name"`
 	Definition *string   `json:"definition,omitempty" flag:"definition" jsonschema:"what it means; empty clears"`
-	Synonyms   *[]string `json:"synonyms,omitempty" flag:"synonym" jsonschema:"replace the synonyms (repeat the flag; --synonym '' clears)"`
-	Forbidden  *[]string `json:"forbidden,omitempty" flag:"forbidden" jsonschema:"replace the forbidden words (repeat the flag; --forbidden '' clears)"`
+	Synonyms   *[]string `json:"synonyms,omitempty" flag:"synonym" jsonschema:"replace the synonyms (an empty one clears)"`
+	Forbidden  *[]string `json:"forbidden,omitempty" flag:"forbidden" jsonschema:"replace the forbidden words (an empty one clears)"`
 	DryRun     bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -159,7 +159,7 @@ func TermEdit() Op[TermEditIn, EditOut] {
 		Meta: Meta{Name: "term.edit", Path: []string{"term", "edit"}, Summary: "Change a glossary term's definition, synonyms or forbidden words"},
 		Run: func(ctx context.Context, d Deps, in TermEditIn) (Result[EditOut], error) {
 			if in.Definition == nil && in.Synonyms == nil && in.Forbidden == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of --definition, --synonym, --forbidden", "")
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of definition, synonyms, forbidden", "")
 			}
 			var t *model.Term
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -179,7 +179,7 @@ func TermEdit() Op[TermEditIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionUpdated, termLabel(t), model.TermURI(e.p, t), nil, []string{"domainforge term show " + quote(t.Name)}), nil
+			return e.result(in.DryRun, ActionUpdated, termEl(t).ref(e.p), nil, []string{"domainforge term show " + quote(t.Name)}), nil
 		},
 	}
 }

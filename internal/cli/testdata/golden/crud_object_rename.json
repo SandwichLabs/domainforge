@@ -5,7 +5,27 @@
     "action": "renamed",
     "element": "object Ordering.Client",
     "uri": "df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2",
-    "also": [],
+    "element_ref": {
+      "kind": "object",
+      "label": "object Ordering.Client",
+      "uri": "df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2",
+      "paths": [
+        "contexts/ordering/objects/client.yaml"
+      ]
+    },
+    "also": [
+      "field Ordering.Order.customer"
+    ],
+    "also_refs": [
+      {
+        "kind": "field",
+        "label": "field Ordering.Order.customer",
+        "uri": "df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ]
+      }
+    ],
     "files": [
       {
         "op": "move",
@@ -20,7 +40,12 @@
         "added": 2,
         "removed": 2
       }
-    ]
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 1
+    }
   },
   "problems": [
     {

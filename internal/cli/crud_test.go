@@ -336,16 +336,18 @@ func TestCRUD_ConfirmsOnATerminal(t *testing.T) {
 	} {
 		dir := copyExample(t)
 		r := runWith(t, Options{
-			OpenFiles:   func(dir string) (core.Files, error) { return store.Open(dir) },
-			IDs:         seededIDs(4),
-			Interactive: tc.interactive,
-			Stdin:       strings.NewReader(tc.answer),
+			OpenFiles:      func(dir string) (core.Files, error) { return store.Open(dir) },
+			IDs:            seededIDs(4),
+			Interactive:    tc.interactive,
+			StderrTerminal: true,
+			Stdin:          strings.NewReader(tc.answer),
 		}, "object", "rm", "Ordering.Money", "--project", dir)
 		assert.Equal(t, tc.want, r.code, "%+v: %s", tc, r.stderr)
 		_, err := os.Stat(filepath.Join(dir, "contexts", "ordering", "objects", "money.yaml"))
 		assert.Equal(t, tc.removed, os.IsNotExist(err), "%+v", tc)
 		if tc.interactive {
 			assert.Contains(t, r.stderr, "Go ahead with removing object Ordering.Money? [y/N] ")
+			assert.Equal(t, 1, strings.Count(r.stderr, "OrderLine.price: type Money"), "what would break is shown once")
 		}
 	}
 }

@@ -5,7 +5,16 @@
     "action": "created",
     "element": "term Line Item",
     "uri": "df://com.example.checkout/glossary/Line%20Item#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "term",
+      "label": "term Line Item",
+      "uri": "df://com.example.checkout/glossary/Line%20Item#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "glossary.yaml"
+      ]
+    },
     "also": [],
+    "also_refs": [],
     "files": [
       {
         "op": "update",
@@ -13,7 +22,12 @@
         "added": 4,
         "removed": 0
       }
-    ]
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
   },
   "problems": [],
   "next": [

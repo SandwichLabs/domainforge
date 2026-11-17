@@ -96,7 +96,7 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	if strings.HasPrefix(ref, model.URIScheme) {
 		found = byURI(p, ref)
 	} else {
-		found = byName(p, ref)
+		found = byName(p, ref, kind)
 	}
 	if kind != "" {
 		found = slices.DeleteFunc(found, func(e element) bool { return e.kind != kind })
@@ -139,7 +139,38 @@ func listHint(kind string) string {
 	return "domainforge export"
 }
 
+// byURI finds the element a meta URI names: by its fragment, provided the
+// URI is of this project (its namespace) and has the shape of the element's
+// kind (df://ns/ctx, /ctx/Object, /ctx/Object/field, /glossary/Term,
+// /requirements/REQ-nnn).
 func byURI(p *model.Project, uri string) []element {
+	rest, ok := strings.CutPrefix(uri, model.URIScheme+p.Namespace)
+	if !ok || (rest != "" && rest[0] != '/' && rest[0] != '#') {
+		return nil
+	}
+	path, _, _ := strings.Cut(strings.TrimPrefix(rest, "/"), "#")
+	segments := 0
+	if path != "" {
+		segments = strings.Count(path, "/") + 1
+	}
+	inGlossary := strings.HasPrefix(path, model.ReservedGlossary+"/")
+	shapeOK := func(e element) bool {
+		switch e.kind {
+		case KindTerm:
+			return inGlossary
+		case KindContext:
+			return segments == 1 && !inGlossary
+		case KindObject:
+			return segments == 2 && !inGlossary
+		case KindField:
+			return segments == 3
+		}
+		return true
+	}
+	return slices.DeleteFunc(byFragment(p, uri), func(e element) bool { return !shapeOK(e) })
+}
+
+func byFragment(p *model.Project, uri string) []element {
 	frag := model.Fragment(uri)
 	if frag == "" {
 		// Requirements have no fragment: their URI ends in the ID.
@@ -163,16 +194,16 @@ func byURI(p *model.Project, uri string) []element {
 	return nil
 }
 
-// byName lists every element ref could name.
-func byName(p *model.Project, ref string) []element {
+// byName lists every element ref could name. "From -> To" is read as a
+// relation only when kind allows one; a term may hold "->" too.
+func byName(p *model.Project, ref, kind string) []element {
 	var out []element
-	if from, to, ok := strings.Cut(ref, "->"); ok {
+	if from, to, ok := strings.Cut(ref, "->"); ok && (kind == "" || kind == KindRelation) {
 		if c := model.ContextNamed(p, strings.TrimSpace(from)); c != nil {
 			if r := model.RelationTo(c, strings.TrimSpace(to)); r != nil {
 				out = append(out, element{kind: KindRelation, ctx: c, rel: r})
 			}
 		}
-		return out
 	}
 	if q := model.RequirementWithID(p, strings.ToUpper(ref)); q != nil {
 		out = append(out, element{kind: KindRequirement, req: q})
@@ -260,4 +291,53 @@ func splitNew(ref, what, example string) (ctx, name string, err error) {
 			fmt.Sprintf("%q is not a %s reference; write %s", ref, what, example), "")
 	}
 	return ctx, name, nil
+}
+
+// ref is the element as EditOut reports it.
+func (e element) ref(p *model.Project) ElementRef {
+	r := ElementRef{Kind: e.kind, Label: e.label(), URI: e.uri(p)}
+	switch e.kind {
+	case KindContext, KindRelation:
+		r.Paths = []string{model.ContextFile(e.ctx)}
+	case KindObject, KindField:
+		r.Paths = []string{model.ObjectFile(e.ctx, e.obj)}
+	case KindTerm:
+		r.Paths = []string{model.GlossaryFile}
+	case KindRequirement:
+		r.Paths = []string{model.RequirementsFile}
+	}
+	return r
+}
+
+// Element constructors for the ops.
+func ctxEl(c *model.Context) element { return element{kind: KindContext, ctx: c} }
+func objEl(c *model.Context, o *model.Object) element {
+	return element{kind: KindObject, ctx: c, obj: o}
+}
+func termEl(t *model.Term) element       { return element{kind: KindTerm, term: t} }
+func reqEl(q *model.Requirement) element { return element{kind: KindRequirement, req: q} }
+func fieldEl(c *model.Context, o *model.Object, f *model.Field) element {
+	return element{kind: KindField, ctx: c, obj: o, fld: f}
+}
+
+// referenceRefs turns references into EditOut entries: the referring
+// elements.
+func referenceRefs(p *model.Project, refs []model.Reference) []ElementRef {
+	out := []ElementRef{}
+	for _, r := range refs {
+		kind, _, _ := strings.Cut(r.From, " ")
+		er := ElementRef{Kind: kind, Label: r.From, URI: r.URI, Paths: []string{}}
+		if c, o, _, _ := model.FindByFragment(p, model.Fragment(r.URI)); o != nil {
+			er.Paths = []string{model.ObjectFile(c, o)}
+		} else if c != nil {
+			er.Paths = []string{model.ContextFile(c)}
+		}
+		out = append(out, er)
+	}
+	return out
+}
+
+// relRef is a relation as EditOut reports it (also once removed).
+func relRef(c *model.Context, to string) ElementRef {
+	return ElementRef{Kind: KindRelation, Label: relLabel(c, to), Paths: []string{model.ContextFile(c)}}
 }

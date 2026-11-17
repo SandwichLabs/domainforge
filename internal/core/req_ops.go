@@ -50,7 +50,7 @@ func ReqAdd() Op[ReqAddIn, EditOut] {
 		Run: func(ctx context.Context, d Deps, in ReqAddIn) (Result[EditOut], error) {
 			title := strings.TrimSpace(in.Title)
 			if title == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a requirement needs a --title", `domainforge req add --title "Place an order"`)
+				return Result[EditOut]{}, usage(CodeBadValue, "a requirement needs a title", `domainforge req add --title "Place an order"`)
 			}
 			if err := oneOf("status", in.Status, model.RequirementStatuses()); err != nil {
 				return Result[EditOut]{}, err
@@ -78,7 +78,7 @@ func ReqAdd() Op[ReqAddIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionCreated, reqLabel(q), model.RequirementURI(e.p, q), nil,
+			return e.result(in.DryRun, ActionCreated, reqEl(q).ref(e.p), nil,
 				[]string{"domainforge req link " + q.ID + " <Context.Object>"}), nil
 		},
 	}
@@ -141,7 +141,7 @@ type ReqEditIn struct {
 	Title      *string   `json:"title,omitempty" flag:"title" jsonschema:"a short title"`
 	Body       *string   `json:"body,omitempty" flag:"body" jsonschema:"the requirement's text; empty clears"`
 	Status     *string   `json:"status,omitempty" flag:"status" jsonschema:"draft, accepted, done or dropped"`
-	Acceptance *[]string `json:"acceptance,omitempty" flag:"acceptance" jsonschema:"replace the acceptance criteria (repeat the flag; --acceptance '' clears)"`
+	Acceptance *[]string `json:"acceptance,omitempty" flag:"acceptance" jsonschema:"replace the acceptance criteria (an empty one clears)"`
 	DryRun     bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -151,7 +151,7 @@ func ReqEdit() Op[ReqEditIn, EditOut] {
 		Meta: Meta{Name: "req.edit", Path: []string{"req", "edit"}, Summary: "Change a requirement's title, body, status or acceptance criteria"},
 		Run: func(ctx context.Context, d Deps, in ReqEditIn) (Result[EditOut], error) {
 			if in.Title == nil && in.Body == nil && in.Status == nil && in.Acceptance == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of --title, --body, --status, --acceptance", "")
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of title, body, status, acceptance", "")
 			}
 			if in.Title != nil && strings.TrimSpace(*in.Title) == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a requirement's title cannot be empty", "")
@@ -181,7 +181,7 @@ func ReqEdit() Op[ReqEditIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionUpdated, reqLabel(q), model.RequirementURI(e.p, q), nil, []string{"domainforge req show " + q.ID}), nil
+			return e.result(in.DryRun, ActionUpdated, reqEl(q).ref(e.p), nil, []string{"domainforge req show " + q.ID}), nil
 		},
 	}
 }
@@ -258,5 +258,5 @@ func reqLink(ctx context.Context, d Deps, in ReqLinkIn, link bool) (Result[EditO
 	if err != nil {
 		return Result[EditOut]{}, err
 	}
-	return e.result(in.DryRun, ActionUpdated, objLabel(c, o), model.ObjectURI(e.p, c, o), []string{reqLabel(q)}, []string{"domainforge req show " + q.ID}), nil
+	return e.result(in.DryRun, ActionUpdated, objEl(c, o).ref(e.p), []ElementRef{reqEl(q).ref(e.p)}, []string{"domainforge req show " + q.ID}), nil
 }

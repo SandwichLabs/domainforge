@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"maps"
 	"path"
+	"regexp"
 	"slices"
 	"strings"
 
@@ -887,4 +888,110 @@ func renderField(f *Field) *yaml.Node {
 	putTrue(m, "custom", f.Custom)
 	putStrs(m, "enum", f.Enum, true)
 	return m
+}
+
+// Narrow returns the part of ch that differs from base, two plans of the
+// same directory: the files whose outcome (new bytes, or removal) under ch
+// is not already their outcome under base. Edit commands plan the project
+// as loaded and normalised (base: identities assigned, URIs refreshed) and
+// as changed (ch), and write only Narrow(ch, base), so an edit touches the
+// files its own change touches and leaves pending normalisation (hand
+// edits, missing identities) to fmt. The result commits like ch: its load
+// baseline keeps the old hash of every file it leaves alone. dropped is how
+// many of ch's files were left out.
+func Narrow(ch, base *Changes) (narrowed *Changes, dropped int) {
+	type outcome struct {
+		data    []byte
+		removed bool
+	}
+	baseOut := map[string]outcome{}
+	for _, c := range base.Files {
+		switch c.Op {
+		case OpDelete:
+			baseOut[c.Path] = outcome{removed: true}
+		case OpMove:
+			baseOut[c.Path] = outcome{data: c.Data}
+			baseOut[c.From] = outcome{removed: true}
+		default:
+			baseOut[c.Path] = outcome{data: c.Data}
+		}
+	}
+	same := func(path string, want outcome) bool {
+		got, ok := baseOut[path]
+		return ok && got.removed == want.removed && bytes.Equal(got.data, want.data)
+	}
+	out := &Changes{Files: []Change{}, source: ch.source, next: ch.next, baseline: maps.Clone(ch.baseline)}
+	var kept, left []Change
+	for _, c := range ch.Files {
+		var incidental bool
+		switch c.Op {
+		case OpDelete:
+			incidental = same(c.Path, outcome{removed: true})
+		case OpMove:
+			incidental = same(c.Path, outcome{data: c.Data}) && same(c.From, outcome{removed: true})
+		default:
+			incidental = same(c.Path, outcome{data: c.Data})
+		}
+		if incidental {
+			left = append(left, c)
+		} else {
+			kept = append(kept, c)
+		}
+	}
+	// A kept file may refer (meta.refs) to an identity that only a left-out
+	// file would write for the first time (an element of a hand-written
+	// file, given its identity in memory): keep that file too, until no
+	// kept file refers to an identity left unwritten.
+	for changed := true; changed; {
+		changed = false
+		for i := 0; i < len(left); i++ {
+			if refersTo(kept, newFragments(left[i])) {
+				kept = append(kept, left[i])
+				left = append(left[:i], left[i+1:]...)
+				i--
+				changed = true
+			}
+		}
+	}
+	slices.SortFunc(kept, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
+	out.Files = append(out.Files, kept...)
+	for _, c := range left {
+		dropped++
+		switch c.Op {
+		case OpCreate:
+			delete(out.baseline, c.Path)
+		case OpMove:
+			delete(out.baseline, c.Path)
+			out.baseline[c.From] = hashOf(c.Old)
+		default:
+			out.baseline[c.Path] = hashOf(c.Old)
+		}
+	}
+	return out, dropped
+}
+
+// fragmentRE matches the ULID fragment of a meta URI.
+var fragmentRE = regexp.MustCompile(`#[0-9A-HJKMNP-TV-Z]{26}`)
+
+// newFragments are the identities a change writes that its file did not
+// hold before.
+func newFragments(c Change) []string {
+	var out []string
+	for _, f := range fragmentRE.FindAll(c.Data, -1) {
+		if !bytes.Contains(c.Old, f) {
+			out = append(out, string(f))
+		}
+	}
+	return out
+}
+
+func refersTo(files []Change, fragments []string) bool {
+	for _, c := range files {
+		for _, f := range fragments {
+			if bytes.Contains(c.Data, []byte(f)) {
+				return true
+			}
+		}
+	}
+	return false
 }

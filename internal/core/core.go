@@ -83,6 +83,11 @@ type TermSet struct {
 	// datatype). An implementation may leave it nil; kind checks are then
 	// skipped.
 	Kinds map[string]string
+	// Domains maps each found property to the types it is defined on
+	// (schema:domainIncludes), and Ancestors each found type to itself and
+	// every supertype. Either may be nil; the domain check is then skipped.
+	Domains   map[string][]string
+	Ancestors map[string][]string
 }
 
 // Meta describes an operation for the generators and for agent describe.

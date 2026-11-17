@@ -118,6 +118,10 @@ func describeField(f reflect.StructField) (field, bool, error) {
 	if fl.Ptr && kind != "string" && kind != "bool" && kind != "strings" {
 		return fl, false, fmt.Errorf("pointer fields must be *string, *bool or *[]string")
 	}
+	if _, opts, _ := strings.Cut(f.Tag.Get("json"), ","); fl.Ptr && !strings.Contains(opts, "omitempty") {
+		// Without omitempty MCP would require it, and "unset" could not be said.
+		return fl, false, fmt.Errorf("pointer fields must be json omitempty (optional)")
+	}
 	switch split := f.Tag.Get("split"); {
 	case split == ",":
 		if kind != "strings" {

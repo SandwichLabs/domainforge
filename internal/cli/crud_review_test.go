@@ -1,0 +1,226 @@
+//go:build !js
+
+package cli
+
+import (
+	"encoding/json"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+)
+
+func editOut(t *testing.T, r result) core.EditOut {
+	t.Helper()
+	var out core.EditOut
+	require.NoError(t, json.Unmarshal(envelope(t, r).Data, &out), r.stdout)
+	return out
+}
+
+func paths(files []core.FileChange) []string {
+	out := []string{}
+	for _, f := range files {
+		out = append(out, f.Op+" "+f.Path)
+	}
+	return out
+}
+
+// An edit writes only the files its own change touches. Pending
+// normalisation elsewhere (a hand comment, a field with no identity, a hand
+// rename) is left for fmt, and reported once as model.pending_fmt.
+func TestEdit_WritesOnlyItsOwnFiles(t *testing.T) {
+	dir := copyExample(t)
+	edit := func(rel, old, new string) {
+		path := filepath.Join(dir, rel)
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		require.Contains(t, string(data), old)
+		writeFile(t, path, strings.Replace(string(data), old, new, 1))
+	}
+	edit("contexts/ordering/objects/money.yaml", "name: Money\n", "# kept until fmt\nname: Money\n")
+	edit("contexts/ordering/objects/order-placed.yaml", "fields:\n", "fields:\n  - {name: note, type: text}\n")
+	edit("contexts/ordering/objects/customer.yaml", "name: Customer\n", "name: Client\n")
+	before := readDir(t, dir)
+	p := newProject(t, dir)
+
+	r := p.run("context", "add", "Ordering", "--if-not-exists", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	out := editOut(t, r)
+	assert.Equal(t, core.ActionUnchanged, out.Action)
+	assert.Empty(t, out.Files)
+	assert.Equal(t, []string{"model.pending_fmt"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, before, readDir(t, dir), "nothing written")
+
+	r = p.run("context", "add", "Shipping", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, core.ActionCreated, editOut(t, r).Action)
+	assert.Equal(t, []string{"create contexts/shipping/context.yaml"}, paths(editOut(t, r).Files))
+
+	r = p.run("term", "add", "Zed", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, []string{"update glossary.yaml"}, paths(editOut(t, r).Files))
+
+	after := readDir(t, dir)
+	for _, rel := range []string{"/contexts/ordering/objects/money.yaml", "/contexts/ordering/objects/order-placed.yaml",
+		"/contexts/ordering/objects/customer.yaml", "/contexts/ordering/objects/order.yaml"} {
+		assert.Equal(t, before[rel], after[rel], rel)
+	}
+
+	r = p.run("fmt", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	data, err := os.ReadFile(filepath.Join(dir, "contexts", "ordering", "objects", "money.yaml"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(data), "# kept until fmt")
+}
+
+// Problems an edit reports are keyed after identities are assigned, so a
+// project written by hand (no meta: at all) does not report its old
+// problems as new.
+func TestEdit_ProblemsOnAProjectWithoutIdentities(t *testing.T) {
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "domainforge.yaml"), "project: {name: Shop, namespace: com.example.shop}\n")
+	writeFile(t, filepath.Join(dir, "contexts", "sales", "context.yaml"), "name: Sales\n")
+	writeFile(t, filepath.Join(dir, "contexts", "sales", "objects", "order.yaml"),
+		"name: Order\nkind: aggregate\nfields:\n  - {name: total, type: Monee}\n")
+	p := newProject(t, dir)
+	r := p.run("object", "add", "Sales.Refund", "--kind", "value_object", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.NotContains(t, problemCodes(envelope(t, r).Problems), "model.unknown_type", "it was there before")
+
+	// A reference written now to an object whose identity was only minted
+	// in memory must not leave a dangling meta.refs entry.
+	r = p.run("object", "field", "add", "Sales.Refund", "order", "ref Order", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	r = p.run("validate", "--json")
+	assert.NotContains(t, problemCodes(envelope(t, r).Problems), "meta.dangling")
+	assert.NotContains(t, problemCodes(envelope(t, r).Problems), "meta.stale_name")
+}
+
+// A rename that lands on a forbidden word is reported even though the field
+// had the same problem under its old name.
+func TestRename_ReportsNameProblems(t *testing.T) {
+	p := example(t)
+	r := p.run("term", "edit", "Order", "--forbidden", "Basket", "--forbidden", "Cart", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	r = p.run("object", "field", "add", "Ordering.Order", "Basket", "string", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Contains(t, problemCodes(envelope(t, r).Problems), "glossary.forbidden_synonym")
+	r = p.run("object", "field", "rename", "Ordering.Order.Basket", "Cart", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, []string{"glossary.forbidden_synonym"}, problemCodes(envelope(t, r).Problems))
+	r = p.run("object", "field", "rename", "Ordering.Order.Cart", "Trolley", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Empty(t, envelope(t, r).Problems)
+}
+
+// Object rm, rename and mv list the references they break or rewrite in
+// also; every edit carries totals and structured refs.
+func TestEdit_AlsoAndTotals(t *testing.T) {
+	p := example(t)
+	r := p.run("object", "rename", "Ordering.Money", "Amount", "--dry-run", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	out := editOut(t, r)
+	assert.Equal(t, []string{"field Ordering.OrderLine.price", "field Ordering.OrderPlaced.total", "field Ordering.Order.total", "field Payments.Payment.amount"}, out.Also)
+	assert.Equal(t, "field", out.AlsoRefs[0].Kind)
+	assert.Equal(t, []string{"contexts/ordering/objects/order-line.yaml"}, out.AlsoRefs[0].Paths)
+	assert.Equal(t, core.ElementRef{Kind: "object", Label: "object Ordering.Amount", URI: out.URI,
+		Paths: []string{"contexts/ordering/objects/amount.yaml"}}, out.ElementRef)
+
+	r = p.run("object", "rm", "Ordering.Customer", "--yes", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	out = editOut(t, r)
+	assert.Equal(t, []string{"field Ordering.Order.customer"}, out.Also)
+	assert.Equal(t, core.Totals{Errors: 1, Warnings: 1, Info: 0}, out.Totals, "unknown type, and the unchecked mappings")
+
+	// With nothing pending for fmt, totals are what validate reports.
+	var got core.Totals
+	for _, pr := range envelope(t, p.run("validate", "--json")).Problems {
+		switch pr.Severity {
+		case contract.SeverityError:
+			got.Errors++
+		case contract.SeverityWarning:
+			got.Warnings++
+		default:
+			got.Info++
+		}
+	}
+	assert.Equal(t, got, out.Totals)
+}
+
+func TestRm_Relation_NeedsNoYes(t *testing.T) {
+	p := example(t)
+	r := p.run("rm", "Payments -> Ordering", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, core.ActionRemoved, editOut(t, r).Action)
+}
+
+// A term may hold "->": with --kind term it is not read as a relation.
+func TestReferences_TermsWithArrows(t *testing.T) {
+	p := example(t)
+	require.Equal(t, contract.ExitOK, p.run("term", "add", "Order -> Payment", "--json").code)
+	r := p.run("term", "show", "Order -> Payment", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	r = p.run("rm", "Order -> Payment", "--kind", "term", "--yes", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, "term Order -> Payment", editOut(t, r).Element)
+}
+
+// Meta URI references must be of this project and have the shape of the
+// element they name.
+func TestReferences_URIs(t *testing.T) {
+	p := example(t)
+	const frag = "#01M7N59SS6PXABNAHN5PTK0NJ3" // Ordering.Order
+	for uri, want := range map[string]int{
+		"df://com.example.checkout/ordering/Order" + frag: contract.ExitOK,
+		"df://com.example.other/ordering/Order" + frag:    contract.ExitNotFound,
+		"df://com.example.checkout/ordering" + frag:       contract.ExitNotFound,
+		"df://com.example.checkout/glossary/Order" + frag: contract.ExitNotFound,
+	} {
+		r := p.run("object", "show", uri, "--json")
+		assert.Equal(t, want, r.code, "%s: %s", uri, r.stdout)
+	}
+}
+
+// Adding an element whose name differs only in case or underscores is
+// adding it again.
+func TestAdd_CaseVariant(t *testing.T) {
+	p := example(t)
+	r := p.run("object", "add", "Ordering.Order_Line", "--kind", "entity", "--json")
+	assert.Equal(t, contract.ExitConflict, r.code)
+	assert.Equal(t, []string{"model.exists"}, problemCodes(envelope(t, r).Problems))
+	r = p.run("context", "add", "ordering", "--if-not-exists", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, core.ActionUnchanged, editOut(t, r).Action)
+}
+
+// schema search --for resolves its target, and the map step picks a hit of
+// the kind the target maps to.
+func TestSchemaSearch_For(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	p.schema = checkoutVocabDB(t, nil)
+	r := p.run("schema", "search", "order date", "--for", "Ordering.Order.placedAt", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	env := envelope(t, r)
+	assert.Contains(t, string(env.Data), `"for": "Ordering.Order.placedAt"`)
+	assert.Contains(t, env.Next, "domainforge schema map Ordering.Order.placedAt schema:orderDate")
+	r = p.run("schema", "search", "order", "--for", "Ordering.Order", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Contains(t, envelope(t, r).Next, "domainforge schema map Ordering.Order schema:Order")
+	r = p.run("schema", "search", "order", "--for", "Ordering.Nope", "--json")
+	assert.Equal(t, contract.ExitNotFound, r.code)
+}
+
+// field mv takes the other field qualified too, but only of the same object.
+func TestFieldMv_QualifiedTarget(t *testing.T) {
+	p := example(t)
+	r := p.run("object", "field", "mv", "Ordering.Order.placedAt", "--after", "Ordering.Order.id", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	r = p.run("object", "field", "mv", "Ordering.Order.placedAt", "--after", "Ordering.Money.amount", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code)
+}

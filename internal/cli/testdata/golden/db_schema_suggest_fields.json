@@ -12,25 +12,15 @@
         "type": "uuid",
         "schema": "",
         "custom": false,
-        "candidates": [
-          {
-            "id": "schema:paymentDueDate",
-            "label": "paymentDueDate",
-            "from": "schema:Order",
-            "range": [
-              "schema:Text"
-            ],
-            "score": 0.1,
-            "name": 0,
-            "semantic": 0
-          }
-        ]
+        "identity": true,
+        "candidates": []
       },
       {
         "field": "customer",
         "type": "ref Customer",
         "schema": "schema:customer",
         "custom": false,
+        "identity": false,
         "candidates": [
           {
             "id": "schema:customer",
@@ -39,8 +29,8 @@
             "range": [
               "schema:Person"
             ],
-            "score": 0.725,
-            "name": 0.85,
+            "score": 0.763,
+            "name": 0.925,
             "semantic": 0
           },
           {
@@ -61,6 +51,7 @@
         "type": "list OrderLine",
         "schema": "schema:orderedItem",
         "custom": false,
+        "identity": false,
         "candidates": [
           {
             "id": "schema:orderedItem",
@@ -70,8 +61,8 @@
               "schema:Offer",
               "schema:OrderItem"
             ],
-            "score": 0.3,
-            "name": 0,
+            "score": 0.35,
+            "name": 0.1,
             "semantic": 0
           }
         ]
@@ -79,8 +70,9 @@
       {
         "field": "total",
         "type": "Money",
-        "schema": "schema:totalPaymentDue",
-        "custom": false,
+        "schema": "",
+        "custom": true,
+        "identity": false,
         "candidates": []
       },
       {
@@ -88,6 +80,7 @@
         "type": "string",
         "schema": "schema:orderStatus",
         "custom": false,
+        "identity": false,
         "candidates": [
           {
             "id": "schema:orderStatus",
@@ -96,20 +89,9 @@
             "range": [
               "schema:OrderStatus"
             ],
-            "score": 0.663,
-            "name": 0.717,
+            "score": 0.592,
+            "name": 0.575,
             "semantic": 0.609
-          },
-          {
-            "id": "schema:paymentDueDate",
-            "label": "paymentDueDate",
-            "from": "schema:Order",
-            "range": [
-              "schema:Text"
-            ],
-            "score": 0.1,
-            "name": 0,
-            "semantic": 0
           }
         ]
       },
@@ -118,12 +100,11 @@
         "type": "datetime",
         "schema": "schema:orderDate",
         "custom": false,
+        "identity": false,
         "candidates": []
       }
     ]
   },
   "problems": [],
-  "next": [
-    "domainforge schema map Ordering.Order.id schema:paymentDueDate"
-  ]
+  "next": []
 }

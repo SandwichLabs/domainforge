@@ -70,7 +70,7 @@ func ContextAdd() Op[ContextAddIn, EditOut] {
 			name := strings.TrimSpace(in.Name)
 			var c *model.Context
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
-				if c = model.ContextNamed(p, name); c != nil {
+				if c = contextLike(p, name); c != nil {
 					if in.IfNotExists {
 						return nil
 					}
@@ -84,7 +84,7 @@ func ContextAdd() Op[ContextAddIn, EditOut] {
 				return Result[EditOut]{}, err
 			}
 			next := []string{"domainforge object add " + quote(name+".Name") + " --kind aggregate", "domainforge context relate " + quote(name) + " <other> --kind customer_supplier"}
-			return e.result(in.DryRun, ActionCreated, ctxLabel(c), model.ContextURI(e.p, c), nil, next), nil
+			return e.result(in.DryRun, ActionCreated, ctxEl(c).ref(e.p), nil, next), nil
 		},
 	}
 }
@@ -280,7 +280,7 @@ func ContextRelate() Op[ContextRelateIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, action, relLabel(c, to), "", nil, []string{"domainforge context show " + quote(c.Name)}), nil
+			return e.result(in.DryRun, action, relRef(c, to), nil, []string{"domainforge context show " + quote(c.Name)}), nil
 		},
 	}
 }
@@ -290,7 +290,7 @@ func (in ContextRelateIn) apply(c *model.Context, to string) error {
 	r := model.RelationTo(c, to)
 	if r == nil {
 		if in.Kind == "" {
-			return usage(CodeBadValue, "a new relation needs --kind: one of "+strings.Join(model.RelationKinds(), ", "), "")
+			return usage(CodeBadValue, "a new relation needs a kind: one of "+strings.Join(model.RelationKinds(), ", "), "")
 		}
 		r = &model.Relation{To: to}
 		c.Relations = append(c.Relations, r)
@@ -344,7 +344,28 @@ func ContextUnrelate() Op[ContextUnrelateIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionRemoved, relLabel(c, to), "", nil, []string{"domainforge context show " + quote(c.Name)}), nil
+			return e.result(in.DryRun, ActionRemoved, relRef(c, to), nil, []string{"domainforge context show " + quote(c.Name)}), nil
 		},
 	}
+}
+
+// contextLike is the context named name, or one whose name maps to the same
+// directory (Order_Line and OrderLine): adding either is adding it again.
+func contextLike(p *model.Project, name string) *model.Context {
+	for _, c := range p.Contexts {
+		if c.Name == name || (model.Kebab(name) != "" && model.Kebab(c.Name) == model.Kebab(name)) {
+			return c
+		}
+	}
+	return nil
+}
+
+// objectLike is contextLike for an object of c.
+func objectLike(c *model.Context, name string) *model.Object {
+	for _, o := range c.Objects {
+		if o.Name == name || (model.Kebab(name) != "" && model.Kebab(o.Name) == model.Kebab(name)) {
+			return o
+		}
+	}
+	return nil
 }

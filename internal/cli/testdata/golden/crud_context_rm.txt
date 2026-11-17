@@ -1,5 +1,6 @@
 Removed context Payments.
   also object Payments.Payment
+  also relation Ordering -> Payments
 Wrote 3 files:
   update  contexts/ordering/context.yaml          +0 -2
   delete  contexts/payments/context.yaml          +0 -11

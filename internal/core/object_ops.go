@@ -63,7 +63,7 @@ func ObjectAdd() Op[ObjectAddIn, EditOut] {
 				return Result[EditOut]{}, err
 			}
 			if in.Kind == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "an object needs --kind: one of "+strings.Join(model.Kinds(), ", "),
+				return Result[EditOut]{}, usage(CodeBadValue, "an object needs a kind: one of "+strings.Join(model.Kinds(), ", "),
 					"domainforge object add "+quote(in.Object)+" --kind aggregate")
 			}
 			if err := oneOf("kind", in.Kind, model.Kinds()); err != nil {
@@ -80,7 +80,7 @@ func ObjectAdd() Op[ObjectAddIn, EditOut] {
 					}
 					return err
 				}
-				if o = model.ObjectNamed(c, name); o != nil {
+				if o = objectLike(c, name); o != nil {
 					if in.IfNotExists {
 						return nil
 					}
@@ -104,7 +104,7 @@ func ObjectAdd() Op[ObjectAddIn, EditOut] {
 			if o.Schema == "" {
 				next = append(next, "domainforge schema search "+quote(searchText(o))+" --for "+quote(ref))
 			}
-			res := e.result(in.DryRun, ActionCreated, objLabel(c, o), model.ObjectURI(e.p, c, o), nil, next)
+			res := e.result(in.DryRun, ActionCreated, objEl(c, o).ref(e.p), nil, next)
 			res.Problems = uncheckedWarning(m, res.Problems)
 			return res, nil
 		},
@@ -237,7 +237,7 @@ func ObjectEdit() Op[ObjectEditIn, EditOut] {
 		Meta: Meta{Name: "object.edit", Path: []string{"object", "edit"}, Summary: "Change an object's kind, aggregate, description or schema.org type"},
 		Run: func(ctx context.Context, d Deps, in ObjectEditIn) (Result[EditOut], error) {
 			if in.Kind == nil && in.Aggregate == nil && in.Description == nil && in.Schema == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of --kind, --aggregate, --description, --schema", "")
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of kind, aggregate, description, schema", "")
 			}
 			if in.Kind != nil {
 				if *in.Kind == "" {
@@ -268,7 +268,7 @@ func ObjectEdit() Op[ObjectEditIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			res := e.result(in.DryRun, ActionUpdated, objLabel(c, o), model.ObjectURI(e.p, c, o), nil,
+			res := e.result(in.DryRun, ActionUpdated, objEl(c, o).ref(e.p), nil,
 				[]string{"domainforge object show " + quote(objRef(c, o))})
 			res.Problems = uncheckedWarning(m, res.Problems)
 			return res, nil
@@ -317,23 +317,7 @@ func ObjectMv() Op[ObjectMvIn, EditOut] {
 	return Op[ObjectMvIn, EditOut]{
 		Meta: Meta{Name: "object.mv", Path: []string{"object", "mv"}, Summary: "Move an object to another context, rewriting references to and from it"},
 		Run: func(ctx context.Context, d Deps, in ObjectMvIn) (Result[EditOut], error) {
-			var to *model.Context
-			var o *model.Object
-			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun, byIdentity: true}, func(p *model.Project) error {
-				var err error
-				if _, o, err = findObject(p, in.Object); err != nil {
-					return err
-				}
-				if to, err = findContext(p, in.Context); err != nil {
-					return err
-				}
-				return model.MoveObject(p, o, to, o.Name)
-			})
-			if err != nil {
-				return Result[EditOut]{}, conflictOnDuplicate(err)
-			}
-			return e.result(in.DryRun, ActionMoved, objLabel(to, o), model.ObjectURI(e.p, to, o), nil,
-				[]string{"domainforge object show " + quote(objRef(to, o)), "domainforge validate"}), nil
+			return renameAs(ctx, d, RenameIn{Ref: in.Object, Kind: KindObject, DryRun: in.DryRun, moveTo: in.Context}, "object mv")
 		},
 	}
 }
@@ -357,4 +341,4 @@ func ObjectRm() Op[ObjectRmIn, EditOut] {
 
 // splitWords splits a camelCase or snake_case name into lower-case words:
 // placedAt is "placed at".
-func splitWords(name string) string { return strings.Join(nameTokens(name), " ") }
+func splitWords(name string) string { return strings.ReplaceAll(model.Kebab(name), "-", " ") }

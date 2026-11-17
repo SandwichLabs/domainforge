@@ -37,6 +37,7 @@ type FieldSuggestion struct {
 	Type       string               `json:"type" jsonschema:"its type"`
 	Schema     string               `json:"schema" jsonschema:"its current mapping, if any"`
 	Custom     bool                 `json:"custom" jsonschema:"marked deliberately unmapped"`
+	Identity   bool                 `json:"identity" jsonschema:"the object's identity field: only identifier properties are candidates"`
 	Candidates []PropertySuggestion `json:"candidates" jsonschema:"the best properties, best first"`
 }
 
@@ -115,20 +116,23 @@ func runSchemaSuggest(ctx context.Context, d Deps, in SchemaSuggestIn) (Result[S
 		out.Mode = ModeHybrid
 	}
 	limit := cmp.Or(in.Limit, defaultFieldCandidates)
-	targets := fieldTargetSchemas(p, o)
+	targets := fieldTargets(p, o)
+	owner := append(nameTokens(o.Name), nameTokens(m.Type.Label)...)
 	for i, f := range o.Fields {
 		var sims []float64
 		if m.Similarity != nil {
 			sims = m.Similarity[i]
 		}
 		out.Fields = append(out.Fields, FieldSuggestion{
-			Field: f.Name, Type: f.Type, Schema: f.Schema, Custom: f.Custom,
-			Candidates: rankProperties(f, targets[f], m.Properties, sims, limit),
+			Field: f.Name, Type: f.Type, Schema: f.Schema, Custom: f.Custom, Identity: f.Identity,
+			Candidates: rankProperties(f, fieldContext{target: targets[f].schema, targetWords: targets[f].words, ownerWords: owner}, m.Properties, sims, limit),
 		})
 	}
 	next := []string{}
 	for _, fs := range out.Fields {
-		if fs.Schema == "" && !fs.Custom && len(fs.Candidates) > 0 {
+		// Identity fields are often internal keys: suggest lists identifier
+		// candidates for them, but next does not push a mapping.
+		if fs.Schema == "" && !fs.Custom && !fs.Identity && len(fs.Candidates) > 0 && fs.Candidates[0].Score >= nextFloor {
 			next = append(next, "domainforge schema map "+quote(ref+"."+fs.Field)+" "+fs.Candidates[0].ID)
 			break
 		}
@@ -185,18 +189,28 @@ func fieldText(f *model.Field) string {
 	return splitWords(f.Name) + ": " + f.Description
 }
 
-// fieldTargetSchemas maps each field that holds an object (embedded, ref
-// or list) to that object's schema.org mapping, for the range bonus.
-func fieldTargetSchemas(p *model.Project, o *model.Object) map[*model.Field]string {
+// heldObject is what a field that holds an object knows about it.
+type heldObject struct {
+	schema string   // its mapping, if any
+	words  []string // its name and mapped type's label, in words
+}
+
+// fieldTargets maps each field that holds an object (embedded, ref or
+// list) to that object.
+func fieldTargets(p *model.Project, o *model.Object) map[*model.Field]heldObject {
 	r := model.Resolve(p)
-	out := map[*model.Field]string{}
+	out := map[*model.Field]heldObject{}
 	for _, f := range o.Fields {
 		t, err := model.ParseType(f.Type)
 		if err != nil || t.Primitive != "" {
 			continue
 		}
-		if target := r.Object(o, t.Target()); target != nil && target.Schema != "" {
-			out[f] = target.Schema
+		if target := r.Object(o, t.Target()); target != nil {
+			words := nameTokens(target.Name)
+			if target.Schema != "" {
+				words = append(words, nameTokens(strings.TrimPrefix(target.Schema, "schema:"))...)
+			}
+			out[f] = heldObject{schema: target.Schema, words: words}
 		}
 	}
 	return out
@@ -205,22 +219,32 @@ func fieldTargetSchemas(p *model.Project, o *model.Object) map[*model.Field]stri
 // Scoring (docs/project-format.md, schema suggest). For a field f and a
 // property p:
 //
-//	name     = max(dice(words(f.name), words(p.label)), levsim)
-//	levsim   = 1 - lev(f.name, p.label) / max length, or 0 below 0.5 (a near
-//	           spelling, not shared letters)
-//	desc     = share of f's name and description words found in p's description
+//	name     = max(cover, levsim)
+//	cover    = (shared words / f's words) · (shared words / p's label words),
+//	           so one shared word of three ("id" in paymentMethodId) is weak
+//	levsim   = 1 - lev(f.name, p.label) / longer length when above 0.7 (a
+//	           near spelling), else 0
+//	desc     = share of f's words (name, description, and the name and mapped
+//	           type of the object it holds) found in p's label or description
 //	lexical  = 0.85·name + 0.15·desc
 //	semantic = clamp((cos(embed(f), p's stored vector) - 0.25) / 0.5, 0, 1)
 //	score    = 0.5·lexical + 0.5·semantic   (lexical alone without embeddings)
-//	         + 0.3 when p's range holds the schema.org type of the object the
-//	           field holds (embedded, ref or list), or
-//	         + 0.1 when it holds a primitive field's data type (datetime is
-//	           schema:DateTime, string schema:Text, ...), capped at 1
+//	         + 0.3 when p's range holds the mapped type of the object f
+//	           holds (embedded, ref or list), or
+//	         + 0.1 when it holds f's primitive as a data type (datetime is
+//	           schema:DateTime, string schema:Text, ...);
+//	           a bonus only when lexical or semantic is above 0; capped at 1
 //
-// Words are the name split at case changes, digits and underscores, lower
-// case, with a plural s dropped; lev is the edit distance of the lower-case
-// names. Cosines between short texts sit around 0.25 when unrelated and
-// rarely pass 0.75, hence the rescaling.
+// A candidate needs a score of 0.2. An identity field (identity: true) gets
+// only identifier properties, with a name part of at least 0.6: identifier,
+// sku, or a label ending in id, number or code whose other words name the
+// object or its type (orderNumber for an Order, productID for a Product),
+// never another thing's ID (taxID, paymentMethodId).
+//
+// Words are names split at case changes, digits and underscores, lower
+// case, with a plural s and a past -ed dropped; lev is the edit distance of
+// the lower-case names. Cosines between short texts sit around 0.25 when
+// unrelated and rarely pass 0.75, hence the rescaling.
 const (
 	weightName       = 0.85
 	weightDesc       = 0.15
@@ -229,27 +253,45 @@ const (
 	cosSpan          = 0.5
 	rangeBonus       = 0.1
 	objectRangeBonus = 0.3
-	levMin           = 0.5
+	levMin           = 0.7
+	candidateFloor   = 0.2
+	identityName     = 0.6
+	// nextFloor is the score a top candidate needs for suggest to propose
+	// mapping it in next.
+	nextFloor = 0.6
 )
 
-func rankProperties(f *model.Field, target string, props []PropertyCandidate, sims []float64, limit int) []PropertySuggestion {
+// fieldContext is what scoring knows besides the field and the property.
+type fieldContext struct {
+	target      string   // the mapped type of the object the field holds
+	targetWords []string // that object's name and mapped type, in words
+	ownerWords  []string // the field's object's name and the type's label, in words
+}
+
+func rankProperties(f *model.Field, fc fieldContext, props []PropertyCandidate, sims []float64, limit int) []PropertySuggestion {
 	out := []PropertySuggestion{}
 	fieldWords := nameTokens(f.Name)
-	textWords := contentWords(f.Name + " " + f.Description)
-	rng := rangeOf(f.Type, target)
+	textWords := append(contentWords(f.Name+" "+f.Description), fc.targetWords...)
+	rng := rangeOf(f.Type, fc.target)
 	for j, p := range props {
+		if f.Identity && !identifierLike(p, fc.ownerWords) {
+			continue
+		}
 		name := nameSimilarity(fieldWords, f.Name, p.Label)
-		lexical := weightName*name + weightDesc*overlap(textWords, contentWords(p.Description))
+		if f.Identity {
+			name = max(name, identityName) // it passed identifierLike
+		}
+		lexical := weightName*name + weightDesc*overlap(textWords, append(nameTokens(p.Label), contentWords(p.Description)...))
 		score, sem := lexical, 0.0
 		if sims != nil {
 			sem = clamp01((sims[j] - cosFloor) / cosSpan)
 			score = (1-weightSemantic)*lexical + weightSemantic*sem
 		}
-		if rng.id != "" && slices.Contains(p.Range, rng.id) {
+		if score > 0 && rng.id != "" && slices.Contains(p.Range, rng.id) {
 			score += rng.bonus
 		}
 		score = round3(clamp01(score))
-		if score == 0 {
+		if score < candidateFloor {
 			continue
 		}
 		out = append(out, PropertySuggestion{
@@ -261,6 +303,33 @@ func rankProperties(f *model.Field, target string, props []PropertyCandidate, si
 		return cmp.Or(cmp.Compare(b.Score, a.Score), strings.Compare(a.ID, b.ID))
 	})
 	return out[:min(limit, len(out))]
+}
+
+// identifierLike reports whether p can identify the object itself: its
+// values are text or URLs and it is identifier, sku, or a label ending in
+// id, number or code whose other words all name the object or its type.
+func identifierLike(p PropertyCandidate, ownerWords []string) bool {
+	if !slices.Contains(p.Range, "schema:Text") && !slices.Contains(p.Range, "schema:URL") {
+		return false
+	}
+	words := nameTokens(p.Label)
+	switch {
+	case len(words) == 0:
+		return false
+	case len(words) == 1:
+		return words[0] == "identifier" || words[0] == "sku"
+	}
+	last := words[len(words)-1]
+	if last != "id" && last != "number" && last != "code" {
+		return false
+	}
+	owner := set(ownerWords)
+	for _, w := range words[:len(words)-1] {
+		if !owner[w] {
+			return false
+		}
+	}
+	return true
 }
 
 // valueType is the schema.org type a field's values have, and what a
@@ -301,7 +370,12 @@ func nameTokens(name string) []string {
 	return words
 }
 
+// singular drops a plural s and a past -ed: items is item, ordered is
+// order.
 func singular(w string) string {
+	if len(w) > 4 && strings.HasSuffix(w, "ed") && !strings.HasSuffix(w, "eed") {
+		return w[:len(w)-2]
+	}
 	if len(w) > 3 && strings.HasSuffix(w, "s") && !strings.HasSuffix(w, "ss") {
 		return w[:len(w)-1]
 	}
@@ -333,19 +407,20 @@ var stopword = func() map[string]bool {
 // nameSimilarity compares a field name with a property label.
 func nameSimilarity(fieldWords []string, field, label string) float64 {
 	labelWords := nameTokens(label)
-	dice := 0.0
-	if n := len(set(fieldWords)) + len(set(labelWords)); n > 0 {
-		dice = 2 * float64(len(intersect(fieldWords, labelWords))) / float64(n)
+	cover := 0.0
+	if nf, nl := len(set(fieldWords)), len(set(labelWords)); nf > 0 && nl > 0 {
+		shared := float64(len(intersect(fieldWords, labelWords)))
+		cover = shared / float64(nf) * shared / float64(nl)
 	}
 	a, b := strings.ToLower(field), strings.ToLower(label)
 	lev := 0.0
 	if n := max(len(a), len(b)); n > 0 {
 		lev = 1 - float64(levenshtein(a, b))/float64(n)
 	}
-	if lev < levMin {
+	if lev <= levMin {
 		lev = 0 // unrelated words of similar length still share letters
 	}
-	return max(dice, lev)
+	return max(cover, lev)
 }
 
 // overlap is the share of a's words that b has.

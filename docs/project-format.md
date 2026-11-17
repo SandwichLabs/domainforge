@@ -60,6 +60,11 @@ spec/                          the project root (any directory)
 
 ## System metadata (`meta:`)
 
+"The next write" below means a write of the file concerned: `fmt` and
+`apply` write every file that needs it; an edit command writes only the
+files its own change touches and leaves the rest to `fmt`
+(`model.pending_fmt`; see [Edit commands](#edit-commands)).
+
 Every file except `requirements.yaml` ends with a `meta:` section that
 DomainForge writes and people leave alone. It holds a URI for each element in the file and for each element
 the file refers to.
@@ -208,7 +213,7 @@ fields:
     required: true
   - name: total
     type: Money
-    schema: schema:totalPaymentDue
+    custom: true                   # deliberately unmapped (see Mappings)
   - name: placedAt
     type: datetime
 meta:
@@ -554,8 +559,11 @@ is in [contract.md](contract.md#edits): `--dry-run`, `--if-not-exists`,
 only one context has it, else it is `model.ambiguous` (exit 2) listing the
 candidates. Fields are `Context.Object.field` (or `Object.field`), terms
 their full name, requirements `REQ-nnn`, relations `From -> To`. Any
-element can also be named by its meta URI (the `uri` problems carry); only
-the fragment counts. `rm` and `rename` take any kind, and `--kind` narrows a
+element can also be named by its meta URI (the `uri` problems carry): the
+fragment finds it, and the URI must carry the project's namespace and the
+path shape of its kind. A term whose name holds `->` is read as a relation
+unless `--kind term` says otherwise. `object field mv`'s `--before` and
+`--after` take a bare field name or a qualified one of the same object. `rm` and `rename` take any kind, and `--kind` narrows a
 name that is, say, both a term and an object (`Order`).
 
 **Edit options are patches.** `edit` applies only the options given; an
@@ -573,8 +581,9 @@ silently. Without `--yes` those are exactly the problems listed. The
 `meta.refs` entries that pointed at the removed elements are dropped, so the
 names report as unknown rather than `meta.dangling`. A requirement is the
 exception: its links (`requirements:` on objects) go with it and are listed
-in `also`. Removing a relation (`context unrelate`) or a link (`req
-unlink`) breaks nothing and needs no `--yes`.
+in `also`. Removing a relation (`context unrelate`, or `rm 'A -> B'`) or a
+link (`req unlink`) breaks nothing and needs no `--yes`. `also` also lists
+the references a removal breaks, and those a rename or move rewrites.
 
 **Renames and moves** keep identity (see [Renames](#system-metadata-meta)).
 A rename or move onto a taken name is `model.duplicate_name`, exit 5 here
@@ -605,7 +614,13 @@ the same lookup as validation, which never downloads one:
   the database is another release than the project pins: then it is
   allowed and validation warns;
 - with no database the mapping is written with a `model.schema_unchecked`
-  warning.
+  warning;
+- a field mapped to a property that is not defined on its object's mapped
+  type or any of its supertypes is a `schema.out_of_domain` warning (from
+  `validate` too). The checkout example therefore leaves `Order.total`,
+  `OrderLine.sku` and `Payment.method` unmapped (`custom: true`): schema.org
+  defines `totalPaymentDue` on `Invoice`, `sku` on `Product` and `Offer`, and
+  `paymentMethod` on `Order` and `Invoice`, not on `PayAction`.
 
 A field is mapped or custom, not both: mapping a field clears `custom`,
 `--custom` (on `field edit` or `schema unmap --custom`) clears its mapping.
@@ -628,27 +643,42 @@ database and writes nothing.
 For a field f and a property p:
 
 ```
-name     = max(dice(words(f.name), words(p.label)), levsim(f.name, p.label))
-levsim   = 1 - editdistance / longer length, or 0 below 0.5
-desc     = share of f's name and description words found in p's description
+name     = max(cover, levsim)
+cover    = (shared words / f's words) · (shared words / p's label words)
+levsim   = 1 - editdistance / longer length when above 0.7, else 0
+desc     = share of f's words (its name and description, and the name and
+           mapped type of the object it holds) found in p's label or description
 lexical  = 0.85·name + 0.15·desc
 semantic = clamp((cos(f, p) - 0.25) / 0.5, 0, 1)
 score    = 0.5·lexical + 0.5·semantic      (lexical alone without embeddings)
          + 0.3 if p's range holds the mapped type of the object f holds
          + 0.1 if p's range holds f's primitive as a schema.org data type
            (datetime is DateTime, string Text, integer Integer, ...)
-score    capped at 1, rounded to 3 places; candidates scoring 0 are left out
+           (a range bonus only when lexical or semantic is above 0)
+score    capped at 1, rounded to 3 places; candidates under 0.2 are left out
 ```
 
+`cover` makes one shared word weak when either side has more (`id` in
+`paymentMethodId` is a third of the label). An identity field gets only
+identifier properties, with a name part of at least 0.6: `identifier`,
+`sku`, or a label ending in `id`, `number` or `code` whose other words name
+the object or its type (`orderNumber` for an `Order`), never another
+thing's ID (`taxID`, `paymentMethodId`). `next` proposes mapping a field
+only when its best candidate scores 0.6 or more, and never an identity
+field (often an internal key: its candidates are listed, the choice is
+left to you).
+
 Words split names at case changes, digits and underscores, in lower case
-with a plural `s` dropped (`orderItems` is `order item`); descriptions lose
-stopwords. `cos` compares the field's text (`placed at: when it was
+with a plural `s` and a past `-ed` dropped (`orderedItems` is `order
+item`); descriptions lose stopwords. `cos` compares the field's text (`placed at: when it was
 placed`, embedded as a query) with the property's stored vector, through
 the same embedding server and parity check as search; without one, `mode`
 is `keyword` and a `search.semantic_disabled` warning says why. The
-weights are a first guess, checked on the fixture vocabulary
-(`internal/core/schema_suggest_test.go`); the plan's labelled set should
-retune them.
+weights are a first guess, checked against a subset of the real schema.org
+30.1 vocabulary (`internal/schemaorg/testdata/checkout-30.1.jsonld`, the
+terms the checkout example touches; `TestSchemaSuggest_RealVocabulary`)
+keyword-only and with the fake embedder; they are untested with a real
+embedding server, and the plan's labelled set should retune them.
 
 ## validate
 
@@ -671,6 +701,7 @@ fragment whatever its line is now. Phase 2 checks:
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
 | `model.schema_unknown` | error | semantic | a `schema:` mapping is not in the pinned schema.org database (a warning when the installed database is another release; see below) |
 | `req.unknown` | error | semantic | an object links a requirement that does not exist |
+| `schema.out_of_domain` | warning | | a field is mapped to a property schema.org does not define on its object's mapped type or any supertype (`totalPaymentDue` on an `Order`); checked only with a database of the pinned release |
 | `model.schema_unchecked` | warning | | the mappings could not be checked (no database installed, or it failed); reported once |
 | `model.schema_version_mismatch` | warning | | the installed database is not the release `schemaorg_version` pins |
 | `ddd.entity_without_aggregate` | warning | | an entity with no owning aggregate, or whose `aggregate:` names a missing object, an object in another context, or one that is not an aggregate |

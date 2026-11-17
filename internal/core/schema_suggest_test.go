@@ -39,7 +39,7 @@ func TestRankProperties_KeywordOnly(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.field.Name, func(t *testing.T) {
-			got := rankProperties(&tc.field, tc.target, orderProps, nil, 3)
+			got := rankProperties(&tc.field, fieldContext{target: tc.target}, orderProps, nil, 3)
 			assert.Equal(t, tc.want, top(got), "%+v", got)
 			assert.LessOrEqual(t, len(got), 3)
 			for _, s := range got {
@@ -48,8 +48,8 @@ func TestRankProperties_KeywordOnly(t *testing.T) {
 			}
 		})
 	}
-	exact := rankProperties(&model.Field{Name: "customer", Type: "string"}, "", orderProps, nil, 1)
-	assert.Equal(t, 0.85, exact[0].Score, "an exact name with no description overlap and no range match")
+	exact := rankProperties(&model.Field{Name: "customer", Type: "string"}, fieldContext{}, orderProps, nil, 1)
+	assert.Equal(t, 1.0, exact[0].Score, "an exact name")
 }
 
 // With embeddings the semantic part can lift a property whose name shares
@@ -57,19 +57,33 @@ func TestRankProperties_KeywordOnly(t *testing.T) {
 func TestRankProperties_Semantic(t *testing.T) {
 	f := &model.Field{Name: "boughtBy", Type: "string"}
 	sims := []float64{0.2, 0.2, 0.9, 0.3, 0.25}
-	got := rankProperties(f, "", orderProps, sims, 2)
+	got := rankProperties(f, fieldContext{}, orderProps, sims, 2)
 	assert.Equal(t, "schema:customer", top(got))
 	assert.Equal(t, 1.0, got[0].Semantic, "cosines of 0.75 and over count fully")
-	keyword := rankProperties(f, "", orderProps, nil, 1)
+	keyword := rankProperties(f, fieldContext{}, orderProps, nil, 1)
 	assert.NotEqual(t, "schema:customer", top(keyword))
 }
 
 func TestNameTokens(t *testing.T) {
-	assert.Equal(t, []string{"placed", "at"}, nameTokens("placedAt"))
+	assert.Equal(t, []string{"plac", "at"}, nameTokens("placedAt"), "a past -ed is dropped, as in descriptions")
+	assert.Equal(t, "placed at", splitWords("placedAt"), "for embedding: not stemmed")
+	assert.Equal(t, []string{"order", "item"}, nameTokens("orderedItem"))
 	assert.Equal(t, []string{"order", "item"}, nameTokens("orderItems"))
 	assert.Equal(t, []string{"http", "server"}, nameTokens("HTTPServer"))
 	assert.Equal(t, []string{"address"}, nameTokens("address"))
 	assert.Equal(t, 0, levenshtein("abc", "abc"))
 	assert.Equal(t, 3, levenshtein("", "abc"))
 	assert.Equal(t, 1, levenshtein("color", "colour"))
+}
+
+func TestIdentifierLike(t *testing.T) {
+	text := []string{"schema:Text"}
+	owner := []string{"order", "order"}
+	for label, want := range map[string]bool{
+		"identifier": true, "sku": true, "orderNumber": true,
+		"taxID": false, "paymentMethodId": false, "name": false, "confirmationNumber": false,
+	} {
+		assert.Equal(t, want, identifierLike(PropertyCandidate{Label: label, Range: text}, owner), label)
+	}
+	assert.False(t, identifierLike(PropertyCandidate{Label: "identifier", Range: []string{"schema:Person"}}, owner))
 }

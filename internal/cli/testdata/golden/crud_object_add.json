@@ -5,7 +5,16 @@
     "action": "created",
     "element": "object Ordering.Refund",
     "uri": "df://com.example.checkout/ordering/Refund#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "object",
+      "label": "object Ordering.Refund",
+      "uri": "df://com.example.checkout/ordering/Refund#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/ordering/objects/refund.yaml"
+      ]
+    },
     "also": [],
+    "also_refs": [],
     "files": [
       {
         "op": "create",
@@ -13,7 +22,12 @@
         "added": 5,
         "removed": 0
       }
-    ]
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
   },
   "problems": [],
   "next": [

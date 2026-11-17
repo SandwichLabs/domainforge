@@ -4,6 +4,7 @@ package cli
 
 import (
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
@@ -148,4 +149,105 @@ func TestSchemaMap_ChecksKinds(t *testing.T) {
 			assert.Equal(t, []string{tc.code}, problemCodes(envelope(t, r).Problems))
 		}
 	}
+}
+
+// checkoutVocabDB builds a database from a small subset of the real
+// schema.org 30.1 vocabulary (the terms the checkout example touches),
+// with the fake embedder or none.
+func checkoutVocabDB(t *testing.T, emb embed.Embedder) core.SchemaDB {
+	t.Helper()
+	f, err := os.Open(filepath.Join(filepath.Dir(miniJSONLD), "checkout-30.1.jsonld"))
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+	v, err := schemaorg.Parse(f)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "checkout.db")
+	require.NoError(t, schemadb.Build(context.Background(), path, v, emb, schemadb.BuildInfo{
+		SchemaOrgVersion: "30.1", BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
+	}))
+	opts := schemadb.Options{}
+	if emb != nil {
+		opts.Embedder = func(context.Context, embed.Model) (embed.Embedder, error) { return emb, nil }
+	}
+	db, err := schemadb.Open(path, opts)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	return unclosable{db, db}
+}
+
+// unclosable hides a database's Close from cli.Run, so one database serves
+// several commands of a test.
+type unclosable struct {
+	core.SchemaDB
+	core.PropertyMatcher
+}
+
+// Suggestions for the checkout example against real schema.org terms, with
+// and without embeddings.
+func TestSchemaSuggest_RealVocabulary(t *testing.T) {
+	// The fake embedder with 64 dimensions collides words enough to rank
+	// noise; 1024 keeps its bag of words honest.
+	for name, emb := range map[string]embed.Embedder{"keyword": nil, "hybrid": embed.Fake{Dims: 1024}} {
+		t.Run(name, func(t *testing.T) {
+			suggest := func(object string) map[string][]string {
+				p := newProject(t, copyExample(t))
+				p.schema = checkoutVocabDB(t, emb)
+				r := p.run("schema", "suggest", object, "-n", "5", "--json")
+				require.Equal(t, contract.ExitOK, r.code, r.stdout)
+				var out core.SchemaSuggestOut
+				require.NoError(t, json.Unmarshal(envelope(t, r).Data, &out))
+				got := map[string][]string{}
+				for _, f := range out.Fields {
+					got[f.Field] = []string{}
+					for _, c := range f.Candidates {
+						got[f.Field] = append(got[f.Field], c.ID)
+					}
+				}
+				return got
+			}
+			order := suggest("Ordering.Order")
+			for field, want := range map[string]string{"lines": "schema:orderedItem", "placedAt": "schema:orderDate", "customer": "schema:customer"} {
+				require.NotEmpty(t, order[field], field)
+				assert.Equal(t, want, order[field][0], "%s: %v", field, order[field])
+			}
+			for _, bad := range []string{"schema:taxID", "schema:vatID", "schema:paymentMethodId"} {
+				assert.NotContains(t, order["id"], bad)
+			}
+			customer := suggest("Ordering.Customer") // a Person: taxID and vatID are its properties
+			for _, bad := range []string{"schema:taxID", "schema:vatID"} {
+				assert.NotContains(t, customer["id"], bad)
+			}
+			assert.Equal(t, "schema:email", customer["email"][0])
+			payment := suggest("Payments.Payment")
+			assert.NotContains(t, payment["amount"], "schema:agent")
+			assert.NotContains(t, payment["id"], "schema:paymentMethodId")
+		})
+	}
+}
+
+// A field mapped to a property its object's type does not have is a
+// schema.out_of_domain warning, in validate and from schema map; the
+// checkout example has none.
+func TestSchema_OutOfDomain(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	p.schema = checkoutVocabDB(t, nil)
+	r := p.run("validate", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Empty(t, envelope(t, r).Problems)
+
+	r = p.run("schema", "map", "Ordering.Order.total", "schema:totalPaymentDue", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, []string{"schema.out_of_domain"}, problemCodes(envelope(t, r).Problems))
+	r = p.run("validate", "--json")
+	assert.Equal(t, []string{"schema.out_of_domain"}, problemCodes(envelope(t, r).Problems))
+
+	// Mapping the object to a type that has the property clears it (and
+	// warns about the fields Invoice does not have).
+	r = p.run("schema", "map", "Ordering.Order", "schema:Invoice", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	r = p.run("validate", "--json")
+	for _, pr := range envelope(t, r).Problems {
+		assert.NotContains(t, pr.Location, "(Order.total)")
+	}
+	assert.Contains(t, problemCodes(envelope(t, r).Problems), "schema.out_of_domain")
 }

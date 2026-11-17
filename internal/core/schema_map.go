@@ -106,7 +106,7 @@ func SchemaMap() Op[SchemaMapIn, EditOut] {
 				return Result[EditOut]{}, err
 			}
 			next := []string{"domainforge schema suggest " + quote(objRef(el.ctx, el.obj))}
-			res := e.result(in.DryRun, ActionUpdated, el.label(), el.uri(e.p), nil, next)
+			res := e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, next)
 			res.Problems = uncheckedWarning(m, res.Problems)
 			return res, nil
 		},
@@ -148,7 +148,7 @@ type SchemaUnmapIn struct {
 func SchemaUnmap() Op[SchemaUnmapIn, EditOut] {
 	return Op[SchemaUnmapIn, EditOut]{
 		Meta: Meta{Name: "schema.unmap", Path: []string{"schema", "unmap"}, Tool: "schema_unmap",
-			Summary: "Remove an object's or field's schema.org mapping; --custom marks a field deliberately unmapped"},
+			Summary: "Remove an object's or field's schema.org mapping, optionally marking a field custom (deliberately unmapped)"},
 		Run: func(ctx context.Context, d Deps, in SchemaUnmapIn) (Result[EditOut], error) {
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -173,7 +173,7 @@ func SchemaUnmap() Op[SchemaUnmapIn, EditOut] {
 				return Result[EditOut]{}, err
 			}
 			next := []string{"domainforge schema suggest " + quote(objRef(el.ctx, el.obj))}
-			return e.result(in.DryRun, ActionUpdated, el.label(), el.uri(e.p), nil, next), nil
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, next), nil
 		},
 	}
 }

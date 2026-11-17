@@ -123,6 +123,10 @@ type badPtrIn struct {
 	N *int `json:"n,omitempty" flag:"n" jsonschema:"x"`
 }
 
+type requiredPtrIn struct {
+	S *string `json:"s" flag:"s" jsonschema:"x"`
+}
+
 type badSplitIn struct {
 	S string `json:"s,omitempty" flag:"s" split:"," jsonschema:"x"`
 }
@@ -149,6 +153,8 @@ func TestDescribe_PointerAndListFields(t *testing.T) {
 
 	_, err = describeIn([]core.Describer{core.Op[badPtrIn, struct{}]{Meta: meta("a.i")}}, testPkg)
 	assert.ErrorContains(t, err, "pointer fields must be")
+	_, err = describeIn([]core.Describer{core.Op[requiredPtrIn, struct{}]{Meta: meta("a.k")}}, testPkg)
+	assert.ErrorContains(t, err, "omitempty")
 	_, err = describeIn([]core.Describer{core.Op[badSplitIn, struct{}]{Meta: meta("a.j")}}, testPkg)
 	assert.ErrorContains(t, err, "only []string fields can be split")
 }

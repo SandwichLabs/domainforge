@@ -38,8 +38,6 @@ func TestParity_CLIAndMCPReturnTheSameEnvelope(t *testing.T) {
 		toolIn  map[string]any
 	}{
 		{"version", none, []string{"version"}, "version", map[string]any{}},
-		{"search for", fake, []string{"schema", "search", "order", "--for", "Ordering.Order", "-n", "1"},
-			"schema_search", map[string]any{"query": "order", "for": "Ordering.Order", "limit": 1}},
 		{"search hits", fake, []string{"schema", "search", "order", "--limit", "1"},
 			"schema_search", map[string]any{"query": "order", "limit": 1}},
 		{"search defaults", fake, []string{"schema", "search", "order"},
@@ -185,6 +183,10 @@ func TestParity_ProjectOperations(t *testing.T) {
 			"schema_map", map[string]any{"target": "Ordering.OrderPlaced", "term": "schema:Order"}},
 		{"schema map unchecked", copyExample, nil, []string{"schema", "map", "Ordering.OrderLine.price", "price"}, "",
 			"schema_map", map[string]any{"target": "Ordering.OrderLine.price", "term": "price"}},
+		{"search for", copyExample, fixtureSearcher{}, []string{"schema", "search", "order", "--for", "Ordering.Order", "-n", "1"}, "",
+			"schema_search", map[string]any{"query": "order", "for": "Ordering.Order", "limit": 1}},
+		{"search for missing", copyExample, fixtureSearcher{}, []string{"schema", "search", "order", "--for", "Ordering.Nope"}, "",
+			"schema_search", map[string]any{"query": "order", "for": "Ordering.Nope"}},
 		{"schema unmap", copyExample, nil, []string{"schema", "unmap", "Ordering.Order.status", "--custom"}, "",
 			"schema_unmap", map[string]any{"target": "Ordering.Order.status", "custom": true}},
 	}

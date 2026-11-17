@@ -5,8 +5,22 @@
     "action": "unchanged",
     "element": "context Ordering",
     "uri": "df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT",
+    "element_ref": {
+      "kind": "context",
+      "label": "context Ordering",
+      "uri": "df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT",
+      "paths": [
+        "contexts/ordering/context.yaml"
+      ]
+    },
     "also": [],
-    "files": []
+    "also_refs": [],
+    "files": [],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
   },
   "problems": [],
   "next": [

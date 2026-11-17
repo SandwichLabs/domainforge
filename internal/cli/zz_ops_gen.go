@@ -516,8 +516,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&flagType, "type", "", "its type")
-		cmd.Flags().BoolVar(&flagRequired, "required", false, "whether it is required (--required=false clears)")
-		cmd.Flags().BoolVar(&flagIdentity, "identity", false, "whether it is the object's identity (--identity=false clears)")
+		cmd.Flags().BoolVar(&flagRequired, "required", false, "whether it is required (false clears)")
+		cmd.Flags().BoolVar(&flagIdentity, "identity", false, "whether it is the object's identity (false clears)")
 		cmd.Flags().StringVar(&flagDescription, "description", "", "what it holds; empty clears")
 		cmd.Flags().StringVar(&flagSchema, "schema", "", "its schema.org property; empty clears")
 		cmd.Flags().BoolVar(&flagCustom, "custom", false, "deliberately unmapped (true also clears the mapping)")
@@ -553,8 +553,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.ObjectFieldMv(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Before, "before", "", "put it just before this field of the same object")
-		cmd.Flags().StringVar(&in.After, "after", "", "put it just after this field of the same object")
+		cmd.Flags().StringVar(&in.Before, "before", "", "put it just before this field of the same object (its name, or Context.Object.field)")
+		cmd.Flags().StringVar(&in.After, "after", "", "put it just after this field of the same object (its name, or Context.Object.field)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "object", "field").AddCommand(cmd)
 	}
@@ -645,8 +645,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&flagDefinition, "definition", "", "what it means; empty clears")
-		cmd.Flags().StringArrayVar(&flagSynonyms, "synonym", nil, "replace the synonyms (repeat the flag; --synonym '' clears)")
-		cmd.Flags().StringArrayVar(&flagForbidden, "forbidden", nil, "replace the forbidden words (repeat the flag; --forbidden '' clears)")
+		cmd.Flags().StringArrayVar(&flagSynonyms, "synonym", nil, "replace the synonyms (an empty one clears)")
+		cmd.Flags().StringArrayVar(&flagForbidden, "forbidden", nil, "replace the forbidden words (an empty one clears)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "term").AddCommand(cmd)
 	}
@@ -760,7 +760,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&flagTitle, "title", "", "a short title")
 		cmd.Flags().StringVar(&flagBody, "body", "", "the requirement's text; empty clears")
 		cmd.Flags().StringVar(&flagStatus, "status", "", "draft, accepted, done or dropped")
-		cmd.Flags().StringArrayVar(&flagAcceptance, "acceptance", nil, "replace the acceptance criteria (repeat the flag; --acceptance '' clears)")
+		cmd.Flags().StringArrayVar(&flagAcceptance, "acceptance", nil, "replace the acceptance criteria (an empty one clears)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "req").AddCommand(cmd)
 	}
@@ -832,7 +832,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.SchemaUnmapIn
 		cmd := &cobra.Command{
 			Use:         "unmap <target>",
-			Short:       "Remove an object's or field's schema.org mapping; --custom marks a field deliberately unmapped",
+			Short:       "Remove an object's or field's schema.org mapping, optionally marking a field custom (deliberately unmapped)",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "schema.unmap", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -891,7 +891,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field, term, requirement or relation")
 		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal; without it nothing is removed and the problems it would leave are listed")
-		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes and the problems they would leave, without writing (needs no --yes)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes and the problems they would leave, without writing (needs no yes)")
 		group(root).AddCommand(cmd)
 	}
 }

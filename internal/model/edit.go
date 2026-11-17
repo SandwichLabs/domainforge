@@ -380,3 +380,7 @@ func FindByFragment(p *Project, frag string) (c *Context, o *Object, f *Field, t
 	}
 	return nil, nil, nil, nil
 }
+
+// FieldLocation is where validation locates a problem about field f of o:
+// its file and line, then the element (Order.total).
+func FieldLocation(c *Context, o *Object, f *Field) string { return fieldLoc(c, o, f) }

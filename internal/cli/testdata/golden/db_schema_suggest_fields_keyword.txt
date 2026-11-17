@@ -1,7 +1,7 @@
 Ordering.Order as schema:Order (keyword):
-  id        uuid                                    schema:paymentDueDate 0.10
-  customer  ref Customer    schema:customer         schema:customer 1.00
-  lines     list OrderLine  schema:orderedItem      schema:orderedItem 0.30
-  total     Money           schema:totalPaymentDue  
-  status    string          schema:orderStatus      schema:orderStatus 0.72, schema:paymentDueDate 0.10
-  placedAt  datetime        schema:orderDate        
+  id        uuid                                
+  customer  ref Customer    schema:customer     schema:customer 1.00
+  lines     list OrderLine  schema:orderedItem  schema:orderedItem 0.40
+  total     Money           custom              
+  status    string          schema:orderStatus  schema:orderStatus 0.57
+  placedAt  datetime        schema:orderDate    

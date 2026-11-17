@@ -43,6 +43,9 @@ type Options struct {
 	IDs model.IDs
 	// Interactive is true when stdin is a terminal.
 	Interactive bool
+	// StderrTerminal is true when stderr is a terminal: the CLI asks
+	// questions there (confirming a removal) only then.
+	StderrTerminal bool
 	// NoConfigFiles skips reading config files (the browser has no disk).
 	NoConfigFiles bool
 	// Stdin is the MCP server's input.

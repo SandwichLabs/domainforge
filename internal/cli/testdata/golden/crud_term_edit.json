@@ -5,7 +5,16 @@
     "action": "updated",
     "element": "term Order",
     "uri": "df://com.example.checkout/glossary/Order#01M7N59SS6PJ04DZJ5AED0TV75",
+    "element_ref": {
+      "kind": "term",
+      "label": "term Order",
+      "uri": "df://com.example.checkout/glossary/Order#01M7N59SS6PJ04DZJ5AED0TV75",
+      "paths": [
+        "glossary.yaml"
+      ]
+    },
     "also": [],
+    "also_refs": [],
     "files": [
       {
         "op": "update",
@@ -13,7 +22,12 @@
         "added": 0,
         "removed": 1
       }
-    ]
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
   },
   "problems": [],
   "next": [

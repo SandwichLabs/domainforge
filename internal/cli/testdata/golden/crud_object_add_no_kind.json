@@ -5,7 +5,7 @@
     {
       "code": "model.bad_value",
       "severity": "error",
-      "message": "an object needs --kind: one of aggregate, entity, value_object, event, service",
+      "message": "an object needs a kind: one of aggregate, entity, value_object, event, service",
       "hint": "domainforge object add Ordering.Refund --kind aggregate"
     }
   ],

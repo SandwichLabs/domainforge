@@ -150,7 +150,7 @@
                 "name": "sku",
                 "type": "string",
                 "required": true,
-                "schema": "schema:sku",
+                "custom": true,
                 "meta": {
                   "uri": "df://com.example.checkout/ordering/OrderLine/sku#01M7N59SS6CM50104QGENBFQMN"
                 }
@@ -243,7 +243,7 @@
               {
                 "name": "total",
                 "type": "Money",
-                "schema": "schema:totalPaymentDue",
+                "custom": true,
                 "meta": {
                   "uri": "df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC"
                 }
@@ -328,7 +328,7 @@
               {
                 "name": "method",
                 "type": "string",
-                "schema": "schema:paymentMethod",
+                "custom": true,
                 "enum": [
                   "card",
                   "bank_transfer"

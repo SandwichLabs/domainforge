@@ -17,7 +17,7 @@ fields:
     schema: schema:orderedItem
   - name: total
     type: Money
-    schema: schema:totalPaymentDue
+    custom: true
   - name: status
     type: string
     schema: schema:orderStatus

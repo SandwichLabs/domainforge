@@ -47,7 +47,7 @@ contexts:
           - {name: id, type: uuid, identity: true}
           - {name: customer, type: ref Customer, schema: schema:customer, required: true}
           - {name: lines, type: list OrderLine, required: true, schema: schema:orderedItem}
-          - {name: total, type: Money, schema: schema:totalPaymentDue}
+          - {name: total, type: Money, custom: true}
           - {name: status, type: string, enum: [draft, placed, paid, shipped, cancelled], schema: schema:orderStatus}
           - {name: placedAt, type: datetime, schema: schema:orderDate}
       - name: OrderLine
@@ -56,7 +56,7 @@ contexts:
         schema: schema:OrderItem
         fields:
           - {name: id, type: uuid, identity: true}
-          - {name: sku, type: string, required: true, schema: schema:sku}
+          - {name: sku, type: string, required: true, custom: true}
           - {name: quantity, type: integer, required: true, schema: schema:orderQuantity}
           - {name: price, type: Money, required: true}
       - name: Money
@@ -95,4 +95,4 @@ contexts:
           - {name: id, type: uuid, identity: true}
           - {name: orderId, type: ref Ordering.Order, required: true}
           - {name: amount, type: Ordering.Money, required: true}
-          - {name: method, type: string, enum: [card, bank_transfer], schema: schema:paymentMethod}
+          - {name: method, type: string, enum: [card, bank_transfer], custom: true}

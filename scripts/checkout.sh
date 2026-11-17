@@ -10,7 +10,8 @@
 # Usage: scripts/checkout.sh [path/to/domainforge]   (default dist/domainforge)
 # Needs jq. `task example` builds the binary and runs this.
 #
-# internal/cli/checkout_test.go runs the `df` lines between the markers
+# internal/cli/crud_test.go (TestCheckoutScript_BuildsTheExample) runs the
+# `df` lines between the markers
 # in-process and compares the result with the example file by file, so keep
 # each command on one line, with plain '…' or "…" quoting.
 set -eu
@@ -21,6 +22,10 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 DIR=$WORK/checkout
 mkdir "$DIR"
+# Keep the user's config and installed database out of it: mappings are then
+# unchecked (a warning), the same everywhere.
+export XDG_CONFIG_HOME="$WORK/config" XDG_DATA_HOME="$WORK/data"
+for v in $(env | sed -n 's/^\(DOMAINFORGE_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
 
 # Each step must succeed; its warnings (and the semantic errors of a model
 # built up one step at a time, like a ref to an object not added yet) are
@@ -51,13 +56,13 @@ df object field add Ordering.Order id uuid --identity
 df object field add Ordering.Order customer "ref Customer" --required --schema schema:customer
 df object field add Ordering.Order lines "list OrderLine" --required
 df schema map Ordering.Order.lines schema:orderedItem
-df object field add Ordering.Order total Money --schema schema:totalPaymentDue
+df object field add Ordering.Order total Money --custom
 df object field add Ordering.Order placedAt datetime --schema schema:orderDate
 df object field add Ordering.Order status string --enum draft,placed,paid,shipped,cancelled --schema schema:orderStatus
 df object field mv Ordering.Order.status --before placedAt
 df object add Ordering.OrderLine --kind entity --aggregate Order --schema schema:OrderItem
 df object field add Ordering.OrderLine id uuid --identity
-df object field add Ordering.OrderLine sku string --required --schema schema:sku
+df object field add Ordering.OrderLine sku string --required --custom
 df object field add Ordering.OrderLine quantity integer --required --schema schema:orderQuantity
 df object field add Ordering.OrderLine price Money --required
 df object add Ordering.Money --kind value_object --schema schema:MonetaryAmount
@@ -76,7 +81,8 @@ df req link REQ-002 Payments.Payment
 df object field add Payments.Payment id uuid --identity
 df object field add Payments.Payment orderId "ref Ordering.Order" --required
 df object field add Payments.Payment amount Ordering.Money --required
-df object field add Payments.Payment method string --enum card,bank_transfer --schema schema:paymentMethod
+df object field add Payments.Payment method string --enum card,bank_transfer
+df schema unmap Payments.Payment.method --custom
 # --- end ---
 
 fail() { echo "checkout: $*" >&2; exit 1; }

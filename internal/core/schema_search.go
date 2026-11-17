@@ -88,6 +88,19 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 	if err != nil {
 		return Result[SchemaSearchOut]{}, err
 	}
+	// --for names the object or field the search is for: it must exist.
+	var target *element
+	if strings.TrimSpace(in.For) != "" {
+		p, _, err := loadProject(d)
+		if err != nil {
+			return Result[SchemaSearchOut]{}, err
+		}
+		el, err := resolveMappable(p, in.For)
+		if err != nil {
+			return Result[SchemaSearchOut]{}, err
+		}
+		target = &el
+	}
 	if d.Schema == nil {
 		return Result[SchemaSearchOut]{}, fmt.Errorf("schema.search: no SchemaDB in Deps")
 	}
@@ -100,11 +113,19 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 		hits = []SchemaHit{}
 	}
 	next := []string{}
-	forRef := strings.TrimSpace(in.For)
+	forRef := ""
 	if len(hits) > 0 {
 		next = append(next, "domainforge schema show "+hits[0].ID)
-		if forRef != "" {
-			next = append(next, "domainforge schema map "+quote(forRef)+" "+hits[0].ID)
+	}
+	if target != nil {
+		forRef = strings.TrimPrefix(target.label(), target.kind+" ")
+		// The first hit of the kind the target maps to: a property for a
+		// field, a type for an object.
+		for _, h := range hits {
+			if (h.Kind == "property") == (target.kind == KindField) && h.Kind != "member" {
+				next = append(next, "domainforge schema map "+quote(forRef)+" "+h.ID)
+				break
+			}
 		}
 	}
 	return Result[SchemaSearchOut]{

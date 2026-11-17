@@ -5,7 +5,16 @@
     "action": "created",
     "element": "requirement REQ-003",
     "uri": "df://com.example.checkout/requirements/REQ-003",
+    "element_ref": {
+      "kind": "requirement",
+      "label": "requirement REQ-003",
+      "uri": "df://com.example.checkout/requirements/REQ-003",
+      "paths": [
+        "requirements.yaml"
+      ]
+    },
     "also": [],
+    "also_refs": [],
     "files": [
       {
         "op": "update",
@@ -13,7 +22,12 @@
         "added": 5,
         "removed": 0
       }
-    ]
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
   },
   "problems": [],
   "next": [

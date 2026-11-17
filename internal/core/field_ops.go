@@ -33,7 +33,7 @@ func ObjectFieldAdd() Op[FieldAddIn, EditOut] {
 				return Result[EditOut]{}, err
 			}
 			if in.Custom && in.Schema != "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a field is either mapped (--schema) or custom (--custom), not both", "")
+				return Result[EditOut]{}, usage(CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
 			}
 			name := strings.TrimSpace(in.Name)
 			var c *model.Context
@@ -68,7 +68,7 @@ func ObjectFieldAdd() Op[FieldAddIn, EditOut] {
 			if f.Schema == "" && !f.Custom {
 				next = append(next, "domainforge schema suggest "+quote(objRef(c, o)))
 			}
-			res := e.result(in.DryRun, ActionCreated, fieldLabel(c, o, f), model.FieldURI(e.p, c, o, f), nil, next)
+			res := e.result(in.DryRun, ActionCreated, fieldEl(c, o, f).ref(e.p), nil, next)
 			res.Problems = uncheckedWarning(m, res.Problems)
 			return res, nil
 		},
@@ -90,8 +90,8 @@ func checkType(s string) (string, error) {
 type FieldEditIn struct {
 	Field       string    `json:"field" arg:"field" jsonschema:"the field: Context.Object.field"`
 	Type        *string   `json:"type,omitempty" flag:"type" jsonschema:"its type"`
-	Required    *bool     `json:"required,omitempty" flag:"required" jsonschema:"whether it is required (--required=false clears)"`
-	Identity    *bool     `json:"identity,omitempty" flag:"identity" jsonschema:"whether it is the object's identity (--identity=false clears)"`
+	Required    *bool     `json:"required,omitempty" flag:"required" jsonschema:"whether it is required (false clears)"`
+	Identity    *bool     `json:"identity,omitempty" flag:"identity" jsonschema:"whether it is the object's identity (false clears)"`
 	Description *string   `json:"description,omitempty" flag:"description" jsonschema:"what it holds; empty clears"`
 	Schema      *string   `json:"schema,omitempty" flag:"schema" jsonschema:"its schema.org property; empty clears"`
 	Custom      *bool     `json:"custom,omitempty" flag:"custom" jsonschema:"deliberately unmapped (true also clears the mapping)"`
@@ -123,7 +123,7 @@ func ObjectFieldEdit() Op[FieldEditIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			res := e.result(in.DryRun, ActionUpdated, fieldLabel(c, o, f), model.FieldURI(e.p, c, o, f), nil,
+			res := e.result(in.DryRun, ActionUpdated, fieldEl(c, o, f).ref(e.p), nil,
 				[]string{"domainforge object show " + quote(objRef(c, o))})
 			res.Problems = uncheckedWarning(m, res.Problems)
 			return res, nil
@@ -135,10 +135,10 @@ func ObjectFieldEdit() Op[FieldEditIn, EditOut] {
 // type in canonical form.
 func (in FieldEditIn) check() (string, error) {
 	if in.Type == nil && in.Required == nil && in.Identity == nil && in.Description == nil && in.Schema == nil && in.Custom == nil && in.Enum == nil {
-		return "", usage(CodeNothingToChange, "give at least one of --type, --required, --identity, --description, --schema, --custom, --enum", "")
+		return "", usage(CodeNothingToChange, "give at least one of type, required, identity, description, schema, custom, enum", "")
 	}
 	if in.Custom != nil && *in.Custom && in.Schema != nil && strings.TrimSpace(*in.Schema) != "" {
-		return "", usage(CodeBadValue, "a field is either mapped (--schema) or custom (--custom), not both", "")
+		return "", usage(CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
 	}
 	if in.Type == nil {
 		return "", nil
@@ -220,8 +220,8 @@ func ObjectFieldRm() Op[FieldRmIn, EditOut] {
 // FieldMvIn reorders a field.
 type FieldMvIn struct {
 	Field  string `json:"field" arg:"field" jsonschema:"the field to move: Context.Object.field"`
-	Before string `json:"before,omitempty" flag:"before" jsonschema:"put it just before this field of the same object"`
-	After  string `json:"after,omitempty" flag:"after" jsonschema:"put it just after this field of the same object"`
+	Before string `json:"before,omitempty" flag:"before" jsonschema:"put it just before this field of the same object (its name, or Context.Object.field)"`
+	After  string `json:"after,omitempty" flag:"after" jsonschema:"put it just after this field of the same object (its name, or Context.Object.field)"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -231,7 +231,7 @@ func ObjectFieldMv() Op[FieldMvIn, EditOut] {
 		Meta: Meta{Name: "object.field.mv", Path: []string{"object", "field", "mv"}, Summary: "Reorder a field: put it before or after another field of the same object"},
 		Run: func(ctx context.Context, d Deps, in FieldMvIn) (Result[EditOut], error) {
 			if (in.Before == "") == (in.After == "") {
-				return Result[EditOut]{}, usage(CodeBadValue, "give exactly one of --before and --after", "")
+				return Result[EditOut]{}, usage(CodeBadValue, "give exactly one of before and after", "")
 			}
 			var c *model.Context
 			var o *model.Object
@@ -243,6 +243,17 @@ func ObjectFieldMv() Op[FieldMvIn, EditOut] {
 				}
 				name := strings.TrimSpace(in.Before + in.After)
 				other := model.FieldNamed(o, name)
+				if strings.Contains(name, ".") || strings.HasPrefix(name, model.URIScheme) {
+					// A qualified field (Ctx.Obj.field): it must be o's.
+					oc, oo, of, err := findField(p, name)
+					if err != nil {
+						return err
+					}
+					if oo != o {
+						return usage(CodeBadReference, fmt.Sprintf("%s is not a field of %s; fields move within their object", fieldLabel(oc, oo, of), objLabel(c, o)), "")
+					}
+					other = of
+				}
 				if other == nil {
 					return notFound(fmt.Sprintf("field %s.%s.%s", c.Name, o.Name, name), "domainforge object show "+quote(objRef(c, o)))
 				}
@@ -251,7 +262,7 @@ func ObjectFieldMv() Op[FieldMvIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionMoved, fieldLabel(c, o, f), model.FieldURI(e.p, c, o, f), nil,
+			return e.result(in.DryRun, ActionMoved, fieldEl(c, o, f).ref(e.p), nil,
 				[]string{"domainforge object show " + quote(objRef(c, o))}), nil
 		},
 	}

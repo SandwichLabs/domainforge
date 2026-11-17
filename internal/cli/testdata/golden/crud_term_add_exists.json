@@ -5,7 +5,7 @@
     {
       "code": "model.exists",
       "severity": "error",
-      "message": "term Order already exists; pass --if-not-exists to accept that",
+      "message": "term Order already exists",
       "hint": "domainforge term show Order"
     }
   ],

@@ -16,7 +16,8 @@ import (
 
 // Lookup implements core.SchemaDB: which of ids the database has.
 func (db *DB) Lookup(ctx context.Context, ids []string) (core.TermSet, error) {
-	out := core.TermSet{Version: db.meta[MetaSchemaOrg], Found: map[string]bool{}, Kinds: map[string]string{}}
+	out := core.TermSet{Version: db.meta[MetaSchemaOrg], Found: map[string]bool{}, Kinds: map[string]string{},
+		Domains: map[string][]string{}, Ancestors: map[string][]string{}}
 	for start := 0; start < len(ids); start += 500 {
 		chunk := ids[start:min(start+500, len(ids))]
 		args := make([]any, len(chunk))
@@ -42,7 +43,38 @@ func (db *DB) Lookup(ctx context.Context, ids []string) (core.TermSet, error) {
 			return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
 		}
 	}
+	if err := db.lookupStructure(ctx, &out); err != nil {
+		return core.TermSet{}, err
+	}
 	return out, nil
+}
+
+// lookupStructure fills a TermSet's Domains (for its properties) and
+// Ancestors (for its types). Both come from local tables.
+func (db *DB) lookupStructure(ctx context.Context, out *core.TermSet) error {
+	for id, kind := range out.Kinds {
+		var err error
+		switch kind {
+		case "property":
+			rows, qerr := db.sql.QueryContext(ctx, `SELECT type FROM domains WHERE property = ? ORDER BY type`, id)
+			if qerr != nil {
+				return fmt.Errorf("look up domains: %w", qerr)
+			}
+			out.Domains[id], err = scanIDs(rows)
+		case "type", "enumeration", "datatype":
+			rows, qerr := db.sql.QueryContext(ctx, `
+				WITH RECURSIVE anc(id) AS (SELECT ? UNION SELECT p.parent FROM parents p JOIN anc ON p.child = anc.id)
+				SELECT id FROM anc ORDER BY id`, id)
+			if qerr != nil {
+				return fmt.Errorf("look up supertypes: %w", qerr)
+			}
+			out.Ancestors[id], err = scanIDs(rows)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // Show implements core.SchemaDB.
