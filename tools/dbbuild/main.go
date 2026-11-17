@@ -3,14 +3,19 @@
 // Command dbbuild builds the schema.org database that `domainforge db pull`
 // installs, in the bucket layout CI uploads:
 //
-//	<out>/v1/schemaorg-<version>.db       the database, for local use
-//	<out>/v1/schemaorg-<version>.db.zst   what clients download
-//	<out>/v1/manifest.json                upload this last
+//	<out>/v1/schemaorg-<version>.db                 the database, for local use
+//	<out>/v1/schemaorg-<version>-<sha12>.db.zst     what clients download
+//	<out>/v1/manifest.json                          upload this last
+//
+// The download is named after its own hash, so the bucket can cache it
+// forever: rebuilding a version (built_at changes the bytes) publishes a new
+// file instead of overwriting one that edge caches still hold.
 //
 // Usage:
 //
 //	go run ./tools/dbbuild -model path/to/embeddinggemma-2-Q8_0.gguf
 //	go run ./tools/dbbuild -keyword-only   # no vectors, no model needed
+//	go run ./tools/dbbuild -model … -base-manifest https://domainforge.sandwichlabs.dev/data/v1/manifest.json
 package main
 
 import (
@@ -26,6 +31,7 @@ import (
 	"os"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -56,6 +62,7 @@ type options struct {
 	dims                          int
 	libDir, device                string
 	keywordOnly                   bool
+	baseManifest                  string
 }
 
 func main() {
@@ -69,8 +76,9 @@ func main() {
 	flag.StringVar(&o.sha, "model-sha256", defaultModelSHA256, "expected SHA-256 of -model")
 	flag.IntVar(&o.dims, "dims", defaultDims, "embedding dimensions")
 	flag.StringVar(&o.libDir, "lib-dir", filepath.Join(".cache", "llama.cpp"), "llama.cpp library directory")
-	flag.StringVar(&o.device, "device", "auto", "llama.cpp backend: auto, cpu, metal, cuda, vulkan, rocm")
+	flag.StringVar(&o.device, "device", "cpu", "llama.cpp backend: auto, cpu, metal, cuda, vulkan, rocm")
 	flag.BoolVar(&o.keywordOnly, "keyword-only", false, "build without vectors")
+	flag.StringVar(&o.baseManifest, "base-manifest", "", "published manifest (file or URL) whose other releases to keep; a 404 means none")
 	flag.Parse()
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
@@ -128,7 +136,11 @@ func run(ctx context.Context, o options) error {
 	if err != nil {
 		return err
 	}
-	if err := writeManifest(dir, rel); err != nil {
+	base, err := loadManifest(ctx, o.baseManifest, filepath.Join(dir, schemadb.ManifestName))
+	if err != nil {
+		return err
+	}
+	if err := writeManifest(dir, base, rel); err != nil {
 		return err
 	}
 	fmt.Fprintf(os.Stderr, "wrote %s (%d bytes compressed, sha256 %s)\n", rel.Path, rel.Bytes, rel.SHA256)
@@ -153,9 +165,14 @@ func loadModel(ctx context.Context, o options) (embed.Embedder, error) {
 	return kronk.New(ctx, ko)
 }
 
+var errNotFound = errors.New("not found")
+
 func read(ctx context.Context, src string) ([]byte, error) {
 	if !strings.HasPrefix(src, "https://") && !strings.HasPrefix(src, "http://") {
 		b, err := os.ReadFile(src)
+		if errors.Is(err, os.ErrNotExist) {
+			return nil, fmt.Errorf("read %s: %w", src, errNotFound)
+		}
 		if err != nil {
 			return nil, fmt.Errorf("read %s: %w", src, err)
 		}
@@ -170,6 +187,9 @@ func read(ctx context.Context, src string) ([]byte, error) {
 		return nil, fmt.Errorf("download %s: %w", src, err)
 	}
 	defer func() { _ = resp.Body.Close() }()
+	if resp.StatusCode == http.StatusNotFound {
+		return nil, fmt.Errorf("download %s: %w", src, errNotFound)
+	}
 	if resp.StatusCode != http.StatusOK {
 		return nil, fmt.Errorf("download %s: HTTP %d", src, resp.StatusCode)
 	}
@@ -187,12 +207,13 @@ func compress(dbPath, version string, builtAt time.Time) (schemadb.Release, erro
 		return schemadb.Release{}, fmt.Errorf("open %s: %w", dbPath, err)
 	}
 	defer func() { _ = in.Close() }()
-	zPath := dbPath + ".zst"
-	out, err := os.Create(zPath)
+	tmpPath := dbPath + ".zst.tmp"
+	out, err := os.Create(tmpPath)
 	if err != nil {
-		return schemadb.Release{}, fmt.Errorf("create %s: %w", zPath, err)
+		return schemadb.Release{}, fmt.Errorf("create %s: %w", tmpPath, err)
 	}
 	defer func() { _ = out.Close() }()
+	defer func() { _ = os.Remove(tmpPath) }()
 	h := sha256.New()
 	zw, err := zstd.NewWriter(io.MultiWriter(out, h), zstd.WithEncoderLevel(zstd.SpeedBestCompression))
 	if err != nil {
@@ -206,30 +227,64 @@ func compress(dbPath, version string, builtAt time.Time) (schemadb.Release, erro
 	}
 	st, err := out.Stat()
 	if err != nil {
-		return schemadb.Release{}, fmt.Errorf("stat %s: %w", zPath, err)
+		return schemadb.Release{}, fmt.Errorf("stat %s: %w", tmpPath, err)
+	}
+	if err := out.Close(); err != nil {
+		return schemadb.Release{}, fmt.Errorf("write %s: %w", tmpPath, err)
+	}
+	sum := hex.EncodeToString(h.Sum(nil))
+	zPath := filepath.Join(filepath.Dir(dbPath), ReleaseName(version, sum))
+	if err := os.Rename(tmpPath, zPath); err != nil {
+		return schemadb.Release{}, fmt.Errorf("rename %s: %w", tmpPath, err)
 	}
 	return schemadb.Release{
-		SchemaOrgVersion: version, Path: filepath.Base(zPath), SHA256: hex.EncodeToString(h.Sum(nil)),
+		SchemaOrgVersion: version, Path: filepath.Base(zPath), SHA256: sum,
 		Bytes: st.Size(), BuiltAt: builtAt.UTC().Format(time.RFC3339),
 	}, nil
 }
 
-// writeManifest adds or replaces rel in dir's manifest and makes it latest
-// when it is the newest version.
-func writeManifest(dir string, rel schemadb.Release) error {
-	path := filepath.Join(dir, schemadb.ManifestName)
+// ReleaseName is the published name of a compressed database.
+func ReleaseName(version, sha string) string {
+	return fmt.Sprintf("schemaorg-%s-%s.db.zst", version, sha[:12])
+}
+
+// loadManifest reads the manifest to merge into: src when set (a published
+// one; HTTP 404 or a missing file mean nothing is published yet), otherwise
+// the local one from an earlier build.
+func loadManifest(ctx context.Context, src, local string) (schemadb.Manifest, error) {
 	man := schemadb.Manifest{Format: schemadb.FormatVersion}
-	if b, err := os.ReadFile(path); err == nil {
-		if err := json.Unmarshal(b, &man); err != nil {
-			return fmt.Errorf("read %s: %w", path, err)
-		}
+	if src == "" {
+		src = local
 	}
+	b, err := read(ctx, src)
+	if errors.Is(err, errNotFound) {
+		return man, nil
+	}
+	if err != nil {
+		return man, err
+	}
+	if err := json.Unmarshal(b, &man); err != nil {
+		return man, fmt.Errorf("read %s: %w", src, err)
+	}
+	if man.Format != schemadb.FormatVersion {
+		return man, fmt.Errorf("%s is format %d, want %d", src, man.Format, schemadb.FormatVersion)
+	}
+	return man, nil
+}
+
+// writeManifest adds or replaces rel in man, makes it latest when it is the
+// newest version, and writes the result to dir.
+func writeManifest(dir string, man schemadb.Manifest, rel schemadb.Release) error {
+	path := filepath.Join(dir, schemadb.ManifestName)
 	kept := []schemadb.Release{rel}
 	for _, r := range man.Databases {
 		if r.SchemaOrgVersion != rel.SchemaOrgVersion {
 			kept = append(kept, r)
 		}
 	}
+	slices.SortFunc(kept, func(a, b schemadb.Release) int {
+		return schemadb.CompareVersions(b.SchemaOrgVersion, a.SchemaOrgVersion)
+	})
 	man.Databases = kept
 	if man.Latest == "" || schemadb.CompareVersions(rel.SchemaOrgVersion, man.Latest) >= 0 {
 		man.Latest = rel.SchemaOrgVersion

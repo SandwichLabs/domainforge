@@ -33,6 +33,8 @@ const (
 	EnvPrefix = "DOMAINFORGE"
 	// ProjectFile is the project file at a project's root.
 	ProjectFile = "domainforge.yaml"
+	// DefaultDBURL is where `db pull` finds <url>/v1/manifest.json.
+	DefaultDBURL = "https://domainforge.sandwichlabs.dev/data"
 )
 
 // Output formats.
@@ -137,9 +139,9 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("output", OutputText)
 	v.SetDefault("no_input", !src.Interactive)
 	v.SetDefault("offline", false)
-	// db.url stays empty until the bucket domain is decided (plan open
-	// question 1); phase 1 fills it in.
-	v.SetDefault("db.url", "")
+	// The bucket behind this serves <db.url>/v1/manifest.json and the
+	// databases it lists (deploy/data).
+	v.SetDefault("db.url", DefaultDBURL)
 	v.SetDefault("db.dir", filepath.Join(DataDir(), "db"))
 	v.SetDefault("db.auto_pull", true)
 	v.SetDefault("embed.provider", "kronk")
@@ -147,7 +149,9 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("embed.dir", filepath.Join(DataDir(), "models"))
 	v.SetDefault("embed.auto_pull", true)
 	v.SetDefault("embed.lib_version", "") // empty: the version pinned by this release
-	v.SetDefault("embed.device", "auto")
+	// cpu, not auto: auto lets llama.cpp pick a GPU bundle, which can be a
+	// 1.2 GB download (ROCm) to embed one short query.
+	v.SetDefault("embed.device", "cpu")
 	v.SetDefault("embed.url", "")
 	v.SetDefault("tui.theme", "auto")
 	v.SetDefault("tui.mouse", true)

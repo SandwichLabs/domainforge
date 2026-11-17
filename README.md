@@ -14,8 +14,9 @@ It is one Go core behind four front ends:
 
 > **Status: phase 1 (schema database and search).** `schema search`, `show`
 > and `tree`, and the `db` and `model` commands work against a locally built
-> database. There is no public download location yet, so `db.url` is unset
-> and you install a database with `db pull --from` (see below).
+> database. `db.url` defaults to `https://domainforge.sandwichlabs.dev/data`
+> (`deploy/data`), which is not live yet; until it is, install a database with
+> `db pull --from` (see below).
 
 ## Build
 
@@ -34,7 +35,7 @@ EmbeddingGemma 2 GGUF; `-keyword-only` skips it.
 
 ```sh
 task db:build MODEL=path/to/embeddinggemma-2-Q8_0.gguf   # dist/db/v1/
-./dist/domainforge db pull --from dist/db/v1/schemaorg-30.1.db.zst
+./dist/domainforge db pull --from dist/db/v1/schemaorg-30.1.db
 ./dist/domainforge model pull     # 310 MB model + llama.cpp libraries
 ./dist/domainforge schema search "customer purchase with line items"
 ./dist/domainforge schema show Order

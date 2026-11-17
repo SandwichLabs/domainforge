@@ -44,7 +44,7 @@ func (m *Manager) open(ctx context.Context, src string) (io.ReadCloser, int64, e
 		if resp.StatusCode != http.StatusOK {
 			_ = resp.Body.Close()
 			return nil, 0, contract.Fail(contract.ExitUnavailable, "download.failed",
-				fmt.Sprintf("cannot download %s: HTTP %d", src, resp.StatusCode), "")
+				fmt.Sprintf("cannot download %s: HTTP %d", src, resp.StatusCode), "use --from with a local file")
 		}
 		return resp.Body, resp.ContentLength, nil
 	}
