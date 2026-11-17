@@ -17,6 +17,12 @@ It is one Go core behind four front ends:
 > database. There is no public download location yet (`deploy/data` is ready
 > for the distribution pass), so set `db.url` to an internal mirror or install
 > a database with `db pull --from` (see below).
+>
+> Phase 2 (the project model) has begun: the YAML project format
+> ([docs/project-format.md](docs/project-format.md)) can be loaded, validated
+> and saved as a library, and `examples/checkout/` is a project in that
+> layout. The commands that use it (`init`, `validate`, `apply`, `export`)
+> come next.
 
 ## Build
 

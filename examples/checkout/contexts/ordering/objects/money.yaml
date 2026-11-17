@@ -1,0 +1,17 @@
+name: Money
+kind: value_object
+schema: schema:MonetaryAmount
+fields:
+  - name: amount
+    type: decimal
+    required: true
+    schema: schema:value
+  - name: currency
+    type: string
+    required: true
+    schema: schema:currency
+meta: # written by DomainForge; do not edit
+  uri: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+  fields:
+    amount: df://com.example.checkout/ordering/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F
+    currency: df://com.example.checkout/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R

@@ -1,0 +1,29 @@
+name: OrderLine
+kind: entity
+aggregate: Order
+schema: schema:OrderItem
+fields:
+  - name: id
+    type: uuid
+    identity: true
+  - name: sku
+    type: string
+    required: true
+    schema: schema:sku
+  - name: quantity
+    type: integer
+    required: true
+    schema: schema:orderQuantity
+  - name: price
+    type: Money
+    required: true
+meta: # written by DomainForge; do not edit
+  uri: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
+  fields:
+    id: df://com.example.checkout/ordering/OrderLine/id#01M7N59SS6WYQ8YQBPA4YQ54B9
+    sku: df://com.example.checkout/ordering/OrderLine/sku#01M7N59SS6CM50104QGENBFQMN
+    quantity: df://com.example.checkout/ordering/OrderLine/quantity#01M7N59SS63G1CPTJZQBWFDKPC
+    price: df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE
+  refs:
+    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6

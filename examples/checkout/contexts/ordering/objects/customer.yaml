@@ -1,0 +1,21 @@
+name: Customer
+kind: aggregate
+schema: schema:Person
+fields:
+  - name: id
+    type: uuid
+    identity: true
+  - name: name
+    type: string
+    required: true
+    schema: schema:name
+  - name: email
+    type: email
+    required: true
+    schema: schema:email
+meta: # written by DomainForge; do not edit
+  uri: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
+  fields:
+    id: df://com.example.checkout/ordering/Customer/id#01M7N59SS652P7SJTTA6ZXJP5A
+    name: df://com.example.checkout/ordering/Customer/name#01M7N59SS6B2HDDGZAMF6GCTEE
+    email: df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6

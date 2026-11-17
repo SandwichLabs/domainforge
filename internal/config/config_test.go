@@ -270,3 +270,12 @@ func TestLoad_ConfigFileFromEnv(t *testing.T) {
 	require.Error(t, err, "a named file must exist")
 	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 }
+
+// A project's domainforge.yaml also holds the model's project: and meta:
+// keys; the config layer ignores them.
+func TestLoad_AcceptsAModelProjectFile(t *testing.T) {
+	isolate(t)
+	cfg, err := Load(viper.New(), Sources{ProjectDir: "../../examples/checkout", Interactive: true})
+	require.NoError(t, err)
+	assert.Equal(t, OutputText, cfg.Output)
+}

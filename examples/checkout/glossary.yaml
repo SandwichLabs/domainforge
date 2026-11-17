@@ -1,0 +1,14 @@
+terms:
+  - name: Order
+    definition: A customer's request to buy one or more products.
+    synonyms: [Purchase]
+    forbidden: [Basket]
+  - name: Customer
+    definition: A person or organization that places orders.
+  - name: Payment
+    definition: Money moved from a customer to settle an order.
+meta: # written by DomainForge; do not edit
+  terms:
+    Order: df://com.example.checkout/glossary/Order#01M7N59SS6PJ04DZJ5AED0TV75
+    Customer: df://com.example.checkout/glossary/Customer#01M7N59SS6C6K0AXZEDXNR7FWR
+    Payment: df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV

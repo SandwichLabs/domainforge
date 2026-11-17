@@ -35,7 +35,8 @@ internal/
   embed/              Embedder seam, prompt formats, Fake for tests
   embed/openai/       OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
-  store/              project files (phase 2); today only the os.Root Files seam (!js)
+  model/              project model: types, ULIDs, meta URIs, load/save of the YAML project, resolve, validate; plain Go
+  store/              native core.Files: os.Root, WriteFile creates parent dirs (!js)
 tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
@@ -89,6 +90,14 @@ These follow Slaw (`../vibe`) and deli:
 - The model a database needs (ID, SHA-256, URL, dims) lives in the database's meta table, not the manifest.
 - Tests never need the real model: `embed.Fake` plus `internal/schemaorg/testdata/mini.jsonld` build a fixture database.
 - MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
+
+## Project model
+
+- `docs/project-format.md` is the spec; `internal/model` implements it and `examples/checkout/` is a project in the layout. Tests load, validate and byte-compare it.
+- `model` must not import `core` (core will import it): it reads `fs.FS` and writes `model.FS`, the same shape as `core.Files`.
+- Writes are deterministic and skip unchanged files. Model files are machine-formatted (comments are not kept); `domainforge.yaml` is edited in place, `project:` and `meta:` only.
+- Identity is the URI fragment (ULID; `REQ-nnn` for requirements). New identities come from a `model.IDs` passed to `Save`; tests use a fixed clock and a seeded ChaCha8.
+- Editing the example by hand: write it without `meta:` changes, then load and save it once (`model.Load` + `model.Save` with `model.SystemULIDs()`) so `meta:` stays canonical.
 
 ## Things that are easy to get wrong here
 

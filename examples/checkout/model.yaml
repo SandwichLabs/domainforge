@@ -1,6 +1,7 @@
-# The checkout example as one apply document (docs/project-format.md).
-# meta: sections are omitted: apply generates the URIs, and export writes
-# them back.
+# The checkout example as one apply document (docs/project-format.md): the
+# same model as the project files beside it. meta: sections are omitted:
+# apply generates the URIs, and export writes them back. The project loader
+# ignores this file.
 project:
   name: Checkout
   namespace: com.example.checkout
@@ -35,6 +36,7 @@ contexts:
       - to: Payments
         kind: customer_supplier
         role: downstream
+        note: Ordering asks Payments to charge an order.
     objects:
       - name: Order
         kind: aggregate
@@ -79,6 +81,11 @@ contexts:
 
   - name: Payments
     description: Charging customers and recording the result.
+    relations:
+      - to: Ordering
+        kind: customer_supplier
+        role: upstream
+        note: Payments charges the orders Ordering places.
     objects:
       - name: Payment
         kind: aggregate

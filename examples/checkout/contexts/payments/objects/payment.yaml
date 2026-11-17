@@ -1,0 +1,29 @@
+name: Payment
+kind: aggregate
+schema: schema:PayAction
+requirements: [REQ-002]
+fields:
+  - name: id
+    type: uuid
+    identity: true
+  - name: orderId
+    type: ref Ordering.Order
+    required: true
+  - name: amount
+    type: Ordering.Money
+    required: true
+  - name: method
+    type: string
+    schema: schema:paymentMethod
+    enum: [card, bank_transfer]
+meta: # written by DomainForge; do not edit
+  uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
+  fields:
+    id: df://com.example.checkout/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR
+    orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
+    amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
+    method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+  refs:
+    Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+    REQ-002: df://com.example.checkout/requirements/REQ-002

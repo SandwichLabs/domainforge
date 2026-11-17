@@ -1,0 +1,170 @@
+package model
+
+import (
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+const minimalProject = "project:\n  name: Shop\n  namespace: com.example.shop\n"
+
+func withProject(files map[string]string) *memFS {
+	if _, ok := files[ProjectFile]; !ok {
+		files[ProjectFile] = minimalProject
+	}
+	return newMemFS(files)
+}
+
+func loadProblems(t *testing.T, fsys *memFS) []contract.Problem {
+	t.Helper()
+	p, err := Load(fsys)
+	require.Error(t, err)
+	assert.Nil(t, p)
+	var ce *contract.Error
+	require.ErrorAs(t, err, &ce)
+	return ce.Problems
+}
+
+func TestLoad_RefusesADirectoryThatIsNotAProject(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"no domainforge.yaml": {},
+		"tool config only":    {ProjectFile: "offline: true\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, err := Load(newMemFS(files))
+			require.Error(t, err)
+			assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
+			assert.Equal(t, CodeProjectNotFound, contract.ProblemsOf(err)[0].Code)
+			assert.Equal(t, "domainforge init", contract.ProblemsOf(err)[0].Hint)
+		})
+	}
+}
+
+// Every unreadable file is reported with file:line, together, and nothing
+// panics.
+func TestLoad_ReportsParseErrorsWithLocations(t *testing.T) {
+	cases := []struct {
+		name     string
+		files    map[string]string
+		location string
+		contains string
+	}{
+		{"syntax error", map[string]string{GlossaryFile: "terms:\n  - name: A\n   bad: [\n"}, GlossaryFile + ":", "glossary.yaml"},
+		{"unknown key", map[string]string{"contexts/a/context.yaml": "name: A\nsummary: typo\n"}, "contexts/a/context.yaml:2", `unknown key "summary"`},
+		{"unknown field key", map[string]string{
+			"contexts/a/context.yaml":       "name: A\n",
+			"contexts/a/objects/order.yaml": "name: Order\nkind: aggregate\nfields:\n  - name: id\n    mandatory: true\n",
+		}, "contexts/a/objects/order.yaml:5", `unknown key "mandatory"`},
+		{"wrong shape", map[string]string{RequirementsFile: "requirements:\n  id: REQ-001\n"}, RequirementsFile + ":2", "must be a list"},
+		{"bad bool", map[string]string{
+			"contexts/a/context.yaml":   "name: A\n",
+			"contexts/a/objects/o.yaml": "name: O\nkind: entity\nfields:\n  - name: id\n    identity: maybe\n",
+		}, "contexts/a/objects/o.yaml:5", "true or false"},
+		{"duplicate key", map[string]string{"contexts/a/context.yaml": "name: A\nname: B\n"}, "contexts/a/context.yaml:2", `sets "name" twice`},
+		{"unknown project key", map[string]string{ProjectFile: minimalProject + "  owner: me\n"}, ProjectFile + ":4", `unknown key "owner"`},
+		{"objects without context.yaml", map[string]string{"contexts/a/objects/o.yaml": "name: O\n"}, "contexts/a", "no context.yaml"},
+		{"top level not a mapping", map[string]string{GlossaryFile: "- a\n"}, GlossaryFile + ":1", "must be a mapping"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			probs := loadProblems(t, withProject(c.files))
+			require.NotEmpty(t, probs)
+			assert.Equal(t, CodeParseError, probs[0].Code)
+			assert.Equal(t, contract.SeverityError, probs[0].Severity)
+			assert.Contains(t, probs[0].Location, c.location)
+			assert.Contains(t, probs[0].Message, c.contains)
+		})
+	}
+}
+
+func TestLoad_ReportsEveryBrokenFile(t *testing.T) {
+	probs := loadProblems(t, withProject(map[string]string{
+		GlossaryFile:     "terms: [\n",
+		RequirementsFile: "requirements:\n  - id: REQ-001\n    owner: me\n",
+	}))
+	require.Len(t, probs, 2)
+	assert.Contains(t, probs[0].Location, GlossaryFile)
+	assert.Equal(t, RequirementsFile+":3", probs[1].Location)
+}
+
+func TestLoad_RefusesReservedContextNames(t *testing.T) {
+	for name, files := range map[string]map[string]string{
+		"by name":      {"contexts/terms/context.yaml": "name: Glossary\n"},
+		"by directory": {"contexts/requirements/context.yaml": "name: Reqs\n"},
+	} {
+		t.Run(name, func(t *testing.T) {
+			probs := loadProblems(t, withProject(files))
+			require.Len(t, probs, 1)
+			assert.Equal(t, CodeReservedName, probs[0].Code)
+		})
+	}
+}
+
+func TestLoad_SkipsLeftoverDirectoriesAndOtherFiles(t *testing.T) {
+	p, err := Load(withProject(map[string]string{
+		"contexts/a/context.yaml":     "name: A\n",
+		"contexts/a/objects/README":   "not yaml",
+		"contexts/a/notes.md":         "hand notes",
+		"contexts/old/objects/.keep":  "",
+		"contexts/stray.yaml":         "x: 1\n",
+		"contexts/a/objects/sub/x.md": "",
+	}))
+	require.NoError(t, err)
+	require.Len(t, p.Contexts, 1)
+	assert.Empty(t, p.Contexts[0].Objects)
+}
+
+// Strings that YAML would read as numbers or booleans survive a round trip
+// as strings.
+func TestSave_QuotesStringsThatLookLikeOtherTypes(t *testing.T) {
+	fsys := withProject(map[string]string{
+		ProjectFile:                 "project:\n  name: Shop\n  namespace: com.example.shop\n  schemaorg_version: 30.1\n",
+		"contexts/a/context.yaml":   "name: A\n",
+		"contexts/a/objects/o.yaml": "name: O\nkind: value_object\nfields:\n  - name: answer\n    type: string\n    enum: [yes, no, 'true', '1.0', null]\n",
+	})
+	p, err := Load(fsys)
+	require.NoError(t, err)
+	assert.Equal(t, "30.1", p.SchemaorgVersion)
+	assert.Equal(t, []string{"yes", "no", "true", "1.0", ""}, p.Contexts[0].Objects[0].Fields[0].Enum)
+	p.Contexts[0].Objects[0].Fields[0].Enum[4] = "~"
+	_, err = Save(p, fsys, testIDs())
+	require.NoError(t, err)
+	assert.Contains(t, string(fsys.files["contexts/a/objects/o.yaml"]), `enum: [yes, no, "true", "1.0", "~"]`)
+	// An unchanged value keeps the form it was written in.
+	assert.Contains(t, string(fsys.files[ProjectFile]), "schemaorg_version: 30.1\n")
+
+	again, err := Load(fsys)
+	require.NoError(t, err)
+	assert.Equal(t, "30.1", again.SchemaorgVersion)
+	assert.Equal(t, []string{"yes", "no", "true", "1.0", "~"}, again.Contexts[0].Objects[0].Fields[0].Enum)
+}
+
+// Text with newlines, edge spaces, colons and hashes survives Load and Save
+// twice, and the second Save writes nothing.
+func TestSave_RoundTripsAwkwardStrings(t *testing.T) {
+	fsys := withProject(map[string]string{})
+	p, err := Load(fsys)
+	require.NoError(t, err)
+	p.Requirements = []*Requirement{{
+		ID: "REQ-001", Title: "  padded  ", Status: "draft",
+		Body:       "Line one: with a colon.\nLine two # not a comment.\n\n  Indented.",
+		Acceptance: []string{"- starts like a list", "key: value", "#hash", "'quoted'", ""},
+	}}
+	p.Glossary = []*Term{{Name: "Line Item", Definition: "a: b # c"}}
+	_, err = Save(p, fsys, testIDs())
+	require.NoError(t, err)
+
+	again, err := Load(fsys)
+	require.NoError(t, err)
+	assert.Equal(t, p.Requirements[0].Body, again.Requirements[0].Body)
+	assert.Equal(t, p.Requirements[0].Title, again.Requirements[0].Title)
+	assert.Equal(t, p.Requirements[0].Acceptance, again.Requirements[0].Acceptance)
+	assert.Equal(t, "a: b # c", again.Glossary[0].Definition)
+	assert.Equal(t, "df://com.example.shop/glossary/Line%20Item#"+p.Glossary[0].ID, again.Glossary[0].URI)
+	ch, err := Save(again, fsys, testIDs())
+	require.NoError(t, err)
+	assert.True(t, ch.Empty(), "%+v", ch)
+}

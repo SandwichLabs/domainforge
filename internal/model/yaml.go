@@ -1,0 +1,269 @@
+package model
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// Problem codes raised while reading files.
+const (
+	CodeParseError      = "model.parse_error"
+	CodeProjectNotFound = "project.not_found"
+)
+
+// decoder reads one file's yaml.Node tree strictly: unknown keys, duplicate
+// keys and wrong shapes are problems at file:line, never panics. A strict
+// reader matters because Save rewrites the file: a key it did not understand
+// would be silently dropped.
+type decoder struct {
+	file  string
+	probs *[]contract.Problem
+}
+
+func (d decoder) at(line int) string {
+	if line > 0 {
+		return d.file + ":" + strconv.Itoa(line)
+	}
+	return d.file
+}
+
+func (d decoder) fail(n *yaml.Node, format string, args ...any) {
+	line := 0
+	if n != nil {
+		line = n.Line
+	}
+	*d.probs = append(*d.probs, contract.Problem{
+		Code: CodeParseError, Severity: contract.SeverityError,
+		Message: d.file + ": " + fmt.Sprintf(format, args...), Location: d.at(line),
+	})
+}
+
+// parse returns the document's root node, or nil for an empty document or a
+// syntax error (which it records).
+func (d decoder) parse(data []byte) *yaml.Node {
+	var doc yaml.Node
+	if err := yaml.Unmarshal(data, &doc); err != nil {
+		d.yamlError(err)
+		return nil
+	}
+	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
+		return nil
+	}
+	return doc.Content[0]
+}
+
+// yamlError turns a yaml error ("yaml: line 3: …") into problems with a
+// file:line location.
+func (d decoder) yamlError(err error) {
+	msgs := []string{err.Error()}
+	var te *yaml.TypeError
+	if errors.As(err, &te) {
+		msgs = te.Errors
+	}
+	for _, m := range msgs {
+		m = strings.TrimPrefix(m, "yaml: ")
+		line := 0
+		if rest, ok := strings.CutPrefix(m, "line "); ok {
+			num, msg, _ := strings.Cut(rest, ":")
+			if n, err := strconv.Atoi(num); err == nil {
+				line, m = n, strings.TrimSpace(msg)
+			}
+		}
+		*d.probs = append(*d.probs, contract.Problem{
+			Code: CodeParseError, Severity: contract.SeverityError,
+			Message: d.file + ": " + m, Location: d.at(line),
+		})
+	}
+}
+
+// mapping returns a mapping's values by key, recording unknown and duplicate
+// keys. A null node is an empty mapping.
+func (d decoder) mapping(n *yaml.Node, what string, allowed ...string) map[string]*yaml.Node {
+	out := map[string]*yaml.Node{}
+	if n == nil || isNull(n) {
+		return out
+	}
+	if n.Kind != yaml.MappingNode {
+		d.fail(n, "%s must be a mapping", what)
+		return out
+	}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := n.Content[i], n.Content[i+1]
+		switch {
+		case k.Kind != yaml.ScalarNode:
+			d.fail(k, "%s has a key that is not a string", what)
+		case allowed != nil && !slices.Contains(allowed, k.Value):
+			d.fail(k, "%s has an unknown key %q (expected one of %s)", what, k.Value, strings.Join(allowed, ", "))
+		case out[k.Value] != nil:
+			d.fail(k, "%s sets %q twice", what, k.Value)
+		default:
+			out[k.Value] = v
+		}
+	}
+	return out
+}
+
+func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == "!!null" }
+
+// str reads a scalar as a string; absent and null are "".
+func (d decoder) str(n *yaml.Node, what string) string {
+	if n == nil || isNull(n) {
+		return ""
+	}
+	if n.Kind != yaml.ScalarNode {
+		d.fail(n, "%s must be a string", what)
+		return ""
+	}
+	return n.Value
+}
+
+func (d decoder) boolean(n *yaml.Node, what string) bool {
+	if n == nil || isNull(n) {
+		return false
+	}
+	var b bool
+	if n.Kind != yaml.ScalarNode || n.Decode(&b) != nil {
+		d.fail(n, "%s must be true or false", what)
+	}
+	return b
+}
+
+func (d decoder) seq(n *yaml.Node, what string) []*yaml.Node {
+	if n == nil || isNull(n) {
+		return nil
+	}
+	if n.Kind != yaml.SequenceNode {
+		d.fail(n, "%s must be a list", what)
+		return nil
+	}
+	return n.Content
+}
+
+func (d decoder) strs(n *yaml.Node, what string) []string {
+	var out []string
+	for _, c := range d.seq(n, what) {
+		out = append(out, d.str(c, what+" entries"))
+	}
+	return out
+}
+
+// strMap reads a mapping of strings (meta.fields, meta.refs, meta.terms).
+func (d decoder) strMap(n *yaml.Node, what string) map[string]string {
+	vals := d.mapping(n, what)
+	if len(vals) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(vals))
+	for k, v := range vals {
+		out[k] = d.str(v, what+"."+k)
+	}
+	return out
+}
+
+// Encoding. Model files are built as yaml.Node trees so key order is fixed
+// and meta maps keep file order; every string is tagged !!str so values such
+// as "30.1", "true" or "no" are quoted and read back as strings.
+
+const metaComment = "written by DomainForge; do not edit"
+
+func strNode(v string) *yaml.Node {
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
+}
+
+func mapNode() *yaml.Node { return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"} }
+
+func seqNode(flow bool) *yaml.Node {
+	n := &yaml.Node{Kind: yaml.SequenceNode, Tag: "!!seq"}
+	if flow {
+		n.Style = yaml.FlowStyle
+	}
+	return n
+}
+
+func put(m *yaml.Node, key string, v *yaml.Node) { m.Content = append(m.Content, strNode(key), v) }
+
+// putStr adds key: v unless v is empty.
+func putStr(m *yaml.Node, key, v string) {
+	if v != "" {
+		put(m, key, strNode(v))
+	}
+}
+
+// putTrue adds key: true when b is set.
+func putTrue(m *yaml.Node, key string, b bool) {
+	if b {
+		put(m, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})
+	}
+}
+
+// putStrs adds a list of strings unless it is empty.
+func putStrs(m *yaml.Node, key string, vs []string, flow bool) {
+	if len(vs) == 0 {
+		return
+	}
+	s := seqNode(flow)
+	for _, v := range vs {
+		s.Content = append(s.Content, strNode(v))
+	}
+	put(m, key, s)
+}
+
+// orderedMap is a string map that keeps insertion order and ignores repeats.
+type orderedMap struct {
+	keys []string
+	vals map[string]string
+}
+
+func (o *orderedMap) set(k, v string) {
+	if o.vals == nil {
+		o.vals = map[string]string{}
+	}
+	if _, ok := o.vals[k]; !ok {
+		o.keys = append(o.keys, k)
+	}
+	o.vals[k] = v
+}
+
+func (o *orderedMap) node() *yaml.Node {
+	m := mapNode()
+	for _, k := range o.keys {
+		put(m, k, strNode(o.vals[k]))
+	}
+	return m
+}
+
+func (o *orderedMap) asMap() map[string]string {
+	if len(o.keys) == 0 {
+		return nil
+	}
+	return o.vals
+}
+
+// putMeta appends the meta: section, marked with its comment.
+func putMeta(m, meta *yaml.Node) {
+	k := strNode("meta")
+	k.LineComment = "# " + metaComment
+	m.Content = append(m.Content, k, meta)
+}
+
+// encode writes a node as a YAML document with two-space indentation.
+func encode(n *yaml.Node) ([]byte, error) {
+	var buf bytes.Buffer
+	enc := yaml.NewEncoder(&buf)
+	enc.SetIndent(2)
+	if err := enc.Encode(n); err != nil {
+		return nil, fmt.Errorf("encode yaml: %w", err)
+	}
+	if err := enc.Close(); err != nil {
+		return nil, fmt.Errorf("encode yaml: %w", err)
+	}
+	return buf.Bytes(), nil
+}

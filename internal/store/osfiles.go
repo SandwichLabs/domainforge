@@ -8,6 +8,7 @@ import (
 	"fmt"
 	"io/fs"
 	"os"
+	"path"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
 )
@@ -36,12 +37,20 @@ func (f *OSFiles) Open(name string) (fs.File, error) { return f.fsys.Open(name) 
 // ReadFile implements fs.ReadFileFS.
 func (f *OSFiles) ReadFile(name string) ([]byte, error) { return fs.ReadFile(f.fsys, name) }
 
-// WriteFile creates or truncates name.
+// WriteFile creates or truncates name, creating its parent directories.
 func (f *OSFiles) WriteFile(name string, data []byte) error {
-	return f.root.WriteFile(name, data, 0o644)
+	if dir := path.Dir(name); dir != "." {
+		if err := f.root.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("create directory %s: %w", dir, err)
+		}
+	}
+	if err := f.root.WriteFile(name, data, 0o644); err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	return nil
 }
 
-// Remove deletes name.
+// Remove deletes name, a file or an empty directory.
 func (f *OSFiles) Remove(name string) error { return f.root.Remove(name) }
 
 // Close releases the directory handle.

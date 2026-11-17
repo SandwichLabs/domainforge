@@ -1,0 +1,239 @@
+package model
+
+import (
+	"context"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+func codes(probs []contract.Problem) []string {
+	out := []string{}
+	for _, p := range probs {
+		out = append(out, p.Code)
+	}
+	return out
+}
+
+func findObject(p *Project, ctx, name string) *Object {
+	for _, c := range p.Contexts {
+		if c.Name != ctx {
+			continue
+		}
+		for _, o := range c.Objects {
+			if o.Name == name {
+				return o
+			}
+		}
+	}
+	return nil
+}
+
+// A person renames Customer to Client in customer.yaml by hand. Order still
+// says ref Customer, but its meta.refs fragment is Client's ULID, so the
+// reference resolves to Client, with a stale-name warning.
+func TestResolve_HandRenameStillResolves(t *testing.T) {
+	_, tree := loadExample(t)
+	const path = "contexts/ordering/objects/customer.yaml"
+	tree[path] = strings.Replace(tree[path], "name: Customer\n", "name: Client\n", 1)
+	fsys := newMemFS(tree)
+	p, err := Load(fsys)
+	require.NoError(t, err)
+
+	r := Resolve(p)
+	order := findObject(p, "Ordering", "Order")
+	assert.Same(t, findObject(p, "Ordering", "Client"), r.Object(order, "Customer"))
+
+	probs := Validate(context.Background(), p, Options{})
+	assert.False(t, HasErrors(probs), "%+v", probs)
+	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked, CodeStaleName, CodeStaleName}, codes(probs))
+	assert.Equal(t, "contexts/ordering/objects/customer.yaml:1 (Client)", probs[2].Location)
+	assert.Contains(t, probs[3].Message, "now named Client")
+	assert.Equal(t, "contexts/ordering/objects/order.yaml:10 (Order.customer)", probs[3].Location)
+	assert.Equal(t, "domainforge fmt", probs[3].Hint)
+
+	// fmt: rewrite the stale name, save; the file moves and the warnings go.
+	assert.Equal(t, 1, RewriteStaleNames(p))
+	ch, err := Save(p, fsys, testIDs())
+	require.NoError(t, err)
+	assert.Equal(t, []string{path}, ch.Removes)
+	assert.Contains(t, string(fsys.files["contexts/ordering/objects/order.yaml"]), "type: ref Client\n")
+	assert.Contains(t, string(fsys.files["contexts/ordering/objects/client.yaml"]), "uri: df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2\n")
+
+	p, err = Load(fsys)
+	require.NoError(t, err)
+	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked}, codes(Validate(context.Background(), p, Options{})))
+}
+
+// Renaming through the model (what object rename will do) is a name change
+// plus RewriteStaleNames: references in other files follow, across contexts.
+func TestRename_MovesTheFileAndRewritesReferences(t *testing.T) {
+	p, tree := loadExample(t)
+	fsys := newMemFS(tree)
+	order := findObject(p, "Ordering", "Order")
+	id := order.ID
+	order.Name = "Purchase"
+	assert.Equal(t, 3, RewriteStaleNames(p)) // OrderLine.aggregate, OrderPlaced.orderId, Payment.orderId
+
+	ch, err := Save(p, fsys, testIDs())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"contexts/ordering/objects/order.yaml"}, ch.Removes)
+	assert.Contains(t, string(fsys.files["contexts/ordering/objects/purchase.yaml"]), "uri: df://com.example.checkout/ordering/Purchase#"+id)
+	assert.Contains(t, string(fsys.files["contexts/payments/objects/payment.yaml"]), "type: ref Ordering.Purchase\n")
+	assert.Contains(t, string(fsys.files["contexts/ordering/objects/order-line.yaml"]), "aggregate: Purchase\n")
+}
+
+func TestRename_ContextMovesItsDirectory(t *testing.T) {
+	p, tree := loadExample(t)
+	fsys := newMemFS(tree)
+	p.Contexts[1].Name = "Billing" // Payments
+	assert.Equal(t, 1, RewriteStaleNames(p))
+	ch, err := Save(p, fsys, testIDs())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"contexts/payments/context.yaml", "contexts/payments/objects/payment.yaml"}, ch.Removes)
+	assert.Contains(t, string(fsys.files["contexts/ordering/context.yaml"]), "  - to: Billing\n")
+	assert.Contains(t, string(fsys.files["contexts/billing/objects/payment.yaml"]), "uri: df://com.example.checkout/billing/Payment#")
+
+	p, err = Load(fsys)
+	require.NoError(t, err)
+	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(Validate(context.Background(), p, Options{})))
+}
+
+// A fragment that no longer exists is a warning; the name resolves instead.
+func TestResolve_DanglingFragmentFallsBackToTheName(t *testing.T) {
+	p, _ := loadExample(t)
+	order := findObject(p, "Ordering", "Order")
+	order.Refs["Money"] = "df://com.example.checkout/ordering/Money#01M7N59SS6000000000000GONE"
+	r := Resolve(p)
+	assert.Same(t, findObject(p, "Ordering", "Money"), r.Object(order, "Money"))
+	require.Len(t, r.Problems(), 1)
+	assert.Equal(t, CodeDangling, r.Problems()[0].Code)
+	assert.Equal(t, contract.SeverityWarning, r.Problems()[0].Severity)
+
+	p.Contexts[0].Refs["Payments"] = "df://com.example.checkout/payments#01M7N59SS6000000000000GONE"
+	assert.Equal(t, []string{CodeDangling, CodeDangling}, codes(Resolve(p).Problems()))
+}
+
+// A copied object file keeps its source's identity until the next write,
+// which gives the copy a new one.
+func TestResolve_CopiedFileGetsANewIdentity(t *testing.T) {
+	_, tree := loadExample(t)
+	tree["contexts/ordering/objects/refund.yaml"] = strings.Replace(
+		tree["contexts/ordering/objects/order-placed.yaml"], "name: OrderPlaced\n", "name: Refund\n", 1)
+	fsys := newMemFS(tree)
+	p, err := Load(fsys)
+	require.NoError(t, err)
+	probs := Resolve(p).Problems()
+	// The object and its two fields; refund.yaml sorts after order-placed.yaml.
+	assert.Equal(t, []string{CodeDuplicateID, CodeDuplicateID, CodeDuplicateID, CodeStaleName}, codes(probs))
+	assert.Contains(t, probs[0].Location, "refund.yaml")
+
+	refund := findObject(p, "Ordering", "Refund")
+	placedID := findObject(p, "Ordering", "OrderPlaced").ID
+	_, err = Save(p, fsys, testIDs())
+	require.NoError(t, err)
+	assert.NotEqual(t, placedID, refund.ID)
+	assert.Equal(t, placedID, findObject(p, "Ordering", "OrderPlaced").ID)
+	assert.Empty(t, Resolve(p).Problems())
+}
+
+func TestPlan_RefusesFilesThatWouldCollide(t *testing.T) {
+	cases := []struct {
+		name string
+		mut  func(p *Project)
+		code string
+	}{
+		{"objects sharing a file", func(p *Project) { findObject(p, "Ordering", "Money").Name = "Order_Line" }, CodeDuplicateName},
+		{"duplicate context", func(p *Project) { p.Contexts[1].Name = "Ordering" }, CodeDuplicateName},
+		{"duplicate field", func(p *Project) {
+			o := findObject(p, "Ordering", "Money")
+			o.Fields[1].Name = o.Fields[0].Name
+		}, CodeDuplicateName},
+		{"duplicate term", func(p *Project) { p.Glossary[1].Name = "Order" }, CodeDuplicateName},
+		{"empty object name", func(p *Project) { findObject(p, "Ordering", "Money").Name = "" }, CodeInvalidName},
+		{"reserved context", func(p *Project) { p.Contexts[1].Name = "Requirements" }, CodeReservedName},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p, tree := loadExample(t)
+			c.mut(p)
+			_, err := Plan(p, newMemFS(tree), testIDs())
+			require.Error(t, err)
+			assert.Equal(t, contract.ExitInvalid, contract.ExitCode(err))
+			assert.Equal(t, c.code, contract.ProblemsOf(err)[0].Code)
+		})
+	}
+}
+
+// A copy that sorts before its source (invoice.yaml before order.yaml) still
+// does not take the source's identity: the element whose URI still names it
+// keeps the fragment.
+func TestResolve_CopyNeverTakesTheOriginalsIdentity(t *testing.T) {
+	_, tree := loadExample(t)
+	tree["contexts/ordering/objects/invoice.yaml"] = strings.Replace(
+		tree["contexts/ordering/objects/order.yaml"], "name: Order\n", "name: Invoice\n", 1)
+	fsys := newMemFS(tree)
+	p, err := Load(fsys)
+	require.NoError(t, err)
+	order, invoice := findObject(p, "Ordering", "Order"), findObject(p, "Ordering", "Invoice")
+	orderID := order.ID
+
+	r := Resolve(p)
+	assert.Same(t, order, r.Object(findObject(p, "Payments", "Payment"), "Ordering.Order"))
+	for _, pr := range r.Problems() {
+		if pr.Code == CodeDuplicateID {
+			assert.Contains(t, pr.Location, "invoice.yaml")
+		}
+	}
+	assert.Zero(t, RewriteStaleNames(p))
+
+	_, err = Save(p, fsys, testIDs())
+	require.NoError(t, err)
+	assert.Equal(t, orderID, order.ID)
+	assert.NotEqual(t, orderID, invoice.ID)
+	assert.Empty(t, Resolve(p).Problems())
+}
+
+// Two objects renamed to each other's names by hand: every reference
+// follows its own object.
+func TestRewriteStaleNames_HandlesSwappedNames(t *testing.T) {
+	p, _ := loadExample(t)
+	customer, money := findObject(p, "Ordering", "Customer"), findObject(p, "Ordering", "Money")
+	customer.Name, money.Name = "Money", "Customer"
+	require.Same(t, money, findObject(p, "Ordering", "Customer"))
+
+	assert.Equal(t, 5, RewriteStaleNames(p)) // Order.customer, Order.total, OrderLine.price, OrderPlaced.total, Payment.amount
+	o := findObject(p, "Ordering", "Order")
+	assert.Equal(t, "ref Money", o.Fields[1].Type)
+	assert.Equal(t, "Customer", o.Fields[3].Type)
+	assert.Equal(t, "Ordering.Customer", findObject(p, "Payments", "Payment").Fields[2].Type)
+	assert.Equal(t, 0, RewriteStaleNames(p))
+}
+
+// On a case-insensitive disk, contexts/Ordering/context.yaml is the file
+// contexts/ordering/context.yaml names. Save must not delete it after
+// writing it.
+func TestSave_CaseInsensitiveDiskKeepsFilesWhoseNameOnlyChangesCase(t *testing.T) {
+	_, tree := loadExample(t)
+	moved := map[string]string{}
+	for k, v := range tree {
+		moved[strings.Replace(k, "contexts/ordering/", "contexts/Ordering/", 1)] = v
+	}
+	for _, caseless := range []bool{false, true} {
+		fsys := newMemFS(moved)
+		fsys.caseless = caseless
+		p, err := Load(fsys)
+		require.NoError(t, err)
+		_, err = Save(p, fsys, testIDs())
+		require.NoError(t, err)
+		again, err := Load(fsys)
+		require.NoError(t, err, "caseless=%v", caseless)
+		require.Len(t, again.Contexts, 2)
+		assert.Len(t, again.Contexts[0].Objects, 5, "caseless=%v", caseless)
+		assert.Len(t, fsys.files, len(tree), "caseless=%v: %v", caseless, fsys.paths())
+	}
+}

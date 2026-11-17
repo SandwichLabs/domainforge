@@ -1,0 +1,135 @@
+package model
+
+import (
+	"context"
+	"errors"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// Each case breaks the checkout example in one way and expects exactly one
+// new problem (beyond the unchecked-schema warning).
+func TestValidate_Checks(t *testing.T) {
+	obj := findObject
+	cases := []struct {
+		name     string
+		mut      func(p *Project)
+		code     string
+		severity contract.Severity
+		location string
+	}{
+		{"duplicate object name", func(p *Project) {
+			p.Contexts[0].Objects = append(p.Contexts[0].Objects, &Object{Name: "Money", Kind: KindValueObject})
+		}, CodeDuplicateName, contract.SeverityError, "contexts/ordering/objects/money.yaml (Money)"},
+		{"object name not an identifier", func(p *Project) {
+			p.Contexts[0].Objects = append(p.Contexts[0].Objects, &Object{Name: "Gift Card", Kind: KindValueObject})
+		}, CodeInvalidName, contract.SeverityError, "contexts/ordering/objects/gift-card.yaml (Gift Card)"},
+		{"unknown kind", func(p *Project) { obj(p, "Ordering", "Money").Kind = "valueobject" },
+			CodeInvalid, contract.SeverityError, "contexts/ordering/objects/money.yaml:1 (Money)"},
+		{"unknown relation kind", func(p *Project) { p.Contexts[0].Relations[0].Kind = "friends" },
+			CodeInvalid, contract.SeverityError, "contexts/ordering/context.yaml:4 (Ordering -> Payments)"},
+		{"bad requirement status", func(p *Project) { p.Requirements[0].Status = "wip" },
+			CodeInvalid, contract.SeverityError, "requirements.yaml:2 (REQ-001)"},
+		{"bad requirement ID", func(p *Project) { p.Requirements = append(p.Requirements, &Requirement{ID: "R3", Status: "draft"}) },
+			CodeInvalid, contract.SeverityError, "requirements.yaml (R3)"},
+		{"no namespace", func(p *Project) { p.Namespace = "" },
+			CodeInvalid, contract.SeverityError, "domainforge.yaml:2 (project)"},
+		{"unknown type", func(p *Project) { obj(p, "Ordering", "Order").Fields[3].Type = "Price" },
+			CodeUnknownType, contract.SeverityError, "contexts/ordering/objects/order.yaml:18 (Order.total)"},
+		{"malformed type", func(p *Project) { obj(p, "Ordering", "Order").Fields[3].Type = "ref uuid" },
+			CodeUnknownType, contract.SeverityError, "contexts/ordering/objects/order.yaml:18 (Order.total)"},
+		{"unqualified cross-context type", func(p *Project) { obj(p, "Payments", "Payment").Fields[2].Type = "Money" },
+			CodeUnknownType, contract.SeverityError, "contexts/payments/objects/payment.yaml:12 (Payment.amount)"},
+		{"qualified type, unknown context", func(p *Project) { obj(p, "Payments", "Payment").Fields[2].Type = "Billing.Money" },
+			CodeUnknownContext, contract.SeverityError, "contexts/payments/objects/payment.yaml:12 (Payment.amount)"},
+		{"relation to unknown context", func(p *Project) { p.Contexts[0].Relations[0].To = "Shipping" },
+			CodeUnknownContext, contract.SeverityError, "contexts/ordering/context.yaml:4 (Ordering -> Shipping)"},
+		{"entity without aggregate", func(p *Project) { obj(p, "Ordering", "OrderLine").Aggregate = "" },
+			CodeEntityWithoutAggregate, contract.SeverityWarning, "contexts/ordering/objects/order-line.yaml:1 (OrderLine)"},
+		{"entity names a non-aggregate", func(p *Project) { obj(p, "Ordering", "OrderLine").Aggregate = "Money" },
+			CodeEntityWithoutAggregate, contract.SeverityWarning, "contexts/ordering/objects/order-line.yaml:1 (OrderLine)"},
+		{"aggregate embedded by value", func(p *Project) { obj(p, "Ordering", "Order").Fields[1].Type = "Customer" },
+			CodeAggregateByValue, contract.SeverityWarning, "contexts/ordering/objects/order.yaml:10 (Order.customer)"},
+		{"value object with identity", func(p *Project) { obj(p, "Ordering", "Money").Fields[0].Identity = true },
+			CodeValueObjectIdentity, contract.SeverityWarning, "contexts/ordering/objects/money.yaml:5 (Money.amount)"},
+		{"forbidden synonym as a field", func(p *Project) { obj(p, "Ordering", "Order").Fields[2].Name = "basket" },
+			CodeForbiddenSynonym, contract.SeverityWarning, "contexts/ordering/objects/order.yaml:14 (Order.basket)"},
+		{"aggregate missing from the glossary", func(p *Project) { p.Glossary = p.Glossary[:2] },
+			CodeMissingTerm, contract.SeverityInfo, "contexts/payments/objects/payment.yaml:1 (Payment)"},
+		{"unknown requirement", func(p *Project) { obj(p, "Ordering", "Order").Requirements = []string{"REQ-009"} },
+			CodeReqUnknown, contract.SeverityError, "contexts/ordering/objects/order.yaml:1 (Order)"},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			p, _ := loadExample(t)
+			c.mut(p)
+			var got []contract.Problem
+			for _, pr := range Validate(context.Background(), p, Options{}) {
+				if pr.Code != CodeSchemaUnchecked {
+					got = append(got, pr)
+				}
+			}
+			require.Len(t, got, 1, "%+v", got)
+			assert.Equal(t, c.code, got[0].Code)
+			assert.Equal(t, c.severity, got[0].Severity)
+			assert.Equal(t, c.location, got[0].Location)
+			assert.NotEmpty(t, got[0].Message)
+		})
+	}
+}
+
+func TestValidate_SuggestsTheQualifiedName(t *testing.T) {
+	p, _ := loadExample(t)
+	findObject(p, "Payments", "Payment").Fields[2].Type = "Money"
+	probs := Validate(context.Background(), p, Options{})
+	assert.Contains(t, probs[0].Message, "did you mean Ordering.Money?")
+}
+
+type fakeSchema struct {
+	known map[string]bool
+	err   error
+	calls int
+}
+
+func (f *fakeSchema) HasTerm(_ context.Context, id string) (bool, error) {
+	f.calls++
+	return f.known[id], f.err
+}
+
+func TestValidate_SchemaMappings(t *testing.T) {
+	p, _ := loadExample(t)
+	known := map[string]bool{}
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			known[o.Schema] = true
+			for _, f := range o.Fields {
+				known[f.Schema] = true
+			}
+		}
+	}
+	db := &fakeSchema{known: known}
+	assert.Empty(t, Validate(context.Background(), p, Options{Schema: db}))
+
+	delete(known, "schema:orderDate")
+	probs := Validate(context.Background(), p, Options{Schema: db})
+	require.Len(t, probs, 1)
+	assert.Equal(t, CodeSchemaUnknown, probs[0].Code)
+	assert.Equal(t, contract.SeverityError, probs[0].Severity)
+	assert.Equal(t, "contexts/ordering/objects/order.yaml:25 (Order.placedAt)", probs[0].Location)
+	assert.Equal(t, `domainforge schema search "orderDate"`, probs[0].Hint)
+
+	// A database that fails is one warning, not one per mapping.
+	failing := &fakeSchema{err: errors.New("database unavailable")}
+	probs = Validate(context.Background(), p, Options{Schema: failing})
+	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(probs))
+	assert.Equal(t, 1, failing.calls)
+
+	// No database: one warning with the install command.
+	probs = Validate(context.Background(), p, Options{})
+	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(probs))
+	assert.Equal(t, "domainforge db pull", probs[0].Hint)
+}

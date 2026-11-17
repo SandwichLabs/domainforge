@@ -42,7 +42,10 @@ type Deps struct {
 
 // Files is the project-file seam: the OS directory natively, browser storage
 // (OPFS) in the playground. Names are slash-separated and relative to the
-// project root.
+// project root. Open must support directories (fs.ReadDir lists
+// contexts/), WriteFile creates missing parent directories, and Remove
+// deletes a file or an empty directory. internal/model reads and writes
+// projects through this shape (model.FS) without importing core.
 type Files interface {
 	fs.ReadFileFS
 	WriteFile(name string, data []byte) error

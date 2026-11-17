@@ -1,0 +1,11 @@
+requirements:
+  - id: REQ-001
+    title: Place an order
+    status: accepted
+    body: When a customer checks out, the system shall create an order with one line per product.
+    acceptance:
+      - The order total equals the sum of its lines.
+  - id: REQ-002
+    title: Pay for an order
+    status: draft
+    body: When an order is placed, the system shall request payment for its total.
