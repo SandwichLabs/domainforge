@@ -23,7 +23,7 @@ stdout. Logs and progress always go to stderr.
 |---|---|---|
 | `ok` | bool | `true` when the operation succeeded |
 | `data` | object or `null` | The operation's result. `null` exactly when `ok` is `false` |
-| `problems` | array, never `null` | Errors when `ok` is false; warnings may accompany a success |
+| `problems` | array, never `null` | Errors when `ok` is false; warnings may accompany a success. A write (`apply`, `fmt`) that succeeds may also carry semantic model errors: see [project-format.md](project-format.md#validate) |
 | `next` | array of strings, never `null` | Likely follow-up commands, e.g. `domainforge schema show schema:Order` |
 
 Errors that happen before an operation runs (an unknown command, a bad flag)
@@ -49,6 +49,7 @@ problems on stderr; `--quiet` hides warnings but never errors.
 | `message` | Human-readable; may change between releases |
 | `location` | Optional: a project file path, with `:line` when known, then the element in parentheses: `contexts/ordering/objects/order.yaml:10 (Order.customer)` |
 | `hint` | Optional: the exact command that fixes the problem |
+| `uri` | Optional: the meta URI of the model element the problem is about (`df://com.example.checkout/ordering/Order#01JD…`); its fragment finds the element whatever its file and line are now |
 
 Codes in use:
 
@@ -61,8 +62,8 @@ Codes in use:
 | Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
 | Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
-| init | `project.exists` (exit 5), `init.bad_name`, `init.bad_template`, `init.bad_namespace` (exit 2), `init.default_namespace` (info) |
-| apply | `apply.no_document` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
+| init | `project.exists` (exit 5), `init.bad_name`, `init.bad_template`, `init.bad_namespace`, `init.bad_version` (exit 2), `init.default_namespace` (info) |
+| apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
 
 ## Exit codes
 

@@ -9,6 +9,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
 )
 
 // readFileFlag reads the file a file:"name" input field names (see
@@ -23,9 +24,13 @@ func readFileFlag(cmd *cobra.Command, flag, path string, dst *string) error {
 	case "":
 		return nil
 	case "-":
-		data, err = io.ReadAll(cmd.InOrStdin())
+		data, err = readCapped(cmd.InOrStdin())
 	default:
-		data, err = os.ReadFile(path)
+		var f *os.File
+		if f, err = os.Open(path); err == nil {
+			data, err = readCapped(f)
+			_ = f.Close()
+		}
 	}
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
@@ -39,4 +44,11 @@ func readFileFlag(cmd *cobra.Command, flag, path string, dst *string) error {
 	}
 	*dst = string(data)
 	return nil
+}
+
+// readCapped reads at most one byte more than core.MaxDocumentBytes, so an
+// oversized file is refused by core (apply.too_large) without being read
+// whole.
+func readCapped(r io.Reader) ([]byte, error) {
+	return io.ReadAll(io.LimitReader(r, core.MaxDocumentBytes+1))
 }

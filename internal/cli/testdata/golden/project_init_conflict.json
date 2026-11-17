@@ -5,9 +5,9 @@
     {
       "code": "model.conflict",
       "severity": "error",
-      "message": "glossary.yaml exists but was not loaded; DomainForge does not overwrite files it did not read",
+      "message": "glossary.yaml already exists; init only creates files and does not overwrite one it did not write",
       "location": "glossary.yaml",
-      "hint": "reload the project and run the command again"
+      "hint": "domainforge init <name> --project <an empty directory>"
     }
   ],
   "next": []

@@ -1,6 +1,7 @@
 package model
 
 import (
+	"bytes"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -32,11 +33,13 @@ const DocumentName = "document"
 // present one, even empty ("description: ”", "enum: []", "required:
 // false"), sets it. Export sets only what is non-empty, like the files.
 type Document struct {
-	Project      *DocProject       `json:"project,omitempty" jsonschema:"project settings; their presence marks the document as a whole model"`
-	Meta         *DocMeta          `json:"meta,omitempty" jsonschema:"the project's meta URI"`
-	Glossary     []*DocTerm        `json:"glossary,omitempty" jsonschema:"glossary terms"`
-	Requirements []*DocRequirement `json:"requirements,omitempty" jsonschema:"requirements"`
-	Contexts     []*DocContext     `json:"contexts,omitempty" jsonschema:"bounded contexts, each with its objects"`
+	Project *DocProject `json:"project,omitempty" jsonschema:"project settings; their presence marks the document as a whole model"`
+	Meta    *DocMeta    `json:"meta,omitempty" jsonschema:"the project's meta URI"`
+	// The lists are written even when empty (export always sets them), so
+	// a whole-model document says "no terms" rather than nothing.
+	Glossary     []*DocTerm        `json:"glossary" jsonschema:"glossary terms"`
+	Requirements []*DocRequirement `json:"requirements" jsonschema:"requirements"`
+	Contexts     []*DocContext     `json:"contexts" jsonschema:"bounded contexts, each with its objects"`
 }
 
 // DocMeta is an element's identity in a document.
@@ -336,19 +339,26 @@ func putDocMeta(m *yaml.Node, meta *DocMeta) {
 	put(m, "meta", mm)
 }
 
-// ParseDocument reads an apply document, YAML or JSON (JSON is read as
-// YAML). It is as strict as Load: an unknown key, a repeated key or a value
+// ParseDocument reads an apply document, YAML or JSON. A document whose
+// first character is '{' is read as JSON (encoding/json, so every JSON
+// escape works); anything else as YAML. A null value is the same as an
+// absent key. It is as strict as Load: an unknown key, a repeated key or a value
 // of the wrong shape is a model.parse_error at document:line, and all of
 // them come back together as one *contract.Error (exit 1).
 func ParseDocument(data []byte) (*Document, error) {
 	var probs []contract.Problem
 	d := decoder{file: DocumentName, probs: &probs}
-	root := d.parse(data)
+	var root *yaml.Node
+	if t := bytes.TrimLeft(data, " \t\r\n\ufeff"); len(t) > 0 && t[0] == '{' {
+		root = d.parseJSON(data)
+	} else {
+		root = d.parse(data)
+	}
 	doc := &Document{}
 	if root != nil {
-		top := d.mapping(root, "the document", "project", "meta", "glossary", "requirements", "contexts")
+		top := d.docMapping(root, "the document", "project", "meta", "glossary", "requirements", "contexts")
 		if n := top["project"]; n != nil {
-			v := d.mapping(n, "project", "name", "namespace", "schemaorg_version")
+			v := d.docMapping(n, "project", "name", "namespace", "schemaorg_version")
 			doc.Project = &DocProject{
 				Name:             d.optStr(v["name"], "project.name"),
 				Namespace:        d.optStr(v["namespace"], "project.namespace"),
@@ -359,7 +369,7 @@ func ParseDocument(data []byte) (*Document, error) {
 		if n := top["glossary"]; n != nil {
 			doc.Glossary = []*DocTerm{}
 			for _, tn := range d.seq(n, "glossary") {
-				v := d.mapping(tn, "a term", "name", "definition", "synonyms", "forbidden", "meta")
+				v := d.docMapping(tn, "a term", "name", "definition", "synonyms", "forbidden", "meta")
 				doc.Glossary = append(doc.Glossary, &DocTerm{
 					Name: d.str(v["name"], "term name"), Definition: d.optStr(v["definition"], "definition"),
 					Synonyms: d.optStrs(v["synonyms"], "synonyms"), Forbidden: d.optStrs(v["forbidden"], "forbidden"),
@@ -370,7 +380,7 @@ func ParseDocument(data []byte) (*Document, error) {
 		if n := top["requirements"]; n != nil {
 			doc.Requirements = []*DocRequirement{}
 			for _, qn := range d.seq(n, "requirements") {
-				v := d.mapping(qn, "a requirement", "id", "title", "status", "body", "acceptance")
+				v := d.docMapping(qn, "a requirement", "id", "title", "status", "body", "acceptance")
 				doc.Requirements = append(doc.Requirements, &DocRequirement{
 					ID: d.str(v["id"], "id"), Title: d.optStr(v["title"], "title"),
 					Status: d.optStr(v["status"], "status"), Body: d.optStr(v["body"], "body"),
@@ -386,13 +396,13 @@ func ParseDocument(data []byte) (*Document, error) {
 		}
 	}
 	if len(probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: capProblems(probs)}
 	}
 	return doc, nil
 }
 
 func (d decoder) docContext(n *yaml.Node) *DocContext {
-	v := d.mapping(n, "a context", "name", "description", "relations", "objects", "meta")
+	v := d.docMapping(n, "a context", "name", "description", "relations", "objects", "meta")
 	c := &DocContext{
 		Name: d.str(v["name"], "context name"), Description: d.optStr(v["description"], "description"),
 		Meta: d.docMeta(v["meta"]), line: n.Line,
@@ -400,7 +410,7 @@ func (d decoder) docContext(n *yaml.Node) *DocContext {
 	if rn := v["relations"]; rn != nil {
 		c.Relations = []*DocRelation{}
 		for _, r := range d.seq(rn, "relations") {
-			rv := d.mapping(r, "a relation", "to", "kind", "role", "note")
+			rv := d.docMapping(r, "a relation", "to", "kind", "role", "note")
 			c.Relations = append(c.Relations, &DocRelation{
 				To: d.str(rv["to"], "to"), Kind: d.optStr(rv["kind"], "kind"),
 				Role: d.optStr(rv["role"], "role"), Note: d.optStr(rv["note"], "note"), line: r.Line,
@@ -417,7 +427,7 @@ func (d decoder) docContext(n *yaml.Node) *DocContext {
 }
 
 func (d decoder) docObject(n *yaml.Node) *DocObject {
-	v := d.mapping(n, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "meta")
+	v := d.docMapping(n, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "meta")
 	o := &DocObject{
 		Name: d.str(v["name"], "object name"), Kind: d.optStr(v["kind"], "kind"),
 		Aggregate: d.optStr(v["aggregate"], "aggregate"), Description: d.optStr(v["description"], "description"),
@@ -427,7 +437,7 @@ func (d decoder) docObject(n *yaml.Node) *DocObject {
 	if fn := v["fields"]; fn != nil {
 		o.Fields = []*DocField{}
 		for _, f := range d.seq(fn, "fields") {
-			fv := d.mapping(f, "a field", "name", "type", "required", "identity", "description", "schema", "custom", "enum", "meta")
+			fv := d.docMapping(f, "a field", "name", "type", "required", "identity", "description", "schema", "custom", "enum", "meta")
 			o.Fields = append(o.Fields, &DocField{
 				Name: d.str(fv["name"], "field name"), Type: d.optStr(fv["type"], "type"),
 				Required: d.optBool(fv["required"], "required"), Identity: d.optBool(fv["identity"], "identity"),
@@ -438,6 +448,19 @@ func (d decoder) docObject(n *yaml.Node) *DocObject {
 		}
 	}
 	return o
+}
+
+// docMapping is mapping for apply documents: a null value is the same as
+// an absent key, so "description:" or "fields: null" leaves the project's
+// value alone.
+func (d decoder) docMapping(n *yaml.Node, what string, allowed ...string) map[string]*yaml.Node {
+	m := d.mapping(n, what, allowed...)
+	for k, v := range m {
+		if isNull(deref(v)) {
+			delete(m, k)
+		}
+	}
+	return m
 }
 
 func (d decoder) optStr(n *yaml.Node, what string) *string {
@@ -473,7 +496,7 @@ func (d decoder) docMeta(n *yaml.Node) *DocMeta {
 	if n == nil {
 		return nil
 	}
-	v := d.mapping(n, "meta", "uri")
+	v := d.docMapping(n, "meta", "uri")
 	return &DocMeta{URI: d.str(v["uri"], "meta.uri")}
 }
 
@@ -482,7 +505,8 @@ type ApplyResult struct {
 	// Created and Updated name the document's elements that were added or
 	// changed: "context Ordering", "object Ordering.Order", "field
 	// Ordering.Order.total", "term Order", "requirement REQ-001",
-	// "project". A relation change counts as a change to its context.
+	// "project". A relation change counts as a change to its context; a
+	// change to meta.refs alone is not a change.
 	Created []string
 	Updated []string
 	// Problems are warnings: apply.not_in_document and apply.id_in_use.
@@ -490,40 +514,54 @@ type ApplyResult struct {
 }
 
 // ApplyDocument merges doc into p in memory (docs/project-format.md, apply
-// and export). Elements match by their meta URI fragment, else by name
-// within their parent (requirements by ID, relations by to:); matched
-// elements take the attributes the document gives and keep the rest, and
-// unmatched ones are created, keeping the document's fragment as their
-// identity when no other element has it. Nothing is ever removed: each
-// element the document leaves out is an apply.not_in_document warning,
-// for children when the document lists that kind of child for their parent
-// or is a whole model (has project:), and for contexts, terms and
-// requirements only in a whole model. Finally stale names are rewritten
-// (RewriteStaleNames), so references follow a rename made in the document.
+// and export). It works on a copy and replaces p's contents only when the
+// whole document applies, so on an error p is unchanged.
 //
-// A document that cannot be applied (an element with no name, or two that
-// match the same element) is a *contract.Error (exit 1), and p is then
-// partly changed: load it again before using it.
+// Renames come first: an element whose meta fragment matches one in the
+// project under another name is renamed with RenameContext, RenameObject,
+// RenameField or RenameTerm, which rewrite every reference to it. Then
+// elements match by fragment, else by name within their parent
+// (requirements by ID, relations by to:); matched elements take the
+// attributes the document gives (absent or null keeps) and unmatched ones
+// are created, keeping the document's fragment as identity when no other
+// element has it. References the document writes (field types, aggregate:,
+// relation to:) are resolved last, against the renamed model: a name that
+// no longer exists but is the old name of an element this document
+// renames (its old name in the project, or the name in its meta URI) is
+// rewritten to the new one, so a rename document applies the same way
+// twice. Nothing is ever removed; see the spec for apply.not_in_document.
 func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
-	a := &applier{p: p, whole: doc.Project != nil, ids: map[string]string{}, claimed: map[string]bool{}, before: map[any]snap{}, made: map[any]bool{}}
-	for _, c := range claims(p) {
+	q := Clone(p)
+	a := &applier{
+		p: q, whole: doc.Project != nil, ids: map[string]string{}, claimed: map[string]bool{},
+		before: map[any]snap{}, made: map[any]bool{}, initial: map[any]string{},
+		ctxAlias: map[string]*Context{}, objAlias: map[*Context]map[string]*Object{},
+	}
+	for _, c := range claims(q) {
 		if *c.id != "" {
 			a.ids[*c.id] = c.what
 		}
 	}
-	a.project(doc.Project)
-	a.glossary(doc.Glossary)
-	a.requirements(doc.Requirements)
-	a.contexts(doc.Contexts)
-	if len(a.errs) > 0 {
-		return ApplyResult{}, &contract.Error{Exit: contract.ExitInvalid, Problems: append(a.errs, a.warns...)}
+	a.snapshot()
+	a.renames(doc)
+	if len(a.errs) == 0 {
+		a.projectMeta(doc.Meta)
+		a.project(doc.Project)
+		a.glossary(doc.Glossary)
+		a.requirements(doc.Requirements)
+		a.contexts(doc.Contexts)
+		a.references()
 	}
-	RewriteStaleNames(p)
-	res := ApplyResult{Created: a.created, Updated: []string{}, Problems: a.warns}
+	if len(a.errs) > 0 {
+		return ApplyResult{}, &contract.Error{Exit: contract.ExitInvalid, Problems: AnnotateURIs(p, append(a.errs, a.warns...))}
+	}
+	RewriteStaleNames(q)
+	refreshURIs(q)
+	*p = *q
+	res := ApplyResult{Created: a.created, Updated: []string{}, Problems: AnnotateURIs(p, a.warns)}
 	for _, key := range a.order {
-		s := a.before[key]
-		if ownJSON(key) != s.json {
-			res.Updated = append(res.Updated, s.label())
+		if was, ok := a.initial[key]; ok && ownJSON(key) != was {
+			res.Updated = append(res.Updated, a.before[key].label())
 		}
 	}
 	if res.Created == nil {
@@ -535,40 +573,88 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 	return res, nil
 }
 
-// snap is a matched element's attributes before the apply, and how to name
-// it after (a rename changes its label).
-type snap struct {
-	label func() string
-	json  string
+// refreshURIs sets each context's and object's meta URI to what the next
+// write gives it, so validation after an apply does not report the apply's
+// own renames as meta.stale_name. Elements without an identity keep none.
+func refreshURIs(p *Project) {
+	if IsULID(p.ID) {
+		p.URI = ProjectURI(p)
+	}
+	for _, c := range p.Contexts {
+		if IsULID(c.ID) {
+			c.URI = ContextURI(p, c)
+		}
+		for _, o := range c.Objects {
+			if IsULID(o.ID) {
+				o.URI = ObjectURI(p, c, o)
+			}
+		}
+	}
 }
+
+// snap is a matched element's label, worked out after the apply (a rename
+// changes it).
+type snap struct{ label func() string }
 
 type applier struct {
-	p       *Project
-	whole   bool
-	ids     map[string]string // fragment -> the element that has it, before the apply
-	claimed map[string]bool   // fragments matched or adopted so far
-	before  map[any]snap      // matched element -> its label and attributes before
-	made    map[any]bool      // elements the document created
-	order   []any             // matched elements, in document order
-	created []string
-	warns   []contract.Problem
-	errs    []contract.Problem
+	p        *Project
+	whole    bool
+	ids      map[string]string // fragment -> the element that has it, before the apply
+	claimed  map[string]bool   // fragments matched or adopted so far
+	before   map[any]snap      // matched elements
+	made     map[any]bool      // elements the document created
+	initial  map[any]string    // every element's own attributes before the apply
+	order    []any             // matched elements, in document order
+	created  []string
+	warns    []contract.Problem
+	errs     []contract.Problem
+	ctxAlias map[string]*Context             // old context name or URI label -> renamed context
+	objAlias map[*Context]map[string]*Object // per context: old object name -> object
+	pending  []func()                        // reference updates, run after every element exists
 }
 
-// ownJSON is an element's own attributes as JSON: children are left out,
-// so a change to a field is not also a change to its object.
+func (a *applier) snapshot() {
+	a.initial[a.p] = ownJSON(a.p)
+	for _, t := range a.p.Glossary {
+		a.initial[t] = ownJSON(t)
+	}
+	for _, q := range a.p.Requirements {
+		a.initial[q] = ownJSON(q)
+	}
+	for _, c := range a.p.Contexts {
+		a.initial[c] = ownJSON(c)
+		for _, o := range c.Objects {
+			a.initial[o] = ownJSON(o)
+			for _, f := range o.Fields {
+				a.initial[f] = ownJSON(f)
+			}
+		}
+	}
+}
+
+// ownJSON is an element's own attributes as JSON: children, positions and
+// meta (URI, refs) are left out, so a change to a field is not also a
+// change to its object, and refreshed refs are not a change at all.
 func ownJSON(e any) string {
 	switch v := e.(type) {
 	case *Context:
 		c := *v
-		c.Objects = nil
+		c.Objects, c.Refs, c.URI = nil, nil, ""
 		e = &c
 	case *Object:
 		o := *v
-		o.Fields = nil
+		o.Fields, o.Refs, o.URI = nil, nil, ""
 		e = &o
+	case *Field:
+		f := *v
+		f.URI = ""
+		e = &f
+	case *Term:
+		t := *v
+		t.URI = ""
+		e = &t
 	case *Project:
-		e = [3]string{v.Name, v.Namespace, v.SchemaorgVersion}
+		e = [4]string{v.ID, v.Name, v.Namespace, v.SchemaorgVersion}
 	}
 	b, _ := json.Marshal(e)
 	return string(b)
@@ -584,27 +670,220 @@ func (a *applier) fail(code string, line int, elem, format string, args ...any) 
 	})
 }
 
+// failErr records a rename helper's refusal at the document's line.
+func (a *applier) failErr(err error, line int) {
+	for _, pr := range contract.ProblemsOf(err) {
+		pr.Location = a.docLoc(line, "") + " -> " + pr.Location
+		a.errs = append(a.errs, pr)
+	}
+}
+
 // matched records a matched element, once; a second document element that
-// matches it is an error.
+// matches it (or one the document created) is an error.
 func (a *applier) matched(e any, label func() string, line int, elem string) bool {
 	if _, seen := a.before[e]; seen || a.made[e] {
 		a.fail(CodeDuplicateName, line, elem, "the document lists %s twice", label())
 		return false
 	}
-	a.before[e] = snap{label: label, json: ownJSON(e)}
+	a.before[e] = snap{label: label}
 	a.order = append(a.order, e)
 	return true
+}
+
+func fragmentOf(meta *DocMeta) string {
+	if meta == nil {
+		return ""
+	}
+	if f := Fragment(meta.URI); IsULID(f) {
+		return f
+	}
+	return ""
+}
+
+// byFragment is the element of items with the document element's fragment.
+func byFragment[T any](items []*T, meta *DocMeta, id func(*T) string) *T {
+	frag := fragmentOf(meta)
+	if frag == "" {
+		return nil
+	}
+	for _, it := range items {
+		if id(it) == frag {
+			return it
+		}
+	}
+	return nil
+}
+
+func ctxID(c *Context) string { return c.ID }
+func objID(o *Object) string  { return o.ID }
+func fieldID(f *Field) string { return f.ID }
+func termID(t *Term) string   { return t.ID }
+
+func (a *applier) contextNamed(name string) *Context {
+	for _, c := range a.p.Contexts {
+		if c.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func objectNamed(c *Context, name string) *Object {
+	for _, o := range c.Objects {
+		if o.Name == name {
+			return o
+		}
+	}
+	return nil
+}
+
+// lastSegment is the last path segment of a meta URI: the name an object
+// had when the URI was written.
+func lastSegment(uri string) string {
+	p := uriPath(uri)
+	if i := strings.LastIndexByte(p, '/'); i >= 0 {
+		return p[i+1:]
+	}
+	return p
+}
+
+// renames renames the elements the document matches by fragment under
+// another name, and records the names they had for references.
+func (a *applier) renames(doc *Document) {
+	for _, dc := range doc.Contexts {
+		if c := a.renameContext(dc); c != nil {
+			for _, do := range dc.Objects {
+				a.renameObject(c, do)
+			}
+		}
+	}
+	for _, dt := range doc.Glossary {
+		if t := byFragment(a.p.Glossary, dt.Meta, termID); t != nil && dt.Name != "" && dt.Name != t.Name {
+			if err := RenameTerm(a.p, t, dt.Name); err != nil {
+				a.failErr(err, dt.line)
+			}
+		}
+	}
+}
+
+// renameContext renames the context dc matches by fragment, if its name
+// changed, and returns the context dc stands for (nil when it is new or
+// the rename failed).
+func (a *applier) renameContext(dc *DocContext) *Context {
+	c := byFragment(a.p.Contexts, dc.Meta, ctxID)
+	if c == nil {
+		if dc.Name == "" {
+			return nil
+		}
+		return a.contextNamed(dc.Name)
+	}
+	a.ctxAlias[uriPath(dc.Meta.URI)] = c // the kebab-case directory label
+	if dc.Name != "" && dc.Name != c.Name {
+		a.ctxAlias[c.Name] = c
+		if err := RenameContext(a.p, c, dc.Name); err != nil {
+			a.failErr(err, dc.line)
+			return nil
+		}
+	}
+	return c
+}
+
+// renameObject renames the object of c that do matches by fragment, and
+// its fields, when their names changed.
+func (a *applier) renameObject(c *Context, do *DocObject) {
+	o := byFragment(c.Objects, do.Meta, objID)
+	switch {
+	case o != nil:
+		a.objAliasFor(c)[lastSegment(do.Meta.URI)] = o
+		if do.Name != "" && do.Name != o.Name {
+			a.objAliasFor(c)[o.Name] = o
+			if err := RenameObject(a.p, o, do.Name); err != nil {
+				a.failErr(err, do.line)
+				return
+			}
+		}
+	case do.Name != "":
+		o = objectNamed(c, do.Name)
+	}
+	if o == nil {
+		return
+	}
+	for _, df := range do.Fields {
+		if f := byFragment(o.Fields, df.Meta, fieldID); f != nil && df.Name != "" && df.Name != f.Name {
+			if err := RenameField(a.p, o, f, df.Name); err != nil {
+				a.failErr(err, df.line)
+			}
+		}
+	}
+}
+
+func (a *applier) objAliasFor(c *Context) map[string]*Object {
+	m := a.objAlias[c]
+	if m == nil {
+		m = map[string]*Object{}
+		a.objAlias[c] = m
+	}
+	return m
+}
+
+// contextRef resolves a context name the document writes: by name, else
+// as the old name (or URI label) of a context this document renamed.
+func (a *applier) contextRef(name string) (*Context, bool) {
+	if c := a.contextNamed(name); c != nil {
+		return c, false
+	}
+	if c := a.ctxAlias[name]; c != nil {
+		return c, true
+	}
+	if c := a.ctxAlias[Kebab(name)]; c != nil && Kebab(name) != "" {
+		return c, true
+	}
+	return nil, false
+}
+
+// objectRef rewrites an object name the document writes in context c
+// (Name or Context.Name) to what it names after the renames.
+func (a *applier) objectRef(c *Context, name string) string {
+	ctxName, objName, qualified := cutQualified(name)
+	tc, renamedCtx := c, false
+	if qualified {
+		tc, renamedCtx = a.contextRef(ctxName)
+		if tc == nil {
+			return name
+		}
+	}
+	prefix := ""
+	if qualified {
+		prefix = tc.Name + "."
+	}
+	if objectNamed(tc, objName) != nil {
+		if renamedCtx {
+			return prefix + objName
+		}
+		return name
+	}
+	if o := a.objAlias[tc][objName]; o != nil {
+		return prefix + o.Name
+	}
+	if renamedCtx {
+		return prefix + objName
+	}
+	return name
+}
+
+// references runs the reference updates the merge deferred.
+func (a *applier) references() {
+	for _, f := range a.pending {
+		f()
+	}
 }
 
 // find matches a document element among its parent's children: by the
 // fragment of its meta URI, else by name. A fragment some other element
 // has (or that the document already used) is reported and ignored.
 func find[T any](a *applier, items []*T, meta *DocMeta, name string, id func(*T) string, nameOf func(*T) string, line int, label string) (*T, string) {
-	frag := ""
-	if meta != nil {
-		frag = Fragment(meta.URI)
-	}
-	if IsULID(frag) {
+	frag := fragmentOf(meta)
+	if frag != "" {
 		for _, it := range items {
 			if id(it) == frag {
 				if a.claimed[frag] {
@@ -624,8 +903,6 @@ func find[T any](a *applier, items []*T, meta *DocMeta, name string, id func(*T)
 			})
 			frag = ""
 		}
-	} else {
-		frag = ""
 	}
 	if name != "" {
 		for _, it := range items {
@@ -662,11 +939,34 @@ func setList(dst *[]string, v []string) {
 	}
 }
 
+// projectMeta adopts the document's project identity when no other element
+// has it, so an export applied to a new project reproduces it.
+func (a *applier) projectMeta(meta *DocMeta) {
+	frag := fragmentOf(meta)
+	if frag == "" || frag == a.p.ID {
+		return
+	}
+	if owner, used := a.ids[frag]; used {
+		a.warns = append(a.warns, contract.Problem{
+			Code: CodeIDInUse, Severity: contract.SeverityWarning, Location: a.docLoc(0, "project"),
+			Message: fmt.Sprintf("the project's meta URI is the identity of %s; the project keeps its own", owner),
+		})
+		return
+	}
+	a.p.ID = frag
+	a.claimed[frag] = true
+	if _, seen := a.before[a.p]; !seen {
+		a.matched(a.p, func() string { return "project" }, 0, "project")
+	}
+}
+
 func (a *applier) project(dp *DocProject) {
 	if dp == nil {
 		return
 	}
-	a.matched(a.p, func() string { return "project" }, 0, "project")
+	if _, seen := a.before[a.p]; !seen {
+		a.matched(a.p, func() string { return "project" }, 0, "project")
+	}
 	setStr(&a.p.Name, dp.Name)
 	setStr(&a.p.Namespace, dp.Namespace)
 	setStr(&a.p.SchemaorgVersion, dp.SchemaorgVersion)
@@ -676,8 +976,7 @@ func (a *applier) glossary(terms []*DocTerm) {
 	seen := map[*Term]bool{}
 	for _, dt := range terms {
 		label := "term " + dt.Name
-		t, frag := find(a, a.p.Glossary, dt.Meta, dt.Name,
-			func(t *Term) string { return t.ID }, func(t *Term) string { return t.Name }, dt.line, label)
+		t, frag := find(a, a.p.Glossary, dt.Meta, dt.Name, termID, func(t *Term) string { return t.Name }, dt.line, label)
 		switch {
 		case t != nil:
 			if !a.matched(t, func() string { return "term " + t.Name }, dt.line, dt.Name) {
@@ -693,9 +992,6 @@ func (a *applier) glossary(terms []*DocTerm) {
 			a.created = append(a.created, label)
 		}
 		seen[t] = true
-		if dt.Name != "" {
-			t.Name = dt.Name
-		}
 		setStr(&t.Definition, dt.Definition)
 		setList(&t.Synonyms, dt.Synonyms)
 		setList(&t.Forbidden, dt.Forbidden)
@@ -751,8 +1047,7 @@ func (a *applier) contexts(ctxs []*DocContext) {
 	seen := map[*Context]bool{}
 	for _, dc := range ctxs {
 		label := "context " + dc.Name
-		c, frag := find(a, a.p.Contexts, dc.Meta, dc.Name,
-			func(c *Context) string { return c.ID }, func(c *Context) string { return c.Name }, dc.line, label)
+		c, frag := find(a, a.p.Contexts, dc.Meta, dc.Name, ctxID, func(c *Context) string { return c.Name }, dc.line, label)
 		switch {
 		case c != nil:
 			if !a.matched(c, func() string { return "context " + c.Name }, dc.line, dc.Name) {
@@ -768,11 +1063,9 @@ func (a *applier) contexts(ctxs []*DocContext) {
 			a.created = append(a.created, label)
 		}
 		seen[c] = true
-		if dc.Name != "" {
-			c.Name = dc.Name
-		}
 		setStr(&c.Description, dc.Description)
-		a.relations(c, dc)
+		c, dc := c, dc
+		a.pending = append(a.pending, func() { a.relations(c, dc) })
 		a.objects(c, dc)
 	}
 	if a.whole {
@@ -791,15 +1084,19 @@ func (a *applier) relations(c *Context, dc *DocContext) {
 			a.fail(CodeInvalid, dr.line, c.Name, "a relation of %s in the document has no to:", c.Name)
 			continue
 		}
+		to := dr.To
+		if t, _ := a.contextRef(dr.To); t != nil {
+			to = t.Name
+		}
 		var r *Relation
 		for _, have := range c.Relations {
-			if have.To == dr.To && !seen[have] {
+			if have.To == to && !seen[have] {
 				r = have
 				break
 			}
 		}
 		if r == nil {
-			r = &Relation{To: dr.To}
+			r = &Relation{To: to}
 			c.Relations = append(c.Relations, r)
 		}
 		seen[r] = true
@@ -825,8 +1122,7 @@ func (a *applier) objects(c *Context, dc *DocContext) {
 	seen := map[*Object]bool{}
 	for _, do := range dc.Objects {
 		label := "object " + c.Name + "." + do.Name
-		o, frag := find(a, c.Objects, do.Meta, do.Name,
-			func(o *Object) string { return o.ID }, func(o *Object) string { return o.Name }, do.line, label)
+		o, frag := find(a, c.Objects, do.Meta, do.Name, objID, func(o *Object) string { return o.Name }, do.line, label)
 		switch {
 		case o != nil:
 			if !a.matched(o, func() string { return "object " + c.Name + "." + o.Name }, do.line, o.Name) {
@@ -842,14 +1138,14 @@ func (a *applier) objects(c *Context, dc *DocContext) {
 			a.created = append(a.created, label)
 		}
 		seen[o] = true
-		if do.Name != "" {
-			o.Name = do.Name
-		}
 		setStr(&o.Kind, do.Kind)
-		setStr(&o.Aggregate, do.Aggregate)
 		setStr(&o.Description, do.Description)
 		setStr(&o.Schema, do.Schema)
 		setList(&o.Requirements, do.Requirements)
+		if do.Aggregate != nil {
+			o, agg := o, *do.Aggregate
+			a.pending = append(a.pending, func() { o.Aggregate = a.objectRef(c, agg) })
+		}
 		a.fields(c, o, do)
 	}
 	if dc.Objects == nil && !a.whole {
@@ -866,8 +1162,7 @@ func (a *applier) fields(c *Context, o *Object, do *DocObject) {
 	seen := map[*Field]bool{}
 	for _, df := range do.Fields {
 		label := "field " + c.Name + "." + o.Name + "." + df.Name
-		f, frag := find(a, o.Fields, df.Meta, df.Name,
-			func(f *Field) string { return f.ID }, func(f *Field) string { return f.Name }, df.line, label)
+		f, frag := find(a, o.Fields, df.Meta, df.Name, fieldID, func(f *Field) string { return f.Name }, df.line, label)
 		switch {
 		case f != nil:
 			if !a.matched(f, func() string { return "field " + c.Name + "." + o.Name + "." + f.Name }, df.line, o.Name+"."+f.Name) {
@@ -883,10 +1178,10 @@ func (a *applier) fields(c *Context, o *Object, do *DocObject) {
 			a.created = append(a.created, label)
 		}
 		seen[f] = true
-		if df.Name != "" {
-			f.Name = df.Name
+		if df.Type != nil {
+			f, typ := f, *df.Type
+			a.pending = append(a.pending, func() { f.Type = a.typeRef(c, typ) })
 		}
-		setStr(&f.Type, df.Type)
 		setBool(&f.Required, df.Required)
 		setBool(&f.Identity, df.Identity)
 		setStr(&f.Description, df.Description)
@@ -903,6 +1198,20 @@ func (a *applier) fields(c *Context, o *Object, do *DocObject) {
 				"domainforge field rm "+c.Name+"."+o.Name+"."+f.Name)
 		}
 	}
+}
+
+// typeRef rewrites the object a field type names, keeping its form.
+func (a *applier) typeRef(c *Context, typ string) string {
+	t, err := ParseType(typ)
+	if err != nil || t.Primitive != "" {
+		return typ
+	}
+	now := a.objectRef(c, t.Target())
+	if now == t.Target() {
+		return typ
+	}
+	t.Context, t.Name, _ = cutQualified(now)
+	return t.String()
 }
 
 // missing reports an element the document leaves out.

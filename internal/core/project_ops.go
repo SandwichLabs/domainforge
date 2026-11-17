@@ -4,8 +4,11 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
+	"unicode"
+	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -50,6 +53,15 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 	if name == "" {
 		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_name",
 			"the project needs a name", "domainforge init Checkout")
+	}
+	if strings.IndexFunc(name, unicode.IsControl) >= 0 || !utf8.ValidString(name) {
+		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_name",
+			fmt.Sprintf("the project name %q has control characters or line breaks", name), "domainforge init Checkout")
+	}
+	if v := in.SchemaorgVersion; v != "" && !isVersion(v) {
+		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_version",
+			fmt.Sprintf("%q is not a schema.org release; give digits and dots, like 30.1", v),
+			"domainforge init "+quote(name)+" --schemaorg-version "+DefaultSchemaorgVersion)
 	}
 	if in.Template != "" && !slices.Contains(Templates(), in.Template) {
 		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_template",
@@ -100,13 +112,16 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		return Result[InitOut]{}, err
 	}
 
+	if probs := strayModelFiles(files); len(probs) > 0 {
+		return Result[InitOut]{}, &contract.Error{Exit: contract.ExitConflict, Problems: probs}
+	}
 	p := &model.Project{Name: name, Namespace: ns, SchemaorgVersion: version}
 	if err := model.AssignIDs(p, idSource(d)); err != nil {
 		return Result[InitOut]{}, err
 	}
 	ch, err := model.Plan(p, files)
 	if err != nil {
-		return Result[InitOut]{}, err
+		return Result[InitOut]{}, initConflict(err)
 	}
 	changes, err := write(p, files, ch, in.DryRun)
 	if err != nil {
@@ -118,6 +133,50 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		next = []string{"domainforge init " + quote(name)}
 	}
 	return Result[InitOut]{Data: out, Problems: probs, Next: next}, nil
+}
+
+// isVersion reports whether v is a schema.org release: digits and dots.
+func isVersion(v string) bool {
+	for _, part := range strings.Split(v, ".") {
+		if part == "" || strings.Trim(part, "0123456789") != "" {
+			return false
+		}
+	}
+	return true
+}
+
+// strayModelFiles reports model files under contexts/ in a directory with
+// no project: init would adopt them unread, so it refuses.
+func strayModelFiles(files Files) []contract.Problem {
+	var probs []contract.Problem
+	_ = fs.WalkDir(files, model.ContextsDir, func(name string, e fs.DirEntry, err error) error {
+		if err != nil || e.IsDir() || !strings.HasSuffix(name, ".yaml") {
+			return nil
+		}
+		probs = append(probs, contract.Problem{
+			Code: model.CodeConflict, Severity: contract.SeverityError, Location: name,
+			Message: name + " already exists, but there is no project here to read it into; init only creates files",
+			Hint:    "domainforge init <name> --project <an empty directory>",
+		})
+		return nil
+	})
+	return probs
+}
+
+// initConflict replaces Plan's "reload" hint, which does not apply to a
+// project that was never loaded, with what init can do instead.
+func initConflict(err error) error {
+	var ce *contract.Error
+	if !errors.As(err, &ce) || ce.Exit != contract.ExitConflict {
+		return err
+	}
+	for i, p := range ce.Problems {
+		if p.Code == model.CodeConflict {
+			ce.Problems[i].Message = p.Location + " already exists; init only creates files and does not overwrite one it did not write"
+			ce.Problems[i].Hint = "domainforge init <name> --project <an empty directory>"
+		}
+	}
+	return ce
 }
 
 // isProblem reports whether err carries a problem with the given code.
@@ -158,7 +217,7 @@ func runValidate(ctx context.Context, d Deps, _ EmptyIn) (Result[ValidateOut], e
 	if err != nil {
 		return Result[ValidateOut]{}, err
 	}
-	probs := model.Validate(ctx, p, model.Options{Schema: schemaLookup(ctx, d)})
+	probs := validateProject(ctx, d, p)
 	errs, warns, infos := countSeverities(probs)
 	if errs > 0 {
 		return Result[ValidateOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
@@ -214,7 +273,14 @@ func Apply() Op[ApplyIn, ApplyOut] {
 	}
 }
 
+// MaxDocumentBytes caps an apply document (16 MiB), over MCP as on the CLI.
+const MaxDocumentBytes = 16 << 20
+
 func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error) {
+	if len(in.Document) > MaxDocumentBytes {
+		return Result[ApplyOut]{}, contract.Fail(contract.ExitUsage, "apply.too_large",
+			fmt.Sprintf("the document is larger than %d MiB; apply it in parts", MaxDocumentBytes>>20), "")
+	}
 	if strings.TrimSpace(in.Document) == "" {
 		return Result[ApplyOut]{}, contract.Fail(contract.ExitUsage, "apply.no_document",
 			"there is no document to apply: give it with -f FILE (- for stdin), or as the document argument over MCP",
@@ -235,8 +301,11 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 	if err := model.AssignIDs(p, idSource(d)); err != nil {
 		return Result[ApplyOut]{}, err
 	}
-	probs := append(res.Problems, model.Validate(ctx, p, model.Options{Schema: schemaLookup(ctx, d)})...)
-	if model.HasErrors(probs) {
+	// Only structural errors refuse the write; semantic ones (an unknown
+	// type, say) are reported with the result, so a model can be built up
+	// through incomplete states. validate still exits 1 on them.
+	probs := append(res.Problems, validateProject(ctx, d, p)...)
+	if model.BlocksWrite(probs) {
 		return Result[ApplyOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
 	}
 	ch, err := model.Plan(p, files)
@@ -248,8 +317,8 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 		return Result[ApplyOut]{}, err
 	}
 	next := []string{"domainforge validate"}
-	if in.DryRun && len(changes) > 0 {
-		next = []string{"domainforge apply -f FILE"}
+	if in.DryRun {
+		next = []string{} // the CLI knows the file; core does not
 	}
 	return Result[ApplyOut]{
 		Data:     ApplyOut{DryRun: in.DryRun, Created: res.Created, Updated: res.Updated, Files: changes},
@@ -274,12 +343,15 @@ func Fmt() Op[FmtIn, FmtOut] {
 	return Op[FmtIn, FmtOut]{
 		Meta: Meta{Name: "fmt", Path: []string{"fmt"}, Tool: "model_fmt",
 			Summary: "Rewrite stale names, assign missing identities and write the files in canonical form"},
-		Run: func(_ context.Context, d Deps, in FmtIn) (Result[FmtOut], error) {
+		Run: func(ctx context.Context, d Deps, in FmtIn) (Result[FmtOut], error) {
 			p, files, err := loadProject(d)
 			if err != nil {
 				return Result[FmtOut]{}, err
 			}
 			renamed := model.RewriteStaleNames(p)
+			if probs := model.Validate(ctx, p, model.Options{}); model.BlocksWrite(probs) {
+				return Result[FmtOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+			}
 			if err := model.AssignIDs(p, idSource(d)); err != nil {
 				return Result[FmtOut]{}, err
 			}

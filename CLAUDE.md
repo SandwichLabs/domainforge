@@ -104,8 +104,10 @@ These follow Slaw (`../vibe`) and deli:
 - Identity is the URI fragment (ULID; `REQ-nnn` for requirements). `AssignIDs` mints them from a `model.IDs` (`Save` calls it); tests use a fixed clock and a seeded ChaCha8.
 - Renames go through `RenameObject`/`RenameContext`/`RenameField`/`RenameTerm`, which resolve first; `RewriteStaleNames` is only for hand renames already recorded in `meta.refs`.
 - Editing the example by hand: write it without `meta:` changes, then load and save it once (`model.Load` + `model.Save` with `model.SystemULIDs()`, or `domainforge fmt --project examples/checkout`) so `meta:` stays canonical.
-- The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go`. Writes go Plan, then Commit of the same plan (dry runs stop after Plan and return diffs from `internal/diff`). Apply is `ParseDocument` + `ApplyDocument` + `AssignIDs` + `Validate` (errors refuse the write) + Plan/Commit.
-- A failed operation's envelope has `data: null`, so validate and apply with errors return all problems (warnings too) in the `*contract.Error`, and no summary or diff.
+- The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go`. Writes go Plan, then Commit of the same plan (dry runs stop after Plan and return diffs from `internal/diff`). Apply is `ParseDocument` + `ApplyDocument` (on a clone; renames first through the `Rename*` helpers) + `AssignIDs` + `validateProject` + Plan/Commit.
+- Writes refuse only structural errors (`model.BlocksWrite`: parse, names, duplicates, `model.invalid`); semantic errors (unknown type, context, requirement, schema term) ride along with `ok: true`. `validate` exits 1 on any error. A failed operation's envelope has `data: null`.
+- Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
+- In apply documents null means absent (`decoder.docMapping`); in project files null and absent both read as empty.
 
 ## Things that are easy to get wrong here
 

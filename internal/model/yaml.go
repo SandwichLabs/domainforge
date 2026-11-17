@@ -110,6 +110,7 @@ func (d decoder) yamlError(err error) {
 // mapping returns a mapping's values by key, recording unknown and duplicate
 // keys. A null node is an empty mapping.
 func (d decoder) mapping(n *yaml.Node, what string, allowed ...string) map[string]*yaml.Node {
+	n = deref(n)
 	out := map[string]*yaml.Node{}
 	if n == nil || isNull(n) {
 		return out
@@ -136,8 +137,33 @@ func (d decoder) mapping(n *yaml.Node, what string, allowed ...string) map[strin
 
 func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == "!!null" }
 
+// deref follows a YAML alias (*name) to the node it names, so an anchored
+// value reads the same wherever it is used.
+func deref(n *yaml.Node) *yaml.Node {
+	for i := 0; n != nil && n.Kind == yaml.AliasNode && n.Alias != nil && i < 32; i++ {
+		n = n.Alias
+	}
+	return n
+}
+
+// MaxProblems is how many parse problems one read reports; the rest are
+// counted in a final problem.
+const MaxProblems = 100
+
+func capProblems(probs []contract.Problem) []contract.Problem {
+	if len(probs) <= MaxProblems {
+		return probs
+	}
+	more := len(probs) - MaxProblems
+	return append(probs[:MaxProblems:MaxProblems], contract.Problem{
+		Code: CodeParseError, Severity: contract.SeverityError,
+		Message: fmt.Sprintf("and %d more problems", more),
+	})
+}
+
 // str reads a scalar as a string; absent and null are "".
 func (d decoder) str(n *yaml.Node, what string) string {
+	n = deref(n)
 	if n == nil || isNull(n) {
 		return ""
 	}
@@ -149,6 +175,7 @@ func (d decoder) str(n *yaml.Node, what string) string {
 }
 
 func (d decoder) boolean(n *yaml.Node, what string) bool {
+	n = deref(n)
 	if n == nil || isNull(n) {
 		return false
 	}
@@ -160,6 +187,7 @@ func (d decoder) boolean(n *yaml.Node, what string) bool {
 }
 
 func (d decoder) seq(n *yaml.Node, what string) []*yaml.Node {
+	n = deref(n)
 	if n == nil || isNull(n) {
 		return nil
 	}

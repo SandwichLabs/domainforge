@@ -8,9 +8,12 @@ import (
 	"encoding/json"
 	"io/fs"
 	"math/rand/v2"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -18,6 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
 
+	"github.com/SandwichLabs/domainforge/internal/assets"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -42,6 +46,14 @@ func seededIDs(seed byte) model.IDs {
 // knownTerms is a schema database that has every term, so the example's
 // mappings check out.
 type knownTerms struct{ fixtureSearcher }
+
+func (knownTerms) Lookup(_ context.Context, ids []string) (core.TermSet, error) {
+	out := core.TermSet{Version: "30.1", Found: map[string]bool{}}
+	for _, id := range ids {
+		out.Found[id] = true
+	}
+	return out, nil
+}
 
 func (knownTerms) Show(_ context.Context, id string) (core.SchemaTerm, error) {
 	return core.SchemaTerm{TermRef: core.TermRef{ID: id}}, nil
@@ -188,9 +200,19 @@ contexts:
 		}, []string{"apply", "-f", "-", "--json"}, contract.ExitOK},
 		{"apply_invalid.json", func(t *testing.T) *project {
 			p := newProject(t, copyExample(t))
-			p.stdin = "contexts:\n  - name: Ordering\n    objects:\n      - {name: Order, fields: [{name: total, type: Monee}]}\n"
+			p.stdin = "contexts:\n  - name: Ordering\n    objects:\n      - {name: Order, kind: aggregat}\n"
 			return p
 		}, []string{"apply", "-f", "-", "--json"}, contract.ExitInvalid},
+		{"apply_semantic_error.json", func(t *testing.T) *project {
+			p := newProject(t, copyExample(t))
+			p.stdin = "contexts:\n  - name: Ordering\n    objects:\n      - {name: Refund, kind: value_object, fields: [{name: total, type: Monee}]}\n"
+			return p
+		}, []string{"apply", "-f", "-", "--json"}, contract.ExitOK},
+		{"init_stray_files.json", func(t *testing.T) *project {
+			dir := t.TempDir()
+			writeFile(t, filepath.Join(dir, "contexts", "sales", "context.yaml"), "name: Sales\n")
+			return newProject(t, dir)
+		}, []string{"init", "Checkout", "--json"}, contract.ExitConflict},
 		{"apply_parse_error.json", func(t *testing.T) *project {
 			p := newProject(t, copyExample(t))
 			p.stdin = "contexts:\n  - name: Ordering\n    objets: []\n"
@@ -416,4 +438,76 @@ func TestProject_ValidateTextShowsLocations(t *testing.T) {
 	assert.Empty(t, r.stdout)
 	assert.Contains(t, r.stderr, "error: schema:Order is not a term in the pinned schema.org release\n  at:  contexts/ordering/objects/order.yaml:1 (Order)\n")
 	assert.True(t, bytes.Contains([]byte(r.stderr), []byte("fix: domainforge schema search")))
+}
+
+// Schema checks never download a database (S2): with db.url pointing at a
+// server and db.auto_pull on, validate and apply (dry run or not) make no
+// request, and report the mappings as unchecked.
+func TestProject_SchemaChecksNeverDownload(t *testing.T) {
+	var requests atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		requests.Add(1)
+		http.Error(w, "no", http.StatusNotFound)
+	}))
+	t.Cleanup(srv.Close)
+	cfg := writeFile(t, filepath.Join(t.TempDir(), "config.yaml"), "db:\n  url: "+srv.URL+"\n  auto_pull: true\n")
+
+	dir := copyExample(t)
+	for _, args := range [][]string{
+		{"validate"},
+		{"apply", "-f", "-", "--dry-run"},
+		{"apply", "-f", "-"},
+	} {
+		r := runWith(t, Options{
+			Schema: func(env Env) core.SchemaDB {
+				return assets.New(env.Config, env.Log, assets.Options{Version: "test"}).SchemaDB()
+			},
+			OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
+			IDs:       seededIDs(5),
+			Stdin:     strings.NewReader("glossary: [{name: Refund}]\n"),
+		}, append(args, "--project", dir, "--config", cfg, "--json")...)
+		require.Equal(t, contract.ExitOK, r.code, "%v: %s", args, r.stdout)
+		assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.schema_unchecked", "%v", args)
+	}
+	assert.Zero(t, requests.Load(), "validate and apply must not reach the network")
+}
+
+func TestProject_FileInput(t *testing.T) {
+	p := newProject(t, copyExample(t))
+
+	r := p.run("apply", "-f", t.TempDir(), "--json") // a directory cannot be read
+	assert.Equal(t, contract.ExitUnavailable, r.code, r.stdout)
+	assert.Equal(t, []string{"file.unreadable"}, problemCodes(envelope(t, r).Problems))
+
+	p.stdin = "glossary: [{name: Refund}]\n"
+	r = p.run("apply", "-f", "-", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Contains(t, compact(t, envelope(t, r).Data), `"created":["term Refund"]`)
+
+	big := filepath.Join(t.TempDir(), "big.yaml")
+	require.NoError(t, os.WriteFile(big, bytes.Repeat([]byte("#\n"), core.MaxDocumentBytes/2+1), 0o644))
+	r = p.run("apply", "-f", big, "--json")
+	assert.Equal(t, contract.ExitUsage, r.code)
+	assert.Equal(t, []string{"apply.too_large"}, problemCodes(envelope(t, r).Problems))
+}
+
+// Text output escapes control characters in user text.
+func TestProject_TextOutputEscapesControlCharacters(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	p.stdin = `{"glossary": [{"name": "Evil\u001b[31mRed"}]}`
+	r := p.run("apply", "-f", "-")
+	require.Equal(t, contract.ExitOK, r.code, r.stderr)
+	assert.NotContains(t, r.stdout, "\x1b")
+	assert.Contains(t, r.stdout, `+ term Evil\x1b[31mRed`)
+}
+
+func TestProject_InitRejectsBadNamesAndVersions(t *testing.T) {
+	for _, args := range [][]string{
+		{"init", "Two\nLines"},
+		{"init", "Bell\a"},
+		{"init", "Shop", "--schemaorg-version", "latest"},
+	} {
+		r := newProject(t, t.TempDir()).run(append(args, "--json")...)
+		assert.Equal(t, contract.ExitUsage, r.code, "%q: %s", args, r.stdout)
+	}
 }

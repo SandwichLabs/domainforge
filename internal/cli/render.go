@@ -5,8 +5,10 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"strconv"
 	"strings"
 	"text/tabwriter"
+	"unicode"
 
 	"github.com/spf13/cobra"
 	"go.yaml.in/yaml/v3"
@@ -69,12 +71,12 @@ func (a *app) renderError(err error) {
 
 func writeProblems(w io.Writer, ps []contract.Problem) {
 	for _, p := range ps {
-		_, _ = fmt.Fprintf(w, "%s: %s\n", p.Severity, p.Message)
+		_, _ = fmt.Fprintf(w, "%s: %s\n", p.Severity, printable(p.Message))
 		if p.Location != "" {
-			_, _ = fmt.Fprintf(w, "  at:  %s\n", p.Location)
+			_, _ = fmt.Fprintf(w, "  at:  %s\n", printable(p.Location))
 		}
 		if p.Hint != "" {
-			_, _ = fmt.Fprintf(w, "  fix: %s\n", p.Hint)
+			_, _ = fmt.Fprintf(w, "  fix: %s\n", printable(p.Hint))
 		}
 	}
 }
@@ -104,14 +106,14 @@ func renderText(w io.Writer, data any) error {
 			verb = "Would create"
 		}
 		return renderChanges(w, fmt.Sprintf("%s the project %s (namespace %s, schema.org %s).\n",
-			verb, d.Name, d.Namespace, d.SchemaorgVersion), nil, d.Files, d.DryRun)
+			verb, printable(d.Name), printable(d.Namespace), printable(d.SchemaorgVersion)), nil, d.Files, d.DryRun)
 	case core.ApplyOut:
 		var b strings.Builder
 		for _, e := range d.Created {
-			fmt.Fprintf(&b, "  + %s\n", e)
+			fmt.Fprintf(&b, "  + %s\n", printable(e))
 		}
 		for _, e := range d.Updated {
-			fmt.Fprintf(&b, "  ~ %s\n", e)
+			fmt.Fprintf(&b, "  ~ %s\n", printable(e))
 		}
 		head := fmt.Sprintf("Created %d %s, updated %d.\n", len(d.Created), plural(len(d.Created), "element", "elements"), len(d.Updated))
 		if d.DryRun {
@@ -138,6 +140,28 @@ func renderText(w io.Writer, data any) error {
 	default:
 		return yamlEncode(w, data)
 	}
+}
+
+// printable escapes control characters (an ANSI escape in a name, a
+// carriage return) in user text before it reaches a terminal.
+func printable(s string) string {
+	if strings.IndexFunc(s, isControl) < 0 {
+		return s
+	}
+	var b strings.Builder
+	for _, r := range s {
+		if isControl(r) {
+			q := strconv.QuoteRune(r)
+			b.WriteString(q[1 : len(q)-1])
+			continue
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+func isControl(r rune) bool {
+	return unicode.IsControl(r) || r == 0x2028 || r == 0x2029
 }
 
 func wouldBe(dryRun bool, done, would string) string {
@@ -168,9 +192,9 @@ func renderChanges(w io.Writer, head string, sections []string, files []core.Fil
 		fmt.Fprintf(&b, "%s %d %s:\n", wouldBe(dryRun, "Wrote", "Would write"), len(files), plural(len(files), "file", "files"))
 		tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 		for _, f := range files {
-			path := f.Path
+			path := printable(f.Path)
 			if f.From != "" {
-				path += " (from " + f.From + ")"
+				path += " (from " + printable(f.From) + ")"
 			}
 			_, _ = fmt.Fprintf(tw, "  %s\t%s\t+%d -%d\n", f.Op, path, f.Added, f.Removed)
 		}

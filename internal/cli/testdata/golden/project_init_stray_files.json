@@ -1,0 +1,14 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.conflict",
+      "severity": "error",
+      "message": "contexts/sales/context.yaml already exists, but there is no project here to read it into; init only creates files",
+      "location": "contexts/sales/context.yaml",
+      "hint": "domainforge init <name> --project <an empty directory>"
+    }
+  ],
+  "next": []
+}

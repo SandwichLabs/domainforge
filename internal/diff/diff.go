@@ -7,10 +7,14 @@
 // draw themselves; File.Unified renders it in the format patch and git
 // apply read.
 //
-// The edit script is Myers' O(ND) shortest edit script over whole lines,
-// after the common prefix and suffix are set aside. Texts that differ in
-// more than MaxEdits lines fall back to replacing the differing middle
-// wholesale: still a correct diff, just not a minimal one.
+// The edit script is computed over whole lines. The common prefix and
+// suffix are set aside, then lines that occur exactly once in each text are
+// matched up in order (the patience diff's anchors) and the gaps between
+// them are diffed the same way, down to Myers' O(ND) shortest edit script
+// where no anchor is left. Anchoring keeps a large file with scattered
+// changes fast and its hunks exact. A gap that still differs in more than
+// MaxEdits lines is replaced wholesale: still a correct diff, but then
+// Added and Removed count the whole gap, not the minimum.
 package diff
 
 import (
@@ -21,10 +25,11 @@ import (
 // Context is the number of unchanged lines kept around each change.
 const Context = 3
 
-// MaxEdits bounds the Myers search (insertions plus deletions). Beyond it
-// the differing middle is replaced as a block, which keeps time and memory
-// bounded on unrelated texts.
-const MaxEdits = 1000
+// MaxEdits bounds the Myers search within one gap between anchors
+// (insertions plus deletions). Beyond it the gap is replaced as a block,
+// which keeps time and memory bounded on unrelated texts (the search keeps
+// about 2*MaxEdits^2 int32s).
+const MaxEdits = 2000
 
 // Kind is what happened to one line.
 type Kind string
@@ -188,6 +193,13 @@ func Lines(old, new []byte) []Line {
 
 // script is the edit script turning a into b, one Kind per line.
 func script(a, b []string) []Kind {
+	return align(a, b, make([]Kind, 0, len(a)+len(b)))
+}
+
+// align appends the edit script from a to b to out: the common prefix and
+// suffix, then the unique-line anchors with each gap between them aligned
+// the same way, then Myers where there is no anchor.
+func align(a, b []string, out []Kind) []Kind {
 	pre := 0
 	for pre < len(a) && pre < len(b) && a[pre] == b[pre] {
 		pre++
@@ -196,14 +208,86 @@ func script(a, b []string) []Kind {
 	for suf < len(a)-pre && suf < len(b)-pre && a[len(a)-1-suf] == b[len(b)-1-suf] {
 		suf++
 	}
-	out := make([]Kind, 0, len(a)+len(b))
 	for range pre {
 		out = append(out, Equal)
 	}
-	mid := myers(a[pre:len(a)-suf], b[pre:len(b)-suf])
-	out = append(out, deletesFirst(mid)...)
+	a, b = a[pre:len(a)-suf], b[pre:len(b)-suf]
+	if anchors := uniqueAnchors(a, b); len(anchors) > 0 {
+		i, j := 0, 0
+		for _, an := range anchors {
+			out = align(a[i:an[0]], b[j:an[1]], out)
+			out = append(out, Equal)
+			i, j = an[0]+1, an[1]+1
+		}
+		out = align(a[i:], b[j:], out)
+	} else {
+		out = append(out, deletesFirst(myers(a, b))...)
+	}
 	for range suf {
 		out = append(out, Equal)
+	}
+	return out
+}
+
+// uniqueAnchors pairs the lines that occur exactly once in a and once in
+// b, keeping the longest run that is in order in both (by patience
+// sorting), as index pairs in a and b.
+func uniqueAnchors(a, b []string) [][2]int {
+	if len(a) == 0 || len(b) == 0 {
+		return nil
+	}
+	type seen struct{ na, nb, ia, ib int }
+	count := make(map[string]*seen, len(a))
+	for i, l := range a {
+		s := count[l]
+		if s == nil {
+			s = &seen{}
+			count[l] = s
+		}
+		s.na++
+		s.ia = i
+	}
+	for j, l := range b {
+		if s := count[l]; s != nil {
+			s.nb++
+			s.ib = j
+		}
+	}
+	var pairs [][2]int // in a's order
+	for _, l := range a {
+		if s := count[l]; s.na == 1 && s.nb == 1 {
+			pairs = append(pairs, [2]int{s.ia, s.ib})
+		}
+	}
+	if len(pairs) == 0 {
+		return nil
+	}
+	// Longest increasing subsequence of the b indexes.
+	tails := []int{} // index into pairs of the smallest tail of each length
+	prev := make([]int, len(pairs))
+	for k, p := range pairs {
+		lo, hi := 0, len(tails)
+		for lo < hi {
+			mid := (lo + hi) / 2
+			if pairs[tails[mid]][1] < p[1] {
+				lo = mid + 1
+			} else {
+				hi = mid
+			}
+		}
+		prev[k] = -1
+		if lo > 0 {
+			prev[k] = tails[lo-1]
+		}
+		if lo == len(tails) {
+			tails = append(tails, k)
+		} else {
+			tails[lo] = k
+		}
+	}
+	out := make([][2]int, len(tails))
+	for k, i := tails[len(tails)-1], len(tails)-1; k >= 0; k, i = prev[k], i-1 {
+		out[i] = pairs[k]
 	}
 	return out
 }
@@ -217,24 +301,24 @@ func myers(a, b []string) []Kind {
 	}
 	limit := min(n+m, MaxEdits)
 	off := limit + 1
-	v := make([]int, 2*limit+3)
+	v := make([]int32, 2*limit+3)
 	// trace[d] holds v[-d..d] as it was before step d.
-	var trace [][]int
+	var trace [][]int32
 	for d := 0; d <= limit; d++ {
-		trace = append(trace, append([]int(nil), v[off-d:off+d+1]...))
+		trace = append(trace, append([]int32(nil), v[off-d:off+d+1]...))
 		for k := -d; k <= d; k += 2 {
 			var x int
 			if k == -d || (k != d && v[off+k-1] < v[off+k+1]) {
-				x = v[off+k+1] // down: an insertion
+				x = int(v[off+k+1]) // down: an insertion
 			} else {
-				x = v[off+k-1] + 1 // right: a deletion
+				x = int(v[off+k-1]) + 1 // right: a deletion
 			}
 			y := x - k
 			for x < n && y < m && a[x] == b[y] {
 				x++
 				y++
 			}
-			v[off+k] = x
+			v[off+k] = int32(x) //nolint:gosec // x <= len(a), far below 2^31
 			if x >= n && y >= m {
 				return backtrack(trace, n, m)
 			}
@@ -244,7 +328,7 @@ func myers(a, b []string) []Kind {
 }
 
 // backtrack walks the trace from (n, m) back to (0, 0).
-func backtrack(trace [][]int, n, m int) []Kind {
+func backtrack(trace [][]int32, n, m int) []Kind {
 	var rev []Kind
 	x, y := n, m
 	for d := len(trace) - 1; d >= 0; d-- {
@@ -258,7 +342,7 @@ func backtrack(trace [][]int, n, m int) []Kind {
 		}
 		prevX := 0
 		if d > 0 {
-			prevX = v[prevK+d]
+			prevX = int(v[prevK+d])
 		}
 		prevY := prevX - prevK
 		for x > prevX && y > prevY {

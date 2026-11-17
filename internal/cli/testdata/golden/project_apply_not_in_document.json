@@ -12,28 +12,32 @@
       "severity": "warning",
       "message": "object Ordering.Customer (df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2) is not in the document; apply keeps it",
       "location": "contexts/ordering/objects/customer.yaml:1 (Customer)",
-      "hint": "domainforge object rm Ordering.Customer"
+      "hint": "domainforge object rm Ordering.Customer",
+      "uri": "df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2"
     },
     {
       "code": "apply.not_in_document",
       "severity": "warning",
       "message": "object Ordering.Money (df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6) is not in the document; apply keeps it",
       "location": "contexts/ordering/objects/money.yaml:1 (Money)",
-      "hint": "domainforge object rm Ordering.Money"
+      "hint": "domainforge object rm Ordering.Money",
+      "uri": "df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6"
     },
     {
       "code": "apply.not_in_document",
       "severity": "warning",
       "message": "object Ordering.OrderLine (df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN) is not in the document; apply keeps it",
       "location": "contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
-      "hint": "domainforge object rm Ordering.OrderLine"
+      "hint": "domainforge object rm Ordering.OrderLine",
+      "uri": "df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN"
     },
     {
       "code": "apply.not_in_document",
       "severity": "warning",
       "message": "object Ordering.OrderPlaced (df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW) is not in the document; apply keeps it",
       "location": "contexts/ordering/objects/order-placed.yaml:1 (OrderPlaced)",
-      "hint": "domainforge object rm Ordering.OrderPlaced"
+      "hint": "domainforge object rm Ordering.OrderPlaced",
+      "uri": "df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW"
     },
     {
       "code": "model.schema_unchecked",

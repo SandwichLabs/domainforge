@@ -260,3 +260,127 @@ func apply(t *testing.T, old []byte, f File) []byte {
 	out = append(out, src[pos:]...)
 	return []byte(strings.Join(out, ""))
 }
+
+// A large file with scattered changes diffs exactly and quickly: anchoring
+// on unique lines keeps each Myers search small.
+func TestCompute_LargeFileScatteredChanges(t *testing.T) {
+	var a, b strings.Builder
+	r := rand.New(rand.NewPCG(3, 4))
+	changed := map[int]bool{}
+	for len(changed) < 500 {
+		changed[r.IntN(50_000)] = true
+	}
+	for i := range 50_000 {
+		line := fmt.Sprintf("  - name: field%d\n    type: string\n", i) // half the lines repeat
+		a.WriteString(line)
+		if changed[i] {
+			line = fmt.Sprintf("  - name: field%d\n    type: integer\n", i)
+		}
+		b.WriteString(line)
+	}
+	f := Compute("a", "b", []byte(a.String()), []byte(b.String()))
+	assert.Equal(t, 500, f.Added)
+	assert.Equal(t, 500, f.Removed)
+	assert.Equal(t, b.String(), string(apply(t, []byte(a.String()), f)))
+	assert.Equal(t, b.String(), string(patchText(t, []byte(a.String()), f.Unified())))
+}
+
+// The unified text, not only the structured hunks, patches old into new.
+func TestUnified_PatchesWithATextApplier(t *testing.T) {
+	r := rand.New(rand.NewPCG(5, 6))
+	words := []string{"a", "b", "c", "d"}
+	text := func() string {
+		var b strings.Builder
+		for range r.IntN(20) {
+			b.WriteString(words[r.IntN(len(words))] + "\n")
+		}
+		s := b.String()
+		if s != "" && r.IntN(3) == 0 {
+			s = strings.TrimSuffix(s, "\n")
+		}
+		return s
+	}
+	for i := range 1000 {
+		old, new := text(), text()
+		u := Unified("a/f", "b/f", []byte(old), []byte(new))
+		require.Equal(t, new, string(patchText(t, []byte(old), u)), "case %d:\n%s", i, u)
+	}
+}
+
+// patchText applies a unified diff, as patch would: it parses the text,
+// checks every context and removed line, and honours the no-newline marker.
+func patchText(t *testing.T, old []byte, unified string) []byte {
+	t.Helper()
+	if unified == "" {
+		return old
+	}
+	src := split(old)
+	lines := strings.SplitAfter(unified, "\n")
+	require.True(t, strings.HasPrefix(lines[0], "--- ") && strings.HasPrefix(lines[1], "+++ "), unified)
+	var out []string
+	pos := 0
+	last := func(dst *[]string) { // drop the newline of the line just added
+		(*dst)[len(*dst)-1] = strings.TrimSuffix((*dst)[len(*dst)-1], "\n")
+	}
+	var lastKind byte
+	for _, l := range lines[2:] {
+		switch {
+		case l == "":
+		case strings.HasPrefix(l, "@@ -"):
+			var os, ol, ns, nl int
+			hdr := strings.TrimSuffix(strings.TrimPrefix(l, "@@ -"), " @@\n")
+			oldR, newR, ok := strings.Cut(hdr, " +")
+			require.True(t, ok, l)
+			parse := func(r string, start, n *int) {
+				*n = 1
+				if s, c, has := strings.Cut(r, ","); has {
+					_, err := fmt.Sscan(s, start)
+					require.NoError(t, err)
+					_, err = fmt.Sscan(c, n)
+					require.NoError(t, err)
+					return
+				}
+				_, err := fmt.Sscan(r, start)
+				require.NoError(t, err)
+			}
+			parse(oldR, &os, &ol)
+			parse(newR, &ns, &nl)
+			first := os - 1
+			if ol == 0 {
+				first = os
+			}
+			require.GreaterOrEqual(t, first, pos)
+			out = append(out, src[pos:first]...)
+			pos = first
+		case l == "\\ No newline at end of file\n":
+			switch lastKind {
+			case ' ':
+				last(&out)
+				src[pos-1] = strings.TrimSuffix(src[pos-1], "\n")
+			case '+':
+				last(&out)
+			case '-':
+				require.Equal(t, len(src), pos, "the old file ends here")
+			}
+		default:
+			lastKind = l[0]
+			body := l[1:]
+			switch l[0] {
+			case ' ', '-':
+				require.Less(t, pos, len(src))
+				want := strings.TrimSuffix(src[pos], "\n")
+				require.Equal(t, want, strings.TrimSuffix(body, "\n"), "line %d", pos+1)
+				if l[0] == ' ' {
+					out = append(out, src[pos])
+				}
+				pos++
+			case '+':
+				out = append(out, body)
+			default:
+				t.Fatalf("bad diff line %q", l)
+			}
+		}
+	}
+	out = append(out, src[pos:]...)
+	return []byte(strings.Join(out, ""))
+}

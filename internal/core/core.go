@@ -68,6 +68,17 @@ type SchemaDB interface {
 	Search(ctx context.Context, q SearchQuery) (SearchResult, error)
 	Show(ctx context.Context, id string) (SchemaTerm, error)
 	Tree(ctx context.Context, q TreeQuery) (SchemaTreeOut, error)
+	// Lookup reports which of ids (CURIEs: schema:Order) the database has,
+	// and its schema.org release, in one call. It never downloads: with no
+	// database installed it fails with exit 4 at once, so validate and apply
+	// never reach the network.
+	Lookup(ctx context.Context, ids []string) (TermSet, error)
+}
+
+// TermSet is what SchemaDB.Lookup found.
+type TermSet struct {
+	Version string          // the database's schema.org release, e.g. 30.1
+	Found   map[string]bool // the ids it has
 }
 
 // Meta describes an operation for the generators and for agent describe.

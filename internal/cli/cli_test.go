@@ -43,6 +43,11 @@ func (fixtureSearcher) Show(_ context.Context, id string) (core.SchemaTerm, erro
 	return core.SchemaTerm{}, core.TermNotFound(id)
 }
 
+// Lookup knows no terms.
+func (fixtureSearcher) Lookup(context.Context, []string) (core.TermSet, error) {
+	return core.TermSet{Version: "30.1", Found: map[string]bool{}}, nil
+}
+
 func (fixtureSearcher) Tree(_ context.Context, q core.TreeQuery) (core.SchemaTreeOut, error) {
 	return core.SchemaTreeOut{}, core.TermNotFound(q.ID)
 }

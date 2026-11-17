@@ -26,7 +26,73 @@ const (
 	CodeForbiddenSynonym       = "glossary.forbidden_synonym"
 	CodeMissingTerm            = "glossary.missing_term"
 	CodeReqUnknown             = "req.unknown"
+	CodeDuplicateRelation      = "model.duplicate_relation"
+	CodeSchemaVersionMismatch  = "model.schema_version_mismatch"
 )
+
+// Structural reports whether an error with this code leaves the model
+// unsavable or ambiguous: files that would collide or not read back, names
+// that are not names, values outside their vocabulary. Writes refuse a
+// model with a structural error. Every other error (an unknown type,
+// context, requirement or schema term) is semantic: reported, but a write
+// goes ahead, so a model can pass through incomplete states (a field typed
+// ref X before X exists).
+func Structural(code string) bool {
+	switch code {
+	case CodeParseError, CodeInvalidName, CodeReservedName, CodeDuplicateName, CodeDuplicateRelation, CodeInvalid:
+		return true
+	}
+	return false
+}
+
+// BlocksWrite reports whether any problem is a structural error.
+func BlocksWrite(probs []contract.Problem) bool {
+	return slices.ContainsFunc(probs, func(p contract.Problem) bool {
+		return p.Severity == contract.SeverityError && Structural(p.Code)
+	})
+}
+
+// AnnotateURIs sets the uri of each problem whose location is an element of
+// p (as Validate and apply write locations) to that element's meta URI, so
+// a front end can find the element whatever its line is now. Elements
+// without an identity yet get none.
+func AnnotateURIs(p *Project, probs []contract.Problem) []contract.Problem {
+	index := map[string]string{}
+	add := func(loc, id, uri string) {
+		if IsULID(id) || (id != "" && uri != "") {
+			if _, dup := index[loc]; !dup {
+				index[loc] = uri
+			}
+		}
+	}
+	add(location(orFile(p.Pos, ProjectFile), "project"), p.ID, ProjectURI(p))
+	for _, t := range p.Glossary {
+		add(location(orFile(t.Pos, GlossaryFile), t.Name), t.ID, TermURI(p, t))
+	}
+	for _, q := range p.Requirements {
+		add(location(orFile(q.Pos, RequirementsFile), q.ID), q.ID, RequirementURI(p, q))
+	}
+	for _, c := range p.Contexts {
+		uri := ContextURI(p, c)
+		add(ctxLoc(c), c.ID, uri)
+		for _, r := range c.Relations {
+			add(location(orFile(r.Pos, ContextFile(c)), c.Name+" -> "+r.To), c.ID, uri)
+			add(location(r.Pos, c.Name), c.ID, uri)
+		}
+		for _, o := range c.Objects {
+			add(objLoc(c, o), o.ID, ObjectURI(p, c, o))
+			for _, f := range o.Fields {
+				add(fieldLoc(c, o, f), f.ID, FieldURI(p, c, o, f))
+			}
+		}
+	}
+	for i := range probs {
+		if probs[i].URI == "" {
+			probs[i].URI = index[probs[i].Location]
+		}
+	}
+	return probs
+}
 
 // SchemaLookup checks schema.org mappings (schema:Order) against the pinned
 // database. Validate skips the check, with a warning, when it is nil.
@@ -60,7 +126,7 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 	v.checkSchema(ctx, opts.Schema)
 	v.probs = append(v.probs, r.Problems()...)
 	v.probs = append(v.probs, p.notes...)
-	return v.probs
+	return AnnotateURIs(p, v.probs)
 }
 
 // HasErrors reports whether any problem is an error.
@@ -133,8 +199,14 @@ func blockingProblems(p *Project) []contract.Problem {
 			ctxFiles[Kebab(c.Name)] = c.Name
 		}
 		b.text(loc, "context "+c.Name, c.Name, c.Description)
+		to := map[string]bool{}
 		for _, r := range c.Relations {
 			b.text(loc, "a relation of "+c.Name, r.To, r.Kind, r.Role, r.Note)
+			if r.To != "" && to[r.To] {
+				b.add(CodeDuplicateRelation, location(orFile(r.Pos, ContextFile(c)), c.Name+" -> "+r.To),
+					"%s has two relations to %s; keep one", c.Name, r.To)
+			}
+			to[r.To] = true
 		}
 		objFiles := map[string]string{}
 		for _, o := range c.Objects {
@@ -404,6 +476,28 @@ func (v *validator) checkGlossary() {
 			}
 		}
 	}
+}
+
+// SchemaMappings lists the schema: mappings p uses, as written, each once,
+// in model order: what a SchemaLookup will be asked about.
+func SchemaMappings(p *Project) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(id string) {
+		if id != "" && !seen[id] {
+			seen[id] = true
+			out = append(out, id)
+		}
+	}
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			add(o.Schema)
+			for _, f := range o.Fields {
+				add(f.Schema)
+			}
+		}
+	}
+	return out
 }
 
 // checkSchema checks every schema: mapping against the pinned schema.org

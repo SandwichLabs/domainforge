@@ -20,6 +20,11 @@ type Unavailable struct {
 
 var _ core.SchemaDB = Unavailable{}
 
+// Lookup implements core.SchemaDB.
+func (u Unavailable) Lookup(context.Context, []string) (core.TermSet, error) {
+	return core.TermSet{}, u.Err()
+}
+
 // NotInstalled is the error for a machine with no database yet.
 func NotInstalled() Unavailable {
 	return Unavailable{

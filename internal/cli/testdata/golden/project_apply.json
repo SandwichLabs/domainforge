@@ -22,7 +22,8 @@
       "severity": "warning",
       "message": "object Payments.Payment (df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM) is not in the document; apply keeps it",
       "location": "contexts/payments/objects/payment.yaml:1 (Payment)",
-      "hint": "domainforge object rm Payments.Payment"
+      "hint": "domainforge object rm Payments.Payment",
+      "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
     },
     {
       "code": "model.schema_unchecked",

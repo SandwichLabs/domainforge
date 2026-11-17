@@ -62,7 +62,7 @@ func TestExport_ApplyIntoAnEmptyProjectKeepsIdentities(t *testing.T) {
 	y, err := EncodeDocument(Export(p))
 	require.NoError(t, err)
 
-	fresh := &Project{Name: "Checkout", Namespace: "com.example.checkout", SchemaorgVersion: "30.1", ID: p.ID}
+	fresh := &Project{Name: "Checkout", Namespace: "com.example.checkout", SchemaorgVersion: "30.1"}
 	res := applyDoc(t, fresh, string(y))
 	assert.Len(t, res.Created, 3+2+2+6+21) // terms, requirements, contexts, objects, fields
 	fs := newMemFS(nil)
@@ -230,6 +230,7 @@ contexts:
             meta: {uri: df://x/ordering/Customer/name#`+fieldID+`}
         meta: {uri: df://x/ordering/Customer#`+id+`}
 `)
+	customer = p.Contexts[0].Objects[0] // apply replaces the project's contents
 	assert.Equal(t, "Client", customer.Name)
 	assert.Equal(t, id, customer.ID)
 	assert.Equal(t, "fullName", customer.Fields[1].Name)
@@ -297,7 +298,10 @@ func TestParseDocument_IsStrict(t *testing.T) {
 		{"unknown key", "contexts:\n  - name: A\n    objcts: []\n", "model.parse_error document:3"},
 		{"wrong shape", "glossary: {name: x}\n", "model.parse_error document:1"},
 		{"bad yaml", "contexts: [\n", "model.parse_error document:1"},
-		{"bad json", `{"contexts": [}`, "model.parse_error document"},
+		{"bad json", `{"contexts": [}`, "model.parse_error document:1"},
+		{"json on its second line", "{\n\t\"contexts\": [\n\t\t{\"nme\": \"A\"}]}", "model.parse_error document:3"},
+		{"json repeats a key", `{"glossary": [], "glossary": []}`, "model.parse_error document:1"},
+		{"json after json", `{} {}`, "model.parse_error document:1"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -311,4 +315,200 @@ func TestParseDocument_IsStrict(t *testing.T) {
 	require.NoError(t, err)
 	assert.NotNil(t, doc.Contexts[0].Objects, "a present empty list is not absent")
 	assert.Nil(t, doc.Contexts[0].Relations)
+}
+
+// A null value is the same as an absent key (B1): nothing is cleared and
+// nothing extra is flagged.
+func TestApply_NullIsAbsent(t *testing.T) {
+	p, tree := loadExample(t)
+	res := applyDoc(t, p, `
+project:
+contexts:
+  - name: Ordering
+    description:
+    relations: ~
+    objects:
+      - name: Order
+        schema: null
+        requirements:
+        fields:
+`)
+	// Only objects: is a list here; the null fields:, relations: and
+	// project: flag nothing.
+	assert.Equal(t, []string{
+		"apply.not_in_document contexts/ordering/objects/customer.yaml:1 (Customer)",
+		"apply.not_in_document contexts/ordering/objects/money.yaml:1 (Money)",
+		"apply.not_in_document contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
+		"apply.not_in_document contexts/ordering/objects/order-placed.yaml:1 (OrderPlaced)",
+	}, codesAt(res.Problems))
+	assert.Empty(t, res.Updated)
+	require.NoError(t, AssignIDs(p, nil))
+	ch, err := Plan(p, newMemFS(tree))
+	require.NoError(t, err)
+	assert.True(t, ch.Empty(), "%v", ops(ch))
+
+	j := applyDoc(t, p, `{"contexts": [{"name": "Ordering", "description": null, "objects": null}]}`)
+	assert.Empty(t, j.Problems)
+	assert.Equal(t, "Taking and tracking customer orders.", p.Contexts[0].Description)
+}
+
+func TestParseDocument_JSON(t *testing.T) {
+	doc, err := ParseDocument([]byte("{\n\t\"glossary\": [\n\t\t{\"name\": \"Smile \\ud83d\\ude00\", \"definition\": \"tab\\there\"}\n\t]\n}\n"))
+	require.NoError(t, err)
+	assert.Equal(t, "Smile 😀", doc.Glossary[0].Name)
+	assert.Equal(t, "tab\there", *doc.Glossary[0].Definition)
+	assert.Equal(t, 3, doc.Glossary[0].line)
+}
+
+func TestParseDocument_Aliases(t *testing.T) {
+	doc, err := ParseDocument([]byte("glossary:\n  - {name: A, definition: &d Shared text}\n  - {name: B, definition: *d}\n"))
+	require.NoError(t, err)
+	assert.Equal(t, "Shared text", *doc.Glossary[1].Definition)
+}
+
+func TestParseDocument_CapsProblems(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("glossary:\n")
+	for range 150 {
+		b.WriteString("  - {name: x, bogus: 1}\n")
+	}
+	_, err := ParseDocument([]byte(b.String()))
+	ps := contract.ProblemsOf(err)
+	require.Len(t, ps, MaxProblems+1)
+	assert.Equal(t, "and 50 more problems", ps[MaxProblems].Message)
+}
+
+// renameDoc renames Payments to Billing and Customer to Client, keeping
+// their meta; with updated, it also rewrites the references to them.
+func renameDoc(t *testing.T, p *Project, updated bool) string {
+	t.Helper()
+	pay, cust := p.Contexts[1], p.Contexts[0].Objects[0]
+	order := p.Contexts[0].Objects[4]
+	custRef, payRel := "ref Customer", "Payments"
+	if updated {
+		custRef, payRel = "ref Client", "Billing"
+	}
+	return `
+contexts:
+  - name: Ordering
+    relations:
+      - {to: ` + payRel + `, kind: customer_supplier, role: downstream, note: Ordering asks Payments to charge an order.}
+    objects:
+      - name: Client
+        meta: {uri: "` + cust.URI + `"}
+      - name: Order
+        fields:
+          - {name: customer, type: ` + custRef + `}
+        meta: {uri: "` + order.URI + `"}
+    meta: {uri: "` + p.Contexts[0].URI + `"}
+  - name: Billing
+    meta: {uri: "` + pay.URI + `"}
+`
+}
+
+// Renames (B2): with or without the references updated, a rename keeps
+// identities, every reference follows (including one with no meta.refs
+// entry), relations are not duplicated, and applying again is a no-op.
+func TestApply_RenamesAreConsistentAndIdempotent(t *testing.T) {
+	for _, updated := range []bool{true, false} {
+		t.Run(map[bool]string{true: "references updated", false: "references not updated"}[updated], func(t *testing.T) {
+			p, tree := loadExample(t)
+			// OrderPlaced refers to Order by hand, with no meta.refs entry.
+			p.Contexts[0].Objects[2].Refs = nil
+			doc := renameDoc(t, p, updated)
+			payID, custID := p.Contexts[1].ID, p.Contexts[0].Objects[0].ID
+
+			res := applyDoc(t, p, doc)
+			assert.Empty(t, withoutCode(res.Problems, CodeNotInDocument))
+			assert.Equal(t, []string{"context Ordering", "object Ordering.Client", "field Ordering.Order.customer", "context Billing"}, res.Updated)
+			ordering, billing := p.Contexts[0], p.Contexts[1]
+			assert.Equal(t, "Billing", billing.Name)
+			assert.Equal(t, payID, billing.ID)
+			assert.Equal(t, custID, ordering.Objects[0].ID)
+			require.Len(t, ordering.Relations, 1, "the relation is renamed, not duplicated")
+			assert.Equal(t, "Billing", ordering.Relations[0].To)
+			assert.Equal(t, "Ordering", billing.Relations[0].To)
+			assert.Equal(t, "ref Client", ordering.Objects[4].Fields[1].Type)
+			assert.Equal(t, "ref Ordering.Order", billing.Objects[0].Fields[1].Type)
+			probs := Validate(context.Background(), p, Options{})
+			assert.False(t, HasErrors(probs), "%v", codesAt(probs))
+			assert.NotContains(t, codesAt(probs), "meta.stale_name contexts/payments/context.yaml:1 (Billing)", "the apply's own renames are not stale (S6)")
+			for _, pr := range probs {
+				assert.NotEqual(t, CodeStaleName, pr.Code, "%+v", pr)
+			}
+
+			fsys := newMemFS(tree)
+			_, err := Save(p, fsys, testIDs())
+			require.NoError(t, err)
+			again, err := Load(fsys)
+			require.NoError(t, err)
+			res = applyDoc(t, again, doc)
+			assert.Empty(t, withoutCode(res.Problems, CodeNotInDocument))
+			assert.Empty(t, res.Created)
+			assert.Empty(t, res.Updated)
+			ch, err := Save(again, fsys, testIDs())
+			require.NoError(t, err)
+			assert.True(t, ch.Empty(), "%v", ops(ch))
+		})
+	}
+}
+
+func TestValidate_DuplicateRelation(t *testing.T) {
+	p, _ := loadExample(t)
+	c := p.Contexts[0]
+	c.Relations = append(c.Relations, &Relation{To: "Payments", Kind: "conformist"})
+	probs := Validate(context.Background(), p, Options{})
+	assert.Contains(t, codesAt(probs), "model.duplicate_relation contexts/ordering/context.yaml (Ordering -> Payments)")
+	assert.True(t, BlocksWrite(probs))
+}
+
+func TestApply_ErrorLeavesTheProjectAlone(t *testing.T) {
+	p, _ := loadExample(t)
+	before, _ := json.Marshal(p)
+	doc, err := ParseDocument([]byte("glossary: [{name: Refund}]\ncontexts: [{name: Ordering, description: changed}, {description: no name}]\n"))
+	require.NoError(t, err)
+	_, err = ApplyDocument(p, doc)
+	require.Error(t, err)
+	after, _ := json.Marshal(p)
+	assert.JSONEq(t, string(before), string(after))
+}
+
+func TestApply_ProblemsCarryURIs(t *testing.T) {
+	p, _ := loadExample(t)
+	res := applyDoc(t, p, "contexts: [{name: Ordering, objects: [{name: Order}]}]")
+	require.NotEmpty(t, res.Problems)
+	assert.Equal(t, p.Contexts[0].Objects[0].URI, res.Problems[0].URI)
+}
+
+// Refreshed meta.refs alone is not an update.
+func TestApply_RefsAloneAreNotAnUpdate(t *testing.T) {
+	p, _ := loadExample(t)
+	p.Contexts[0].Objects[4].Refs = nil
+	res := applyDoc(t, p, "contexts: [{name: Ordering, objects: [{name: Order, kind: aggregate}]}]")
+	assert.Empty(t, res.Updated)
+}
+
+func TestApply_AdoptsTheProjectIdentity(t *testing.T) {
+	p, _ := loadExample(t)
+	y, err := EncodeDocument(Export(p))
+	require.NoError(t, err)
+	fresh := &Project{Name: "Checkout", Namespace: "com.example.checkout"}
+	applyDoc(t, fresh, string(y))
+	assert.Equal(t, p.ID, fresh.ID)
+}
+
+func withoutCode(ps []contract.Problem, code string) []contract.Problem {
+	out := []contract.Problem{}
+	for _, p := range ps {
+		if p.Code != code {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+func TestExport_EmptyListsAreArrays(t *testing.T) {
+	b, err := json.Marshal(Export(&Project{Name: "Shop", Namespace: "com.example.shop"}))
+	require.NoError(t, err)
+	assert.Contains(t, string(b), `"glossary":[],"requirements":[],"contexts":[]`)
 }

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/diff"
@@ -50,39 +51,70 @@ func idSource(d Deps) model.IDs {
 	return model.SystemULIDs()
 }
 
-// schemaLookup checks schema: mappings against Deps.Schema. It is nil when
-// no database can be opened, so model.Validate warns once that the
-// mappings were not checked (with the db pull hint) instead of failing.
-func schemaLookup(ctx context.Context, d Deps) model.SchemaLookup {
-	if d.Schema == nil {
-		return nil
+// validateProject runs model.Validate with the schema database when one is
+// installed. The check never downloads one (SchemaDB.Lookup), and asks for
+// every mapping in one call. When the database's schema.org release is not
+// the one the project pins, unknown terms are warnings, not errors, and one
+// model.schema_version_mismatch warning says why.
+func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.Problem {
+	lookup, version := schemaLookup(ctx, d, p)
+	probs := model.Validate(ctx, p, model.Options{Schema: lookup})
+	if lookup == nil || version == "" || p.SchemaorgVersion == "" || version == p.SchemaorgVersion {
+		return probs
 	}
-	if _, err := d.Schema.Show(ctx, "schema:Thing"); err != nil && contract.ExitCode(err) != contract.ExitNotFound {
-		if d.Log != nil {
-			d.Log.Debug("schema mappings not checked", "error", err)
+	for i := range probs {
+		if probs[i].Code == model.CodeSchemaUnknown {
+			probs[i].Severity = contract.SeverityWarning
 		}
-		return nil
 	}
-	return termLookup{d.Schema}
+	return append(probs, contract.Problem{
+		Code: model.CodeSchemaVersionMismatch, Severity: contract.SeverityWarning,
+		Message: fmt.Sprintf("the project pins schema.org %s but the installed database is %s; mappings it does not know are warnings, not errors",
+			p.SchemaorgVersion, version),
+		Location: model.ProjectFile, Hint: "domainforge db pull --version " + p.SchemaorgVersion,
+	})
 }
 
-type termLookup struct{ db SchemaDB }
-
-// HasTerm implements model.SchemaLookup: a term the database does not have
-// (exit 3) is false; any other failure is an error, which Validate reports
-// once as model.schema_unchecked.
-func (l termLookup) HasTerm(ctx context.Context, id string) (bool, error) {
-	tid, err := TermID(id)
-	if err != nil {
-		return false, nil
+// schemaLookup looks up every mapping in p at once. It returns nil, so
+// Validate warns once that mappings were not checked, when there is no
+// database (exit 4) or no mapping to check.
+func schemaLookup(ctx context.Context, d Deps, p *model.Project) (model.SchemaLookup, string) {
+	mappings := model.SchemaMappings(p)
+	if d.Schema == nil || len(mappings) == 0 {
+		return nil, ""
 	}
-	if _, err := l.db.Show(ctx, tid); err != nil {
-		if contract.ExitCode(err) == contract.ExitNotFound {
-			return false, nil
+	var ids []string
+	for _, m := range mappings {
+		if id, err := TermID(m); err == nil {
+			ids = append(ids, id)
 		}
-		return false, err
 	}
-	return true, nil
+	set, err := d.Schema.Lookup(ctx, ids)
+	if err != nil {
+		if contract.ExitCode(err) == contract.ExitUnavailable {
+			if d.Log != nil {
+				d.Log.Debug("schema mappings not checked", "error", err)
+			}
+			return nil, ""
+		}
+		return termLookup{err: err}, ""
+	}
+	return termLookup{found: set.Found}, set.Version
+}
+
+type termLookup struct {
+	found map[string]bool
+	err   error
+}
+
+// HasTerm implements model.SchemaLookup; an error is reported once by
+// Validate as model.schema_unchecked.
+func (l termLookup) HasTerm(_ context.Context, id string) (bool, error) {
+	if l.err != nil {
+		return false, l.err
+	}
+	tid, err := TermID(id)
+	return err == nil && l.found[tid], nil
 }
 
 // fileChanges lists a plan's files, with unified diffs for a dry run.
