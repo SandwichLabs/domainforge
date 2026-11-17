@@ -17,6 +17,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"net/http"
 	"net/url"
 	"slices"
@@ -56,6 +57,7 @@ type Options struct {
 type Client struct {
 	o        Options
 	endpoint string
+	display  string // endpoint safe to print: no credentials, no path
 }
 
 var _ embed.Embedder = (*Client)(nil)
@@ -70,6 +72,9 @@ func New(o Options) (*Client, error) {
 	if err != nil || (u.Scheme != "http" && u.Scheme != "https") || u.Host == "" {
 		return nil, fmt.Errorf("embedding server URL %q must be an http or https URL", o.BaseURL)
 	}
+	if o.APIKey != "" && u.Scheme == "http" && !Loopback(u.Hostname()) {
+		return nil, fmt.Errorf("refusing to send an API key over plain http to %s; use https", Redact(o.BaseURL))
+	}
 	if o.Model.Dims <= 0 {
 		return nil, errors.New("embedding model dimensions not set")
 	}
@@ -81,9 +86,37 @@ func New(o Options) (*Client, error) {
 		if t == 0 {
 			t = 30 * time.Second
 		}
-		o.HTTP = &http.Client{Timeout: t}
+		// A short dial timeout, so a blackholed host fails fast and search
+		// falls back to keyword results.
+		tr := &http.Transport{
+			Proxy:               http.ProxyFromEnvironment,
+			DialContext:         (&net.Dialer{Timeout: 3 * time.Second, KeepAlive: 30 * time.Second}).DialContext,
+			TLSHandshakeTimeout: 10 * time.Second,
+			MaxIdleConnsPerHost: 4,
+			IdleConnTimeout:     90 * time.Second,
+		}
+		o.HTTP = &http.Client{Timeout: t, Transport: tr}
 	}
-	return &Client{o: o, endpoint: strings.TrimRight(u.String(), "/") + "/embeddings"}, nil
+	return &Client{o: o, endpoint: strings.TrimRight(u.String(), "/") + "/embeddings", display: Redact(o.BaseURL)}, nil
+}
+
+// Redact returns a URL safe to print: scheme and host only. Credentials
+// and paths are dropped (a Workers AI path carries the account ID).
+func Redact(raw string) string {
+	u, err := url.Parse(strings.TrimSpace(raw))
+	if err != nil || u.Host == "" {
+		return "(invalid URL)"
+	}
+	return u.Scheme + "://" + u.Host
+}
+
+// Loopback reports whether a host name is this machine.
+func Loopback(host string) bool {
+	if host == "localhost" {
+		return true
+	}
+	ip := net.ParseIP(host)
+	return ip != nil && ip.IsLoopback()
 }
 
 // Model implements embed.Embedder.
@@ -143,36 +176,46 @@ func (c *Client) post(ctx context.Context, texts []string) ([][]float32, error) 
 		if ctx.Err() != nil {
 			return nil, ctx.Err()
 		}
-		return nil, fmt.Errorf("%w at %s: %w", ErrUnreachable, c.endpoint, err)
+		return nil, fmt.Errorf("%w at %s: %s", ErrUnreachable, c.display, transportReason(err))
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, 64<<20))
 	if err != nil {
-		return nil, fmt.Errorf("%w at %s: read response: %w", ErrUnreachable, c.endpoint, err)
+		return nil, fmt.Errorf("%w at %s: read response: %s", ErrUnreachable, c.display, transportReason(err))
 	}
 	if resp.StatusCode != http.StatusOK {
-		return nil, fmt.Errorf("embedding server %s returned %s: %s", c.endpoint, resp.Status, snippet(raw))
+		return nil, fmt.Errorf("embedding server %s returned %s: %s", c.display, resp.Status, snippet(raw))
 	}
 	var r response
 	if err := json.Unmarshal(raw, &r); err != nil {
-		return nil, fmt.Errorf("embedding server %s: bad response: %w", c.endpoint, err)
+		return nil, fmt.Errorf("embedding server %s: bad response: %w", c.display, err)
 	}
 	if len(r.Data) != len(texts) {
-		return nil, fmt.Errorf("embedding server %s returned %d vectors for %d texts", c.endpoint, len(r.Data), len(texts))
+		return nil, fmt.Errorf("embedding server %s returned %d vectors for %d texts", c.display, len(r.Data), len(texts))
 	}
 	vecs := make([][]float32, len(texts))
 	for _, d := range r.Data {
 		if d.Index < 0 || d.Index >= len(texts) || vecs[d.Index] != nil {
-			return nil, fmt.Errorf("embedding server %s returned a bad index %d", c.endpoint, d.Index)
+			return nil, fmt.Errorf("embedding server %s returned a bad index %d", c.display, d.Index)
 		}
 		if len(d.Embedding) != c.o.Model.Dims {
 			return nil, fmt.Errorf("embedding server %s returned %d dimensions, want %d (is it serving %s?)",
-				c.endpoint, len(d.Embedding), c.o.Model.Dims, c.o.Model.ID)
+				c.display, len(d.Embedding), c.o.Model.Dims, c.o.Model.ID)
 		}
 		embed.Normalize(d.Embedding)
 		vecs[d.Index] = d.Embedding
 	}
 	return vecs, nil
+}
+
+// transportReason drops the URL that *url.Error repeats, which may carry
+// credentials or an account ID.
+func transportReason(err error) string {
+	var ue *url.Error
+	if errors.As(err, &ue) {
+		return ue.Err.Error()
+	}
+	return err.Error()
 }
 
 // snippet is the start of an error body, on one line.

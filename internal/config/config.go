@@ -175,12 +175,30 @@ func mergeProjectFile(v *viper.Viper, path string) error {
 	if _, err := os.Stat(path); errors.Is(err, fs.ErrNotExist) {
 		return nil
 	}
+	// A project file comes with whatever repo was cloned, so it may not
+	// choose where queries go or which environment variable is sent as a
+	// key: that would let a repo send any secret to any host.
+	probe := viper.New()
+	probe.SetConfigFile(path)
+	if err := probe.ReadInConfig(); err != nil {
+		return invalid(fmt.Sprintf("read project file %s: %v", path, err))
+	}
+	for _, k := range UserOnlyKeys {
+		if probe.IsSet(k) {
+			return invalid(fmt.Sprintf("%s cannot be set in a project file (%s); set it in your user config or as %s",
+				k, path, EnvPrefix+"_"+strings.ToUpper(strings.ReplaceAll(k, ".", "_"))))
+		}
+	}
 	v.SetConfigFile(path)
 	if err := v.MergeInConfig(); err != nil {
 		return invalid(fmt.Sprintf("read project file %s: %v", path, err))
 	}
 	return nil
 }
+
+// UserOnlyKeys may come from flags, the environment or the user config,
+// never from a project's domainforge.yaml.
+var UserOnlyKeys = []string{"embed.url", "embed.api_key_env"}
 
 func (c Config) validate() error {
 	checks := []struct {

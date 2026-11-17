@@ -14,7 +14,6 @@ import (
 	"io"
 	"io/fs"
 	"log/slog"
-	"net"
 	"net/http"
 	"net/url"
 	"os"
@@ -251,7 +250,10 @@ func fileExists(p string) bool {
 // ModelStatus implements core.Assets. With a server configured it also
 // checks the server's vectors against the active database.
 func (m *Manager) ModelStatus(ctx context.Context) (core.ModelInfo, error) {
-	st := core.ModelInfo{Provider: m.cfg.Embed.Provider, Server: m.cfg.Embed.URL}
+	st := core.ModelInfo{Provider: m.cfg.Embed.Provider}
+	if m.cfg.Embed.URL != "" {
+		st.Server = openai.Redact(m.cfg.Embed.URL)
+	}
 	mf, err := m.activeModel()
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || contract.ExitCode(err) == contract.ExitUnavailable {
@@ -356,13 +358,5 @@ func (m *Manager) embedder(_ context.Context, want embed.Model) (embed.Embedder,
 // loopback reports whether a URL's host is this machine.
 func loopback(raw string) bool {
 	u, err := url.Parse(raw)
-	if err != nil {
-		return false
-	}
-	h := u.Hostname()
-	if h == "localhost" {
-		return true
-	}
-	ip := net.ParseIP(h)
-	return ip != nil && ip.IsLoopback()
+	return err == nil && openai.Loopback(u.Hostname())
 }

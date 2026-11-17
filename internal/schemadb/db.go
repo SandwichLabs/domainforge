@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"time"
 	"unicode"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -22,8 +23,8 @@ import (
 )
 
 // EmbedderFunc builds the query embedder for a database's model. It is
-// called at most once per DB, on the first semantic search. Return a
-// *contract.Error (exit 4) when the model is not installed.
+// called on the first semantic search, and again after the embedder fails.
+// Return a *contract.Error (exit 4) when no embedder is available.
 type EmbedderFunc func(ctx context.Context, want embed.Model) (embed.Embedder, error)
 
 // Options configure Open.
@@ -41,9 +42,11 @@ type DB struct {
 	vecMu sync.Mutex
 	vecs  []idVec // nil until loaded
 
-	embMu  sync.Mutex
-	emb    embed.Embedder
-	parity float32
+	embMu    sync.Mutex
+	emb      embed.Embedder
+	parity   float32
+	embErr   error     // the last failure to load the embedder
+	embErrAt time.Time // when; reused for failureTTL
 }
 
 type idVec struct {
@@ -248,6 +251,9 @@ func (db *DB) semantic(ctx context.Context, text string, limit int) ([]string, e
 	}
 	qv, err := emb.Embed(ctx, []string{embed.Query(text)})
 	if err != nil {
+		// The server may have restarted with another model: drop it, so the
+		// next search runs the parity check again.
+		db.dropEmbedder(emb)
 		return nil, embedFailed(ctx, err)
 	}
 	if len(qv) != 1 || len(qv[0]) != want.Dims {
@@ -272,6 +278,20 @@ func (db *DB) semantic(ctx context.Context, text string, limit int) ([]string, e
 	return ids, nil
 }
 
+// failureTTL is how long a failure to load the embedder is reused, so a
+// down or hung server costs one timeout per window, not one per search.
+const failureTTL = 30 * time.Second
+
+// dropEmbedder forgets emb if it is still the cached embedder.
+func (db *DB) dropEmbedder(emb embed.Embedder) {
+	db.embMu.Lock()
+	defer db.embMu.Unlock()
+	if db.emb == emb {
+		_ = db.emb.Close()
+		db.emb, db.parity = nil, 0
+	}
+}
+
 // ParityMin is the cosine similarity an embedder's vector for a stored term
 // must reach before its query vectors are trusted. The same model at another
 // quantization scores above 0.98; a different model scores far lower.
@@ -287,6 +307,18 @@ func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, e
 	if db.emb != nil {
 		return db.emb, nil
 	}
+	if db.embErr != nil && time.Since(db.embErrAt) < failureTTL {
+		return nil, db.embErr
+	}
+	emb, err := db.loadEmbedder(ctx, want)
+	if err != nil {
+		return nil, err
+	}
+	db.embErr = nil
+	return emb, nil
+}
+
+func (db *DB) loadEmbedder(ctx context.Context, want embed.Model) (embed.Embedder, error) {
 	if db.opts.Embedder == nil {
 		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
 			"no embedding provider is configured (embed.provider is none)", "")
@@ -312,40 +344,71 @@ func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, e
 	sim, err := db.checkParity(ctx, emb)
 	if err != nil {
 		_ = emb.Close()
+		// Only the server check is remembered: it is the step that can
+		// cost a timeout. Failures before it are cheap and retried.
+		if ctx.Err() == nil {
+			db.embErr, db.embErrAt = err, time.Now()
+		}
 		return nil, err
 	}
 	db.emb, db.parity = emb, sim
 	return emb, nil
 }
 
-// checkParity embeds one stored term's document text and compares it with
-// the stored vector. A server running another model, pooling or prompt
-// handling fails here instead of returning plausible but wrong rankings.
+// checkParity embeds a few stored terms' document texts (the first by ID,
+// the longest description, and one from the middle) and compares them with
+// the stored vectors. A server running another model, pooling or truncation
+// fails here instead of returning plausible but wrong rankings. It returns
+// the lowest similarity.
 func (db *DB) checkParity(ctx context.Context, emb embed.Embedder) (float32, error) {
-	var id, label, comment string
-	var b []byte
-	err := db.sql.QueryRowContext(ctx,
-		`SELECT id, label, comment, vector FROM terms WHERE vector IS NOT NULL ORDER BY id LIMIT 1`).
-		Scan(&id, &label, &comment, &b)
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT id, label, comment, vector FROM terms WHERE id IN (
+			SELECT id FROM (SELECT id FROM terms WHERE vector IS NOT NULL ORDER BY id LIMIT 1)
+			UNION SELECT id FROM (SELECT id FROM terms WHERE vector IS NOT NULL ORDER BY length(comment) DESC, id LIMIT 1)
+			UNION SELECT id FROM (SELECT id FROM terms WHERE vector IS NOT NULL ORDER BY id
+				LIMIT 1 OFFSET (SELECT count(*) / 2 FROM terms WHERE vector IS NOT NULL)))
+		ORDER BY id`)
 	if err != nil {
-		return 0, fmt.Errorf("read a stored vector: %w", err)
+		return 0, fmt.Errorf("read stored vectors: %w", err)
 	}
-	vecs, err := emb.Embed(ctx, []string{DocumentText(label, comment)})
+	defer func() { _ = rows.Close() }()
+	var ids, texts []string
+	var stored [][]float32
+	for rows.Next() {
+		var id, label, comment string
+		var b []byte
+		if err := rows.Scan(&id, &label, &comment, &b); err != nil {
+			return 0, fmt.Errorf("read stored vectors: %w", err)
+		}
+		ids, texts, stored = append(ids, id), append(texts, DocumentText(label, comment)), append(stored, decodeVector(b))
+	}
+	if err := rows.Err(); err != nil {
+		return 0, fmt.Errorf("read stored vectors: %w", err)
+	}
+	if len(texts) == 0 {
+		return 0, fmt.Errorf("the database has no stored vectors")
+	}
+	vecs, err := emb.Embed(ctx, texts)
 	if err != nil {
 		return 0, embedFailed(ctx, err)
 	}
-	if len(vecs) != 1 {
-		return 0, fmt.Errorf("embed %s: got %d vectors", id, len(vecs))
+	if len(vecs) != len(texts) {
+		return 0, fmt.Errorf("parity check: got %d vectors for %d texts", len(vecs), len(texts))
 	}
-	embed.Normalize(vecs[0])
-	sim := embed.Dot(vecs[0], decodeVector(b))
-	if sim < ParityMin {
-		return sim, contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
+	low, lowID := float32(2), ""
+	for i, v := range vecs {
+		embed.Normalize(v)
+		if sim := embed.Dot(v, stored[i]); sim < low {
+			low, lowID = sim, ids[i]
+		}
+	}
+	if low < ParityMin {
+		return low, contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
 			fmt.Sprintf("the embedding server's vectors do not match this database (similarity %.2f for %s, want %.2f or more); it must serve %s",
-				sim, id, ParityMin, db.Model().ID),
+				low, lowID, ParityMin, db.Model().ID),
 			"point embed.url at a server running the model the database was built with")
 	}
-	return sim, nil
+	return low, nil
 }
 
 // VerifyEmbedder loads the query embedder, running the parity check if it

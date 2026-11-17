@@ -63,7 +63,10 @@ still used).
 
 For servers that need a key (Workers AI), put the key in
 `DOMAINFORGE_EMBED_API_KEY`, or name another variable with
-`embed.api_key_env`; keys are never config values. Ollama and Workers AI need
+`embed.api_key_env`; keys are never config values, and are sent only over
+https or to localhost. `embed.url` and `embed.api_key_env` come from flags,
+the environment or your user config, never a project's `domainforge.yaml`,
+so a cloned repo cannot send your key or queries elsewhere. Ollama and Workers AI need
 `embed.model` set to their name for the model. Workers AI hosts EmbeddingGemma
 300m, not EmbeddingGemma 2, so it fails the vector check against today's
 database.

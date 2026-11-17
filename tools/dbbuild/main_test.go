@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"testing"
@@ -61,4 +63,16 @@ func TestBuildMergesPublishedManifest(t *testing.T) {
 func TestBuildWithNothingPublishedYet(t *testing.T) {
 	man := build(t, options{version: "30.1", out: t.TempDir(), baseManifest: filepath.Join(t.TempDir(), "missing.json")})
 	assert.Len(t, man.Databases, 1)
+}
+
+func TestCheckServerModel(t *testing.T) {
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		assert.Equal(t, "/v1/models", r.URL.Path)
+		_, _ = w.Write([]byte(`{"data":[{"id":"/models/embeddinggemma-2-Q8_0.gguf"}]}`))
+	}))
+	t.Cleanup(s.Close)
+	require.NoError(t, checkServerModel(context.Background(), s.URL+"/v1", "/elsewhere/embeddinggemma-2-Q8_0.gguf"))
+	err := checkServerModel(context.Background(), s.URL+"/v1", "other.gguf")
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "not other.gguf")
 }

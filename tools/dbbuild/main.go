@@ -61,6 +61,7 @@ type options struct {
 	model, modelID, modelURL, sha string
 	dims                          int
 	embedURL, embedModel          string
+	skipModelCheck                bool
 	keywordOnly                   bool
 	baseManifest                  string
 }
@@ -77,6 +78,7 @@ func main() {
 	flag.IntVar(&o.dims, "dims", defaultDims, "embedding dimensions")
 	flag.StringVar(&o.embedURL, "embed-url", "http://127.0.0.1:8080/v1", "OpenAI-compatible embeddings server running -model, e.g. llama-server --embeddings")
 	flag.StringVar(&o.embedModel, "embed-model", "", "model name sent to the server (default: -model-id)")
+	flag.BoolVar(&o.skipModelCheck, "skip-model-check", false, "build even when the server's /models does not list -model's file name")
 	flag.BoolVar(&o.keywordOnly, "keyword-only", false, "build without vectors")
 	flag.StringVar(&o.baseManifest, "base-manifest", "", "published manifest (file or URL) whose other releases to keep; a 404 means none")
 	flag.Parse()
@@ -155,12 +157,54 @@ func loadModel(ctx context.Context, o options) (embed.Embedder, error) {
 	if o.sha != "" && got != o.sha {
 		return nil, fmt.Errorf("%s has SHA-256 %s, want %s (pass -model-sha256 for another model)", o.model, got, o.sha)
 	}
-	// The server must run the file just hashed; nothing here can check that,
-	// so the client's parity check is what catches a mismatch later.
+	// The server must run the file just hashed. A database built from some
+	// other model is self-consistent, so nothing downstream would notice
+	// until clients with the right model fail the parity check.
+	if !o.skipModelCheck {
+		if err := checkServerModel(ctx, o.embedURL, o.model); err != nil {
+			return nil, err
+		}
+	}
 	return openai.New(openai.Options{
 		BaseURL: o.embedURL, RequestModel: o.embedModel, Timeout: 5 * time.Minute,
 		Model: embed.Model{ID: o.modelID, SHA256: got, Dims: o.dims},
 	})
+}
+
+// checkServerModel asks the server what it serves (GET {url}/models) and
+// requires an entry whose ID ends in -model's file name, as llama-server's
+// does (it reports the -m path or its --alias).
+func checkServerModel(ctx context.Context, base, model string) error {
+	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
+	defer cancel()
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/models", nil)
+	if err != nil {
+		return fmt.Errorf("check the embeddings server: %w", err)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		return fmt.Errorf("check the embeddings server at %s (start one with: llama-server --embeddings -m %s): %w",
+			openai.Redact(base), model, err)
+	}
+	defer func() { _ = resp.Body.Close() }()
+	var list struct {
+		Data []struct {
+			ID string `json:"id"`
+		} `json:"data"`
+	}
+	if err := json.NewDecoder(io.LimitReader(resp.Body, 1<<20)).Decode(&list); err != nil {
+		return fmt.Errorf("check the embeddings server: read /models: %w", err)
+	}
+	want := filepath.Base(model)
+	var ids []string
+	for _, m := range list.Data {
+		if filepath.Base(m.ID) == want {
+			return nil
+		}
+		ids = append(ids, m.ID)
+	}
+	return fmt.Errorf("the embeddings server serves %v, not %s; restart it with -m %s, or pass -skip-model-check",
+		ids, want, model)
 }
 
 var errNotFound = errors.New("not found")

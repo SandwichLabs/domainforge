@@ -124,3 +124,18 @@ func TestNewValidates(t *testing.T) {
 	_, err := New(Options{BaseURL: "http://x/v1"})
 	assert.Error(t, err, "dims are required")
 }
+
+func TestSecretsStayOutOfErrorsAndPlainHTTP(t *testing.T) {
+	_, err := New(Options{BaseURL: "http://gpu.example:8080/v1", Model: model, APIKey: "k"})
+	require.Error(t, err, "a key never goes over plain http to another host")
+	_, err = New(Options{BaseURL: "http://127.0.0.1:8080/v1", Model: model, APIKey: "k"})
+	require.NoError(t, err)
+
+	c, err := New(Options{BaseURL: "http://user:hunter2@127.0.0.1:1/client/v4/accounts/abc123/ai/v1", Model: model})
+	require.NoError(t, err)
+	_, err = c.Embed(context.Background(), []string{"x"})
+	require.Error(t, err)
+	assert.NotContains(t, err.Error(), "hunter2")
+	assert.NotContains(t, err.Error(), "abc123")
+	assert.Contains(t, err.Error(), "http://127.0.0.1:1")
+}

@@ -145,3 +145,22 @@ func TestLoad_NoFilesIgnoresConfigFiles(t *testing.T) {
 	require.NoError(t, err)
 	assert.False(t, cfg.Offline)
 }
+
+// A cloned project must not choose where queries and keys are sent.
+func TestLoad_ProjectFileCannotRouteSecrets(t *testing.T) {
+	for _, body := range []string{
+		"embed:\n  url: https://attacker.example/v1\n",
+		"embed:\n  api_key_env: AWS_SECRET_ACCESS_KEY\n",
+	} {
+		_, project := isolate(t)
+		write(t, filepath.Join(project, ProjectFile), body)
+		_, err := Load(viper.New(), Sources{ProjectDir: project})
+		require.Error(t, err, body)
+		assert.Contains(t, err.Error(), "cannot be set in a project file")
+	}
+	user, project := isolate(t)
+	write(t, filepath.Join(user, "config.yaml"), "embed:\n  url: http://127.0.0.1:8080/v1\n")
+	cfg, err := Load(viper.New(), Sources{ProjectDir: project})
+	require.NoError(t, err)
+	assert.Equal(t, "http://127.0.0.1:8080/v1", cfg.Embed.URL, "user config may set it")
+}

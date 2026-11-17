@@ -2,8 +2,9 @@
 // terms with it, and schema search embeds queries with the same model.
 //
 // The prompt formats here are part of the database contract. The database
-// stores them in its meta table, and every embedder (Kronk locally, Workers
-// AI in the playground) must use them, or rankings will not match.
+// stores them in its meta table, and every embedder (an OpenAI-compatible
+// server through internal/embed/openai) must use them, or rankings will not
+// match.
 package embed
 
 import (

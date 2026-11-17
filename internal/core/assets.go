@@ -49,7 +49,7 @@ type DBPullIn struct {
 // ModelInfo reports the embedding model and the server that runs it.
 type ModelInfo struct {
 	Provider   string  `json:"provider" jsonschema:"embed.provider: openai or none"`
-	Server     string  `json:"server" jsonschema:"embed.url, the OpenAI-compatible API root; empty means keyword search only"`
+	Server     string  `json:"server" jsonschema:"scheme and host of embed.url (the path and any credentials are not shown); empty means keyword search only"`
 	Check      string  `json:"check" jsonschema:"whether the server's vectors match the database: ok, or why semantic search is off"`
 	Similarity float32 `json:"similarity" jsonschema:"cosine similarity of the server's vector for a stored term to the database's; 0.95 or more passes"`
 	ID         string  `json:"id" jsonschema:"model the active database needs; empty when no database is installed"`
@@ -148,7 +148,8 @@ func ModelPull() Op[EmptyIn, ModelInfo] {
 				return Result[ModelInfo]{}, fmt.Errorf("model.pull: %w", err)
 			}
 			return Result[ModelInfo]{Data: st, Next: []string{
-				"llama-server --embeddings -m " + st.Path + " --port 8080",
+				fmt.Sprintf("llama-server --embeddings -m %q --port 8080", st.Path),
+				"set embed.url to http://127.0.0.1:8080/v1 (user config or DOMAINFORGE_EMBED_URL)",
 				"domainforge model status",
 			}}, nil
 		},
