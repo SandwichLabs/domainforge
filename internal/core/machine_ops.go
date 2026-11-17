@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -441,6 +442,7 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 					return err
 				}
 				el.kind = KindTransition
+				ev := model.CanonicalEvent(el.ctx, ev)
 				t := &model.Transition{From: strings.TrimSpace(in.From), To: strings.TrimSpace(in.To), Event: ev,
 					Guard: strings.TrimSpace(in.Guard), Actions: cleanList(in.Action), Description: strings.TrimSpace(in.Description)}
 				if el.tr = model.TransitionKeyed(el.mach, t.Key()); el.tr != nil {
@@ -506,7 +508,7 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 					return err
 				}
 				if in.Event != nil {
-					el.tr.Event = strings.TrimSpace(*in.Event)
+					el.tr.Event = model.CanonicalEvent(el.ctx, strings.TrimSpace(*in.Event))
 					if created := ensureEvent(p, el.ctx, el.obj, el.tr.Event); created != nil {
 						also = append(also, objEl(el.ctx, created).ref(p))
 					}
@@ -603,6 +605,10 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 				return Result[model.SimOutput]{}, err
 			}
 			sim.Object = obj
+			if len(in.Event) > model.MaxSimEvents {
+				return Result[model.SimOutput]{}, usage(model.CodeTooLarge,
+					fmt.Sprintf("a simulation takes at most %d events; this one has %d", model.MaxSimEvents, len(in.Event)), "")
+			}
 			for i, ev := range in.Event {
 				name, text, _ := strings.Cut(ev, "=")
 				name = strings.TrimSpace(name)
@@ -623,15 +629,19 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			if err != nil {
 				return Result[model.SimOutput]{}, err
 			}
-			sc, err := expressions(d).NewScope(model.ExprObjects(p, model.Resolve(p)))
+			sc, err := newScope(d, p)
 			if err != nil {
 				return Result[model.SimOutput]{}, err
 			}
 			out, err := model.Simulate(ctx, p, sc, el.ctx, el.obj, el.mach, sim)
-			if err != nil {
+			var limit *model.LimitError
+			switch {
+			case errors.As(err, &limit):
+				return Result[model.SimOutput]{}, usage(model.CodeTooLarge, limit.Msg, "")
+			case err != nil:
 				return Result[model.SimOutput]{}, usage(CodeBadValue, err.Error(), "domainforge machine show "+quote(el.name()))
 			}
-			probs := []contract.Problem{}
+			probs := unknownKeyWarnings(sc, model.ExprType{Kind: model.ExprObject, Object: el.ctx.Name + "." + el.obj.Name}, sim.Object, "object")
 			for _, s := range out.Steps {
 				if s.Outcome != model.SimFired {
 					probs = append(probs, contract.Problem{Code: "machine.event_" + s.Outcome, Severity: contract.SeverityInfo,
@@ -645,6 +655,19 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			return Result[model.SimOutput]{Data: out, Problems: probs, Next: next}, nil
 		},
 	}
+}
+
+// unknownKeyWarnings warns about the keys of payload t does not declare.
+func unknownKeyWarnings(sc *model.Scope, t model.ExprType, payload map[string]any, what string, allow ...string) []contract.Problem {
+	out := []contract.Problem{}
+	if payload == nil {
+		return out
+	}
+	if keys := sc.UnknownKeys(t, payload, what, allow...); len(keys) > 0 {
+		out = append(out, contract.Problem{Code: model.CodeUnknownPayloadKey, Severity: contract.SeverityWarning,
+			Message: "the payload sets " + strings.Join(keys, ", ") + ", which the model does not declare (a typo?); expressions cannot read them"})
+	}
+	return out
 }
 
 // payloadMap reads a payload given as text, which must be a mapping.

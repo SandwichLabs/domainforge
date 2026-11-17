@@ -154,6 +154,7 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 			for _, m := range o.Machines {
 				v.checkMachine(c, o, m)
 			}
+			v.checkSharedFields(c, o)
 		}
 		for _, f := range c.Flows {
 			v.checkFlow(c, f)

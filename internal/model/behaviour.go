@@ -283,3 +283,32 @@ func FlowOf(p *Project, f *Flow) *Context {
 	}
 	return nil
 }
+
+// CanonicalEvent is how a transition of an object of c writes the event
+// named ev: Ordering.PaymentReceived is PaymentReceived in Ordering, so
+// one transition has one name.
+func CanonicalEvent(c *Context, ev string) string {
+	if rest, ok := strings.CutPrefix(ev, c.Name+"."); ok && IsIdentifier(rest) {
+		return rest
+	}
+	return ev
+}
+
+// CanonicalEvents rewrites every transition's own-context qualified event
+// to its bare name (fmt and apply do), and returns how many it changed.
+func CanonicalEvents(p *Project) int {
+	n := 0
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			for _, m := range o.Machines {
+				for _, t := range m.Transitions {
+					if ev := CanonicalEvent(c, t.Event); ev != t.Event {
+						t.Event = ev
+						n++
+					}
+				}
+			}
+		}
+	}
+	return n
+}

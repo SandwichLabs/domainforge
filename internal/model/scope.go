@@ -1,0 +1,357 @@
+package model
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"time"
+)
+
+// Scope is the model's side of expression checking: an engine's scope
+// (Expressions.NewScope) plus what the model knows about the types, so
+// payloads are bounded and converted to the declared types here, the same
+// for any engine, and the engine only ever sees well-typed values.
+type Scope struct {
+	engine  ExprScope
+	objects map[string][]ExprField
+}
+
+// NewScope builds a scope over p's object types with the given engine.
+func NewScope(exprs Expressions, p *Project, r *Resolution) (*Scope, error) {
+	return NewScopeFor(exprs, ExprObjects(p, r))
+}
+
+// NewScopeFor builds a scope over the given object types (ExprObjects).
+func NewScopeFor(exprs Expressions, objects map[string][]ExprField) (*Scope, error) {
+	sc, err := exprs.NewScope(objects)
+	if err != nil {
+		return nil, fmt.Errorf("build the expression scope: %w", err)
+	}
+	return &Scope{engine: sc, objects: objects}, nil
+}
+
+// Check is a compiled expression with the types of its variables.
+type Check struct {
+	e     Expression
+	types map[string]ExprType
+	sc    *Scope
+}
+
+// Compile type-checks src as a boolean expression over vars.
+func (s *Scope) Compile(vars []ExprVar, src string) (*Check, []ExprIssue) {
+	e, issues := s.engine.Compile(vars, src)
+	if len(issues) > 0 {
+		return nil, issues
+	}
+	types := make(map[string]ExprType, len(vars))
+	for _, v := range vars {
+		types[v.Name] = v.Type
+	}
+	return &Check{e: e, types: types, sc: s}, nil
+}
+
+// Fields and Deep describe what the expression reads (Expression).
+func (c *Check) Fields() []string { return c.e.Fields() }
+func (c *Check) Deep() bool       { return c.e.Deep() }
+
+// Eval bounds the payload values, converts them to the declared types and
+// evaluates the expression.
+func (c *Check) Eval(ctx context.Context, vars map[string]any) (bool, error) {
+	bound, err := c.Bind(vars)
+	if err != nil {
+		return false, err
+	}
+	return c.EvalBound(ctx, bound)
+}
+
+// Bind checks payload values against the limits and converts each
+// declared variable to its type. Undeclared names are dropped.
+func (c *Check) Bind(vars map[string]any) (map[string]any, error) {
+	if self, ok := vars[VarSelf]; ok {
+		// self is the payload itself: checked as a whole, once.
+		if err := CheckPayload(self, "the payload"); err != nil {
+			return nil, err
+		}
+	}
+	names := make([]string, 0, len(vars))
+	for name := range vars {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	out := make(map[string]any, len(vars))
+	for _, name := range names {
+		t, declared := c.types[name]
+		if !declared {
+			continue
+		}
+		cv, err := c.sc.Coerce(t, vars[name], name)
+		if err != nil {
+			return nil, err
+		}
+		out[name] = cv
+	}
+	return out, nil
+}
+
+// EvalBound evaluates values Bind (or Scope.Coerce) has already converted.
+func (c *Check) EvalBound(ctx context.Context, vars map[string]any) (bool, error) {
+	ok, err := c.e.Eval(ctx, vars)
+	if err != nil {
+		return false, fmt.Errorf("evaluating it failed: %w", err)
+	}
+	return ok, nil
+}
+
+// Limits on sample payloads, whatever the engine: a rule case, an ad-hoc
+// payload, a simulated object or event. They keep what an expression can
+// build from its input small, alongside the engine's own cost limit.
+const (
+	MaxPayloadBytes = 64 << 10 // the payload's size, counting strings, keys and 8 bytes per other value
+	MaxPayloadItems = 1024     // the items of one list, or the keys of one mapping
+)
+
+// CodeTooLarge is a payload (or a simulation) over the limits.
+const CodeTooLarge = "model.too_large"
+
+// CheckPayload reports a payload over the limits: too many bytes, a list
+// or mapping with too many items, or nesting deeper than 32.
+func CheckPayload(v any, what string) error {
+	n, err := payloadSize(v, 0)
+	if err != nil {
+		return fmt.Errorf("%s is too large: %w", what, err)
+	}
+	if n > MaxPayloadBytes {
+		return fmt.Errorf("%s is too large: about %d bytes, at most %d", what, n, MaxPayloadBytes)
+	}
+	return nil
+}
+
+func payloadSize(v any, depth int) (int, error) {
+	if depth > maxPayloadDepth {
+		return 0, fmt.Errorf("it nests more than %d levels deep", maxPayloadDepth)
+	}
+	switch x := v.(type) {
+	case string:
+		return len(x), nil
+	case []any:
+		if len(x) > MaxPayloadItems {
+			return 0, fmt.Errorf("a list has %d items, at most %d", len(x), MaxPayloadItems)
+		}
+		total := 8
+		for _, e := range x {
+			n, err := payloadSize(e, depth+1)
+			if err != nil {
+				return 0, err
+			}
+			if total += n; total > MaxPayloadBytes {
+				return total, nil
+			}
+		}
+		return total, nil
+	case map[string]any:
+		if len(x) > MaxPayloadItems {
+			return 0, fmt.Errorf("a mapping has %d keys, at most %d", len(x), MaxPayloadItems)
+		}
+		total := 8
+		for k, e := range x {
+			n, err := payloadSize(e, depth+1)
+			if err != nil {
+				return 0, err
+			}
+			if total += len(k) + n; total > MaxPayloadBytes {
+				return total, nil
+			}
+		}
+		return total, nil
+	}
+	return 8, nil
+}
+
+// Coerce converts a payload value to the declared type, so 10 is 10.0
+// where a double is declared and an RFC 3339 string is a timestamp. A
+// value of another shape (a string where a list is declared) is an error
+// naming where it is; null is passed on. Values already converted
+// (time.Time, time.Duration) are accepted, so coercing twice is harmless.
+func (s *Scope) Coerce(t ExprType, v any, path string) (any, error) {
+	return s.coerce(t, v, path, 0)
+}
+
+func (s *Scope) coerce(t ExprType, v any, path string, depth int) (any, error) {
+	if v == nil || depth > maxPayloadDepth {
+		return v, nil
+	}
+	switch t.Kind {
+	case ExprList:
+		xs, ok := v.([]any)
+		if !ok {
+			return nil, mismatch(path, v, "a list")
+		}
+		if t.Elem == nil {
+			return v, nil
+		}
+		out := make([]any, len(xs))
+		for i, x := range xs {
+			cx, err := s.coerce(*t.Elem, x, fmt.Sprintf("%s[%d]", path, i), depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[i] = cx
+		}
+		return out, nil
+	case ExprObject:
+		m, ok := v.(map[string]any)
+		if !ok {
+			return nil, mismatch(path, v, "an object (a mapping)")
+		}
+		out := make(map[string]any, len(m))
+		for k, x := range m {
+			out[k] = x
+		}
+		for _, f := range s.objects[t.Object] {
+			if x, ok := m[f.Name]; ok {
+				cx, err := s.coerce(f.Type, x, path+"."+f.Name, depth+1)
+				if err != nil {
+					return nil, err
+				}
+				out[f.Name] = cx
+			}
+		}
+		return out, nil
+	}
+	return coerceScalar(t.Kind, v, path)
+}
+
+func mismatch(path string, v any, want string) error {
+	return fmt.Errorf("%s: the payload gives %s, where %s is declared", path, describeValue(v), want)
+}
+
+func describeValue(v any) string {
+	switch x := v.(type) {
+	case string:
+		if len(x) > 40 {
+			x = x[:40] + "…"
+		}
+		return fmt.Sprintf("the string %q", x)
+	case int64, int, float64:
+		return fmt.Sprintf("the number %v", x)
+	case []any:
+		return "a list"
+	case map[string]any:
+		return "a mapping"
+	}
+	return fmt.Sprintf("%v", v)
+}
+
+// coerceScalar converts a plain value to a scalar kind.
+func coerceScalar(kind string, v any, path string) (any, error) {
+	switch kind {
+	case ExprString:
+		if _, ok := v.(string); !ok {
+			return nil, mismatch(path, v, "a string")
+		}
+	case ExprBool:
+		if _, ok := v.(bool); !ok {
+			return nil, mismatch(path, v, "true or false")
+		}
+	case ExprDouble:
+		switch x := v.(type) {
+		case int64:
+			return float64(x), nil
+		case int:
+			return float64(x), nil
+		case float64:
+		default:
+			return nil, mismatch(path, v, "a number")
+		}
+	case ExprInt:
+		switch x := v.(type) {
+		case float64:
+			if x != float64(int64(x)) {
+				return nil, fmt.Errorf("%s: %v is not a whole number", path, x)
+			}
+			return int64(x), nil
+		case int:
+			return int64(x), nil
+		case int64:
+		default:
+			return nil, mismatch(path, v, "a whole number")
+		}
+	case ExprTimestamp:
+		return coerceTime(v, path)
+	case ExprDuration:
+		switch x := v.(type) {
+		case time.Duration:
+			return x, nil
+		case string:
+			d, err := time.ParseDuration(x)
+			if err != nil {
+				return nil, fmt.Errorf("%s: %q is not a duration like 1h30m", path, x)
+			}
+			return d, nil
+		}
+		return nil, mismatch(path, v, "a duration")
+	}
+	return v, nil
+}
+
+func coerceTime(v any, path string) (any, error) {
+	switch x := v.(type) {
+	case time.Time:
+		return x, nil
+	case string:
+		for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", time.DateOnly} {
+			if ts, err := time.Parse(layout, x); err == nil {
+				return ts, nil
+			}
+		}
+		return nil, fmt.Errorf("%s: %q is not a date or an RFC 3339 date-time", path, x)
+	}
+	return nil, mismatch(path, v, "a date or date-time")
+}
+
+// CodeUnknownPayloadKey warns about a payload key the declared type does
+// not have: a typo, or a field renamed since the case was written.
+const CodeUnknownPayloadKey = "model.unknown_payload_key"
+
+// UnknownKeys lists the keys of v, at any depth, that t's object types do
+// not declare (path.key), sorted. allow names extra top-level keys (event,
+// for a guard's payload).
+func (s *Scope) UnknownKeys(t ExprType, v any, path string, allow ...string) []string {
+	var out []string
+	s.unknownKeys(t, v, path, allow, &out, 0)
+	slices.Sort(out)
+	return out
+}
+
+func (s *Scope) unknownKeys(t ExprType, v any, path string, allow []string, out *[]string, depth int) {
+	if depth > maxPayloadDepth {
+		return
+	}
+	switch t.Kind {
+	case ExprList:
+		if xs, ok := v.([]any); ok && t.Elem != nil {
+			for i, x := range xs {
+				s.unknownKeys(*t.Elem, x, fmt.Sprintf("%s[%d]", path, i), nil, out, depth+1)
+			}
+		}
+	case ExprObject:
+		m, ok := v.(map[string]any)
+		fields, known := s.objects[t.Object]
+		if !ok || !known {
+			return
+		}
+		types := map[string]ExprType{}
+		for _, f := range fields {
+			types[f.Name] = f.Type
+		}
+		for k, x := range m {
+			ft, declared := types[k]
+			switch {
+			case declared:
+				s.unknownKeys(ft, x, path+"."+k, nil, out, depth+1)
+			case !slices.Contains(allow, k):
+				*out = append(*out, path+"."+k)
+			}
+		}
+	}
+}

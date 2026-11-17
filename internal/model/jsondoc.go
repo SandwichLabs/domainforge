@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -41,15 +42,25 @@ func (d decoder) parseJSON(data []byte) *yaml.Node {
 type jsonReader struct {
 	data []byte
 	dec  *json.Decoder
+	nl   []int64 // offsets of the newlines in data, found once
 }
 
 // line is the line of the first token at or after offset.
 func (j *jsonReader) line(off int64) int {
+	if j.nl == nil {
+		j.nl = []int64{}
+		for i, b := range j.data {
+			if b == '\n' {
+				j.nl = append(j.nl, int64(i))
+			}
+		}
+	}
 	off = min(max(off, 0), int64(len(j.data)))
 	for off < int64(len(j.data)) && strings.IndexByte(" \t\r\n,:", j.data[off]) >= 0 {
 		off++
 	}
-	return 1 + bytes.Count(j.data[:off], []byte("\n"))
+	n, _ := slices.BinarySearch(j.nl, off) // newlines before off
+	return 1 + n
 }
 
 func (j *jsonReader) value() (*yaml.Node, error) {

@@ -61,12 +61,16 @@ flow add                 -                 Add a flow (a use case of ordered ste
 flow list                -                 List flows, optionally of one context
 flow show                -                 Show a flow: its steps and the objects they name
 flow step add            -                 Add a step to a flow: actor, command, aggregate, resulting event and policy
+flow step edit           -                 Change a flow step's actor, aggregate, event or policy
 flow failure add         -                 Add a failure path to a flow step: what goes wrong, the event raised and the compensation
+flow failure rm          -                 Remove a failure path from a flow step
 rule add                 -                 Add a rule to an object: a CEL expression every valid instance satisfies, or prose; it takes the next R-nnn ID
 rule list                -                 List rules (object rules, field constraints and guards) with their kind and enforcement: native, extension or docs
 rule show                -                 Show a rule: its expression, kind, enforcement, sample payloads and problems
 rule edit                -                 Change a rule's expression, message, severity or requirements
 rule case add            -                 Add a test case to a rule: a sample payload and whether the rule should pass or fail on it
+rule case edit           -                 Change a rule's test case: its payload, expectation or name
+rule case rm             -                 Remove a test case from a rule
 rule test                rule_test         Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload
 rename                   model_rename      Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references
 rm                       model_rm          Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes

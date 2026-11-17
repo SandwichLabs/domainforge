@@ -142,3 +142,16 @@ func missingID(c claim, why string) *contract.Error {
 		Location: location(c.pos, c.elem),
 	}}}
 }
+
+// ReleaseCopiedIDs gives up the identities that elements hold only as
+// copies (a copied file keeps its source's fragments): of the elements
+// that share a fragment, the one whose own meta URI still names it keeps
+// it (see losers), and the others lose it, to be given a new one by
+// AssignIDs. Call it before RefreshURIs, which rewrites every URI to fit
+// its element and would make the copy look like the original.
+func ReleaseCopiedIDs(p *Project) {
+	cs := claims(p)
+	for id := range losers(cs) {
+		*id = ""
+	}
+}

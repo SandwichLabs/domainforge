@@ -2,12 +2,15 @@ package expr
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -18,9 +21,9 @@ func list(t model.ExprType) model.ExprType { return model.ExprType{Kind: model.E
 func obj(name string) model.ExprType { return model.ExprType{Kind: model.ExprObject, Object: name} }
 
 // The checkout types: Order with lines of OrderLine, each with a Money price.
-func checkoutScope(t *testing.T) model.ExprScope {
+func checkoutScope(t *testing.T) *model.Scope {
 	t.Helper()
-	s, err := New().NewScope(map[string][]model.ExprField{
+	s, err := model.NewScopeFor(New(), map[string][]model.ExprField{
 		"Ordering.Money": {{Name: "amount", Type: ty(model.ExprDouble)}, {Name: "currency", Type: ty(model.ExprString)}},
 		"Ordering.OrderLine": {
 			{Name: "quantity", Type: ty(model.ExprInt)},
@@ -162,41 +165,71 @@ func TestEval_Errors(t *testing.T) {
 // A hostile expression stops at the cost limit instead of running for ages.
 func TestEval_CostLimit(t *testing.T) {
 	s := checkoutScope(t)
-	src := "lists.range(10000).map(i, lists.range(10000).map(j, i * j).size()).size() > 0"
-	e, iss := s.Compile(orderVars(false), src)
-	require.Empty(t, iss)
-	_, err := e.Eval(context.Background(), map[string]any{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "too costly")
-}
-
-// String functions that grow their input are bounded too.
-func TestEval_StringGrowthIsBounded(t *testing.T) {
-	s := checkoutScope(t)
-	src := "'a'" + strings.Repeat(".replace('a', 'aaaaaaaaaa')", 12) + ".size() > 0"
-	e, iss := s.Compile(orderVars(false), src)
-	require.Empty(t, iss)
-	_, err := e.Eval(context.Background(), map[string]any{})
-	require.Error(t, err)
-	assert.Contains(t, err.Error(), "too costly")
-}
-
-// A field named like a CEL reserved word does not break the object's other
-// rules; it is reachable through self.
-func TestCompile_ReservedWordFields(t *testing.T) {
-	sc, err := New().NewScope(map[string][]model.ExprField{
-		"A.Doc": {{Name: "namespace", Type: ty(model.ExprString)}, {Name: "in", Type: ty(model.ExprString)}, {Name: "size", Type: ty(model.ExprInt)}},
-	})
-	require.NoError(t, err)
-	vars := []model.ExprVar{
-		{Name: "namespace", Type: ty(model.ExprString)}, {Name: "in", Type: ty(model.ExprString)},
-		{Name: "size", Type: ty(model.ExprInt)}, {Name: "self", Type: obj("A.Doc")},
+	tags := make([]any, 1000)
+	for i := range tags {
+		tags[i] = "t"
 	}
-	e, iss := sc.Compile(vars, "size > 0")
+	e, iss := s.Compile(orderVars(false), "tags.map(a, tags.map(b, tags.map(c, a + b + c))).size() > 0")
 	require.Empty(t, iss)
-	ok, err := e.Eval(context.Background(), model.ObjectVars(map[string]any{"size": int64(1)}))
-	require.NoError(t, err)
-	assert.True(t, ok)
-	_, iss = sc.Compile(vars, "self.namespace != ''")
-	assert.Empty(t, iss, "%+v", iss)
+	start := time.Now()
+	_, err := e.Eval(context.Background(), map[string]any{"tags": tags})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "too costly")
+	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+// Functions that build values far larger than their input are refused at
+// compile time: the cost limit is only checked after each operation.
+func TestCompile_RefusesGrowthFunctions(t *testing.T) {
+	s := checkoutScope(t)
+	for _, src := range []string{
+		"size(customer.replace('a', customer).replace('a', customer)) > 0",
+		"lists.range(10000).map(x, customer).join('') != ''",
+		"'%s'.format([customer]) != ''",
+		"tags.join(',') != ''",
+	} {
+		_, iss := s.Compile(orderVars(false), src)
+		require.Len(t, iss, 1, src)
+		assert.Contains(t, iss[0].Message, "cannot be used in a rule or guard", src)
+	}
+}
+
+// What growth remains (concatenation) is linear in the expression and stops
+// at the cost limit: a 50 KB value concatenated sixty times allocates a
+// bounded amount, fast.
+func TestEval_ConcatenationIsBounded(t *testing.T) {
+	s := checkoutScope(t)
+	big := strings.Repeat("a", 50_000)
+	src := "size(customer" + strings.Repeat(" + customer", 60) + ") > 0"
+	e, iss := s.Compile(orderVars(false), src)
+	require.Empty(t, iss)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	start := time.Now()
+	_, err := e.Eval(context.Background(), map[string]any{"customer": big})
+	runtime.ReadMemStats(&after)
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), "too costly")
+	assert.Less(t, time.Since(start), 2*time.Second)
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "allocated")
+}
+
+// Payloads over the limits are refused before evaluation.
+func TestEval_PayloadLimits(t *testing.T) {
+	s := checkoutScope(t)
+	e, iss := s.Compile(orderVars(false), "size(customer) > 0")
+	require.Empty(t, iss)
+	big := strings.Repeat("a", model.MaxPayloadBytes+1)
+	_, err := e.Eval(context.Background(), model.ObjectVars(map[string]any{"customer": big}))
+	require.ErrorContains(t, err, "too large")
+	many := make([]any, model.MaxPayloadItems+1)
+	for i := range many {
+		many[i] = "x"
+	}
+	_, err = e.Eval(context.Background(), model.ObjectVars(map[string]any{"tags": many}))
+	require.ErrorContains(t, err, "at most 1024")
+	_, err = model.ParsePayload(`{"customer": "`+big+`"}`, "payload")
+	require.Error(t, err)
+	assert.Equal(t, model.CodeTooLarge, contract.ProblemsOf(err)[0].Code)
 }

@@ -3,8 +3,11 @@ package expr
 import (
 	"context"
 	"os"
+	"runtime"
 	"slices"
+	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -55,7 +58,7 @@ func TestValidate_ExpressionProblems(t *testing.T) {
 		{"a rule that does not type-check", func(p *model.Project) {
 			_, o := object(p, "Ordering", "Order")
 			o.Rules[0].Expression = "total.amout > 0.0"
-		}, model.CodeRuleTypeError, "rule R-001: undefined field 'amout' (line 1, column 6)"},
+		}, model.CodeRuleTypeError, "rule R-001 does not type-check (line 1, column 6): undefined field 'amout'"},
 		{"a rule that is not a bool", func(p *model.Project) {
 			_, o := object(p, "Ordering", "Order")
 			o.Rules[1].Expression = "size(lines)"
@@ -63,7 +66,7 @@ func TestValidate_ExpressionProblems(t *testing.T) {
 		{"a guard that does not type-check", func(p *model.Project) {
 			_, o := object(p, "Ordering", "Order")
 			o.Machines[0].Transitions[1].Guard = "event.total == total"
-		}, model.CodeRuleTypeError, "the guard of Order#lifecycle/Placed:PaymentReceived:Paid: undefined field 'total'"},
+		}, model.CodeRuleTypeError, "the guard of Order#lifecycle/Placed:PaymentReceived:Paid does not type-check (line 1, column 6): undefined field 'total'"},
 		{"a case the rule fails", func(p *model.Project) {
 			_, o := object(p, "Ordering", "Order")
 			o.Rules[0].Tests[0].Expect = model.ExpectFail
@@ -71,7 +74,7 @@ func TestValidate_ExpressionProblems(t *testing.T) {
 		{"a case that cannot be evaluated", func(p *model.Project) {
 			_, o := object(p, "Ordering", "Order")
 			delete(o.Rules[0].Tests[0].Payload, "total")
-		}, model.CodeRuleTestFailed, "it could not be evaluated: no such attribute"},
+		}, model.CodeRuleTestFailed, "it could not be evaluated: evaluating it failed: the payload does not set a value it reads (CEL: no such attribute(s): total)"},
 		{"a payload of the wrong shape", func(p *model.Project) {
 			_, o := object(p, "Ordering", "Order")
 			o.Rules[0].Tests[0].Payload["lines"] = "two"
@@ -102,7 +105,7 @@ func TestRules_KindsAndEnforcement(t *testing.T) {
 		&model.Rule{ID: "R-012", Message: "Amounts are rounded to the currency's minor unit."},
 		&model.Rule{ID: "R-013", Expression: "amount >"},
 	)
-	sc, err := New().NewScope(model.ExprObjects(p, model.Resolve(p)))
+	sc, err := model.NewScope(New(), p, model.Resolve(p))
 	require.NoError(t, err)
 	got := map[string][2]string{}
 	for _, r := range model.Rules(p, sc) {
@@ -129,7 +132,7 @@ func TestFieldCheck(t *testing.T) {
 	sku.Pattern, sku.MinLength = "^[A-Z]{3}-[0-9]+$", new(3)
 	assert.Equal(t, `size(sku) >= 3 && sku.matches("^[A-Z]{3}-[0-9]+$")`, model.ConstraintExpression(sku))
 
-	sc, err := New().NewScope(model.ExprObjects(p, model.Resolve(p)))
+	sc, err := model.NewScope(New(), p, model.Resolve(p))
 	require.NoError(t, err)
 	e, issues := model.FieldCheck(p, sc, c, line, q)
 	require.Empty(t, issues)
@@ -155,7 +158,7 @@ func TestSimulate(t *testing.T) {
 	p := example(t)
 	c, order := object(p, "Ordering", "Order")
 	m := order.Machines[0]
-	sc, err := New().NewScope(model.ExprObjects(p, model.Resolve(p)))
+	sc, err := model.NewScope(New(), p, model.Resolve(p))
 	require.NoError(t, err)
 	eur := func(n int64) map[string]any { return map[string]any{"amount": n, "currency": "EUR"} }
 	paid := func(n int64) model.SimEvent {
@@ -194,6 +197,8 @@ func TestSimulate(t *testing.T) {
 	out = run(model.SimInput{From: "Placed", Events: []model.SimEvent{{Name: "PaymentReceived"}, {Name: "OrderCancelled"}}})
 	assert.Equal(t, model.ResultError, out.Steps[0].Candidates[0].Result)
 	assert.Contains(t, out.Steps[0].Candidates[0].Error, "no such")
+	assert.Equal(t, model.SimBlocked, out.Steps[0].Outcome)
+	assert.Contains(t, out.Steps[0].Note, "could not be evaluated, so no later transition was tried")
 	assert.Equal(t, "Placed:OrderCancelled:Cancelled", out.Steps[1].Fired)
 
 	_, err = model.Simulate(context.Background(), p, sc, c, order, m, model.SimInput{From: "Lost"})
@@ -232,4 +237,73 @@ func TestSpec_ValidatesCleanWithCEL(t *testing.T) {
 	p, err := model.Load(os.DirFS("../../spec"))
 	require.NoError(t, err)
 	assert.Equal(t, []string{model.CodeSchemaUnchecked}, codes(validate(p)))
+}
+
+// The review's scenarios: a rule that multiplies a stored 50 KB value with
+// replace, or joins a range, is refused at once with a problem instead of
+// allocating gigabytes during validate.
+func TestValidate_HostileRulesAreBounded(t *testing.T) {
+	for _, src := range []string{
+		"size(name.replace('a', name).replace('a', name)) > 0",
+		`lists.range(10000).map(x, name).join("") != ""`,
+	} {
+		p := example(t)
+		_, customer := object(p, "Ordering", "Customer")
+		customer.Rules = append(customer.Rules, &model.Rule{ID: "R-009", Expression: src,
+			Tests: []*model.RuleTest{{Expect: model.ExpectPass, Payload: map[string]any{"name": strings.Repeat("a", 50_000)}}}})
+		var before, after runtime.MemStats
+		runtime.GC()
+		runtime.ReadMemStats(&before)
+		start := time.Now()
+		probs := validate(p)
+		runtime.ReadMemStats(&after)
+		assert.Contains(t, codes(probs), model.CodeRuleTypeError, src)
+		assert.Less(t, time.Since(start), 2*time.Second, src)
+		assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), src)
+	}
+}
+
+// A stored case over the payload limit fails, saying why.
+func TestValidate_OversizedCase(t *testing.T) {
+	p := example(t)
+	_, order := object(p, "Ordering", "Order")
+	order.Rules[0].Tests[0].Payload["note"] = strings.Repeat("a", model.MaxPayloadBytes)
+	probs := validate(p)
+	i := slices.IndexFunc(probs, func(pr contract.Problem) bool { return pr.Code == model.CodeRuleTestFailed })
+	require.GreaterOrEqual(t, i, 0, "%+v", probs)
+	assert.Contains(t, probs[i].Message, "the payload is too large")
+	assert.Contains(t, codes(probs), model.CodeUnknownPayloadKey, "note is not a field of Order")
+}
+
+// Simulations are bounded: more than MaxSimEvents events is refused, and
+// the most events on a large object finish fast, because the object is
+// converted once and only its status field changes per step.
+func TestSimulate_Limits(t *testing.T) {
+	p := example(t)
+	c, order := object(p, "Ordering", "Order")
+	sc, err := model.NewScope(New(), p, model.Resolve(p))
+	require.NoError(t, err)
+	events := make([]model.SimEvent, model.MaxSimEvents+1)
+	for i := range events {
+		events[i] = model.SimEvent{Name: "OrderPlaced"}
+	}
+	_, err = model.Simulate(context.Background(), p, sc, c, order, order.Machines[0], model.SimInput{Events: events})
+	var limit *model.LimitError
+	require.ErrorAs(t, err, &limit)
+
+	lines := make([]any, 900)
+	for i := range lines {
+		lines[i] = map[string]any{"quantity": int64(1), "price": map[string]any{"amount": int64(1), "currency": "EUR"}}
+	}
+	obj := map[string]any{"lines": lines, "total": map[string]any{"amount": int64(900), "currency": "EUR"}}
+	events = events[:model.MaxSimEvents]
+	for i := range events {
+		events[i] = model.SimEvent{Name: "PaymentReceived", Payload: map[string]any{"amount": map[string]any{"amount": int64(900), "currency": "EUR"}}}
+	}
+	start := time.Now()
+	out, err := model.Simulate(context.Background(), p, sc, c, order, order.Machines[0], model.SimInput{From: "Placed", Object: obj, Events: events})
+	require.NoError(t, err)
+	assert.Equal(t, model.SimFired, out.Steps[0].Outcome)
+	assert.Equal(t, model.SimRejected, out.Steps[1].Outcome)
+	assert.Less(t, time.Since(start), 3*time.Second)
 }

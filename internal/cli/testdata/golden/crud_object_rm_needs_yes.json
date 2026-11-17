@@ -51,7 +51,7 @@
     {
       "code": "rule.test_failed",
       "severity": "error",
-      "message": "rule R-001: test 1 (lines add up) expects pass but it could not be evaluated: no such overload",
+      "message": "rule R-001: test 1 (lines add up) expects pass but it could not be evaluated: evaluating it failed: CEL: no such overload",
       "location": "contexts/ordering/objects/order.yaml:73 (R-001)",
       "hint": "domainforge rule test R-001",
       "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"

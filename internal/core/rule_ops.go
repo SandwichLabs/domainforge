@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -66,7 +67,7 @@ func ruleTarget(p *model.Project, ref string, adHoc bool) (element, error) {
 }
 
 // ruleInfo is the RuleInfo of a rule-like element.
-func ruleInfo(p *model.Project, sc model.ExprScope, el element) model.RuleInfo {
+func ruleInfo(p *model.Project, sc *model.Scope, el element) model.RuleInfo {
 	uri := el.uri(p)
 	for _, r := range model.Rules(p, sc) {
 		if r.URI == uri {
@@ -76,8 +77,8 @@ func ruleInfo(p *model.Project, sc model.ExprScope, el element) model.RuleInfo {
 	return model.RuleInfo{ID: el.name(), Target: el.label(), Requirements: []string{}, URI: uri}
 }
 
-func newScope(d Deps, p *model.Project) (model.ExprScope, error) {
-	sc, err := expressions(d).NewScope(model.ExprObjects(p, model.Resolve(p)))
+func newScope(d Deps, p *model.Project) (*model.Scope, error) {
+	sc, err := model.NewScope(expressions(d), p, model.Resolve(p))
 	if err != nil {
 		return nil, contract.Fail(contract.ExitInternal, model.CodeRuleUnchecked, err.Error(), "")
 	}
@@ -444,17 +445,29 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 		if res.Name != "" {
 			name += " (" + res.Name + ")"
 		}
-		probs = append(probs, contract.Problem{Code: model.CodeRuleTestFailed, Severity: contract.SeverityError,
-			Message: fmt.Sprintf("%s: case %s expects %s but %s", out.Rule, name, res.Expect, res.Describe()), URI: el.uri(p)})
+		msg := fmt.Sprintf("%s: case %s expects %s but %s", out.Rule, name, res.Expect, res.Describe())
+		if res.Expect == "" {
+			msg = fmt.Sprintf("%s: the payload: %s", out.Rule, res.Describe())
+		}
+		probs = append(probs, contract.Problem{Code: model.CodeRuleTestFailed, Severity: contract.SeverityError, Message: msg, URI: el.uri(p)})
 	}
 	if len(probs) > 0 {
 		return Result[RuleTestOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+	}
+	warn := []contract.Problem{}
+	if in.Payload != "" {
+		self := model.ExprType{Kind: model.ExprObject, Object: el.ctx.Name + "." + el.obj.Name}
+		if el.kind == KindTransition {
+			warn = unknownKeyWarnings(sc, self, payload, "payload", model.VarEvent)
+		} else {
+			warn = unknownKeyWarnings(sc, self, payload, "payload")
+		}
 	}
 	next := []string{"domainforge rule show " + quote(out.Rule)}
 	if slices.ContainsFunc(out.Results, func(r model.TestResult) bool { return r.Result == model.ResultError }) {
 		next = append([]string{"domainforge object show " + quote(objRef(el.ctx, el.obj))}, next...)
 	}
-	return Result[RuleTestOut]{Data: out, Next: next}, nil
+	return Result[RuleTestOut]{Data: out, Problems: warn, Next: next}, nil
 }
 
 // sameJSONValue compares two payloads as JSON.
@@ -466,7 +479,7 @@ func sameJSONValue(a, b any) bool {
 
 // compileRuleTest compiles what rule test evaluates for el: an ad-hoc
 // expression, a rule's, a guard, or a field's constraints.
-func compileRuleTest(p *model.Project, sc model.ExprScope, el element, adHoc string) (string, model.Expression, []model.ExprIssue, error) {
+func compileRuleTest(p *model.Project, sc *model.Scope, el element, adHoc string) (string, *model.Check, []model.ExprIssue, error) {
 	r := model.Resolve(p)
 	var src string
 	var vars []model.ExprVar
@@ -491,7 +504,7 @@ func compileRuleTest(p *model.Project, sc model.ExprScope, el element, adHoc str
 }
 
 // ruleTestResults evaluates a payload, or a rule's cases.
-func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e model.Expression, payload map[string]any) ([]model.TestResult, error) {
+func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e *model.Check, payload map[string]any) ([]model.TestResult, error) {
 	switch {
 	case in.Payload != "":
 		res := model.Evaluate(ctx, e, model.ObjectVars(payload))
@@ -508,4 +521,113 @@ func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e model.Exp
 	}
 	return nil, usage(CodeBadValue, el.label()+" has no test cases; give a payload to evaluate it on",
 		"domainforge rule test "+quote(in.Rule)+" --payload '{…}'")
+}
+
+// findCase finds a rule's case by name, or by its number (1-based).
+func findCase(el element, ref string) (int, error) {
+	ref = strings.TrimSpace(ref)
+	for i, t := range el.rule.Tests {
+		if t.Name != "" && t.Name == ref {
+			return i, nil
+		}
+	}
+	if n, err := strconv.Atoi(ref); err == nil && n >= 1 && n <= len(el.rule.Tests) {
+		return n - 1, nil
+	}
+	return 0, notFound(fmt.Sprintf("case %s of %s", quote(ref), el.label()), "domainforge rule show "+el.rule.ID)
+}
+
+// RuleCaseRmIn removes a case.
+type RuleCaseRmIn struct {
+	Rule   string `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
+	Case   string `json:"case" arg:"case" jsonschema:"the case: its name, or its number (1 is the first)"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no yes)"`
+}
+
+// RuleCaseRm removes one test case from a rule.
+func RuleCaseRm() Op[RuleCaseRmIn, EditOut] {
+	return Op[RuleCaseRmIn, EditOut]{
+		Meta: Meta{Name: "rule.case.rm", Path: []string{"rule", "case", "rm"}, Destructive: true, Summary: "Remove a test case from a rule"},
+		Run: func(ctx context.Context, d Deps, in RuleCaseRmIn) (Result[EditOut], error) {
+			var el element
+			label := ""
+			opts := editOpts{dryRun: in.DryRun, destructive: true, yes: in.Yes,
+				what:    func() string { return "removing " + label },
+				confirm: func() string { return "domainforge rule case rm " + quote(in.Rule) + " " + quote(in.Case) + " --yes" }}
+			e, err := edit(ctx, d, opts, func(p *model.Project) error {
+				var err error
+				if el, err = findRule(p, in.Rule); err != nil {
+					return err
+				}
+				i, err := findCase(el, in.Case)
+				if err != nil {
+					return err
+				}
+				label = fmt.Sprintf("case %d of %s", i+1, el.label())
+				el.rule.Tests = slices.Delete(el.rule.Tests, i, i+1)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge rule show " + el.rule.ID}), nil
+		},
+	}
+}
+
+// RuleCaseEditIn changes a case.
+type RuleCaseEditIn struct {
+	Rule    string  `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
+	Case    string  `json:"case" arg:"case" jsonschema:"the case: its name, or its number (1 is the first)"`
+	Payload *string `json:"payload,omitempty" flag:"payload" jsonschema:"its new sample payload, as JSON or YAML"`
+	Expect  *string `json:"expect,omitempty" flag:"expect" jsonschema:"pass or fail"`
+	Name    *string `json:"name,omitempty" flag:"name" jsonschema:"its new name; empty clears"`
+	DryRun  bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// RuleCaseEdit changes one test case of a rule.
+func RuleCaseEdit() Op[RuleCaseEditIn, EditOut] {
+	return Op[RuleCaseEditIn, EditOut]{
+		Meta: Meta{Name: "rule.case.edit", Path: []string{"rule", "case", "edit"}, Summary: "Change a rule's test case: its payload, expectation or name"},
+		Run: func(ctx context.Context, d Deps, in RuleCaseEditIn) (Result[EditOut], error) {
+			if in.Payload == nil && in.Expect == nil && in.Name == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of payload, expect, name", "")
+			}
+			if in.Expect != nil && !slices.Contains(model.RuleExpectations(), *in.Expect) {
+				return Result[EditOut]{}, usage(CodeBadValue, "a case expects pass or fail", "")
+			}
+			var payload map[string]any
+			if in.Payload != nil {
+				var err error
+				if payload, err = payloadMap(*in.Payload, "payload"); err != nil {
+					return Result[EditOut]{}, err
+				}
+			}
+			var el element
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				var err error
+				if el, err = findRule(p, in.Rule); err != nil {
+					return err
+				}
+				i, err := findCase(el, in.Case)
+				if err != nil {
+					return err
+				}
+				t := el.rule.Tests[i]
+				if in.Payload != nil {
+					t.Payload = payloadOrEmpty(payload)
+				}
+				if in.Expect != nil {
+					t.Expect = *in.Expect
+				}
+				setPtr(&t.Name, in.Name)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge rule test " + el.rule.ID}), nil
+		},
+	}
 }

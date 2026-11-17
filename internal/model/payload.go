@@ -228,6 +228,10 @@ func ParsePayload(text, what string) (any, error) {
 	if strings.TrimSpace(text) == "" {
 		return nil, nil
 	}
+	if len(text) > 4*MaxPayloadBytes { // generous for formatting; the value is checked below
+		return nil, contract.Fail(contract.ExitUsage, CodeTooLarge,
+			fmt.Sprintf("%s is too large: %d bytes of text, at most %d", what, len(text), 4*MaxPayloadBytes), "")
+	}
 	var probs []contract.Problem
 	d := decoder{file: what, probs: &probs}
 	var root *yaml.Node
@@ -253,6 +257,9 @@ func ParsePayload(text, what string) (any, error) {
 			probs[i].Code = CodePayload
 		}
 		return nil, &contract.Error{Exit: contract.ExitUsage, Problems: capProblems(probs)}
+	}
+	if err := CheckPayload(v, what); err != nil {
+		return nil, contract.Fail(contract.ExitUsage, CodeTooLarge, err.Error(), "")
 	}
 	return v, nil
 }

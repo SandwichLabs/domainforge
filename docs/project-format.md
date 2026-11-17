@@ -318,13 +318,21 @@ machines:
   Two transitions with one name are a `model.duplicate_name`; join their
   guards with `||`.
 - **Events are object references** of the object file: they resolve and
-  follow renames and moves like field types (they are in `meta.refs`).
+  follow renames and moves like field types (they are in `meta.refs`). An
+  event of the machine's own context is written bare: `machine transition
+  add|edit`, `apply` and `fmt` write `Ordering.PaymentReceived` as
+  `PaymentReceived` in Ordering, so one transition has one name; two
+  transitions with the same states whose events are one object, however
+  spelt, are `model.duplicate_name`.
   `machine transition add` creates an unqualified event that does not exist
   yet, as an `event` object in the machine's context.
 - **The status field's `enum`, when it has one, names the states**,
   compared ignoring case, `_` and `-` (`placed` is `Placed`);
-  `machine.state_mismatch` warns when they differ. Without an enum the
-  states define the values.
+  `machine.state_mismatch` warns when they differ (its fix keeps the
+  enum's spellings) or when two states are one value (`OnHold`,
+  `On_Hold`). Without an enum the states define the values. The status
+  field should be text (`machine.field_type`, a warning otherwise), and
+  two machines of one object should not share it (`machine.shared_field`).
 - **Renaming the status field rebinds the machine; renaming a state
   rewrites its machine's transitions.**
 
@@ -349,11 +357,18 @@ rules:
 ```
 
 - **A rule's `id` is how people quote it; its identity is a ULID** in
-  `meta.rules` (keyed by ID), like a field's. `rule add` takes the next free
-  `R-nnn`; `rename R-001 R-010` changes it. Two rules of one object with one
-  ID are `model.duplicate_name` (structural: the meta key); the same ID on two
-  objects (a copied file) is `rule.duplicate_id`, an error that does not
-  block writes, reported on the copy with the next free ID as its fix.
+  `meta.rules` (keyed by ID), like a field's. Rule IDs are project-wide:
+  `rule add` takes the next free `R-nnn`, and `rule add --id`, `rename` and
+  `apply` refuse an ID another object's rule has (`model.exists`, exit 5
+  from `rule add`, exit 1 from `apply`). Two rules of one object with one ID
+  are `model.duplicate_name` (structural: the meta key). The same ID on two
+  objects can still come from a copied file: that is `rule.duplicate_id`, an
+  error that does not block writes. The rule that keeps the ID is the one
+  whose own meta URI names it with that ID (the oldest such, as ULIDs sort
+  by time); every other gets the error, each with its own next free ID as
+  its fix (or `domainforge fmt` first, while a copy still shares the
+  original's identity). A bare `R-001` naming two rules is ambiguous, and
+  the message names each one's object and meta URI.
 - **A rule without an `expression` is prose** (enforcement `docs`).
 - **Payloads are plain YAML values.** Mapping keys are written sorted, small
   mappings of plain values inline, and a whole number is an integer however
@@ -393,13 +408,30 @@ rules:
   literals (`Ordering.Money{…}`) cannot be built; use maps.
 - **Mixed numbers compare** (`quantity > 1.5`); arithmetic does not mix
   them (`double(quantity)`).
-- **Limits:** an expression is at most 4096 characters and 64 levels deep;
-  one evaluation has a CEL cost limit of 1,000,000 and two seconds, and
-  `lists.range` makes at most 10,000 items. An evaluation that runs over is
-  an error ("too costly"), never a hang.
+- **Limits.** Memory and time stay bounded whatever an expression or a
+  payload says:
+  - an expression is at most 4096 characters and 64 levels deep;
+  - `replace`, `join`, `format` and `lists.range` cannot be used: they build
+    values far larger than their input, and the cost limit is only checked
+    after each operation (one call could allocate gigabytes first). Such an
+    expression is a `rule.type_error`;
+  - one evaluation has a CEL cost limit of 1,000,000 and two seconds, and a
+    whole validation's rule cases 30 seconds; over it is an error ("too
+    costly"), never a hang;
+  - a sample payload (a rule case, `rule test --payload`, a simulated
+    object or event) is at most 64 KiB (counting strings and keys, 8 bytes
+    per other value), 1024 items per list or mapping and 32 levels deep. A
+    stored case over it fails (`rule.test_failed`); a payload given on the
+    command line or over MCP is `model.too_large` (exit 2).
 - **An expression must be a `bool`.** One that does not parse or type-check
-  is `rule.type_error`: a semantic error, so the write goes ahead (work in
-  progress can be saved) and `validate` exits 1.
+  is `rule.type_error` ("rule R-001 does not type-check (line 1, column 6):
+  …", CEL's own words after ours): a semantic error, so the write goes ahead
+  (work in progress can be saved) and `validate` exits 1.
+- **Payload values are converted in the model, not the engine**
+  (`model.Check.Bind`): the payload is bounded, then each value converted
+  to its declared type, so any engine behind the seam sees the same
+  well-typed values. A case key the object does not declare (a typo, a
+  renamed field) is `model.unknown_payload_key` (warning).
 - **Every rule's tests run in `validate`.** A test whose result is not its
   `expect`, or that cannot be evaluated (a field the payload lacks, a value
   of the wrong shape), is `rule.test_failed` (error, semantic).
@@ -482,7 +514,7 @@ On the command line and over MCP (`rm`, `rename` and the commands below):
 
 | Reference | Names |
 |---|---|
-| `Ordering.Order#lifecycle` (`machine:` prefix optional) | a machine; the machine commands read a bare `Ordering.Order` as `#lifecycle` |
+| `Ordering.Order#lifecycle`, `machine:Ordering.Order#lifecycle` | a machine; `machine:Ordering.Order` and, in the machine commands, a bare `Ordering.Order` mean `#lifecycle` |
 | `Ordering.Order#lifecycle/Draft` | a state |
 | `Ordering.Order#lifecycle/Draft:OrderPlaced:Placed` | a transition; `Draft:Placed` or `Draft:OrderPlaced` when that is unique |
 | `R-001`, `rule:R-001` | a rule |
@@ -497,7 +529,10 @@ object leaves the transitions and steps that name it
 (`machine.unknown_event`, `flow.unknown_object`), and `also` lists them.
 Renaming or removing a field does not rewrite rule or guard expressions
 (CEL text is kept as written): they are reported (`rule.type_error`) and
-listed in `also`. A transition has no name of its own: change its states or
+listed in `also`, wherever they are: the field's own object, objects that
+embed it (`Order`'s rules read `total.amount`, a `Money` field), and guards
+of transitions its object fires (`event.amount`). Removing a machine's
+status field lists the machine too. A transition has no name of its own: change its states or
 event instead.
 
 ### Analysis and simulation
@@ -511,13 +546,15 @@ event instead.
 - the machine is bound to a field the object has (`machine.unknown_field`:
   error) whose enum matches the states (`machine.state_mismatch`: warning);
 - every state is reachable from the initial one (`machine.unreachable_state`:
-  warning), every non-terminal state has a way out (`machine.dead_end`:
-  warning) and no terminal one does (`machine.terminal_exit`: warning);
+  warning), every non-terminal state has a way out to another state
+  (`machine.dead_end`: warning; a transition back to itself is not one) and
+  no terminal one does (`machine.terminal_exit`: warning);
 - no two transitions from one state on one event can both fire
   (`machine.overlapping_guards`: warning). Only provable overlap is
   reported: one of them has no guard, or both have the same guard (ignoring
-  spaces). Guards that might overlap are not, since deciding that is
-  undecidable in general;
+  only surrounding space: inside a string literal space matters). Guards
+  that might overlap are not, since deciding that is undecidable in
+  general;
 - a machine on something other than an aggregate or entity is
   `machine.wrong_kind` (warning).
 
@@ -530,8 +567,15 @@ field is set to each state as it goes) and each event's payload
 (`--event Name=PAYLOAD`). For each event every transition from the current
 state on it is a candidate, in order, with its guard's result (`pass`,
 `fail`, or `error` when it cannot be evaluated); the first that passes
-fires. An event no transition takes is `rejected`, one whose guards all fail
-`blocked`; either leaves the state as it was.
+fires. A guard that cannot be evaluated stops the event there (`blocked`:
+a later transition firing in its place would hide the fault). An event no
+transition takes from the state is `rejected`; one that is no event
+object and fires no transition at all is `unknown`; one whose guards all
+fail is `blocked`. None of these change the state; each is an info problem
+(`machine.event_rejected`, `machine.event_unknown`,
+`machine.event_blocked`). A simulation takes at most 1000 events and ten
+seconds in all (`model.too_large`, exit 2); the object's payload is
+converted once, and only its status field changes from step to step.
 
 ## glossary.yaml
 
@@ -853,9 +897,9 @@ is in [contract.md](contract.md#edits): `--dry-run`, `--if-not-exists`,
 | `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]` |
 | `machine transition` | `add M FROM TO --event E [--guard CEL] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--guard] [--action …] [--description]` |
 | `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW` |
-| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate] [--event] [--policy]`, `failure add FLOW/COMMAND --when T [--event] [--compensation]` |
+| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--event] [--policy]`, `failure add FLOW/COMMAND --when T [--event] [--compensation]`, `failure rm FLOW/COMMAND WHEN` (its text or number) |
 | `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `test R [--payload] [--expect] [--expression]` |
-| `rule case` | `add R --payload P --expect pass\|fail [--name]` |
+| `rule case` | `add R --payload P --expect pass\|fail [--name]`, `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
 | `object field` (constraints) | `add`/`edit … [--min N] [--max N] [--min-length N] [--max-length N] [--pattern RE] [--format F]` (on edit, `''` clears) |
 | (root) | `rm REF [--kind K]`, `rename REF NEW [--kind K]` |
 
@@ -1032,6 +1076,9 @@ fragment whatever its line is now. The checks (phase 2, and phase 4 for machines
 | `machine.terminal_exit` | warning | | a terminal state has a transition out |
 | `machine.overlapping_guards` | warning | | two transitions from one state on one event can both fire (one unguarded, or the same guard) |
 | `machine.wrong_kind` | warning | | a machine on an object that is not an aggregate or entity |
+| `machine.field_type` | warning | | a machine's status field is not text |
+| `machine.shared_field` | warning | | two machines of one object are bound to one field |
+| `model.unknown_payload_key` | warning | | a rule case's payload sets a key its object does not declare |
 | `rule.type_error` | error | semantic | a rule or guard does not parse, type-check, or give a bool |
 | `rule.test_failed` | error | semantic | a rule's test case is not what it expects, or cannot be evaluated |
 | `rule.duplicate_id` | error | semantic | two objects have a rule with one ID (a copied file) |

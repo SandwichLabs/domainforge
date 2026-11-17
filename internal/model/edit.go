@@ -601,24 +601,64 @@ func TransitionsWith(m *Machine, s *State) []*Transition {
 	return out
 }
 
-// RulesReading lists the rules of o whose expressions, and the
-// transitions of its machines whose guards, mention the identifier name:
-// what a rename of the field called name leaves for validation to report.
-func RulesReading(o *Object, name string) (rules []*Rule, guards []*Transition) {
+// Reader is a rule or a guard whose expression may read a field.
+type Reader struct {
+	Context    *Context
+	Object     *Object
+	Rule       *Rule       // a rule, or
+	Machine    *Machine    // the machine and
+	Transition *Transition // transition of a guard
+}
+
+// ExpressionReaders lists the rules and guards whose expressions mention
+// the field name of o, wherever they are: o's own; those of objects that
+// embed o (Order's rules read total.amount, a Money field); and guards of
+// transitions o fires as an event (event.amount). A textual match, so it
+// may list a rule that names a variable of that name; renaming or removing
+// the field leaves them for validation to report.
+func ExpressionReaders(p *Project, o *Object, name string) []Reader {
 	re := regexp.MustCompile(`(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(name) + `($|[^A-Za-z0-9_])`)
-	for _, r := range o.Rules {
-		if re.MatchString(r.Expression) {
-			rules = append(rules, r)
+	r := Resolve(p)
+	var out []Reader
+	for _, c := range p.Contexts {
+		for _, x := range c.Objects {
+			out = append(out, readersIn(r, re, c, x, o)...)
 		}
 	}
-	for _, m := range o.Machines {
-		for _, t := range m.Transitions {
-			if re.MatchString(t.Guard) {
-				guards = append(guards, t)
+	return out
+}
+
+// readersIn lists x's rules and guards that may read a field of o.
+func readersIn(r *Resolution, re *regexp.Regexp, c *Context, x, o *Object) []Reader {
+	var out []Reader
+	embeds := x == o || embedsObject(r, x, o)
+	if embeds {
+		for _, rl := range x.Rules {
+			if re.MatchString(rl.Expression) {
+				out = append(out, Reader{Context: c, Object: x, Rule: rl})
 			}
 		}
 	}
-	return rules, guards
+	for _, m := range x.Machines {
+		for _, t := range m.Transitions {
+			fired := t.Event != "" && r.Object(x, t.Event) == o
+			if (embeds || fired) && re.MatchString(t.Guard) {
+				out = append(out, Reader{Context: c, Object: x, Machine: m, Transition: t})
+			}
+		}
+	}
+	return out
+}
+
+// embedsObject reports whether one of x's fields embeds o (by value, or a
+// list of it): its expressions can reach o's fields.
+func embedsObject(r *Resolution, x, o *Object) bool {
+	for _, f := range x.Fields {
+		if t, err := ParseType(f.Type); err == nil && !t.Ref && t.Primitive == "" && r.Object(x, t.Target()) == o {
+			return true
+		}
+	}
+	return false
 }
 
 // FieldLocation is where validation locates a problem about field f of o:

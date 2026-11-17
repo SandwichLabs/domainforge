@@ -71,7 +71,7 @@ func RenameContext(p *Project, c *Context, name string) error {
 
 // RenameField renames a field of o. A machine bound to it follows; rule
 // and guard expressions are not rewritten (validation reports them as
-// rule.type_error; see RulesReading). meta.fields follows on the next
+// rule.type_error; see ExpressionReaders). meta.fields follows on the next
 // write.
 func RenameField(p *Project, o *Object, f *Field, name string) error {
 	c := contextOf(p, o)

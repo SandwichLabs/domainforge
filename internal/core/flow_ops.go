@@ -2,6 +2,9 @@ package core
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -270,6 +273,88 @@ func FlowFailureAdd() Op[FlowFailureAddIn, EditOut] {
 			}
 			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil,
 				[]string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+		},
+	}
+}
+
+// FlowStepEditIn changes a step.
+type FlowStepEditIn struct {
+	Step      string  `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/PlaceOrder"`
+	Actor     *string `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command; empty clears"`
+	Aggregate *string `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it; empty clears"`
+	Event     *string `json:"event,omitempty" flag:"event" jsonschema:"the event that results; empty clears"`
+	Policy    *string `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next; empty clears"`
+	DryRun    bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// FlowStepEdit changes a step's actor, aggregate, event or policy.
+func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
+	return Op[FlowStepEditIn, EditOut]{
+		Meta: Meta{Name: "flow.step.edit", Path: []string{"flow", "step", "edit"}, Summary: "Change a flow step's actor, aggregate, event or policy"},
+		Run: func(ctx context.Context, d Deps, in FlowStepEditIn) (Result[EditOut], error) {
+			if in.Actor == nil && in.Aggregate == nil && in.Event == nil && in.Policy == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of actor, aggregate, event, policy", "")
+			}
+			var el element
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				var err error
+				if el, err = resolve(p, in.Step, KindStep); err != nil {
+					return err
+				}
+				setPtr(&el.step.Actor, in.Actor)
+				setPtr(&el.step.Aggregate, in.Aggregate)
+				setPtr(&el.step.Event, in.Event)
+				setPtr(&el.step.Policy, in.Policy)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+		},
+	}
+}
+
+// FlowFailureRmIn removes a failure path.
+type FlowFailureRmIn struct {
+	Step    string `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/CapturePayment"`
+	Failure string `json:"failure" arg:"failure" jsonschema:"the failure: its when text, or its number (1 is the first)"`
+	Yes     bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	DryRun  bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no yes)"`
+}
+
+// FlowFailureRm removes one failure path from a step.
+func FlowFailureRm() Op[FlowFailureRmIn, EditOut] {
+	return Op[FlowFailureRmIn, EditOut]{
+		Meta: Meta{Name: "flow.failure.rm", Path: []string{"flow", "failure", "rm"}, Destructive: true, Summary: "Remove a failure path from a flow step"},
+		Run: func(ctx context.Context, d Deps, in FlowFailureRmIn) (Result[EditOut], error) {
+			var el element
+			label := ""
+			opts := editOpts{dryRun: in.DryRun, destructive: true, yes: in.Yes,
+				what: func() string { return "removing " + label },
+				confirm: func() string {
+					return "domainforge flow failure rm " + quote(in.Step) + " " + quote(in.Failure) + " --yes"
+				}}
+			e, err := edit(ctx, d, opts, func(p *model.Project) error {
+				var err error
+				if el, err = resolve(p, in.Step, KindStep); err != nil {
+					return err
+				}
+				i := slices.IndexFunc(el.step.Failures, func(f *model.Failure) bool { return f.When == strings.TrimSpace(in.Failure) })
+				if n, err := strconv.Atoi(strings.TrimSpace(in.Failure)); i < 0 && err == nil && n >= 1 && n <= len(el.step.Failures) {
+					i = n - 1
+				}
+				if i < 0 {
+					return notFound(fmt.Sprintf("failure %s of %s", quote(in.Failure), el.label()), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+				}
+				label = fmt.Sprintf("failure %d (%s) of %s", i+1, el.step.Failures[i].When, el.label())
+				el.step.Failures = slices.Delete(el.step.Failures, i, i+1)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
 		},
 	}
 }

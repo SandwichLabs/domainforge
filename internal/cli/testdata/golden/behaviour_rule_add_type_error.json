@@ -33,7 +33,7 @@
     {
       "code": "rule.type_error",
       "severity": "error",
-      "message": "rule R-003: found no matching overload for '_>=_' applied to '(double, string)' (line 1, column 8)",
+      "message": "rule R-003 does not type-check (line 1, column 8): found no matching overload for '_>=_' applied to '(double, string)'",
       "location": "contexts/ordering/objects/money.yaml (R-003)",
       "hint": "domainforge rule edit R-003 --expression '…'",
       "uri": "df://com.example.checkout/ordering/Money/rule:R-003#01M3250V001S1D9JQ8GS4GHR5R"

@@ -333,7 +333,7 @@ func Fmt() Op[FmtIn, FmtOut] {
 		Run: func(ctx context.Context, d Deps, in FmtIn) (Result[FmtOut], error) {
 			renamed := 0
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun, all: true}, func(p *model.Project) error {
-				renamed = model.RewriteStaleNames(p)
+				renamed = model.RewriteStaleNames(p) + model.CanonicalEvents(p)
 				return nil
 			})
 			if err != nil {

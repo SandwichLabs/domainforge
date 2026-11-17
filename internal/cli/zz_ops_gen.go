@@ -1173,6 +1173,41 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "flow", "step").AddCommand(cmd)
 	}
+	{ // flow.step.edit
+		var in core.FlowStepEditIn
+		var flagActor string
+		var flagAggregate string
+		var flagEvent string
+		var flagPolicy string
+		cmd := &cobra.Command{
+			Use:         "edit <step>",
+			Short:       "Change a flow step's actor, aggregate, event or policy",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "flow.step.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Step = args[0]
+				if cmd.Flags().Changed("actor") {
+					in.Actor = &flagActor
+				}
+				if cmd.Flags().Changed("aggregate") {
+					in.Aggregate = &flagAggregate
+				}
+				if cmd.Flags().Changed("event") {
+					in.Event = &flagEvent
+				}
+				if cmd.Flags().Changed("policy") {
+					in.Policy = &flagPolicy
+				}
+				return runOp(cmd, a, core.FlowStepEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagActor, "actor", "", "who or what sends the command; empty clears")
+		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object that handles it; empty clears")
+		cmd.Flags().StringVar(&flagEvent, "event", "", "the event that results; empty clears")
+		cmd.Flags().StringVar(&flagPolicy, "policy", "", "what happens next; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "step").AddCommand(cmd)
+	}
 	{ // flow.failure.add
 		var in core.FlowFailureAddIn
 		cmd := &cobra.Command{
@@ -1190,6 +1225,23 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Compensation, "compensation", "", "how it is put right: Cancel the order")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the step already has a failure with this when")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "failure").AddCommand(cmd)
+	}
+	{ // flow.failure.rm
+		var in core.FlowFailureRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <step> <failure>",
+			Short:       "Remove a failure path from a flow step",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "flow.failure.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Step = args[0]
+				in.Failure = args[1]
+				return runOp(cmd, a, core.FlowFailureRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing (needs no yes)")
 		group(root, "flow", "failure").AddCommand(cmd)
 	}
 	{ // rule.add
@@ -1296,6 +1348,54 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Name, "name", "", "a name for the case: total matches the lines")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the rule already has a case with this name (or, unnamed, this payload)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "rule", "case").AddCommand(cmd)
+	}
+	{ // rule.case.edit
+		var in core.RuleCaseEditIn
+		var flagPayload string
+		var flagExpect string
+		var flagName string
+		cmd := &cobra.Command{
+			Use:         "edit <rule> <case>",
+			Short:       "Change a rule's test case: its payload, expectation or name",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "rule.case.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				in.Case = args[1]
+				if cmd.Flags().Changed("payload") {
+					in.Payload = &flagPayload
+				}
+				if cmd.Flags().Changed("expect") {
+					in.Expect = &flagExpect
+				}
+				if cmd.Flags().Changed("name") {
+					in.Name = &flagName
+				}
+				return runOp(cmd, a, core.RuleCaseEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagPayload, "payload", "", "its new sample payload, as JSON or YAML")
+		cmd.Flags().StringVar(&flagExpect, "expect", "", "pass or fail")
+		cmd.Flags().StringVar(&flagName, "name", "", "its new name; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "rule", "case").AddCommand(cmd)
+	}
+	{ // rule.case.rm
+		var in core.RuleCaseRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <rule> <case>",
+			Short:       "Remove a test case from a rule",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "rule.case.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				in.Case = args[1]
+				return runOp(cmd, a, core.RuleCaseRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing (needs no yes)")
 		group(root, "rule", "case").AddCommand(cmd)
 	}
 	{ // rule.test

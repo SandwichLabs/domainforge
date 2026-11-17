@@ -1,6 +1,8 @@
 package model
 
 import (
+	"slices"
+
 	"go.yaml.in/yaml/v3"
 )
 
@@ -523,7 +525,7 @@ func (a *applier) transitions(c *Context, o *Object, m *Machine, dm *DocMachine)
 	for _, dt := range dm.Transitions {
 		from, to, on := a.stateRef(m, dt.From), a.stateRef(m, dt.To), dt.Event
 		if on != "" {
-			on = a.objectRef(c, on)
+			on = CanonicalEvent(c, a.objectRef(c, on))
 		}
 		key := from + ":" + on + ":" + to
 		label := "transition " + mref + "/" + key
@@ -564,6 +566,11 @@ func (a *applier) rules(c *Context, o *Object, do *DocObject) {
 		}
 		label := "rule " + dr.ID
 		r, frag := find(a, o.Rules, dr.Meta, dr.ID, ruleUID, func(r *Rule) string { return r.ID }, dr.line, label)
+		if (r == nil || r.ID != dr.ID) && a.ruleIDTaken(o, dr.ID) {
+			// Rule IDs are project-wide: people quote them.
+			a.fail(CodeExists, dr.line, o.Name, "the rule ID %s is already used by %s; give this rule another ID", dr.ID, a.ruleOwner(dr.ID))
+			continue
+		}
 		if r != nil {
 			if !a.matched(r, func() string { return "rule " + r.ID }, dr.line, dr.ID) {
 				continue
@@ -688,4 +695,23 @@ func (a *applier) steps(c *Context, f *Flow, df *DocFlow) {
 			a.missing(stepLoc(c, f, s), "step "+ref, StepURI(a.p, c, f, s), "domainforge rm "+quoteArg("flow:"+ref))
 		}
 	}
+}
+
+// ruleIDTaken reports whether an object other than o has a rule id.
+func (a *applier) ruleIDTaken(o *Object, id string) bool {
+	for _, c := range a.p.Contexts {
+		for _, x := range c.Objects {
+			if x != o && slices.ContainsFunc(x.Rules, func(r *Rule) bool { return r.ID == id }) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func (a *applier) ruleOwner(id string) string {
+	if c, o, _ := RuleWithID(a.p, id); o != nil {
+		return c.Name + "." + o.Name
+	}
+	return "another object"
 }

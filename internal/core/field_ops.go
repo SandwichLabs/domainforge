@@ -68,6 +68,9 @@ func ObjectFieldAdd() Op[FieldAddIn, EditOut] {
 					Description: strings.TrimSpace(in.Description), Custom: in.Custom, Enum: cleanList(in.Enum),
 				}
 				cons.apply(f)
+				if err := wholeBounds(f); err != nil {
+					return err
+				}
 				if f.Schema, m, err = normalizeSchemaFlag(ctx, d, p, in.Schema, true); err != nil {
 					return err
 				}
@@ -140,9 +143,11 @@ func ObjectFieldEdit() Op[FieldEditIn, EditOut] {
 				if c, o, f, err = findField(p, in.Field); err != nil {
 					return err
 				}
-				m, err = in.apply(ctx, d, p, f, typ)
+				if m, err = in.apply(ctx, d, p, f, typ); err != nil {
+					return err
+				}
 				cons.apply(f)
-				return err
+				return wholeBounds(f)
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
@@ -377,4 +382,17 @@ func (c constraints) apply(f *model.Field) {
 	if c.set["format"] {
 		f.Format = strings.TrimSpace(*c.format)
 	}
+}
+
+// wholeBounds refuses a fractional bound on an integer field.
+func wholeBounds(f *model.Field) error {
+	if f.Type != "integer" {
+		return nil
+	}
+	for _, b := range []*float64{f.Min, f.Max} {
+		if b != nil && *b != math.Trunc(*b) {
+			return usage(CodeBadValue, fmt.Sprintf("%s is an integer: its bounds must be whole numbers, not %v", f.Name, *b), "")
+		}
+	}
+	return nil
 }

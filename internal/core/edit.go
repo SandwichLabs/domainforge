@@ -145,6 +145,9 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	// Structural problems the files already have; a write must not add any.
 	onDiskProblems := model.Validate(ctx, p, model.Options{})
 	onDiskBlocking := blockingKeys(onDiskProblems)
+	// A copied file's elements give up the identities they copied now,
+	// while their meta URIs still say which element is the copy.
+	model.ReleaseCopiedIDs(p)
 	if !opts.all {
 		model.RefreshURIs(p)
 		if err := model.AssignIDs(p, idSource(d)); err != nil {

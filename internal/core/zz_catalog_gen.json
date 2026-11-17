@@ -3545,6 +3545,99 @@
       "output_type": "EditOut"
     },
     {
+      "name": "flow.step.edit",
+      "command": "flow step edit",
+      "usage": "domainforge flow step edit <step> [flags]",
+      "tool": null,
+      "summary": "Change a flow step's actor, aggregate, event or policy",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "step",
+          "property": "step"
+        }
+      ],
+      "flags": [
+        {
+          "name": "actor",
+          "property": "actor",
+          "type": "string",
+          "usage": "who or what sends the command; empty clears"
+        },
+        {
+          "name": "aggregate",
+          "property": "aggregate",
+          "type": "string",
+          "usage": "the object that handles it; empty clears"
+        },
+        {
+          "name": "event",
+          "property": "event",
+          "type": "string",
+          "usage": "the event that results; empty clears"
+        },
+        {
+          "name": "policy",
+          "property": "policy",
+          "type": "string",
+          "usage": "what happens next; empty clears"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "description": "the step: Ordering.PlaceOrder/PlaceOrder"
+          },
+          "actor": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "who or what sends the command; empty clears"
+          },
+          "aggregate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the object that handles it; empty clears"
+          },
+          "event": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the event that results; empty clears"
+          },
+          "policy": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what happens next; empty clears"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "step"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
       "name": "flow.failure.add",
       "command": "flow failure add",
       "usage": "domainforge flow failure add <step> [flags]",
@@ -3621,6 +3714,67 @@
         "required": [
           "step",
           "when"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "flow.failure.rm",
+      "command": "flow failure rm",
+      "usage": "domainforge flow failure rm <step> <failure> [flags]",
+      "tool": null,
+      "summary": "Remove a failure path from a flow step",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "step",
+          "property": "step"
+        },
+        {
+          "name": "failure",
+          "property": "failure"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing (needs no yes)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "description": "the step: Ordering.PlaceOrder/CapturePayment"
+          },
+          "failure": {
+            "type": "string",
+            "description": "the failure: its when text, or its number (1 is the first)"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing (needs no yes)"
+          }
+        },
+        "required": [
+          "step",
+          "failure"
         ],
         "additionalProperties": false
       },
@@ -3998,6 +4152,156 @@
           "rule",
           "payload",
           "expect"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "rule.case.edit",
+      "command": "rule case edit",
+      "usage": "domainforge rule case edit <rule> <case> [flags]",
+      "tool": null,
+      "summary": "Change a rule's test case: its payload, expectation or name",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        },
+        {
+          "name": "case",
+          "property": "case"
+        }
+      ],
+      "flags": [
+        {
+          "name": "payload",
+          "property": "payload",
+          "type": "string",
+          "usage": "its new sample payload, as JSON or YAML"
+        },
+        {
+          "name": "expect",
+          "property": "expect",
+          "type": "string",
+          "usage": "pass or fail"
+        },
+        {
+          "name": "name",
+          "property": "name",
+          "type": "string",
+          "usage": "its new name; empty clears"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001"
+          },
+          "case": {
+            "type": "string",
+            "description": "the case: its name, or its number (1 is the first)"
+          },
+          "payload": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "its new sample payload, as JSON or YAML"
+          },
+          "expect": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "pass or fail"
+          },
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "its new name; empty clears"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "rule",
+          "case"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "rule.case.rm",
+      "command": "rule case rm",
+      "usage": "domainforge rule case rm <rule> <case> [flags]",
+      "tool": null,
+      "summary": "Remove a test case from a rule",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        },
+        {
+          "name": "case",
+          "property": "case"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing (needs no yes)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001"
+          },
+          "case": {
+            "type": "string",
+            "description": "the case: its name, or its number (1 is the first)"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing (needs no yes)"
+          }
+        },
+        "required": [
+          "rule",
+          "case"
         ],
         "additionalProperties": false
       },
@@ -7596,7 +7900,7 @@
               },
               "ok": {
                 "type": "boolean",
-                "description": "the result is what the test expects (always true without an expectation)"
+                "description": "the result is what the test expects (without an expectation: it could be evaluated)"
               },
               "error": {
                 "type": "string",

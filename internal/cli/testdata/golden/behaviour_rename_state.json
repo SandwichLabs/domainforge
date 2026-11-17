@@ -14,31 +14,31 @@
       ]
     },
     "also": [
-      "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
-      "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
-      "transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled"
+      "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Submitted",
+      "transition Ordering.Order#lifecycle/Submitted:PaymentReceived:Paid",
+      "transition Ordering.Order#lifecycle/Submitted:OrderCancelled:Cancelled"
     ],
     "also_refs": [
       {
         "kind": "transition",
-        "label": "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
-        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0",
+        "label": "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Submitted",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Submitted#01M7NQ08NW4VPH54XDJG7EXAB0",
         "paths": [
           "contexts/ordering/objects/order.yaml"
         ]
       },
       {
         "kind": "transition",
-        "label": "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
-        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
+        "label": "transition Ordering.Order#lifecycle/Submitted:PaymentReceived:Paid",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Submitted:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
         "paths": [
           "contexts/ordering/objects/order.yaml"
         ]
       },
       {
         "kind": "transition",
-        "label": "transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled",
-        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7",
+        "label": "transition Ordering.Order#lifecycle/Submitted:OrderCancelled:Cancelled",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Submitted:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7",
         "paths": [
           "contexts/ordering/objects/order.yaml"
         ]

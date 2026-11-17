@@ -3,9 +3,11 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"slices"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -307,8 +309,30 @@ func TestBehaviour_Validate(t *testing.T) {
 			machine(p).Transitions = append(machine(p).Transitions, &Transition{From: "Placed", To: "Cancelled", Event: "PaymentReceived"})
 		}, CodeOverlappingGuards, contract.SeverityWarning, "one has no guard"},
 		{"identical guards", func(p *Project) {
-			machine(p).Transitions = append(machine(p).Transitions, &Transition{From: "Placed", To: "Cancelled", Event: "PaymentReceived", Guard: "event.amount==total"})
+			machine(p).Transitions = append(machine(p).Transitions, &Transition{From: "Placed", To: "Cancelled", Event: "PaymentReceived", Guard: " event.amount == total "})
 		}, CodeOverlappingGuards, contract.SeverityWarning, "the same guard"},
+		{"the same event spelt two ways", func(p *Project) {
+			machine(p).Transitions = append(machine(p).Transitions, &Transition{From: "Draft", To: "Placed", Event: "Ordering.OrderPlaced"})
+		}, CodeDuplicateName, contract.SeverityError, "has the transition Draft:Ordering.OrderPlaced:Placed twice (also as Draft:OrderPlaced:Placed)"},
+		{"a state only loops to itself", func(p *Project) {
+			m := machine(p)
+			m.States = append(m.States, &State{Name: "OnHold"})
+			m.Transitions = append(m.Transitions, &Transition{From: "Placed", To: "OnHold", Event: "OrderShipped"},
+				&Transition{From: "OnHold", To: "OnHold", Event: "OrderShipped"})
+		}, CodeDeadEnd, contract.SeverityWarning, "OnHold has no way out"},
+		{"two states are one enum value", func(p *Project) {
+			m := machine(p)
+			m.States = append(m.States, &State{Name: "PLACED", Terminal: true})
+			m.Transitions = append(m.Transitions, &Transition{From: "Draft", To: "PLACED", Event: "OrderShipped"})
+		}, CodeStateMismatch, contract.SeverityWarning, "the states Placed and PLACED are the same value"},
+		{"two machines on one field", func(p *Project) {
+			order(p).Machines = append(order(p).Machines, &Machine{Name: "billing", Field: "status",
+				States: []*State{{Name: "Draft", Initial: true, Terminal: true}}})
+		}, CodeMachineSharedField, contract.SeverityWarning, "are both bound to Order.status"},
+		{"a status field that is not text", func(p *Project) { machine(p).Field = "placedAt" },
+			CodeMachineFieldType, contract.SeverityWarning, "which is a datetime"},
+		{"a fractional bound on an integer", func(p *Project) { half := 1.5; findObject(p, "Ordering", "OrderLine").Fields[2].Min = &half },
+			CodeBadConstraint, contract.SeverityError, "its bounds must be whole numbers"},
 		{"machine on a value object", func(p *Project) {
 			o := findObject(p, "Ordering", "Money")
 			o.Machines = append(o.Machines, &Machine{Name: "m", Field: "currency", States: []*State{{Name: "A", Initial: true, Terminal: true}}})
@@ -428,4 +452,42 @@ func dig(t *testing.T, v any, path ...any) any {
 		}
 	}
 	return v
+}
+
+// Reading a long JSON document finds each node's line without recounting
+// from the start (it was quadratic).
+func TestParseDocument_LongJSONIsLinear(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("{\"glossary\": [\n")
+	for i := range 50_000 {
+		if i > 0 {
+			b.WriteString(",\n")
+		}
+		fmt.Fprintf(&b, "{\"name\": \"T%d\"}", i)
+	}
+	b.WriteString("\n]}\n")
+	start := time.Now()
+	doc, err := ParseDocument([]byte(b.String()))
+	require.NoError(t, err)
+	assert.Len(t, doc.Glossary, 50_000)
+	assert.Equal(t, 50_001, doc.Glossary[49_999].line)
+	assert.Less(t, time.Since(start), 2*time.Second)
+}
+
+// Space inside string literals is part of a guard: these two do not
+// overlap, while two equal guards do.
+func TestBehaviour_GuardsCompareLiterally(t *testing.T) {
+	p, _ := behaviourProject(t)
+	m := findObject(p, "Ordering", "Order").Machines[0]
+	m.Transitions = append(m.Transitions,
+		&Transition{From: "Shipped", To: "Cancelled", Event: "OrderCancelled", Guard: "status == 'a b'"},
+		&Transition{From: "Shipped", To: "Refunded", Event: "OrderCancelled", Guard: "status == 'ab'"})
+	for _, pr := range validateNoCEL(p) {
+		assert.NotEqual(t, CodeOverlappingGuards, pr.Code, pr.Message)
+	}
+	// Writing an own-context event qualified is the same transition: fmt
+	// and apply write it bare.
+	m.Transitions[0].Event = "Ordering.OrderPlaced"
+	assert.Equal(t, 1, CanonicalEvents(p))
+	assert.Equal(t, "Draft:OrderPlaced:Placed", m.Transitions[0].Key())
 }

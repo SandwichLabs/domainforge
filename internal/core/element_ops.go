@@ -80,7 +80,12 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 			also = referenceRefs(p, model.ReferencesTo(p, el.obj))
 			return model.RemoveObject(p, el.obj)
 		case KindField:
-			also = readersOf(p, el)
+			for _, m := range el.obj.Machines {
+				if m.Field == el.fld.Name {
+					also = append(also, element{kind: KindMachine, ctx: el.ctx, obj: el.obj, mach: m}.ref(p))
+				}
+			}
+			also = append(also, readersOf(p, el)...)
 			return model.RemoveField(el.obj, el.fld)
 		case KindTerm:
 			return model.RemoveTerm(p, el.term)
@@ -193,10 +198,14 @@ func renameAs(ctx context.Context, d Deps, in RenameIn, verb string) (Result[Edi
 		case KindMachine:
 			return model.RenameMachine(p, el.obj, el.mach, newName)
 		case KindState:
-			for _, t := range model.TransitionsWith(el.mach, el.state) {
+			ts := model.TransitionsWith(el.mach, el.state)
+			if err := model.RenameState(p, el.obj, el.mach, el.state, newName); err != nil {
+				return err
+			}
+			for _, t := range ts { // under their new names
 				also = append(also, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))
 			}
-			return model.RenameState(p, el.obj, el.mach, el.state, newName)
+			return nil
 		case KindRule:
 			return model.RenameRule(p, el.rule, newName)
 		case KindFlow:
@@ -259,20 +268,17 @@ func longestFirst(names []string) []string {
 	return slices.DeleteFunc(names, func(s string) bool { return s == "" })
 }
 
-// readersOf lists the rules and guards whose expressions name a field:
+// readersOf lists the rules and guards whose expressions name a field, in
+// its object, objects that embed it, and guards it fires as an event:
 // renaming or removing it leaves them for validation to report
 // (rule.type_error); expressions are not rewritten.
 func readersOf(p *model.Project, el element) []ElementRef {
 	var out []ElementRef
-	rules, guards := model.RulesReading(el.obj, el.fld.Name)
-	for _, r := range rules {
-		out = append(out, element{kind: KindRule, ctx: el.ctx, obj: el.obj, rule: r}.ref(p))
-	}
-	for _, t := range guards {
-		for _, m := range el.obj.Machines {
-			if slices.Contains(m.Transitions, t) {
-				out = append(out, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: m, tr: t}.ref(p))
-			}
+	for _, r := range model.ExpressionReaders(p, el.obj, el.fld.Name) {
+		if r.Rule != nil {
+			out = append(out, element{kind: KindRule, ctx: r.Context, obj: r.Object, rule: r.Rule}.ref(p))
+		} else {
+			out = append(out, element{kind: KindTransition, ctx: r.Context, obj: r.Object, mach: r.Machine, tr: r.Transition}.ref(p))
 		}
 	}
 	return out

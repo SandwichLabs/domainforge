@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 )
 
 // Rule kinds (docs/project-format.md, Rules).
@@ -120,7 +121,7 @@ func constraintMessage(f *Field) string {
 // fields' constraints, its rules, then its machines' guards. A rule's kind
 // comes from what its expression reads when sc can compile it, else from
 // its object (an aggregate's rules are invariants).
-func Rules(p *Project, sc ExprScope) []RuleInfo {
+func Rules(p *Project, sc *Scope) []RuleInfo {
 	r := Resolve(p)
 	out := []RuleInfo{}
 	for _, c := range p.Contexts {
@@ -158,7 +159,7 @@ func Rules(p *Project, sc ExprScope) []RuleInfo {
 	return out
 }
 
-func ruleInfo(p *Project, r *Resolution, sc ExprScope, c *Context, o *Object, rl *Rule) RuleInfo {
+func ruleInfo(p *Project, r *Resolution, sc *Scope, c *Context, o *Object, rl *Rule) RuleInfo {
 	info := RuleInfo{
 		ID: rl.ID, Target: "object " + c.Name + "." + o.Name, Severity: rl.Severity, Expression: rl.Expression,
 		Message: rl.Message, Requirements: slices.Clone(rl.Requirements), Tests: len(rl.Tests),
@@ -204,7 +205,7 @@ func ruleInfo(p *Project, r *Resolution, sc ExprScope, c *Context, o *Object, rl
 }
 
 // FieldCheck compiles the check rule test runs for a field's constraints.
-func FieldCheck(p *Project, sc ExprScope, c *Context, o *Object, f *Field) (Expression, []ExprIssue) {
+func FieldCheck(p *Project, sc *Scope, c *Context, o *Object, f *Field) (*Check, []ExprIssue) {
 	src := constraintCheck(f)
 	if src == "" {
 		return nil, []ExprIssue{{Message: fmt.Sprintf("%s.%s has no constraint rule test can check (min, max, min_length, max_length, pattern)", o.Name, f.Name)}}
@@ -232,7 +233,14 @@ type SimInput struct {
 const (
 	SimFired    = "fired"    // a transition fired
 	SimRejected = "rejected" // no transition leaves the state on this event
-	SimBlocked  = "blocked"  // transitions leave on it, but no guard passed
+	SimBlocked  = "blocked"  // transitions leave on it, but no guard passed (or one could not be evaluated)
+	SimUnknown  = "unknown"  // the event names no object, and no transition is fired by that name
+)
+
+// Limits on a simulation, whatever the engine.
+const (
+	MaxSimEvents = 1000             // events in one simulation
+	SimTimeout   = 10 * time.Second // the whole simulation, binding payloads included
 )
 
 // SimCandidate is one transition that could have fired, and its guard.
@@ -269,10 +277,19 @@ type SimOutput struct {
 // fires the first transition from the current state on it whose guard
 // holds (one without a guard always does), evaluated on the object's
 // payload (with its status field set to the current state) and the event's
-// payload. A rejected or blocked event leaves the state as it was.
-func Simulate(ctx context.Context, p *Project, sc ExprScope, c *Context, o *Object, m *Machine, in SimInput) (SimOutput, error) {
-	sim := &simulator{ctx: ctx, r: Resolve(p), sc: sc, c: c, o: o, m: m, guards: map[*Transition]Expression{}, issues: map[*Transition]string{}}
+// payload. A rejected, unknown or blocked event leaves the state as it
+// was. A guard that cannot be evaluated stops the event there: later
+// transitions are not tried. The object's payload is bounded and
+// converted once, each event's payload once, and the whole run has one
+// deadline (SimTimeout); more than MaxSimEvents events is an error.
+func Simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object, m *Machine, in SimInput) (SimOutput, error) {
 	out := SimOutput{Machine: c.Name + "." + MachineRef(o, m), Steps: []SimStep{}}
+	if len(in.Events) > MaxSimEvents {
+		return out, &LimitError{fmt.Sprintf("a simulation takes at most %d events; this one has %d", MaxSimEvents, len(in.Events))}
+	}
+	ctx, cancel := context.WithTimeout(ctx, SimTimeout)
+	defer cancel()
+	r := Resolve(p)
 	state := in.From
 	if state == "" {
 		s := InitialState(m)
@@ -285,11 +302,18 @@ func Simulate(ctx context.Context, p *Project, sc ExprScope, c *Context, o *Obje
 		return out, fmt.Errorf("%s has no state %s", out.Machine, state)
 	}
 	out.Start = state
-	obj := clonePayloadMap(in.Object)
-	if obj == nil {
-		obj = map[string]any{}
+	sim := &simulator{ctx: ctx, r: r, sc: sc, c: c, o: o, m: m, guards: map[*Transition]*Check{}, issues: map[*Transition]string{}}
+	obj, err := sim.bindObject(in.Object)
+	if err != nil {
+		return out, err
 	}
-	for _, ev := range in.Events {
+	for i, ev := range in.Events {
+		if ctx.Err() != nil {
+			return out, &LimitError{fmt.Sprintf("the simulation took longer than %s (at event %d of %d)", SimTimeout, i+1, len(in.Events))}
+		}
+		if err := CheckPayload(ev.Payload, "the payload of event "+ev.Name); err != nil {
+			return out, &LimitError{err.Error()}
+		}
 		if m.Field != "" {
 			obj[m.Field] = StateValue(o, m, state)
 		}
@@ -305,19 +329,47 @@ func Simulate(ctx context.Context, p *Project, sc ExprScope, c *Context, o *Obje
 	return out, nil
 }
 
+// LimitError is a simulation or payload over the limits (model.too_large).
+type LimitError struct{ Msg string }
+
+func (e *LimitError) Error() string { return e.Msg }
+
 // simulator evaluates one machine's transitions, compiling each guard once.
 type simulator struct {
 	ctx    context.Context
 	r      *Resolution
-	sc     ExprScope
+	sc     *Scope
 	c      *Context
 	o      *Object
 	m      *Machine
-	guards map[*Transition]Expression
+	guards map[*Transition]*Check
 	issues map[*Transition]string
+	events map[string]map[string]any // bound event payloads, by event and type
 }
 
-func (s *simulator) compile(t *Transition) (Expression, string) {
+// bindObject bounds and converts the object's payload once: its fields to
+// their types. The status field is then set per step (a string).
+func (s *simulator) bindObject(payload map[string]any) (map[string]any, error) {
+	if err := CheckPayload(payload, "the object's payload"); err != nil {
+		return nil, &LimitError{err.Error()}
+	}
+	out := map[string]any{}
+	if s.sc == nil {
+		for k, v := range payload {
+			out[k] = v
+		}
+		return out, nil
+	}
+	self := ExprType{Kind: ExprObject, Object: s.c.Name + "." + s.o.Name}
+	v, err := s.sc.Coerce(self, payloadOrEmpty(payload), "object")
+	if err != nil {
+		return nil, err
+	}
+	m, _ := v.(map[string]any)
+	return m, nil
+}
+
+func (s *simulator) compile(t *Transition) (*Check, string) {
 	if e, ok := s.guards[t]; ok {
 		return e, s.issues[t]
 	}
@@ -333,33 +385,74 @@ func (s *simulator) compile(t *Transition) (Expression, string) {
 	return e, s.issues[t]
 }
 
+// guard evaluates t's guard on the bound object and the event's payload,
+// converted to the type t's event declares (cached per type).
+func (s *simulator) guard(t *Transition, obj map[string]any, ev SimEvent) (string, string) {
+	e, why := s.compile(t)
+	if e == nil {
+		return ResultError, why
+	}
+	vars := ObjectVars(obj)
+	if FieldNamed(s.o, VarEvent) == nil {
+		evType := e.types[VarEvent]
+		key := ev.Name + "\x00" + evType.Kind + evType.Object
+		if s.events == nil {
+			s.events = map[string]map[string]any{}
+		}
+		bound, ok := s.events[key]
+		if !ok {
+			v, err := s.sc.Coerce(evType, payloadOrEmpty(ev.Payload), "event")
+			if err != nil {
+				return ResultError, err.Error()
+			}
+			bound, _ = v.(map[string]any)
+			s.events[key] = bound
+		}
+		vars[VarEvent] = bound
+	}
+	ok, err := e.EvalBound(s.ctx, vars)
+	switch {
+	case err != nil:
+		return ResultError, err.Error()
+	case ok:
+		return ResultPass, ""
+	}
+	return ResultFail, ""
+}
+
 // step applies one event in state: every transition from it on the event
-// is a candidate, and the first whose guard passes fires.
+// is a candidate, in order; the first whose guard passes fires, and one
+// whose guard cannot be evaluated stops the search.
 func (s *simulator) step(state string, ev SimEvent, obj map[string]any) SimStep {
 	step := SimStep{Event: ev.Name, From: state, To: state, Candidates: []SimCandidate{}}
 	target := s.r.Object(s.o, ev.Name)
-	vars := ObjectVars(obj)
-	if FieldNamed(s.o, VarEvent) == nil {
-		vars[VarEvent] = payloadOrEmpty(ev.Payload)
+	named := false // some transition of the machine is fired by this event
+	for _, t := range s.m.Transitions {
+		if t.Event == ev.Name || (target != nil && s.r.Object(s.o, t.Event) == target) {
+			named = true
+		}
 	}
-	passed := 0
+	passed, stopped := 0, ""
 	for _, t := range s.m.Transitions {
 		if t.From != state || !(t.Event == ev.Name || (target != nil && s.r.Object(s.o, t.Event) == target)) {
 			continue
 		}
+		if stopped != "" {
+			break
+		}
 		cand := SimCandidate{Transition: t.Key(), To: t.To, Guard: t.Guard, Result: ResultPass}
 		if t.Guard != "" {
-			if e, why := s.compile(t); e == nil {
-				cand.Result, cand.Error = ResultError, why
-			} else {
-				res := Evaluate(s.ctx, e, vars)
-				cand.Result, cand.Error = res.Result, res.Error
-			}
+			cand.Result, cand.Error = s.guard(t, obj, ev)
 		}
-		if cand.Result == ResultPass {
+		switch cand.Result {
+		case ResultPass:
 			passed++
 			if step.Fired == "" {
 				step.Fired, step.To = t.Key(), t.To
+			}
+		case ResultError:
+			if step.Fired == "" {
+				stopped = t.Key()
 			}
 		}
 		step.Candidates = append(step.Candidates, cand)
@@ -373,6 +466,12 @@ func (s *simulator) step(state string, ev SimEvent, obj map[string]any) SimStep 
 		if st := StateNamed(s.m, step.To); st != nil && st.Terminal {
 			step.Note = strings.TrimPrefix(step.Note+"; "+step.To+" is terminal", "; ")
 		}
+	case stopped != "":
+		step.Outcome = SimBlocked
+		step.Note = "the guard of " + stopped + " could not be evaluated, so no later transition was tried"
+	case target == nil && !named:
+		step.Outcome = SimUnknown
+		step.Note = fmt.Sprintf("%s is not an event object of %s, and no transition is fired by it", ev.Name, s.c.Name)
 	case len(step.Candidates) == 0:
 		step.Outcome = SimRejected
 		step.Note = fmt.Sprintf("no transition leaves %s on %s", state, ev.Name)

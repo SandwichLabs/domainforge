@@ -157,7 +157,7 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	case strings.HasPrefix(ref, "flow:"):
 		found = flowsNamed(p, strings.TrimPrefix(ref, "flow:"))
 	case strings.HasPrefix(ref, "machine:"):
-		found = machinesNamed(p, strings.TrimPrefix(ref, "machine:"))
+		found = machinesNamed(p, machineDefault(strings.TrimPrefix(ref, "machine:")))
 	default:
 		found = byName(p, ref, kind)
 	}
@@ -177,9 +177,16 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	labels := make([]string, len(found))
 	for i, e := range found {
 		labels[i] = e.label()
+		if e.kind == KindRule {
+			// Two objects with one rule ID (a copied file): say whose, and
+			// how to name each.
+			labels[i] += " of " + objRef(e.ctx, e.obj) + " (" + e.uri(p) + ")"
+		}
 	}
 	hint := ""
-	if kind == "" && found[0].kind != found[1].kind {
+	if found[0].kind == KindRule && found[1].kind == KindRule {
+		hint = "name it by its meta URI"
+	} else if kind == "" && found[0].kind != found[1].kind {
 		hint = "add --kind " + found[0].kind
 	} else if found[0].ctx != nil {
 		hint = "qualify it: " + strings.TrimPrefix(labels[0], found[0].kind+" ")

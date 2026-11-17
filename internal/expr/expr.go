@@ -70,7 +70,7 @@ func (Engine) NewScope(objects map[string][]model.ExprField) (model.ExprScope, e
 		cel.CrossTypeNumericComparisons(true),
 		ext.Strings(),
 		ext.Math(),
-		ext.Lists(ext.ListsMaxRangeSize(maxRange)),
+		ext.Lists(ext.ListsMaxRangeSize(maxRange)), // lists.range is refused: see growthFunctions
 		sumFunction(),
 	)
 	if err != nil {
@@ -135,6 +135,11 @@ func (s *scope) Compile(vars []model.ExprVar, src string) (model.Expression, []m
 	if !checked.OutputType().IsExactType(types.BoolType) && !checked.OutputType().IsExactType(types.DynType) {
 		return nil, []model.ExprIssue{{Message: fmt.Sprintf("the expression is a %s, not a bool: a rule or guard must be true or false", checked.OutputType()), Line: 1, Column: 1}}
 	}
+	if bad := growthCalls(checked.NativeRep()); len(bad) > 0 {
+		return nil, []model.ExprIssue{{Line: 1, Column: 1, Message: fmt.Sprintf(
+			"%s cannot be used in a rule or guard: it can build values far larger than its input, so evaluation could exhaust memory",
+			strings.Join(bad, ", "))}}
+	}
 	prg, err := env.Program(checked,
 		cel.CostLimit(CostLimit),
 		cel.InterruptCheckFrequency(100),
@@ -146,45 +151,32 @@ func (s *scope) Compile(vars []model.ExprVar, src string) (model.Expression, []m
 	for _, v := range vars {
 		types[v.Name] = v.Type
 	}
-	c := &compiled{prg: prg, vars: types, objects: s.objects}
+	c := &compiled{prg: prg}
 	c.fields, c.deep = analyse(checked.NativeRep(), types)
 	return c, nil
 }
 
 type compiled struct {
-	prg     cel.Program
-	vars    map[string]model.ExprType
-	objects map[string][]model.ExprField
-	fields  []string
-	deep    bool
+	prg    cel.Program
+	fields []string
+	deep   bool
 }
 
 func (c *compiled) Fields() []string { return c.fields }
 func (c *compiled) Deep() bool       { return c.deep }
 
-// Eval evaluates the expression with vars converted to their declared types.
+// Eval evaluates the expression; the model has converted vars to their
+// declared types (model.Check.Bind).
 func (c *compiled) Eval(ctx context.Context, vars map[string]any) (bool, error) {
-	act := make(map[string]any, len(vars))
-	for name, v := range vars {
-		t, declared := c.vars[name]
-		if !declared {
-			continue
-		}
-		cv, err := c.coerce(t, v, name, 0)
-		if err != nil {
-			return false, err
-		}
-		act[name] = cv
-	}
 	ctx, cancel := context.WithTimeout(ctx, Timeout)
 	defer cancel()
-	out, _, err := c.prg.ContextEval(ctx, act)
+	out, _, err := c.prg.ContextEval(ctx, vars)
 	if err != nil {
 		return false, evalError(err)
 	}
 	b, ok := out.Value().(bool)
 	if !ok {
-		return false, fmt.Errorf("the expression gave %v, not true or false", out.Value())
+		return false, fmt.Errorf("it gave %v, not true or false", out.Value())
 	}
 	return b, nil
 }
@@ -194,146 +186,13 @@ func evalError(err error) error {
 	msg := err.Error()
 	switch {
 	case strings.Contains(msg, "actual cost limit exceeded"):
-		return errors.New("the expression is too costly to evaluate (cost limit exceeded); simplify it")
+		return errors.New("it is too costly to evaluate (cost limit exceeded); simplify it")
 	case strings.Contains(msg, "operation interrupted"), errors.Is(err, context.DeadlineExceeded):
-		return errors.New("the expression took too long to evaluate; simplify it")
-	case strings.HasPrefix(msg, "no such attribute"):
-		return fmt.Errorf("%s: the payload does not set it", msg)
+		return errors.New("it took too long to evaluate; simplify it")
+	case strings.HasPrefix(msg, "no such attribute"), strings.HasPrefix(msg, "no such key"):
+		return fmt.Errorf("the payload does not set a value it reads (CEL: %s)", msg)
 	}
-	return err
-}
-
-// coerce converts a payload value to the type the expression declares, so
-// 10 is 10.0 where a double is declared, and an RFC 3339 string is a
-// timestamp. A value of another shape (a string where a list is declared)
-// is an error naming where it is; null is passed on, and CEL reports it if
-// the expression reads it.
-func (c *compiled) coerce(t model.ExprType, v any, path string, depth int) (any, error) {
-	if v == nil || depth > 64 {
-		return v, nil
-	}
-	switch t.Kind {
-	case model.ExprList:
-		xs, ok := v.([]any)
-		if !ok {
-			return nil, mismatch(path, v, "a list")
-		}
-		if t.Elem == nil {
-			return v, nil
-		}
-		out := make([]any, len(xs))
-		for i, x := range xs {
-			cx, err := c.coerce(*t.Elem, x, fmt.Sprintf("%s[%d]", path, i), depth+1)
-			if err != nil {
-				return nil, err
-			}
-			out[i] = cx
-		}
-		return out, nil
-	case model.ExprObject:
-		m, ok := v.(map[string]any)
-		if !ok {
-			return nil, mismatch(path, v, "an object (a mapping)")
-		}
-		out := make(map[string]any, len(m))
-		for k, x := range m {
-			out[k] = x
-		}
-		for _, f := range c.objects[t.Object] {
-			if x, ok := m[f.Name]; ok {
-				cx, err := c.coerce(f.Type, x, path+"."+f.Name, depth+1)
-				if err != nil {
-					return nil, err
-				}
-				out[f.Name] = cx
-			}
-		}
-		return out, nil
-	}
-	return coerceScalar(t.Kind, v, path)
-}
-
-func mismatch(path string, v any, want string) error {
-	return fmt.Errorf("%s: the payload gives %s, where %s is declared", path, describe(v), want)
-}
-
-// coerceScalar converts a plain value to a scalar kind.
-func coerceScalar(kind string, v any, path string) (any, error) {
-	switch kind {
-	case model.ExprString:
-		if _, ok := v.(string); !ok {
-			return nil, mismatch(path, v, "a string")
-		}
-	case model.ExprBool:
-		if _, ok := v.(bool); !ok {
-			return nil, mismatch(path, v, "true or false")
-		}
-	case model.ExprDouble:
-		switch x := v.(type) {
-		case int64:
-			return float64(x), nil
-		case int:
-			return float64(x), nil
-		case float64:
-		default:
-			return nil, mismatch(path, v, "a number")
-		}
-	case model.ExprInt:
-		switch x := v.(type) {
-		case float64:
-			if x != float64(int64(x)) {
-				return nil, fmt.Errorf("%s: %v is not a whole number", path, x)
-			}
-			return int64(x), nil
-		case int:
-			return int64(x), nil
-		case int64:
-		default:
-			return nil, mismatch(path, v, "a whole number")
-		}
-	case model.ExprTimestamp:
-		return coerceTime(v, path)
-	case model.ExprDuration:
-		s, ok := v.(string)
-		if !ok {
-			return nil, mismatch(path, v, "a duration")
-		}
-		d, err := time.ParseDuration(s)
-		if err != nil {
-			return nil, fmt.Errorf("%s: %q is not a duration like 1h30m", path, s)
-		}
-		return d, nil
-	}
-	return v, nil
-}
-
-func coerceTime(v any, path string) (any, error) {
-	s, ok := v.(string)
-	if !ok {
-		return nil, mismatch(path, v, "a date or date-time")
-	}
-	for _, layout := range []string{time.RFC3339Nano, "2006-01-02T15:04:05", time.DateOnly} {
-		if ts, err := time.Parse(layout, s); err == nil {
-			return ts, nil
-		}
-	}
-	return nil, fmt.Errorf("%s: %q is not a date or an RFC 3339 date-time", path, s)
-}
-
-func describe(v any) string {
-	switch x := v.(type) {
-	case string:
-		return fmt.Sprintf("the string %q", x)
-	case bool:
-		return fmt.Sprintf("%v", x)
-	case int64, int, float64:
-		return fmt.Sprintf("the number %v", x)
-	case []any:
-		return "a list"
-	case map[string]any:
-		return "a mapping"
-	}
-	return fmt.Sprintf("%v", v)
+	return fmt.Errorf("CEL: %s", msg)
 }
 
 // celType is the CEL type of a model expression type.
@@ -429,6 +288,28 @@ func sumFunction() cel.EnvOption {
 		cel.MemberOverload("list_int_sum", []*cel.Type{cel.ListType(cel.IntType)}, cel.IntType, cel.UnaryBinding(sum(types.Int(0)))),
 		cel.MemberOverload("list_double_sum", []*cel.Type{cel.ListType(cel.DoubleType)}, cel.DoubleType, cel.UnaryBinding(sum(types.Double(0)))),
 	)
+}
+
+// growthFunctions are functions the extensions provide that build values
+// far larger than their input (replace with a long replacement, join of a
+// long list, format, a range of any size). The cost limit is checked only
+// after each operation, so one such call could allocate gigabytes first;
+// they are refused at compile time instead. Everything else grows at most
+// linearly with the expression, which its size limit bounds.
+func growthFunctions() []string { return []string{"replace", "join", "format", "lists.range"} }
+
+func growthCalls(a *ast.AST) []string {
+	var bad []string
+	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		if e.Kind() != ast.CallKind {
+			return
+		}
+		name := e.AsCall().FunctionName()
+		if slices.Contains(growthFunctions(), name) && !slices.Contains(bad, name+"()") {
+			bad = append(bad, name+"()")
+		}
+	}))
+	return bad
 }
 
 // analyse lists the declared variables an expression reads (a field read

@@ -65,12 +65,11 @@ type ExprScope interface {
 
 // Expression is a compiled boolean expression.
 type Expression interface {
-	// Eval evaluates the expression. Each variable's value is a payload
-	// value (string, int64, float64, bool, nil, []any, map[string]any),
-	// converted to its declared type first (an integer where a double is
-	// declared, an RFC 3339 string where a timestamp is). An unbound
-	// variable, a missing key, a type mismatch or a cost overrun is an
-	// error.
+	// Eval evaluates the expression. Each variable's value has already
+	// been bounded and converted to its declared type by the model
+	// (Check.Bind): strings, int64, float64, bool, nil, time.Time,
+	// time.Duration, []any and map[string]any. An unbound variable, a
+	// missing key or a cost overrun is an error.
 	Eval(ctx context.Context, vars map[string]any) (bool, error)
 	// Fields lists the variables the expression reads, sorted, with a
 	// variable read through self counted as the field it names. Deep

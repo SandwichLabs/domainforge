@@ -3,9 +3,12 @@ package model
 import (
 	"context"
 	"fmt"
+	"math"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
+	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
@@ -13,25 +16,28 @@ import (
 // Problem codes for machines, rules and flows (docs/project-format.md,
 // validate).
 const (
-	CodeNoInitial         = "machine.no_initial"
-	CodeMultipleInitial   = "machine.multiple_initial"
-	CodeUnknownState      = "machine.unknown_state"
-	CodeUnknownField      = "machine.unknown_field"
-	CodeUnknownEvent      = "machine.unknown_event"
-	CodeNotAnEvent        = "machine.not_an_event"
-	CodeMachineWrongKind  = "machine.wrong_kind"
-	CodeStateMismatch     = "machine.state_mismatch"
-	CodeUnreachableState  = "machine.unreachable_state"
-	CodeDeadEnd           = "machine.dead_end"
-	CodeTerminalExit      = "machine.terminal_exit"
-	CodeOverlappingGuards = "machine.overlapping_guards"
-	CodeRuleTypeError     = "rule.type_error"
-	CodeRuleTestFailed    = "rule.test_failed"
-	CodeRuleUnchecked     = "rule.unchecked"
-	CodeRuleDuplicateID   = "rule.duplicate_id"
-	CodeBadConstraint     = "rule.bad_constraint"
-	CodeFlowUnknownObject = "flow.unknown_object"
-	CodeFlowWrongKind     = "flow.wrong_kind"
+	CodeNoInitial          = "machine.no_initial"
+	CodeMultipleInitial    = "machine.multiple_initial"
+	CodeUnknownState       = "machine.unknown_state"
+	CodeUnknownField       = "machine.unknown_field"
+	CodeUnknownEvent       = "machine.unknown_event"
+	CodeNotAnEvent         = "machine.not_an_event"
+	CodeMachineWrongKind   = "machine.wrong_kind"
+	CodeStateMismatch      = "machine.state_mismatch"
+	CodeMachineFieldType   = "machine.field_type"
+	CodeMachineSharedField = "machine.shared_field"
+	CodeUnreachableState   = "machine.unreachable_state"
+	CodeDeadEnd            = "machine.dead_end"
+	CodeTerminalExit       = "machine.terminal_exit"
+	CodeOverlappingGuards  = "machine.overlapping_guards"
+	CodeRuleTypeError      = "rule.type_error"
+	CodeRuleTestFailed     = "rule.test_failed"
+	CodeRuleUnchecked      = "rule.unchecked"
+	CodeRuleDuplicateID    = "rule.duplicate_id"
+	CodeExists             = "model.exists" // an element (a rule ID) that is already there
+	CodeBadConstraint      = "rule.bad_constraint"
+	CodeFlowUnknownObject  = "flow.unknown_object"
+	CodeFlowWrongKind      = "flow.wrong_kind"
 )
 
 // Locations of behaviour elements: file:line (Object#machine/State).
@@ -178,8 +184,9 @@ func (v *validator) checkRuleIDs() {
 		}
 	}
 	lost := losers(claims(v.p))
+	next := NextRuleID(v.p)
 	for _, id := range ids {
-		v.duplicateRuleIDs(id, byID[id], lost)
+		next = v.duplicateRuleIDs(id, byID[id], lost, next)
 	}
 }
 
@@ -189,8 +196,21 @@ type ruleAt struct {
 	r *Rule
 }
 
-func (v *validator) duplicateRuleIDs(id string, group []ruleAt, lost map[*string]bool) {
-	keep := -1 // the first with an identity of its own, else the first
+// duplicateRuleIDs reports the rules of group (one ID, several objects)
+// that should give it up: every one but the keeper, which is the first
+// whose own meta URI names it with that ID in its object (the oldest of
+// them), else the first with an identity of its own, else the first. Each gets its own next free
+// ID as its fix; it returns the ID after the last one handed out.
+func (v *validator) duplicateRuleIDs(id string, group []ruleAt, lost map[*string]bool, next string) string {
+	keep := -1
+	for i, g := range group {
+		// Of the rules whose meta URI names them, the oldest (ULIDs sort by
+		// the time they were minted) keeps the ID: a copy is minted later.
+		if IsULID(g.r.UID) && !lost[&g.r.UID] && uriPath(g.r.URI) == Kebab(g.c.Name)+"/"+g.o.Name+"/rule:"+id &&
+			(keep < 0 || g.r.UID < group[keep].r.UID) {
+			keep = i
+		}
+	}
 	for i, g := range group {
 		if keep < 0 && IsULID(g.r.UID) && !lost[&g.r.UID] {
 			keep = i
@@ -205,12 +225,20 @@ func (v *validator) duplicateRuleIDs(id string, group []ruleAt, lost map[*string
 		// its own; then it can be renamed by its URI.
 		hint := "domainforge fmt, then domainforge validate (its hint names the rename)"
 		if IsULID(g.r.UID) && !lost[&g.r.UID] {
-			hint = "domainforge rename " + RuleURI(v.p, g.c, g.o, g.r) + " " + NextRuleID(v.p)
+			hint = "domainforge rename " + RuleURI(v.p, g.c, g.o, g.r) + " " + next
+			next = bumpRuleID(next)
 		}
 		v.add(CodeRuleDuplicateID, contract.SeverityError, ruleLoc(g.c, g.o, g.r), hint,
-			"%s and %s both have a rule %s (a copied file?); give this one a new ID",
-			k.c.Name+"."+k.o.Name, g.c.Name+"."+g.o.Name, id)
+			"%s and %s both have a rule %s (a copied file?); give the one in %s another ID",
+			k.c.Name+"."+k.o.Name, g.c.Name+"."+g.o.Name, id, g.c.Name+"."+g.o.Name)
 	}
+	return next
+}
+
+// bumpRuleID is the rule ID after id (R-007 after R-006).
+func bumpRuleID(id string) string {
+	n, _ := strconv.Atoi(strings.TrimPrefix(id, "R-"))
+	return fmt.Sprintf("R-%03d", n+1)
 }
 
 // checkBehaviourValues checks the closed vocabularies of rules: ID form,
@@ -277,6 +305,9 @@ func (v *validator) checkFieldConstraints(c *Context, o *Object, f *Field, t Fie
 	text := !t.List && textPrimitive(t.Primitive)
 	if (f.Min != nil || f.Max != nil) && (t.List || !numericPrimitive(t.Primitive)) {
 		bad(either(f.Min, "min", "max"), "%s.%s is %s: min and max bound numbers (integer, number, decimal)", o.Name, f.Name, aType(f.Type))
+	}
+	if t.Primitive == "integer" && !t.List && ((f.Min != nil && *f.Min != math.Trunc(*f.Min)) || (f.Max != nil && *f.Max != math.Trunc(*f.Max))) {
+		bad(either(f.Min, "min", "max"), "%s.%s is an integer: its bounds must be whole numbers", o.Name, f.Name)
 	}
 	if f.Min != nil && f.Max != nil && *f.Min > *f.Max {
 		bad("min", "%s.%s: min %v is greater than max %v", o.Name, f.Name, *f.Min, *f.Max)
@@ -350,9 +381,12 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 					"%s: the %s state %s is not a state of %s", t.Key(), end.which, end.name, MachineRef(o, m))
 			}
 		}
-		outgoing[t.From]++
+		if t.From != t.To { // a self-loop is not a way out
+			outgoing[t.From]++
+		}
 		v.checkEvent(c, o, m, t, tloc)
 	}
+	v.checkSameTransitions(c, o, m)
 	v.checkReachability(c, o, m, mref)
 	for _, s := range m.States {
 		sloc := stateLoc(c, o, m, s)
@@ -389,9 +423,11 @@ func (v *validator) checkMachineField(c *Context, o *Object, m *Machine, loc, mr
 			"%s is bound to the field %s, which %s does not have", MachineRef(o, m), m.Field, o.Name)
 		return
 	}
+	v.checkFieldType(c, o, m, f, loc)
 	if len(f.Enum) == 0 {
 		return
 	}
+	v.checkSameValue(c, o, m, f, loc)
 	var missing, extra []string
 	for _, s := range m.States {
 		if !slices.ContainsFunc(f.Enum, func(e string) bool { return sameValue(e, s.Name) }) {
@@ -414,7 +450,7 @@ func (v *validator) checkMachineField(c *Context, o *Object, m *Machine, loc, mr
 		parts = append(parts, "enum values that are not states: "+strings.Join(extra, ", "))
 	}
 	v.add(CodeStateMismatch, contract.SeverityWarning, loc,
-		"domainforge object field edit "+shellQuote(c.Name+"."+o.Name+"."+f.Name)+" --enum "+shellQuote(stateEnum(m)),
+		"domainforge object field edit "+shellQuote(c.Name+"."+o.Name+"."+f.Name)+" --enum "+shellQuote(stateEnum(m, f)),
 		"%s.%s holds the state of %s, but they differ (%s)", o.Name, f.Name, MachineRef(o, m), strings.Join(parts, "; "))
 }
 
@@ -425,12 +461,61 @@ func sameValue(a, b string) bool {
 	return norm(a) == norm(b)
 }
 
-func stateEnum(m *Machine) string {
+// stateEnum is the enum a status field needs: each state's value as the
+// field spells it now, else the state's name in lower case.
+func stateEnum(m *Machine, f *Field) string {
 	names := make([]string, len(m.States))
 	for i, s := range m.States {
 		names[i] = strings.ToLower(s.Name)
+		for _, e := range f.Enum {
+			if sameValue(e, s.Name) {
+				names[i] = e
+				break
+			}
+		}
 	}
 	return strings.Join(names, ",")
+}
+
+// checkFieldType warns when a status field cannot hold state names: it
+// must be text (string or text).
+func (v *validator) checkFieldType(c *Context, o *Object, m *Machine, f *Field, loc string) {
+	if f.Type == "string" || f.Type == "text" {
+		return
+	}
+	v.add(CodeMachineFieldType, contract.SeverityWarning, loc,
+		"domainforge object field edit "+shellQuote(c.Name+"."+o.Name+"."+f.Name)+" --type string",
+		"%s is bound to %s.%s, which is %s; a status field holds state names, so it is a string (with an enum of the states)", MachineRef(o, m), o.Name, f.Name, aType(f.Type))
+}
+
+// checkSameValue warns when two states are the same enum value
+// (OnHold and On_Hold are both onhold): the field cannot tell them apart.
+func (v *validator) checkSameValue(c *Context, o *Object, m *Machine, f *Field, loc string) {
+	for i, a := range m.States {
+		for _, b := range m.States[i+1:] {
+			if sameValue(a.Name, b.Name) {
+				v.add(CodeStateMismatch, contract.SeverityWarning, loc, "domainforge rename "+shellQuote(c.Name+"."+MachineRef(o, m)+"/"+b.Name)+" <Name>",
+					"%s: the states %s and %s are the same value of %s.%s; the field cannot tell them apart", MachineRef(o, m), a.Name, b.Name, o.Name, f.Name)
+			}
+		}
+	}
+}
+
+// checkSharedFields warns when two machines of one object hold their state
+// in the same field: each would overwrite the other's.
+func (v *validator) checkSharedFields(c *Context, o *Object) {
+	seen := map[string]string{}
+	for _, m := range o.Machines {
+		if m.Field == "" {
+			continue
+		}
+		if other, dup := seen[m.Field]; dup {
+			v.add(CodeMachineSharedField, contract.SeverityWarning, machineLoc(c, o, m),
+				"domainforge machine edit "+shellQuote(c.Name+"."+MachineRef(o, m))+" --field <another field>",
+				"%s and %s are both bound to %s.%s; each machine needs a field of its own", other, MachineRef(o, m), o.Name, m.Field)
+		}
+		seen[m.Field] = MachineRef(o, m)
+	}
 }
 
 // StateValue is the value a machine's field takes in state s: the field's
@@ -464,6 +549,25 @@ func (v *validator) checkEvent(c *Context, o *Object, m *Machine, t *Transition,
 	case e.Kind != KindEvent:
 		v.add(CodeNotAnEvent, contract.SeverityWarning, tloc, "",
 			"the transition %s of %s is fired by %s, which is %s, not an event", t.Key(), MachineRef(o, m), t.Event, aType(e.Kind))
+	}
+}
+
+// checkSameTransitions reports two transitions with the same states whose
+// events, spelt differently (PaymentReceived and
+// Ordering.PaymentReceived), are one object: one transition, twice.
+func (v *validator) checkSameTransitions(c *Context, o *Object, m *Machine) {
+	seen := map[string]string{}
+	for _, t := range m.Transitions {
+		e := v.r.Object(o, t.Event)
+		if e == nil || t.Event == "" {
+			continue
+		}
+		key := t.From + "\x00" + t.To + "\x00" + ObjectURI(v.p, v.r.ContextOf(e), e)
+		if other, dup := seen[key]; dup && other != t.Key() {
+			v.add(CodeDuplicateName, contract.SeverityError, transitionLoc(c, o, m, t), fmtHint,
+				"%s has the transition %s twice (also as %s): both name the event %s", MachineRef(o, m), t.Key(), other, e.Name)
+		}
+		seen[key] = t.Key()
 	}
 }
 
@@ -502,7 +606,9 @@ func (v *validator) checkReachability(c *Context, o *Object, m *Machine, mref st
 // that can both fire: provably, because one has no guard or both have the
 // same guard. Guards that merely might overlap are not reported.
 func (v *validator) checkOverlaps(c *Context, o *Object, m *Machine, mref string) {
-	norm := func(g string) string { return strings.Join(strings.Fields(g), "") }
+	// Only surrounding space is ignored: inside string literals space is
+	// meaningful ('a b' is not 'ab'), and guards are short.
+	norm := strings.TrimSpace
 	event := func(t *Transition) string {
 		if e := v.r.Object(o, t.Event); e != nil {
 			return ObjectURI(v.p, v.r.ContextOf(e), e)
@@ -592,11 +698,14 @@ func (v *validator) checkExpressions(ctx context.Context, exprs Expressions) {
 		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "", "rule and guard expressions were not checked: no expression checker was given")
 		return
 	}
-	sc, err := exprs.NewScope(ExprObjects(v.p, v.r))
+	sc, err := NewScope(exprs, v.p, v.r)
 	if err != nil {
 		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "", "rule and guard expressions were not checked: %v", err)
 		return
 	}
+	// One deadline over every rule's cases, on top of each evaluation's.
+	ctx, cancel := context.WithTimeout(ctx, ValidateTimeout)
+	defer cancel()
 	for _, c := range v.p.Contexts {
 		for _, o := range c.Objects {
 			for _, r := range o.Rules {
@@ -616,6 +725,9 @@ func (v *validator) checkExpressions(ctx context.Context, exprs Expressions) {
 	}
 }
 
+// ValidateTimeout bounds evaluating every rule's cases in one validation.
+const ValidateTimeout = 30 * time.Second
+
 // hasExpressions reports whether any rule or guard has an expression.
 func hasExpressions(p *Project) bool {
 	for _, c := range p.Contexts {
@@ -634,7 +746,7 @@ func hasExpressions(p *Project) bool {
 }
 
 // checkRule type-checks a rule and runs its tests.
-func (v *validator) checkRule(ctx context.Context, sc ExprScope, c *Context, o *Object, r *Rule) {
+func (v *validator) checkRule(ctx context.Context, sc *Scope, c *Context, o *Object, r *Rule) {
 	if r.Expression == "" {
 		return
 	}
@@ -642,10 +754,15 @@ func (v *validator) checkRule(ctx context.Context, sc ExprScope, c *Context, o *
 	if v.typeErrors(ruleLoc(c, o, r), "rule "+r.ID, issues, "domainforge rule edit "+r.ID+" --expression '…'") {
 		return
 	}
+	self := ExprType{Kind: ExprObject, Object: c.Name + "." + o.Name}
 	for i, t := range r.Tests {
 		if res := RunTest(ctx, e, t); !res.OK {
 			v.add(CodeRuleTestFailed, contract.SeverityError, ruleLoc(c, o, r), "domainforge rule test "+r.ID,
 				"rule %s: test %s expects %s but %s", r.ID, testLabel(t, i), t.Expect, res.Describe())
+		}
+		if keys := sc.UnknownKeys(self, payloadOrEmpty(t.Payload), "payload"); len(keys) > 0 {
+			v.add(CodeUnknownPayloadKey, contract.SeverityWarning, ruleLoc(c, o, r), "domainforge object show "+shellQuote(c.Name+"."+o.Name),
+				"rule %s: test %s sets %s, which %s does not declare (a typo, or a renamed field?)", r.ID, testLabel(t, i), strings.Join(keys, ", "), o.Name)
 		}
 	}
 }
@@ -656,7 +773,7 @@ func (v *validator) typeErrors(loc, what string, issues []ExprIssue, hint string
 		if is.Line > 0 {
 			at = fmt.Sprintf(" (line %d, column %d)", is.Line, is.Column)
 		}
-		v.add(CodeRuleTypeError, contract.SeverityError, loc, hint, "%s: %s%s", what, is.Message, at)
+		v.add(CodeRuleTypeError, contract.SeverityError, loc, hint, "%s does not type-check%s: %s", what, at, is.Message)
 	}
 	return len(issues) > 0
 }
@@ -673,7 +790,7 @@ type TestResult struct {
 	Name   string `json:"name,omitempty" jsonschema:"the test's name, if it has one"`
 	Expect string `json:"expect,omitempty" jsonschema:"what the test expects: pass or fail (empty for an ad-hoc payload)"`
 	Result string `json:"result" jsonschema:"pass (the rule holds), fail (it does not) or error (it could not be evaluated)"`
-	OK     bool   `json:"ok" jsonschema:"the result is what the test expects (always true without an expectation)"`
+	OK     bool   `json:"ok" jsonschema:"the result is what the test expects (without an expectation: it could be evaluated)"`
 	Error  string `json:"error,omitempty" jsonschema:"why it could not be evaluated"`
 }
 
@@ -689,7 +806,7 @@ func (t TestResult) Describe() string {
 }
 
 // RunTest evaluates e on a test's payload.
-func RunTest(ctx context.Context, e Expression, t *RuleTest) TestResult {
+func RunTest(ctx context.Context, e *Check, t *RuleTest) TestResult {
 	res := Evaluate(ctx, e, ObjectVars(t.Payload))
 	res.Name, res.Expect = t.Name, t.Expect
 	res.OK = res.Result == t.Expect
@@ -697,11 +814,12 @@ func RunTest(ctx context.Context, e Expression, t *RuleTest) TestResult {
 }
 
 // Evaluate evaluates e on vars, as a test result with no expectation.
-func Evaluate(ctx context.Context, e Expression, vars map[string]any) TestResult {
+func Evaluate(ctx context.Context, e *Check, vars map[string]any) TestResult {
 	ok, err := e.Eval(ctx, vars)
 	switch {
 	case err != nil:
-		return TestResult{Result: ResultError, Error: err.Error(), OK: true}
+		// An evaluation that fails is never what anyone expected.
+		return TestResult{Result: ResultError, Error: err.Error()}
 	case ok:
 		return TestResult{Result: ResultPass, OK: true}
 	}
