@@ -22,6 +22,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // Options is the platform wiring the entry point (native or wasm) supplies.
@@ -37,6 +38,9 @@ type Options struct {
 	// OpenFiles opens the project-file seam for a directory. Nil means the
 	// platform has no project storage yet (the wasm build, for now).
 	OpenFiles func(dir string) (core.Files, error)
+	// IDs mints identities for new model elements; nil means the system
+	// source. Tests set a seeded one.
+	IDs model.IDs
 	// Interactive is true when stdin is a terminal.
 	Interactive bool
 	// NoConfigFiles skips reading config files (the browser has no disk).
@@ -168,7 +172,7 @@ func (a *app) setup(cmd *cobra.Command) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
-	a.deps = core.Deps{Build: a.opts.Build, Log: log}
+	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log}
 	env := Env{Config: cfg, Log: log, Progress: a.progress}
 	if a.opts.Schema != nil {
 		a.deps.Schema = a.opts.Schema(env)
@@ -180,8 +184,10 @@ func (a *app) setup(cmd *cobra.Command) error {
 		a.deps.Files = sync.OnceValues(func() (core.Files, error) {
 			files, err := a.opts.OpenFiles(dir)
 			if err != nil {
+				// The directory itself is missing or unreadable: init
+				// would not help, so there is no hint.
 				return nil, contract.Fail(contract.ExitNotFound, "project.not_found",
-					"cannot open project directory "+dir+": "+err.Error(), "domainforge init")
+					"cannot open project directory "+dir+": "+err.Error(), "")
 			}
 			return files, nil
 		})

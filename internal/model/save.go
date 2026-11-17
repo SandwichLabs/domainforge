@@ -355,11 +355,11 @@ func verifyProject(p *Project) func([]byte) string {
 // diff turns the rendered files into changes, checking each against the
 // load baseline (path -> hash).
 func diff(fsys fs.FS, baseline map[string]string, files []rendered) (*Changes, error) {
-	pl := &planner{fsys: fsys, baseline: baseline, targets: map[string]bool{}, next: map[string]string{}, onDisk: map[string]string{}}
+	pl := &planner{fsys: fsys, dirs: newDirCache(fsys), baseline: baseline, targets: map[string]bool{}, next: map[string]string{}, onDisk: map[string]string{}}
 	// Where each loaded file is now, in the disk's spelling: a file loaded
 	// or created as contexts/ordering/… may live in contexts/Ordering/….
 	for name, h := range baseline {
-		loc, exists, err := locate(fsys, name)
+		loc, exists, err := pl.dirs.locate(name)
 		if err != nil {
 			return nil, err
 		}
@@ -396,6 +396,7 @@ func diff(fsys fs.FS, baseline map[string]string, files []rendered) (*Changes, e
 
 type planner struct {
 	fsys      fs.FS
+	dirs      *dirCache // Plan reads; nothing writes until Apply
 	baseline  map[string]string
 	targets   map[string]bool   // on-disk paths the model maps to
 	next      map[string]string // the baseline after the write
@@ -423,7 +424,7 @@ func (pl *planner) loaded(name string) (string, bool) {
 
 // file plans one rendered file.
 func (pl *planner) file(f rendered) (*Change, error) {
-	target, exists, err := locate(pl.fsys, f.path)
+	target, exists, err := pl.dirs.locate(f.path)
 	if err != nil {
 		return nil, err
 	}
@@ -499,7 +500,7 @@ func (pl *planner) deletes(ch *Changes) error {
 		}
 		// The same file under another spelling (a case-insensitive disk)
 		// is a target, not an orphan.
-		loc, _, err := locate(pl.fsys, name)
+		loc, _, err := pl.dirs.locate(name)
 		if err != nil {
 			return err
 		}
@@ -537,7 +538,7 @@ func (pl *planner) newcomers(ch *Changes) error {
 		}
 	}
 	for _, d := range slices.Sorted(maps.Keys(dirs)) {
-		entries, err := fs.ReadDir(pl.fsys, d)
+		entries, err := pl.dirs.readDir(d)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
@@ -578,26 +579,26 @@ func isModelFile(name string, e fs.DirEntry) bool {
 // place rather than created again and removed. On a case-sensitive disk a
 // differently spelled directory does not exist, and the wanted spelling is
 // kept.
-func locate(fsys fs.FS, want string) (string, bool, error) {
+func (dc *dirCache) locate(want string) (string, bool, error) {
 	segs := strings.Split(want, "/")
 	actual := "."
 	for i, seg := range segs {
-		_, err := fs.Stat(fsys, strings.Join(segs[:i+1], "/"))
+		err := dc.stat(strings.Join(segs[:i+1], "/"))
 		if errors.Is(err, fs.ErrNotExist) {
 			return path.Join(append([]string{actual}, segs[i:]...)...), false, nil
 		}
 		if err != nil {
 			return "", false, unreadable(want, err)
 		}
-		actual = path.Join(actual, listedName(fsys, actual, seg))
+		actual = path.Join(actual, dc.listedName(actual, seg))
 	}
 	return actual, true, nil
 }
 
 // listedName is seg as dir's listing spells it: exactly when it can, else
 // the entry equal to it ignoring case, else seg.
-func listedName(fsys fs.FS, dir, seg string) string {
-	entries, err := fs.ReadDir(fsys, dir)
+func (dc *dirCache) listedName(dir, seg string) string {
+	entries, err := dc.readDir(dir)
 	if err != nil {
 		return seg
 	}
@@ -611,6 +612,42 @@ func listedName(fsys fs.FS, dir, seg string) string {
 		}
 	}
 	return match
+}
+
+// dirCache remembers directory listings and stats for one Plan, which
+// would otherwise list a directory once per file in it (quadratic in the
+// objects of a context).
+type dirCache struct {
+	fsys  fs.FS
+	dirs  map[string]dirListing
+	stats map[string]error
+}
+
+type dirListing struct {
+	entries []fs.DirEntry
+	err     error
+}
+
+func newDirCache(fsys fs.FS) *dirCache {
+	return &dirCache{fsys: fsys, dirs: map[string]dirListing{}, stats: map[string]error{}}
+}
+
+func (dc *dirCache) readDir(dir string) ([]fs.DirEntry, error) {
+	l, ok := dc.dirs[dir]
+	if !ok {
+		l.entries, l.err = fs.ReadDir(dc.fsys, dir)
+		dc.dirs[dir] = l
+	}
+	return l.entries, l.err
+}
+
+func (dc *dirCache) stat(name string) error {
+	err, ok := dc.stats[name]
+	if !ok {
+		_, err = fs.Stat(dc.fsys, name)
+		dc.stats[name] = err
+	}
+	return err
 }
 
 func hasProjectKey(data []byte) bool {

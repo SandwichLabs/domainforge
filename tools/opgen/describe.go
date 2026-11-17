@@ -27,6 +27,10 @@ type field struct {
 	Short  string
 	Usage  string
 	Kind   string // string, int, bool, float64, strings
+	// File is set for a file:"name" field: the CLI flag takes a path (or -
+	// for stdin) and the generated command reads that file into the
+	// string field, while MCP takes the content itself.
+	File bool
 }
 
 func describe(ds []core.Describer) ([]op, error) { return describeIn(ds, corePkg) }
@@ -99,10 +103,23 @@ func describeField(f reflect.StructField) (field, bool, error) {
 		return fl, false, err
 	}
 	fl.Kind = kind
-	arg, flagName := f.Tag.Get("arg"), f.Tag.Get("flag")
+	arg, flagName, file := f.Tag.Get("arg"), f.Tag.Get("flag"), f.Tag.Get("file")
+	bound := 0
+	for _, t := range []string{arg, flagName, file} {
+		if t != "" {
+			bound++
+		}
+	}
 	switch {
-	case arg != "" && flagName != "":
-		return fl, false, fmt.Errorf("has both arg and flag tags")
+	case bound > 1:
+		return fl, false, fmt.Errorf("has more than one of the arg, flag and file tags")
+	case file != "":
+		if kind != "string" {
+			return fl, false, fmt.Errorf("file fields must be strings")
+		}
+		fl.Name, fl.File = file, true
+		fl.Usage = "read " + fl.Usage + " from this file (- for stdin)"
+		return fl, false, nil
 	case arg != "":
 		if kind != "string" {
 			return fl, false, fmt.Errorf("positional arguments must be strings")
@@ -115,7 +132,7 @@ func describeField(f reflect.StructField) (field, bool, error) {
 	default:
 		// Every input field must be reachable from the CLI, or the CLI and
 		// MCP surfaces drift apart.
-		return fl, false, fmt.Errorf("needs an arg or flag tag (or json:\"-\")")
+		return fl, false, fmt.Errorf("needs an arg, flag or file tag (or json:\"-\")")
 	}
 }
 

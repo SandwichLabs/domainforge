@@ -1,0 +1,14 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.conflict",
+      "severity": "error",
+      "message": "glossary.yaml already exists; init only creates files and does not overwrite one it did not write",
+      "location": "glossary.yaml",
+      "hint": "domainforge init <name> --project <an empty directory>"
+    }
+  ],
+  "next": []
+}

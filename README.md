@@ -18,11 +18,11 @@ It is one Go core behind four front ends:
 > for the distribution pass), so set `db.url` to an internal mirror or install
 > a database with `db pull --from` (see below).
 >
-> Phase 2 (the project model) has begun: the YAML project format
-> ([docs/project-format.md](docs/project-format.md)) can be loaded, validated
-> and saved as a library, and `examples/checkout/` is a project in that
-> layout. The commands that use it (`init`, `validate`, `apply`, `export`)
-> come next.
+> Phase 2 (the project model) is under way: `init`, `validate`, `export`,
+> `apply` and `fmt` work on the YAML project format
+> ([docs/project-format.md](docs/project-format.md)), and
+> `examples/checkout/` is a project in that layout. The commands that edit
+> one element at a time (`context add`, `object rename`, …) come next.
 
 ## Build
 
@@ -79,6 +79,29 @@ database.
 
 The JSON envelope, problem codes and exit codes are specified in
 [docs/contract.md](docs/contract.md).
+
+## A project
+
+A project is a directory of YAML files
+([docs/project-format.md](docs/project-format.md)). Start one, describe the
+model in one document, apply it, and check it:
+
+```sh
+mkdir shop && cd shop
+domainforge init Checkout --namespace com.example.checkout
+domainforge apply -f ../examples/checkout/model.yaml --dry-run   # the diff, nothing written
+domainforge apply -f ../examples/checkout/model.yaml
+domainforge validate                  # exit 1 on errors; warnings and info don't fail
+domainforge export > model.yaml       # the whole model as one document, with identities
+# edit model.yaml, then:
+domainforge apply -f model.yaml       # adds and updates; never deletes
+domainforge fmt                       # after hand edits: fix stale names, canonical form
+```
+
+`apply` matches elements by identity (the `meta:` URIs `export` writes),
+else by name, and warns about elements the document leaves out instead of
+deleting them. Over MCP the same operations are `project_init`, `validate`,
+`model_get`, `model_apply` (the document is passed inline) and `model_fmt`.
 
 ## Configuration
 

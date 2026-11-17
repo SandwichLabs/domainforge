@@ -1,12 +1,12 @@
 # Project format (phase 2)
 
-> **Status: the library layer is built (slice S1).** `internal/model` loads a
-> project, resolves its references, validates it and saves it back;
-> `examples/checkout/` is a project in this layout. No command uses it yet:
-> `init`, `validate`, `apply`, `export` and `fmt` come in S2. Decided:
-> identity and references live in a reserved `meta:` section as URIs that
-> carry the name (below), `apply` adds and updates, warning about elements it
-> would delete, and model files are machine-formatted (see
+> **Status: the commands are built (slice S2).** `internal/model` loads a
+> project, resolves its references, validates it and saves it back, and
+> `init`, `validate`, `export`, `apply` and `fmt` use it (CLI and MCP; see
+> [Commands](#commands)). `examples/checkout/` is a project in this layout.
+> Decided: identity and references live in a reserved `meta:` section as
+> URIs that carry the name (below), `apply` adds and updates, warning about
+> elements it would delete, and model files are machine-formatted (see
 > [Formatting](#formatting)).
 
 A DomainForge project is a plain directory of YAML files that diffs cleanly in
@@ -331,73 +331,262 @@ A write changes only what it must, and never loses work:
 
 ## apply and export
 
-`export` writes the whole model as one YAML (or JSON) document: the same
-shapes as above, nested as `contexts[].objects[]`, plus `glossary` and
-`requirements`. `apply -f model.yaml` reads one.
+`export` returns the whole model as one document: the same shapes as above,
+nested as `contexts[].objects[]`, plus `glossary` and `requirements`.
+`apply -f model.yaml` reads one, YAML or JSON (JSON is read as YAML).
+
+```yaml
+project: {name: Checkout, namespace: com.example.checkout, schemaorg_version: "30.1"}
+meta:
+  uri: df://com.example.checkout#01JD…
+glossary:
+  - name: Order
+    definition: A customer's request to buy one or more products.
+    meta:
+      uri: df://com.example.checkout/glossary/Order#01JD…
+requirements:
+  - {id: REQ-001, title: Place an order, status: accepted}
+contexts:
+  - name: Ordering
+    relations: [{to: Payments, kind: customer_supplier, role: downstream}]
+    objects:
+      - name: Order
+        kind: aggregate
+        fields:
+          - name: customer
+            type: ref Customer
+            meta:
+              uri: df://com.example.checkout/ordering/Order/customer#01JD…
+        meta:
+          uri: df://com.example.checkout/ordering/Order#01JD…
+    meta:
+      uri: df://com.example.checkout/ordering#01JD…
+```
 
 - **The document carries `meta:` too.** `export` writes each element's URI
-  in a `meta:` beside it, so an exported document round-trips identity.
-  Documents written by hand or by an agent can leave `meta:` out.
+  in a `meta:` with one key, `uri:`, beside it and last: the project's at
+  the top level next to `project:` (as in `domainforge.yaml`), and one on
+  each context, object, field and term. Requirements have none (their ID is
+  their identity). `meta.refs` is not exported: it is derived on every
+  write. Documents written by hand or by an agent can leave `meta:` out.
+- **Getting the document.** In text mode (the default) `domainforge export`
+  prints just the document as YAML, in the files' style, so
+  `domainforge export > model.yaml` is ready for `apply -f`. With `--json`
+  or `-o yaml`, or over MCP (`model_get`), the document is the envelope's
+  `data`; that value, re-encoded on its own, is an apply document too
+  (key order never matters to `apply`).
+- **Giving the document.** The CLI reads `-f FILE`, or `-f -` for stdin;
+  MCP (`model_apply`) takes the text in its `document` argument. Core never
+  reads files: the generated command reads the file and passes its content.
+  A document over 16 MiB is `apply.too_large` (exit 2); the CLI stops
+  reading one byte past the limit.
+- **YAML or JSON.** A document whose first character is `{` is read as JSON
+  (every JSON escape works, surrogate pairs included), or as YAML when it
+  is not valid JSON (a flow mapping such as `{contexts: [...]}`); anything
+  else as YAML. Both are read as strictly as project files, with
+  `document:line` locations. YAML aliases (`*name`) may stand only for a
+  plain value: an alias of a list or mapping is a `model.parse_error`, in
+  apply documents and project files alike, because expanding nested ones
+  can make a few kilobytes enormous.
 - **Matching:** an element matches by its `meta` URI fragment when present,
-  otherwise by name within its parent. Matched elements are updated and
-  unmatched ones are created.
+  otherwise by name within its parent; requirements match by ID and
+  relations by `to:`. A fragment that belongs to some other element (an
+  object of another context, or one the document already used) is warned
+  about (`apply.id_in_use`) and ignored; the element then matches by name.
+  Matching is within the parent: `apply` does not move an object between
+  contexts. The top-level `meta:` gives the project its identity only when
+  the project has none yet or is still empty (no contexts, terms or
+  requirements: just `init`ed); otherwise the project keeps its own and
+  `apply.id_in_use` says so.
+- **Renames come first.** A fragment match under a different name is a
+  rename, done as `object rename` and friends do it before anything else
+  is applied: the element keeps its identity and every reference to it in
+  the project follows, whether or not it had a `meta.refs` entry. The
+  references the document itself writes (field types, `aggregate:`,
+  relation `to:`) are then resolved against the renamed model. A name that
+  no longer exists but is the old name of an element the document renames
+  (its name in the project, or the name in its meta URI path) means that
+  element. So a document that renames `Customer` to `Client` may say
+  `ref Client` or still `ref Customer`, and applying it a second time
+  changes nothing. A relation to a renamed context is the same relation, not
+  a second one. All of a document's renames are made together (through
+  temporary names), so swaps (`A` and `B` exchanging names) and chains
+  (`A` to `B` while `B` becomes `C`) work in any order; a final name that
+  is already taken is `model.duplicate_name`.
+- **Unmatched elements are created**, appended after their siblings (on
+  disk, contexts and objects are then in file order). A created element
+  keeps the document's fragment as its identity when no element has it, so
+  an exported document applied to an empty project reproduces its
+  identities; otherwise it gets a new ULID.
+- **Absent keeps, present sets.** For a matched element, a key the document
+  leaves out keeps the project's value; a key that is present sets it, even
+  to empty (`description: ""`, `enum: []`, `required: false`). A null
+  value (`description:`, `description: null`, `fields: ~`) is the same as
+  leaving the key out, everywhere, so it neither clears anything nor counts
+  as a list of children. A partial
+  document is therefore a patch: listing a context to reach one of its
+  objects does not clear the context's description. New fields are
+  appended; `apply` does not reorder existing ones.
 - **Add and update only.** `apply` never deletes. Elements missing from the
   document are kept, so a partial document is a safe patch.
 - **Delete candidates are warnings.** For each element the document leaves
   out, `apply` reports `apply.not_in_document`, a warning that names the
-  element's URI with a hint (`domainforge object rm …`). The exit code stays
-  0.
-  - Children are flagged only when their parent is in the document. A
-    document that lists the Ordering context with two of its five objects
-    flags the other three, but says nothing about Payments.
+  element's URI with a hint (`domainforge object rm …`; the `rm` commands
+  come with the edit commands). The exit code stays 0.
+  - Children are flagged only when their parent is in the document and
+    lists that kind of child (`objects:`, `fields:`, `relations:`), or the
+    document is a whole model. A document that lists the Ordering context
+    with two of its five objects flags the other three, but says nothing
+    about Payments; one that lists Ordering only to change its
+    description flags nothing.
   - Contexts, terms and requirements are flagged only when the document has
     a `project:` section, which marks it as a whole model.
   - Removal stays explicit: the `rm` commands, or a later `--prune` behind
     `--yes`.
+- **Validated before writing.** After merging in memory, `apply` validates
+  the whole model (with the schema database when one is installed). A
+  structural error refuses the write (exit 1, see [validate](#validate));
+  semantic errors come back with the result and the write goes ahead. A
+  document that cannot be applied at all (unparseable, an element with no
+  name, two elements that match the same one, a rename to a taken name) is
+  exit 1 and changes nothing.
 - **Round trip:** `export` then `apply` of its output changes nothing and
-  reports no problems. That is phase 2's exit test, so writes are
+  reports no problems (beyond what `validate` already reports for the
+  project: without a schema database, that is one
+  `model.schema_unchecked` warning). That is phase 2's exit test, so writes are
   deterministic: fixed key order, lists in file order, `meta:` last, and no
-  timestamps in model files.
-- **`--dry-run`** returns the file-level diff and the problems without
-  writing.
+  timestamps in model files. Applying the same document twice is a no-op.
+- **`--dry-run`** returns the same data and problems without writing (see
+  [Write results](#write-results)). A dry run that would fail fails the
+  same way: with errors there is no data, as for every command.
+
+## Commands
+
+| CLI | MCP tool | What it does |
+|---|---|---|
+| `init <name>` | `project_init` | Create a project in the project directory (`--project`, default the current one) |
+| `validate` | `validate` | Check the model; exit 1 on errors |
+| `export` | `model_get` | The whole model as one document |
+| `apply -f FILE` | `model_apply` | Merge a document into the model |
+| `fmt` | `model_fmt` | Rewrite stale names, give elements without an identity one, and write every file in canonical form |
+
+**init** writes `domainforge.yaml` (name, namespace, `schemaorg_version`,
+the project's `meta:`), `glossary.yaml` (`terms: []`) and
+`requirements.yaml` (`requirements: []`).
+- `--namespace` defaults to `com.example.<name in kebab-case>`, with an
+  `init.default_namespace` info problem saying so. A name with no ASCII
+  letters or digits needs `--namespace`.
+- `--schemaorg-version` defaults to the installed database's release, else
+  `30.1`.
+- `--template` takes `blank` only, for now.
+- A `domainforge.yaml` that already has `project:` is `project.exists`
+  (exit 5). One that holds only tool config gets `project:` and `meta:`
+  added, keeping the rest. Any other model file already there is
+  `model.conflict` (exit 5).
+- The directory must exist. A model file already under `contexts/` is
+  `model.conflict` too: init does not adopt files it did not write.
+- The name may not contain control characters or line breaks
+  (`init.bad_name`); `--schemaorg-version` is digits and dots
+  (`init.bad_version`).
+
+**validate** returns a summary (`files` checked, and counts of `errors`,
+`warnings` and `info`) with the problems. With errors it exits 1, and data
+is `null`, as for any failure. Schema mappings are checked against the
+installed database. When there is none (or it cannot be opened), one
+`model.schema_unchecked` warning says so, with the hint `domainforge db
+pull`.
+
+**fmt** reports how many stale names it rewrote (`renamed`) and the files it
+wrote.
+
+### Write results
+
+`init`, `apply` and `fmt` report the files a write touches, in path order:
+
+```json
+{"op": "update", "path": "contexts/ordering/objects/order.yaml",
+ "added": 2, "removed": 2, "diff": "--- a/contexts/…\n+++ b/contexts/…\n@@ -8,7 +8,7 @@\n…"}
+```
+
+- `op` is `create`, `update`, `move` (a renamed context or object: `from`
+  is removed and `path` written) or `delete`.
+- `added` and `removed` count lines exactly, except where two versions of a
+  file differ in more than 2000 lines between two lines they share
+  uniquely; that part is then counted as replaced whole.
+- `diff` is present on dry runs only. It is a unified diff with three lines
+  of context: `a/` is the old file and `b/` the new one, `/dev/null` stands
+  for none, and `\ No newline at end of file` is marked. `git apply` and
+  `patch -p1` read the diffs of creates, updates and deletes; a move's diff
+  compares the old file with the new one but carries no rename header.
+- Identities minted on a dry run are placeholders: the real run mints its
+  own.
+
+`apply` also lists the document's elements it `created` and `updated`
+(`object Ordering.Order`, `field Ordering.Order.total`, `term Order`,
+`requirement REQ-001`, `project`; a relation change counts as its
+context's). A repeated apply reports both empty and no files.
 
 ## validate
 
 `validate` returns problems in the usual envelope. Errors make it exit 1;
 warnings do not. Each problem's location is `file:line (Element.field)`
 (`contexts/ordering/objects/order.yaml:10 (Order.customer)`); elements not
-yet written have no line. Phase 2 checks:
+yet written have no line. A problem about an element that has an identity
+also carries its meta URI in `uri`, so a front end can find the element by
+fragment whatever its line is now. Phase 2 checks:
 
-| Code | Severity | Check |
-|---|---|---|
-| `model.duplicate_name` | error | two objects, contexts, fields of one object, terms or requirement IDs share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
-| `model.invalid_name` | error | a context, object or field name is empty or not an identifier |
-| `model.reserved_name` | error | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
-| `model.invalid` | error | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 |
-| `model.unknown_type` | error | a field type is neither a primitive nor a known object |
-| `model.unknown_context` | error | a relation or a qualified reference names a missing context |
-| `model.schema_unknown` | error | a `schema:` mapping is not in the pinned schema.org database |
-| `model.schema_unchecked` | warning | the mappings could not be checked (no database installed, or it failed); reported once |
-| `ddd.entity_without_aggregate` | warning | an entity with no owning aggregate, or whose `aggregate:` names a missing object, an object in another context, or one that is not an aggregate |
-| `ddd.aggregate_by_value` | warning | an aggregate embeds another aggregate instead of `ref` (other kinds may embed one) |
-| `ddd.value_object_identity` | warning | a value object has an `identity` field |
-| `glossary.forbidden_synonym` | warning | an object or field name is a forbidden synonym |
-| `glossary.missing_term` | info | an aggregate's name is not in the glossary |
-| `req.unknown` | error | an object links a requirement that does not exist |
-| `meta.stale_name` | warning | a name in a reference or URI path no longer matches the element its fragment points to (a hand rename); the fix rewrites the name |
-| `meta.dangling` | warning | a `meta` fragment points to an element that no longer exists; the name is resolved instead |
-| `meta.duplicate_id` | warning | two elements carry the same fragment (a copied file); the copy gets a new ULID on the next write |
-| `meta.invalid_id` | warning | a `meta` fragment is not a ULID; the element gets a new one on the next write |
-| `model.ignored_file` | info | a `.yml` file or a directory in `objects/` is not read |
+| Code | Severity | Kind | Check |
+|---|---|---|---|
+| `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms or requirement IDs share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
+| `model.duplicate_relation` | error | structural | a context has two relations to the same context |
+| `model.invalid_name` | error | structural | a context, object or field name is empty or not an identifier |
+| `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
+| `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 |
+| `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
+| `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
+| `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
+| `model.schema_unknown` | error | semantic | a `schema:` mapping is not in the pinned schema.org database (a warning when the installed database is another release; see below) |
+| `req.unknown` | error | semantic | an object links a requirement that does not exist |
+| `model.schema_unchecked` | warning | | the mappings could not be checked (no database installed, or it failed); reported once |
+| `model.schema_version_mismatch` | warning | | the installed database is not the release `schemaorg_version` pins |
+| `ddd.entity_without_aggregate` | warning | | an entity with no owning aggregate, or whose `aggregate:` names a missing object, an object in another context, or one that is not an aggregate |
+| `ddd.aggregate_by_value` | warning | | an aggregate embeds another aggregate instead of `ref` (other kinds may embed one) |
+| `ddd.value_object_identity` | warning | | a value object has an `identity` field |
+| `glossary.forbidden_synonym` | warning | | an object or field name is a forbidden synonym |
+| `glossary.missing_term` | info | | an aggregate's name is not in the glossary |
+| `meta.stale_name` | warning | | a name in a reference or URI path no longer matches the element its fragment points to (a hand rename); the fix rewrites the name |
+| `meta.dangling` | warning | | a `meta` fragment points to an element that no longer exists; the name is resolved instead |
+| `meta.duplicate_id` | warning | | two elements carry the same fragment (a copied file); the copy gets a new ULID on the next write |
+| `meta.invalid_id` | warning | | a `meta` fragment is not a ULID; the element gets a new one on the next write |
+| `model.ignored_file` | info | | a `.yml` file or a directory in `objects/` is not read |
+| `apply.not_in_document` | warning | | `apply`: an element the document leaves out (see [apply and export](#apply-and-export)) |
+| `apply.id_in_use` | warning | | `apply`: a document element's fragment is another element's identity; it is matched by name instead |
+
+**Structural and semantic errors.** A structural error (and
+`model.parse_error`) leaves the model unsavable or ambiguous: files that
+would collide or not read back, names that are not names, values outside
+their vocabulary. Every write (`apply`, `fmt`, and later the edit commands)
+refuses a model with one: exit 1, nothing written. A semantic error says the
+model is incomplete or inconsistent (a field typed `ref Invoice` before
+`Invoice` exists). Writes report semantic errors with their result but go
+ahead (`ok: true`, exit 0), so a model can be built up one step at a time;
+`validate` still exits 1 on any error.
+
+**Schema checks never download.** `validate` and `apply` look up every
+mapping in one query against the installed database. With none installed
+they report `model.schema_unchecked` (hint `domainforge db pull`), even when
+`db.auto_pull` would install one for `schema search`. When the installed
+database is another release than `schemaorg_version` pins, unknown terms
+are warnings and `model.schema_version_mismatch` says why (hint `domainforge
+db pull --version <pinned>`).
 
 Reading a project can fail before validation with `model.parse_error`
-(exit 1, above), `model.reserved_name`, `project.unreadable` (exit 4), or
-`project.not_found` (exit 3: no `domainforge.yaml`, or one without
-`project:`). A write refuses (exit 1) a model with `model.duplicate_name`,
-`model.invalid_name`, `model.reserved_name` or non-UTF-8 text, since its
-files would collide or not read back. Writes can also fail with
-`model.conflict` (exit 5, above), `project.write_failed` (exit 4), and, for
-library callers, `model.missing_id` or `model.render_mismatch` (exit 70).
+(exit 1, above; at most 100 are listed, then one "and N more"),
+`model.reserved_name`, `project.unreadable` (exit 4), or `project.not_found`
+(exit 3: no `domainforge.yaml`, or one without `project:`). Writes can also
+fail with `model.conflict` (exit 5, above), `project.write_failed` (exit 4),
+and, for library callers, `model.missing_id` or `model.render_mismatch`
+(exit 70).
 
 ## The checkout example
 
@@ -406,4 +595,6 @@ library callers, `model.missing_id` or `model.render_mismatch` (exit 70).
 commands, and the playground will bundle it. A test loads it, validates it
 with no errors, and saves it into a fresh directory byte for byte.
 `examples/checkout/model.yaml` is the same model as one `apply` document,
-without `meta:`; the loader ignores it.
+without `meta:`; the loader ignores it. A CLI test runs `init Checkout`
+then `apply -f examples/checkout/model.yaml` and gets the example's model
+(identities aside), validating clean.

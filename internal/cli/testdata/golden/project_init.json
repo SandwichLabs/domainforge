@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "data": {
+    "name": "Checkout",
+    "namespace": "com.example.checkout",
+    "schemaorg_version": "30.1",
+    "uri": "df://com.example.checkout#01M3250V001S1D9JQ8GS4GHR5R",
+    "dry_run": false,
+    "files": [
+      {
+        "op": "create",
+        "path": "domainforge.yaml",
+        "added": 6,
+        "removed": 0
+      },
+      {
+        "op": "create",
+        "path": "glossary.yaml",
+        "added": 1,
+        "removed": 0
+      },
+      {
+        "op": "create",
+        "path": "requirements.yaml",
+        "added": 1,
+        "removed": 0
+      }
+    ]
+  },
+  "problems": [
+    {
+      "code": "init.default_namespace",
+      "severity": "info",
+      "message": "the namespace defaults to com.example.checkout; every meta URI starts with it. To use your own, change project.namespace in domainforge.yaml (DomainForge rewrites the URIs on the next write), or init with --namespace",
+      "location": "domainforge.yaml"
+    }
+  ],
+  "next": [
+    "domainforge apply -f model.yaml",
+    "domainforge validate",
+    "domainforge export"
+  ]
+}

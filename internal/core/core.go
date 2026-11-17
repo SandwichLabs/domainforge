@@ -9,8 +9,9 @@
 //     (`task gen`).
 //
 // core must keep compiling for GOOS=js GOARCH=wasm, so it depends only on the
-// standard library and internal/contract. Platform-specific behaviour (files,
-// schema search) arrives through the seams in Deps.
+// standard library and plain-Go internal packages (contract, model, diff).
+// Platform-specific behaviour (files, schema search) arrives through the
+// seams in Deps.
 package core
 
 import (
@@ -21,6 +22,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // Deps are the platform seams and services an operation may use. Each front
@@ -37,7 +39,11 @@ type Deps struct {
 	// never touch a project (version, schema search) work anywhere. It is
 	// nil where the platform has no project storage yet.
 	Files func() (Files, error)
-	Log   *slog.Logger
+	// IDs mints identities (ULIDs) for new model elements; nil means the
+	// wall clock and crypto/rand (model.SystemULIDs). Tests set a seeded
+	// source so output is deterministic.
+	IDs model.IDs
+	Log *slog.Logger
 }
 
 // Files is the project-file seam: the OS directory natively, browser storage
@@ -62,6 +68,17 @@ type SchemaDB interface {
 	Search(ctx context.Context, q SearchQuery) (SearchResult, error)
 	Show(ctx context.Context, id string) (SchemaTerm, error)
 	Tree(ctx context.Context, q TreeQuery) (SchemaTreeOut, error)
+	// Lookup reports which of ids (CURIEs: schema:Order) the database has,
+	// and its schema.org release, in one call. It never downloads: with no
+	// database installed it fails with exit 4 at once, so validate and apply
+	// never reach the network.
+	Lookup(ctx context.Context, ids []string) (TermSet, error)
+}
+
+// TermSet is what SchemaDB.Lookup found.
+type TermSet struct {
+	Version string          // the database's schema.org release, e.g. 30.1
+	Found   map[string]bool // the ids it has
 }
 
 // Meta describes an operation for the generators and for agent describe.

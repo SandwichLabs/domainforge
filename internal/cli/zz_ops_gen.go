@@ -122,4 +122,81 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		group(root, "model").AddCommand(cmd)
 	}
+	{ // init
+		var in core.InitIn
+		cmd := &cobra.Command{
+			Use:         "init <name>",
+			Short:       "Create a DomainForge project in the project directory",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "init", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Name = args[0]
+				return runOp(cmd, a, core.Init(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Namespace, "namespace", "", "reverse-DNS namespace, the authority of every meta URI (default: com.example.<name in kebab-case>)")
+		cmd.Flags().StringVar(&in.SchemaorgVersion, "schemaorg-version", "", "schema.org release to pin (default: the installed database's, else 30.1)")
+		cmd.Flags().StringVar(&in.Template, "template", "", "what to start from: blank (the default and, for now, the only template)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the files init would write, without writing them")
+		group(root).AddCommand(cmd)
+	}
+	{ // validate
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "validate",
+			Short:       "Check the project model and report problems",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "validate", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.Validate(), in)
+			},
+		}
+		group(root).AddCommand(cmd)
+	}
+	{ // export
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "export",
+			Short:       "Return the whole model as one document, the shape apply reads",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "export", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.Export(), in)
+			},
+		}
+		group(root).AddCommand(cmd)
+	}
+	{ // apply
+		var in core.ApplyIn
+		var pathDocument string
+		cmd := &cobra.Command{
+			Use:         "apply",
+			Short:       "Add and update model elements from one YAML or JSON document; never deletes",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "apply", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				if err := readFileFlag(cmd, "file", pathDocument, &in.Document); err != nil {
+					return err
+				}
+				return runOp(cmd, a, core.Apply(), in)
+			},
+		}
+		cmd.Flags().StringVarP(&pathDocument, "file", "f", "", "read the YAML or JSON document to apply from this file (- for stdin)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "report the changes and problems without writing")
+		group(root).AddCommand(cmd)
+	}
+	{ // fmt
+		var in core.FmtIn
+		cmd := &cobra.Command{
+			Use:         "fmt",
+			Short:       "Rewrite stale names, assign missing identities and write the files in canonical form",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "fmt", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.Fmt(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing them")
+		group(root).AddCommand(cmd)
+	}
 }

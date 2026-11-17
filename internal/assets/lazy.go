@@ -27,7 +27,11 @@ type lazyDB struct {
 // session an agent that hits db.unavailable can run db_pull and retry. A
 // pull after the open makes the handle stale, so the next call reopens the
 // newest database.
-func (l *lazyDB) get(ctx context.Context) (*schemadb.DB, error) {
+func (l *lazyDB) get(ctx context.Context) (*schemadb.DB, error) { return l.getOr(ctx, true) }
+
+// getOr is get; with pull false a missing database is exit 4 at once,
+// whatever db.auto_pull says.
+func (l *lazyDB) getOr(ctx context.Context, pull bool) (*schemadb.DB, error) {
 	l.mu.Lock()
 	defer l.mu.Unlock()
 	gen := l.m.pulls.Load()
@@ -38,7 +42,7 @@ func (l *lazyDB) get(ctx context.Context) (*schemadb.DB, error) {
 		_ = l.db.Close()
 		l.db = nil
 	}
-	db, err := l.open(ctx)
+	db, err := l.open(ctx, pull)
 	if err != nil {
 		return nil, err
 	}
@@ -46,14 +50,14 @@ func (l *lazyDB) get(ctx context.Context) (*schemadb.DB, error) {
 	return db, nil
 }
 
-func (l *lazyDB) open(ctx context.Context) (*schemadb.DB, error) {
+func (l *lazyDB) open(ctx context.Context, pull bool) (*schemadb.DB, error) {
 	inst, err := l.m.installed()
 	if err != nil {
 		return nil, err
 	}
 	if len(inst) == 0 {
 		cfg := l.m.cfg
-		if !cfg.DB.AutoPull || cfg.DB.URL == "" || cfg.Offline {
+		if !pull || !cfg.DB.AutoPull || cfg.DB.URL == "" || cfg.Offline {
 			return nil, schemadb.NotInstalled().Err()
 		}
 		if _, err := l.m.DBPull(ctx, core.DBPullQuery{}); err != nil {
@@ -87,6 +91,16 @@ func (l *lazyDB) Show(ctx context.Context, id string) (core.SchemaTerm, error) {
 		return core.SchemaTerm{}, err
 	}
 	return db.Show(ctx, id)
+}
+
+// Lookup implements core.SchemaDB. It never pulls a database: schema
+// checks in validate and apply must not reach the network.
+func (l *lazyDB) Lookup(ctx context.Context, ids []string) (core.TermSet, error) {
+	db, err := l.getOr(ctx, false)
+	if err != nil {
+		return core.TermSet{}, err
+	}
+	return db.Lookup(ctx, ids)
 }
 
 func (l *lazyDB) Tree(ctx context.Context, q core.TreeQuery) (core.SchemaTreeOut, error) {

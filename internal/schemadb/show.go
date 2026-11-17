@@ -15,6 +15,31 @@ import (
 )
 
 // Show implements core.SchemaDB.
+// Lookup implements core.SchemaDB: which of ids the database has.
+func (db *DB) Lookup(ctx context.Context, ids []string) (core.TermSet, error) {
+	out := core.TermSet{Version: db.meta[MetaSchemaOrg], Found: map[string]bool{}}
+	for start := 0; start < len(ids); start += 500 {
+		chunk := ids[start:min(start+500, len(ids))]
+		args := make([]any, len(chunk))
+		for i, id := range chunk {
+			args[i] = id
+		}
+		q := `SELECT id FROM terms WHERE id IN (?` + strings.Repeat(",?", len(chunk)-1) + `)`
+		rows, err := db.sql.QueryContext(ctx, q, args...)
+		if err != nil {
+			return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
+		}
+		found, err := scanIDs(rows)
+		if err != nil {
+			return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
+		}
+		for _, id := range found {
+			out.Found[id] = true
+		}
+	}
+	return out, nil
+}
+
 func (db *DB) Show(ctx context.Context, id string) (core.SchemaTerm, error) {
 	t := core.SchemaTerm{
 		Parents: []core.TermRef{}, Properties: []core.PropertyRef{}, Inherited: []core.InheritedProperties{},

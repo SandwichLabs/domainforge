@@ -47,7 +47,7 @@ func Load(fsys fs.FS) (*Project, error) {
 		return nil, err
 	}
 	if len(l.probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: l.probs}
+		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: capProblems(l.probs)}
 	}
 	p.loaded, p.notes = l.hashes, l.notes
 	return p, nil
@@ -145,7 +145,7 @@ func idOf(uri string) string {
 
 func notAProject(why string) *contract.Error {
 	return contract.Fail(contract.ExitNotFound, CodeProjectNotFound,
-		"not a DomainForge project: "+why, "domainforge init")
+		"not a DomainForge project: "+why, "domainforge init <name>")
 }
 
 func (l *loader) glossary() ([]*Term, error) {

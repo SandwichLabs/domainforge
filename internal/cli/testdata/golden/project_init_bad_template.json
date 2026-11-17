@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "init.bad_template",
+      "severity": "error",
+      "message": "there is no template \"ddd\"; templates: blank",
+      "hint": "domainforge init Checkout"
+    }
+  ],
+  "next": []
+}

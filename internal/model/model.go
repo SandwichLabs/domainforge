@@ -9,6 +9,7 @@
 package model
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -259,4 +260,15 @@ func IsRequirementID(s string) bool {
 		}
 	}
 	return true
+}
+
+// Files lists the files the project was loaded from (or last written), in
+// path order. It is empty for a project built in memory.
+func (p *Project) Files() []string {
+	out := make([]string, 0, len(p.loaded))
+	for name := range p.loaded {
+		out = append(out, name)
+	}
+	slices.Sort(out)
+	return out
 }

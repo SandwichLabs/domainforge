@@ -1,0 +1,25 @@
+Would create the project Checkout (namespace com.example.shop, schema.org 29.0).
+Would write 3 files:
+  create  domainforge.yaml   +6 -0
+  create  glossary.yaml      +1 -0
+  create  requirements.yaml  +1 -0
+
+--- /dev/null
++++ b/domainforge.yaml
+@@ -0,0 +1,6 @@
++project:
++  name: Checkout
++  namespace: com.example.shop
++  schemaorg_version: "29.0"
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.shop#01M3250V001S1D9JQ8GS4GHR5R
+
+--- /dev/null
++++ b/glossary.yaml
+@@ -0,0 +1 @@
++terms: []
+
+--- /dev/null
++++ b/requirements.yaml
+@@ -0,0 +1 @@
++requirements: []

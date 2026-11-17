@@ -35,7 +35,9 @@ internal/
   embed/              Embedder seam, prompt formats, Fake for tests
   embed/openai/       OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
-  model/              project model: types, ULIDs, meta URIs, load/save of the YAML project, resolve, validate; plain Go
+  model/              project model: types, ULIDs, meta URIs, load/save of the YAML project, resolve, validate,
+                      the apply/export document (document.go); plain Go
+  diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   store/              native core.Files: os.Root; WriteFile creates parent dirs, Rename replaces (!js)
 tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
@@ -53,13 +55,15 @@ scripts/              wasm-smoke.mjs
   - `jsonschema` is the description, reused as the CLI flag usage.
   - `arg` binds a positional argument (strings only).
   - `flag` and `short` bind a flag.
+  - `file` (strings only) binds a flag that takes a path: the generated command reads that file, or stdin for `-`, into the field (`readFileFlag` in `internal/cli/file.go`), while MCP takes the content itself. `apply -f` is the example. Core never reads the OS filesystem or stdin.
 
-  Every field needs `arg` or `flag`, so the CLI and MCP surfaces cannot drift apart.
+  Every field needs `arg`, `flag` or `file`, so the CLI and MCP surfaces cannot drift apart.
 - Defaults and validation live in core, not in tags, so the CLI and MCP agree. Zero means unset; a field whose zero value is meaningful must be a pointer.
 - Platform differences come in through seams in `core.Deps`:
   - `Schema`: the local SQLite database natively, the hosted API in the browser. Opened lazily.
   - `Assets`: installs the database and model natively; nil in the browser.
   - `Files`: `os.Root` natively, OPFS in the browser. Opened lazily, on first use.
+  - `IDs`: mints ULIDs for new model elements; nil is the system clock and crypto/rand. Tests pass a seeded source (`cli.Options.IDs`), shared by every command in one test or two runs mint the same IDs.
 - `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP and asserts the JSON is identical.
 
 **Wasm**
@@ -99,7 +103,12 @@ These follow Slaw (`../vibe`) and deli:
 - `Plan` is pure (works on a `Clone`, mints nothing) and checks every write against the load baseline: it never removes a file `Load` did not read and conflicts (`model.conflict`, exit 5) rather than overwrite one changed since. `Commit(p, fsys, plan)` applies a plan and updates `p` (also after a partial failure, so a retry works); `Save` is AssignIDs + Plan + Commit. Writes are temp file + `Rename`, all before removes. A project written elsewhere needs `Detach()` first.
 - Identity is the URI fragment (ULID; `REQ-nnn` for requirements). `AssignIDs` mints them from a `model.IDs` (`Save` calls it); tests use a fixed clock and a seeded ChaCha8.
 - Renames go through `RenameObject`/`RenameContext`/`RenameField`/`RenameTerm`, which resolve first; `RewriteStaleNames` is only for hand renames already recorded in `meta.refs`.
-- Editing the example by hand: write it without `meta:` changes, then load and save it once (`model.Load` + `model.Save` with `model.SystemULIDs()`) so `meta:` stays canonical.
+- Editing the example by hand: write it without `meta:` changes, then load and save it once (`model.Load` + `model.Save` with `model.SystemULIDs()`, or `domainforge fmt --project examples/checkout`) so `meta:` stays canonical.
+- The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go`. Writes go Plan, then Commit of the same plan (dry runs stop after Plan and return diffs from `internal/diff`). Apply is `ParseDocument` + `ApplyDocument` (on a clone; renames first through the `Rename*` helpers) + `AssignIDs` + `validateProject` + Plan/Commit.
+- Writes refuse only structural errors (`model.BlocksWrite`: parse, names, duplicates, `model.invalid`, `model.invalid_type`); semantic errors (unknown type, context, requirement, schema term) ride along with `ok: true`. `validate` exits 1 on any error. A failed operation's envelope has `data: null`.
+- Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
+- In apply documents null means absent (`decoder.docMapping`); in project files null and absent both read as empty.
+- YAML aliases of lists or mappings are refused at parse (`decoder.scalarAliasesOnly`): reading expands every use, so nested ones are a memory bomb. Never make `deref` follow a collection alias.
 
 ## Things that are easy to get wrong here
 

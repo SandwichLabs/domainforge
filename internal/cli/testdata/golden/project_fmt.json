@@ -1,0 +1,12 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "renamed": 0,
+    "files": []
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

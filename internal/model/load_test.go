@@ -38,7 +38,7 @@ func TestLoad_RefusesADirectoryThatIsNotAProject(t *testing.T) {
 			require.Error(t, err)
 			assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
 			assert.Equal(t, CodeProjectNotFound, contract.ProblemsOf(err)[0].Code)
-			assert.Equal(t, "domainforge init", contract.ProblemsOf(err)[0].Hint)
+			assert.Equal(t, "domainforge init <name>", contract.ProblemsOf(err)[0].Hint)
 		})
 	}
 }

@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "project.not_found",
+      "severity": "error",
+      "message": "not a DomainForge project: there is no domainforge.yaml here",
+      "hint": "domainforge init <name>"
+    }
+  ],
+  "next": []
+}
