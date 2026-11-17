@@ -4,7 +4,7 @@ go 1.27.4
 
 require (
 	github.com/ardanlabs/kronk v1.33.2
-	github.com/hybridgroup/yzma v1.32.1-0.20261112142555-540b07212c2b
+	github.com/hybridgroup/yzma v1.33.0
 	github.com/klauspost/compress v1.20.4
 	github.com/modelcontextprotocol/go-sdk v1.8.0
 	github.com/spf13/cobra v1.10.2
