@@ -36,7 +36,8 @@ internal/
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
   store/              project files (phase 2); today only the os.Root Files seam (!js)
 tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
-tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>.db.zst, manifest.json}
+tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
+deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spikes/kronk/         separate module: in-process embedding spike
 scripts/              wasm-smoke.mjs
 ```
@@ -91,6 +92,8 @@ These follow Slaw (`../vibe`) and deli:
 
 - Editing `zz_*_gen.go` by hand: change `tools/opgen` or the operation table instead.
 - Opening project files or the database in `PersistentPreRunE`: `version` must work outside any project and without a database.
-- `embed.device: auto` lets Kronk pick a GPU bundle (1.2 GB for ROCm); use `cpu` when testing locally.
+- `embed.device` defaults to `cpu`. `auto` lets Kronk pick a GPU bundle (1.2 GB for ROCm) and is untested end to end.
+- `db.url` defaults to the real bucket (`config.DefaultDBURL`), and `db.auto_pull` is on: anything that builds an `assets.Manager` from default config in a test reaches the network. Set `DB.URL` explicitly in tests.
+- Published database files are named by hash (`schemaorg-<v>-<sha12>.db.zst`) and cached for a year. Never overwrite one; `task db:publish` merges the live manifest and uploads it last.
 - Treating a nil slice in an envelope as fine: problems and next must be `[]`, and data is `null` only on failure.
 - The plan's `specforge` names: use `domainforge`, `DOMAINFORGE_*` and `domainforge.yaml`.

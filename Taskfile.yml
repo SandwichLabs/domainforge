@@ -9,6 +9,9 @@ vars:
   DATE:
     sh: date -u +%Y-%m-%dT%H:%M:%SZ
   PKG: github.com/SandwichLabs/domainforge/internal/buildinfo
+  DB_URL: https://domainforge.sandwichlabs.dev/data  # config.DefaultDBURL
+  BUCKET: domainforge-data
+  WRANGLER: CLOUDFLARE_API_TOKEN="$CLOUDFLARE_TOKEN" npx -y wrangler@4.156.0
   LDFLAGS: -s -w -X {{.PKG}}.version={{.VERSION}} -X {{.PKG}}.commit={{.COMMIT}} -X {{.PKG}}.date={{.DATE}}
   WASM_EXEC:
     sh: echo "$(go env GOROOT)/lib/wasm/wasm_exec.js"
@@ -110,6 +113,35 @@ tasks:
     desc: "Build the schema.org database into dist/db (MODEL=path/to/model.gguf, or KEYWORD_ONLY=1)"
     cmds:
       - go run ./tools/dbbuild -out dist/db -lib-dir .cache/llama.cpp {{if .KEYWORD_ONLY}}-keyword-only{{else}}-model "{{.MODEL}}"{{end}}
+
+  # Publishing. Credentials come from .env (CLOUDFLARE_ACCOUNT_ID,
+  # CLOUDFLARE_TOKEN), which is git-ignored; wrangler reads CLOUDFLARE_API_TOKEN.
+  db:publish:
+    desc: "Build the database, merged with the live manifest, and upload it to the data bucket (MODEL=path/to/model.gguf)"
+    dotenv: [.env]
+    requires:
+      vars: [MODEL]
+    vars:
+      OUT: dist/publish
+    cmds:
+      - rm -rf {{.OUT}}
+      - go run ./tools/dbbuild -out {{.OUT}} -lib-dir .cache/llama.cpp -model "{{.MODEL}}" -base-manifest {{.DB_URL}}/v1/manifest.json
+      - for f in {{.OUT}}/v1/*.db.zst; do {{.WRANGLER}} r2 object put "{{.BUCKET}}/v1/$(basename "$f")" --file "$f" --content-type application/zstd --remote; done
+      - '{{.WRANGLER}} r2 object put "{{.BUCKET}}/v1/manifest.json" --file {{.OUT}}/v1/manifest.json --content-type application/json --remote'
+      - curl -fsS {{.DB_URL}}/v1/manifest.json
+
+  data:bucket:
+    desc: "Create the R2 bucket behind db.url (once)"
+    dotenv: [.env]
+    cmds:
+      - '{{.WRANGLER}} r2 bucket create {{.BUCKET}}'
+
+  data:deploy:
+    desc: "Deploy the Worker that serves the bucket at db.url"
+    dotenv: [.env]
+    dir: deploy/data
+    cmds:
+      - '{{.WRANGLER}} deploy'
 
   spike:kronk:
     desc: "Run the Kronk embedding spike (needs MODEL=path/to/model.gguf)"
