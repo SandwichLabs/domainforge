@@ -120,9 +120,13 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 	if target != nil {
 		forRef = strings.TrimPrefix(target.label(), target.kind+" ")
 		// The first hit of the kind the target maps to: a property for a
-		// field, a type for an object.
+		// field, a type or enumeration (not a data type) for an object.
 		for _, h := range hits {
-			if (h.Kind == "property") == (target.kind == KindField) && h.Kind != "member" {
+			suits := h.Kind == "type" || h.Kind == "enumeration"
+			if target.kind == KindField {
+				suits = h.Kind == "property"
+			}
+			if suits {
 				next = append(next, "domainforge schema map "+quote(forRef)+" "+h.ID)
 				break
 			}

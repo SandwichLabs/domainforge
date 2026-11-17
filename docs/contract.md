@@ -125,7 +125,14 @@ behave alike:
   that plan and the plan after the change are written. Other pending
   normalisation (a comment written by hand, a field with no identity yet,
   a hand rename) is left for `fmt` and reported once as `model.pending_fmt`
-  (info, hint `domainforge fmt`). A file both touch gets both.
+  (info, hint `domainforge fmt`). A file both touch gets both. Pending
+  moves are coupled: when the edit writes or removes a path a hand-renamed
+  element still lives at (or its context's `context.yaml`), the move that
+  rehomes the element is written too, as is any file whose newly written
+  identity a written file refers to. As a safety net the narrowed write
+  is loaded in memory first; if any element the files held would be lost
+  without the change having removed it, the edit is refused with
+  `model.conflict` (exit 5, hint `domainforge fmt`) and nothing is written.
 - **`action`** says whether the change altered the model: `unchanged` when
   it did not (an add with `--if-not-exists` of an existing element, an edit
   to the current values), whatever else is pending.
@@ -201,8 +208,8 @@ for `--mode semantic` then fails with exit 4 instead.
 `--for Context.Object` (or `Context.Object.field`) names what the search is
 for: the target must exist (`model.not_found`, exit 3), it is recorded in
 the result (`for`), and `next` gets a `schema map` step for the first hit
-of the kind the target maps to (a type for an object, a property for a
-field).
+of the kind the target maps to (a type or enumeration for an object, never
+a data type; a property for a field).
 
 The weights come from ten queries in `internal/schemadb/eval_test.go` (run
 it against a real database and model). Top-3 accuracy: hybrid 9/10,

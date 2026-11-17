@@ -2,6 +2,8 @@ package model
 
 import (
 	"context"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -132,4 +134,38 @@ func TestFindByFragment(t *testing.T) {
 	assert.Equal(t, "Order", term.Name)
 	c, o, f, term = FindByFragment(p, "")
 	assert.True(t, c == nil && o == nil && f == nil && term == nil)
+}
+
+// With a hand rename pending, an edit that writes the renamed element's
+// old path keeps the move that rehomes it (Narrow couples them), and Lost
+// notices a plan that would drop it.
+func TestNarrow_KeepsTheMoveOfAHandRename(t *testing.T) {
+	_, tree := loadExample(t)
+	tree["contexts/ordering/objects/money.yaml"] = strings.Replace(tree["contexts/ordering/objects/money.yaml"], "name: Money\n", "name: Cash\n", 1)
+	fsys := newMemFS(tree)
+	p, err := Load(fsys)
+	require.NoError(t, err)
+	onDisk := Identities(p)
+	RefreshURIs(p)
+	require.NoError(t, AssignIDs(p, testIDs()))
+	base, err := Plan(Clone(p), fsys)
+	require.NoError(t, err)
+	ordering := ContextNamed(p, "Ordering")
+	ordering.Objects = append(ordering.Objects, &Object{Name: "Money", Kind: KindValueObject})
+	require.NoError(t, AssignIDs(p, testIDs()))
+	full, err := Plan(p, fsys)
+	require.NoError(t, err)
+
+	narrowed, _ := Narrow(full, base)
+	assert.Contains(t, ops(narrowed), "create contexts/ordering/objects/cash.yaml")
+	lost, err := narrowed.Lost(fsys, onDisk)
+	require.NoError(t, err)
+	assert.Empty(t, lost)
+
+	// Without the coupled move, Cash would be overwritten: Lost says so.
+	broken := *narrowed
+	broken.Files = slices.DeleteFunc(slices.Clone(narrowed.Files), func(c Change) bool { return c.Path == "contexts/ordering/objects/cash.yaml" })
+	lost, err = broken.Lost(fsys, onDisk)
+	require.NoError(t, err)
+	assert.Contains(t, lost, "object Cash")
 }

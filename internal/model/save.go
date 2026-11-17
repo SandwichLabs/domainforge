@@ -11,6 +11,7 @@ import (
 	"regexp"
 	"slices"
 	"strings"
+	"testing/fstest"
 
 	"go.yaml.in/yaml/v3"
 
@@ -900,6 +901,27 @@ func renderField(f *Field) *yaml.Node {
 // baseline keeps the old hash of every file it leaves alone. dropped is how
 // many of ch's files were left out.
 func Narrow(ch, base *Changes) (narrowed *Changes, dropped int) {
+	kept, left := splitIncidental(ch, base)
+	kept, left = pullIn(kept, left, coupledTo(base))
+	out := &Changes{Files: kept, source: ch.source, next: ch.next, baseline: maps.Clone(ch.baseline)}
+	for _, c := range left {
+		dropped++
+		switch c.Op {
+		case OpCreate:
+			delete(out.baseline, c.Path)
+		case OpMove:
+			delete(out.baseline, c.Path)
+			out.baseline[c.From] = hashOf(c.Old)
+		default:
+			out.baseline[c.Path] = hashOf(c.Old)
+		}
+	}
+	return out, dropped
+}
+
+// splitIncidental separates ch's changes into those that differ from base
+// (kept) and those base makes as well (left).
+func splitIncidental(ch, base *Changes) (kept, left []Change) {
 	type outcome struct {
 		data    []byte
 		removed bool
@@ -920,8 +942,7 @@ func Narrow(ch, base *Changes) (narrowed *Changes, dropped int) {
 		got, ok := baseOut[path]
 		return ok && got.removed == want.removed && bytes.Equal(got.data, want.data)
 	}
-	out := &Changes{Files: []Change{}, source: ch.source, next: ch.next, baseline: maps.Clone(ch.baseline)}
-	var kept, left []Change
+	kept = []Change{}
 	for _, c := range ch.Files {
 		var incidental bool
 		switch c.Op {
@@ -938,14 +959,51 @@ func Narrow(ch, base *Changes) (narrowed *Changes, dropped int) {
 			kept = append(kept, c)
 		}
 	}
-	// A kept file may refer (meta.refs) to an identity that only a left-out
-	// file would write for the first time (an element of a hand-written
-	// file, given its identity in memory): keep that file too, until no
-	// kept file refers to an identity left unwritten.
+	return kept, left
+}
+
+// coupledTo returns whether a left-out change rehomes an element that the
+// kept changes would otherwise clobber. Moves are coupled: when base moves
+// an element's file away from a path (a hand rename, normalised) and a kept
+// change writes or removes that path, or the context.yaml of the directory
+// it moves out of, the change that writes the element's new file goes too.
+// Otherwise the edit would overwrite the renamed element, or leave its
+// objects in a directory that now belongs to another context.
+func coupledTo(base *Changes) func(c Change, kept []Change) bool {
+	vacated := map[string]string{} // base move source -> its destination
+	for _, c := range base.Files {
+		if c.Op == OpMove {
+			vacated[c.From] = c.Path
+		}
+	}
+	touches := func(kept []Change, path string) bool {
+		return slices.ContainsFunc(kept, func(k Change) bool { return path != "" && (k.Path == path || k.From == path) })
+	}
+	return func(c Change, kept []Change) bool {
+		for from, to := range vacated {
+			if to != c.Path {
+				continue
+			}
+			ctxFile := ""
+			if parts := strings.Split(from, "/"); len(parts) >= 3 && parts[0] == ContextsDir {
+				ctxFile = ContextsDir + "/" + parts[1] + "/context.yaml"
+			}
+			if touches(kept, from) || touches(kept, ctxFile) {
+				return true
+			}
+		}
+		return false
+	}
+}
+
+// pullIn moves left-out changes into kept until stable: a coupled move, or
+// a file that newly writes an identity a kept file refers to (meta.refs to
+// an element of a hand-written file, given its identity in memory).
+func pullIn(kept, left []Change, coupled func(Change, []Change) bool) ([]Change, []Change) {
 	for changed := true; changed; {
 		changed = false
 		for i := 0; i < len(left); i++ {
-			if refersTo(kept, newFragments(left[i])) {
+			if refersTo(kept, newFragments(left[i])) || coupled(left[i], kept) {
 				kept = append(kept, left[i])
 				left = append(left[:i], left[i+1:]...)
 				i--
@@ -954,20 +1012,7 @@ func Narrow(ch, base *Changes) (narrowed *Changes, dropped int) {
 		}
 	}
 	slices.SortFunc(kept, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
-	out.Files = append(out.Files, kept...)
-	for _, c := range left {
-		dropped++
-		switch c.Op {
-		case OpCreate:
-			delete(out.baseline, c.Path)
-		case OpMove:
-			delete(out.baseline, c.Path)
-			out.baseline[c.From] = hashOf(c.Old)
-		default:
-			out.baseline[c.Path] = hashOf(c.Old)
-		}
-	}
-	return out, dropped
+	return kept, left
 }
 
 // fragmentRE matches the ULID fragment of a meta URI.
@@ -994,4 +1039,58 @@ func refersTo(files []Change, fragments []string) bool {
 		}
 	}
 	return false
+}
+
+// Identities lists the identities p's elements carry (contexts, objects,
+// fields, terms; ULIDs only), each with a label for messages.
+func Identities(p *Project) map[string]string {
+	out := map[string]string{}
+	for _, c := range claims(p) {
+		if IsULID(*c.id) && c.what != "the project" {
+			out[*c.id] = c.what
+		}
+	}
+	return out
+}
+
+// Lost loads the project as it would be on disk after ch (the files ch
+// was planned from, with ch applied) and returns the labels of the
+// identities in want that it no longer has, sorted. Edit commands check a
+// narrowed plan with it: an element that neither the change removed nor
+// the write keeps would be destroyed.
+func (c *Changes) Lost(fsys fs.FS, want map[string]string) ([]string, error) {
+	files := fstest.MapFS{}
+	for name := range c.source.loaded {
+		data, err := readOptional(fsys, name)
+		if err != nil {
+			return nil, err
+		}
+		if data != nil {
+			files[name] = &fstest.MapFile{Data: data}
+		}
+	}
+	for _, ch := range c.Files {
+		switch ch.Op {
+		case OpDelete:
+			delete(files, ch.Path)
+		case OpMove:
+			delete(files, ch.From)
+			files[ch.Path] = &fstest.MapFile{Data: ch.Data}
+		default:
+			files[ch.Path] = &fstest.MapFile{Data: ch.Data}
+		}
+	}
+	after, err := Load(files)
+	if err != nil {
+		return nil, err
+	}
+	have := Identities(after)
+	var lost []string
+	for id, label := range want {
+		if _, ok := have[id]; !ok {
+			lost = append(lost, label)
+		}
+	}
+	slices.Sort(lost)
+	return lost, nil
 }

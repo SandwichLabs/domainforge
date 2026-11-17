@@ -140,6 +140,7 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	}
 	var base *model.Project
 	var before []contract.Problem
+	onDisk := model.Identities(p) // the identities the files hold now
 	if !opts.all {
 		model.RefreshURIs(p)
 		if err := model.AssignIDs(p, idSource(d)); err != nil {
@@ -177,6 +178,9 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 		}
 		var dropped int
 		if ch, dropped = model.Narrow(ch, baseCh); dropped > 0 {
+			if err := checkNothingLost(files, ch, onDisk, model.Identities(p)); err != nil {
+				return nil, err
+			}
 			introduced = append(introduced, contract.Problem{
 				Code: CodePendingFmt, Severity: contract.SeverityInfo,
 				Message: fmt.Sprintf("%d other %s would change on a full write (hand edits, missing identities or stale names); this edit leaves %s alone",
@@ -210,6 +214,29 @@ confirmed:
 	e := &edited{p: p, files: changes, problems: introduced, changed: changed}
 	e.totals.Errors, e.totals.Warnings, e.totals.Info = countSeverities(after)
 	return e, nil
+}
+
+// checkNothingLost is the safety net under narrowing: once the narrowed
+// plan is written, every element the files held must still be there,
+// unless the change itself removed it. Otherwise the edit would destroy
+// work that only a full write (fmt) handles right, so it is refused.
+func checkNothingLost(files Files, ch *model.Changes, onDisk, kept map[string]string) error {
+	want := map[string]string{}
+	for id, label := range onDisk {
+		if _, ok := kept[id]; ok {
+			want[id] = label
+		}
+	}
+	lost, err := ch.Lost(files, want)
+	if err != nil {
+		return err
+	}
+	if len(lost) == 0 {
+		return nil
+	}
+	return contract.Fail(contract.ExitConflict, model.CodeConflict,
+		"this edit would lose "+strings.Join(lost, ", ")+": the project has changes only a full write handles (a rename by hand?); nothing was written",
+		"domainforge fmt")
 }
 
 // sameModel compares two projects as their JSON: names, values, identities

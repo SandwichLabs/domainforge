@@ -212,6 +212,13 @@ func TestSchemaSearch_For(t *testing.T) {
 	r = p.run("schema", "search", "order", "--for", "Ordering.Order", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	assert.Contains(t, envelope(t, r).Next, "domainforge schema map Ordering.Order schema:Order")
+	// A data type (schema:Date) is never proposed for an object.
+	r = p.run("schema", "search", "date", "--for", "Ordering.Order", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Contains(t, string(envelope(t, r).Data), `"id": "schema:Date"`)
+	for _, n := range envelope(t, r).Next {
+		assert.NotContains(t, n, "schema map Ordering.Order schema:Date")
+	}
 	r = p.run("schema", "search", "order", "--for", "Ordering.Nope", "--json")
 	assert.Equal(t, contract.ExitNotFound, r.code)
 }
@@ -223,4 +230,51 @@ func TestFieldMv_QualifiedTarget(t *testing.T) {
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	r = p.run("object", "field", "mv", "Ordering.Order.placedAt", "--after", "Ordering.Money.amount", "--json")
 	assert.Equal(t, contract.ExitUsage, r.code)
+}
+
+// A pending hand rename survives an edit that reuses the old name: the
+// renamed element keeps its identity, fields and references.
+func TestEdit_PendingHandRenameSurvives(t *testing.T) {
+	handRename := func(t *testing.T, rel, old, new string) *project {
+		dir := copyExample(t)
+		path := filepath.Join(dir, rel)
+		data, err := os.ReadFile(path)
+		require.NoError(t, err)
+		writeFile(t, path, strings.Replace(string(data), old, new, 1))
+		return newProject(t, dir)
+	}
+
+	t.Run("object", func(t *testing.T) {
+		p := handRename(t, "contexts/ordering/objects/money.yaml", "name: Money\n", "name: Cash\n")
+		r := p.run("object", "add", "Ordering.Money", "--kind", "value_object", "--json")
+		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		show := p.run("object", "show", "Ordering.Cash", "--json")
+		require.Equal(t, contract.ExitOK, show.code, show.stdout)
+		var cash core.ObjectShowOut
+		require.NoError(t, json.Unmarshal(envelope(t, show).Data, &cash))
+		assert.Equal(t, "df://com.example.checkout/ordering/Cash#01M7N59SS620QHFB5GH7HC54W6", cash.URI, "same identity")
+		assert.Len(t, cash.Fields, 2)
+		assert.Len(t, cash.ReferencedBy, 4, "its referrers still resolve to it")
+		show = p.run("object", "show", "Ordering.Money", "--json")
+		require.Equal(t, contract.ExitOK, show.code, show.stdout)
+	})
+
+	t.Run("context", func(t *testing.T) {
+		p := handRename(t, "contexts/payments/context.yaml", "name: Payments\n", "name: Billing\n")
+		r := p.run("context", "add", "Payments", "--json")
+		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		show := p.run("context", "show", "Billing", "--json")
+		require.Equal(t, contract.ExitOK, show.code, show.stdout)
+		var billing core.ContextShowOut
+		require.NoError(t, json.Unmarshal(envelope(t, show).Data, &billing))
+		assert.Equal(t, "Charging customers and recording the result.", billing.Description)
+		assert.Equal(t, "df://com.example.checkout/billing#01M7N59SS6FH7BVE5QFTJFVX4N", billing.URI, "same identity")
+		require.Len(t, billing.Relations, 1)
+		assert.Equal(t, "Ordering", billing.Relations[0].To)
+		require.Len(t, billing.Objects, 1)
+		assert.Equal(t, "Payment", billing.Objects[0].Name)
+		show = p.run("context", "show", "Payments", "--json")
+		require.Equal(t, contract.ExitOK, show.code, show.stdout)
+		assert.Contains(t, string(envelope(t, show).Data), `"objects": []`)
+	})
 }
