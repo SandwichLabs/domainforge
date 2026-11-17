@@ -364,8 +364,29 @@ func putMeta(m, meta *yaml.Node) {
 	m.Content = append(m.Content, k, meta)
 }
 
-// encode writes a node as a YAML document with two-space indentation.
+// encode writes a node as a YAML document with two-space indentation. A
+// large block mapping is encoded in parts (encodeChunked): the YAML
+// encoder keeps every event of a document until it is done, several
+// hundred bytes per scalar, so one object file with thousands of rule
+// cases would hold hundreds of megabytes at once.
 func encode(n *yaml.Node) ([]byte, error) {
+	return encodeChunked(n, chunkNodes)
+}
+
+// encodeChunked is encode, splitting collections of more than limit nodes.
+func encodeChunked(n *yaml.Node, limit int) ([]byte, error) {
+	if n.Kind == yaml.MappingNode {
+		ch := &chunker{sizes: map[*yaml.Node]int{}, limit: limit}
+		if ch.size(n) > limit && ch.descends(n) {
+			if out, ok := ch.encode(n); ok {
+				return out, nil
+			}
+		}
+	}
+	return encodeWhole(n)
+}
+
+func encodeWhole(n *yaml.Node) ([]byte, error) {
 	var buf bytes.Buffer
 	enc := yaml.NewEncoder(&buf)
 	enc.SetIndent(2)
@@ -376,6 +397,175 @@ func encode(n *yaml.Node) ([]byte, error) {
 		return nil, fmt.Errorf("encode yaml: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// chunkNodes is the most nodes encode hands the YAML encoder at once
+// (where the structure allows splitting).
+const chunkNodes = 4096
+
+// chunker encodes a block mapping in parts with the bytes one encode of the
+// whole would give. Each part (a mapping pair or a sequence item) is
+// encoded inside copies of its ancestors that hold only it, so the encoder
+// sees the same nesting; then the lines the ancestors contribute, already
+// written by an earlier part, are cut. In block style each ancestor key
+// whose value is a collection is exactly one line ("rules:", or "- tests:"
+// when it is the first key of a sequence item), and a later key of a
+// sequence item gets its "- " replaced by spaces. Only plain block
+// collections without comments are split; anything unexpected falls back
+// to one encode.
+type chunker struct {
+	out     bytes.Buffer
+	sizes   map[*yaml.Node]int
+	limit   int
+	parts   int // encodes made, for tests
+	maxPart int // the most nodes one part held, for tests
+	path    []step
+	bad     bool
+}
+
+// step is one ancestor of a part: a mapping and the key the part is under,
+// or a sequence (key nil) the part is an item of.
+type step struct {
+	parent, key *yaml.Node
+}
+
+func (c *chunker) size(n *yaml.Node) int {
+	if s, ok := c.sizes[n]; ok {
+		return s
+	}
+	s := 1
+	for _, k := range n.Content {
+		s += c.size(k)
+	}
+	c.sizes[n] = s
+	return s
+}
+
+// descends reports whether n is a collection the chunker may split.
+func (c *chunker) descends(n *yaml.Node) bool {
+	if (n.Kind != yaml.MappingNode && n.Kind != yaml.SequenceNode) || len(n.Content) == 0 ||
+		n.Style&yaml.FlowStyle != 0 || n.Anchor != "" || hasComment(n) {
+		return false
+	}
+	if n.Kind == yaml.MappingNode {
+		for i := 0; i < len(n.Content); i += 2 {
+			if k := n.Content[i]; k.HeadComment != "" || k.FootComment != "" {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// throughKey reports whether the chunker may descend into the value under
+// k: the encoder writes k as one plain line, not a complex ("? ") key, and
+// with no comment.
+func throughKey(k *yaml.Node) bool {
+	return k.Kind == yaml.ScalarNode && k.Style == 0 && !hasComment(k) && len(k.Value) <= 64 &&
+		!strings.ContainsAny(k.Value, "\n:#'\"")
+}
+
+func hasComment(n *yaml.Node) bool {
+	return n.HeadComment != "" || n.LineComment != "" || n.FootComment != ""
+}
+
+func (c *chunker) encode(root *yaml.Node) ([]byte, bool) {
+	c.container(root, 0, false)
+	if c.bad {
+		return nil, false
+	}
+	return c.out.Bytes(), true
+}
+
+// container writes the parts of n, a mapping or a sequence whose ancestors
+// are c.path. skip is how many ancestor lines its first part must cut,
+// and dedash whether the first line it writes is a later key of a sequence
+// item (its "- " becomes spaces).
+func (c *chunker) container(n *yaml.Node, skip int, dedash bool) {
+	keys := 0 // every ancestor key is one line, written by the first part
+	for _, s := range c.path {
+		if s.key != nil {
+			keys++
+		}
+	}
+	inItem := n.Kind == yaml.MappingNode && len(c.path) > 0 && c.path[len(c.path)-1].key == nil
+	stride := 1
+	if n.Kind == yaml.MappingNode {
+		stride = 2
+	}
+	for i := 0; i < len(n.Content) && !c.bad; i += stride {
+		s, d := skip, dedash
+		if i > 0 {
+			s, d = keys, n.Kind == yaml.MappingNode && inItem
+		}
+		child := n.Content[i+stride-1]
+		var key *yaml.Node
+		if stride == 2 {
+			key = n.Content[i]
+		}
+		// Descend into a large block collection: a mapping's value, or a
+		// sequence's mapping item (not a sequence in a sequence).
+		if c.size(child) > c.limit && c.descends(child) &&
+			(child.Kind == yaml.MappingNode || key != nil) && (key == nil || throughKey(key)) {
+			c.path = append(c.path, step{parent: n, key: key})
+			c.container(child, s, d)
+			c.path = c.path[:len(c.path)-1]
+			continue
+		}
+		c.part(n, key, child, s, d)
+	}
+}
+
+// part encodes one pair (key set) or item of n inside its ancestors and
+// writes it, less the skip lines already written.
+func (c *chunker) part(n, key, child *yaml.Node, skip int, dedash bool) {
+	cur := shallow(n)
+	if key != nil {
+		cur.Content = []*yaml.Node{key, child}
+	} else {
+		cur.Content = []*yaml.Node{child}
+	}
+	for i := len(c.path) - 1; i >= 0; i-- {
+		s := c.path[i]
+		w := shallow(s.parent)
+		if s.key != nil {
+			w.Content = []*yaml.Node{s.key, cur}
+		} else {
+			w.Content = []*yaml.Node{cur}
+		}
+		cur = w
+	}
+	c.parts++
+	c.maxPart = max(c.maxPart, c.size(child))
+	data, err := encodeWhole(cur)
+	if err != nil {
+		c.bad = true
+		return
+	}
+	for range skip {
+		i := bytes.IndexByte(data, '\n')
+		if i < 0 {
+			c.bad = true
+			return
+		}
+		data = data[i+1:]
+	}
+	if dedash {
+		ind := len(data) - len(bytes.TrimLeft(data, " "))
+		if !bytes.HasPrefix(data[ind:], []byte("- ")) {
+			c.bad = true
+			return
+		}
+		data[ind] = ' '
+	}
+	c.out.Write(data)
+}
+
+// shallow copies a collection node without its content.
+func shallow(n *yaml.Node) *yaml.Node {
+	w := *n
+	w.Content = nil
+	return &w
 }
 
 // number reads an optional number (a field bound); absent and null are nil.

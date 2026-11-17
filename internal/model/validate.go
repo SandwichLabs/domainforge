@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"time"
 	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -131,6 +132,14 @@ type Options struct {
 	// Expressions checks rule and guard expressions and runs rule tests;
 	// nil skips them, with one rule.unchecked warning when there are any.
 	Expressions Expressions
+	// RuleBudget bounds running every rule case in one validation; zero
+	// is ValidateTimeout. Cases the budget does not reach are not run and
+	// are counted in one rule.unchecked warning.
+	RuleBudget time.Duration
+	// Cases, when set, remembers rule case outcomes (not run included)
+	// across validations of versions of one project, so an unchanged case
+	// is run once and comes out the same each time. nil runs every case.
+	Cases *CaseMemo
 }
 
 // Validate runs every check in the spec's validate table and returns the
@@ -162,7 +171,7 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 	}
 	v.checkRuleIDs()
 	v.checkGlossary()
-	v.checkExpressions(ctx, opts.Expressions)
+	v.checkExpressions(ctx, opts)
 	v.checkSchema(ctx, opts.Schema)
 	v.probs = append(v.probs, r.Problems()...)
 	v.probs = append(v.probs, p.notes...)

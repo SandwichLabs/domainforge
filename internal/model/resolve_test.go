@@ -267,3 +267,26 @@ func TestSave_CaseInsensitiveDiskKeepsFilesWhoseNameOnlyChangesCase(t *testing.T
 		assert.Equal(t, []string{want}, ops(ch))
 	}
 }
+
+// A copy and its original both renamed and moved by hand: nothing says
+// which is the copy, so the first in directory order keeps the identity,
+// and the warning names both files and how to choose the other.
+func TestResolve_UndecidedCopyNamesBothFiles(t *testing.T) {
+	_, tree := loadExample(t)
+	const orderFile = "contexts/ordering/objects/order.yaml"
+	src := tree[orderFile]
+	delete(tree, orderFile)
+	tree["contexts/ordering/objects/invoice.yaml"] = strings.Replace(src, "name: Order\n", "name: Invoice\n", 1)
+	tree["contexts/ordering/objects/purchase-order.yaml"] = strings.Replace(src, "name: Order\n", "name: PurchaseOrder\n", 1)
+	p, err := Load(newMemFS(tree))
+	require.NoError(t, err)
+	var found bool
+	for _, pr := range Resolve(p).Problems() {
+		if pr.Code == CodeDuplicateID && strings.HasPrefix(pr.Message, "object PurchaseOrder ") {
+			found = true
+			assert.Contains(t, pr.Message, "which object Invoice (contexts/ordering/objects/invoice.yaml) keeps")
+			assert.Equal(t, "domainforge fmt; if object PurchaseOrder is the original, first remove the meta: block from contexts/ordering/objects/invoice.yaml, the copy", pr.Hint)
+		}
+	}
+	assert.True(t, found)
+}

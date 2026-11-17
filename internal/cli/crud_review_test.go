@@ -464,3 +464,44 @@ func TestEdit_IdentityChangesAreNotNarrowed(t *testing.T) {
 		})
 	}
 }
+
+// A copy of order.yaml (Invoice) while the original is renamed by hand
+// (PurchaseOrder): neither meta URI path names its element, so the file
+// decides. order.yaml is the file …/Order names, so PurchaseOrder keeps
+// Order's identities and references; validate and fmt agree that
+// invoice.yaml is the copy.
+func TestCopyAndHandRename_FileNameDecidesWhichIsTheCopy(t *testing.T) {
+	const orderFile = "contexts/ordering/objects/order.yaml"
+	const orderID = "01M7N59SS6PXABNAHN5PTK0NJ3"
+	p := example(t)
+	data, err := os.ReadFile(filepath.Join(p.dir, orderFile))
+	require.NoError(t, err)
+	writeFile(t, filepath.Join(p.dir, "contexts/ordering/objects/invoice.yaml"), strings.Replace(string(data), "name: Order\n", "name: Invoice\n", 1))
+	writeFile(t, filepath.Join(p.dir, orderFile), strings.Replace(string(data), "name: Order\n", "name: PurchaseOrder\n", 1))
+
+	r := p.run("validate", "--json")
+	var dups int
+	for _, pr := range envelope(t, r).Problems {
+		if pr.Code == "meta.duplicate_id" {
+			dups++
+			assert.Contains(t, pr.Location, "invoice.yaml", pr.Message)
+			assert.Contains(t, pr.Message, "("+orderFile+") keeps", pr.Message)
+		}
+	}
+	assert.Positive(t, dups)
+
+	r = p.run("fmt", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	cleanAfter(t, p)
+	read := func(rel string) string {
+		b, err := os.ReadFile(filepath.Join(p.dir, rel))
+		require.NoError(t, err)
+		return string(b)
+	}
+	po := read("contexts/ordering/objects/purchase-order.yaml")
+	assert.Contains(t, po, "ordering/PurchaseOrder#"+orderID)
+	assert.Contains(t, po, "rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA")
+	assert.NotContains(t, read("contexts/ordering/objects/invoice.yaml"), orderID)
+	assert.Contains(t, read("contexts/ordering/objects/order-line.yaml"), "aggregate: PurchaseOrder\n")
+	assert.Contains(t, read("contexts/payments/objects/payment.yaml"), "type: ref Ordering.PurchaseOrder\n")
+}

@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"reflect"
+	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -47,6 +48,9 @@ type Deps struct {
 	// Expressions checks and evaluates rule and guard expressions; nil
 	// means CEL (internal/expr), the same natively and in the browser.
 	Expressions model.Expressions
+	// RuleBudget bounds running a validation's rule cases; zero means
+	// model.ValidateTimeout. Tests shorten it.
+	RuleBudget time.Duration
 	// IDs mints identities (ULIDs) for new model elements; nil means the
 	// wall clock and crypto/rand (model.SystemULIDs). Tests set a seeded
 	// source so output is deterministic.
