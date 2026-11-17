@@ -10,6 +10,11 @@ updates:
     open-pull-requests-limit: 5
     commit-message:
       prefix: "deps(go)"
+    # Kronk pins a matching llama.cpp build; bump both by hand after
+    # re-running the spike. Security updates still arrive.
+    ignore:
+      - dependency-name: github.com/ardanlabs/kronk
+      - dependency-name: github.com/hybridgroup/yzma
     groups:
       go-minor-patch:
         update-types: [minor, patch]

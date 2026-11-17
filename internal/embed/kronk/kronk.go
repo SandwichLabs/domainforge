@@ -32,6 +32,9 @@ type Options struct {
 	// Processor is the llama.cpp backend: "cpu", "metal", "cuda", "vulkan",
 	// "rocm"; "" or "auto" lets Kronk detect it.
 	Processor string
+	// LibVersion overrides the llama.cpp build Kronk pins (e.g. "b12283");
+	// empty keeps the pin.
+	LibVersion string
 	// Model is reported by Model(); its Dims is requested from the model.
 	Model embed.Model
 	// Log receives Kronk's progress messages; nil discards them.
@@ -40,6 +43,9 @@ type Options struct {
 
 func (o Options) libs() (*libs.Libs, error) {
 	opts := []libs.Option{libs.WithBasePath(o.LibDir)}
+	if o.LibVersion != "" {
+		opts = append(opts, libs.WithVersion(o.LibVersion))
+	}
 	if o.Processor != "" && o.Processor != "auto" {
 		p, err := download.ParseProcessor(o.Processor)
 		if err != nil {
@@ -88,7 +94,9 @@ func Install(ctx context.Context, o Options) (string, error) {
 	return tag.Version + "/" + l.Processor(), nil
 }
 
-// kronk.Init loads the shared libraries into the process; it can run once.
+// kronk.Init loads the shared libraries into the process and can only run
+// once, so which path was loaded is process state. This is the one exception
+// to "no package-level mutable state": it mirrors a process-wide fact.
 var (
 	initMu   sync.Mutex
 	initPath string

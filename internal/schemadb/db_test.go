@@ -81,7 +81,7 @@ func TestKeywordSearch(t *testing.T) {
 	assert.Equal(t, core.ModeKeyword, res.Mode)
 	require.NotEmpty(t, res.Hits)
 	assert.Equal(t, "schema:billingAddress", res.Hits[0].ID, "camel-case labels match split words")
-	assert.Equal(t, []string{"keyword"}, res.Hits[0].Signals)
+	assert.Equal(t, []string{"exact", "keyword"}, res.Hits[0].Signals)
 	assert.Equal(t, "property", res.Hits[0].Kind)
 }
 
@@ -95,7 +95,7 @@ func TestKeywordSearchIgnoresFTSSyntaxAndSuperseded(t *testing.T) {
 
 func TestHybridFusesBothSignals(t *testing.T) {
 	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
-	res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 5, Mode: core.ModeHybrid})
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "orders placed by a customer", Limit: 5, Mode: core.ModeHybrid})
 	require.NoError(t, err)
 	assert.Equal(t, core.ModeHybrid, res.Mode)
 	assert.Empty(t, res.Problems)
@@ -222,4 +222,58 @@ func TestSplitWords(t *testing.T) {
 	assert.Equal(t, "ordered Item", SplitWords("orderedItem"))
 	assert.Equal(t, "Geo JSON Shape", SplitWords("GeoJSONShape"))
 	assert.Equal(t, "Order", SplitWords("Order"))
+}
+
+// A model pulled mid-session is used by the next search.
+func TestEmbedderRetriedAfterFailure(t *testing.T) {
+	calls := 0
+	db := openMini(t, Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
+		calls++
+		if calls == 1 {
+			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", "not installed", "domainforge model pull")
+		}
+		return embed.Fake{}, nil
+	}})
+	q := core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeHybrid}
+	res, err := db.Search(context.Background(), q)
+	require.NoError(t, err)
+	assert.Equal(t, core.ModeKeyword, res.Mode)
+	res, err = db.Search(context.Background(), q)
+	require.NoError(t, err)
+	assert.Equal(t, core.ModeHybrid, res.Mode)
+	_, err = db.Search(context.Background(), q)
+	require.NoError(t, err)
+	assert.Equal(t, 2, calls, "a working embedder is cached")
+}
+
+func TestPromptFormatMismatchDisablesSemantic(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	db.meta[MetaQueryFormat] = "query: {query}"
+	_, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeSemantic})
+	require.Error(t, err)
+	assert.Equal(t, "embed.model_mismatch", contract.ProblemsOf(err)[0].Code)
+}
+
+func TestExactLabelIsPinnedFirst(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	for _, mode := range []string{core.ModeHybrid, core.ModeKeyword, core.ModeSemantic} {
+		res, err := db.Search(context.Background(), core.SearchQuery{Text: "postal  ADDRESS", Limit: 3, Mode: mode})
+		require.NoError(t, err)
+		require.NotEmpty(t, res.Hits)
+		assert.Equal(t, "schema:PostalAddress", res.Hits[0].ID, mode)
+		assert.Equal(t, "exact", res.Hits[0].Signals[0], mode)
+		assert.InDelta(t, 1.0, res.Hits[0].Score, 1e-9)
+		assert.LessOrEqual(t, len(res.Hits), 3)
+		assert.Equal(t, 1, countID(res.Hits, "schema:PostalAddress"), "not listed twice")
+	}
+}
+
+func countID(hits []core.SchemaHit, id string) int {
+	n := 0
+	for _, h := range hits {
+		if h.ID == id {
+			n++
+		}
+	}
+	return n
 }

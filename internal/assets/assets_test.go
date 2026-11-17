@@ -225,3 +225,19 @@ func closeDB(t *testing.T, db core.SchemaDB) {
 	require.True(t, ok, "the lazy database must be closable")
 	assert.NoError(t, c.Close())
 }
+
+// An MCP session keeps one SchemaDB: after db_pull, the next search must see
+// the new database rather than a cached "not installed" error.
+func TestLazyDBRetriesAfterPull(t *testing.T) {
+	m := manager(t, func(c *config.Config) { c.Embed.Provider = "none" })
+	db := m.SchemaDB()
+	t.Cleanup(func() { closeDB(t, db) })
+	_, err := db.Show(context.Background(), "schema:Order")
+	require.Equal(t, "db.unavailable", code(err))
+
+	_, err = m.DBPull(context.Background(), core.DBPullQuery{From: buildDB(t, t.TempDir(), "30.1")})
+	require.NoError(t, err)
+	term, err := db.Show(context.Background(), "schema:Order")
+	require.NoError(t, err)
+	assert.Equal(t, "Order", term.Label)
+}

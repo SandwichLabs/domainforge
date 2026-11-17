@@ -1,4 +1,4 @@
 ID                     KIND      SCORE  SIGNALS
-schema:billingAddress  property  1.000  keyword
+schema:billingAddress  property  1.000  exact,keyword
 schema:PostalAddress   type      0.984  keyword
 schema:streetAddress   property  0.968  keyword
