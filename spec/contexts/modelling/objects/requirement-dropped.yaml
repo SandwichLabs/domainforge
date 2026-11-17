@@ -1,0 +1,5 @@
+name: RequirementDropped
+kind: event
+description: A requirement was dropped and will not be met.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/RequirementDropped#01M7NQP01S1NF0M10WWNR1J81M

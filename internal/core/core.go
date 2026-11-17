@@ -9,8 +9,8 @@
 //     (`task gen`).
 //
 // core must keep compiling for GOOS=js GOARCH=wasm, so it depends only on the
-// standard library and plain-Go internal packages (contract, model, diff,
-// config).
+// standard library and plain-Go internal packages (contract, model, expr,
+// diff, config).
 // Platform-specific behaviour (files, schema search) arrives through the
 // seams in Deps.
 package core
@@ -44,6 +44,9 @@ type Deps struct {
 	// (the config commands). It is nil where there are no config files
 	// (the browser).
 	Config ConfigFiles
+	// Expressions checks and evaluates rule and guard expressions; nil
+	// means CEL (internal/expr), the same natively and in the browser.
+	Expressions model.Expressions
 	// IDs mints identities (ULIDs) for new model elements; nil means the
 	// wall clock and crypto/rand (model.SystemULIDs). Tests set a seeded
 	// source so output is deterministic.

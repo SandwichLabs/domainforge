@@ -1,7 +1,6 @@
 package model
 
 import (
-	"context"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -40,7 +39,7 @@ func TestRenameObject_WithoutMetaAndInMemory(t *testing.T) {
 	assert.Equal(t, "ref Purchase", findObject(p, "Ordering", "OrderPlaced").Fields[0].Type)
 	assert.Equal(t, "ref Ordering.Purchase", findObject(p, "Payments", "Payment").Fields[0].Type)
 	assert.Equal(t, "Ordering.Money", findObject(p, "Payments", "Payment").Fields[1].Type, "untouched")
-	assert.False(t, HasErrors(Validate(context.Background(), p, Options{})))
+	assert.False(t, HasErrors(validateNoCEL(p)))
 
 	_, err = Save(p, fsys, testIDs())
 	require.NoError(t, err)
@@ -57,7 +56,7 @@ func TestRenameContext_RewritesQualifiedReferencesAndRelations(t *testing.T) {
 	assert.Equal(t, "Sales.Money", payment.Fields[1].Type)
 	assert.Equal(t, "Sales", p.Contexts[1].Relations[0].To)
 	assert.Equal(t, "Order", findObject(p, "Sales", "OrderLine").Aggregate, "bare names inside the context stay bare")
-	assert.False(t, HasErrors(Validate(context.Background(), p, Options{})))
+	assert.False(t, HasErrors(validateNoCEL(p)))
 }
 
 func TestRename_FieldAndTerm(t *testing.T) {

@@ -1,0 +1,5 @@
+name: SliceLanded
+kind: event
+description: The slice that meets a requirement was merged.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/SliceLanded#01M7NQP00X7AHG78QQ5317QZXM

@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.exists",
+      "severity": "error",
+      "message": "machine Ordering.Order#lifecycle already exists",
+      "hint": "domainforge machine show 'Ordering.Order#lifecycle'"
+    }
+  ],
+  "next": []
+}

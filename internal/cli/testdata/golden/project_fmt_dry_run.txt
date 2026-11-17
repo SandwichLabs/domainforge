@@ -30,12 +30,12 @@ Would write 2 files:
      required: true
      schema: schema:customer
    - name: lines
-@@ -35,7 +35,7 @@
-     status: df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F
-     placedAt: df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP
+@@ -142,7 +142,7 @@
+     R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
+     R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
    refs:
 -    Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
 +    Client: df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2
      OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
      Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
-     REQ-001: df://com.example.checkout/requirements/REQ-001
+     OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW

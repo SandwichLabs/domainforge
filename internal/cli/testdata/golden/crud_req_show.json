@@ -15,6 +15,12 @@
         "uri": "df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW"
       },
       {
+        "from": "flow Ordering.PlaceOrder",
+        "to": "requirement REQ-002",
+        "text": "REQ-002",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E"
+      },
+      {
         "from": "object Payments.Payment",
         "to": "requirement REQ-002",
         "text": "REQ-002",

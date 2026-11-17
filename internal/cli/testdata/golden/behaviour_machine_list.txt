@@ -1,0 +1,2 @@
+MACHINE                   FIELD   INITIAL  STATES  TRANSITIONS
+Ordering.Order#lifecycle  status  Draft    7       7

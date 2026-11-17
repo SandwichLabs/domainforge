@@ -14,6 +14,8 @@ fields:
     type: integer
     required: true
     schema: schema:orderQuantity
+    min: 1
+    max: 99
   - name: price
     type: Money
     required: true

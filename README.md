@@ -25,6 +25,11 @@ It is one Go core behind four front ends:
 > rename`, …). `agent describe`, `agent init` and `config` help agents and
 > people drive it. `examples/checkout/` is a project in that layout, and
 > `spec/` models DomainForge itself.
+>
+> Phase 4 (lifecycles, rules and flows) is built: state machines with
+> analysis and simulation, CEL rules with sample payloads, field
+> constraints and flows, each rule classified by how generators will
+> enforce it (phase 5).
 
 ## Build
 
@@ -129,10 +134,35 @@ domainforge object mv Ordering.Order Payments --dry-run   # references follow; n
 domainforge rm Ordering.Order.status                      # lists what would break; add --yes
 ```
 
+Lifecycles, rules and flows are part of the model too
+([Machines, rules and flows](docs/project-format.md#machines-rules-and-flows)):
+
+```sh
+domainforge machine add Ordering.Order --field status       # the Order#lifecycle machine
+domainforge machine state add Ordering.Order Draft --initial
+domainforge machine state add Ordering.Order Placed
+domainforge machine state add Ordering.Order Paid --terminal
+domainforge machine transition add Ordering.Order Draft Placed --event OrderPlaced   # creates the event
+domainforge machine transition add Ordering.Order Placed Paid --event OrderPaid
+domainforge machine analyze Ordering.Order                  # unreachable states, dead ends, overlapping guards
+domainforge machine simulate Ordering.Order --event OrderPlaced --event OrderPaid
+domainforge object field add Ordering.Order items integer --min 1 --max 99
+domainforge rule add Ordering.Order --expression "status == 'draft' || items > 0" --message "A placed order has items."
+domainforge rule case add R-001 --payload '{"status": "placed", "items": 0}' --expect fail
+domainforge rule test R-001                                 # exit 1 if a case is not what it expects
+domainforge rule list                                       # kind and enforcement: native, extension, docs
+domainforge flow add Ordering.PlaceOrder
+domainforge flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggregate Order --event OrderPlaced
+```
+
+Rules and guards are CEL, type-checked against the model; `validate` runs
+every rule's cases.
+
 `scripts/checkout.sh` (`task example`) builds the whole checkout example
 this way and checks it against `examples/checkout`. Over MCP, agents add
 and change elements with `model_apply` and use `model_rm`, `model_rename`,
-`schema_map`, `schema_unmap` and `schema_suggest` for the rest.
+`schema_map`, `schema_unmap`, `schema_suggest`, `rule_test` and
+`machine_simulate` for the rest.
 
 ## Agents
 

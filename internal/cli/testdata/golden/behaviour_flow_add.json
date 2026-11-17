@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "flow Payments.Refund",
+    "uri": "df://com.example.checkout/payments/flow:Refund#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "flow",
+      "label": "flow Payments.Refund",
+      "uri": "df://com.example.checkout/payments/flow:Refund#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/payments/flows/refund.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "create",
+        "path": "contexts/payments/flows/refund.yaml",
+        "added": 7,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge flow step add Payments.Refund <Command> --actor <Actor> --aggregate <Object> --event <Event>"
+  ]
+}

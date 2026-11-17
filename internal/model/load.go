@@ -229,7 +229,7 @@ func (l *loader) contexts() ([]*Context, error) {
 }
 
 func (l *loader) context(dir string) (*Context, error) {
-	objFiles, err := l.objectFiles(dir)
+	objFiles, err := l.yamlFiles(dir+"/objects", "objects")
 	if err != nil {
 		return nil, err
 	}
@@ -239,8 +239,8 @@ func (l *loader) context(dir string) (*Context, error) {
 		return nil, err
 	}
 	if !found {
-		if len(objFiles) > 0 {
-			l.dec(dir).fail(nil, "has objects but no context.yaml")
+		if flows, _ := fs.ReadDir(l.fsys, dir+"/flows"); len(objFiles) > 0 || len(flows) > 0 {
+			l.dec(dir).fail(nil, "has objects or flows but no context.yaml")
 		}
 		return nil, nil
 	}
@@ -261,6 +261,17 @@ func (l *loader) context(dir string) (*Context, error) {
 			return nil, err
 		}
 		c.Objects = append(c.Objects, decodeObject(l.dec(f), root))
+	}
+	flowFiles, err := l.yamlFiles(dir+"/flows", "flows")
+	if err != nil {
+		return nil, err
+	}
+	for _, f := range flowFiles {
+		root, _, err := l.read(f)
+		if err != nil {
+			return nil, err
+		}
+		c.Flows = append(c.Flows, decodeFlow(l.dec(f), root))
 	}
 	return c, nil
 }
@@ -304,27 +315,28 @@ func lineOf(n *yaml.Node) int {
 	return n.Line
 }
 
-// objectFiles lists contexts/<dir>/objects/*.yaml. A .yml file or a
-// directory there is never read, which is worth knowing: it is noted.
-func (l *loader) objectFiles(dir string) ([]string, error) {
-	objDir := dir + "/objects"
-	entries, err := fs.ReadDir(l.fsys, objDir)
+// yamlFiles lists the .yaml files of a context's objects/ or flows/
+// directory. A .yml file or a directory there is never read, which is
+// worth knowing: it is noted.
+func (l *loader) yamlFiles(dir, what string) ([]string, error) {
+	singular := strings.TrimSuffix(what, "s")
+	entries, err := fs.ReadDir(l.fsys, dir)
 	if errors.Is(err, fs.ErrNotExist) {
 		return nil, nil
 	}
 	if err != nil {
-		return nil, unreadable(objDir, err)
+		return nil, unreadable(dir, err)
 	}
 	var out []string
 	for _, e := range entries {
-		name := objDir + "/" + e.Name()
+		name := dir + "/" + e.Name()
 		switch {
 		case e.IsDir():
-			l.ignored(name, "is a directory; objects are the .yaml files directly in "+objDir)
+			l.ignored(name, "is a directory; "+what+" are the .yaml files directly in "+dir)
 		case strings.HasSuffix(e.Name(), ".yaml"):
 			out = append(out, name)
 		case strings.HasSuffix(e.Name(), ".yml"):
-			l.ignored(name, "is not read: object files end in .yaml")
+			l.ignored(name, "is not read: "+singular+" files end in .yaml")
 		}
 	}
 	return out, nil
@@ -337,8 +349,8 @@ func (l *loader) ignored(name, why string) {
 }
 
 func decodeObject(d decoder, root *yaml.Node) *Object {
-	top := d.mapping(root, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "meta")
-	mv := d.mapping(top["meta"], "meta", "uri", "fields", "refs")
+	top := d.mapping(root, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "machines", "rules", "meta")
+	mv := d.mapping(top["meta"], "meta", "uri", "fields", "machines", "rules", "refs")
 	fieldURIs := d.strMap(mv["fields"], "meta.fields")
 	o := &Object{
 		Name:         d.str(top["name"], "name"),
@@ -353,7 +365,7 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 	}
 	o.ID = idOf(o.URI)
 	for _, n := range d.seq(top["fields"], "fields") {
-		v := d.mapping(n, "a field", "name", "type", "required", "identity", "description", "schema", "custom", "enum")
+		v := d.mapping(n, "a field", fieldKeys()...)
 		f := &Field{
 			Name:        d.str(v["name"], "field name"),
 			Type:        d.str(v["type"], "type"),
@@ -363,11 +375,142 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 			Schema:      d.str(v["schema"], "schema"),
 			Custom:      d.boolean(v["custom"], "custom"),
 			Enum:        d.strs(v["enum"], "enum"),
+			Min:         d.number(v["min"], "min"),
+			Max:         d.number(v["max"], "max"),
+			MinLength:   d.count(v["min_length"], "min_length"),
+			MaxLength:   d.count(v["max_length"], "max_length"),
+			Pattern:     d.str(v["pattern"], "pattern"),
+			Format:      d.str(v["format"], "format"),
 			Pos:         Pos{File: d.file, Line: n.Line},
 		}
 		f.URI = fieldURIs[f.Name]
 		f.ID = idOf(f.URI)
 		o.Fields = append(o.Fields, f)
 	}
+	machineMeta := d.mapping(mv["machines"], "meta.machines")
+	for _, n := range d.seq(top["machines"], "machines") {
+		m := decodeMachine(d, n)
+		mm := d.mapping(machineMeta[m.Name], "meta.machines."+m.Name, "uri", "states", "transitions")
+		m.URI = d.str(mm["uri"], "meta.machines."+m.Name+".uri")
+		m.ID = idOf(m.URI)
+		stateURIs := d.strMap(mm["states"], "meta.machines."+m.Name+".states")
+		for _, s := range m.States {
+			s.URI = stateURIs[s.Name]
+			s.ID = idOf(s.URI)
+		}
+		transURIs := d.strMap(mm["transitions"], "meta.machines."+m.Name+".transitions")
+		for _, t := range m.Transitions {
+			t.URI = transURIs[t.Key()]
+			t.ID = idOf(t.URI)
+		}
+		o.Machines = append(o.Machines, m)
+	}
+	ruleURIs := d.strMap(mv["rules"], "meta.rules")
+	for _, n := range d.seq(top["rules"], "rules") {
+		r := decodeRule(d, n)
+		r.URI = ruleURIs[r.ID]
+		r.UID = idOf(r.URI)
+		o.Rules = append(o.Rules, r)
+	}
 	return o
+}
+
+// fieldKeys are a field's keys, in the order they are written.
+func fieldKeys() []string {
+	return []string{"name", "type", "required", "identity", "description", "schema", "custom", "enum",
+		"min", "max", "min_length", "max_length", "pattern", "format"}
+}
+
+func decodeMachine(d decoder, n *yaml.Node) *Machine {
+	v := d.mapping(n, "a machine", "name", "field", "description", "states", "transitions")
+	m := &Machine{
+		Name:        d.str(v["name"], "machine name"),
+		Field:       d.str(v["field"], "field"),
+		Description: d.str(v["description"], "description"),
+		Pos:         Pos{File: d.file, Line: n.Line},
+	}
+	for _, sn := range d.seq(v["states"], "states") {
+		sv := d.mapping(sn, "a state", "name", "initial", "terminal", "description")
+		m.States = append(m.States, &State{
+			Name:        d.str(sv["name"], "state name"),
+			Initial:     d.boolean(sv["initial"], "initial"),
+			Terminal:    d.boolean(sv["terminal"], "terminal"),
+			Description: d.str(sv["description"], "description"),
+			Pos:         Pos{File: d.file, Line: sn.Line},
+		})
+	}
+	for _, tn := range d.seq(v["transitions"], "transitions") {
+		tv := d.mapping(tn, "a transition", "from", "to", "event", "guard", "actions", "description")
+		m.Transitions = append(m.Transitions, &Transition{
+			From:        d.str(tv["from"], "from"),
+			To:          d.str(tv["to"], "to"),
+			Event:       d.str(tv["event"], "event"),
+			Guard:       d.str(tv["guard"], "guard"),
+			Actions:     d.strs(tv["actions"], "actions"),
+			Description: d.str(tv["description"], "description"),
+			Pos:         Pos{File: d.file, Line: tn.Line},
+		})
+	}
+	return m
+}
+
+func decodeRule(d decoder, n *yaml.Node) *Rule {
+	v := d.mapping(n, "a rule", "id", "severity", "expression", "message", "requirements", "tests")
+	r := &Rule{
+		ID:           d.str(v["id"], "rule id"),
+		Severity:     d.str(v["severity"], "severity"),
+		Expression:   d.str(v["expression"], "expression"),
+		Message:      d.str(v["message"], "message"),
+		Requirements: d.strs(v["requirements"], "requirements"),
+		Pos:          Pos{File: d.file, Line: n.Line},
+	}
+	for _, tn := range d.seq(v["tests"], "tests") {
+		tv := d.mapping(tn, "a rule test", "name", "expect", "payload")
+		r.Tests = append(r.Tests, &RuleTest{
+			Name:    d.str(tv["name"], "test name"),
+			Expect:  d.str(tv["expect"], "expect"),
+			Payload: d.payloadMap(tv["payload"], "payload"),
+			Pos:     Pos{File: d.file, Line: tn.Line},
+		})
+	}
+	return r
+}
+
+// decodeFlow reads a flow file.
+func decodeFlow(d decoder, root *yaml.Node) *Flow {
+	top := d.mapping(root, "a flow", "name", "description", "requirements", "steps", "meta")
+	mv := d.mapping(top["meta"], "meta", "uri", "steps", "refs")
+	stepURIs := d.strMap(mv["steps"], "meta.steps")
+	f := &Flow{
+		Name:         d.str(top["name"], "name"),
+		Description:  d.str(top["description"], "description"),
+		Requirements: d.strs(top["requirements"], "requirements"),
+		URI:          d.str(mv["uri"], "meta.uri"),
+		Refs:         d.strMap(mv["refs"], "meta.refs"),
+		Pos:          Pos{File: d.file, Line: lineOf(root)},
+	}
+	f.ID = idOf(f.URI)
+	for _, n := range d.seq(top["steps"], "steps") {
+		v := d.mapping(n, "a step", "command", "actor", "aggregate", "event", "policy", "failures")
+		s := &Step{
+			Command:   d.str(v["command"], "command"),
+			Actor:     d.str(v["actor"], "actor"),
+			Aggregate: d.str(v["aggregate"], "aggregate"),
+			Event:     d.str(v["event"], "event"),
+			Policy:    d.str(v["policy"], "policy"),
+			Pos:       Pos{File: d.file, Line: n.Line},
+		}
+		for _, fn := range d.seq(v["failures"], "failures") {
+			fv := d.mapping(fn, "a failure", "when", "event", "compensation")
+			s.Failures = append(s.Failures, &Failure{
+				When:         d.str(fv["when"], "when"),
+				Event:        d.str(fv["event"], "event"),
+				Compensation: d.str(fv["compensation"], "compensation"),
+			})
+		}
+		s.URI = stepURIs[s.Command]
+		s.ID = idOf(s.URI)
+		f.Steps = append(f.Steps, s)
+	}
+	return f
 }

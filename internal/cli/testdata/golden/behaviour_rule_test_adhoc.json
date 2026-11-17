@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "data": {
+    "rule": "Ordering.Order",
+    "expression": "size(lines) > 0",
+    "results": [
+      {
+        "result": "fail",
+        "ok": true
+      }
+    ],
+    "passed": 1,
+    "failed": 0
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule show Ordering.Order"
+  ]
+}

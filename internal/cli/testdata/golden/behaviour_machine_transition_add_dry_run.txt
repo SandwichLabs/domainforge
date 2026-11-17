@@ -1,0 +1,25 @@
+Would create transition Ordering.Order#lifecycle/Shipped:OrderRefunded:Refunded.
+Would write 1 file:
+  update  contexts/ordering/objects/order.yaml  +5 -0
+
+--- a/contexts/ordering/objects/order.yaml
++++ b/contexts/ordering/objects/order.yaml
+@@ -69,6 +69,10 @@
+         event: OrderRefunded
+         actions:
+           - Refund the payment
++      - from: Shipped
++        to: Refunded
++        event: OrderRefunded
++        guard: total.amount > 0.0
+ rules:
+   - id: R-001
+     expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+@@ -138,6 +142,7 @@
+         Draft:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
+         Placed:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
+         Paid:OrderRefunded:Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
++        Shipped:OrderRefunded:Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderRefunded:Refunded#01M3250V001S1D9JQ8GS4GHR5R
+   rules:
+     R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
+     R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH

@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "field Ordering.Order.discount",
+    "uri": "df://com.example.checkout/ordering/Order/discount#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "field",
+      "label": "field Ordering.Order.discount",
+      "uri": "df://com.example.checkout/ordering/Order/discount#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 5,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge object show Ordering.Order",
+    "domainforge schema suggest Ordering.Order"
+  ]
+}

@@ -1,0 +1,52 @@
+{
+  "ok": true,
+  "data": {
+    "machine": "Ordering.Order#lifecycle",
+    "start": "Placed",
+    "steps": [
+      {
+        "event": "PaymentReceived",
+        "from": "Placed",
+        "to": "Placed",
+        "outcome": "blocked",
+        "candidates": [
+          {
+            "transition": "Placed:PaymentReceived:Paid",
+            "to": "Paid",
+            "guard": "event.amount == total",
+            "result": "fail"
+          }
+        ],
+        "note": "no guard passed"
+      },
+      {
+        "event": "OrderShipped",
+        "from": "Placed",
+        "to": "Placed",
+        "outcome": "rejected",
+        "candidates": [],
+        "note": "no transition leaves Placed on OrderShipped"
+      }
+    ],
+    "final": "Placed",
+    "terminal": false,
+    "completed": false
+  },
+  "problems": [
+    {
+      "code": "machine.event_blocked",
+      "severity": "info",
+      "message": "PaymentReceived in Placed: no guard passed",
+      "location": "contexts/ordering/objects/order.yaml"
+    },
+    {
+      "code": "machine.event_rejected",
+      "severity": "info",
+      "message": "OrderShipped in Placed: no transition leaves Placed on OrderShipped",
+      "location": "contexts/ordering/objects/order.yaml"
+    }
+  ],
+  "next": [
+    "domainforge machine show 'Ordering.Order#lifecycle'"
+  ]
+}

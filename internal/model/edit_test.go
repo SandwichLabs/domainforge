@@ -1,7 +1,6 @@
 package model
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -29,7 +28,7 @@ func TestMoveObject_RewritesReferencesBothWays(t *testing.T) {
 	assert.Equal(t, "Money", findObject(p, "Payments", "Payment").Fields[1].Type, "a qualified one becomes bare")
 	assert.Equal(t, id, money.ID)
 	RefreshURIs(p)
-	probs := Validate(context.Background(), p, Options{})
+	probs := validateNoCEL(p)
 	assert.False(t, HasErrors(probs), "%v", probs)
 	assert.NotContains(t, codes(probs), CodeStaleName)
 	assert.NotContains(t, codes(probs), CodeDangling)
@@ -48,7 +47,7 @@ func TestMoveObject_RewritesReferencesBothWays(t *testing.T) {
 	assert.Equal(t, "Money", order.Fields[2].Type, "Money is in Payments now")
 	assert.Equal(t, "ref Purchase", findObject(p, "Payments", "Payment").Fields[0].Type)
 	assert.Equal(t, "Payments.Purchase", findObject(p, "Ordering", "OrderLine").Aggregate)
-	assert.Contains(t, codes(Validate(context.Background(), p, Options{})), CodeEntityWithoutAggregate,
+	assert.Contains(t, codes(validateNoCEL(p)), CodeEntityWithoutAggregate,
 		"an entity left behind by its aggregate is reported")
 }
 
@@ -72,7 +71,7 @@ func TestRemove_LeavesReferencesForValidation(t *testing.T) {
 	order := findObject(p, "Ordering", "Order")
 	assert.Equal(t, "ref Customer", order.Fields[1].Type)
 	assert.NotContains(t, order.Refs, "Customer")
-	got := codes(Validate(context.Background(), p, Options{}))
+	got := codes(validateNoCEL(p))
 	assert.Contains(t, got, CodeUnknownType)
 	assert.NotContains(t, got, CodeDangling)
 
@@ -85,18 +84,19 @@ func TestRemove_LeavesReferencesForValidation(t *testing.T) {
 	}
 	assert.Equal(t, []string{"relation Payments -> Ordering", "field Payments.Payment.orderId", "field Payments.Payment.amount"}, from)
 	require.NoError(t, RemoveContext(p, ordering))
-	got = codes(Validate(context.Background(), p, Options{}))
+	got = codes(validateNoCEL(p))
 	assert.Contains(t, got, CodeUnknownContext)
 	assert.NotContains(t, got, CodeDangling)
 }
 
 func TestRemoveRequirement_UnlinksObjects(t *testing.T) {
 	p, _ := loadExample(t)
-	assert.Len(t, RequirementLinks(p, "REQ-002"), 2)
+	assert.Len(t, RequirementLinks(p, "REQ-002"), 3) // OrderPlaced, the PlaceOrder flow, Payment
 	objs, err := RemoveRequirement(p, RequirementWithID(p, "REQ-002"))
 	require.NoError(t, err)
 	assert.Len(t, objs, 2)
 	assert.Empty(t, findObject(p, "Payments", "Payment").Requirements)
+	assert.Equal(t, []string{"REQ-001"}, p.Contexts[0].Flows[0].Requirements)
 	assert.Equal(t, "REQ-002", NextRequirementID(p), "one more than the highest in use")
 	p.Requirements = append(p.Requirements, &Requirement{ID: "REQ-1234"})
 	assert.Equal(t, "REQ-1235", NextRequirementID(p))

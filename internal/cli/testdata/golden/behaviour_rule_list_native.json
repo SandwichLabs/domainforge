@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "data": {
+    "rules": [
+      {
+        "id": "Ordering.OrderLine.quantity",
+        "kind": "field",
+        "enforcement": "native",
+        "target": "field Ordering.OrderLine.quantity",
+        "severity": "error",
+        "expression": "quantity >= 1 && quantity <= 99",
+        "message": "quantity: min 1, max 99",
+        "requirements": [],
+        "tests": 0,
+        "uri": "df://com.example.checkout/ordering/OrderLine/quantity#01M7N59SS63G1CPTJZQBWFDKPC",
+        "file": "contexts/ordering/objects/order-line.yaml"
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule show Ordering.OrderLine.quantity"
+  ]
+}

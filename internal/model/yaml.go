@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"math"
 	"slices"
 	"strconv"
 	"strings"
@@ -375,4 +376,32 @@ func encode(n *yaml.Node) ([]byte, error) {
 		return nil, fmt.Errorf("encode yaml: %w", err)
 	}
 	return buf.Bytes(), nil
+}
+
+// number reads an optional number (a field bound); absent and null are nil.
+func (d decoder) number(n *yaml.Node, what string) *float64 {
+	n = deref(n)
+	if n == nil || isNull(n) {
+		return nil
+	}
+	var f float64
+	if n.Kind != yaml.ScalarNode || (n.Tag != "!!int" && n.Tag != "!!float") || n.Decode(&f) != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+		d.fail(n, "%s must be a number", what)
+		return nil
+	}
+	return &f
+}
+
+// count reads an optional non-negative integer (a length bound).
+func (d decoder) count(n *yaml.Node, what string) *int {
+	n = deref(n)
+	if n == nil || isNull(n) {
+		return nil
+	}
+	var v int
+	if n.Kind != yaml.ScalarNode || n.Tag != "!!int" || n.Decode(&v) != nil || v < 0 {
+		d.fail(n, "%s must be a whole number, 0 or more", what)
+		return nil
+	}
+	return &v
 }

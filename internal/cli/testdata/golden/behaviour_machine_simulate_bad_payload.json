@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_payload",
+      "severity": "error",
+      "message": "event PaymentReceived: unexpected end of JSON input",
+      "location": "event PaymentReceived:1"
+    }
+  ],
+  "next": []
+}

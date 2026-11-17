@@ -39,6 +39,30 @@ func claims(p *Project) []claim {
 				out = append(out, claim{&f.ID, f.URI, element{ctx: c, obj: o, field: f},
 					"field " + o.Name + "." + f.Name, o.Name + "." + f.Name, f.Pos, fits})
 			}
+			// So do machines, their states and transitions, and rules.
+			for _, m := range o.Machines {
+				mref := o.Name + "#" + m.Name
+				out = append(out, claim{&m.ID, m.URI, element{ctx: c, obj: o, sub: m}, "machine " + mref, mref, m.Pos, fits})
+				for _, st := range m.States {
+					out = append(out, claim{&st.ID, st.URI, element{ctx: c, obj: o, sub: st},
+						"state " + mref + "/" + st.Name, mref + "/" + st.Name, st.Pos, fits})
+				}
+				for _, t := range m.Transitions {
+					out = append(out, claim{&t.ID, t.URI, element{ctx: c, obj: o, sub: t},
+						"transition " + mref + "/" + t.Key(), mref + "/" + t.Key(), t.Pos, fits})
+				}
+			}
+			for _, r := range o.Rules {
+				out = append(out, claim{&r.UID, r.URI, element{ctx: c, obj: o, sub: r}, "rule " + r.ID, r.ID, r.Pos, fits})
+			}
+		}
+		for _, f := range c.Flows {
+			fits := uriPath(f.URI) == ctxPath+"/flow:"+f.Name
+			out = append(out, claim{&f.ID, f.URI, element{ctx: c, sub: f}, "flow " + c.Name + "." + f.Name, f.Name, f.Pos, fits})
+			for _, s := range f.Steps {
+				out = append(out, claim{&s.ID, s.URI, element{ctx: c, sub: s},
+					"step " + c.Name + "." + f.Name + "/" + s.Command, f.Name + "/" + s.Command, s.Pos, fits})
+			}
 		}
 	}
 	for _, t := range p.Glossary {
@@ -117,4 +141,17 @@ func missingID(c claim, why string) *contract.Error {
 		Message:  fmt.Sprintf("%s cannot be written: %s; call model.AssignIDs first (Save does)", c.what, why),
 		Location: location(c.pos, c.elem),
 	}}}
+}
+
+// ReleaseCopiedIDs gives up the identities that elements hold only as
+// copies (a copied file keeps its source's fragments): of the elements
+// that share a fragment, the one whose own meta URI still names it keeps
+// it (see losers), and the others lose it, to be given a new one by
+// AssignIDs. Call it before RefreshURIs, which rewrites every URI to fit
+// its element and would make the copy look like the original.
+func ReleaseCopiedIDs(p *Project) {
+	cs := claims(p)
+	for id := range losers(cs) {
+		*id = ""
+	}
 }

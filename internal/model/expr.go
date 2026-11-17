@@ -1,0 +1,197 @@
+package model
+
+import (
+	"context"
+	"slices"
+)
+
+// The expression seam. Rules and guards are CEL expressions; checking and
+// evaluating them is internal/expr's job, which core passes to Validate as
+// Options.Expressions (like Options.Schema). The model describes the types
+// the expressions see; it never imports a CEL implementation, so a front
+// end can swap in another (a hosted checker, or none) in one place.
+
+// ExprType is the type of a value an expression sees.
+type ExprType struct {
+	Kind   string    `json:"kind"`             // see the ExprKind constants
+	Elem   *ExprType `json:"elem,omitempty"`   // list: the element type
+	Object string    `json:"object,omitempty"` // object: the qualified name, Context.Object
+}
+
+// Expression value kinds.
+const (
+	ExprString    = "string"
+	ExprInt       = "int"
+	ExprDouble    = "double"
+	ExprBool      = "bool"
+	ExprTimestamp = "timestamp"
+	ExprDuration  = "duration"
+	ExprList      = "list"
+	ExprObject    = "object"
+	ExprDyn       = "dyn" // a type that did not resolve
+)
+
+// ExprVar is a variable an expression can name.
+type ExprVar struct {
+	Name string
+	Type ExprType
+}
+
+// ExprField is one field of an object type.
+type ExprField struct {
+	Name string
+	Type ExprType
+}
+
+// ExprIssue is a problem with an expression: it does not parse, or does
+// not type-check. Line and column are 1-based within the expression.
+type ExprIssue struct {
+	Message string
+	Line    int
+	Column  int
+}
+
+// Expressions compiles and evaluates expressions. NewScope is called once
+// per validation with every object type in the project.
+type Expressions interface {
+	NewScope(objects map[string][]ExprField) (ExprScope, error)
+}
+
+// ExprScope compiles expressions over one set of object types.
+type ExprScope interface {
+	// Compile type-checks src as a boolean expression over vars.
+	Compile(vars []ExprVar, src string) (Expression, []ExprIssue)
+}
+
+// Expression is a compiled boolean expression.
+type Expression interface {
+	// Eval evaluates the expression. Each variable's value has already
+	// been bounded and converted to its declared type by the model
+	// (Check.Bind): strings, int64, float64, bool, nil, time.Time,
+	// time.Duration, []any and map[string]any. An unbound variable, a
+	// missing key or a cost overrun is an error.
+	Eval(ctx context.Context, vars map[string]any) (bool, error)
+	// Fields lists the variables the expression reads, sorted, with a
+	// variable read through self counted as the field it names. Deep
+	// reports whether it reaches into a list or an embedded object (a
+	// comprehension or a selection below a field).
+	Fields() []string
+	Deep() bool
+}
+
+// ExprObjects describes every object of p as an expression type, keyed by
+// its qualified name (Ordering.Order).
+func ExprObjects(p *Project, r *Resolution) map[string][]ExprField {
+	out := map[string][]ExprField{}
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			fields := make([]ExprField, 0, len(o.Fields))
+			for _, f := range o.Fields {
+				fields = append(fields, ExprField{Name: f.Name, Type: FieldExprType(r, o, f.Type)})
+			}
+			out[c.Name+"."+o.Name] = fields
+		}
+	}
+	return out
+}
+
+// FieldExprType is the expression type of a field type written in o:
+// text-like primitives are strings, integer is int, number and decimal are
+// doubles, date and datetime are timestamps, refs are strings (the
+// identity), an embedded object is that object's type, list T is a list.
+// A type that does not parse or resolve is dyn.
+func FieldExprType(r *Resolution, o *Object, typ string) ExprType {
+	t, err := ParseType(typ)
+	if err != nil {
+		return ExprType{Kind: ExprDyn}
+	}
+	var elem ExprType
+	switch {
+	case t.Ref:
+		elem = ExprType{Kind: ExprString}
+	case t.Primitive != "":
+		elem = PrimitiveExprType(t.Primitive)
+	default:
+		if target := r.Object(o, t.Target()); target != nil {
+			elem = ExprType{Kind: ExprObject, Object: r.ContextOf(target).Name + "." + target.Name}
+		} else {
+			elem = ExprType{Kind: ExprDyn}
+		}
+	}
+	if t.List {
+		return ExprType{Kind: ExprList, Elem: &elem}
+	}
+	return elem
+}
+
+// PrimitiveExprType is the expression type of a primitive field type.
+func PrimitiveExprType(prim string) ExprType {
+	switch prim {
+	case "integer":
+		return ExprType{Kind: ExprInt}
+	case "number", "decimal":
+		return ExprType{Kind: ExprDouble}
+	case "boolean":
+		return ExprType{Kind: ExprBool}
+	case "date", "datetime":
+		return ExprType{Kind: ExprTimestamp}
+	case "duration":
+		return ExprType{Kind: ExprDuration}
+	}
+	return ExprType{Kind: ExprString}
+}
+
+// Variable names expressions see besides the object's fields.
+const (
+	VarSelf  = "self"  // the object (the aggregate, for a guard)
+	VarEvent = "event" // a guard: the event's payload
+)
+
+// RuleVars are the variables an object's rule sees: each field by name,
+// and the whole object as self (unless a field is called self).
+func RuleVars(r *Resolution, c *Context, o *Object) []ExprVar {
+	vars := make([]ExprVar, 0, len(o.Fields)+1)
+	for _, f := range o.Fields {
+		vars = append(vars, ExprVar{Name: f.Name, Type: FieldExprType(r, o, f.Type)})
+	}
+	return addVar(vars, VarSelf, ExprType{Kind: ExprObject, Object: c.Name + "." + o.Name})
+}
+
+// GuardVars are the variables a transition's guard sees: the object's
+// fields and self, as for a rule, and the event's payload as event
+// (unless a field is called event). An event that does not resolve is dyn.
+func GuardVars(r *Resolution, c *Context, o *Object, t *Transition) []ExprVar {
+	vars := RuleVars(r, c, o)
+	ev := ExprType{Kind: ExprDyn}
+	if e := r.Object(o, t.Event); e != nil && t.Event != "" {
+		ev = ExprType{Kind: ExprObject, Object: r.ContextOf(e).Name + "." + e.Name}
+	}
+	return addVar(vars, VarEvent, ev)
+}
+
+func addVar(vars []ExprVar, name string, t ExprType) []ExprVar {
+	if slices.ContainsFunc(vars, func(v ExprVar) bool { return v.Name == name }) {
+		return vars
+	}
+	return append(vars, ExprVar{Name: name, Type: t})
+}
+
+// ObjectVars binds a payload to an object rule's variables: each field the
+// payload has, and self.
+func ObjectVars(payload map[string]any) map[string]any {
+	vars := make(map[string]any, len(payload)+1)
+	for k, v := range payload {
+		vars[k] = v
+	}
+	if _, taken := vars[VarSelf]; !taken {
+		vars[VarSelf] = payloadOrEmpty(payload)
+	}
+	return vars
+}
+
+func payloadOrEmpty(m map[string]any) map[string]any {
+	if m == nil {
+		return map[string]any{}
+	}
+	return m
+}

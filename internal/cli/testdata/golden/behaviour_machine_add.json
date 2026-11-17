@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "machine Payments.Payment#settlement",
+    "uri": "df://com.example.checkout/payments/Payment/machine:settlement#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "machine",
+      "label": "machine Payments.Payment#settlement",
+      "uri": "df://com.example.checkout/payments/Payment/machine:settlement#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/payments/objects/payment.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/payments/objects/payment.yaml",
+        "added": 6,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 1,
+      "warnings": 2,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "machine.state_mismatch",
+      "severity": "warning",
+      "message": "Payment.method holds the state of Payment#settlement, but they differ (enum values that are not states: card, bank_transfer)",
+      "location": "contexts/payments/objects/payment.yaml (Payment#settlement)",
+      "hint": "domainforge object field edit Payments.Payment.method --enum ''",
+      "uri": "df://com.example.checkout/payments/Payment/machine:settlement#01M3250V001S1D9JQ8GS4GHR5R"
+    },
+    {
+      "code": "machine.no_initial",
+      "severity": "error",
+      "message": "Payment#settlement has no initial state: mark the state a new Payment starts in",
+      "location": "contexts/payments/objects/payment.yaml (Payment#settlement)",
+      "hint": "domainforge machine state edit 'Payments.Payment#settlement/<State>' --initial",
+      "uri": "df://com.example.checkout/payments/Payment/machine:settlement#01M3250V001S1D9JQ8GS4GHR5R"
+    }
+  ],
+  "next": [
+    "domainforge machine state add 'Payments.Payment#settlement' <State> --initial"
+  ]
+}

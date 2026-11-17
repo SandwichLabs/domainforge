@@ -8,6 +8,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/diff"
+	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -61,7 +62,7 @@ func idSource(d Deps) model.IDs {
 func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.Problem {
 	lookup, set := schemaLookup(ctx, d, p)
 	version := set.Version
-	probs := model.Validate(ctx, p, model.Options{Schema: lookup})
+	probs := model.Validate(ctx, p, model.Options{Schema: lookup, Expressions: expressions(d)})
 	if lookup == nil || version == "" || p.SchemaorgVersion == "" || version == p.SchemaorgVersion {
 		return append(probs, outOfDomain(p, set)...)
 	}
@@ -76,6 +77,14 @@ func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.P
 			p.SchemaorgVersion, version),
 		Location: model.ProjectFile, Hint: "domainforge db pull --version " + p.SchemaorgVersion,
 	})
+}
+
+// expressions is the expression checker: Deps.Expressions, or CEL.
+func expressions(d Deps) model.Expressions {
+	if d.Expressions != nil {
+		return d.Expressions
+	}
+	return expr.New()
 }
 
 // schemaLookup looks up every mapping in p at once. It returns nil, so

@@ -48,8 +48,61 @@ contexts:
           - {name: customer, type: ref Customer, schema: schema:customer, required: true}
           - {name: lines, type: list OrderLine, required: true, schema: schema:orderedItem}
           - {name: total, type: Money, custom: true}
-          - {name: status, type: string, enum: [draft, placed, paid, shipped, cancelled], schema: schema:orderStatus}
+          - {name: status, type: string, enum: [draft, placed, paid, shipped, delivered, cancelled, refunded], schema: schema:orderStatus}
           - {name: placedAt, type: datetime, schema: schema:orderDate}
+        machines:
+          - name: lifecycle
+            field: status
+            description: An order from checkout to delivery.
+            states:
+              - {name: Draft, initial: true, description: Being filled in; not yet placed.}
+              - {name: Placed}
+              - {name: Paid}
+              - {name: Shipped}
+              - {name: Delivered, terminal: true}
+              - {name: Cancelled, terminal: true}
+              - {name: Refunded, terminal: true}
+            transitions:
+              - {from: Draft, to: Placed, event: OrderPlaced, actions: [Request payment]}
+              - {from: Placed, to: Paid, event: PaymentReceived, guard: event.amount == total}
+              - {from: Paid, to: Shipped, event: OrderShipped}
+              - {from: Shipped, to: Delivered, event: OrderDelivered}
+              - {from: Draft, to: Cancelled, event: OrderCancelled}
+              - {from: Placed, to: Cancelled, event: OrderCancelled}
+              - {from: Paid, to: Refunded, event: OrderRefunded, actions: [Refund the payment]}
+        rules:
+          - id: R-001
+            expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+            message: The order total equals the sum of its lines.
+            requirements: [REQ-001]
+            tests:
+              - name: lines add up
+                expect: pass
+                payload:
+                  total: {amount: 25, currency: EUR}
+                  lines:
+                    - {quantity: 2, price: {amount: 10, currency: EUR}}
+                    - {quantity: 1, price: {amount: 5, currency: EUR}}
+              - name: total too low
+                expect: fail
+                payload:
+                  total: {amount: 20, currency: EUR}
+                  lines: [{quantity: 2, price: {amount: 10.5, currency: EUR}}]
+          - id: R-002
+            severity: warning
+            expression: lines.all(l, l.price.currency == total.currency)
+            message: Every line is priced in the order's currency.
+            tests:
+              - name: one currency
+                expect: pass
+                payload:
+                  total: {amount: 10, currency: EUR}
+                  lines: [{quantity: 1, price: {amount: 10, currency: EUR}}]
+              - name: mixed currencies
+                expect: fail
+                payload:
+                  total: {amount: 10, currency: EUR}
+                  lines: [{quantity: 1, price: {amount: 10, currency: USD}}]
       - name: OrderLine
         kind: entity
         aggregate: Order
@@ -57,7 +110,7 @@ contexts:
         fields:
           - {name: id, type: uuid, identity: true}
           - {name: sku, type: string, required: true, custom: true}
-          - {name: quantity, type: integer, required: true, schema: schema:orderQuantity}
+          - {name: quantity, type: integer, required: true, schema: schema:orderQuantity, min: 1, max: 99}
           - {name: price, type: Money, required: true}
       - name: Money
         kind: value_object
@@ -78,6 +131,34 @@ contexts:
         fields:
           - {name: orderId, type: ref Order, required: true}
           - {name: total, type: Money, required: true}
+      - name: PaymentReceived
+        kind: event
+        fields:
+          - {name: orderId, type: ref Order, required: true}
+          - {name: amount, type: Money, required: true}
+      - {name: OrderShipped, kind: event}
+      - {name: OrderDelivered, kind: event}
+      - {name: OrderCancelled, kind: event}
+      - {name: OrderRefunded, kind: event}
+    flows:
+      - name: PlaceOrder
+        description: A customer checks out and pays for the order.
+        requirements: [REQ-001, REQ-002]
+        steps:
+          - command: PlaceOrder
+            actor: Customer
+            aggregate: Order
+            event: OrderPlaced
+            policy: When an order is placed, request payment for its total.
+            failures:
+              - {when: The order has no lines, compensation: Keep the order in Draft}
+          - command: CapturePayment
+            actor: Payments
+            aggregate: Payments.Payment
+            event: PaymentReceived
+            policy: When the payment is received, the order is paid.
+            failures:
+              - {when: The card is declined, event: OrderCancelled, compensation: Cancel the order}
 
   - name: Payments
     description: Charging customers and recording the result.

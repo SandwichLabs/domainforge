@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "Ordering.Order: found no matching overload for '_>_' applied to '(list(Ordering.OrderLine), int)' (line 1, column 7)",
+      "uri": "df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3"
+    }
+  ],
+  "next": []
+}

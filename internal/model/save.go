@@ -7,9 +7,11 @@ import (
 	"fmt"
 	"io/fs"
 	"maps"
+	"math"
 	"path"
 	"regexp"
 	"slices"
+	"strconv"
 	"strings"
 	"testing/fstest"
 
@@ -228,6 +230,12 @@ func render(p *Project, fsys fs.FS) ([]rendered, error) {
 				return nil, err
 			}
 		}
+		for _, f := range c.Flows {
+			from := f.Pos.File
+			if err := add(FlowFile(c, f), from, renderFlow(p, r, c, f), verifyFlow(f)); err != nil {
+				return nil, err
+			}
+		}
 	}
 	current, err := readOptional(fsys, ProjectFile)
 	if err != nil {
@@ -277,6 +285,40 @@ func verifyObject(o *Object) func([]byte) string {
 		for i, f := range o.Fields {
 			f.Pos.Line = got.Fields[i].Pos.Line
 		}
+		for i, m := range o.Machines {
+			gm := got.Machines[i]
+			m.Pos.Line = gm.Pos.Line
+			for j, st := range m.States {
+				st.Pos.Line = gm.States[j].Pos.Line
+			}
+			for j, t := range m.Transitions {
+				t.Pos.Line = gm.Transitions[j].Pos.Line
+			}
+		}
+		for i, rl := range o.Rules {
+			rl.Pos.Line = got.Rules[i].Pos.Line
+			for j, t := range rl.Tests {
+				t.Pos.Line = got.Rules[i].Tests[j].Pos.Line
+			}
+		}
+		return ""
+	}
+}
+
+func verifyFlow(f *Flow) func([]byte) string {
+	return func(data []byte) string {
+		root, d, failed := readBack("", data)
+		got := decodeFlow(d, root)
+		if msg := failed(); msg != "" {
+			return msg
+		}
+		if !sameJSON(got, f) {
+			return "flow " + f.Name + " reads back differently"
+		}
+		f.Pos.Line = got.Pos.Line
+		for i, s := range f.Steps {
+			s.Pos.Line = got.Steps[i].Pos.Line
+		}
 		return ""
 	}
 }
@@ -289,7 +331,7 @@ func verifyContext(c *Context) func([]byte) string {
 			return msg
 		}
 		want := *c
-		want.Objects = nil
+		want.Objects, want.Flows = nil, nil
 		if !sameJSON(got, &want) {
 			return "context " + c.Name + " reads back differently"
 		}
@@ -532,10 +574,11 @@ func (pl *planner) newcomers(ch *Changes) error {
 	for _, c := range ch.Files {
 		for _, p := range []string{c.Path, c.From} {
 			// Touching any file of a context touches the whole context:
-			// its context.yaml and its objects/.
+			// its context.yaml, its objects/ and its flows/.
 			if parts := strings.Split(p, "/"); len(parts) >= 3 && parts[0] == ContextsDir {
 				dirs[ContextsDir+"/"+parts[1]] = true
 				dirs[ContextsDir+"/"+parts[1]+"/objects"] = true
+				dirs[ContextsDir+"/"+parts[1]+"/flows"] = true
 			}
 		}
 	}
@@ -568,7 +611,7 @@ func isModelFile(name string, e fs.DirEntry) bool {
 	switch {
 	case len(parts) == 3:
 		return parts[2] == "context.yaml"
-	case len(parts) == 4 && parts[2] == "objects":
+	case len(parts) == 4 && (parts[2] == "objects" || parts[2] == "flows"):
 		return strings.HasSuffix(parts[3], ".yaml")
 	}
 	return false
@@ -852,13 +895,15 @@ func renderObject(p *Project, r *Resolution, c *Context, o *Object) *yaml.Node {
 		}
 		put(root, "fields", fields)
 	}
+	machineMeta := renderMachines(p, c, o, root)
+	ruleURIs := renderRules(p, c, o, root)
 	refs := &orderedMap{}
 	for _, n := range objectNames(o) {
 		if t := r.Object(o, n.name); t != nil {
 			refs.set(n.name, ObjectURI(p, r.ContextOf(t), t))
 		}
 	}
-	for _, id := range o.Requirements {
+	for _, id := range objectRequirements(o) {
 		if q := r.Requirement(id); q != nil {
 			refs.set(id, RequirementURI(p, q))
 		}
@@ -871,11 +916,95 @@ func renderObject(p *Project, r *Resolution, c *Context, o *Object) *yaml.Node {
 	if len(fieldURIs.keys) > 0 {
 		put(meta, "fields", fieldURIs.node())
 	}
+	if len(machineMeta.Content) > 0 {
+		put(meta, "machines", machineMeta)
+	}
+	if len(ruleURIs.keys) > 0 {
+		put(meta, "rules", ruleURIs.node())
+	}
 	if len(refs.keys) > 0 {
 		put(meta, "refs", refs.node())
 	}
 	putMeta(root, meta)
 	return root
+}
+
+// renderMachines adds o's machines to root and returns their meta.
+func renderMachines(p *Project, c *Context, o *Object, root *yaml.Node) *yaml.Node {
+	file := ObjectFile(c, o)
+	meta := mapNode()
+	if len(o.Machines) == 0 {
+		return meta
+	}
+	machines := seqNode(false)
+	for _, m := range o.Machines {
+		machines.Content = append(machines.Content, renderMachine(m))
+		m.URI = MachineURI(p, c, o, m)
+		m.Pos = Pos{File: file}
+		states, trans := &orderedMap{}, &orderedMap{}
+		for _, st := range m.States {
+			st.URI = StateURI(p, c, o, m, st)
+			st.Pos = Pos{File: file}
+			states.set(st.Name, st.URI)
+		}
+		for _, t := range m.Transitions {
+			t.URI = TransitionURI(p, c, o, m, t)
+			t.Pos = Pos{File: file}
+			trans.set(t.Key(), t.URI)
+		}
+		mm := mapNode()
+		putStr(mm, "uri", m.URI)
+		if len(states.keys) > 0 {
+			put(mm, "states", states.node())
+		}
+		if len(trans.keys) > 0 {
+			put(mm, "transitions", trans.node())
+		}
+		put(meta, m.Name, mm)
+	}
+	put(root, "machines", machines)
+	return meta
+}
+
+// renderRules adds o's rules to root and returns their meta URIs.
+func renderRules(p *Project, c *Context, o *Object, root *yaml.Node) *orderedMap {
+	file := ObjectFile(c, o)
+	uris := &orderedMap{}
+	if len(o.Rules) == 0 {
+		return uris
+	}
+	rules := seqNode(false)
+	for _, rl := range o.Rules {
+		rules.Content = append(rules.Content, renderRule(rl))
+		rl.URI = RuleURI(p, c, o, rl)
+		rl.Pos = Pos{File: file}
+		for _, t := range rl.Tests {
+			t.Pos = Pos{File: file}
+		}
+		uris.set(rl.ID, rl.URI)
+	}
+	put(root, "rules", rules)
+	return uris
+}
+
+// objectRequirements lists the requirement IDs an object file links: the
+// object's own, then its rules', each once.
+func objectRequirements(o *Object) []string {
+	var out []string
+	seen := map[string]bool{}
+	add := func(ids []string) {
+		for _, id := range ids {
+			if !seen[id] {
+				seen[id] = true
+				out = append(out, id)
+			}
+		}
+	}
+	add(o.Requirements)
+	for _, r := range o.Rules {
+		add(r.Requirements)
+	}
+	return out
 }
 
 func renderField(f *Field) *yaml.Node {
@@ -888,7 +1017,150 @@ func renderField(f *Field) *yaml.Node {
 	putStr(m, "schema", f.Schema)
 	putTrue(m, "custom", f.Custom)
 	putStrs(m, "enum", f.Enum, true)
+	putNumber(m, "min", f.Min)
+	putNumber(m, "max", f.Max)
+	putCount(m, "min_length", f.MinLength)
+	putCount(m, "max_length", f.MaxLength)
+	putStr(m, "pattern", f.Pattern)
+	putStr(m, "format", f.Format)
 	return m
+}
+
+// putNumber writes a bound: integers without a decimal point.
+func putNumber(m *yaml.Node, key string, v *float64) {
+	if v != nil {
+		put(m, key, numberNode(*v))
+	}
+}
+
+func numberNode(v float64) *yaml.Node {
+	if v == math.Trunc(v) && math.Abs(v) < 1e15 {
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.FormatInt(int64(v), 10)}
+	}
+	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: formatFloat(v)}
+}
+
+func putCount(m *yaml.Node, key string, v *int) {
+	if v != nil {
+		put(m, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: strconv.Itoa(*v)})
+	}
+}
+
+func renderMachine(m *Machine) *yaml.Node {
+	n := mapNode()
+	putStr(n, "name", m.Name)
+	putStr(n, "field", m.Field)
+	putStr(n, "description", m.Description)
+	if len(m.States) > 0 {
+		states := seqNode(false)
+		for _, s := range m.States {
+			sn := mapNode()
+			putStr(sn, "name", s.Name)
+			putTrue(sn, "initial", s.Initial)
+			putTrue(sn, "terminal", s.Terminal)
+			putStr(sn, "description", s.Description)
+			states.Content = append(states.Content, sn)
+		}
+		put(n, "states", states)
+	}
+	if len(m.Transitions) > 0 {
+		trans := seqNode(false)
+		for _, t := range m.Transitions {
+			tn := mapNode()
+			putStr(tn, "from", t.From)
+			putStr(tn, "to", t.To)
+			putStr(tn, "event", t.Event)
+			putStr(tn, "guard", t.Guard)
+			putStrs(tn, "actions", t.Actions, false)
+			putStr(tn, "description", t.Description)
+			trans.Content = append(trans.Content, tn)
+		}
+		put(n, "transitions", trans)
+	}
+	return n
+}
+
+func renderRule(r *Rule) *yaml.Node {
+	n := mapNode()
+	putStr(n, "id", r.ID)
+	putStr(n, "severity", r.Severity)
+	putStr(n, "expression", r.Expression)
+	putStr(n, "message", r.Message)
+	putStrs(n, "requirements", r.Requirements, true)
+	if len(r.Tests) > 0 {
+		tests := seqNode(false)
+		for _, t := range r.Tests {
+			tn := mapNode()
+			putStr(tn, "name", t.Name)
+			putStr(tn, "expect", t.Expect)
+			if t.Payload != nil {
+				put(tn, "payload", payloadNode(t.Payload))
+			}
+			tests.Content = append(tests.Content, tn)
+		}
+		put(n, "tests", tests)
+	}
+	return n
+}
+
+func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
+	file := FlowFile(c, f)
+	root := mapNode()
+	putStr(root, "name", f.Name)
+	putStr(root, "description", f.Description)
+	putStrs(root, "requirements", f.Requirements, true)
+	stepURIs := &orderedMap{}
+	if len(f.Steps) > 0 {
+		steps := seqNode(false)
+		for _, s := range f.Steps {
+			sn := mapNode()
+			putStr(sn, "command", s.Command)
+			putStr(sn, "actor", s.Actor)
+			putStr(sn, "aggregate", s.Aggregate)
+			putStr(sn, "event", s.Event)
+			putStr(sn, "policy", s.Policy)
+			if len(s.Failures) > 0 {
+				fails := seqNode(false)
+				for _, fl := range s.Failures {
+					fn := mapNode()
+					putStr(fn, "when", fl.When)
+					putStr(fn, "event", fl.Event)
+					putStr(fn, "compensation", fl.Compensation)
+					fails.Content = append(fails.Content, fn)
+				}
+				put(sn, "failures", fails)
+			}
+			steps.Content = append(steps.Content, sn)
+			s.URI = StepURI(p, c, f, s)
+			s.Pos = Pos{File: file}
+			stepURIs.set(s.Command, s.URI)
+		}
+		put(root, "steps", steps)
+	}
+	refs := &orderedMap{}
+	for _, n := range flowNames(f) {
+		if t := r.FlowObject(f, n.name); t != nil {
+			refs.set(n.name, ObjectURI(p, r.ContextOf(t), t))
+		}
+	}
+	for _, id := range f.Requirements {
+		if q := r.Requirement(id); q != nil {
+			refs.set(id, RequirementURI(p, q))
+		}
+	}
+	f.URI = FlowURI(p, c, f)
+	f.Refs = refs.asMap()
+	f.Pos = Pos{File: file}
+	meta := mapNode()
+	putStr(meta, "uri", f.URI)
+	if len(stepURIs.keys) > 0 {
+		put(meta, "steps", stepURIs.node())
+	}
+	if len(refs.keys) > 0 {
+		put(meta, "refs", refs.node())
+	}
+	putMeta(root, meta)
+	return root
 }
 
 // Narrow returns the part of ch that differs from base, two plans of the

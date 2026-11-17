@@ -18,6 +18,15 @@ import (
 //	Order                       a glossary term (by its full name; it may hold spaces or dots)
 //	REQ-001                     a requirement
 //	Ordering -> Payments        a relation (rm only)
+//	Ordering.Order#lifecycle    a state machine of an object (machine:Ordering.Order#lifecycle)
+//	Ordering.Order#lifecycle/Draft
+//	                            a state of a machine
+//	Ordering.Order#lifecycle/Draft:OrderPlaced:Placed
+//	                            a transition, From:Event:To; From:To or From:Event when that is unique
+//	R-001, rule:R-001           a rule of an object
+//	Ordering.PlaceOrder         a flow (flow:Ordering.PlaceOrder; a bare PlaceOrder if unique)
+//	Ordering.PlaceOrder/PlaceOrder
+//	                            a step of a flow, named by its command
 //	df://…#01JD…                any element, by its meta URI's fragment (what problems carry in uri)
 //
 // A reference that names nothing is model.not_found (exit 3); one that
@@ -31,23 +40,43 @@ const (
 	KindTerm        = "term"
 	KindRequirement = "requirement"
 	KindRelation    = "relation"
+	KindMachine     = "machine"
+	KindState       = "state"
+	KindTransition  = "transition"
+	KindRule        = "rule"
+	KindFlow        = "flow"
+	KindStep        = "step"
 )
 
 // ElementKinds lists the kinds, in the order candidates are listed.
 func ElementKinds() []string {
-	return []string{KindContext, KindObject, KindField, KindTerm, KindRequirement, KindRelation}
+	return []string{KindContext, KindObject, KindField, KindTerm, KindRequirement, KindRelation,
+		KindMachine, KindState, KindTransition, KindRule, KindFlow, KindStep}
 }
 
 // element is a resolved reference.
 type element struct {
-	kind string
-	ctx  *model.Context
-	obj  *model.Object
-	fld  *model.Field
-	term *model.Term
-	req  *model.Requirement
-	rel  *model.Relation
+	kind  string
+	ctx   *model.Context
+	obj   *model.Object
+	fld   *model.Field
+	term  *model.Term
+	req   *model.Requirement
+	rel   *model.Relation
+	mach  *model.Machine
+	state *model.State
+	tr    *model.Transition
+	rule  *model.Rule
+	flow  *model.Flow
+	step  *model.Step
 }
+
+// Labels of the behaviour elements, as apply and the edit commands write
+// them.
+func machineRef(c *model.Context, o *model.Object, m *model.Machine) string {
+	return c.Name + "." + model.MachineRef(o, m)
+}
+func flowRef(c *model.Context, f *model.Flow) string { return c.Name + "." + f.Name }
 
 func (e element) label() string {
 	switch e.kind {
@@ -61,10 +90,25 @@ func (e element) label() string {
 		return termLabel(e.term)
 	case KindRequirement:
 		return reqLabel(e.req)
+	case KindMachine:
+		return "machine " + machineRef(e.ctx, e.obj, e.mach)
+	case KindState:
+		return "state " + machineRef(e.ctx, e.obj, e.mach) + "/" + e.state.Name
+	case KindTransition:
+		return "transition " + machineRef(e.ctx, e.obj, e.mach) + "/" + e.tr.Key()
+	case KindRule:
+		return "rule " + e.rule.ID
+	case KindFlow:
+		return "flow " + flowRef(e.ctx, e.flow)
+	case KindStep:
+		return "step " + flowRef(e.ctx, e.flow) + "/" + e.step.Command
 	default:
 		return relLabel(e.ctx, e.rel.To)
 	}
 }
+
+// name is the element's reference without its kind: what the commands take.
+func (e element) name() string { return strings.TrimPrefix(e.label(), e.kind+" ") }
 
 // uri is the element's meta URI (none for a relation).
 func (e element) uri(p *model.Project) string {
@@ -79,6 +123,18 @@ func (e element) uri(p *model.Project) string {
 		return model.TermURI(p, e.term)
 	case KindRequirement:
 		return model.RequirementURI(p, e.req)
+	case KindMachine:
+		return model.MachineURI(p, e.ctx, e.obj, e.mach)
+	case KindState:
+		return model.StateURI(p, e.ctx, e.obj, e.mach, e.state)
+	case KindTransition:
+		return model.TransitionURI(p, e.ctx, e.obj, e.mach, e.tr)
+	case KindRule:
+		return model.RuleURI(p, e.ctx, e.obj, e.rule)
+	case KindFlow:
+		return model.FlowURI(p, e.ctx, e.flow)
+	case KindStep:
+		return model.StepURI(p, e.ctx, e.flow, e.step)
 	}
 	return ""
 }
@@ -87,15 +143,22 @@ func (e element) uri(p *model.Project) string {
 func resolve(p *model.Project, ref, kind string) (element, error) {
 	ref = strings.TrimSpace(ref)
 	if ref == "" {
-		return element{}, usage(CodeBadReference, "a reference is required: Context, Context.Object, Context.Object.field, a term, REQ-nnn or a meta URI", "")
+		return element{}, usage(CodeBadReference, "a reference is required: Context, Context.Object, Context.Object.field, a term, REQ-nnn, Context.Object#machine[/State], R-nnn, Context.Flow[/Command] or a meta URI", "")
 	}
 	if kind != "" && !slices.Contains(ElementKinds(), kind) {
 		return element{}, usage(CodeBadValue, fmt.Sprintf("kind %q is not one of %s", kind, strings.Join(ElementKinds(), ", ")), "")
 	}
 	var found []element
-	if strings.HasPrefix(ref, model.URIScheme) {
+	switch {
+	case strings.HasPrefix(ref, model.URIScheme):
 		found = byURI(p, ref)
-	} else {
+	case strings.HasPrefix(ref, "rule:"):
+		found = rulesNamed(p, strings.TrimPrefix(ref, "rule:"))
+	case strings.HasPrefix(ref, "flow:"):
+		found = flowsNamed(p, strings.TrimPrefix(ref, "flow:"))
+	case strings.HasPrefix(ref, "machine:"):
+		found = machinesNamed(p, machineDefault(strings.TrimPrefix(ref, "machine:")))
+	default:
 		found = byName(p, ref, kind)
 	}
 	if kind != "" {
@@ -114,9 +177,16 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	labels := make([]string, len(found))
 	for i, e := range found {
 		labels[i] = e.label()
+		if e.kind == KindRule {
+			// Two objects with one rule ID (a copied file): say whose, and
+			// how to name each.
+			labels[i] += " of " + objRef(e.ctx, e.obj) + " (" + e.uri(p) + ")"
+		}
 	}
 	hint := ""
-	if kind == "" && found[0].kind != found[1].kind {
+	if found[0].kind == KindRule && found[1].kind == KindRule {
+		hint = "name it by its meta URI"
+	} else if kind == "" && found[0].kind != found[1].kind {
 		hint = "add --kind " + found[0].kind
 	} else if found[0].ctx != nil {
 		hint = "qualify it: " + strings.TrimPrefix(labels[0], found[0].kind+" ")
@@ -135,6 +205,12 @@ func listHint(kind string) string {
 		return "domainforge term list"
 	case KindRequirement:
 		return "domainforge req list"
+	case KindMachine, KindState, KindTransition:
+		return "domainforge machine list"
+	case KindRule:
+		return "domainforge rule list"
+	case KindFlow, KindStep:
+		return "domainforge flow list"
 	}
 	return "domainforge export"
 }
@@ -154,6 +230,8 @@ func byURI(p *model.Project, uri string) []element {
 		segments = strings.Count(path, "/") + 1
 	}
 	inGlossary := strings.HasPrefix(path, model.ReservedGlossary+"/")
+	parts := strings.Split(path, "/")
+	marked := func(i int, marker string) bool { return len(parts) > i && strings.HasPrefix(parts[i], marker) }
 	shapeOK := func(e element) bool {
 		switch e.kind {
 		case KindTerm:
@@ -161,9 +239,19 @@ func byURI(p *model.Project, uri string) []element {
 		case KindContext:
 			return segments == 1 && !inGlossary
 		case KindObject:
-			return segments == 2 && !inGlossary
+			return segments == 2 && !inGlossary && !marked(1, "flow:")
 		case KindField:
-			return segments == 3
+			return segments == 3 && !marked(1, "flow:") && !marked(2, "machine:") && !marked(2, "rule:")
+		case KindMachine:
+			return segments == 3 && marked(2, "machine:")
+		case KindState, KindTransition:
+			return segments == 4 && marked(2, "machine:")
+		case KindRule:
+			return segments == 3 && marked(2, "rule:")
+		case KindFlow:
+			return segments == 2 && marked(1, "flow:")
+		case KindStep:
+			return segments == 3 && marked(1, "flow:")
 		}
 		return true
 	}
@@ -180,18 +268,12 @@ func byFragment(p *model.Project, uri string) []element {
 		}
 		return nil
 	}
-	c, o, f, t := model.FindByFragment(p, frag)
-	switch {
-	case t != nil:
-		return []element{{kind: KindTerm, term: t}}
-	case f != nil:
-		return []element{{kind: KindField, ctx: c, obj: o, fld: f}}
-	case o != nil:
-		return []element{{kind: KindObject, ctx: c, obj: o}}
-	case c != nil:
-		return []element{{kind: KindContext, ctx: c}}
+	l, ok := model.Locate(p, frag)
+	if !ok {
+		return nil
 	}
-	return nil
+	return []element{{kind: l.Kind, ctx: l.Context, obj: l.Object, fld: l.Field, term: l.Term,
+		mach: l.Machine, state: l.State, tr: l.Transition, rule: l.Rule, flow: l.Flow, step: l.Step}}
 }
 
 // byName lists every element ref could name. "From -> To" is read as a
@@ -215,6 +297,113 @@ func byName(p *model.Project, ref, kind string) []element {
 	out = append(out, fieldsNamed(p, ref)...)
 	if t := model.TermNamed(p, ref); t != nil {
 		out = append(out, element{kind: KindTerm, term: t})
+	}
+	if strings.Contains(ref, "#") {
+		out = append(out, machinesNamed(p, ref)...)
+	}
+	if model.IsRuleID(strings.ToUpper(ref)) {
+		out = append(out, rulesNamed(p, ref)...)
+	}
+	return append(out, flowsNamed(p, ref)...)
+}
+
+// machinesNamed: Object#machine, then /State or /From:Event:To (or a
+// unique From:To or From:Event).
+func machinesNamed(p *model.Project, ref string) []element {
+	objPart, rest, ok := strings.Cut(ref, "#")
+	if !ok {
+		return nil
+	}
+	name, sub, hasSub := strings.Cut(rest, "/")
+	if name == "" {
+		name = model.DefaultMachineName
+	}
+	var out []element
+	for _, oe := range objectsNamed(p, strings.TrimSpace(objPart)) {
+		m := model.MachineNamed(oe.obj, strings.TrimSpace(name))
+		if m == nil {
+			continue
+		}
+		e := element{kind: KindMachine, ctx: oe.ctx, obj: oe.obj, mach: m}
+		switch {
+		case !hasSub:
+			out = append(out, e)
+		case !strings.Contains(sub, ":"):
+			if s := model.StateNamed(m, strings.TrimSpace(sub)); s != nil {
+				e.kind, e.state = KindState, s
+				out = append(out, e)
+			}
+		default:
+			for _, t := range transitionsMatching(m, strings.ReplaceAll(sub, " ", "")) {
+				e.kind, e.tr = KindTransition, t
+				out = append(out, e)
+			}
+		}
+	}
+	return out
+}
+
+// transitionsMatching finds From:Event:To exactly, else the transitions
+// whose From:To or From:Event it is.
+func transitionsMatching(m *model.Machine, key string) []*model.Transition {
+	if t := model.TransitionKeyed(m, key); t != nil {
+		return []*model.Transition{t}
+	}
+	parts := strings.Split(key, ":")
+	if len(parts) != 2 {
+		return nil
+	}
+	var out []*model.Transition
+	for _, t := range m.Transitions {
+		if t.From == parts[0] && (t.To == parts[1] || t.Event == parts[1]) {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// rulesNamed: R-001 (two objects may have one, after a copy).
+func rulesNamed(p *model.Project, id string) []element {
+	id = strings.ToUpper(strings.TrimSpace(id))
+	var out []element
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			for _, r := range o.Rules {
+				if r.ID == id {
+					out = append(out, element{kind: KindRule, ctx: c, obj: o, rule: r})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// flowsNamed: Context.Flow or a bare Flow (in any context), then /Command
+// for a step.
+func flowsNamed(p *model.Project, ref string) []element {
+	flowPart, cmd, hasStep := strings.Cut(ref, "/")
+	ctxName, name, qualified := strings.Cut(strings.TrimSpace(flowPart), ".")
+	if !qualified {
+		ctxName, name = "", ctxName
+	}
+	var out []element
+	for _, c := range p.Contexts {
+		if qualified && c.Name != ctxName {
+			continue
+		}
+		f := model.FlowNamed(c, name)
+		if f == nil {
+			continue
+		}
+		e := element{kind: KindFlow, ctx: c, flow: f}
+		if hasStep {
+			s := model.StepNamed(f, strings.TrimSpace(cmd))
+			if s == nil {
+				continue
+			}
+			e.kind, e.step = KindStep, s
+		}
+		out = append(out, e)
 	}
 	return out
 }
@@ -305,6 +494,10 @@ func (e element) ref(p *model.Project) ElementRef {
 		r.Paths = []string{model.GlossaryFile}
 	case KindRequirement:
 		r.Paths = []string{model.RequirementsFile}
+	case KindMachine, KindState, KindTransition, KindRule:
+		r.Paths = []string{model.ObjectFile(e.ctx, e.obj)}
+	case KindFlow, KindStep:
+		r.Paths = []string{model.FlowFile(e.ctx, e.flow)}
 	}
 	return r
 }
@@ -327,10 +520,15 @@ func referenceRefs(p *model.Project, refs []model.Reference) []ElementRef {
 	for _, r := range refs {
 		kind, _, _ := strings.Cut(r.From, " ")
 		er := ElementRef{Kind: kind, Label: r.From, URI: r.URI, Paths: []string{}}
-		if c, o, _, _ := model.FindByFragment(p, model.Fragment(r.URI)); o != nil {
-			er.Paths = []string{model.ObjectFile(c, o)}
-		} else if c != nil {
-			er.Paths = []string{model.ContextFile(c)}
+		if l, ok := model.Locate(p, model.Fragment(r.URI)); ok {
+			switch {
+			case l.Flow != nil:
+				er.Paths = []string{model.FlowFile(l.Context, l.Flow)}
+			case l.Object != nil:
+				er.Paths = []string{model.ObjectFile(l.Context, l.Object)}
+			default:
+				er.Paths = []string{model.ContextFile(l.Context)}
+			}
 		}
 		out = append(out, er)
 	}
@@ -341,3 +539,20 @@ func referenceRefs(p *model.Project, refs []model.Reference) []ElementRef {
 func relRef(c *model.Context, to string) ElementRef {
 	return ElementRef{Kind: KindRelation, Label: relLabel(c, to), Paths: []string{model.ContextFile(c)}}
 }
+
+func findMachine(p *model.Project, ref string) (element, error) {
+	return resolve(p, machineDefault(ref), KindMachine)
+}
+
+// machineDefault reads a bare Context.Object as its lifecycle machine.
+func machineDefault(ref string) string {
+	ref = strings.TrimSpace(ref)
+	if !strings.Contains(ref, "#") && !strings.HasPrefix(ref, model.URIScheme) {
+		return ref + "#" + model.DefaultMachineName
+	}
+	return ref
+}
+
+func findFlow(p *model.Project, ref string) (element, error) { return resolve(p, ref, KindFlow) }
+
+func findRule(p *model.Project, ref string) (element, error) { return resolve(p, ref, KindRule) }

@@ -40,7 +40,7 @@ const (
 type EditOut struct {
 	DryRun  bool   `json:"dry_run" jsonschema:"true when nothing was written"`
 	Action  string `json:"action" jsonschema:"created, updated, renamed, moved, removed, or unchanged when the change left the model as it was"`
-	Element string `json:"element" jsonschema:"the element, as it is named now: object Ordering.Order, field Ordering.Order.total, term Order, requirement REQ-001, context Ordering, relation Ordering -> Payments"`
+	Element string `json:"element" jsonschema:"the element, as it is named now: object Ordering.Order, field Ordering.Order.total, term Order, requirement REQ-001, context Ordering, relation Ordering -> Payments, machine Ordering.Order#lifecycle, state …#lifecycle/Draft, transition …#lifecycle/Draft:OrderPlaced:Placed, rule R-001, flow Ordering.PlaceOrder, step Ordering.PlaceOrder/PlaceOrder"`
 	URI     string `json:"uri" jsonschema:"the element's meta URI (empty for a relation; for a removal, the URI it had)"`
 	// ElementRef is Element for programs: its kind, URI and file.
 	ElementRef ElementRef `json:"element_ref" jsonschema:"the element, structured: kind, label, URI and the files that hold it"`
@@ -56,7 +56,7 @@ type EditOut struct {
 
 // ElementRef identifies a model element for programs.
 type ElementRef struct {
-	Kind  string   `json:"kind" jsonschema:"context, object, field, term, requirement, relation or link"`
+	Kind  string   `json:"kind" jsonschema:"context, object, field, term, requirement, relation, link, machine, state, transition, rule, flow or step"`
 	Label string   `json:"label" jsonschema:"how it is shown: object Ordering.Order"`
 	URI   string   `json:"uri" jsonschema:"its meta URI; empty for a relation or link"`
 	Paths []string `json:"paths" jsonschema:"the project files that hold it"`
@@ -145,6 +145,9 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	// Structural problems the files already have; a write must not add any.
 	onDiskProblems := model.Validate(ctx, p, model.Options{})
 	onDiskBlocking := blockingKeys(onDiskProblems)
+	// A copied file's elements give up the identities they copied now,
+	// while their meta URIs still say which element is the copy.
+	model.ReleaseCopiedIDs(p)
 	if !opts.all {
 		model.RefreshURIs(p)
 		if err := model.AssignIDs(p, idSource(d)); err != nil {

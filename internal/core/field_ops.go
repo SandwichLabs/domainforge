@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"fmt"
+	"math"
+	"strconv"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -19,6 +21,12 @@ type FieldAddIn struct {
 	Schema      string   `json:"schema,omitempty" flag:"schema" jsonschema:"its schema.org property, e.g. schema:orderDate"`
 	Custom      bool     `json:"custom,omitempty" flag:"custom" jsonschema:"deliberately unmapped to schema.org"`
 	Enum        []string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"allowed values, comma-separated: draft,placed"`
+	Min         string   `json:"min,omitempty" flag:"min" jsonschema:"numbers: the smallest value allowed, e.g. 1"`
+	Max         string   `json:"max,omitempty" flag:"max" jsonschema:"numbers: the largest value allowed, e.g. 99"`
+	MinLength   string   `json:"min_length,omitempty" flag:"min-length" jsonschema:"text and lists: the fewest characters or items allowed"`
+	MaxLength   string   `json:"max_length,omitempty" flag:"max-length" jsonschema:"text and lists: the most characters or items allowed"`
+	Pattern     string   `json:"pattern,omitempty" flag:"pattern" jsonschema:"text: a regular expression (RE2 syntax) the value must match"`
+	Format      string   `json:"format,omitempty" flag:"format" jsonschema:"text: a JSON Schema format, e.g. email, uri, date-time, uuid"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the object already has the field"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -34,6 +42,10 @@ func ObjectFieldAdd() Op[FieldAddIn, EditOut] {
 			}
 			if in.Custom && in.Schema != "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
+			}
+			cons, err := parseConstraints(constraintsIn{&in.Min, &in.Max, &in.MinLength, &in.MaxLength, &in.Pattern, &in.Format})
+			if err != nil {
+				return Result[EditOut]{}, err
 			}
 			name := strings.TrimSpace(in.Name)
 			var c *model.Context
@@ -54,6 +66,10 @@ func ObjectFieldAdd() Op[FieldAddIn, EditOut] {
 				f = &model.Field{
 					Name: name, Type: typ, Required: in.Required, Identity: in.Identity,
 					Description: strings.TrimSpace(in.Description), Custom: in.Custom, Enum: cleanList(in.Enum),
+				}
+				cons.apply(f)
+				if err := wholeBounds(f); err != nil {
+					return err
 				}
 				if f.Schema, m, err = normalizeSchemaFlag(ctx, d, p, in.Schema, true); err != nil {
 					return err
@@ -96,6 +112,12 @@ type FieldEditIn struct {
 	Schema      *string   `json:"schema,omitempty" flag:"schema" jsonschema:"its schema.org property; empty clears"`
 	Custom      *bool     `json:"custom,omitempty" flag:"custom" jsonschema:"deliberately unmapped (true also clears the mapping)"`
 	Enum        *[]string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"allowed values, comma-separated; empty clears"`
+	Min         *string   `json:"min,omitempty" flag:"min" jsonschema:"numbers: the smallest value allowed; empty clears"`
+	Max         *string   `json:"max,omitempty" flag:"max" jsonschema:"numbers: the largest value allowed; empty clears"`
+	MinLength   *string   `json:"min_length,omitempty" flag:"min-length" jsonschema:"text and lists: the fewest characters or items allowed; empty clears"`
+	MaxLength   *string   `json:"max_length,omitempty" flag:"max-length" jsonschema:"text and lists: the most characters or items allowed; empty clears"`
+	Pattern     *string   `json:"pattern,omitempty" flag:"pattern" jsonschema:"text: a regular expression (RE2 syntax) the value must match; empty clears"`
+	Format      *string   `json:"format,omitempty" flag:"format" jsonschema:"text: a JSON Schema format (email, uri, date-time, uuid, …); empty clears"`
 	DryRun      bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -108,6 +130,10 @@ func ObjectFieldEdit() Op[FieldEditIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
+			cons, err := parseConstraints(constraintsIn{in.Min, in.Max, in.MinLength, in.MaxLength, in.Pattern, in.Format})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
 			var c *model.Context
 			var o *model.Object
 			var f *model.Field
@@ -117,8 +143,11 @@ func ObjectFieldEdit() Op[FieldEditIn, EditOut] {
 				if c, o, f, err = findField(p, in.Field); err != nil {
 					return err
 				}
-				m, err = in.apply(ctx, d, p, f, typ)
-				return err
+				if m, err = in.apply(ctx, d, p, f, typ); err != nil {
+					return err
+				}
+				cons.apply(f)
+				return wholeBounds(f)
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
@@ -134,8 +163,9 @@ func ObjectFieldEdit() Op[FieldEditIn, EditOut] {
 // check validates the options before anything is loaded, and returns the
 // type in canonical form.
 func (in FieldEditIn) check() (string, error) {
-	if in.Type == nil && in.Required == nil && in.Identity == nil && in.Description == nil && in.Schema == nil && in.Custom == nil && in.Enum == nil {
-		return "", usage(CodeNothingToChange, "give at least one of type, required, identity, description, schema, custom, enum", "")
+	if in.Type == nil && in.Required == nil && in.Identity == nil && in.Description == nil && in.Schema == nil && in.Custom == nil && in.Enum == nil &&
+		in.Min == nil && in.Max == nil && in.MinLength == nil && in.MaxLength == nil && in.Pattern == nil && in.Format == nil {
+		return "", usage(CodeNothingToChange, "give at least one of type, required, identity, description, schema, custom, enum, min, max, min_length, max_length, pattern, format", "")
 	}
 	if in.Custom != nil && *in.Custom && in.Schema != nil && strings.TrimSpace(*in.Schema) != "" {
 		return "", usage(CodeBadValue, "a field is either mapped (schema) or custom, not both", "")
@@ -266,4 +296,103 @@ func ObjectFieldMv() Op[FieldMvIn, EditOut] {
 				[]string{"domainforge object show " + quote(objRef(c, o))}), nil
 		},
 	}
+}
+
+// constraintsIn are a field's constraint options as given: nil is not
+// given, empty clears (on edit; on add, empty is not given).
+type constraintsIn struct {
+	min, max, minLength, maxLength, pattern, format *string
+}
+
+// constraints are parsed constraint options; set says which were given.
+type constraints struct {
+	min, max             *float64
+	minLength, maxLength *int
+	pattern, format      *string
+	set                  map[string]bool
+}
+
+// parseConstraints reads the bounds as numbers and the lengths as whole
+// numbers. Whether they suit the field's type is validation's business
+// (rule.bad_constraint), so a write can go ahead.
+func parseConstraints(in constraintsIn) (constraints, error) {
+	c := constraints{set: map[string]bool{}}
+	num := func(name string, v *string, dst **float64) error {
+		if v == nil {
+			return nil
+		}
+		c.set[name] = true
+		if s := strings.TrimSpace(*v); s != "" {
+			f, err := strconv.ParseFloat(s, 64)
+			if err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+				return usage(CodeBadValue, fmt.Sprintf("%s %q is not a number", name, s), "")
+			}
+			*dst = &f
+		}
+		return nil
+	}
+	count := func(name string, v *string, dst **int) error {
+		if v == nil {
+			return nil
+		}
+		c.set[name] = true
+		if s := strings.TrimSpace(*v); s != "" {
+			n, err := strconv.Atoi(s)
+			if err != nil || n < 0 {
+				return usage(CodeBadValue, fmt.Sprintf("%s %q is not a whole number, 0 or more", name, s), "")
+			}
+			*dst = &n
+		}
+		return nil
+	}
+	for _, err := range []error{
+		num("min", in.min, &c.min), num("max", in.max, &c.max),
+		count("min_length", in.minLength, &c.minLength), count("max_length", in.maxLength, &c.maxLength),
+	} {
+		if err != nil {
+			return c, err
+		}
+	}
+	if in.pattern != nil {
+		c.set["pattern"], c.pattern = true, in.pattern
+	}
+	if in.format != nil {
+		c.set["format"], c.format = true, in.format
+	}
+	return c, nil
+}
+
+// apply sets the given constraints on f; one given empty clears.
+func (c constraints) apply(f *model.Field) {
+	if c.set["min"] {
+		f.Min = c.min
+	}
+	if c.set["max"] {
+		f.Max = c.max
+	}
+	if c.set["min_length"] {
+		f.MinLength = c.minLength
+	}
+	if c.set["max_length"] {
+		f.MaxLength = c.maxLength
+	}
+	if c.set["pattern"] {
+		f.Pattern = strings.TrimSpace(*c.pattern)
+	}
+	if c.set["format"] {
+		f.Format = strings.TrimSpace(*c.format)
+	}
+}
+
+// wholeBounds refuses a fractional bound on an integer field.
+func wholeBounds(f *model.Field) error {
+	if f.Type != "integer" {
+		return nil
+	}
+	for _, b := range []*float64{f.Min, f.Max} {
+		if b != nil && *b != math.Trunc(*b) {
+			return usage(CodeBadValue, fmt.Sprintf("%s is an integer: its bounds must be whole numbers, not %v", f.Name, *b), "")
+		}
+	}
+	return nil
 }

@@ -1,0 +1,24 @@
+name: State
+kind: entity
+aggregate: Context
+description: One state of a machine.
+fields:
+  - name: name
+    type: string
+    required: true
+    pattern: ^[A-Za-z][A-Za-z0-9_]*$
+  - name: initial
+    type: boolean
+  - name: terminal
+    type: boolean
+  - name: description
+    type: text
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/State#01M7NQNYVCY3YYEX3FYZZRBABT
+  fields:
+    name: df://dev.sandwichlabs.domainforge/modelling/State/name#01M7NQNYW0RW85EWGFTWC95F7G
+    initial: df://dev.sandwichlabs.domainforge/modelling/State/initial#01M7NQNYWN6XDCH5NEJK1SEM8K
+    terminal: df://dev.sandwichlabs.domainforge/modelling/State/terminal#01M7NQNYXBZXBQNC9Q8SZRYKP1
+    description: df://dev.sandwichlabs.domainforge/modelling/State/description#01M7NQNYY11PHFSZCHWR0WSHC0
+  refs:
+    Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ

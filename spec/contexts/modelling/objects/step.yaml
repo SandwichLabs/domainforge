@@ -1,0 +1,31 @@
+name: Step
+kind: entity
+aggregate: Context
+description: One step of a flow, named by its command.
+fields:
+  - name: command
+    type: string
+    required: true
+  - name: actor
+    type: string
+  - name: aggregate
+    type: ref Object
+  - name: event
+    type: ref Object
+  - name: policy
+    type: text
+  - name: failures
+    type: list Failure
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Step#01M7NQNZF4SM92AFM7YMEG3PZG
+  fields:
+    command: df://dev.sandwichlabs.domainforge/modelling/Step/command#01M7NQNZFWZ34FTZHCNQS40PFG
+    actor: df://dev.sandwichlabs.domainforge/modelling/Step/actor#01M7NQNZGMTEP31R0AGJNS9TFQ
+    aggregate: df://dev.sandwichlabs.domainforge/modelling/Step/aggregate#01M7NQNZHD7YDF1WATN5S4P8WV
+    event: df://dev.sandwichlabs.domainforge/modelling/Step/event#01M7NQNZJ5B4PMD35XEYDQRAJP
+    policy: df://dev.sandwichlabs.domainforge/modelling/Step/policy#01M7NQNZJWEVF0NS8RKQRRMDDD
+    failures: df://dev.sandwichlabs.domainforge/modelling/Step/failures#01M7NQNZKN13VDV5ZKX4CDXTHV
+  refs:
+    Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
+    Object: df://dev.sandwichlabs.domainforge/modelling/Object#01M7NJCZBBB6EVJGZQEN54G90F
+    Failure: df://dev.sandwichlabs.domainforge/modelling/Failure#01M7NQNZMDJRWFR1Z2MQFAX7V0

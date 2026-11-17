@@ -21,6 +21,22 @@
     {
       "code": "apply.not_in_document",
       "severity": "warning",
+      "message": "object Ordering.OrderCancelled (df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2) is not in the document; apply keeps it",
+      "location": "contexts/ordering/objects/order-cancelled.yaml:1 (OrderCancelled)",
+      "hint": "domainforge object rm Ordering.OrderCancelled",
+      "uri": "df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2"
+    },
+    {
+      "code": "apply.not_in_document",
+      "severity": "warning",
+      "message": "object Ordering.OrderDelivered (df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7) is not in the document; apply keeps it",
+      "location": "contexts/ordering/objects/order-delivered.yaml:1 (OrderDelivered)",
+      "hint": "domainforge object rm Ordering.OrderDelivered",
+      "uri": "df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7"
+    },
+    {
+      "code": "apply.not_in_document",
+      "severity": "warning",
       "message": "object Ordering.OrderLine (df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN) is not in the document; apply keeps it",
       "location": "contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
       "hint": "domainforge object rm Ordering.OrderLine",
@@ -33,6 +49,30 @@
       "location": "contexts/ordering/objects/order-placed.yaml:1 (OrderPlaced)",
       "hint": "domainforge object rm Ordering.OrderPlaced",
       "uri": "df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW"
+    },
+    {
+      "code": "apply.not_in_document",
+      "severity": "warning",
+      "message": "object Ordering.OrderRefunded (df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW) is not in the document; apply keeps it",
+      "location": "contexts/ordering/objects/order-refunded.yaml:1 (OrderRefunded)",
+      "hint": "domainforge object rm Ordering.OrderRefunded",
+      "uri": "df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW"
+    },
+    {
+      "code": "apply.not_in_document",
+      "severity": "warning",
+      "message": "object Ordering.OrderShipped (df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY) is not in the document; apply keeps it",
+      "location": "contexts/ordering/objects/order-shipped.yaml:1 (OrderShipped)",
+      "hint": "domainforge object rm Ordering.OrderShipped",
+      "uri": "df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY"
+    },
+    {
+      "code": "apply.not_in_document",
+      "severity": "warning",
+      "message": "object Ordering.PaymentReceived (df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN) is not in the document; apply keeps it",
+      "location": "contexts/ordering/objects/payment-received.yaml:1 (PaymentReceived)",
+      "hint": "domainforge object rm Ordering.PaymentReceived",
+      "uri": "df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN"
     },
     {
       "code": "model.invalid",
@@ -48,6 +88,13 @@
       "location": "contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
       "hint": "domainforge object edit Ordering.Order --kind aggregate (or point OrderLine at another aggregate)",
       "uri": "df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN"
+    },
+    {
+      "code": "flow.wrong_kind",
+      "severity": "warning",
+      "message": "step PlaceOrder of PlaceOrder: the aggregate Order is an aggregat, not aggregate or entity",
+      "location": "contexts/ordering/flows/place-order.yaml:5 (PlaceOrder/PlaceOrder)",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9"
     },
     {
       "code": "model.schema_unchecked",

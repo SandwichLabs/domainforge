@@ -1,0 +1,5 @@
+ID                                                    KIND       ENFORCEMENT  SEVERITY  RULE
+Ordering.OrderLine.quantity                           field      native       error     quantity >= 1 && quantity <= 99
+R-001                                                 invariant  extension    error     total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+R-002                                                 invariant  extension    warning   lines.all(l, l.price.currency == total.currency)
+Ordering.Order#lifecycle/Placed:PaymentReceived:Paid  guard      extension    error     event.amount == total

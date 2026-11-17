@@ -1,6 +1,8 @@
-# Project format (phase 2)
+# Project format (phases 2 and 4)
 
-> **Status: the commands are built (slices S2 and S3).** `internal/model`
+> **Status: the commands are built (slices S2, S3 and S5).** Phase 4 (S5)
+> adds state machines, rules and flows; see
+> [Machines, rules and flows](#machines-rules-and-flows). `internal/model`
 > loads a project, resolves its references, validates it and saves it back;
 > `init`, `validate`, `export`, `apply` and `fmt` use it (CLI and MCP), and
 > so do the edit commands (`context`, `object`, `object field`, `term`,
@@ -27,18 +29,21 @@ spec/                          the project root (any directory)
     ordering/
       context.yaml             the bounded context and its relationships
       objects/
-        order.yaml             one object per file
+        order.yaml             one object per file, with its machines and rules
         order-line.yaml
         money.yaml
+      flows/
+        place-order.yaml       one flow per file
     payments/
       context.yaml
       objects/…
-  flows/   rules/              phase 4
   gen/                         phase 5 output; generated, read-only
 ```
 
 - **One object per file**, so a change to one object is a change to one file.
-  Terms and requirements are short, so each kind lives in one file.
+  An object's state machines and rules are part of it and live in its file;
+  a context's flows live one per file under `flows/`. Terms and
+  requirements are short, so each kind lives in one file.
 - **Directory and file names come from names**, in kebab-case (`OrderLine`
   becomes `order-line.yaml`). Renaming an object renames its file.
 - **Contexts and objects are read in directory order** (sorted file names),
@@ -89,6 +94,9 @@ df://com.example.checkout/requirements/REQ-001
   the file. Keys are the names exactly as written (`Ordering.Order`), in the
   order they appear: an entity's `aggregate:`, then field types in field
   order, then `requirements:`. Names that did not resolve have no entry.
+- **Object files also key `meta.machines` (each with its `uri`, `states`
+  and `transitions`) and `meta.rules` by name**, and flow files `meta.steps`
+  (see [Machines, rules and flows](#machines-rules-and-flows)).
 - **`meta.fields` and `meta.terms` are keyed by name.** A field or term
   renamed by hand in an editor therefore gets a new ULID; a context or
   object keeps its ULID, because its own `meta.uri` is in its own file.
@@ -226,9 +234,10 @@ meta:
 ```
 
 - **Keys, in the order they are written:** `name`, `kind`, `aggregate`,
-  `description`, `schema`, `requirements`, `fields`, `meta`. Each field:
-  `name`, `type`, `required`, `identity`, `description`, `schema`, `custom`,
-  `enum`. False booleans and empty values are left out.
+  `description`, `schema`, `requirements`, `fields`, `machines`, `rules`,
+  `meta`. Each field: `name`, `type`, `required`, `identity`, `description`,
+  `schema`, `custom`, `enum`, `min`, `max`, `min_length`, `max_length`,
+  `pattern`, `format`. False booleans and empty values are left out.
 - **Kinds:** `aggregate` (root), `entity` (needs `aggregate: <name>`, the
   aggregate it belongs to, in the same context), `value_object`, `event`
   and `service`.
@@ -241,7 +250,9 @@ meta:
   - `list T`, for a list of any of these (`list ref Order` too, but not
     `ref list Order`).
 - **Field options:** `required`, `identity`, `description`, `schema` (a
-  schema.org property), `custom: true` (deliberately unmapped), and `enum: [..]`.
+  schema.org property), `custom: true` (deliberately unmapped), `enum: [..]`,
+  and the constraints `min`, `max`, `min_length`, `max_length`, `pattern`
+  and `format` (see [Rules](#rules)).
 - **Unmapped fields are fine.** `validate` never flags them.
 
 References are written as names and resolved through `meta.refs` (see
@@ -254,6 +265,317 @@ what a copied context looks like) and the next write corrects the entry.
 Only when the name does not exist locally does the fragment decide (a hand
 rename). An entity's `aggregate:` must name an aggregate in its own context;
 anything else is `ddd.entity_without_aggregate`.
+
+## Machines, rules and flows
+
+Phase 4 models behaviour beside the structure: an aggregate's lifecycle
+(a state machine), business rules, field constraints, and flows (use cases).
+All of it is plain YAML in the project files, round-trips through `export`
+and `apply` like the rest, and is checked by `validate`.
+
+**Where things live, and why.**
+- **Machines and rules are part of their object** and are written in its
+  file (`machines:`, `rules:`). A lifecycle is bound to one of the object's
+  fields and a rule reads its fields, so they change with it: renaming or
+  moving the object moves them with no reference to rewrite, removing it
+  removes them, and a diff of the aggregate shows its behaviour beside its
+  structure.
+- **Flows are a context's, one file each** (`contexts/<ctx>/flows/<flow>.yaml`,
+  kebab-case like objects). A flow is large, crosses objects and often
+  contexts, and has no single owning object; one per file keeps diffs
+  small, and the context directory carries it through a context rename or
+  removal.
+- **Field constraints are on the field** (`min`, `max`, …): they are the
+  rules JSON Schema already expresses.
+
+### Machines
+
+```yaml
+# contexts/ordering/objects/order.yaml (after fields:)
+machines:
+  - name: lifecycle                    # an identifier; lifecycle by default
+    field: status                      # the object's field that holds the state
+    description: An order from checkout to delivery.
+    states:
+      - {name: Draft, initial: true}   # exactly one initial state
+      - {name: Placed}
+      - {name: Paid}
+      - {name: Delivered, terminal: true}
+    transitions:
+      - from: Placed
+        to: Paid
+        event: PaymentReceived         # an event object: Name, or Context.Name
+        guard: event.amount == total   # CEL, optional
+        actions: [Mark the order paid] # optional prose
+```
+
+- **Keys:** a machine has `name`, `field`, `description`, `states`,
+  `transitions`; a state `name`, `initial`, `terminal`, `description`; a
+  transition `from`, `to`, `event`, `guard`, `actions`, `description`.
+  (`event`, not `on`: YAML 1.1 readers take `on` for a boolean.)
+- **A transition is named `From:Event:To`** (`Placed:PaymentReceived:Paid`):
+  that is its key in `meta.machines.<name>.transitions` and in references.
+  Two transitions with one name are a `model.duplicate_name`; join their
+  guards with `||`.
+- **Events are object references** of the object file: they resolve and
+  follow renames and moves like field types (they are in `meta.refs`). An
+  event of the machine's own context is written bare: `machine transition
+  add|edit`, `apply` and `fmt` write `Ordering.PaymentReceived` as
+  `PaymentReceived` in Ordering, so one transition has one name; two
+  transitions with the same states whose events are one object, however
+  spelt, are `model.duplicate_name`.
+  `machine transition add` creates an unqualified event that does not exist
+  yet, as an `event` object in the machine's context.
+- **The status field's `enum`, when it has one, names the states**,
+  compared ignoring case, `_` and `-` (`placed` is `Placed`);
+  `machine.state_mismatch` warns when they differ (its fix keeps the
+  enum's spellings) or when two states are one value (`OnHold`,
+  `On_Hold`). Without an enum the states define the values. The status
+  field should be text (`machine.field_type`, a warning otherwise), and
+  two machines of one object should not share it (`machine.shared_field`).
+- **Renaming the status field rebinds the machine; renaming a state
+  rewrites its machine's transitions.**
+
+### Rules
+
+```yaml
+# contexts/ordering/objects/order.yaml (after machines:)
+rules:
+  - id: R-001                          # R-nnn, unique in the project
+    severity: warning                  # error (the default), warning or info
+    expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+    message: The order total equals the sum of its lines.
+    requirements: [REQ-001]
+    tests:                             # sample payloads: the object's fields
+      - name: lines add up
+        expect: pass                   # pass or fail
+        payload:
+          lines:
+            - price: {amount: 10, currency: EUR}
+              quantity: 2
+          total: {amount: 20, currency: EUR}
+```
+
+- **A rule's `id` is how people quote it; its identity is a ULID** in
+  `meta.rules` (keyed by ID), like a field's. Rule IDs are project-wide:
+  `rule add` takes the next free `R-nnn`, and `rule add --id`, `rename` and
+  `apply` refuse an ID another object's rule has (`model.exists`, exit 5
+  from `rule add`, exit 1 from `apply`). Two rules of one object with one ID
+  are `model.duplicate_name` (structural: the meta key). The same ID on two
+  objects can still come from a copied file: that is `rule.duplicate_id`, an
+  error that does not block writes. The rule that keeps the ID is the one
+  whose own meta URI names it with that ID (the oldest such, as ULIDs sort
+  by time); every other gets the error, each with its own next free ID as
+  its fix (or `domainforge fmt` first, while a copy still shares the
+  original's identity). A bare `R-001` naming two rules is ambiguous, and
+  the message names each one's object and meta URI.
+- **A rule without an `expression` is prose** (enforcement `docs`).
+- **Payloads are plain YAML values.** Mapping keys are written sorted, small
+  mappings of plain values inline, and a whole number is an integer however
+  it was written (`25.0` is `25`), so YAML and JSON documents read the same.
+  A payload's values are converted to the declared types before evaluation
+  (an integer where a decimal is declared), so the notation never matters.
+- **Field constraints:** `min` and `max` bound `integer`, `number` and
+  `decimal`; `min_length` and `max_length` bound text (`string`, `text`,
+  `uuid`, `uri`, `email`) and lists; `pattern` (RE2 syntax) and `format` (a
+  JSON Schema format: `email`, `uri`, `date-time`, `uuid`, …) apply to text.
+  A constraint on the wrong type, a `min` above `max`, or a pattern that
+  does not compile is `rule.bad_constraint` (error); an unknown format is a
+  warning. Constraints cannot be cleared through `apply` (a number has no
+  empty value); use `object field edit … --min ''`.
+
+**CEL.** Rules and guards are [CEL](https://cel.dev) expressions
+(`cel.dev/cel-go`), type-checked against the model:
+
+| Field type | CEL type |
+|---|---|
+| `string`, `text`, `uuid`, `uri`, `email` | `string` |
+| `integer` | `int` |
+| `number`, `decimal` | `double` |
+| `boolean` | `bool` |
+| `date`, `datetime` | `google.protobuf.Timestamp` (payloads: RFC 3339, or `2006-01-02`) |
+| `duration` | `google.protobuf.Duration` (payloads: `1h30m`) |
+| `ref X` | `string` (the identity) |
+| an embedded object `X` | the struct type `Context.X`, with `X`'s fields (a map at run time) |
+| `list T` | `list(T)` |
+| a type that does not resolve | `dyn` |
+
+- **Variables:** a rule sees its object's fields by name and the whole
+  object as `self`; a guard sees the same, plus `event`, the event's payload
+  (typed as the event object). A field called `self` or `event` wins.
+- **Functions:** the CEL standard library, the `strings`, `math` and `lists`
+  extensions, and `<list>.sum()` for lists of `int` or `double`. Struct
+  literals (`Ordering.Money{…}`) cannot be built; use maps.
+- **Mixed numbers compare** (`quantity > 1.5`); arithmetic does not mix
+  them (`double(quantity)`).
+- **Limits.** Memory and time stay bounded whatever an expression or a
+  payload says:
+  - an expression is at most 4096 characters and 64 levels deep;
+  - `replace`, `join`, `format` and `lists.range` cannot be used: they build
+    values far larger than their input, and the cost limit is only checked
+    after each operation (one call could allocate gigabytes first). Such an
+    expression is a `rule.type_error`;
+  - one evaluation has a CEL cost limit of 1,000,000 and two seconds, and a
+    whole validation's rule cases 30 seconds; over it is an error ("too
+    costly"), never a hang;
+  - a sample payload (a rule case, `rule test --payload`, a simulated
+    object or event) is at most 64 KiB (counting strings and keys, 8 bytes
+    per other value), 1024 items per list or mapping and 32 levels deep. A
+    stored case over it fails (`rule.test_failed`); a payload given on the
+    command line or over MCP is `model.too_large` (exit 2).
+- **An expression must be a `bool`.** One that does not parse or type-check
+  is `rule.type_error` ("rule R-001 does not type-check (line 1, column 6):
+  …", CEL's own words after ours): a semantic error, so the write goes ahead
+  (work in progress can be saved) and `validate` exits 1.
+- **Payload values are converted in the model, not the engine**
+  (`model.Check.Bind`): the payload is bounded, then each value converted
+  to its declared type, so any engine behind the seam sees the same
+  well-typed values. A case key the object does not declare (a typo, a
+  renamed field) is `model.unknown_payload_key` (warning).
+- **Every rule's tests run in `validate`.** A test whose result is not its
+  `expect`, or that cannot be evaluated (a field the payload lacks, a value
+  of the wrong shape), is `rule.test_failed` (error, semantic).
+- The checker sits behind `model.Options.Expressions` (`core.Deps.Expressions`,
+  default `internal/expr`), so a front end can swap it. Without one,
+  `validate` warns once (`rule.unchecked`).
+
+**Kinds.** `rule list` reports every rule with a kind, computed, not
+stored:
+
+| Kind | What |
+|---|---|
+| `field` | a field's constraints, or an expression that reads one field |
+| `cross_field` | an expression over several plain fields (`endDate > startDate`) |
+| `invariant` | an expression that reaches into a list or an embedded object (a comprehension, `total.amount`); an aggregate's rule that does not type-check |
+| `guard` | a transition's guard |
+
+**Enforcement** says how phase 5's generators can enforce a rule:
+
+| Enforcement | Which rules | What a generator does |
+|---|---|---|
+| `native` | field constraints (with `enum` and `required`, which are already field options) | JSON Schema / OpenAPI keywords: `minimum`, `maximum`, `minLength`/`minItems`, `maxLength`/`maxItems`, `pattern`, `format` |
+| `extension` | rules and guards with an expression | an `x-domainforge-rules` (or `x-domainforge-lifecycle`) extension carrying the CEL; only aware tools honour it |
+| `docs` | rules in prose (no expression) | the message, as documentation; code must implement it |
+
+The classification is a fixed table by what a rule is, not an analysis of
+its expression: a CEL rule that happens to say `quantity >= 1` is still an
+extension (write it as a field constraint to make it native).
+
+### Flows
+
+```yaml
+# contexts/ordering/flows/place-order.yaml
+name: PlaceOrder                       # an identifier; it names the file
+description: A customer checks out and pays for the order.
+requirements: [REQ-001, REQ-002]
+steps:
+  - command: PlaceOrder                # an identifier; it names the step
+    actor: Customer                    # prose
+    aggregate: Order                   # an object: Name, or Context.Name
+    event: OrderPlaced                 # the event that results
+    policy: When an order is placed, request payment for its total.
+    failures:
+      - when: The card is declined
+        event: OrderCancelled          # optional event raised
+        compensation: Cancel the order
+meta:
+  uri: df://com.example.checkout/ordering/flow:PlaceOrder#01JD…
+  steps:
+    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01JD…
+  refs:
+    Order: df://com.example.checkout/ordering/Order#01JD…
+```
+
+- **Steps reference real objects**: `aggregate`, `event` and failure
+  `event`s resolve like field types (bare in the flow's context, else
+  `Context.Name`), through `meta.refs`, and follow renames and moves. One
+  that does not resolve is `flow.unknown_object` (error); one of the wrong
+  kind (an event that is not an `event`) is `flow.wrong_kind` (warning).
+- **A step is named by its command**; two steps with one command are
+  `model.duplicate_name`. A step's `failures` are values, not elements.
+
+### Identity, URIs and references
+
+Machines, states, transitions, rules, flows and steps have ULIDs like every
+other element. Their URIs mark their kind so no path is mistaken for a
+field's or an object's (identifiers cannot hold `:`):
+
+```
+df://ns/ordering/Order/machine:lifecycle#ULID                  a machine
+df://ns/ordering/Order/machine:lifecycle/Draft#ULID            a state
+df://ns/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#ULID
+                                                               a transition
+df://ns/ordering/Order/rule:R-001#ULID                         a rule
+df://ns/ordering/flow:PlaceOrder#ULID                          a flow
+df://ns/ordering/flow:PlaceOrder/PlaceOrder#ULID               a step
+```
+
+On the command line and over MCP (`rm`, `rename` and the commands below):
+
+| Reference | Names |
+|---|---|
+| `Ordering.Order#lifecycle`, `machine:Ordering.Order#lifecycle` | a machine; `machine:Ordering.Order` and, in the machine commands, a bare `Ordering.Order` mean `#lifecycle` |
+| `Ordering.Order#lifecycle/Draft` | a state |
+| `Ordering.Order#lifecycle/Draft:OrderPlaced:Placed` | a transition; `Draft:Placed` or `Draft:OrderPlaced` when that is unique |
+| `R-001`, `rule:R-001` | a rule |
+| `Ordering.PlaceOrder`, `flow:Ordering.PlaceOrder`, a bare `PlaceOrder` if unique | a flow |
+| `Ordering.PlaceOrder/PlaceOrder` | a step |
+
+`#` needs no quoting mid-word in a POSIX shell; `:` none at all.
+
+**Removal and renames** follow the general rules: removing a state leaves
+the transitions that name it (`machine.unknown_state`), removing an event
+object leaves the transitions and steps that name it
+(`machine.unknown_event`, `flow.unknown_object`), and `also` lists them.
+Renaming or removing a field does not rewrite rule or guard expressions
+(CEL text is kept as written): they are reported (`rule.type_error`) and
+listed in `also`, wherever they are: the field's own object, objects that
+embed it (`Order`'s rules read `total.amount`, a `Money` field), and guards
+of transitions its object fires (`event.amount`). Removing a machine's
+status field lists the machine too. A transition has no name of its own: change its states or
+event instead.
+
+### Analysis and simulation
+
+`machine analyze` (and `validate`) check each machine:
+
+- exactly one initial state (`machine.no_initial`, `machine.multiple_initial`: errors);
+- every transition names states of the machine (`machine.unknown_state`:
+  error) and an event object (`machine.unknown_event`: error;
+  `machine.not_an_event`: warning);
+- the machine is bound to a field the object has (`machine.unknown_field`:
+  error) whose enum matches the states (`machine.state_mismatch`: warning);
+- every state is reachable from the initial one (`machine.unreachable_state`:
+  warning), every non-terminal state has a way out to another state
+  (`machine.dead_end`: warning; a transition back to itself is not one) and
+  no terminal one does (`machine.terminal_exit`: warning);
+- no two transitions from one state on one event can both fire
+  (`machine.overlapping_guards`: warning). Only provable overlap is
+  reported: one of them has no guard, or both have the same guard (ignoring
+  only surrounding space: inside a string literal space matters). Guards
+  that might overlap are not, since deciding that is undecidable in
+  general;
+- a machine on something other than an aggregate or entity is
+  `machine.wrong_kind` (warning).
+
+Structural problems that are not errors are warnings because a lifecycle is
+built up a state at a time; the errors are what a generator could not emit.
+
+`machine simulate` steps a machine through events: from `--from` (default
+the initial state), with the object's payload (`--object`, whose status
+field is set to each state as it goes) and each event's payload
+(`--event Name=PAYLOAD`). For each event every transition from the current
+state on it is a candidate, in order, with its guard's result (`pass`,
+`fail`, or `error` when it cannot be evaluated); the first that passes
+fires. A guard that cannot be evaluated stops the event there (`blocked`:
+a later transition firing in its place would hide the fault). An event no
+transition takes from the state is `rejected`; one that is no event
+object and fires no transition at all is `unknown`; one whose guards all
+fail is `blocked`. None of these change the state; each is an info problem
+(`machine.event_rejected`, `machine.event_unknown`,
+`machine.event_blocked`). A simulation takes at most 1000 events and ten
+seconds in all (`model.too_large`, exit 2); the object's payload is
+converted once, and only its status field changes from step to step.
 
 ## glossary.yaml
 
@@ -333,8 +655,9 @@ A write changes only what it must, and never loses work:
   location, because a write would otherwise drop it silently. Every broken
   file is reported at once, and nothing is written until all of them read.
   A file that exists but cannot be read is `project.unreadable` (exit 4).
-- **Only `.yaml` files directly in `objects/` are objects.** A `.yml` file
-  or a directory there is reported as `model.ignored_file` (info).
+- **Only `.yaml` files directly in `objects/` are objects**, and in
+  `flows/` flows. A `.yml` file or a directory there is reported as
+  `model.ignored_file` (info).
 - **Hand edits are welcome otherwise.** Inline (flow) and block styles, any
   key order and missing `meta:` sections all read; the next write
   normalises them.
@@ -437,6 +760,17 @@ contexts:
   document is therefore a patch: listing a context to reach one of its
   objects does not clear the context's description. New fields are
   appended; `apply` does not reorder existing ones.
+- **Machines, rules and flows** match like the rest: by meta fragment,
+  else a machine, state or flow by name, a transition by `From:Event:To`
+  (with the document's state names read after its renames, so an old state
+  name still works), a rule by `id` and a step by `command`. A fragment
+  match under another name renames (states rewrite their transitions; a
+  rule takes the new ID). A rule's `tests`, a step's `failures` and a
+  transition's `actions` are values: a present list replaces the whole
+  list (`tests: []` clears it). They are flagged `apply.not_in_document`
+  when their parent lists that kind (`machines:`, `states:`,
+  `transitions:`, `rules:`, `flows:`, `steps:`) or the document is a whole
+  model.
 - **Add and update only.** `apply` never deletes. Elements missing from the
   document are kept, so a partial document is a safe patch.
 - **Delete candidates are warnings.** For each element the document leaves
@@ -483,6 +817,9 @@ contexts:
 | `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
 | `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type or a field to a property; unmap |
 | `schema suggest <object>` | `schema_suggest` | Rank mappings for an object and its fields |
+| `rule test <rule>` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; exit 1 on a failing case |
+| `machine simulate <machine>` | `machine_simulate` | Step a lifecycle through events with sample payloads |
+| `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, analyse; see [Edit commands](#edit-commands) |
 | `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |
 
 **init** writes `domainforge.yaml` (name, namespace, `schemaorg_version`,
@@ -556,12 +893,22 @@ is in [contract.md](contract.md#edits): `--dry-run`, `--if-not-exists`,
 | `term` | `add NAME [--definition] [--synonym …] [--forbidden …]`, `list`, `show NAME`, `edit NAME …`, `rename OLD NEW`, `rm NAME` |
 | `req` | `add --title T [--body] [--status] [--acceptance …]`, `list [--status]`, `show ID`, `edit ID …`, `link ID OBJ`, `unlink ID OBJ`, `rm ID` |
 | `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]` |
+| `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD]` |
+| `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]` |
+| `machine transition` | `add M FROM TO --event E [--guard CEL] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--guard] [--action …] [--description]` |
+| `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW` |
+| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--event] [--policy]`, `failure add FLOW/COMMAND --when T [--event] [--compensation]`, `failure rm FLOW/COMMAND WHEN` (its text or number) |
+| `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `test R [--payload] [--expect] [--expression]` |
+| `rule case` | `add R --payload P --expect pass\|fail [--name]`, `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
+| `object field` (constraints) | `add`/`edit … [--min N] [--max N] [--min-length N] [--max-length N] [--pattern RE] [--format F]` (on edit, `''` clears) |
 | (root) | `rm REF [--kind K]`, `rename REF NEW [--kind K]` |
 
 **References.** Objects are `Context.Object`; a bare `Object` works when
 only one context has it, else it is `model.ambiguous` (exit 2) listing the
 candidates. Fields are `Context.Object.field` (or `Object.field`), terms
-their full name, requirements `REQ-nnn`, relations `From -> To`. Any
+their full name, requirements `REQ-nnn`, relations `From -> To`, and machines, states,
+transitions, rules, flows and steps as in
+[Identity, URIs and references](#identity-uris-and-references). Any
 element can also be named by its meta URI (the `uri` problems carry): the
 fragment finds it, and the URI must carry the project's namespace and the
 path shape of its kind. A term whose name holds `->` is read as a relation
@@ -690,15 +1037,15 @@ warnings do not. Each problem's location is `file:line (Element.field)`
 (`contexts/ordering/objects/order.yaml:10 (Order.customer)`); elements not
 yet written have no line. A problem about an element that has an identity
 also carries its meta URI in `uri`, so a front end can find the element by
-fragment whatever its line is now. Phase 2 checks:
+fragment whatever its line is now. The checks (phase 2, and phase 4 for machines, rules and flows):
 
 | Code | Severity | Kind | Check |
 |---|---|---|---|
-| `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms or requirement IDs share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
+| `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms, requirement IDs, machines of one object, states of one machine, transitions of one machine (`From:Event:To`), rules of one object, flows of one context or steps of one flow share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
-| `model.invalid_name` | error | structural | a context, object or field name is empty or not an identifier |
+| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow or step (command) name is empty or not an identifier, or a rule has no ID |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
-| `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 |
+| `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 |
 | `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
 | `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
@@ -718,6 +1065,27 @@ fragment whatever its line is now. Phase 2 checks:
 | `meta.duplicate_id` | warning | | two elements carry the same fragment (a copied file); the copy gets a new ULID on the next write |
 | `meta.invalid_id` | warning | | a `meta` fragment is not a ULID; the element gets a new one on the next write |
 | `model.ignored_file` | info | | a `.yml` file or a directory in `objects/` is not read |
+| `machine.no_initial`, `machine.multiple_initial` | error | semantic | a machine has no initial state, or more than one |
+| `machine.unknown_state` | error | semantic | a transition names a state its machine does not have (or none) |
+| `machine.unknown_event` | error | semantic | a transition has no event, or names an object that does not exist |
+| `machine.unknown_field` | error | semantic | a machine is bound to no field, or to one its object does not have |
+| `machine.not_an_event` | warning | | a transition's event is not an `event` object |
+| `machine.state_mismatch` | warning | | the status field's enum and the machine's states differ |
+| `machine.unreachable_state` | warning | | no chain of transitions reaches a state from the initial one |
+| `machine.dead_end` | warning | | a state that is not terminal has no way out |
+| `machine.terminal_exit` | warning | | a terminal state has a transition out |
+| `machine.overlapping_guards` | warning | | two transitions from one state on one event can both fire (one unguarded, or the same guard) |
+| `machine.wrong_kind` | warning | | a machine on an object that is not an aggregate or entity |
+| `machine.field_type` | warning | | a machine's status field is not text |
+| `machine.shared_field` | warning | | two machines of one object are bound to one field |
+| `model.unknown_payload_key` | warning | | a rule case's payload sets a key its object does not declare |
+| `rule.type_error` | error | semantic | a rule or guard does not parse, type-check, or give a bool |
+| `rule.test_failed` | error | semantic | a rule's test case is not what it expects, or cannot be evaluated |
+| `rule.duplicate_id` | error | semantic | two objects have a rule with one ID (a copied file) |
+| `rule.bad_constraint` | error (warning for an unknown format) | semantic | a field constraint does not suit the field's type, or min > max, or a pattern does not compile |
+| `rule.unchecked` | warning | | expressions were not checked: no checker (library callers) |
+| `flow.unknown_object` | error | semantic | a step's aggregate or event, or a failure's event, is not an object |
+| `flow.wrong_kind` | warning | | a step's aggregate is not an aggregate or entity, or an event not an `event` |
 | `apply.not_in_document` | warning | | `apply`: an element the document leaves out (see [apply and export](#apply-and-export)) |
 | `apply.id_in_use` | warning | | `apply`: a document element's fragment is another element's identity; it is matched by name instead |
 
@@ -757,6 +1125,14 @@ commands only and checks that validate finds no errors, that applying
 `model.yaml` would change nothing, and that `export | apply` is a no-op. The
 playground will bundle it. A test loads it, validates it
 with no errors, and saves it into a fresh directory byte for byte.
+Phase 4 (S5) adds the Order lifecycle (Draft → Placed → Paid → Shipped →
+Delivered, Cancelled from Draft or Placed, Refunded from Paid, with the
+guard `event.amount == total` on Placed → Paid and an event object per
+transition), the rules R-001 (the total is the sum of the lines; an
+invariant) and R-002 (one currency) with passing and failing cases, the
+constraint `OrderLine.quantity` 1–99, and the `PlaceOrder` flow; the script
+builds those with `machine`, `rule` and `flow` commands too, and validate
+finds no unreachable state, dead end or failing case in them.
 `examples/checkout/model.yaml` is the same model as one `apply` document,
 without `meta:`; the loader ignores it. A CLI test runs `init Checkout`
 then `apply -f examples/checkout/model.yaml` and gets the example's model

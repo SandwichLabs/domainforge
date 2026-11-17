@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "data": {
+    "rule": "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
+    "expression": "event.amount == total",
+    "results": [
+      {
+        "expect": "pass",
+        "result": "pass",
+        "ok": true
+      }
+    ],
+    "passed": 1,
+    "failed": 0
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule show 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid'"
+  ]
+}

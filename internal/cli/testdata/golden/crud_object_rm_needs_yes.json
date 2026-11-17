@@ -5,14 +5,14 @@
     {
       "code": "confirm.required",
       "severity": "error",
-      "message": "removing object Ordering.Money needs confirmation: confirm the removal to go ahead; it would leave 4 problems, listed after this one",
+      "message": "removing object Ordering.Money needs confirmation: confirm the removal to go ahead; it would leave 6 problems, listed after this one",
       "hint": "domainforge object rm Ordering.Money --yes"
     },
     {
       "code": "model.unknown_type",
       "severity": "error",
       "message": "OrderLine.price: type Money is neither a primitive nor an object in Ordering",
-      "location": "contexts/ordering/objects/order-line.yaml:17 (OrderLine.price)",
+      "location": "contexts/ordering/objects/order-line.yaml:19 (OrderLine.price)",
       "hint": "domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists",
       "uri": "df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE"
     },
@@ -35,10 +35,26 @@
     {
       "code": "model.unknown_type",
       "severity": "error",
+      "message": "PaymentReceived.amount: type Money is neither a primitive nor an object in Ordering",
+      "location": "contexts/ordering/objects/payment-received.yaml:7 (PaymentReceived.amount)",
+      "hint": "domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists",
+      "uri": "df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH"
+    },
+    {
+      "code": "model.unknown_type",
+      "severity": "error",
       "message": "Payment.amount: type Ordering.Money is neither a primitive nor an object in Payments",
       "location": "contexts/payments/objects/payment.yaml:12 (Payment.amount)",
       "hint": "domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists",
       "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG"
+    },
+    {
+      "code": "rule.test_failed",
+      "severity": "error",
+      "message": "rule R-001: test 1 (lines add up) expects pass but it could not be evaluated: evaluating it failed: CEL: no such overload",
+      "location": "contexts/ordering/objects/order.yaml:73 (R-001)",
+      "hint": "domainforge rule test R-001",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
     }
   ],
   "next": []

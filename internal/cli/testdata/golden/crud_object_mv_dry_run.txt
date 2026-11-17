@@ -2,26 +2,28 @@ Would move object Payments.Money.
   also field Ordering.OrderLine.price
   also field Ordering.OrderPlaced.total
   also field Ordering.Order.total
+  also field Ordering.PaymentReceived.amount
   also field Payments.Payment.amount
-Would write 5 files:
+Would write 6 files:
   update  contexts/ordering/objects/order-line.yaml                                         +2 -2
   update  contexts/ordering/objects/order-placed.yaml                                       +2 -2
   update  contexts/ordering/objects/order.yaml                                              +2 -2
+  update  contexts/ordering/objects/payment-received.yaml                                   +2 -2
   move    contexts/payments/objects/money.yaml (from contexts/ordering/objects/money.yaml)  +3 -3
   update  contexts/payments/objects/payment.yaml                                            +2 -2
 
 --- a/contexts/ordering/objects/order-line.yaml
 +++ b/contexts/ordering/objects/order-line.yaml
-@@ -15,7 +15,7 @@
-     required: true
-     schema: schema:orderQuantity
+@@ -17,7 +17,7 @@
+     min: 1
+     max: 99
    - name: price
 -    type: Money
 +    type: Payments.Money
      required: true
  meta: # written by DomainForge; do not edit
    uri: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
-@@ -26,4 +26,4 @@
+@@ -28,4 +28,4 @@
      price: df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE
    refs:
      Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
@@ -58,13 +60,33 @@ Would write 5 files:
      custom: true
    - name: status
      type: string
-@@ -37,5 +37,5 @@
+@@ -144,7 +144,7 @@
    refs:
      Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
      OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
 -    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
 +    Payments.Money: df://com.example.checkout/payments/Money#01M7N59SS620QHFB5GH7HC54W6
-     REQ-001: df://com.example.checkout/requirements/REQ-001
+     OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+     PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+     OrderShipped: df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
+
+--- a/contexts/ordering/objects/payment-received.yaml
++++ b/contexts/ordering/objects/payment-received.yaml
+@@ -5,7 +5,7 @@
+     type: ref Order
+     required: true
+   - name: amount
+-    type: Money
++    type: Payments.Money
+     required: true
+ meta: # written by DomainForge; do not edit
+   uri: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+@@ -14,4 +14,4 @@
+     amount: df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH
+   refs:
+     Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    Payments.Money: df://com.example.checkout/payments/Money#01M7N59SS620QHFB5GH7HC54W6
 
 --- a/contexts/ordering/objects/money.yaml
 +++ b/contexts/payments/objects/money.yaml

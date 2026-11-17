@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"regexp"
 	"slices"
 	"strconv"
 	"strings"
@@ -112,22 +113,29 @@ func MoveObject(p *Project, o *Object, to *Context, name string) error {
 		from.Objects = slices.DeleteFunc(from.Objects, func(x *Object) bool { return x == o })
 		to.Objects = append(to.Objects, o)
 	}
+	// The form each reference needs from where it is written now.
+	formFrom := func(c *Context, written map[string]*Object, self bool) map[string]string {
+		renames := map[string]string{}
+		for w, t := range written {
+			if t != o && !self {
+				continue
+			}
+			now := t.Name
+			if tc := contextOf(p, t); tc != c {
+				now = tc.Name + "." + t.Name
+			}
+			if now != w {
+				renames[w] = now
+			}
+		}
+		return renames
+	}
 	for _, c := range p.Contexts {
 		for _, x := range c.Objects {
-			renames := map[string]string{}
-			for written, t := range refs.objs[x] {
-				if t != o && x != o {
-					continue
-				}
-				now := t.Name
-				if tc := contextOf(p, t); tc != c {
-					now = tc.Name + "." + t.Name
-				}
-				if now != written {
-					renames[written] = now
-				}
-			}
-			renameInObject(x, renames)
+			renameInObject(x, formFrom(c, refs.objs[x], x == o))
+		}
+		for _, f := range c.Flows {
+			renameInFlow(f, formFrom(c, refs.flows[f], false))
 		}
 	}
 	return nil
@@ -163,6 +171,9 @@ func forgetRefs(p *Project, gone map[string]bool) {
 		drop(c.Refs)
 		for _, o := range c.Objects {
 			drop(o.Refs)
+		}
+		for _, f := range c.Flows {
+			drop(f.Refs)
 		}
 	}
 }
@@ -224,12 +235,24 @@ func RemoveRequirement(p *Project, q *Requirement) ([]*Object, error) {
 	}
 	p.Requirements = slices.DeleteFunc(p.Requirements, func(x *Requirement) bool { return x == q })
 	var unlinked []*Object
+	drop := func(ids *[]string) bool {
+		if !slices.Contains(*ids, q.ID) {
+			return false
+		}
+		*ids = slices.DeleteFunc(*ids, func(id string) bool { return id == q.ID })
+		return true
+	}
 	for _, c := range p.Contexts {
 		for _, o := range c.Objects {
-			if slices.Contains(o.Requirements, q.ID) {
-				o.Requirements = slices.DeleteFunc(o.Requirements, func(id string) bool { return id == q.ID })
+			if drop(&o.Requirements) {
 				unlinked = append(unlinked, o)
 			}
+			for _, r := range o.Rules {
+				drop(&r.Requirements)
+			}
+		}
+		for _, f := range c.Flows {
+			drop(&f.Requirements)
 		}
 	}
 	return unlinked, nil
@@ -270,7 +293,9 @@ type Reference struct {
 // ReferencesTo lists every reference to o from other objects (field types
 // and aggregate:), resolved as validation resolves them.
 func ReferencesTo(p *Project, o *Object) []Reference {
-	return referencesWhere(p, func(t *Object) bool { return t == o }, func(x *Object) bool { return x == o })
+	is := func(t *Object) bool { return t == o }
+	out := referencesWhere(p, is, is)
+	return append(out, flowReferences(p, Resolve(p), is, func(*Flow) bool { return false })...)
 }
 
 // ReferencesFrom lists what o itself refers to: its aggregate and the
@@ -297,7 +322,8 @@ func ReferencesToContext(p *Project, c *Context) []Reference {
 		}
 	}
 	inC := func(t *Object) bool { return r.ContextOf(t) == c }
-	return append(out, referencesWhere(p, inC, inC)...)
+	out = append(out, referencesWhere(p, inC, inC)...)
+	return append(out, flowReferences(p, r, inC, func(f *Flow) bool { return r.ContextOfFlow(f) == c })...)
 }
 
 // referencesWhere lists references whose target matches, skipping
@@ -307,23 +333,64 @@ func referencesWhere(p *Project, target, skip func(*Object) bool) []Reference {
 	out := []Reference{}
 	for _, c := range p.Contexts {
 		for _, o := range c.Objects {
-			if skip(o) {
+			if !skip(o) {
+				out = append(out, objectReferences(p, r, c, o, target)...)
+			}
+		}
+	}
+	return out
+}
+
+// objectReferences lists what o names that target matches: its aggregate,
+// its field types and its transitions' events.
+func objectReferences(p *Project, r *Resolution, c *Context, o *Object, target func(*Object) bool) []Reference {
+	var out []Reference
+	if o.Aggregate != "" {
+		if t := r.Object(o, o.Aggregate); t != nil && target(t) {
+			out = append(out, Reference{From: "object " + c.Name + "." + o.Name, To: objectLabel(r, t),
+				Text: "aggregate: " + o.Aggregate, URI: ObjectURI(p, c, o)})
+		}
+	}
+	for _, f := range o.Fields {
+		ft, err := ParseType(f.Type)
+		if err != nil || ft.Primitive != "" {
+			continue
+		}
+		if t := r.Object(o, ft.Target()); t != nil && target(t) {
+			out = append(out, Reference{From: "field " + c.Name + "." + o.Name + "." + f.Name, To: objectLabel(r, t),
+				Text: f.Type, URI: FieldURI(p, c, o, f)})
+		}
+	}
+	for _, m := range o.Machines {
+		for _, tr := range m.Transitions {
+			if t := r.Object(o, tr.Event); tr.Event != "" && t != nil && target(t) {
+				out = append(out, Reference{From: "transition " + c.Name + "." + MachineRef(o, m) + "/" + tr.Key(), To: objectLabel(r, t),
+					Text: "event: " + tr.Event, URI: TransitionURI(p, c, o, m, tr)})
+			}
+		}
+	}
+	return out
+}
+
+// flowReferences lists the steps that name a matching object, in flows
+// skip does not skip.
+func flowReferences(p *Project, r *Resolution, target func(*Object) bool, skip func(*Flow) bool) []Reference {
+	out := []Reference{}
+	for _, c := range p.Contexts {
+		for _, f := range c.Flows {
+			if skip(f) {
 				continue
 			}
-			if o.Aggregate != "" {
-				if t := r.Object(o, o.Aggregate); t != nil && target(t) {
-					out = append(out, Reference{From: "object " + c.Name + "." + o.Name, To: objectLabel(r, t),
-						Text: "aggregate: " + o.Aggregate, URI: ObjectURI(p, c, o)})
+			for _, s := range f.Steps {
+				names := []struct{ what, name string }{{"aggregate: ", s.Aggregate}, {"event: ", s.Event}}
+				for _, fl := range s.Failures {
+					names = append(names, struct{ what, name string }{"failure event: ", fl.Event})
 				}
-			}
-			for _, f := range o.Fields {
-				ft, err := ParseType(f.Type)
-				if err != nil || ft.Primitive != "" {
-					continue
-				}
-				if t := r.Object(o, ft.Target()); t != nil && target(t) {
-					out = append(out, Reference{From: "field " + c.Name + "." + o.Name + "." + f.Name, To: objectLabel(r, t),
-						Text: f.Type, URI: FieldURI(p, c, o, f)})
+				for _, n := range names {
+					if t := r.FlowObject(f, n.name); n.name != "" && t != nil && target(t) {
+						out = append(out, Reference{From: "step " + c.Name + "." + f.Name + "/" + s.Command, To: objectLabel(r, t),
+							Text: n.what + n.name, URI: StepURI(p, c, f, s)})
+					}
 				}
 			}
 		}
@@ -338,13 +405,24 @@ func objectLabel(r *Resolution, t *Object) string {
 	return "object " + t.Name
 }
 
-// RequirementLinks lists the objects that link requirement id.
+// RequirementLinks lists the objects, rules and flows that link
+// requirement id.
 func RequirementLinks(p *Project, id string) []Reference {
 	out := []Reference{}
 	for _, c := range p.Contexts {
 		for _, o := range c.Objects {
 			if slices.Contains(o.Requirements, id) {
 				out = append(out, Reference{From: "object " + c.Name + "." + o.Name, To: "requirement " + id, Text: id, URI: ObjectURI(p, c, o)})
+			}
+			for _, r := range o.Rules {
+				if slices.Contains(r.Requirements, id) {
+					out = append(out, Reference{From: "rule " + r.ID, To: "requirement " + id, Text: id, URI: RuleURI(p, c, o, r)})
+				}
+			}
+		}
+		for _, f := range c.Flows {
+			if slices.Contains(f.Requirements, id) {
+				out = append(out, Reference{From: "flow " + c.Name + "." + f.Name, To: "requirement " + id, Text: id, URI: FlowURI(p, c, f)})
 			}
 		}
 	}
@@ -379,6 +457,208 @@ func FindByFragment(p *Project, frag string) (c *Context, o *Object, f *Field, t
 		}
 	}
 	return nil, nil, nil, nil
+}
+
+// Located is an element found by its identity: Kind says which pointers
+// are set (a field has its context and object too, a state its machine).
+type Located struct {
+	Kind       string // context, object, field, term, machine, state, transition, rule, flow or step
+	Context    *Context
+	Object     *Object
+	Field      *Field
+	Term       *Term
+	Machine    *Machine
+	State      *State
+	Transition *Transition
+	Rule       *Rule
+	Flow       *Flow
+	Step       *Step
+}
+
+// Locate finds the element whose identity is frag (a ULID), of any kind;
+// ok is false when none has it.
+func Locate(p *Project, frag string) (Located, bool) {
+	if frag == "" {
+		return Located{}, false
+	}
+	for _, c := range claims(p) {
+		if *c.id == frag && c.what != "the project" {
+			return located(c.ref), true
+		}
+	}
+	return Located{}, false
+}
+
+func located(e element) Located {
+	l := Located{Context: e.ctx, Object: e.obj, Field: e.field, Term: e.term}
+	switch s := e.sub.(type) {
+	case *Machine:
+		l.Kind, l.Machine = "machine", s
+	case *State:
+		l.Kind, l.State = "state", s
+		l.Machine = machineHolding(e.obj, func(m *Machine) bool { return containsPtr(m.States, s) })
+	case *Transition:
+		l.Kind, l.Transition = "transition", s
+		l.Machine = machineHolding(e.obj, func(m *Machine) bool { return containsPtr(m.Transitions, s) })
+	case *Rule:
+		l.Kind, l.Rule = "rule", s
+	case *Flow:
+		l.Kind, l.Flow = "flow", s
+	case *Step:
+		l.Kind, l.Step = "step", s
+		for _, f := range e.ctx.Flows {
+			if containsPtr(f.Steps, s) {
+				l.Flow = f
+			}
+		}
+	default:
+		switch {
+		case e.term != nil:
+			l.Kind = "term"
+		case e.field != nil:
+			l.Kind = "field"
+		case e.obj != nil:
+			l.Kind = "object"
+		default:
+			l.Kind = "context"
+		}
+	}
+	return l
+}
+
+func machineHolding(o *Object, holds func(*Machine) bool) *Machine {
+	for _, m := range o.Machines {
+		if holds(m) {
+			return m
+		}
+	}
+	return nil
+}
+
+// RemoveMachine removes a machine of o, with its states and transitions.
+func RemoveMachine(o *Object, m *Machine) error {
+	if !containsPtr(o.Machines, m) {
+		return notFound("machine " + MachineRef(o, m))
+	}
+	o.Machines = slices.DeleteFunc(o.Machines, func(x *Machine) bool { return x == m })
+	return nil
+}
+
+// RemoveState removes a state of m. Transitions from or to it stay, and
+// validation reports them (machine.unknown_state).
+func RemoveState(m *Machine, s *State) error {
+	if !containsPtr(m.States, s) {
+		return notFound("state " + s.Name)
+	}
+	m.States = slices.DeleteFunc(m.States, func(x *State) bool { return x == s })
+	return nil
+}
+
+// RemoveTransition removes a transition of m.
+func RemoveTransition(m *Machine, t *Transition) error {
+	if !containsPtr(m.Transitions, t) {
+		return notFound("transition " + t.Key())
+	}
+	m.Transitions = slices.DeleteFunc(m.Transitions, func(x *Transition) bool { return x == t })
+	return nil
+}
+
+// RemoveRule removes a rule of o.
+func RemoveRule(o *Object, r *Rule) error {
+	if !containsPtr(o.Rules, r) {
+		return notFound("rule " + r.ID)
+	}
+	o.Rules = slices.DeleteFunc(o.Rules, func(x *Rule) bool { return x == r })
+	return nil
+}
+
+// RemoveFlow removes a flow of c.
+func RemoveFlow(c *Context, f *Flow) error {
+	if !containsPtr(c.Flows, f) {
+		return notFound("flow " + f.Name)
+	}
+	c.Flows = slices.DeleteFunc(c.Flows, func(x *Flow) bool { return x == f })
+	return nil
+}
+
+// RemoveStep removes a step of f.
+func RemoveStep(f *Flow, s *Step) error {
+	if !containsPtr(f.Steps, s) {
+		return notFound("step " + s.Command)
+	}
+	f.Steps = slices.DeleteFunc(f.Steps, func(x *Step) bool { return x == s })
+	return nil
+}
+
+// TransitionsWith lists the transitions of m from or to state s.
+func TransitionsWith(m *Machine, s *State) []*Transition {
+	var out []*Transition
+	for _, t := range m.Transitions {
+		if t.From == s.Name || t.To == s.Name {
+			out = append(out, t)
+		}
+	}
+	return out
+}
+
+// Reader is a rule or a guard whose expression may read a field.
+type Reader struct {
+	Context    *Context
+	Object     *Object
+	Rule       *Rule       // a rule, or
+	Machine    *Machine    // the machine and
+	Transition *Transition // transition of a guard
+}
+
+// ExpressionReaders lists the rules and guards whose expressions mention
+// the field name of o, wherever they are: o's own; those of objects that
+// embed o (Order's rules read total.amount, a Money field); and guards of
+// transitions o fires as an event (event.amount). A textual match, so it
+// may list a rule that names a variable of that name; renaming or removing
+// the field leaves them for validation to report.
+func ExpressionReaders(p *Project, o *Object, name string) []Reader {
+	re := regexp.MustCompile(`(^|[^A-Za-z0-9_])` + regexp.QuoteMeta(name) + `($|[^A-Za-z0-9_])`)
+	r := Resolve(p)
+	var out []Reader
+	for _, c := range p.Contexts {
+		for _, x := range c.Objects {
+			out = append(out, readersIn(r, re, c, x, o)...)
+		}
+	}
+	return out
+}
+
+// readersIn lists x's rules and guards that may read a field of o.
+func readersIn(r *Resolution, re *regexp.Regexp, c *Context, x, o *Object) []Reader {
+	var out []Reader
+	embeds := x == o || embedsObject(r, x, o)
+	if embeds {
+		for _, rl := range x.Rules {
+			if re.MatchString(rl.Expression) {
+				out = append(out, Reader{Context: c, Object: x, Rule: rl})
+			}
+		}
+	}
+	for _, m := range x.Machines {
+		for _, t := range m.Transitions {
+			fired := t.Event != "" && r.Object(x, t.Event) == o
+			if (embeds || fired) && re.MatchString(t.Guard) {
+				out = append(out, Reader{Context: c, Object: x, Machine: m, Transition: t})
+			}
+		}
+	}
+	return out
+}
+
+// embedsObject reports whether one of x's fields embeds o (by value, or a
+// list of it): its expressions can reach o's fields.
+func embedsObject(r *Resolution, x, o *Object) bool {
+	for _, f := range x.Fields {
+		if t, err := ParseType(f.Type); err == nil && !t.Ref && t.Primitive == "" && r.Object(x, t.Target()) == o {
+			return true
+		}
+	}
+	return false
 }
 
 // FieldLocation is where validation locates a problem about field f of o:

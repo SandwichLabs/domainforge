@@ -65,6 +65,31 @@ terms:
     synonyms: [Configuration]
   - name: Target
     definition: A generator output format - OpenAPI 3.1 or JSON Schema (phase 5).
+  - name: Lifecycle
+    definition: An object's states over time - a state machine bound to its status field, with one initial state, terminal states, and transitions fired by domain events.
+    synonyms: [State machine]
+  - name: State
+    definition: One condition of an object in its lifecycle (Draft, Placed); initial or terminal, or neither.
+  - name: Transition
+    definition: A move from one state to another, fired by a domain event, optionally guarded, named From:Event:To.
+  - name: Guard
+    definition: A CEL condition on a transition, over the object's fields, self and event; the transition fires only when it holds.
+  - name: Rule
+    definition: 'A business rule of an object (R-nnn): a CEL expression every valid instance satisfies, or prose, with sample payloads that should pass or fail.'
+  - name: Invariant
+    definition: 'A rule that reaches into an aggregate''s lists or embedded objects (total == the sum of its lines): true whenever the aggregate is consistent.'
+  - name: Field constraint
+    definition: A bound on one field - min, max, min_length, max_length, pattern, format - that JSON Schema expresses natively.
+  - name: Enforcement
+    definition: How generated artefacts can enforce a rule - native (JSON Schema keywords), extension (an x-domainforge CEL extension) or docs (code must implement it).
+  - name: Flow
+    definition: 'A use case in event-storming terms: ordered steps, each a command an actor sends to an aggregate and the event that results, with failures and their compensation.'
+  - name: Step
+    definition: 'One step of a flow, named by its command: actor, aggregate, resulting event and policy.'
+  - name: Simulation
+    definition: Stepping a lifecycle through a sequence of events with sample payloads to see which transitions fire and which guards pass.
+  - name: CEL
+    definition: The Common Expression Language, in which rules and guards are written and type-checked against the model's types.
 meta: # written by DomainForge; do not edit
   terms:
     DomainForge: df://dev.sandwichlabs.domainforge/glossary/DomainForge#01M7NJCZBBDTVJ88XEZZS04VM3
@@ -96,3 +121,15 @@ meta: # written by DomainForge; do not edit
     Problem: df://dev.sandwichlabs.domainforge/glossary/Problem#01M7NJCZBB7ESYK1C8QQDNAK3S
     Config: df://dev.sandwichlabs.domainforge/glossary/Config#01M7NJCZBBVY12FFV0X6E4VN1J
     Target: df://dev.sandwichlabs.domainforge/glossary/Target#01M7NJCZBBV9V61QMBY1BM65KZ
+    Lifecycle: df://dev.sandwichlabs.domainforge/glossary/Lifecycle#01M7NQNYB5NEYPQGSDG6ST8JFG
+    State: df://dev.sandwichlabs.domainforge/glossary/State#01M7NQNYBQHNGSAGVCFFD2ZFB3
+    Transition: df://dev.sandwichlabs.domainforge/glossary/Transition#01M7NQNYCB0EH8Q10Z133Q1W2R
+    Guard: df://dev.sandwichlabs.domainforge/glossary/Guard#01M7NQNYD06P8X27CEH69PQEXH
+    Rule: df://dev.sandwichlabs.domainforge/glossary/Rule#01M7NQNYDM2TEKCVS73FC1TYNZ
+    Invariant: df://dev.sandwichlabs.domainforge/glossary/Invariant#01M7NQNYE9M6A8BHMK87JJ7A4M
+    Field constraint: df://dev.sandwichlabs.domainforge/glossary/Field%20constraint#01M7NQNYEY5AHW4CJS9T95MM5C
+    Enforcement: df://dev.sandwichlabs.domainforge/glossary/Enforcement#01M7NQNYFKZ5QWFS4T8P3R7FGC
+    Flow: df://dev.sandwichlabs.domainforge/glossary/Flow#01M7NQNYG60M18FX3DW1487KW9
+    Step: df://dev.sandwichlabs.domainforge/glossary/Step#01M7NQNYGV2J0XRM0XYSFFCSRJ
+    Simulation: df://dev.sandwichlabs.domainforge/glossary/Simulation#01M7NQNYHFM8ASSGKQQTT03E91
+    CEL: df://dev.sandwichlabs.domainforge/glossary/CEL#01M7NQNYJ41R54FEMA6R3HCRT4

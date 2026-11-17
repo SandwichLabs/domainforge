@@ -1,0 +1,4 @@
+name: OrderDelivered
+kind: event
+meta: # written by DomainForge; do not edit
+  uri: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7

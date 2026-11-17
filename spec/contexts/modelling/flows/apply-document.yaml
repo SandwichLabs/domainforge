@@ -1,0 +1,20 @@
+name: ApplyDocument
+description: An agent changes the model with one document.
+requirements: [REQ-011]
+steps:
+  - command: Apply
+    actor: Agent
+    aggregate: Project
+    event: ModelWritten
+    policy: Validate after writing; fix what it reports.
+    failures:
+      - when: The document has a structural problem
+        compensation: Nothing is written; fix the document and apply it again
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/flow:ApplyDocument#01M7NQP064YX8TNZT01M9BSSPC
+  steps:
+    Apply: df://dev.sandwichlabs.domainforge/modelling/flow:ApplyDocument/Apply#01M7NQP074DC97H1QJ4A3PEK2V
+  refs:
+    Project: df://dev.sandwichlabs.domainforge/modelling/Project#01M7NJCZBB6HQYN1BGW887A7SX
+    ModelWritten: df://dev.sandwichlabs.domainforge/modelling/ModelWritten#01M7NJCZBBHBE8DWG0E9J6JMWM
+    REQ-011: df://dev.sandwichlabs.domainforge/requirements/REQ-011

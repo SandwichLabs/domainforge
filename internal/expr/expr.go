@@ -1,0 +1,351 @@
+// Package expr checks and evaluates DomainForge's rule and guard
+// expressions with CEL (cel.dev/cel-go). It implements model.Expressions:
+// the model describes the types an expression sees (its object's fields,
+// self, a guard's event), and expr turns them into a CEL environment in
+// which embedded objects are struct types, evaluated over plain maps.
+//
+// Evaluation is bounded: expressions are limited in size and nesting, a
+// program has a cost limit, and evaluation stops when the context is done,
+// so a hostile expression cannot hang the process. The package is plain Go
+// and builds for GOOS=js.
+package expr
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"cel.dev/cel-go/cel"
+	"cel.dev/cel-go/common/ast"
+	"cel.dev/cel-go/common/operators"
+	"cel.dev/cel-go/common/types"
+	"cel.dev/cel-go/common/types/ref"
+	"cel.dev/cel-go/common/types/traits"
+	"cel.dev/cel-go/ext"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// Limits on expressions and their evaluation.
+const (
+	// MaxSize is the longest expression, in code points.
+	MaxSize = 4096
+	// MaxNesting bounds how deeply an expression nests.
+	MaxNesting = 64
+	// CostLimit bounds one evaluation's cost (CEL's cost units: roughly one
+	// per operation, more for string and list work).
+	CostLimit = 1_000_000
+	// Timeout bounds one evaluation's wall time.
+	Timeout = 2 * time.Second
+	// maxRange bounds lists.range(n).
+	maxRange = 10_000
+)
+
+// Engine is the CEL implementation of model.Expressions.
+type Engine struct{}
+
+// New returns the CEL engine.
+func New() Engine { return Engine{} }
+
+var _ model.Expressions = Engine{}
+
+// NewScope builds a CEL environment with the project's object types.
+func (Engine) NewScope(objects map[string][]model.ExprField) (model.ExprScope, error) {
+	p := &provider{Registry: types.NewEmptyRegistry(), fields: map[string]map[string]*types.Type{}, order: map[string][]string{}}
+	for name, fs := range objects {
+		m := map[string]*types.Type{}
+		for _, f := range fs {
+			m[f.Name] = celType(f.Type)
+			p.order[name] = append(p.order[name], f.Name)
+		}
+		p.fields[name] = m
+	}
+	base, err := cel.NewEnv(
+		cel.CustomTypeProvider(p),
+		cel.ParserExpressionSizeLimit(MaxSize),
+		cel.ParserRecursionLimit(MaxNesting),
+		cel.CrossTypeNumericComparisons(true),
+		ext.Strings(),
+		ext.Math(),
+		ext.Lists(ext.ListsMaxRangeSize(maxRange)), // lists.range is refused: see growthFunctions
+		sumFunction(),
+	)
+	if err != nil {
+		return nil, fmt.Errorf("build the expression environment: %w", err)
+	}
+	return &scope{base: base, objects: objects, envs: map[string]*cel.Env{}}, nil
+}
+
+// scope compiles expressions against one project's types. It caches the
+// environment for each set of variables (each object), so validating many
+// rules of one object extends the base environment once.
+type scope struct {
+	base    *cel.Env
+	objects map[string][]model.ExprField
+	envs    map[string]*cel.Env
+}
+
+func (s *scope) env(vars []model.ExprVar) (*cel.Env, error) {
+	var key strings.Builder
+	opts := make([]cel.EnvOption, 0, len(vars))
+	for _, v := range vars {
+		fmt.Fprintf(&key, "%s:%s;", v.Name, typeKey(v.Type))
+		opts = append(opts, cel.Variable(v.Name, celType(v.Type)))
+	}
+	if e, ok := s.envs[key.String()]; ok {
+		return e, nil
+	}
+	e, err := s.base.Extend(opts...)
+	if err != nil {
+		return nil, err
+	}
+	s.envs[key.String()] = e
+	return e, nil
+}
+
+func typeKey(t model.ExprType) string {
+	switch t.Kind {
+	case model.ExprList:
+		if t.Elem != nil {
+			return "list(" + typeKey(*t.Elem) + ")"
+		}
+	case model.ExprObject:
+		return t.Object
+	}
+	return t.Kind
+}
+
+// Compile type-checks src as a boolean expression.
+func (s *scope) Compile(vars []model.ExprVar, src string) (model.Expression, []model.ExprIssue) {
+	env, err := s.env(vars)
+	if err != nil {
+		return nil, []model.ExprIssue{{Message: err.Error()}}
+	}
+	checked, iss := env.Compile(src)
+	if iss != nil && iss.Err() != nil {
+		var out []model.ExprIssue
+		for _, e := range iss.Errors() {
+			out = append(out, model.ExprIssue{Message: e.Message, Line: e.Location.Line(), Column: e.Location.Column() + 1})
+		}
+		return nil, out
+	}
+	if !checked.OutputType().IsExactType(types.BoolType) && !checked.OutputType().IsExactType(types.DynType) {
+		return nil, []model.ExprIssue{{Message: fmt.Sprintf("the expression is a %s, not a bool: a rule or guard must be true or false", checked.OutputType()), Line: 1, Column: 1}}
+	}
+	if bad := growthCalls(checked.NativeRep()); len(bad) > 0 {
+		return nil, []model.ExprIssue{{Line: 1, Column: 1, Message: fmt.Sprintf(
+			"%s cannot be used in a rule or guard: it can build values far larger than its input, so evaluation could exhaust memory",
+			strings.Join(bad, ", "))}}
+	}
+	prg, err := env.Program(checked,
+		cel.CostLimit(CostLimit),
+		cel.InterruptCheckFrequency(100),
+	)
+	if err != nil {
+		return nil, []model.ExprIssue{{Message: err.Error()}}
+	}
+	types := map[string]model.ExprType{}
+	for _, v := range vars {
+		types[v.Name] = v.Type
+	}
+	c := &compiled{prg: prg}
+	c.fields, c.deep = analyse(checked.NativeRep(), types)
+	return c, nil
+}
+
+type compiled struct {
+	prg    cel.Program
+	fields []string
+	deep   bool
+}
+
+func (c *compiled) Fields() []string { return c.fields }
+func (c *compiled) Deep() bool       { return c.deep }
+
+// Eval evaluates the expression; the model has converted vars to their
+// declared types (model.Check.Bind).
+func (c *compiled) Eval(ctx context.Context, vars map[string]any) (bool, error) {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	out, _, err := c.prg.ContextEval(ctx, vars)
+	if err != nil {
+		return false, evalError(err)
+	}
+	b, ok := out.Value().(bool)
+	if !ok {
+		return false, fmt.Errorf("it gave %v, not true or false", out.Value())
+	}
+	return b, nil
+}
+
+// evalError rewords CEL's runtime errors for people.
+func evalError(err error) error {
+	msg := err.Error()
+	switch {
+	case strings.Contains(msg, "actual cost limit exceeded"):
+		return errors.New("it is too costly to evaluate (cost limit exceeded); simplify it")
+	case strings.Contains(msg, "operation interrupted"), errors.Is(err, context.DeadlineExceeded):
+		return errors.New("it took too long to evaluate; simplify it")
+	case strings.HasPrefix(msg, "no such attribute"), strings.HasPrefix(msg, "no such key"):
+		return fmt.Errorf("the payload does not set a value it reads (CEL: %s)", msg)
+	}
+	return fmt.Errorf("CEL: %s", msg)
+}
+
+// celType is the CEL type of a model expression type.
+func celType(t model.ExprType) *types.Type {
+	switch t.Kind {
+	case model.ExprString:
+		return types.StringType
+	case model.ExprInt:
+		return types.IntType
+	case model.ExprDouble:
+		return types.DoubleType
+	case model.ExprBool:
+		return types.BoolType
+	case model.ExprTimestamp:
+		return types.TimestampType
+	case model.ExprDuration:
+		return types.DurationType
+	case model.ExprList:
+		if t.Elem != nil {
+			return types.NewListType(celType(*t.Elem))
+		}
+		return types.NewListType(types.DynType)
+	case model.ExprObject:
+		return types.NewObjectType(t.Object)
+	}
+	return types.DynType
+}
+
+// provider adds the project's objects, as struct types, to CEL's types.
+// Values of those types are maps at run time: field selection on a map is
+// key lookup, so the provider gives field types for checking only.
+type provider struct {
+	*types.Registry
+	fields map[string]map[string]*types.Type
+	order  map[string][]string
+}
+
+func (p *provider) FindStructType(name string) (*types.Type, bool) {
+	if _, ok := p.fields[name]; ok {
+		return types.NewTypeTypeWithParam(types.NewObjectType(name)), true
+	}
+	return p.Registry.FindStructType(name)
+}
+
+func (p *provider) FindStructFieldNames(name string) ([]string, bool) {
+	if _, ok := p.fields[name]; ok {
+		return slices.Clone(p.order[name]), true
+	}
+	return p.Registry.FindStructFieldNames(name)
+}
+
+func (p *provider) FindStructFieldType(name, field string) (*types.FieldType, bool) {
+	if fs, ok := p.fields[name]; ok {
+		t, ok := fs[field]
+		if !ok {
+			return nil, false
+		}
+		return &types.FieldType{Type: t}, true
+	}
+	return p.Registry.FindStructFieldType(name, field)
+}
+
+func (p *provider) NewValue(name string, fields map[string]ref.Val) ref.Val {
+	if _, ok := p.fields[name]; ok {
+		return types.NewErr("%s cannot be constructed in an expression; use a map literal", name)
+	}
+	return p.Registry.NewValue(name, fields)
+}
+
+// sumFunction adds <list(int)>.sum() and <list(double)>.sum(), for
+// invariants such as total == lines.map(l, l.price).sum().
+func sumFunction() cel.EnvOption {
+	sum := func(zero ref.Val) func(ref.Val) ref.Val {
+		return func(arg ref.Val) ref.Val {
+			l, ok := arg.(traits.Lister)
+			if !ok {
+				return types.NewErr("sum() needs a list")
+			}
+			acc := zero
+			for it := l.Iterator(); it.HasNext() == types.True; {
+				a, ok := acc.(traits.Adder)
+				if !ok {
+					return types.NewErr("sum() needs numbers")
+				}
+				if acc = a.Add(it.Next()); types.IsError(acc) {
+					return acc
+				}
+			}
+			return acc
+		}
+	}
+	return cel.Function("sum",
+		cel.MemberOverload("list_int_sum", []*cel.Type{cel.ListType(cel.IntType)}, cel.IntType, cel.UnaryBinding(sum(types.Int(0)))),
+		cel.MemberOverload("list_double_sum", []*cel.Type{cel.ListType(cel.DoubleType)}, cel.DoubleType, cel.UnaryBinding(sum(types.Double(0)))),
+	)
+}
+
+// growthFunctions are functions the extensions provide that build values
+// far larger than their input (replace with a long replacement, join of a
+// long list, format, a range of any size). The cost limit is checked only
+// after each operation, so one such call could allocate gigabytes first;
+// they are refused at compile time instead. Everything else grows at most
+// linearly with the expression, which its size limit bounds.
+func growthFunctions() []string { return []string{"replace", "join", "format", "lists.range"} }
+
+func growthCalls(a *ast.AST) []string {
+	var bad []string
+	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		if e.Kind() != ast.CallKind {
+			return
+		}
+		name := e.AsCall().FunctionName()
+		if slices.Contains(growthFunctions(), name) && !slices.Contains(bad, name+"()") {
+			bad = append(bad, name+"()")
+		}
+	}))
+	return bad
+}
+
+// analyse lists the declared variables an expression reads (a field read
+// through self counts as the field) and whether it reaches below them.
+func analyse(a *ast.AST, vars map[string]model.ExprType) ([]string, bool) {
+	refs := a.ReferenceMap()
+	seen := map[string]bool{}
+	deep := false
+	ast.PostOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+		switch e.Kind() {
+		case ast.ComprehensionKind:
+			deep = true
+		case ast.IdentKind:
+			if r, ok := refs[e.ID()]; ok && r.Value == nil {
+				if _, declared := vars[e.AsIdent()]; declared && e.AsIdent() != model.VarSelf {
+					seen[e.AsIdent()] = true
+				}
+			}
+		case ast.SelectKind:
+			sel := e.AsSelect()
+			op := sel.Operand()
+			if op.Kind() == ast.IdentKind && op.AsIdent() == model.VarSelf {
+				seen[sel.FieldName()] = true
+				return
+			}
+			deep = true
+		case ast.CallKind:
+			if e.AsCall().FunctionName() == operators.Index {
+				deep = true
+			}
+		}
+	}))
+	out := make([]string, 0, len(seen))
+	for n := range seen {
+		out = append(out, n)
+	}
+	slices.Sort(out)
+	return out, deep
+}

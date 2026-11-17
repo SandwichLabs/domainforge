@@ -1,0 +1,6 @@
+Ordering.Order#lifecycle from Draft:
+  OrderPlaced: Draft -> Placed
+  PaymentReceived: Placed -> Paid
+      guard of Placed:PaymentReceived:Paid: event.amount == total: pass
+  OrderShipped: Paid -> Shipped
+Ended in Shipped.

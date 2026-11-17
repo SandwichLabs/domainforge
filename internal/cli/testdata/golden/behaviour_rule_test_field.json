@@ -1,0 +1,19 @@
+{
+  "ok": true,
+  "data": {
+    "rule": "Ordering.OrderLine.quantity",
+    "expression": "quantity >= 1 && quantity <= 99",
+    "results": [
+      {
+        "result": "fail",
+        "ok": true
+      }
+    ],
+    "passed": 1,
+    "failed": 0
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule show Ordering.OrderLine.quantity"
+  ]
+}

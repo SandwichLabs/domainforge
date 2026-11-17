@@ -5,8 +5,32 @@
     {
       "code": "confirm.required",
       "severity": "error",
-      "message": "removing field Ordering.Order.total needs confirmation: confirm the removal to go ahead; it leaves no problems behind",
+      "message": "removing field Ordering.Order.total needs confirmation: confirm the removal to go ahead; it would leave 3 problems, listed after this one",
       "hint": "domainforge object field rm Ordering.Order.total --yes"
+    },
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "rule R-001 does not type-check (line 1, column 1): undeclared reference to 'total'",
+      "location": "contexts/ordering/objects/order.yaml:73 (R-001)",
+      "hint": "domainforge rule edit R-001 --expression '…'",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
+    },
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "rule R-002 does not type-check (line 1, column 34): undeclared reference to 'total'",
+      "location": "contexts/ordering/objects/order.yaml:94 (R-002)",
+      "hint": "domainforge rule edit R-002 --expression '…'",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH"
+    },
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "the guard of Order#lifecycle/Placed:PaymentReceived:Paid does not type-check (line 1, column 17): undeclared reference to 'total'",
+      "location": "contexts/ordering/objects/order.yaml:51 (Order#lifecycle/Placed:PaymentReceived:Paid)",
+      "hint": "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid' --guard '…'",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0"
     }
   ],
   "next": []

@@ -18,6 +18,12 @@ type FieldView struct {
 	Schema      string   `json:"schema" jsonschema:"its schema.org property, if mapped"`
 	Custom      bool     `json:"custom" jsonschema:"deliberately unmapped"`
 	Enum        []string `json:"enum" jsonschema:"allowed values, if any"`
+	Min         *float64 `json:"min,omitempty" jsonschema:"numbers: the smallest value allowed"`
+	Max         *float64 `json:"max,omitempty" jsonschema:"numbers: the largest value allowed"`
+	MinLength   *int     `json:"min_length,omitempty" jsonschema:"text and lists: the fewest characters or items"`
+	MaxLength   *int     `json:"max_length,omitempty" jsonschema:"text and lists: the most characters or items"`
+	Pattern     string   `json:"pattern,omitempty" jsonschema:"text: a regular expression it must match"`
+	Format      string   `json:"format,omitempty" jsonschema:"text: its JSON Schema format"`
 	URI         string   `json:"uri" jsonschema:"its meta URI"`
 }
 
@@ -31,7 +37,9 @@ type ObjectShowOut struct {
 	Schema       string            `json:"schema" jsonschema:"its schema.org type, if mapped"`
 	Requirements []string          `json:"requirements" jsonschema:"requirements it links"`
 	Fields       []FieldView       `json:"fields" jsonschema:"its fields, in order"`
-	References   []model.Reference `json:"references" jsonschema:"objects it refers to (aggregate, field types)"`
+	Machines     []string          `json:"machines" jsonschema:"its state machines: Ordering.Order#lifecycle"`
+	Rules        []string          `json:"rules" jsonschema:"its rules' IDs: R-001"`
+	References   []model.Reference `json:"references" jsonschema:"objects it refers to (aggregate, field types, transition events)"`
 	ReferencedBy []model.Reference `json:"referenced_by" jsonschema:"fields and objects that refer to it"`
 	URI          string            `json:"uri" jsonschema:"its meta URI"`
 	File         string            `json:"file" jsonschema:"its file"`
@@ -190,6 +198,13 @@ func ObjectShow() Op[ObjectShowIn, ObjectShowOut] {
 			for _, f := range o.Fields {
 				out.Fields = append(out.Fields, fieldView(p, c, o, f))
 			}
+			out.Machines, out.Rules = []string{}, []string{}
+			for _, m := range o.Machines {
+				out.Machines = append(out.Machines, machineRef(c, o, m))
+			}
+			for _, r := range o.Rules {
+				out.Rules = append(out.Rules, r.ID)
+			}
 			file := model.ObjectFile(c, o)
 			uris := uriSet(p, c, o)
 			probs := []contract.Problem{}
@@ -209,7 +224,8 @@ func ObjectShow() Op[ObjectShowIn, ObjectShowOut] {
 func fieldView(p *model.Project, c *model.Context, o *model.Object, f *model.Field) FieldView {
 	return FieldView{
 		Name: f.Name, Type: f.Type, Required: f.Required, Identity: f.Identity, Description: f.Description,
-		Schema: f.Schema, Custom: f.Custom, Enum: nonNilStrings(f.Enum), URI: model.FieldURI(p, c, o, f),
+		Schema: f.Schema, Custom: f.Custom, Enum: nonNilStrings(f.Enum), Min: f.Min, Max: f.Max,
+		MinLength: f.MinLength, MaxLength: f.MaxLength, Pattern: f.Pattern, Format: f.Format, URI: model.FieldURI(p, c, o, f),
 	}
 }
 

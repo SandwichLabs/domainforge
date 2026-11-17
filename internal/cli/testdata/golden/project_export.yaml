@@ -80,6 +80,14 @@ contexts:
               uri: df://com.example.checkout/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R
         meta:
           uri: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+      - name: OrderCancelled
+        kind: event
+        meta:
+          uri: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+      - name: OrderDelivered
+        kind: event
+        meta:
+          uri: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
       - name: OrderLine
         kind: entity
         aggregate: Order
@@ -100,6 +108,8 @@ contexts:
             type: integer
             required: true
             schema: schema:orderQuantity
+            min: 1
+            max: 99
             meta:
               uri: df://com.example.checkout/ordering/OrderLine/quantity#01M7N59SS63G1CPTJZQBWFDKPC
           - name: price
@@ -125,6 +135,14 @@ contexts:
               uri: df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29
         meta:
           uri: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+      - name: OrderRefunded
+        kind: event
+        meta:
+          uri: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
+      - name: OrderShipped
+        kind: event
+        meta:
+          uri: df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
       - name: Order
         kind: aggregate
         description: A customer's purchase of one or more products.
@@ -156,7 +174,7 @@ contexts:
           - name: status
             type: string
             schema: schema:orderStatus
-            enum: [draft, placed, paid, shipped, cancelled]
+            enum: [draft, placed, paid, shipped, delivered, cancelled, refunded]
             meta:
               uri: df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F
           - name: placedAt
@@ -164,8 +182,170 @@ contexts:
             schema: schema:orderDate
             meta:
               uri: df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP
+        machines:
+          - name: lifecycle
+            field: status
+            description: An order from checkout to delivery.
+            states:
+              - name: Draft
+                initial: true
+                description: Being filled in; not yet placed.
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576
+              - name: Placed
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV
+              - name: Paid
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid#01M7NQ08MHHBTF41KJRMNSR9HN
+              - name: Shipped
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped#01M7NQ08MRRB4S3VJ9KXACQ7DE
+              - name: Delivered
+                terminal: true
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5
+              - name: Cancelled
+                terminal: true
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Cancelled#01M7NQ08NB3C534TWM98T9H977
+              - name: Refunded
+                terminal: true
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Refunded#01M7NQ08NKPF2DDS0A56EK95Y2
+            transitions:
+              - from: Draft
+                to: Placed
+                event: OrderPlaced
+                actions:
+                  - Request payment
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0
+              - from: Placed
+                to: Paid
+                event: PaymentReceived
+                guard: event.amount == total
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0
+              - from: Paid
+                to: Shipped
+                event: OrderShipped
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB
+              - from: Shipped
+                to: Delivered
+                event: OrderDelivered
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270
+              - from: Draft
+                to: Cancelled
+                event: OrderCancelled
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
+              - from: Placed
+                to: Cancelled
+                event: OrderCancelled
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
+              - from: Paid
+                to: Refunded
+                event: OrderRefunded
+                actions:
+                  - Refund the payment
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
+            meta:
+              uri: df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0
+        rules:
+          - id: R-001
+            expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+            message: The order total equals the sum of its lines.
+            requirements: [REQ-001]
+            tests:
+              - name: lines add up
+                expect: pass
+                payload:
+                  lines:
+                    - price: {amount: 10, currency: EUR}
+                      quantity: 2
+                    - price: {amount: 5, currency: EUR}
+                      quantity: 1
+                  total: {amount: 25, currency: EUR}
+              - name: total too low
+                expect: fail
+                payload:
+                  lines:
+                    - price: {amount: 10.5, currency: EUR}
+                      quantity: 2
+                  total: {amount: 20, currency: EUR}
+            meta:
+              uri: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
+          - id: R-002
+            severity: warning
+            expression: lines.all(l, l.price.currency == total.currency)
+            message: Every line is priced in the order's currency.
+            tests:
+              - name: one currency
+                expect: pass
+                payload:
+                  lines:
+                    - price: {amount: 10, currency: EUR}
+                      quantity: 1
+                  total: {amount: 10, currency: EUR}
+              - name: mixed currencies
+                expect: fail
+                payload:
+                  lines:
+                    - price: {amount: 10, currency: USD}
+                      quantity: 1
+                  total: {amount: 10, currency: EUR}
+            meta:
+              uri: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
         meta:
           uri: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+      - name: PaymentReceived
+        kind: event
+        fields:
+          - name: orderId
+            type: ref Order
+            required: true
+            meta:
+              uri: df://com.example.checkout/ordering/PaymentReceived/orderId#01M7NQ08PHTR4QZ92X4E0R34VX
+          - name: amount
+            type: Money
+            required: true
+            meta:
+              uri: df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH
+        meta:
+          uri: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+    flows:
+      - name: PlaceOrder
+        description: A customer checks out and pays for the order.
+        requirements: [REQ-001, REQ-002]
+        steps:
+          - command: PlaceOrder
+            actor: Customer
+            aggregate: Order
+            event: OrderPlaced
+            policy: When an order is placed, request payment for its total.
+            failures:
+              - when: The order has no lines
+                compensation: Keep the order in Draft
+            meta:
+              uri: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
+          - command: CapturePayment
+            actor: Payments
+            aggregate: Payments.Payment
+            event: PaymentReceived
+            policy: When the payment is received, the order is paid.
+            failures:
+              - when: The card is declined
+                event: OrderCancelled
+                compensation: Cancel the order
+            meta:
+              uri: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
+        meta:
+          uri: df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
     meta:
       uri: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
   - name: Payments

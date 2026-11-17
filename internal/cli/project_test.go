@@ -351,6 +351,24 @@ func exportWithoutMeta(t *testing.T, dir string) string {
 			for _, f := range o.Fields {
 				f.Meta = nil
 			}
+			for _, m := range o.Machines {
+				m.Meta = nil
+				for _, s := range m.States {
+					s.Meta = nil
+				}
+				for _, tr := range m.Transitions {
+					tr.Meta = nil
+				}
+			}
+			for _, r := range o.Rules {
+				r.Meta = nil
+			}
+		}
+		for _, f := range c.Flows {
+			f.Meta = nil
+			for _, s := range f.Steps {
+				s.Meta = nil
+			}
 		}
 	}
 	out, err := model.EncodeDocument(doc)

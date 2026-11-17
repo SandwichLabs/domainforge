@@ -262,16 +262,24 @@ func group(root *cobra.Command, path ...string) *cobra.Command {
 
 // groupSummaries are the Short help for noun groups.
 var groupSummaries = map[string]string{
-	"schema":  "Search schema.org and map fields to it",
-	"db":      "Install and inspect the schema.org database",
-	"model":   "Install and inspect the embedding model",
-	"context": "Add, show, rename, relate and remove bounded contexts",
-	"object":  "Add, show, change, move and remove objects",
-	"field":   "Add, change, rename, reorder and remove an object's fields",
-	"term":    "Add, show, change, rename and remove glossary terms",
-	"req":     "Add, show, change, link and remove requirements",
-	"agent":   "Describe the commands for agents and write agent guidance",
-	"config":  "Show and change configuration",
+	"schema":     "Search schema.org and map fields to it",
+	"db":         "Install and inspect the schema.org database",
+	"model":      "Install and inspect the embedding model",
+	"context":    "Add, show, rename, relate and remove bounded contexts",
+	"object":     "Add, show, change, move and remove objects",
+	"field":      "Add, change, rename, reorder and remove an object's fields",
+	"term":       "Add, show, change, rename and remove glossary terms",
+	"req":        "Add, show, change, link and remove requirements",
+	"machine":    "Add, show, change, analyse and simulate state machines (lifecycles)",
+	"state":      "Add and change a machine's states",
+	"transition": "Add and change a machine's transitions",
+	"flow":       "Add and show flows (use cases) and their steps",
+	"step":       "Add and change a flow's steps",
+	"failure":    "Add and remove a step's failure paths",
+	"rule":       "Add, show, change and test business rules",
+	"case":       "Add, change and remove a rule's test cases",
+	"agent":      "Describe the commands for agents and write agent guidance",
+	"config":     "Show and change configuration",
 }
 
 // withFlags is a fresh Viper with the command line's config keys set.

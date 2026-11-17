@@ -1,0 +1,69 @@
+{
+  "ok": true,
+  "data": {
+    "id": "R-001",
+    "kind": "invariant",
+    "enforcement": "extension",
+    "target": "object Ordering.Order",
+    "severity": "error",
+    "expression": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+    "message": "The order total equals the sum of its lines.",
+    "requirements": [
+      "REQ-001"
+    ],
+    "tests": 2,
+    "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA",
+    "file": "contexts/ordering/objects/order.yaml",
+    "cases": [
+      {
+        "name": "lines add up",
+        "expect": "pass",
+        "payload": {
+          "lines": [
+            {
+              "price": {
+                "amount": 10,
+                "currency": "EUR"
+              },
+              "quantity": 2
+            },
+            {
+              "price": {
+                "amount": 5,
+                "currency": "EUR"
+              },
+              "quantity": 1
+            }
+          ],
+          "total": {
+            "amount": 25,
+            "currency": "EUR"
+          }
+        }
+      },
+      {
+        "name": "total too low",
+        "expect": "fail",
+        "payload": {
+          "lines": [
+            {
+              "price": {
+                "amount": 10.5,
+                "currency": "EUR"
+              },
+              "quantity": 2
+            }
+          ],
+          "total": {
+            "amount": 20,
+            "currency": "EUR"
+          }
+        }
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule test R-001"
+  ]
+}

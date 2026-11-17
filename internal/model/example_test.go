@@ -1,7 +1,7 @@
 package model
 
 import (
-	"context"
+	"encoding/json"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -62,7 +62,7 @@ func loadExample(t *testing.T) (*Project, map[string]string) {
 
 func TestExample_ValidatesWithoutErrors(t *testing.T) {
 	p, _ := loadExample(t)
-	probs := Validate(context.Background(), p, Options{})
+	probs := validateNoCEL(p)
 	assert.False(t, HasErrors(probs), "%+v", probs)
 	// The only finding is that there was no schema database to check with.
 	require.Len(t, probs, 1, "%+v", probs)
@@ -126,7 +126,7 @@ func TestSave_MintsIdentityOnceThenIsStable(t *testing.T) {
 	require.NoError(t, err)
 	assert.True(t, ch.Empty(), "%+v", ch)
 	assert.Equal(t, first, readTree(t, fsys))
-	probs := Validate(context.Background(), p, Options{})
+	probs := validateNoCEL(p)
 	require.Len(t, probs, 1)
 	assert.Equal(t, CodeMissingTerm, probs[0].Code)
 }
@@ -157,7 +157,12 @@ func TestExample_ApplyDocumentMatchesTheFiles(t *testing.T) {
 	for _, c := range want.Contexts {
 		slices.SortFunc(c.Objects, func(a, b *Object) int { return strings.Compare(Kebab(a.Name)+".yaml", Kebab(b.Name)+".yaml") })
 	}
-	assert.Equal(t, stripIdentity(want), stripIdentity(p))
+	// As JSON: YAML reads payload numbers as int, the loader as int64.
+	x, err := json.Marshal(stripIdentity(want))
+	require.NoError(t, err)
+	y, err := json.Marshal(stripIdentity(p))
+	require.NoError(t, err)
+	assert.JSONEq(t, string(x), string(y))
 }
 
 // stripIdentity clears identity, meta and positions, leaving what people
@@ -176,11 +181,36 @@ func stripIdentity(p *Project) *Project {
 			r.Pos = Pos{}
 		}
 		for _, o := range c.Objects {
-			o.ID, o.URI, o.Refs, o.Pos = "", "", nil, Pos{}
-			for _, f := range o.Fields {
-				f.ID, f.URI, f.Pos = "", "", Pos{}
+			stripObject(o)
+		}
+		for _, f := range c.Flows {
+			f.ID, f.URI, f.Refs, f.Pos = "", "", nil, Pos{}
+			for _, s := range f.Steps {
+				s.ID, s.URI, s.Pos = "", "", Pos{}
 			}
 		}
 	}
 	return p
+}
+
+func stripObject(o *Object) {
+	o.ID, o.URI, o.Refs, o.Pos = "", "", nil, Pos{}
+	for _, f := range o.Fields {
+		f.ID, f.URI, f.Pos = "", "", Pos{}
+	}
+	for _, m := range o.Machines {
+		m.ID, m.URI, m.Pos = "", "", Pos{}
+		for _, s := range m.States {
+			s.ID, s.URI, s.Pos = "", "", Pos{}
+		}
+		for _, t := range m.Transitions {
+			t.ID, t.URI, t.Pos = "", "", Pos{}
+		}
+	}
+	for _, r := range o.Rules {
+		r.UID, r.URI, r.Pos = "", "", Pos{}
+		for _, t := range r.Tests {
+			t.Pos = Pos{}
+		}
+	}
 }
