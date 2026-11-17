@@ -11,8 +11,10 @@ vars:
   PKG: github.com/SandwichLabs/domainforge/internal/buildinfo
   DB_URL: https://domainforge.sandwichlabs.dev/data  # the planned public db.url
   BUCKET: domainforge-data
-  # The embeddings server dbbuild uses: llama-server --embeddings -m MODEL --port 8080
-  EMBED_URL: http://127.0.0.1:8080/v1
+  # The db tasks take an optional EMBED_URL for dbbuild's embeddings server
+  # (llama-server --embeddings -m MODEL --port 8080). Unset, it resolves like
+  # the CLI's: DOMAINFORGE_EMBED_URL, else embed.url in the user config, else
+  # http://127.0.0.1:8080/v1.
   WRANGLER: CLOUDFLARE_API_TOKEN="$CLOUDFLARE_TOKEN" npx -y wrangler@4.156.0
   LDFLAGS: -s -w -X {{.PKG}}.version={{.VERSION}} -X {{.PKG}}.commit={{.COMMIT}} -X {{.PKG}}.date={{.DATE}}
   WASM_EXEC:
@@ -123,19 +125,19 @@ tasks:
       - task: test
 
   db:build:
-    desc: "Build the schema.org database into dist/db (MODEL=path/to/model.gguf served at EMBED_URL, or KEYWORD_ONLY=1)"
+    desc: "Build the schema.org database into dist/db (MODEL=path/to/model.gguf served at embed.url, or KEYWORD_ONLY=1)"
     cmds:
-      - go run ./tools/dbbuild -out dist/db -embed-url {{.EMBED_URL}} {{if .KEYWORD_ONLY}}-keyword-only{{else}}-model "{{.MODEL}}"{{end}}
+      - go run ./tools/dbbuild -out dist/db {{if .EMBED_URL}}-embed-url {{.EMBED_URL}}{{end}} {{if .KEYWORD_ONLY}}-keyword-only{{else}}-model "{{.MODEL}}"{{end}}
 
   # ./data is the local stand-in for the data bucket, in the same layout
   # (data/v1/manifest.json). Point clients at it with
   # DOMAINFORGE_DB_URL=file://$PWD/data. Its contents are git-ignored.
   db:data:
-    desc: "Build the database into ./data, keeping the releases already there (MODEL=path/to/model.gguf served at EMBED_URL)"
+    desc: "Build the database into ./data, keeping the releases already there (MODEL=path/to/model.gguf served at embed.url)"
     requires:
       vars: [MODEL]
     cmds:
-      - go run ./tools/dbbuild -out data -embed-url {{.EMBED_URL}} -model "{{.MODEL}}" -base-manifest data/v1/manifest.json
+      - go run ./tools/dbbuild -out data {{if .EMBED_URL}}-embed-url {{.EMBED_URL}}{{end}} -model "{{.MODEL}}" -base-manifest data/v1/manifest.json
 
   # Publishing. Credentials come from .env (CLOUDFLARE_ACCOUNT_ID,
   # CLOUDFLARE_TOKEN), which is git-ignored; wrangler reads CLOUDFLARE_API_TOKEN.
@@ -151,7 +153,7 @@ tasks:
       # Read the base manifest from R2 itself, not through the public URL: a
       # 404 from anything else would publish a manifest that drops releases.
       - '{{.WRANGLER}} r2 object get "{{.BUCKET}}/v1/manifest.json" --file {{.OUT}}/base-manifest.json --remote || [ "{{.FIRST}}" = 1 ]'
-      - go run ./tools/dbbuild -out {{.OUT}} -embed-url {{.EMBED_URL}} -model "{{.MODEL}}" -base-manifest {{.OUT}}/base-manifest.json
+      - go run ./tools/dbbuild -out {{.OUT}} {{if .EMBED_URL}}-embed-url {{.EMBED_URL}}{{end}} -model "{{.MODEL}}" -base-manifest {{.OUT}}/base-manifest.json
       - for f in {{.OUT}}/v1/*.db.zst; do {{.WRANGLER}} r2 object put "{{.BUCKET}}/v1/$(basename "$f")" --file "$f" --content-type application/zstd --remote; done
       - '{{.WRANGLER}} r2 object put "{{.BUCKET}}/v1/manifest.json" --file {{.OUT}}/v1/manifest.json --content-type application/json --remote'
       - curl -fsS {{.DB_URL}}/v1/manifest.json

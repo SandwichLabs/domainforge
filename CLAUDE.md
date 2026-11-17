@@ -15,7 +15,8 @@ task gen          # regenerate CLI commands and MCP tools from core.Operations
 task test         # go test -race ./...
 task test:update  # rewrite CLI golden files
 task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
-task check        # fmt, tidy, gen:check, vet (native + js), lint, build, wasm, test
+task check        # blobs, fmt, tidy, gen:check, vet (native + js), lint, build, wasm, test
+task hooks        # use .githooks (pre-commit runs the blob check)
 ```
 
 ## Architecture
@@ -79,6 +80,7 @@ These follow Slaw (`../vibe`) and deli:
 - Tests use testify (`require` for preconditions, `assert` for checks), table cases, and golden files under `testdata/golden` (rewrite them with `-update`). Isolate config with `t.Setenv("XDG_CONFIG_HOME", t.TempDir())`.
 - Lint with golangci-lint v2 (`.golangci.yml` is the Slaw base set) pinned to v2.14.0. GitHub Actions are pinned to commit SHAs.
 - Releases come from native-matrix builds, with no GoReleaser (phase 3).
+- No binaries or bulk data in git: `scripts/check-blobs.sh` fails on any binary or any file over 512 KiB, in `task check`, CI (every commit of a PR) and the pre-commit hook. Databases go to `dist/` or `./data`.
 - Secrets (the Cloudflare account ID and token) live in `.env`, which is git-ignored. They are never config keys.
 
 ## Schema database
@@ -94,6 +96,8 @@ These follow Slaw (`../vibe`) and deli:
 - Opening project files or the database in `PersistentPreRunE`: `version` must work outside any project and without a database.
 - No model runtime is linked: embedding goes to an external OpenAI-compatible server (`embed.url`). Linking one (Kronk, yzma) pulled in libffi at init and broke the binary on slim and Alpine images; keep `CGO_ENABLED=0` and the binary static.
 - A server must pass the parity check (`schemadb.ParityMin`: its vectors for three stored terms against the stored ones) before its query vectors are used. A failed check is reused for 30 s; an embedder that fails mid-session is dropped and checked again. Tests serve `embed.Fake` over `httptest` so the check passes.
+- A new `Config` field must be added to `config.Keys` (and to the table in `TestLoad_EveryKeyFromEachSource`), or its `DOMAINFORGE_*` variable is silently ignored; `TestKeysCoverEveryField` fails until it is.
+- `tools/dbbuild` resolves `embed.*` through `config.Load` too, so one `DOMAINFORGE_EMBED_URL` serves builds and queries.
 - `embed.url` and `embed.api_key_env` are `config.UserOnlyKeys`: a project file that sets them is a config error. Print `openai.Redact(url)`, never the raw URL (it can hold credentials or a Cloudflare account ID).
 - API keys come from the variable `embed.api_key_env` names, never from config. A Workers AI `embed.url` contains the account ID, so it belongs in the environment, not a committed `domainforge.yaml`.
 - `db.url` is empty by default until the distribution pass; internally, point it at a mirror with the `<url>/v1/manifest.json` layout. With a URL set and `db.auto_pull` on, an `assets.Manager` built in a test reaches the network, so set `DB.URL` explicitly in tests.

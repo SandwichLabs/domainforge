@@ -11,6 +11,7 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/spf13/viper"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -71,8 +72,47 @@ func TestCheckServerModel(t *testing.T) {
 		_, _ = w.Write([]byte(`{"data":[{"id":"/models/embeddinggemma-2-Q8_0.gguf"}]}`))
 	}))
 	t.Cleanup(s.Close)
-	require.NoError(t, checkServerModel(context.Background(), s.URL+"/v1", "/elsewhere/embeddinggemma-2-Q8_0.gguf"))
-	err := checkServerModel(context.Background(), s.URL+"/v1", "other.gguf")
+	require.NoError(t, checkServerModel(context.Background(), s.URL+"/v1", "", "/elsewhere/embeddinggemma-2-Q8_0.gguf"))
+	err := checkServerModel(context.Background(), s.URL+"/v1", "", "other.gguf")
 	require.Error(t, err)
 	assert.Contains(t, err.Error(), "not other.gguf")
+}
+
+// The build uses the same embedding settings as the CLI's queries; flags win.
+func TestResolveEmbedFromConfig(t *testing.T) {
+	cases := []struct {
+		name               string
+		file, env, flagURL string
+		want               string
+	}{
+		{name: "default", want: defaultEmbedURL},
+		{name: "user config", file: "http://127.0.0.1:1/v1", want: "http://127.0.0.1:1/v1"},
+		{name: "env over file", file: "http://127.0.0.1:1/v1", env: "http://127.0.0.1:2/v1", want: "http://127.0.0.1:2/v1"},
+		{name: "flag over env", env: "http://127.0.0.1:2/v1", flagURL: "http://127.0.0.1:3/v1", want: "http://127.0.0.1:3/v1"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			dir := t.TempDir()
+			t.Setenv("XDG_CONFIG_HOME", dir)
+			t.Setenv("DOMAINFORGE_CONFIG", "")
+			t.Setenv("DOMAINFORGE_EMBED_URL", tc.env)
+			t.Setenv("DOMAINFORGE_EMBED_MODEL", "")
+			t.Setenv("DOMAINFORGE_EMBED_API_KEY_ENV", "")
+			if tc.file != "" {
+				require.NoError(t, os.MkdirAll(filepath.Join(dir, "domainforge"), 0o755))
+				require.NoError(t, os.WriteFile(filepath.Join(dir, "domainforge", "config.yaml"),
+					[]byte("embed:\n  url: "+tc.file+"\n  model: from-file\n  api_key_env: BUILD_KEY\n"), 0o600))
+			}
+			o := options{embedURL: tc.flagURL}
+			env := map[string]string{"BUILD_KEY": "k1", "DOMAINFORGE_EMBED_API_KEY": "k0"}
+			require.NoError(t, resolveEmbed(&o, viper.New(), func(k string) string { return env[k] }))
+			assert.Equal(t, tc.want, o.embedURL)
+			if tc.file != "" {
+				assert.Equal(t, "from-file", o.embedModel)
+				assert.Equal(t, "k1", o.apiKey, "the key comes from the variable embed.api_key_env names")
+			} else {
+				assert.Equal(t, "k0", o.apiKey)
+			}
+		})
+	}
 }

@@ -16,9 +16,17 @@
 //	go run ./tools/dbbuild -model path/to/embeddinggemma-2-Q8_0.gguf
 //	go run ./tools/dbbuild -keyword-only   # no vectors, no model needed
 //	go run ./tools/dbbuild -model … -base-manifest https://domainforge.sandwichlabs.dev/data/v1/manifest.json
+//
+// The embeddings server comes from the same configuration as the CLI's
+// queries (internal/config, through Viper): -embed-url, else
+// DOMAINFORGE_EMBED_URL, else embed.url in the user config file (-config,
+// $DOMAINFORGE_CONFIG or ~/.config/domainforge/config.yaml), else
+// http://127.0.0.1:8080/v1. embed.model and embed.api_key_env resolve the
+// same way, and the API key is read from the variable embed.api_key_env names.
 package main
 
 import (
+	"cmp"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -37,7 +45,9 @@ import (
 	"time"
 
 	"github.com/klauspost/compress/zstd"
+	"github.com/spf13/viper"
 
+	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/embed"
 	"github.com/SandwichLabs/domainforge/internal/embed/openai"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
@@ -54,13 +64,16 @@ const (
 	defaultModelURL    = "https://huggingface.co/ggml-org/embeddinggemma-2-GGUF/resolve/main/embeddinggemma-2-Q8_0.gguf"
 	defaultModelSHA256 = "2188ac1deca4b77dffefd603c2776a9d76d9d74ec01841392982ebb840b09135"
 	defaultDims        = 768
+
+	defaultEmbedURL = "http://127.0.0.1:8080/v1"
 )
 
 type options struct {
 	version, source, out          string
 	model, modelID, modelURL, sha string
 	dims                          int
-	embedURL, embedModel          string
+	embedURL, embedModel, apiKey  string
+	configFile                    string
 	skipModelCheck                bool
 	keywordOnly                   bool
 	baseManifest                  string
@@ -76,12 +89,17 @@ func main() {
 	flag.StringVar(&o.modelURL, "model-url", defaultModelURL, "where clients download the model")
 	flag.StringVar(&o.sha, "model-sha256", defaultModelSHA256, "expected SHA-256 of -model")
 	flag.IntVar(&o.dims, "dims", defaultDims, "embedding dimensions")
-	flag.StringVar(&o.embedURL, "embed-url", "http://127.0.0.1:8080/v1", "OpenAI-compatible embeddings server running -model, e.g. llama-server --embeddings")
-	flag.StringVar(&o.embedModel, "embed-model", "", "model name sent to the server (default: -model-id)")
+	flag.StringVar(&o.embedURL, "embed-url", "", "OpenAI-compatible embeddings server running -model, e.g. llama-server --embeddings (default: embed.url, else "+defaultEmbedURL+")")
+	flag.StringVar(&o.embedModel, "embed-model", "", "model name sent to the server (default: embed.model, else -model-id)")
+	flag.StringVar(&o.configFile, "config", "", "user config file (default: $"+config.ConfigEnv+", else ~/.config/domainforge/config.yaml)")
 	flag.BoolVar(&o.skipModelCheck, "skip-model-check", false, "build even when the server's /models does not list -model's file name")
 	flag.BoolVar(&o.keywordOnly, "keyword-only", false, "build without vectors")
 	flag.StringVar(&o.baseManifest, "base-manifest", "", "published manifest (file or URL) whose other releases to keep; a 404 means none")
 	flag.Parse()
+	if err := resolveEmbed(&o, viper.New(), os.Getenv); err != nil {
+		fmt.Fprintln(os.Stderr, "dbbuild:", err)
+		os.Exit(1)
+	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt)
 	defer stop()
@@ -149,6 +167,24 @@ func run(ctx context.Context, o options) error {
 	return nil
 }
 
+// resolveEmbed fills the embedding settings the flags left empty from the
+// CLI's configuration: DOMAINFORGE_* env, then the user config file. The
+// project file is not read; dbbuild runs in this repo, not in a project.
+func resolveEmbed(o *options, v *viper.Viper, getenv func(string) string) error {
+	cfg, err := config.Load(v, config.Sources{UserFile: o.configFile})
+	if err != nil {
+		return err
+	}
+	if o.embedURL == "" {
+		o.embedURL = cmp.Or(cfg.Embed.URL, defaultEmbedURL)
+	}
+	if o.embedModel == "" {
+		o.embedModel = cfg.Embed.Model
+	}
+	o.apiKey = getenv(cfg.Embed.APIKeyEnv)
+	return nil
+}
+
 func loadModel(ctx context.Context, o options) (embed.Embedder, error) {
 	got, err := sha256File(o.model)
 	if err != nil {
@@ -157,29 +193,39 @@ func loadModel(ctx context.Context, o options) (embed.Embedder, error) {
 	if o.sha != "" && got != o.sha {
 		return nil, fmt.Errorf("%s has SHA-256 %s, want %s (pass -model-sha256 for another model)", o.model, got, o.sha)
 	}
+	// New validates the URL and refuses a key over plain http to another
+	// host, so build the client before the /models check sends that key.
+	emb, err := openai.New(openai.Options{
+		BaseURL: o.embedURL, RequestModel: o.embedModel, APIKey: o.apiKey, Timeout: 5 * time.Minute,
+		Model: embed.Model{ID: o.modelID, SHA256: got, Dims: o.dims},
+	})
+	if err != nil {
+		return nil, err
+	}
 	// The server must run the file just hashed. A database built from some
 	// other model is self-consistent, so nothing downstream would notice
 	// until clients with the right model fail the parity check.
 	if !o.skipModelCheck {
-		if err := checkServerModel(ctx, o.embedURL, o.model); err != nil {
+		if err := checkServerModel(ctx, o.embedURL, o.apiKey, o.model); err != nil {
+			_ = emb.Close()
 			return nil, err
 		}
 	}
-	return openai.New(openai.Options{
-		BaseURL: o.embedURL, RequestModel: o.embedModel, Timeout: 5 * time.Minute,
-		Model: embed.Model{ID: o.modelID, SHA256: got, Dims: o.dims},
-	})
+	return emb, nil
 }
 
 // checkServerModel asks the server what it serves (GET {url}/models) and
 // requires an entry whose ID ends in -model's file name, as llama-server's
 // does (it reports the -m path or its --alias).
-func checkServerModel(ctx context.Context, base, model string) error {
+func checkServerModel(ctx context.Context, base, apiKey, model string) error {
 	ctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 	defer cancel()
 	req, err := http.NewRequestWithContext(ctx, http.MethodGet, strings.TrimRight(base, "/")+"/models", nil)
 	if err != nil {
 		return fmt.Errorf("check the embeddings server: %w", err)
+	}
+	if apiKey != "" {
+		req.Header.Set("Authorization", "Bearer "+apiKey)
 	}
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
