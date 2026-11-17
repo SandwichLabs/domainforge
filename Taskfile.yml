@@ -1,0 +1,121 @@
+# https://taskfile.dev
+version: '3'
+
+vars:
+  VERSION:
+    sh: git describe --tags --always --dirty 2>/dev/null || echo dev
+  COMMIT:
+    sh: git rev-parse --short=12 HEAD 2>/dev/null || echo none
+  DATE:
+    sh: date -u +%Y-%m-%dT%H:%M:%SZ
+  PKG: github.com/SandwichLabs/domainforge/internal/buildinfo
+  LDFLAGS: -s -w -X {{.PKG}}.version={{.VERSION}} -X {{.PKG}}.commit={{.COMMIT}} -X {{.PKG}}.date={{.DATE}}
+  WASM_EXEC:
+    sh: echo "$(go env GOROOT)/lib/wasm/wasm_exec.js"
+
+tasks:
+  default:
+    cmds:
+      - task: check
+
+  build:
+    desc: Build the native binary into dist/ (cgo-free)
+    env: {CGO_ENABLED: "0"}
+    cmds:
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/domainforge ./cmd/domainforge
+
+  install:
+    desc: Install domainforge to $GOBIN
+    env: {CGO_ENABLED: "0"}
+    cmds:
+      - go install -trimpath -ldflags "{{.LDFLAGS}}" ./cmd/domainforge
+
+  gen:
+    desc: Regenerate CLI commands and MCP tools from core.Operations
+    cmds:
+      - go run ./tools/opgen -root .
+
+  gen:check:
+    desc: Fail if generated code is stale
+    cmds:
+      - task: gen
+      - git diff --exit-code -- internal/cli/zz_ops_gen.go internal/mcp/zz_tools_gen.go
+
+  wasm:
+    desc: Build the browser wasm bundle into dist/ and report its size
+    env: {GOOS: js, GOARCH: wasm}
+    cmds:
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/domainforge.wasm ./cmd/domainforge
+      - task: wasm:size
+
+  wasm:size:
+    internal: true
+    cmds:
+      - |
+        raw=$(wc -c < dist/domainforge.wasm)
+        gz=$(gzip -9 -c dist/domainforge.wasm | wc -c)
+        br=$(command -v brotli >/dev/null && brotli -c -q 11 dist/domainforge.wasm | wc -c || echo n/a)
+        printf 'wasm: raw %s bytes, gzip %s, brotli %s\n' "$raw" "$gz" "$br"
+
+  wasm:smoke:
+    desc: Run `version --json` in the wasm build with a browser-style (no fs) runtime
+    deps: [wasm]
+    cmds:
+      - node scripts/wasm-smoke.mjs "{{.WASM_EXEC}}" dist/domainforge.wasm
+
+  test:
+    desc: Run the test suite with the race detector
+    cmds:
+      - go test -race -timeout 5m ./...
+
+  test:update:
+    desc: Rewrite CLI golden files
+    cmds:
+      - go test ./internal/cli -update
+
+  fmt:
+    desc: Fail if any file needs gofmt
+    cmds:
+      - test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+
+  vet:
+    cmds:
+      - go vet ./...
+      - GOOS=js GOARCH=wasm go vet ./...
+
+  lint:
+    desc: Run golangci-lint (v2 config in .golangci.yml)
+    cmds:
+      - golangci-lint run ./...
+
+  tidy:
+    desc: Fail if go.mod/go.sum are not tidy
+    cmds:
+      - go mod tidy -diff
+      - cd spikes/kronk && go mod tidy -diff
+
+  check:
+    desc: fmt, tidy, gen:check, vet, lint, build, wasm, test (what CI runs)
+    cmds:
+      - task: fmt
+      - task: tidy
+      - task: gen:check
+      - task: vet
+      - task: lint
+      - task: build
+      - task: wasm
+      - task: test
+
+  spike:kronk:
+    desc: "Run the Kronk embedding spike (needs MODEL=path/to/model.gguf)"
+    dir: spikes/kronk
+    env: {CGO_ENABLED: "0"}
+    requires:
+      vars: [MODEL]
+    cmds:
+      - go build -trimpath -ldflags "-s -w" -o .cache/kronk-spike .
+      - ./.cache/kronk-spike -model "{{.MODEL}}" -out results-{{OS}}-{{ARCH}}.json
+
+  clean:
+    cmds:
+      - rm -rf dist

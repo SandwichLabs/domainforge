@@ -1,0 +1,84 @@
+name: Kronk spike
+
+# Phase 0: prove in-process embedding through Kronk on the platforms we ship.
+# Manual only: it downloads an EmbeddingGemma 2 GGUF and llama.cpp libraries.
+# Results land in each job's summary and as artifacts; copy them into
+# spikes/kronk/README.md.
+on:
+  workflow_dispatch:
+    inputs:
+      model_url:
+        description: Direct download URL of the EmbeddingGemma 2 GGUF file
+        required: true
+      model_sha256:
+        description: Expected SHA-256 of the GGUF file (recommended)
+        required: false
+
+permissions:
+  contents: read
+
+jobs:
+  spike:
+    name: spike (${{ matrix.name }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - name: linux-amd64-ubuntu-24.04
+            os: ubuntu-24.04
+          # Kronk's README says some Linux bundles need glibc 2.43 (Ubuntu
+          # 26.04). Running both answers which user machines we support.
+          - name: linux-amd64-ubuntu-26.04
+            os: ubuntu-24.04
+            container: ubuntu:26.04
+          - name: darwin-arm64
+            os: macos-15
+    runs-on: ${{ matrix.os }}
+    container: ${{ matrix.container }}
+    timeout-minutes: 45
+    env:
+      CGO_ENABLED: "0"
+    steps:
+      - name: container prerequisites
+        if: matrix.container != ''
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: spikes/kronk/go.mod
+          cache-dependency-path: spikes/kronk/go.sum
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: download model
+        env:
+          MODEL_URL: ${{ inputs.model_url }}
+          MODEL_SHA256: ${{ inputs.model_sha256 }}
+        run: |
+          mkdir -p spikes/kronk/.cache
+          curl -fL --retry 3 -o spikes/kronk/.cache/model.gguf "$MODEL_URL"
+          if [ -n "$MODEL_SHA256" ]; then
+            echo "$MODEL_SHA256  spikes/kronk/.cache/model.gguf" | shasum -a 256 -c -
+          fi
+
+      - name: run spike
+        run: task spike:kronk MODEL="$PWD/spikes/kronk/.cache/model.gguf"
+
+      - name: summary
+        if: always()
+        run: |
+          {
+            echo "### ${{ matrix.name }}"
+            echo '```json'
+            cat spikes/kronk/results-*.json 2>/dev/null || echo '{"error": "no results"}'
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        if: always()
+        with:
+          name: kronk-spike-${{ matrix.name }}
+          path: spikes/kronk/results-*.json
+          if-no-files-found: warn

@@ -1,0 +1,31 @@
+{
+  "ok": true,
+  "data": {
+    "mode": "hybrid",
+    "results": [
+      {
+        "id": "schema:Order",
+        "kind": "type",
+        "label": "Order",
+        "score": 0.91,
+        "signals": [
+          "keyword",
+          "semantic"
+        ]
+      },
+      {
+        "id": "schema:OrderItem",
+        "kind": "type",
+        "label": "OrderItem",
+        "score": 0.84,
+        "signals": [
+          "keyword"
+        ]
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema show schema:Order"
+  ]
+}

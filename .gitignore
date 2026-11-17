@@ -1,0 +1,24 @@
+# Secrets: Cloudflare account ID and API token live here. Never commit.
+.env
+.env.*
+!.env.example
+.dev.vars
+
+# Build output
+/dist/
+/domainforge
+*.wasm
+*.wasm.gz
+*.wasm.br
+
+# Kronk spike: downloaded models, native libraries, results scratch
+/spikes/kronk/.cache/
+*.gguf
+
+# Test and coverage artefacts
+coverage.out
+coverage.html
+
+# OS and editor noise
+.DS_Store
+tmp/

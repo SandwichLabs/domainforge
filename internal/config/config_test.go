@@ -1,0 +1,144 @@
+package config
+
+import (
+	"os"
+	"path/filepath"
+	"testing"
+
+	"github.com/spf13/pflag"
+	"github.com/spf13/viper"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// isolate points every config and data lookup at a temp dir.
+func isolate(t *testing.T) (userDir, projectDir string) {
+	t.Helper()
+	base := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "data"))
+	for _, k := range Keys {
+		t.Setenv(envName(k), "")
+		require.NoError(t, os.Unsetenv(envName(k)))
+	}
+	userDir = filepath.Join(base, "config", AppName)
+	projectDir = filepath.Join(base, "project")
+	require.NoError(t, os.MkdirAll(userDir, 0o755))
+	require.NoError(t, os.MkdirAll(projectDir, 0o755))
+	return userDir, projectDir
+}
+
+func envName(key string) string {
+	out := EnvPrefix + "_"
+	for _, r := range key {
+		switch {
+		case r == '.':
+			out += "_"
+		case r >= 'a' && r <= 'z':
+			out += string(r - 32)
+		default:
+			out += string(r)
+		}
+	}
+	return out
+}
+
+func write(t *testing.T, path, body string) {
+	t.Helper()
+	require.NoError(t, os.WriteFile(path, []byte(body), 0o644))
+}
+
+func TestLoad_Defaults(t *testing.T) {
+	_, project := isolate(t)
+	cfg, err := Load(viper.New(), Sources{ProjectDir: project, Interactive: true})
+	require.NoError(t, err)
+	assert.Equal(t, OutputText, cfg.Output)
+	assert.False(t, cfg.NoInput)
+	assert.Equal(t, "kronk", cfg.Embed.Provider)
+	assert.True(t, cfg.DB.AutoPull)
+}
+
+func TestLoad_NoInputDefaultsOnWithoutATerminal(t *testing.T) {
+	_, project := isolate(t)
+	cfg, err := Load(viper.New(), Sources{ProjectDir: project, Interactive: false})
+	require.NoError(t, err)
+	assert.True(t, cfg.NoInput)
+}
+
+// Each layer overrides the ones below it: flag > env > project > user > default.
+func TestLoad_Precedence(t *testing.T) {
+	cases := []struct {
+		name               string
+		user, project, env string
+		flag               string
+		want               string
+	}{
+		{name: "default", want: "auto"},
+		{name: "user beats default", user: "cpu", want: "cpu"},
+		{name: "project beats user", user: "cpu", project: "gpu", want: "gpu"},
+		{name: "env beats project", user: "cpu", project: "gpu", env: "cpu", want: "cpu"},
+		{name: "flag beats env", user: "cpu", project: "cpu", env: "cpu", flag: "gpu", want: "gpu"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			user, project := isolate(t)
+			if tc.user != "" {
+				write(t, filepath.Join(user, "config.yaml"), "embed:\n  device: "+tc.user+"\n")
+			}
+			if tc.project != "" {
+				write(t, filepath.Join(project, ProjectFile), "embed:\n  device: "+tc.project+"\n")
+			}
+			if tc.env != "" {
+				t.Setenv("DOMAINFORGE_EMBED_DEVICE", tc.env)
+			}
+			v := viper.New()
+			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+			fs.String("embed-device", "", "")
+			require.NoError(t, v.BindPFlag("embed.device", fs.Lookup("embed-device")))
+			if tc.flag != "" {
+				require.NoError(t, fs.Parse([]string{"--embed-device", tc.flag}))
+			}
+
+			cfg, err := Load(v, Sources{ProjectDir: project})
+			require.NoError(t, err)
+			assert.Equal(t, tc.want, cfg.Embed.Device)
+		})
+	}
+}
+
+func TestLoad_ProjectFileKeepsUserKeysItDoesNotSet(t *testing.T) {
+	user, project := isolate(t)
+	write(t, filepath.Join(user, "config.yaml"), "offline: true\nembed:\n  device: cpu\n")
+	write(t, filepath.Join(project, ProjectFile), "embed:\n  device: gpu\n")
+
+	cfg, err := Load(viper.New(), Sources{ProjectDir: project})
+	require.NoError(t, err)
+	assert.True(t, cfg.Offline)
+	assert.Equal(t, "gpu", cfg.Embed.Device)
+}
+
+func TestLoad_ExplicitConfigFileMustExist(t *testing.T) {
+	_, project := isolate(t)
+	_, err := Load(viper.New(), Sources{UserFile: filepath.Join(project, "missing.yaml")})
+	require.Error(t, err)
+	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
+}
+
+func TestLoad_RejectsUnknownValues(t *testing.T) {
+	_, project := isolate(t)
+	t.Setenv("DOMAINFORGE_OUTPUT", "xml")
+	_, err := Load(viper.New(), Sources{ProjectDir: project})
+	require.Error(t, err)
+	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
+	assert.Contains(t, err.Error(), "output must be one of")
+}
+
+func TestLoad_NoFilesIgnoresConfigFiles(t *testing.T) {
+	user, project := isolate(t)
+	write(t, filepath.Join(user, "config.yaml"), "offline: true\n")
+	cfg, err := Load(viper.New(), Sources{ProjectDir: project, NoFiles: true})
+	require.NoError(t, err)
+	assert.False(t, cfg.Offline)
+}

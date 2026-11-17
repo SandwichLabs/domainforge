@@ -1,0 +1,162 @@
+package cli
+
+import (
+	"bytes"
+	"context"
+	"flag"
+	"io"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/buildinfo"
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/schemadb"
+)
+
+var update = flag.Bool("update", false, "rewrite golden files")
+
+// goldenDir is resolved at package init, before any test changes directory.
+var goldenDir = func() string {
+	d, err := filepath.Abs(filepath.Join("testdata", "golden"))
+	if err != nil {
+		panic(err)
+	}
+	return d
+}()
+
+var testBuild = buildinfo.Info{
+	Version: "v0.0.0-test", Commit: "abcdef123456", Date: "2026-11-16T00:00:00Z",
+	GoVersion: "go1.27.3", Platform: "linux/amd64",
+}
+
+// fixtureSearcher stands in for the phase 1 database.
+type fixtureSearcher struct{}
+
+func (fixtureSearcher) Search(_ context.Context, q core.SearchQuery) (core.SearchResult, error) {
+	hits := []core.SchemaHit{
+		{ID: "schema:Order", Kind: "type", Label: "Order", Score: 0.91, Signals: []string{"keyword", "semantic"}},
+		{ID: "schema:OrderItem", Kind: "type", Label: "OrderItem", Score: 0.84, Signals: []string{"keyword"}},
+	}
+	if q.Limit < len(hits) {
+		hits = hits[:q.Limit]
+	}
+	return core.SearchResult{Mode: q.Mode, Hits: hits}, nil
+}
+
+type result struct {
+	code           int
+	stdout, stderr string
+}
+
+// isolate keeps the user's real config and environment out of a test.
+func isolate(t *testing.T) {
+	t.Helper()
+	base := t.TempDir()
+	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "config"))
+	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "data"))
+	for _, kv := range os.Environ() {
+		if k, _, _ := strings.Cut(kv, "="); strings.HasPrefix(k, "DOMAINFORGE_") {
+			t.Setenv(k, "")
+			require.NoError(t, os.Unsetenv(k))
+		}
+	}
+	t.Chdir(base)
+}
+
+func run(t *testing.T, search core.SchemaSearcher, args ...string) result {
+	t.Helper()
+	isolate(t)
+	var out, errb bytes.Buffer
+	code := Run(context.Background(), args, &out, &errb, Options{Build: testBuild, Search: search})
+	return result{code, out.String(), errb.String()}
+}
+
+func golden(t *testing.T, name, got string) {
+	t.Helper()
+	path := filepath.Join(goldenDir, name)
+	if *update {
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(got), 0o644))
+	}
+	want, err := os.ReadFile(path)
+	require.NoError(t, err, "missing golden file: run go test ./internal/cli -update")
+	assert.Equal(t, string(want), got)
+}
+
+func TestRun_Golden(t *testing.T) {
+	cases := []struct {
+		name     string
+		search   core.SchemaSearcher
+		args     []string
+		wantCode int
+	}{
+		{"version.json", nil, []string{"version", "--json"}, contract.ExitOK},
+		{"version.txt", nil, []string{"version"}, contract.ExitOK},
+		{"version.yaml", nil, []string{"version", "-o", "yaml"}, contract.ExitOK},
+		{"schema_search.json", fixtureSearcher{}, []string{"schema", "search", "order", "-n", "2", "--json"}, contract.ExitOK},
+		{"schema_search.txt", fixtureSearcher{}, []string{"schema", "search", "order"}, contract.ExitOK},
+		{"schema_search_no_db.json", schemadb.NotInstalled(), []string{"schema", "search", "order", "--json"}, contract.ExitUnavailable},
+		{"unknown_command.json", nil, []string{"bogus", "--json"}, contract.ExitUsage},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := run(t, tc.search, tc.args...)
+			assert.Equal(t, tc.wantCode, r.code, "stderr: %s", r.stderr)
+			golden(t, tc.name, r.stdout)
+		})
+	}
+}
+
+func TestRun_UsageErrorsExitTwo(t *testing.T) {
+	cases := [][]string{
+		{"bogus"},
+		{"schema", "bogus"},
+		{"schema", "search"},                       // missing positional
+		{"schema", "search", "a", "b"},             // too many positionals
+		{"schema", "search", "x", "--nope"},        // unknown flag
+		{"schema", "search", "x", "--limit", "1x"}, // bad flag value
+		{"schema", "search", "x", "--limit", "500"},
+		{"version", "-o", "xml"},
+	}
+	for _, args := range cases {
+		t.Run(strings.Join(args, " "), func(t *testing.T) {
+			r := run(t, fixtureSearcher{}, args...)
+			assert.Equal(t, contract.ExitUsage, r.code, "stdout: %s stderr: %s", r.stdout, r.stderr)
+		})
+	}
+}
+
+func TestRun_TextModeSendsProblemsToStderr(t *testing.T) {
+	r := run(t, schemadb.NotInstalled(), "schema", "search", "order")
+	assert.Equal(t, contract.ExitUnavailable, r.code)
+	assert.Empty(t, r.stdout)
+	assert.Contains(t, r.stderr, "fix: domainforge db pull")
+}
+
+func TestRun_EnvSelectsJSON(t *testing.T) {
+	isolate(t)
+	t.Setenv("DOMAINFORGE_OUTPUT", "json")
+	var out, errb bytes.Buffer
+	code := Run(context.Background(), []string{"version"}, &out, &errb, Options{Build: testBuild})
+	assert.Equal(t, contract.ExitOK, code)
+	assert.True(t, strings.HasPrefix(out.String(), "{"), out.String())
+}
+
+// Every operation in the table must be reachable at its declared path.
+func TestRun_EveryOperationHasACommand(t *testing.T) {
+	a := newApp(Options{}, io.Discard, io.Discard)
+	root := newRootCmd(a)
+	for _, d := range core.Operations() {
+		m := d.Describe()
+		cmd, rest, err := root.Find(m.Path)
+		require.NoError(t, err, m.Name)
+		assert.Empty(t, rest, m.Name)
+		assert.Equal(t, m.Name, cmd.Annotations["operation"])
+	}
+}

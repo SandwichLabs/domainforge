@@ -1,0 +1,9 @@
+data:
+  commit: abcdef123456
+  date: "2026-11-16T00:00:00Z"
+  go_version: go1.27.3
+  platform: linux/amd64
+  version: v0.0.0-test
+next: []
+ok: true
+problems: []

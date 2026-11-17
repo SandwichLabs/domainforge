@@ -1,0 +1,82 @@
+# DomainForge
+
+A Go CLI, MCP server, TUI (later) and browser playground for modelling a domain
+in DDD terms and generating OpenAPI and JSON Schema from it. The product was
+called SpecForge in the planning docs (the "SpecForge — Project Plan" and
+"SpecForge TUI — UX Brief" docs); every name in code is `domainforge`.
+
+## Build commands
+
+Automation is Taskfile.yml, not a Makefile.
+
+```sh
+task build        # dist/domainforge, CGO_ENABLED=0
+task gen          # regenerate CLI commands and MCP tools from core.Operations
+task test         # go test -race ./...
+task test:update  # rewrite CLI golden files
+task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
+task check        # fmt, tidy, gen:check, vet (native + js), lint, build, wasm, test
+```
+
+## Architecture
+
+```
+cmd/domainforge/      main.go (native, !js) and main_js.go (browser): wiring only
+internal/
+  contract/           envelope, problems, exit codes: the wire contract (docs/contract.md)
+  core/               the service layer and the operation table; plain Go, builds for js
+  config/             Viper resolution: flag > env > domainforge.yaml > user config > default
+  cli/                Cobra front end; zz_ops_gen.go is generated
+  mcp/                MCP server (!js); zz_tools_gen.go is generated
+  buildinfo/          version, commit and date from ldflags
+  schemadb/           schema.org database (phase 1); today only the Unavailable searcher
+  store/              project files (phase 2); today only the os.Root Files seam (!js)
+tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
+spikes/kronk/         separate module: in-process embedding spike
+scripts/              wasm-smoke.mjs
+```
+
+**Rules that keep the front ends honest**
+
+- `internal/core` never prints, prompts, or reads flags or environment variables. It takes typed input and returns `Result[Out]` or a `*contract.Error`.
+- Every operation is a constructor func in core (`func SchemaSearch() Op[In, Out]`) listed in `core.Operations()`. Commands and tools are generated from that list, never hand-written. Add an operation, then run `task gen`. `tools/opgen`'s test fails if the generated files are stale.
+- Input struct tags drive both front ends:
+  - `json` is the MCP argument name; no `omitempty` means required.
+  - `jsonschema` is the description, reused as the CLI flag usage.
+  - `arg` binds a positional argument (strings only).
+  - `flag` and `short` bind a flag.
+
+  Every field needs `arg` or `flag`, so the CLI and MCP surfaces cannot drift apart.
+- Defaults and validation live in core, not in tags, so the CLI and MCP agree. Zero means unset; a field whose zero value is meaningful must be a pointer.
+- Platform differences come in through seams in `core.Deps`:
+  - `Search`: the local SQLite database natively, the hosted API in the browser.
+  - `Files`: `os.Root` natively, OPFS in the browser. Opened lazily, on first use.
+- `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP and asserts the JSON is identical.
+
+**Wasm**
+
+The browser build compiles the real Cobra and Viper tree. Anything that cannot run in a browser goes behind `//go:build !js`: the MCP SDK (about 14 MB), `os.Root`, and Kronk (which does not compile for js). The browser has no filesystem, so config file reads are skipped there (`Options.NoConfigFiles`). `task wasm:smoke` runs with Go's browser `wasm_exec.js` and no fs; `wasm_exec_node.js` would hide such bugs.
+
+## Conventions
+
+These follow Slaw (`../vibe`) and deli:
+
+- `internal/` not `pkg/`.
+- No package-level mutable state. The command tree is built per `Run` with its own `viper.New()`.
+- `log/slog` is injected through `core.Deps`. Logs are JSON on stderr, at error level unless `--verbose`.
+- Wrap errors with `%w` and a lowercase context phrase, and compare with `errors.Is` and `errors.As`.
+- Errors that reach the user are `*contract.Error`, carrying an exit code and problems:
+  - Cobra parse errors become usage errors where they arise (`SetFlagErrorFunc`, `usageArgs`).
+  - Any other untyped error is a bug and exits 70.
+- In MCP mode stdout is the protocol channel; nothing else writes to it.
+- Tests use testify (`require` for preconditions, `assert` for checks), table cases, and golden files under `testdata/golden` (rewrite them with `-update`). Isolate config with `t.Setenv("XDG_CONFIG_HOME", t.TempDir())`.
+- Lint with golangci-lint v2 (`.golangci.yml` is the Slaw base set) pinned to v2.14.0. GitHub Actions are pinned to commit SHAs.
+- Releases come from native-matrix builds, with no GoReleaser (phase 3).
+- Secrets (the Cloudflare account ID and token) live in `.env`, which is git-ignored. They are never config keys.
+
+## Things that are easy to get wrong here
+
+- Editing `zz_*_gen.go` by hand: change `tools/opgen` or the operation table instead.
+- Opening project files in `PersistentPreRunE`: `version` must work outside any project.
+- Treating a nil slice in an envelope as fine: problems and next must be `[]`, and data is `null` only on failure.
+- The plan's `specforge` names: use `domainforge`, `DOMAINFORGE_*` and `domainforge.yaml`.

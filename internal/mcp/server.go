@@ -1,0 +1,61 @@
+//go:build !js
+
+// Package mcp exposes core operations as MCP tools over the official Go SDK.
+// Tool registrations are generated into zz_tools_gen.go from core.Operations;
+// the SDK infers each tool's input and output schema from the operation's
+// typed In and contract.Envelope[Out].
+//
+// Hard rule: once serving, stdout is the MCP wire and nothing else writes to
+// it. Logs go to stderr through Deps.Log.
+//
+// Native only: the SDK adds ~14 MB to a wasm build and the browser has no
+// stdio.
+package mcp
+
+import (
+	"context"
+	"errors"
+	"io"
+
+	"github.com/modelcontextprotocol/go-sdk/mcp"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+)
+
+// NewServer builds an MCP server with every generated tool registered.
+func NewServer(d core.Deps) *mcp.Server {
+	s := mcp.NewServer(
+		&mcp.Implementation{Name: "domainforge", Version: d.Build.Version},
+		&mcp.ServerOptions{Logger: d.Log},
+	)
+	addGeneratedTools(s, d)
+	return s
+}
+
+// Serve runs the server on r and w until the client disconnects or ctx ends.
+func Serve(ctx context.Context, d core.Deps, r io.ReadCloser, w io.WriteCloser) error {
+	err := NewServer(d).Run(ctx, &mcp.IOTransport{Reader: r, Writer: w})
+	if errors.Is(err, context.Canceled) || errors.Is(err, io.EOF) {
+		return nil
+	}
+	return err
+}
+
+// addTool registers op as a tool. Its structured output is the same
+// contract.Envelope the CLI prints with --json; a failed operation still
+// returns its envelope, with IsError set.
+func addTool[In, Out any](s *mcp.Server, d core.Deps, op core.Op[In, Out]) {
+	tool := &mcp.Tool{
+		Name:        op.Tool,
+		Description: op.Summary,
+		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: op.ReadOnly},
+	}
+	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, contract.Envelope[Out], error) {
+		env, err := op.Envelope(ctx, d, in)
+		if err != nil {
+			return &mcp.CallToolResult{IsError: true}, env, nil
+		}
+		return nil, env, nil
+	})
+}

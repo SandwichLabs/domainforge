@@ -1,0 +1,40 @@
+# golangci-lint v2. Base set matches Slaw (vibe/.golangci.yml) minus its
+# waivers, as deli does, so the codebases lint alike. CI pins v2.14.0.
+version: "2"
+linters:
+  enable:
+    - misspell
+    - gocognit
+  settings:
+    gocognit:
+      min-complexity: 30
+    errcheck:
+      check-type-assertions: true
+    govet:
+      enable-all: true
+      disable:
+        - fieldalignment
+        - shadow
+    staticcheck:
+      checks:
+        - all
+        - -ST1*
+        - -QF1*
+  exclusions:
+    generated: lax
+    presets:
+      - comments
+      - common-false-positives
+      - legacy
+      - std-error-handling
+    rules:
+      # Test functions are linear scripts over a table of cases.
+      - linters: [gocognit]
+        path: _test\.go
+        text: "of func `(Test|Benchmark|Fuzz)"
+issues:
+  max-issues-per-linter: 0
+  max-same-issues: 0
+formatters:
+  enable:
+    - gofmt

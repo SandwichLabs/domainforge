@@ -1,0 +1,105 @@
+// Package core is DomainForge's service layer: the only API front ends call.
+//
+// Rules (see CLAUDE.md, Architecture):
+//   - core never prints, prompts or reads flags or environment variables;
+//   - every operation takes a typed input and returns a typed Result or a
+//     *contract.Error;
+//   - every operation is registered once, in Operations, and the Cobra
+//     commands and MCP tools are generated from that table by tools/opgen
+//     (`task gen`).
+//
+// core must keep compiling for GOOS=js GOARCH=wasm, so it depends only on the
+// standard library and internal/contract. Platform-specific behaviour (files,
+// schema search) arrives through the seams in Deps.
+package core
+
+import (
+	"context"
+	"io/fs"
+	"log/slog"
+	"reflect"
+
+	"github.com/SandwichLabs/domainforge/internal/buildinfo"
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// Deps are the platform seams and services an operation may use. Each front
+// end builds one Deps and passes it to every operation.
+type Deps struct {
+	Build  buildinfo.Info
+	Search SchemaSearcher
+	// Files opens the project directory on first use, so operations that
+	// never touch a project (version, schema search) work anywhere. It is
+	// nil where the platform has no project storage yet.
+	Files func() (Files, error)
+	Log   *slog.Logger
+}
+
+// Files is the project-file seam: the OS directory natively, browser storage
+// (OPFS) in the playground. Names are slash-separated and relative to the
+// project root.
+type Files interface {
+	fs.ReadFileFS
+	WriteFile(name string, data []byte) error
+	Remove(name string) error
+}
+
+// SchemaSearcher is the schema.org search seam: the local SQLite database
+// natively, the hosted search API in the playground.
+type SchemaSearcher interface {
+	Search(ctx context.Context, q SearchQuery) (SearchResult, error)
+}
+
+// Meta describes an operation for the generators and for agent describe.
+type Meta struct {
+	// Name is the stable operation ID, dot-separated: "schema.search".
+	// The generator derives the Go constructor from it (SchemaSearch()).
+	Name string
+	// Path is the CLI command path: {"schema", "search"}.
+	Path []string
+	// Tool is the MCP tool name; empty means the operation is CLI-only.
+	Tool string
+	// Summary is a one-line description, used as Cobra Short and MCP
+	// tool description.
+	Summary string
+	// ReadOnly operations never change state.
+	ReadOnly bool
+}
+
+// Result is what a successful operation returns.
+type Result[Out any] struct {
+	Data     Out
+	Problems []contract.Problem // warnings alongside a successful result
+	Next     []string           // suggested follow-up commands
+}
+
+// Op is one entry in the operation table.
+type Op[In, Out any] struct {
+	Meta
+	Run func(ctx context.Context, d Deps, in In) (Result[Out], error)
+}
+
+// Descriptor is the reflective view of an Op the generator and tests use.
+type Descriptor struct {
+	Meta
+	In  reflect.Type
+	Out reflect.Type
+}
+
+// Describe returns the operation's descriptor.
+func (o Op[In, Out]) Describe() Descriptor {
+	return Descriptor{Meta: o.Meta, In: reflect.TypeFor[In](), Out: reflect.TypeFor[Out]()}
+}
+
+// Envelope runs the operation and wraps the outcome in the wire envelope.
+// Front ends call this so they all report results identically.
+func (o Op[In, Out]) Envelope(ctx context.Context, d Deps, in In) (contract.Envelope[Out], error) {
+	res, err := o.Run(ctx, d, in)
+	if err != nil {
+		return contract.Failure[Out](err), err
+	}
+	return contract.Success(res.Data, res.Problems, res.Next), nil
+}
+
+// Describer is implemented by every Op.
+type Describer interface{ Describe() Descriptor }

@@ -1,0 +1,200 @@
+// Package cli is the Cobra front end. Operation commands are generated from
+// core.Operations into zz_ops_gen.go; this package holds the root command,
+// global flags, configuration wiring and rendering.
+//
+// The command tree is built fresh by newRootCmd for every Run, and commands
+// never read package-level mutable state, so tests and the wasm build can run
+// it repeatedly in one process.
+package cli
+
+import (
+	"context"
+	"io"
+	"log/slog"
+	"os"
+	"sync"
+
+	"github.com/spf13/cobra"
+	"github.com/spf13/viper"
+
+	"github.com/SandwichLabs/domainforge/internal/buildinfo"
+	"github.com/SandwichLabs/domainforge/internal/config"
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+)
+
+// Options is the platform wiring the entry point (native or wasm) supplies.
+type Options struct {
+	Build buildinfo.Info
+	// Search is the schema search seam.
+	Search core.SchemaSearcher
+	// OpenFiles opens the project-file seam for a directory. Nil means the
+	// platform has no project storage yet (the wasm build, for now).
+	OpenFiles func(dir string) (core.Files, error)
+	// Interactive is true when stdin is a terminal.
+	Interactive bool
+	// NoConfigFiles skips reading config files (the browser has no disk).
+	NoConfigFiles bool
+	// Stdin is the MCP server's input.
+	Stdin io.Reader
+}
+
+// app is the state one command tree shares. It is built per Run.
+type app struct {
+	opts   Options
+	v      *viper.Viper
+	cfg    config.Config
+	deps   core.Deps
+	stdout io.Writer
+	stderr io.Writer
+
+	// global flags that are not config keys
+	configFile string
+	projectDir string
+	jsonFlag   bool
+	quiet      bool
+	verbose    bool
+
+	// rendered is set once a result or error has been written, so Run does
+	// not write a second one.
+	rendered bool
+}
+
+// Run executes the CLI with args and returns the process exit code.
+func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts Options) int {
+	a := newApp(opts, stdout, stderr)
+	a.cfg.Output = sniffOutput(args) // until config loads
+	root := newRootCmd(a)
+	root.SetArgs(args)
+	root.SetIn(opts.Stdin)
+	root.SetOut(stdout)
+	root.SetErr(stderr)
+
+	err := root.ExecuteContext(ctx)
+	if err != nil && !a.rendered {
+		a.renderError(err)
+	}
+	return contract.ExitCode(err)
+}
+
+func newApp(opts Options, stdout, stderr io.Writer) *app {
+	return &app{opts: opts, v: viper.New(), stdout: stdout, stderr: stderr}
+}
+
+func newRootCmd(a *app) *cobra.Command {
+	root := &cobra.Command{
+		Use:   "domainforge",
+		Short: "Model a domain in DDD terms and generate specs from it",
+		Long: "DomainForge models a domain in DDD terms, grounds it in schema.org, " +
+			"and generates OpenAPI and JSON Schema from it.",
+		Args:              usageArgs(cobra.NoArgs),
+		SilenceUsage:      true,
+		SilenceErrors:     true,
+		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return a.setup(cmd) },
+		// With no subcommand: the TUI will open here in a terminal (phase 6);
+		// until then, and always without a terminal, print help.
+		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+	}
+	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return contract.Usage(err) })
+
+	pf := root.PersistentFlags()
+	pf.StringP("output", "o", "", "output format: text, json or yaml")
+	pf.BoolVar(&a.jsonFlag, "json", false, "alias for --output json")
+	pf.StringVar(&a.projectDir, "project", "", "project directory (default: current directory)")
+	pf.Bool("no-input", false, "never prompt; on by default without a terminal")
+	pf.Bool("offline", false, "never touch the network")
+	pf.BoolVarP(&a.quiet, "quiet", "q", false, "print only results, no warnings")
+	pf.BoolVarP(&a.verbose, "verbose", "v", false, "write debug logs to stderr")
+	pf.StringVar(&a.configFile, "config", "", "user config file (default: ~/.config/domainforge/config.yaml)")
+	for key, name := range map[string]string{"output": "output", "no_input": "no-input", "offline": "offline"} {
+		_ = a.v.BindPFlag(key, pf.Lookup(name))
+	}
+
+	addGeneratedCommands(a, root)
+	addPlatformCommands(a, root)
+	return root
+}
+
+// setup loads configuration and builds Deps before any command runs.
+func (a *app) setup(cmd *cobra.Command) error {
+	if a.jsonFlag {
+		a.v.Set("output", config.OutputJSON)
+	}
+	dir := a.projectDir
+	if dir == "" {
+		if wd, err := os.Getwd(); err == nil {
+			dir = wd
+		}
+	}
+	cfg, err := config.Load(a.v, config.Sources{
+		UserFile:    a.configFile,
+		ProjectDir:  dir,
+		Interactive: a.opts.Interactive,
+		NoFiles:     a.opts.NoConfigFiles,
+	})
+	if err != nil {
+		return err
+	}
+	a.cfg = cfg
+
+	level := slog.LevelError
+	if a.verbose {
+		level = slog.LevelDebug
+	}
+	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
+	a.deps = core.Deps{Build: a.opts.Build, Search: a.opts.Search, Log: log}
+	if a.opts.OpenFiles != nil {
+		a.deps.Files = sync.OnceValues(func() (core.Files, error) {
+			files, err := a.opts.OpenFiles(dir)
+			if err != nil {
+				return nil, contract.Fail(contract.ExitNotFound, "project.not_found",
+					"cannot open project directory "+dir+": "+err.Error(), "domainforge init")
+			}
+			return files, nil
+		})
+	}
+	log.Debug("configured", "command", cmd.CommandPath(), "output", cfg.Output)
+	return nil
+}
+
+// usageArgs makes an argument validator's errors usage errors (exit 2).
+func usageArgs(v cobra.PositionalArgs) cobra.PositionalArgs {
+	return func(cmd *cobra.Command, args []string) error {
+		if err := v(cmd, args); err != nil {
+			return contract.Usage(err)
+		}
+		return nil
+	}
+}
+
+// group returns the command at path under root, creating any missing group
+// commands. Generated code uses it to place operations in the noun tree.
+func group(root *cobra.Command, path ...string) *cobra.Command {
+	cur := root
+	for _, name := range path {
+		var next *cobra.Command
+		for _, c := range cur.Commands() {
+			if c.Name() == name {
+				next = c
+				break
+			}
+		}
+		if next == nil {
+			next = &cobra.Command{
+				Use:   name,
+				Short: groupSummaries[name],
+				// An unknown verb is a usage error, not a silent help screen.
+				Args: usageArgs(cobra.NoArgs),
+				RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+			}
+			cur.AddCommand(next)
+		}
+		cur = next
+	}
+	return cur
+}
+
+// groupSummaries are the Short help for noun groups.
+var groupSummaries = map[string]string{
+	"schema": "Search schema.org and map fields to it",
+}

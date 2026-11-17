@@ -1,0 +1,37 @@
+# Version updates. Security updates are enabled separately in the repo settings.
+# Minor and patch bumps are grouped into one PR per ecosystem.
+version: 2
+updates:
+  - package-ecosystem: gomod
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 5
+    commit-message:
+      prefix: "deps(go)"
+    groups:
+      go-minor-patch:
+        update-types: [minor, patch]
+
+  # Kronk pins a matching llama.cpp release; bump it by hand after re-running
+  # the spike, so only security updates arrive automatically here.
+  - package-ecosystem: gomod
+    directory: /spikes/kronk
+    schedule:
+      interval: monthly
+    open-pull-requests-limit: 0
+    commit-message:
+      prefix: "deps(spike)"
+
+  - package-ecosystem: github-actions
+    directory: /
+    schedule:
+      interval: weekly
+      day: monday
+    open-pull-requests-limit: 3
+    commit-message:
+      prefix: "deps(actions)"
+    groups:
+      actions-minor-patch:
+        update-types: [minor, patch]

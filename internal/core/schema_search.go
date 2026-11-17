@@ -1,0 +1,134 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// Search modes.
+const (
+	ModeHybrid   = "hybrid"
+	ModeKeyword  = "keyword"
+	ModeSemantic = "semantic"
+)
+
+const (
+	defaultSearchLimit = 10
+	maxSearchLimit     = 100
+)
+
+// SchemaSearchIn is the input to schema.search.
+//
+// Struct tags drive both generated front ends:
+//   - json: the MCP argument name; no omitempty means required.
+//   - jsonschema: the description, reused as the CLI flag usage.
+//   - arg: bind a positional CLI argument (strings only), by name for help.
+//   - flag / short: bind a CLI flag.
+//
+// Defaults live in core (normalize), not in tags, so CLI and MCP agree. Zero
+// means "unset"; a future field whose zero value is meaningful (a default-true
+// bool, a limit of 0) must be a pointer instead.
+type SchemaSearchIn struct {
+	Query string `json:"query" arg:"query" jsonschema:"free-text description of the concept to find"`
+	Limit int    `json:"limit,omitempty" flag:"limit" short:"n" jsonschema:"maximum number of results (default 10, max 100)"`
+	Mode  string `json:"mode,omitempty" flag:"mode" jsonschema:"hybrid, keyword or semantic (default hybrid)"`
+}
+
+// SearchQuery is what the SchemaSearcher seam receives, already validated.
+type SearchQuery struct {
+	Text  string
+	Limit int
+	Mode  string
+}
+
+// SchemaHit is one schema.org term matched by a search.
+type SchemaHit struct {
+	ID      string   `json:"id" jsonschema:"schema.org term, e.g. schema:Order"`
+	Kind    string   `json:"kind" jsonschema:"type, property or enumeration"`
+	Label   string   `json:"label" jsonschema:"human-readable label"`
+	Score   float64  `json:"score" jsonschema:"fused relevance score, higher is better"`
+	Signals []string `json:"signals" jsonschema:"which searches matched: keyword, semantic"`
+}
+
+// SearchResult is what the seam returns.
+type SearchResult struct {
+	Mode string // the mode actually used; may be keyword when semantic is unavailable
+	Hits []SchemaHit
+	// Problems are warnings, e.g. "semantic search disabled".
+	Problems []contract.Problem
+}
+
+// SchemaSearchOut is the output of schema.search.
+type SchemaSearchOut struct {
+	Mode    string      `json:"mode" jsonschema:"the search mode actually used"`
+	Results []SchemaHit `json:"results" jsonschema:"matches, best first"`
+}
+
+// SchemaSearch runs a hybrid keyword and semantic search over schema.org.
+func SchemaSearch() Op[SchemaSearchIn, SchemaSearchOut] {
+	return Op[SchemaSearchIn, SchemaSearchOut]{
+		Meta: Meta{
+			Name:     "schema.search",
+			Path:     []string{"schema", "search"},
+			Tool:     "schema_search",
+			Summary:  "Search schema.org types and properties",
+			ReadOnly: true,
+		},
+		Run: runSchemaSearch,
+	}
+}
+
+func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[SchemaSearchOut], error) {
+	q, err := in.normalize()
+	if err != nil {
+		return Result[SchemaSearchOut]{}, err
+	}
+	if d.Search == nil {
+		return Result[SchemaSearchOut]{}, fmt.Errorf("schema.search: no SchemaSearcher in Deps")
+	}
+	res, err := d.Search.Search(ctx, q)
+	if err != nil {
+		return Result[SchemaSearchOut]{}, fmt.Errorf("schema.search: %w", err)
+	}
+	hits := res.Hits
+	if hits == nil {
+		hits = []SchemaHit{}
+	}
+	next := []string{}
+	if len(hits) > 0 {
+		next = append(next, "domainforge schema show "+hits[0].ID)
+	}
+	return Result[SchemaSearchOut]{
+		Data:     SchemaSearchOut{Mode: res.Mode, Results: hits},
+		Problems: res.Problems,
+		Next:     next,
+	}, nil
+}
+
+func (in SchemaSearchIn) normalize() (SearchQuery, error) {
+	q := SearchQuery{Text: strings.TrimSpace(in.Query), Limit: in.Limit, Mode: in.Mode}
+	if q.Text == "" {
+		return q, contract.Fail(contract.ExitUsage, "schema.search.empty_query",
+			"a search query is required", `domainforge schema search "customer order"`)
+	}
+	if q.Limit == 0 {
+		q.Limit = defaultSearchLimit
+	}
+	if q.Limit < 0 || q.Limit > maxSearchLimit {
+		return q, contract.Fail(contract.ExitUsage, "schema.search.bad_limit",
+			fmt.Sprintf("limit must be between 1 and %d, got %d", maxSearchLimit, q.Limit), "")
+	}
+	if q.Mode == "" {
+		q.Mode = ModeHybrid
+	}
+	switch q.Mode {
+	case ModeHybrid, ModeKeyword, ModeSemantic:
+	default:
+		return q, contract.Fail(contract.ExitUsage, "schema.search.bad_mode",
+			fmt.Sprintf("mode must be hybrid, keyword or semantic, got %q", q.Mode), "")
+	}
+	return q, nil
+}

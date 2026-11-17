@@ -1,0 +1,124 @@
+name: CI
+
+# Phase 0 exit tests run here: `domainforge version --json` on Linux and
+# macOS, and the browser wasm build with its size recorded. macOS minutes cost
+# 10x on a private repo, so (as in Slaw) the macOS smoke build runs on push to
+# main and on manual dispatch, not on every PR.
+on:
+  pull_request:
+  push:
+    branches: [main]
+  workflow_dispatch:
+
+concurrency:
+  group: ci-${{ github.workflow }}-${{ github.event.pull_request.number || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+permissions:
+  contents: read
+
+env:
+  CGO_ENABLED: "0"
+
+jobs:
+  check:
+    name: check
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: fmt, tidy, generated code, vet (native and wasm)
+        run: task fmt tidy gen:check vet
+
+      - name: golangci-lint
+        uses: golangci/golangci-lint-action@ba0d7d2ec06a0ea1cb5fa41b2e4a3ab91d21278a # v9.3.0
+        with:
+          version: v2.14.0
+
+      - name: test
+        env:
+          CGO_ENABLED: "1" # the race detector needs cgo; the shipped binary does not
+        run: task test
+
+      # Blocking. A finding means a reachable vulnerability: bump the module or the Go patch.
+      - name: govulncheck
+        run: |
+          go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
+          govulncheck ./...
+
+  build-smoke:
+    name: build-smoke (${{ matrix.os }})
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-15"]') }}
+    runs-on: ${{ matrix.os }}
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # git describe needs tags
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - run: task build
+
+      - name: version --json returns ok
+        run: |
+          ./dist/domainforge version --json | tee version.json
+          jq -e '.ok == true and (.data.platform | length > 0)' version.json
+
+      - name: exit codes
+        run: |
+          set +e
+          ./dist/domainforge bogus --json >/dev/null; test $? -eq 2 || exit 1
+          ./dist/domainforge schema search order --json >/dev/null; test $? -eq 4 || exit 1
+
+  wasm:
+    name: wasm
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: 22
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: build and run version --json with a browser-style runtime
+        run: task wasm:smoke | tee wasm.log
+
+      - name: record size
+        run: |
+          {
+            echo "### wasm bundle"
+            echo '```'
+            grep '^wasm:' wasm.log
+            echo '```'
+          } >> "$GITHUB_STEP_SUMMARY"
+
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: domainforge-wasm
+          path: dist/domainforge.wasm
+          retention-days: 14

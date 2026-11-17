@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "usage",
+      "severity": "error",
+      "message": "unknown command \"bogus\" for \"domainforge\"",
+      "hint": "domainforge --help"
+    }
+  ],
+  "next": []
+}
