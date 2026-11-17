@@ -9,7 +9,7 @@ vars:
   DATE:
     sh: date -u +%Y-%m-%dT%H:%M:%SZ
   PKG: github.com/SandwichLabs/domainforge/internal/buildinfo
-  DB_URL: https://domainforge.sandwichlabs.dev/data  # config.DefaultDBURL
+  DB_URL: https://domainforge.sandwichlabs.dev/data  # the planned public db.url
   BUCKET: domainforge-data
   WRANGLER: CLOUDFLARE_API_TOKEN="$CLOUDFLARE_TOKEN" npx -y wrangler@4.156.0
   LDFLAGS: -s -w -X {{.PKG}}.version={{.VERSION}} -X {{.PKG}}.commit={{.COMMIT}} -X {{.PKG}}.date={{.DATE}}

@@ -33,8 +33,6 @@ const (
 	EnvPrefix = "DOMAINFORGE"
 	// ProjectFile is the project file at a project's root.
 	ProjectFile = "domainforge.yaml"
-	// DefaultDBURL is where `db pull` finds <url>/v1/manifest.json.
-	DefaultDBURL = "https://domainforge.sandwichlabs.dev/data"
 )
 
 // Output formats.
@@ -139,9 +137,10 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("output", OutputText)
 	v.SetDefault("no_input", !src.Interactive)
 	v.SetDefault("offline", false)
-	// The bucket behind this serves <db.url>/v1/manifest.json and the
-	// databases it lists (deploy/data).
-	v.SetDefault("db.url", DefaultDBURL)
+	// Empty until the distribution pass: the public bucket
+	// (https://domainforge.sandwichlabs.dev/data, deploy/data) is not live,
+	// and internal users point db.url at an internal mirror.
+	v.SetDefault("db.url", "")
 	v.SetDefault("db.dir", filepath.Join(DataDir(), "db"))
 	v.SetDefault("db.auto_pull", true)
 	v.SetDefault("embed.provider", "kronk")
