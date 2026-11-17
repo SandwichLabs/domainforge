@@ -103,6 +103,35 @@ else by name, and warns about elements the document leaves out instead of
 deleting them. Over MCP the same operations are `project_init`, `validate`,
 `model_get`, `model_apply` (the document is passed inline) and `model_fmt`.
 
+Or build it up one element at a time. Every write takes `--dry-run`; adds
+take `--if-not-exists`; removals need `--yes` (on a terminal they ask):
+
+```sh
+domainforge init Checkout --namespace com.example.checkout
+domainforge term add Order --definition "A customer's request to buy products." --synonym Purchase
+domainforge req add --title "Place an order" --status accepted --acceptance "The total is the sum of the lines."
+domainforge context add Ordering --description "Taking and tracking customer orders."
+domainforge context add Payments
+domainforge context relate Ordering Payments --kind customer_supplier --role downstream
+domainforge object add Ordering.Order --kind aggregate --description "A customer's purchase."
+domainforge object field add Ordering.Order id uuid --identity
+domainforge object field add Ordering.Order placedAt datetime --description "When it was placed"
+domainforge object field add Ordering.Order status string --enum draft,placed,paid
+domainforge req link REQ-001 Ordering.Order
+domainforge schema suggest Ordering.Order                 # types for the object
+domainforge schema map Ordering.Order schema:Order
+domainforge schema suggest Ordering.Order                 # now: properties for each field
+domainforge schema map Ordering.Order.placedAt schema:orderDate
+domainforge object show Ordering.Order                    # fields, mapping, references, problems
+domainforge object mv Ordering.Order Payments --dry-run   # references follow; nothing written
+domainforge rm Ordering.Order.status                      # lists what would break; add --yes
+```
+
+`scripts/checkout.sh` (`task example`) builds the whole checkout example
+this way and checks it against `examples/checkout`. Over MCP, agents add
+and change elements with `model_apply` and use `model_rm`, `model_rename`,
+`schema_map`, `schema_unmap` and `schema_suggest` for the rest.
+
 ## Configuration
 
 Settings resolve in this order, first match wins:

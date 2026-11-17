@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.exists",
+      "severity": "error",
+      "message": "field Ordering.Customer.name already exists",
+      "hint": "domainforge object show Ordering.Customer"
+    }
+  ],
+  "next": []
+}

@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "context Shipping",
+    "uri": "df://com.example.checkout/shipping#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "context",
+      "label": "context Shipping",
+      "uri": "df://com.example.checkout/shipping#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/shipping/context.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "create",
+        "path": "contexts/shipping/context.yaml",
+        "added": 4,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge object add Shipping.Name --kind aggregate",
+    "domainforge context relate Shipping <other> --kind customer_supplier"
+  ]
+}

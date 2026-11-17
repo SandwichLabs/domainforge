@@ -1,0 +1,43 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "field Ordering.OrderLine.price",
+    "uri": "df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE",
+    "element_ref": {
+      "kind": "field",
+      "label": "field Ordering.OrderLine.price",
+      "uri": "df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE",
+      "paths": [
+        "contexts/ordering/objects/order-line.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-line.yaml",
+        "added": 1,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "model.schema_unchecked",
+      "severity": "warning",
+      "message": "schema:price was not checked: no schema.org database is installed",
+      "hint": "domainforge db pull"
+    }
+  ],
+  "next": [
+    "domainforge schema suggest Ordering.OrderLine"
+  ]
+}

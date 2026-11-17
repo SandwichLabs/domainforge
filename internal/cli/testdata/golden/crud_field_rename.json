@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "renamed",
+    "element": "field Ordering.Order.orderedAt",
+    "uri": "df://com.example.checkout/ordering/Order/orderedAt#01M7N59SS6RTQXF8NX55JR1AXP",
+    "element_ref": {
+      "kind": "field",
+      "label": "field Ordering.Order.orderedAt",
+      "uri": "df://com.example.checkout/ordering/Order/orderedAt#01M7N59SS6RTQXF8NX55JR1AXP",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 2,
+        "removed": 2
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

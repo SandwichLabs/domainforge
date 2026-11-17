@@ -1,0 +1,100 @@
+Would move object Payments.Money.
+  also field Ordering.OrderLine.price
+  also field Ordering.OrderPlaced.total
+  also field Ordering.Order.total
+  also field Payments.Payment.amount
+Would write 5 files:
+  update  contexts/ordering/objects/order-line.yaml                                         +2 -2
+  update  contexts/ordering/objects/order-placed.yaml                                       +2 -2
+  update  contexts/ordering/objects/order.yaml                                              +2 -2
+  move    contexts/payments/objects/money.yaml (from contexts/ordering/objects/money.yaml)  +3 -3
+  update  contexts/payments/objects/payment.yaml                                            +2 -2
+
+--- a/contexts/ordering/objects/order-line.yaml
++++ b/contexts/ordering/objects/order-line.yaml
+@@ -15,7 +15,7 @@
+     required: true
+     schema: schema:orderQuantity
+   - name: price
+-    type: Money
++    type: Payments.Money
+     required: true
+ meta: # written by DomainForge; do not edit
+   uri: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
+@@ -26,4 +26,4 @@
+     price: df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE
+   refs:
+     Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    Payments.Money: df://com.example.checkout/payments/Money#01M7N59SS620QHFB5GH7HC54W6
+
+--- a/contexts/ordering/objects/order-placed.yaml
++++ b/contexts/ordering/objects/order-placed.yaml
+@@ -6,7 +6,7 @@
+     type: ref Order
+     required: true
+   - name: total
+-    type: Money
++    type: Payments.Money
+     required: true
+ meta: # written by DomainForge; do not edit
+   uri: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+@@ -15,5 +15,5 @@
+     total: df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29
+   refs:
+     Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    Payments.Money: df://com.example.checkout/payments/Money#01M7N59SS620QHFB5GH7HC54W6
+     REQ-002: df://com.example.checkout/requirements/REQ-002
+
+--- a/contexts/ordering/objects/order.yaml
++++ b/contexts/ordering/objects/order.yaml
+@@ -16,7 +16,7 @@
+     required: true
+     schema: schema:orderedItem
+   - name: total
+-    type: Money
++    type: Payments.Money
+     custom: true
+   - name: status
+     type: string
+@@ -37,5 +37,5 @@
+   refs:
+     Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
+     OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    Payments.Money: df://com.example.checkout/payments/Money#01M7N59SS620QHFB5GH7HC54W6
+     REQ-001: df://com.example.checkout/requirements/REQ-001
+
+--- a/contexts/ordering/objects/money.yaml
++++ b/contexts/payments/objects/money.yaml
+@@ -11,7 +11,7 @@
+     required: true
+     schema: schema:currency
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++  uri: df://com.example.checkout/payments/Money#01M7N59SS620QHFB5GH7HC54W6
+   fields:
+-    amount: df://com.example.checkout/ordering/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F
+-    currency: df://com.example.checkout/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R
++    amount: df://com.example.checkout/payments/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F
++    currency: df://com.example.checkout/payments/Money/currency#01M7N59SS65CMSFE5AVQRFE72R
+
+--- a/contexts/payments/objects/payment.yaml
++++ b/contexts/payments/objects/payment.yaml
+@@ -10,7 +10,7 @@
+     type: ref Ordering.Order
+     required: true
+   - name: amount
+-    type: Ordering.Money
++    type: Money
+     required: true
+   - name: method
+     type: string
+@@ -25,5 +25,5 @@
+     method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+   refs:
+     Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    Money: df://com.example.checkout/payments/Money#01M7N59SS620QHFB5GH7HC54W6
+     REQ-002: df://com.example.checkout/requirements/REQ-002

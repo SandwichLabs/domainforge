@@ -14,7 +14,7 @@ fields:
     required: true
   - name: method
     type: string
-    schema: schema:paymentMethod
+    custom: true
     enum: [card, bank_transfer]
 meta: # written by DomainForge; do not edit
   uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM

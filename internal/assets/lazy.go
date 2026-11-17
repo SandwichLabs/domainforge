@@ -111,6 +111,16 @@ func (l *lazyDB) Tree(ctx context.Context, q core.TreeQuery) (core.SchemaTreeOut
 	return db.Tree(ctx, q)
 }
 
+// MatchProperties implements core.PropertyMatcher. Like Search it may
+// install the database first (db.auto_pull).
+func (l *lazyDB) MatchProperties(ctx context.Context, q core.PropertyQuery) (core.PropertyMatches, error) {
+	db, err := l.get(ctx)
+	if err != nil {
+		return core.PropertyMatches{}, err
+	}
+	return db.MatchProperties(ctx, q)
+}
+
 // Close closes the database and unloads the model, if they were opened.
 func (l *lazyDB) Close() error {
 	l.mu.Lock()

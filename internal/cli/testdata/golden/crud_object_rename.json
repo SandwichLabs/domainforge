@@ -1,0 +1,62 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "renamed",
+    "element": "object Ordering.Client",
+    "uri": "df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2",
+    "element_ref": {
+      "kind": "object",
+      "label": "object Ordering.Client",
+      "uri": "df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2",
+      "paths": [
+        "contexts/ordering/objects/client.yaml"
+      ]
+    },
+    "also": [
+      "field Ordering.Order.customer"
+    ],
+    "also_refs": [
+      {
+        "kind": "field",
+        "label": "field Ordering.Order.customer",
+        "uri": "df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ]
+      }
+    ],
+    "files": [
+      {
+        "op": "move",
+        "path": "contexts/ordering/objects/client.yaml",
+        "from": "contexts/ordering/objects/customer.yaml",
+        "added": 5,
+        "removed": 5
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 2,
+        "removed": 2
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 1
+    }
+  },
+  "problems": [
+    {
+      "code": "glossary.missing_term",
+      "severity": "info",
+      "message": "the aggregate Client is not in the glossary",
+      "location": "contexts/ordering/objects/customer.yaml:1 (Client)",
+      "uri": "df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2"
+    }
+  ],
+  "next": [
+    "domainforge validate"
+  ]
+}

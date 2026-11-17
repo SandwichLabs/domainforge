@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "object Ordering.OrderLine",
+    "uri": "df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN",
+    "element_ref": {
+      "kind": "object",
+      "label": "object Ordering.OrderLine",
+      "uri": "df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN",
+      "paths": [
+        "contexts/ordering/objects/order-line.yaml"
+      ]
+    },
+    "also": [
+      "requirement REQ-001"
+    ],
+    "also_refs": [
+      {
+        "kind": "requirement",
+        "label": "requirement REQ-001",
+        "uri": "df://com.example.checkout/requirements/REQ-001",
+        "paths": [
+          "requirements.yaml"
+        ]
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-line.yaml",
+        "added": 2,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge req show REQ-001"
+  ]
+}

@@ -1,0 +1,7 @@
+Ordering.Order as schema:Order (hybrid):
+  id        uuid                                
+  customer  ref Customer    schema:customer     schema:customer 0.76, schema:paymentDueDate 0.28
+  lines     list OrderLine  schema:orderedItem  schema:orderedItem 0.35
+  total     Money           custom              
+  status    string          schema:orderStatus  schema:orderStatus 0.59
+  placedAt  datetime        schema:orderDate    

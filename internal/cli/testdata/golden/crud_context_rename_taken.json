@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.duplicate_name",
+      "severity": "error",
+      "message": "there is already a context Ordering (directory contexts/ordering)",
+      "location": "contexts/payments/context.yaml:1 (Payments)"
+    }
+  ],
+  "next": []
+}

@@ -9,7 +9,7 @@ fields:
   - name: sku
     type: string
     required: true
-    schema: schema:sku
+    custom: true
   - name: quantity
     type: integer
     required: true

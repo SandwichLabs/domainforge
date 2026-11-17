@@ -1,0 +1,7 @@
+OBJECT                KIND          FIELDS  SCHEMA
+Ordering.Customer     aggregate     3       schema:Person
+Ordering.Money        value_object  2       schema:MonetaryAmount
+Ordering.OrderLine    entity        4       schema:OrderItem
+Ordering.OrderPlaced  event         2       
+Ordering.Order        aggregate     6       schema:Order
+Payments.Payment      aggregate     4       schema:PayAction

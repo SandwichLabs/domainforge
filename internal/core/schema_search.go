@@ -35,6 +35,7 @@ type SchemaSearchIn struct {
 	Query string `json:"query" arg:"query" jsonschema:"free-text description of the concept to find"`
 	Limit int    `json:"limit,omitempty" flag:"limit" short:"n" jsonschema:"maximum number of results (default 10, max 100)"`
 	Mode  string `json:"mode,omitempty" flag:"mode" jsonschema:"hybrid, keyword or semantic (default hybrid)"`
+	For   string `json:"for,omitempty" flag:"for" jsonschema:"the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it"`
 }
 
 // SearchQuery is what the SchemaDB seam receives, already validated.
@@ -64,6 +65,7 @@ type SearchResult struct {
 // SchemaSearchOut is the output of schema.search.
 type SchemaSearchOut struct {
 	Mode    string      `json:"mode" jsonschema:"the search mode actually used"`
+	For     string      `json:"for,omitempty" jsonschema:"the object or field the search is for, as given"`
 	Results []SchemaHit `json:"results" jsonschema:"matches, best first"`
 }
 
@@ -86,6 +88,19 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 	if err != nil {
 		return Result[SchemaSearchOut]{}, err
 	}
+	// --for names the object or field the search is for: it must exist.
+	var target *element
+	if strings.TrimSpace(in.For) != "" {
+		p, _, err := loadProject(d)
+		if err != nil {
+			return Result[SchemaSearchOut]{}, err
+		}
+		el, err := resolveMappable(p, in.For)
+		if err != nil {
+			return Result[SchemaSearchOut]{}, err
+		}
+		target = &el
+	}
 	if d.Schema == nil {
 		return Result[SchemaSearchOut]{}, fmt.Errorf("schema.search: no SchemaDB in Deps")
 	}
@@ -98,11 +113,27 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 		hits = []SchemaHit{}
 	}
 	next := []string{}
+	forRef := ""
 	if len(hits) > 0 {
 		next = append(next, "domainforge schema show "+hits[0].ID)
 	}
+	if target != nil {
+		forRef = strings.TrimPrefix(target.label(), target.kind+" ")
+		// The first hit of the kind the target maps to: a property for a
+		// field, a type or enumeration (not a data type) for an object.
+		for _, h := range hits {
+			suits := h.Kind == "type" || h.Kind == "enumeration"
+			if target.kind == KindField {
+				suits = h.Kind == "property"
+			}
+			if suits {
+				next = append(next, "domainforge schema map "+quote(forRef)+" "+h.ID)
+				break
+			}
+		}
+	}
 	return Result[SchemaSearchOut]{
-		Data:     SchemaSearchOut{Mode: res.Mode, Results: hits},
+		Data:     SchemaSearchOut{Mode: res.Mode, For: forRef, Results: hits},
 		Problems: res.Problems,
 		Next:     next,
 	}, nil

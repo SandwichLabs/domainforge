@@ -37,6 +37,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().IntVarP(&in.Limit, "limit", "n", 0, "maximum number of results (default 10, max 100)")
 		cmd.Flags().StringVar(&in.Mode, "mode", "", "hybrid, keyword or semantic (default hybrid)")
+		cmd.Flags().StringVar(&in.For, "for", "", "the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it")
 		group(root, "schema").AddCommand(cmd)
 	}
 	{ // schema.show
@@ -197,6 +198,700 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing them")
+		group(root).AddCommand(cmd)
+	}
+	{ // context.add
+		var in core.ContextAddIn
+		cmd := &cobra.Command{
+			Use:         "add <name>",
+			Short:       "Add a bounded context",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "context.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Name = args[0]
+				return runOp(cmd, a, core.ContextAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Description, "description", "", "what the context is for")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the context already exists")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "context").AddCommand(cmd)
+	}
+	{ // context.list
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List the bounded contexts",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "context.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ContextList(), in)
+			},
+		}
+		group(root, "context").AddCommand(cmd)
+	}
+	{ // context.show
+		var in core.ContextShowIn
+		cmd := &cobra.Command{
+			Use:         "show <context>",
+			Short:       "Show a bounded context, its relations and objects",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "context.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Context = args[0]
+				return runOp(cmd, a, core.ContextShow(), in)
+			},
+		}
+		group(root, "context").AddCommand(cmd)
+	}
+	{ // context.rename
+		var in core.ContextRenameIn
+		cmd := &cobra.Command{
+			Use:         "rename <context> <new-name>",
+			Short:       "Rename a bounded context, moving its directory and rewriting references to it",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "context.rename", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Context = args[0]
+				in.NewName = args[1]
+				return runOp(cmd, a, core.ContextRename(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "context").AddCommand(cmd)
+	}
+	{ // context.rm
+		var in core.ContextRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <context>",
+			Short:       "Remove a bounded context and its objects; references to them are reported, not rewritten",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "context.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Context = args[0]
+				return runOp(cmd, a, core.ContextRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes and the problems they would leave, without writing")
+		group(root, "context").AddCommand(cmd)
+	}
+	{ // context.relate
+		var in core.ContextRelateIn
+		var flagRole string
+		var flagNote string
+		cmd := &cobra.Command{
+			Use:         "relate <from> <to>",
+			Short:       "Relate one bounded context to another (or update the relation); declare each side on its own context",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "context.relate", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.From = args[0]
+				in.To = args[1]
+				if cmd.Flags().Changed("role") {
+					in.Role = &flagRole
+				}
+				if cmd.Flags().Changed("note") {
+					in.Note = &flagNote
+				}
+				return runOp(cmd, a, core.ContextRelate(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership or separate_ways (required for a new relation)")
+		cmd.Flags().StringVar(&flagRole, "role", "", "From's side: upstream or downstream; empty for none")
+		cmd.Flags().StringVar(&flagNote, "note", "", "free text about the relationship")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "context").AddCommand(cmd)
+	}
+	{ // context.unrelate
+		var in core.ContextUnrelateIn
+		cmd := &cobra.Command{
+			Use:         "unrelate <from> <to>",
+			Short:       "Remove a relation from one bounded context to another",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "context.unrelate", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.From = args[0]
+				in.To = args[1]
+				return runOp(cmd, a, core.ContextUnrelate(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "context").AddCommand(cmd)
+	}
+	{ // object.add
+		var in core.ObjectAddIn
+		cmd := &cobra.Command{
+			Use:         "add <object>",
+			Short:       "Add an aggregate, entity, value object, event or service to a context",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "object.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				return runOp(cmd, a, core.ObjectAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "aggregate, entity, value_object, event or service")
+		cmd.Flags().StringVar(&in.Aggregate, "aggregate", "", "entities: the aggregate in the same context they belong to")
+		cmd.Flags().StringVar(&in.Description, "description", "", "what the object is")
+		cmd.Flags().StringVar(&in.Schema, "schema", "", "its schema.org type, e.g. schema:Order")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the object already exists")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object").AddCommand(cmd)
+	}
+	{ // object.list
+		var in core.ObjectListIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List objects, optionally of one context or kind",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "object.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ObjectList(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's objects")
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "only objects of this kind")
+		group(root, "object").AddCommand(cmd)
+	}
+	{ // object.show
+		var in core.ObjectShowIn
+		cmd := &cobra.Command{
+			Use:         "show <object>",
+			Short:       "Show an object: fields, mapping, requirements and references",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "object.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				return runOp(cmd, a, core.ObjectShow(), in)
+			},
+		}
+		group(root, "object").AddCommand(cmd)
+	}
+	{ // object.edit
+		var in core.ObjectEditIn
+		var flagKind string
+		var flagAggregate string
+		var flagDescription string
+		var flagSchema string
+		cmd := &cobra.Command{
+			Use:         "edit <object>",
+			Short:       "Change an object's kind, aggregate, description or schema.org type",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "object.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				if cmd.Flags().Changed("kind") {
+					in.Kind = &flagKind
+				}
+				if cmd.Flags().Changed("aggregate") {
+					in.Aggregate = &flagAggregate
+				}
+				if cmd.Flags().Changed("description") {
+					in.Description = &flagDescription
+				}
+				if cmd.Flags().Changed("schema") {
+					in.Schema = &flagSchema
+				}
+				return runOp(cmd, a, core.ObjectEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagKind, "kind", "", "aggregate, entity, value_object, event or service")
+		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "entities: the aggregate they belong to; empty clears")
+		cmd.Flags().StringVar(&flagDescription, "description", "", "what the object is; empty clears")
+		cmd.Flags().StringVar(&flagSchema, "schema", "", "its schema.org type; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object").AddCommand(cmd)
+	}
+	{ // object.rename
+		var in core.ObjectRenameIn
+		cmd := &cobra.Command{
+			Use:         "rename <object> <new-name>",
+			Short:       "Rename an object, moving its file and rewriting references to it",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "object.rename", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				in.NewName = args[1]
+				return runOp(cmd, a, core.ObjectRename(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object").AddCommand(cmd)
+	}
+	{ // object.mv
+		var in core.ObjectMvIn
+		cmd := &cobra.Command{
+			Use:         "mv <object> <context>",
+			Short:       "Move an object to another context, rewriting references to and from it",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "object.mv", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				in.Context = args[1]
+				return runOp(cmd, a, core.ObjectMv(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object").AddCommand(cmd)
+	}
+	{ // object.rm
+		var in core.ObjectRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <object>",
+			Short:       "Remove an object; references to it are reported, not rewritten",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "object.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				return runOp(cmd, a, core.ObjectRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes and the problems they would leave, without writing")
+		group(root, "object").AddCommand(cmd)
+	}
+	{ // object.field.add
+		var in core.FieldAddIn
+		cmd := &cobra.Command{
+			Use:         "add <object> <name> <type>",
+			Short:       "Add a field to an object",
+			Args:        usageArgs(cobra.ExactArgs(3)),
+			Annotations: map[string]string{"operation": "object.field.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				in.Name = args[1]
+				in.Type = args[2]
+				return runOp(cmd, a, core.ObjectFieldAdd(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.Required, "required", false, "the field is required")
+		cmd.Flags().BoolVar(&in.Identity, "identity", false, "the field is the object's identity")
+		cmd.Flags().StringVar(&in.Description, "description", "", "what the field holds")
+		cmd.Flags().StringVar(&in.Schema, "schema", "", "its schema.org property, e.g. schema:orderDate")
+		cmd.Flags().BoolVar(&in.Custom, "custom", false, "deliberately unmapped to schema.org")
+		cmd.Flags().StringSliceVar(&in.Enum, "enum", nil, "allowed values, comma-separated: draft,placed")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the object already has the field")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object", "field").AddCommand(cmd)
+	}
+	{ // object.field.edit
+		var in core.FieldEditIn
+		var flagType string
+		var flagRequired bool
+		var flagIdentity bool
+		var flagDescription string
+		var flagSchema string
+		var flagCustom bool
+		var flagEnum []string
+		cmd := &cobra.Command{
+			Use:         "edit <field>",
+			Short:       "Change a field's type or options",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "object.field.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Field = args[0]
+				if cmd.Flags().Changed("type") {
+					in.Type = &flagType
+				}
+				if cmd.Flags().Changed("required") {
+					in.Required = &flagRequired
+				}
+				if cmd.Flags().Changed("identity") {
+					in.Identity = &flagIdentity
+				}
+				if cmd.Flags().Changed("description") {
+					in.Description = &flagDescription
+				}
+				if cmd.Flags().Changed("schema") {
+					in.Schema = &flagSchema
+				}
+				if cmd.Flags().Changed("custom") {
+					in.Custom = &flagCustom
+				}
+				if cmd.Flags().Changed("enum") {
+					in.Enum = &flagEnum
+				}
+				return runOp(cmd, a, core.ObjectFieldEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagType, "type", "", "its type")
+		cmd.Flags().BoolVar(&flagRequired, "required", false, "whether it is required (false clears)")
+		cmd.Flags().BoolVar(&flagIdentity, "identity", false, "whether it is the object's identity (false clears)")
+		cmd.Flags().StringVar(&flagDescription, "description", "", "what it holds; empty clears")
+		cmd.Flags().StringVar(&flagSchema, "schema", "", "its schema.org property; empty clears")
+		cmd.Flags().BoolVar(&flagCustom, "custom", false, "deliberately unmapped (true also clears the mapping)")
+		cmd.Flags().StringSliceVar(&flagEnum, "enum", nil, "allowed values, comma-separated; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object", "field").AddCommand(cmd)
+	}
+	{ // object.field.rename
+		var in core.FieldRenameIn
+		cmd := &cobra.Command{
+			Use:         "rename <field> <new-name>",
+			Short:       "Rename a field, keeping its identity",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "object.field.rename", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Field = args[0]
+				in.NewName = args[1]
+				return runOp(cmd, a, core.ObjectFieldRename(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object", "field").AddCommand(cmd)
+	}
+	{ // object.field.mv
+		var in core.FieldMvIn
+		cmd := &cobra.Command{
+			Use:         "mv <field>",
+			Short:       "Reorder a field: put it before or after another field of the same object",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "object.field.mv", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Field = args[0]
+				return runOp(cmd, a, core.ObjectFieldMv(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Before, "before", "", "put it just before this field of the same object (its name, or Context.Object.field)")
+		cmd.Flags().StringVar(&in.After, "after", "", "put it just after this field of the same object (its name, or Context.Object.field)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object", "field").AddCommand(cmd)
+	}
+	{ // object.field.rm
+		var in core.FieldRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <field>",
+			Short:       "Remove a field from an object",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "object.field.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Field = args[0]
+				return runOp(cmd, a, core.ObjectFieldRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "object", "field").AddCommand(cmd)
+	}
+	{ // term.add
+		var in core.TermAddIn
+		cmd := &cobra.Command{
+			Use:         "add <name>",
+			Short:       "Add a term to the glossary",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "term.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Name = args[0]
+				return runOp(cmd, a, core.TermAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Definition, "definition", "", "what it means in this domain")
+		cmd.Flags().StringArrayVar(&in.Synonyms, "synonym", nil, "another word for it (repeat the flag for more)")
+		cmd.Flags().StringArrayVar(&in.Forbidden, "forbidden", nil, "a word not to use for it (repeat the flag for more)")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the term already exists")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "term").AddCommand(cmd)
+	}
+	{ // term.list
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List the glossary",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "term.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.TermList(), in)
+			},
+		}
+		group(root, "term").AddCommand(cmd)
+	}
+	{ // term.show
+		var in core.TermShowIn
+		cmd := &cobra.Command{
+			Use:         "show <term>",
+			Short:       "Show a glossary term and the objects and fields named like it",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "term.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Term = args[0]
+				return runOp(cmd, a, core.TermShow(), in)
+			},
+		}
+		group(root, "term").AddCommand(cmd)
+	}
+	{ // term.edit
+		var in core.TermEditIn
+		var flagDefinition string
+		var flagSynonyms []string
+		var flagForbidden []string
+		cmd := &cobra.Command{
+			Use:         "edit <term>",
+			Short:       "Change a glossary term's definition, synonyms or forbidden words",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "term.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Term = args[0]
+				if cmd.Flags().Changed("definition") {
+					in.Definition = &flagDefinition
+				}
+				if cmd.Flags().Changed("synonym") {
+					in.Synonyms = &flagSynonyms
+				}
+				if cmd.Flags().Changed("forbidden") {
+					in.Forbidden = &flagForbidden
+				}
+				return runOp(cmd, a, core.TermEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagDefinition, "definition", "", "what it means; empty clears")
+		cmd.Flags().StringArrayVar(&flagSynonyms, "synonym", nil, "replace the synonyms (an empty one clears)")
+		cmd.Flags().StringArrayVar(&flagForbidden, "forbidden", nil, "replace the forbidden words (an empty one clears)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "term").AddCommand(cmd)
+	}
+	{ // term.rename
+		var in core.TermRenameIn
+		cmd := &cobra.Command{
+			Use:         "rename <term> <new-name>",
+			Short:       "Rename a glossary term, keeping its identity",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "term.rename", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Term = args[0]
+				in.NewName = args[1]
+				return runOp(cmd, a, core.TermRename(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "term").AddCommand(cmd)
+	}
+	{ // term.rm
+		var in core.TermRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <term>",
+			Short:       "Remove a glossary term",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "term.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Term = args[0]
+				return runOp(cmd, a, core.TermRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "term").AddCommand(cmd)
+	}
+	{ // req.add
+		var in core.ReqAddIn
+		cmd := &cobra.Command{
+			Use:         "add",
+			Short:       "Add a requirement; it takes the next REQ-nnn ID",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "req.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ReqAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Title, "title", "", "a short title: Place an order")
+		cmd.Flags().StringVar(&in.Body, "body", "", "the requirement's text")
+		cmd.Flags().StringVar(&in.Status, "status", "", "draft (the default), accepted, done or dropped")
+		cmd.Flags().StringArrayVar(&in.Acceptance, "acceptance", nil, "an acceptance criterion (repeat the flag for more)")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when a requirement with this title exists")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "req").AddCommand(cmd)
+	}
+	{ // req.list
+		var in core.ReqListIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List requirements, optionally of one status",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "req.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ReqList(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Status, "status", "", "only requirements with this status")
+		group(root, "req").AddCommand(cmd)
+	}
+	{ // req.show
+		var in core.ReqShowIn
+		cmd := &cobra.Command{
+			Use:         "show <id>",
+			Short:       "Show a requirement and the objects that link it",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "req.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.ID = args[0]
+				return runOp(cmd, a, core.ReqShow(), in)
+			},
+		}
+		group(root, "req").AddCommand(cmd)
+	}
+	{ // req.edit
+		var in core.ReqEditIn
+		var flagTitle string
+		var flagBody string
+		var flagStatus string
+		var flagAcceptance []string
+		cmd := &cobra.Command{
+			Use:         "edit <id>",
+			Short:       "Change a requirement's title, body, status or acceptance criteria",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "req.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.ID = args[0]
+				if cmd.Flags().Changed("title") {
+					in.Title = &flagTitle
+				}
+				if cmd.Flags().Changed("body") {
+					in.Body = &flagBody
+				}
+				if cmd.Flags().Changed("status") {
+					in.Status = &flagStatus
+				}
+				if cmd.Flags().Changed("acceptance") {
+					in.Acceptance = &flagAcceptance
+				}
+				return runOp(cmd, a, core.ReqEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagTitle, "title", "", "a short title")
+		cmd.Flags().StringVar(&flagBody, "body", "", "the requirement's text; empty clears")
+		cmd.Flags().StringVar(&flagStatus, "status", "", "draft, accepted, done or dropped")
+		cmd.Flags().StringArrayVar(&flagAcceptance, "acceptance", nil, "replace the acceptance criteria (an empty one clears)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "req").AddCommand(cmd)
+	}
+	{ // req.link
+		var in core.ReqLinkIn
+		cmd := &cobra.Command{
+			Use:         "link <id> <object>",
+			Short:       "Link a requirement to the object that realises it",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "req.link", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.ID = args[0]
+				in.Object = args[1]
+				return runOp(cmd, a, core.ReqLink(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "req").AddCommand(cmd)
+	}
+	{ // req.unlink
+		var in core.ReqLinkIn
+		cmd := &cobra.Command{
+			Use:         "unlink <id> <object>",
+			Short:       "Remove an object's link to a requirement",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "req.unlink", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.ID = args[0]
+				in.Object = args[1]
+				return runOp(cmd, a, core.ReqUnlink(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "req").AddCommand(cmd)
+	}
+	{ // req.rm
+		var in core.ReqRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <id>",
+			Short:       "Remove a requirement and the objects' links to it",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "req.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.ID = args[0]
+				return runOp(cmd, a, core.ReqRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "req").AddCommand(cmd)
+	}
+	{ // schema.map
+		var in core.SchemaMapIn
+		cmd := &cobra.Command{
+			Use:         "map <target> <term>",
+			Short:       "Map an object to a schema.org type, or a field to a schema.org property",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "schema.map", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Target = args[0]
+				in.Term = args[1]
+				return runOp(cmd, a, core.SchemaMap(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "schema").AddCommand(cmd)
+	}
+	{ // schema.unmap
+		var in core.SchemaUnmapIn
+		cmd := &cobra.Command{
+			Use:         "unmap <target>",
+			Short:       "Remove an object's or field's schema.org mapping, optionally marking a field custom (deliberately unmapped)",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "schema.unmap", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Target = args[0]
+				return runOp(cmd, a, core.SchemaUnmap(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.Custom, "custom", false, "fields: also mark the field custom, deliberately unmapped")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "schema").AddCommand(cmd)
+	}
+	{ // schema.suggest
+		var in core.SchemaSuggestIn
+		cmd := &cobra.Command{
+			Use:         "suggest <object>",
+			Short:       "Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "schema.suggest", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				return runOp(cmd, a, core.SchemaSuggest(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Type, "type", "", "score the fields against this schema.org type's properties (default: the object's mapping; without one, rank types for the object)")
+		cmd.Flags().IntVarP(&in.Limit, "limit", "n", 0, "candidates per field (default 3) or types (default 10); at most 50")
+		group(root, "schema").AddCommand(cmd)
+	}
+	{ // rename
+		var in core.RenameIn
+		cmd := &cobra.Command{
+			Use:         "rename <ref> <new-name>",
+			Short:       "Rename a context, object, field or term (or move an object to another context), keeping its identity and rewriting references",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "rename", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Ref = args[0]
+				in.NewName = args[1]
+				return runOp(cmd, a, core.Rename(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field or term")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root).AddCommand(cmd)
+	}
+	{ // rm
+		var in core.RmIn
+		cmd := &cobra.Command{
+			Use:         "rm <ref>",
+			Short:       "Remove a context, object, field, term, requirement or relation by reference; needs yes",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Ref = args[0]
+				return runOp(cmd, a, core.Rm(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field, term, requirement or relation")
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal; without it nothing is removed and the problems it would leave are listed")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes and the problems they would leave, without writing (needs no yes)")
 		group(root).AddCommand(cmd)
 	}
 }

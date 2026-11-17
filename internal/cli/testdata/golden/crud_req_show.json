@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "data": {
+    "id": "REQ-002",
+    "title": "Pay for an order",
+    "status": "draft",
+    "body": "When an order is placed, the system shall request payment for its total.",
+    "acceptance": [],
+    "uri": "df://com.example.checkout/requirements/REQ-002",
+    "linked_by": [
+      {
+        "from": "object Ordering.OrderPlaced",
+        "to": "requirement REQ-002",
+        "text": "REQ-002",
+        "uri": "df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW"
+      },
+      {
+        "from": "object Payments.Payment",
+        "to": "requirement REQ-002",
+        "text": "REQ-002",
+        "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
+      }
+    ]
+  },
+  "problems": [],
+  "next": []
+}

@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "schema.wrong_kind",
+      "severity": "error",
+      "message": "schema:customer is a schema.org property; give a type",
+      "hint": "domainforge schema suggest Ordering.Order"
+    }
+  ],
+  "next": []
+}

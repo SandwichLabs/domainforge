@@ -94,6 +94,10 @@ jobs:
           ./dist/domainforge bogus --json >/dev/null; test $? -eq 2 || exit 1
           ./dist/domainforge schema search order --json >/dev/null; test $? -eq 4 || exit 1
 
+      - name: checkout example from CRUD commands
+        shell: bash
+        run: scripts/checkout.sh dist/domainforge
+
   wasm:
     name: wasm
     runs-on: ubuntu-24.04

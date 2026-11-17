@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.ambiguous",
+      "severity": "error",
+      "message": "\"Money.amount\" names more than one element: field Ordering.Money.amount, field Payments.Money.amount",
+      "hint": "qualify it: Ordering.Money.amount"
+    }
+  ],
+  "next": []
+}

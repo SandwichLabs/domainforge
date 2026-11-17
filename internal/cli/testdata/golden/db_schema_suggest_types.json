@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "data": {
+    "for": "Ordering.OrderPlaced",
+    "schema": "",
+    "type": "",
+    "mode": "hybrid",
+    "types": [
+      {
+        "id": "schema:OrderStatus",
+        "kind": "enumeration",
+        "label": "OrderStatus",
+        "score": 0.955,
+        "signals": [
+          "keyword",
+          "semantic"
+        ]
+      },
+      {
+        "id": "schema:OrderItem",
+        "kind": "type",
+        "label": "OrderItem",
+        "score": 0.935,
+        "signals": [
+          "keyword",
+          "semantic"
+        ]
+      },
+      {
+        "id": "schema:Order",
+        "kind": "type",
+        "label": "Order",
+        "score": 0.914,
+        "signals": [
+          "keyword",
+          "semantic"
+        ]
+      }
+    ],
+    "fields": []
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema suggest Ordering.OrderPlaced --type schema:OrderStatus",
+    "domainforge schema map Ordering.OrderPlaced schema:OrderStatus"
+  ]
+}

@@ -1,0 +1,110 @@
+{
+  "ok": true,
+  "data": {
+    "for": "Ordering.Order",
+    "schema": "schema:Order",
+    "type": "schema:Order",
+    "mode": "hybrid",
+    "types": [],
+    "fields": [
+      {
+        "field": "id",
+        "type": "uuid",
+        "schema": "",
+        "custom": false,
+        "identity": true,
+        "candidates": []
+      },
+      {
+        "field": "customer",
+        "type": "ref Customer",
+        "schema": "schema:customer",
+        "custom": false,
+        "identity": false,
+        "candidates": [
+          {
+            "id": "schema:customer",
+            "label": "customer",
+            "from": "schema:Order",
+            "range": [
+              "schema:Person"
+            ],
+            "score": 0.763,
+            "name": 0.925,
+            "semantic": 0
+          },
+          {
+            "id": "schema:paymentDueDate",
+            "label": "paymentDueDate",
+            "from": "schema:Order",
+            "range": [
+              "schema:Text"
+            ],
+            "score": 0.285,
+            "name": 0,
+            "semantic": 0.569
+          }
+        ]
+      },
+      {
+        "field": "lines",
+        "type": "list OrderLine",
+        "schema": "schema:orderedItem",
+        "custom": false,
+        "identity": false,
+        "candidates": [
+          {
+            "id": "schema:orderedItem",
+            "label": "orderedItem",
+            "from": "schema:Order",
+            "range": [
+              "schema:Offer",
+              "schema:OrderItem"
+            ],
+            "score": 0.35,
+            "name": 0.1,
+            "semantic": 0
+          }
+        ]
+      },
+      {
+        "field": "total",
+        "type": "Money",
+        "schema": "",
+        "custom": true,
+        "identity": false,
+        "candidates": []
+      },
+      {
+        "field": "status",
+        "type": "string",
+        "schema": "schema:orderStatus",
+        "custom": false,
+        "identity": false,
+        "candidates": [
+          {
+            "id": "schema:orderStatus",
+            "label": "orderStatus",
+            "from": "schema:Order",
+            "range": [
+              "schema:OrderStatus"
+            ],
+            "score": 0.592,
+            "name": 0.575,
+            "semantic": 0.609
+          }
+        ]
+      },
+      {
+        "field": "placedAt",
+        "type": "datetime",
+        "schema": "schema:orderDate",
+        "custom": false,
+        "identity": false,
+        "candidates": []
+      }
+    ]
+  },
+  "problems": [],
+  "next": []
+}

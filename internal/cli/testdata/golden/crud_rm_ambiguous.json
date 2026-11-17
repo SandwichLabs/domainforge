@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.ambiguous",
+      "severity": "error",
+      "message": "\"Order\" names more than one element: object Ordering.Order, term Order",
+      "hint": "add --kind object"
+    }
+  ],
+  "next": []
+}

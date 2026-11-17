@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "db.unavailable",
+      "severity": "error",
+      "message": "the schema.org database is not installed",
+      "hint": "domainforge db pull"
+    }
+  ],
+  "next": []
+}

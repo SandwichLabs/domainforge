@@ -1,0 +1,214 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// RmIn is the input to rm: remove any element by reference.
+type RmIn struct {
+	Ref    string `json:"ref" arg:"ref" jsonschema:"what to remove: Context, Context.Object, Context.Object.field, a term, REQ-nnn, 'From -> To' (a relation) or a meta URI"`
+	Kind   string `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field, term, requirement or relation"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal; without it nothing is removed and the problems it would leave are listed"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes and the problems they would leave, without writing (needs no yes)"`
+}
+
+// Rm removes any model element. The per-noun rm commands are this with the
+// kind fixed.
+func Rm() Op[RmIn, EditOut] {
+	return Op[RmIn, EditOut]{
+		Meta: Meta{Name: "rm", Path: []string{"rm"}, Tool: "model_rm",
+			Summary: "Remove a context, object, field, term, requirement or relation by reference; needs yes"},
+		Run: func(ctx context.Context, d Deps, in RmIn) (Result[EditOut], error) {
+			return remove(ctx, d, in, "rm")
+		},
+	}
+}
+
+// remove resolves the reference, removes the element and reports what went
+// with it. References it breaks stay, and are reported as problems.
+// verb is the CLI command the hints name: rm, or object rm and friends
+// (which leave out --kind).
+func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut], error) {
+	var target ElementRef
+	var also []ElementRef
+	needsYes := true
+	opts := editOpts{dryRun: in.DryRun, destructive: true, yes: in.Yes,
+		what: func() string {
+			if !needsYes {
+				return ""
+			}
+			return "removing " + target.Label
+		},
+		confirm: func() string { return rmCommand(in, verb, true) }}
+	e, err := edit(ctx, d, opts, func(p *model.Project) error {
+		el, err := resolve(p, in.Ref, in.Kind)
+		if err != nil {
+			return err
+		}
+		target = el.ref(p)
+		switch el.kind {
+		case KindContext:
+			for _, o := range el.ctx.Objects {
+				also = append(also, objEl(el.ctx, o).ref(p))
+			}
+			also = append(also, referenceRefs(p, model.ReferencesToContext(p, el.ctx))...)
+			return model.RemoveContext(p, el.ctx)
+		case KindObject:
+			also = referenceRefs(p, model.ReferencesTo(p, el.obj))
+			return model.RemoveObject(p, el.obj)
+		case KindField:
+			return model.RemoveField(el.obj, el.fld)
+		case KindTerm:
+			return model.RemoveTerm(p, el.term)
+		case KindRequirement:
+			links := model.RequirementLinks(p, el.req.ID)
+			if _, err := model.RemoveRequirement(p, el.req); err != nil {
+				return err
+			}
+			for _, l := range referenceRefs(p, links) {
+				l.Kind, l.Label = "link", "link "+el.req.ID+" from "+l.Label
+				also = append(also, l)
+			}
+			return nil
+		default:
+			// Nothing refers to a relation: removing one needs no yes.
+			needsYes = false
+			return model.RemoveRelation(el.ctx, el.rel)
+		}
+	})
+	if err != nil {
+		return Result[EditOut]{}, err
+	}
+	next := []string{"domainforge validate"}
+	if in.DryRun {
+		next = []string{rmCommand(in, verb, needsYes)}
+	}
+	return e.result(in.DryRun, ActionRemoved, target, also, next), nil
+}
+
+// rmCommand is the CLI command for a removal, confirmed or not.
+func rmCommand(in RmIn, verb string, yes bool) string {
+	cmd := "domainforge " + verb + " " + quote(in.Ref)
+	if in.Kind != "" && verb == "rm" {
+		cmd += " --kind " + in.Kind
+	}
+	if yes {
+		cmd += " --yes"
+	}
+	return cmd
+}
+
+// RenameIn is the input to rename.
+type RenameIn struct {
+	Ref     string `json:"ref" arg:"ref" jsonschema:"what to rename: Context, Context.Object, Context.Object.field, a term or a meta URI"`
+	NewName string `json:"new_name" arg:"new-name" jsonschema:"the new name; for an object, Context.Name moves it to another context too"`
+	Kind    string `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field or term"`
+	DryRun  bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	// moveTo, set by object mv, moves the object to this context under its
+	// own name; NewName is then unused.
+	moveTo string
+}
+
+// Rename renames any element, keeping its identity and rewriting every
+// reference to it.
+func Rename() Op[RenameIn, EditOut] {
+	return Op[RenameIn, EditOut]{
+		Meta: Meta{Name: "rename", Path: []string{"rename"}, Tool: "model_rename",
+			Summary: "Rename a context, object, field or term (or move an object to another context), keeping its identity and rewriting references"},
+		Run: rename,
+	}
+}
+
+func rename(ctx context.Context, d Deps, in RenameIn) (Result[EditOut], error) {
+	return renameAs(ctx, d, in, "rename")
+}
+
+// renameAs is rename with the CLI command its hints name.
+func renameAs(ctx context.Context, d Deps, in RenameIn, verb string) (Result[EditOut], error) {
+	newName := strings.TrimSpace(in.NewName)
+	action := ActionRenamed
+	var el element
+	var also []ElementRef
+	rn := &renaming{}
+	e, err := edit(ctx, d, editOpts{dryRun: in.DryRun, renamed: rn}, func(p *model.Project) error {
+		var err error
+		if el, err = resolve(p, in.Ref, in.Kind); err != nil {
+			return err
+		}
+		rn.fragment = model.Fragment(el.uri(p))
+		oldForms := el.nameForms()
+		defer func() { rn.names = longestFirst(append(oldForms, el.nameForms()...)) }()
+		switch el.kind {
+		case KindContext:
+			also = referenceRefs(p, model.ReferencesToContext(p, el.ctx))
+			return model.RenameContext(p, el.ctx, newName)
+		case KindObject:
+			also = referenceRefs(p, model.ReferencesTo(p, el.obj))
+			to := el.ctx
+			name := newName
+			if in.moveTo != "" {
+				if to, err = findContext(p, in.moveTo); err != nil {
+					return err
+				}
+				name = el.obj.Name
+			} else if c, n, ok := strings.Cut(newName, "."); ok {
+				if to = model.ContextNamed(p, c); to == nil {
+					return notFound("context "+c, "domainforge context add "+quote(c))
+				}
+				name = n
+			}
+			if to != el.ctx {
+				action = ActionMoved
+				el.ctx = to
+				return model.MoveObject(p, el.obj, to, name)
+			}
+			return model.RenameObject(p, el.obj, name)
+		case KindField:
+			return model.RenameField(p, el.obj, el.fld, newName)
+		case KindTerm:
+			return model.RenameTerm(p, el.term, newName)
+		case KindRequirement:
+			return usage(CodeBadReference, "a requirement's ID is its identity and cannot be renamed; edit its title instead", "domainforge req edit "+el.req.ID+" --title '…'")
+		default:
+			return usage(CodeBadReference, "a relation has no name; remove it and relate the contexts again", "")
+		}
+	})
+	if err != nil {
+		return Result[EditOut]{}, conflictOnDuplicate(err)
+	}
+	next := []string{"domainforge validate"}
+	if in.DryRun {
+		dest := in.NewName
+		if in.moveTo != "" {
+			dest = in.moveTo
+		}
+		next = []string{fmt.Sprintf("domainforge %s %s %s", verb, quote(in.Ref), quote(dest))}
+	}
+	return e.result(in.DryRun, action, el.ref(e.p), also, next), nil
+}
+
+// nameForms are the ways problem messages spell an element's name.
+func (e element) nameForms() []string {
+	switch e.kind {
+	case KindContext:
+		return []string{e.ctx.Name}
+	case KindObject:
+		return []string{e.ctx.Name + "." + e.obj.Name, e.obj.Name}
+	case KindField:
+		return []string{e.obj.Name + "." + e.fld.Name, e.fld.Name}
+	case KindTerm:
+		return []string{e.term.Name}
+	}
+	return nil
+}
+
+// longestFirst sorts names so a qualified one is replaced before its parts.
+func longestFirst(names []string) []string {
+	slices.SortStableFunc(names, func(a, b string) int { return len(b) - len(a) })
+	return slices.DeleteFunc(names, func(s string) bool { return s == "" })
+}

@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "data": {
+    "name": "Payments",
+    "description": "Charging customers and recording the result.",
+    "uri": "df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N",
+    "file": "contexts/payments/context.yaml",
+    "relations": [
+      {
+        "from": "Payments",
+        "to": "Ordering",
+        "kind": "customer_supplier",
+        "role": "upstream",
+        "note": "Payments charges the orders Ordering places."
+      }
+    ],
+    "related_by": [
+      {
+        "from": "Ordering",
+        "to": "Payments",
+        "kind": "customer_supplier",
+        "role": "downstream",
+        "note": "Ordering asks Payments to charge an order."
+      }
+    ],
+    "objects": [
+      {
+        "context": "Payments",
+        "name": "Payment",
+        "kind": "aggregate",
+        "aggregate": "",
+        "schema": "schema:PayAction",
+        "fields": 4,
+        "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge object show Payments.Payment"
+  ]
+}

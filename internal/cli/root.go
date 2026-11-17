@@ -43,6 +43,9 @@ type Options struct {
 	IDs model.IDs
 	// Interactive is true when stdin is a terminal.
 	Interactive bool
+	// StderrTerminal is true when stderr is a terminal: the CLI asks
+	// questions there (confirming a removal) only then.
+	StderrTerminal bool
 	// NoConfigFiles skips reading config files (the browser has no disk).
 	NoConfigFiles bool
 	// Stdin is the MCP server's input.
@@ -235,7 +238,12 @@ func group(root *cobra.Command, path ...string) *cobra.Command {
 
 // groupSummaries are the Short help for noun groups.
 var groupSummaries = map[string]string{
-	"schema": "Search schema.org and map fields to it",
-	"db":     "Install and inspect the schema.org database",
-	"model":  "Install and inspect the embedding model",
+	"schema":  "Search schema.org and map fields to it",
+	"db":      "Install and inspect the schema.org database",
+	"model":   "Install and inspect the embedding model",
+	"context": "Add, show, rename, relate and remove bounded contexts",
+	"object":  "Add, show, change, move and remove objects",
+	"field":   "Add, change, rename, reorder and remove an object's fields",
+	"term":    "Add, show, change, rename and remove glossary terms",
+	"req":     "Add, show, change, link and remove requirements",
 }

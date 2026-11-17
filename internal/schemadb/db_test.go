@@ -343,3 +343,51 @@ func TestFailedServerCheckIsReused(t *testing.T) {
 	}
 	assert.Equal(t, 1, calls)
 }
+
+// MatchProperties lists a type's own and inherited properties and, with a
+// working embedder, scores texts against their stored vectors.
+func TestMatchProperties(t *testing.T) {
+	ctx := context.Background()
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	m, err := db.MatchProperties(ctx, core.PropertyQuery{Type: "schema:Order", Texts: []string{"status of the order", "billing address"}})
+	require.NoError(t, err)
+	assert.Equal(t, "Order", m.Type.Label)
+	var ids []string
+	for _, p := range m.Properties {
+		ids = append(ids, p.ID)
+		assert.Equal(t, "schema:Order", p.From)
+	}
+	assert.Contains(t, ids, "schema:orderStatus")
+	assert.Contains(t, ids, "schema:billingAddress")
+	assert.Empty(t, m.Problems)
+	require.Len(t, m.Similarity, 2)
+	best := func(row []float64) string {
+		bi := 0
+		for i, v := range row {
+			if v > row[bi] {
+				bi = i
+			}
+		}
+		return m.Properties[bi].ID
+	}
+	assert.Equal(t, "schema:orderStatus", best(m.Similarity[0]))
+	assert.Equal(t, "schema:billingAddress", best(m.Similarity[1]))
+
+	// Without vectors the properties still come back, with a warning.
+	kw, err := Open(buildMini(t, nil), Options{Embedder: fakeEmbedder(embed.Fake{})})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = kw.Close() })
+	m, err = kw.MatchProperties(ctx, core.PropertyQuery{Type: "schema:Order", Texts: []string{"status"}})
+	require.NoError(t, err)
+	assert.NotEmpty(t, m.Properties)
+	assert.Nil(t, m.Similarity)
+	require.Len(t, m.Problems, 1)
+	assert.Equal(t, "search.semantic_disabled", m.Problems[0].Code)
+
+	_, err = db.MatchProperties(ctx, core.PropertyQuery{Type: "schema:Nope"})
+	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
+
+	set, err := db.Lookup(ctx, []string{"schema:Order", "schema:orderStatus", "schema:Nope"})
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"schema:Order": "type", "schema:orderStatus": "property"}, set.Kinds)
+}

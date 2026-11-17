@@ -64,6 +64,9 @@ Codes in use:
 | Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
 | init | `project.exists` (exit 5), `init.bad_name`, `init.bad_template`, `init.bad_namespace`, `init.bad_version` (exit 2), `init.default_namespace` (info) |
 | apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
+| Edits (CRUD) | `model.not_found` (exit 3: a reference names nothing), `model.ambiguous` (exit 2: it names several; the message lists them, the hint says how to narrow it), `model.exists` (exit 5: an add of an element that is there; `--if-not-exists` accepts it), `model.duplicate_name` (exit 5 from a rename or move onto a taken name; exit 1 from `apply`), `confirm.required` (exit 2: a removal without `yes`; see below), `model.bad_reference`, `model.bad_value`, `model.nothing_to_change`, `model.invalid_type` (exit 2: bad arguments) |
+| Mappings | `schema.wrong_kind` (exit 2: a property for an object, a type for a field), `schema.not_found` (exit 3), `model.schema_unchecked` (a warning: mapped with no database to check against), `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype) |
+| Edit info | `model.pending_fmt` (info: other files await `fmt`; the edit left them alone), `model.normalised` (info: the edit also wrote pending layout changes, listed) |
 
 ## Exit codes
 
@@ -89,14 +92,110 @@ One gap: when the MCP SDK rejects arguments before DomainForge sees them (a
 missing required argument, an unknown property), the tool result is a
 plain-text error with no envelope.
 
-Tools today: `version`, `schema_search`, `schema_show`, `schema_tree`,
-`db_status`, `db_pull`, `model_status`, `model_pull`, `project_init`,
-`validate`, `model_get` (CLI `export`), `model_apply` (CLI `apply`) and
-`model_fmt` (CLI `fmt`).
+Tools today (18; the plan keeps the list under about 20): `version`,
+`schema_search`, `schema_show`, `schema_tree`, `db_status`, `db_pull`,
+`model_status`, `model_pull`, `project_init`, `validate`, `model_get` (CLI
+`export`), `model_apply` (CLI `apply`), `model_fmt` (CLI `fmt`), `model_rm`
+(CLI `rm`), `model_rename` (CLI `rename`), `schema_map`, `schema_unmap` and
+`schema_suggest`.
+
+The fine-grained edit commands (`context …`, `object …`, `object field …`,
+`term …`, `req …`) are CLI only. Agents add and change elements with
+`model_apply` (a partial document is a patch), read with `model_get`, and
+use `model_rm` and `model_rename` for what `apply` cannot do: both take any
+element by reference (`Context`, `Context.Object`, `Context.Object.field`, a
+term, `REQ-nnn`, `From -> To` for a relation, or a meta URI as problems
+carry it in `uri`), with an optional `kind` to narrow an ambiguous one.
+`model_rename` to `Context.Name` moves an object to another context.
 
 An input the CLI reads from a file is a string argument over MCP: `apply
 -f FILE` (or `-f -` for stdin) is `model_apply` with the file's text in
 `document`. Paths are the CLI's business; MCP clients never pass one.
+
+## Edits
+
+The edit commands share one write path (`internal/core/edit.go`), so they
+behave alike:
+
+- **`--dry-run`** (`dry_run`) returns the same data, with unified diffs,
+  and writes nothing.
+- **An edit writes only the files its own change touches** when what else
+  is pending is content only. The project is first normalised in memory
+  (identities for elements without one, meta URIs refreshed) and planned.
+  If that plan only updates files in place, each file keeping its element
+  (a comment written by hand, a field with no identity yet, a reference to
+  an element renamed by hand whose file was renamed too), only files whose outcome differs between it
+  and the plan after the change are written (and any file that newly
+  writes an identity a written file refers to); the rest is left for `fmt`
+  and reported once as `model.pending_fmt` (info, hint `domainforge fmt`).
+  If it creates, deletes or moves a file, or moves an identity between
+  files (a rename or swap by hand, a copied or added file), the edit writes
+  the whole normalisation with its change, as `fmt` would, and reports
+  `model.normalised` (info) listing the extra files. If the project has a
+  structural problem (a reserved or invalid name, two files for one name),
+  the edit that fixes it writes the whole changed model, gated as usual on
+  the result; an unrelated edit is refused until it is fixed.
+  Stale names in references are left for `fmt` either way.
+- **Safety net.** Before writing, an edit loads its planned result in
+  memory. It is refused with `model.conflict` (exit 5, hint `domainforge
+  fmt`) and nothing is written if an element the files held would be lost
+  though the change kept it, an element the change removed would remain, or
+  the files would gain a structural problem (a duplicate name or identity,
+  a file that does not read) they do not have now. `apply` and `fmt` get
+  the same check without the removal case: no element on disk may
+  disappear and no structural problem may appear.
+- **`action`** says whether the change altered the model: `unchanged` when
+  it did not (an add with `--if-not-exists` of an existing element, an edit
+  to the current values), whatever else is pending.
+- **Gating.** A change that would leave a structural error is refused
+  (exit 1, every problem listed); semantic problems (an unknown type, say)
+  come back with `ok: true`, as for `apply`. A conflict with the disk
+  (`model.conflict`, exit 5) is found before any confirmation.
+- **Problems are what the change introduces**: those validation finds after
+  it, on the normalised project, that it did not find before, matched by
+  code, element URI and message. For a rename or move, the renamed
+  element's old and new names are blanked out of messages before matching,
+  so a problem that only changes its wording is not new; problems about
+  its name itself (`glossary.*`, `model.invalid_name`) are always reported.
+  `validate` reports everything; `totals` counts it (below). `apply` and
+  `fmt` go through the same path without normalising first, write every
+  file that differs and report every problem, as before.
+- **Confirmation.** Removals (`rm`, `context rm`, `object rm`, `object
+  field rm`, `term rm`, `req rm`) need `yes` (`--yes`). Without it nothing
+  is written, and the error (exit 2) is a `confirm.required` problem
+  followed by every problem the removal would leave, so an agent can see
+  what breaks before confirming; its hint is the command with `--yes`. A
+  dry run needs no `yes`, nor does removing a relation (`rm 'A -> B'`,
+  `context unrelate`) or a link (`req unlink`): nothing refers to those. On
+  a terminal (stdin and stderr), without `--no-input` and in text mode, the
+  CLI asks instead. Messages name no CLI flags; the text renderer adds
+  `(--yes)`.
+- **Idempotency.** Adds fail with `model.exists` (exit 5) unless
+  `--if-not-exists`, which then changes nothing (`action: unchanged`). A
+  context or object whose name differs only in case or underscores
+  (`Order_Line`, `orderline`) counts as the same. Linking, relating,
+  mapping and editing to the current values change nothing too.
+- **The result** (`EditOut`) has the `action` (`created`, `updated`,
+  `renamed`, `moved`, `removed`, `unchanged`), the `element` as it is named
+  now and its `uri`, with `element_ref` (`kind`, `label`, `uri`, `paths`:
+  the files that hold it) for programs; `also` and `also_refs`: elements
+  removed with it (a context's objects, a requirement's links) and
+  references it broke (`rm`) or rewrote (`rename`, `object mv`); `files`;
+  and `totals` (`errors`, `warnings`, `info`): every problem in the model
+  after the write, so a front end can update its summary without
+  validating again. They count the model as written plus the pending
+  normalisation (identities, refreshed URIs); when `model.pending_fmt` is
+  reported, `validate` on the files may differ by the `meta.*` warnings
+  that normalisation would clear.
+- **Reads and downloads.** Edits, `schema map` and `validate` never
+  download the schema database: they check through the installed one or
+  report `model.schema_unchecked`. `schema search` and `schema suggest`
+  may install it first when `db.auto_pull` and `db.url` are set, as the
+  first search always could.
+- **References** by meta URI must carry the project's namespace and the
+  path shape of the element's kind (`df://ns/ctx`, `/ctx/Object`,
+  `/ctx/Object/field`, `/glossary/Term`, `/requirements/REQ-nnn`); others
+  are `model.not_found`.
 
 ## Schema search
 
@@ -116,6 +215,12 @@ address" is `schema:PostalAddress`), is placed first with score 1 and signal
 used: hybrid falls back to `keyword` with a `search.semantic_disabled`
 warning when the model is missing or does not match the database. Asking
 for `--mode semantic` then fails with exit 4 instead.
+
+`--for Context.Object` (or `Context.Object.field`) names what the search is
+for: the target must exist (`model.not_found`, exit 3), it is recorded in
+the result (`for`), and `next` gets a `schema map` step for the first hit
+of the kind the target maps to (a type or enumeration for an object, never
+a data type; a property for a field).
 
 The weights come from ten queries in `internal/schemadb/eval_test.go` (run
 it against a real database and model). Top-3 accuracy: hybrid 9/10,

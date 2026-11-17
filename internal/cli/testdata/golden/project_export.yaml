@@ -93,7 +93,7 @@ contexts:
           - name: sku
             type: string
             required: true
-            schema: schema:sku
+            custom: true
             meta:
               uri: df://com.example.checkout/ordering/OrderLine/sku#01M7N59SS6CM50104QGENBFQMN
           - name: quantity
@@ -150,7 +150,7 @@ contexts:
               uri: df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W
           - name: total
             type: Money
-            schema: schema:totalPaymentDue
+            custom: true
             meta:
               uri: df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC
           - name: status
@@ -198,7 +198,7 @@ contexts:
               uri: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
           - name: method
             type: string
-            schema: schema:paymentMethod
+            custom: true
             enum: [card, bank_transfer]
             meta:
               uri: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6

@@ -1,9 +1,11 @@
 # Project format (phase 2)
 
-> **Status: the commands are built (slice S2).** `internal/model` loads a
-> project, resolves its references, validates it and saves it back, and
-> `init`, `validate`, `export`, `apply` and `fmt` use it (CLI and MCP; see
-> [Commands](#commands)). `examples/checkout/` is a project in this layout.
+> **Status: the commands are built (slices S2 and S3).** `internal/model`
+> loads a project, resolves its references, validates it and saves it back;
+> `init`, `validate`, `export`, `apply` and `fmt` use it (CLI and MCP), and
+> so do the edit commands (`context`, `object`, `object field`, `term`,
+> `req`, `schema map|unmap|suggest`, `rm`, `rename`; see
+> [Edit commands](#edit-commands)). `examples/checkout/` is a project in this layout.
 > Decided: identity and references live in a reserved `meta:` section as
 > URIs that carry the name (below), `apply` adds and updates, warning about
 > elements it would delete, and model files are machine-formatted (see
@@ -58,6 +60,11 @@ spec/                          the project root (any directory)
 
 ## System metadata (`meta:`)
 
+"The next write" below means a write of the file concerned: `fmt` and
+`apply` write every file that needs it; an edit command writes only the
+files its own change touches and leaves the rest to `fmt`
+(`model.pending_fmt`; see [Edit commands](#edit-commands)).
+
 Every file except `requirements.yaml` ends with a `meta:` section that
 DomainForge writes and people leave alone. It holds a URI for each element in the file and for each element
 the file refers to.
@@ -85,7 +92,7 @@ df://com.example.checkout/requirements/REQ-001
 - **`meta.fields` and `meta.terms` are keyed by name.** A field or term
   renamed by hand in an editor therefore gets a new ULID; a context or
   object keeps its ULID, because its own `meta.uri` is in its own file.
-  Rename fields with `field rename` to keep their identity.
+  Rename fields with `object field rename` to keep their identity.
 - **`requirements.yaml` has no `meta:`.** A requirement's `REQ-nnn` ID is
   already its identity, and its URI is derived from it.
 - **A copied file keeps its source's fragments** until the next write:
@@ -119,7 +126,7 @@ meta:                                   # written by DomainForge; do not edit
 ```
 
 **Renames.**
-- `object rename` and `field rename` keep the ULID. They rewrite the name
+- `object rename` and `object field rename` (and `rename`) keep the ULID. They rewrite the name
   everywhere it appears, both in references and in the paths of `meta:`
   URIs.
 - A rename made by hand in an editor still resolves. Suppose a person renames
@@ -206,7 +213,7 @@ fields:
     required: true
   - name: total
     type: Money
-    schema: schema:totalPaymentDue
+    custom: true                   # deliberately unmapped (see Mappings)
   - name: placedAt
     type: datetime
 meta:
@@ -431,8 +438,8 @@ contexts:
   document are kept, so a partial document is a safe patch.
 - **Delete candidates are warnings.** For each element the document leaves
   out, `apply` reports `apply.not_in_document`, a warning that names the
-  element's URI with a hint (`domainforge object rm …`; the `rm` commands
-  come with the edit commands). The exit code stays 0.
+  element's URI with a hint (`domainforge object rm …`). The exit code
+  stays 0.
   - Children are flagged only when their parent is in the document and
     lists that kind of child (`objects:`, `fields:`, `relations:`), or the
     document is a whole model. A document that lists the Ordering context
@@ -469,6 +476,11 @@ contexts:
 | `export` | `model_get` | The whole model as one document |
 | `apply -f FILE` | `model_apply` | Merge a document into the model |
 | `fmt` | `model_fmt` | Rewrite stale names, give elements without an identity one, and write every file in canonical form |
+| `rm <ref>` | `model_rm` | Remove any element; needs `--yes` ([Edit commands](#edit-commands)) |
+| `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
+| `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type or a field to a property; unmap |
+| `schema suggest <object>` | `schema_suggest` | Rank mappings for an object and its fields |
+| `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |
 
 **init** writes `domainforge.yaml` (name, namespace, `schemaorg_version`,
 the project's `meta:`), `glossary.yaml` (`terms: []`) and
@@ -526,6 +538,148 @@ wrote.
 `requirement REQ-001`, `project`; a relation change counts as its
 context's). A repeated apply reports both empty and no files.
 
+## Edit commands
+
+The edit commands change one element at a time, through the same load,
+validate and write path as `apply` (`internal/core/edit.go`; the contract
+is in [contract.md](contract.md#edits): `--dry-run`, `--if-not-exists`,
+`--yes`, and problems that are the ones the change introduces).
+
+| Noun | Commands |
+|---|---|
+| `context` | `add NAME [--description]`, `list`, `show NAME`, `rename OLD NEW`, `rm NAME`, `relate FROM TO --kind K [--role] [--note]`, `unrelate FROM TO` |
+| `object` | `add Ctx.Name --kind K [--aggregate] [--description] [--schema]`, `list [--context] [--kind]`, `show REF`, `edit REF [--kind] [--aggregate] [--description] [--schema]`, `rename REF NEW`, `mv REF CONTEXT`, `rm REF` |
+| `object field` | `add OBJ NAME TYPE [--required] [--identity] [--description] [--schema] [--custom] [--enum a,b]`, `edit REF …`, `rename REF NEW`, `mv REF --before\|--after FIELD`, `rm REF` |
+| `term` | `add NAME [--definition] [--synonym …] [--forbidden …]`, `list`, `show NAME`, `edit NAME …`, `rename OLD NEW`, `rm NAME` |
+| `req` | `add --title T [--body] [--status] [--acceptance …]`, `list [--status]`, `show ID`, `edit ID …`, `link ID OBJ`, `unlink ID OBJ`, `rm ID` |
+| `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]` |
+| (root) | `rm REF [--kind K]`, `rename REF NEW [--kind K]` |
+
+**References.** Objects are `Context.Object`; a bare `Object` works when
+only one context has it, else it is `model.ambiguous` (exit 2) listing the
+candidates. Fields are `Context.Object.field` (or `Object.field`), terms
+their full name, requirements `REQ-nnn`, relations `From -> To`. Any
+element can also be named by its meta URI (the `uri` problems carry): the
+fragment finds it, and the URI must carry the project's namespace and the
+path shape of its kind. A term whose name holds `->` is read as a relation
+unless `--kind term` says otherwise. `object field mv`'s `--before` and
+`--after` take a bare field name or a qualified one of the same object. `rm` and `rename` take any kind, and `--kind` narrows a
+name that is, say, both a term and an object (`Order`).
+
+**Edit options are patches.** `edit` applies only the options given; an
+empty value clears (`--description ''`, `--enum ''`), and booleans take
+`--required=false`. `--synonym`, `--forbidden` and `--acceptance` repeat and
+are never split, so text may hold commas; on `edit` they replace the whole
+list. `--enum` is comma-separated.
+
+**Removal** (`rm` and the per-noun `rm`) removes the element and what it
+contains: a context with its objects, an object with its fields. References
+to it are not rewritten or removed; they stay as written and validation
+reports them (`model.unknown_type`, `model.unknown_context`,
+`ddd.entity_without_aggregate`), so nothing a person wrote disappears
+silently. Without `--yes` those are exactly the problems listed. The
+`meta.refs` entries that pointed at the removed elements are dropped, so the
+names report as unknown rather than `meta.dangling`. A requirement is the
+exception: its links (`requirements:` on objects) go with it and are listed
+in `also`. Removing a relation (`context unrelate`, or `rm 'A -> B'`) or a
+link (`req unlink`) breaks nothing and needs no `--yes`. `also` also lists
+the references a removal breaks, and those a rename or move rewrites.
+
+**Renames and moves** keep identity (see [Renames](#system-metadata-meta)).
+A rename or move onto a taken name is `model.duplicate_name`, exit 5 here
+(a conflict with the project) and exit 1 from `apply` (a bad document).
+`object mv Ctx.Obj Other` (or `rename Ctx.Obj Other.Name`) moves the file
+and rewrites every reference to the object and every reference it makes in
+the form its new place needs: bare within a context, `Context.Name` across
+contexts. An entity moved away from its aggregate keeps its `aggregate:`,
+now qualified, and validation warns (`ddd.entity_without_aggregate`).
+
+**Requirements.** `req add` takes one more than the highest `REQ-nnn` in
+use (at least three digits); removing the highest frees its number.
+`--if-not-exists` matches by title. `--status` defaults to `draft`.
+
+**Glossary terms are linked by name.** The format has no link from a term
+to an object, and none is added: an object or field named like a term or
+one of its synonyms (ignoring case, spaces and underscores) is that term
+(`term show` lists them as `used_by`, and forbidden words as
+`forbidden_uses`). So the plan's `term link` is not a command; renaming the
+object or the term is how the two are kept together.
+
+**Mappings.** `schema map` (and `--schema` on `object add|edit` and `object
+field add|edit`) checks the term against the installed database through
+the same lookup as validation, which never downloads one:
+- an object maps to a type or enumeration, a field to a property
+  (`schema.wrong_kind`, exit 2, otherwise);
+- a term the database does not have is `schema.not_found` (exit 3), unless
+  the database is another release than the project pins: then it is
+  allowed and validation warns;
+- with no database the mapping is written with a `model.schema_unchecked`
+  warning;
+- a field mapped to a property that is not defined on its object's mapped
+  type or any of its supertypes is a `schema.out_of_domain` warning (from
+  `validate` too). The checkout example therefore leaves `Order.total`,
+  `OrderLine.sku` and `Payment.method` unmapped (`custom: true`): schema.org
+  defines `totalPaymentDue` on `Invoice`, `sku` on `Product` and `Offer`, and
+  `paymentMethod` on `Order` and `Invoice`, not on `PayAction`.
+
+A field is mapped or custom, not both: mapping a field clears `custom`,
+`--custom` (on `field edit` or `schema unmap --custom`) clears its mapping.
+
+### schema suggest
+
+`schema suggest Ctx.Obj` is the mapping view. It reads the project and the
+database and writes nothing.
+
+- **Without `--type`, for an unmapped object**, it ranks schema.org types:
+  a hybrid search for the object's name (split into words), description and
+  field names, keeping types and enumerations (`types`, default 10).
+- **With `--type`, or for a mapped object** (its mapping is the type), it
+  scores every property of the type, its own and inherited, against each
+  field (`fields[].candidates`, default 3 per field, best first). Each
+  candidate has `score`, its `name` part, its `semantic` part, `from` (the
+  type that defines it) and `range`; each field shows its current `schema`
+  and `custom`.
+
+For a field f and a property p:
+
+```
+name     = max(cover, levsim)
+cover    = (shared words / f's words) · (shared words / p's label words)
+levsim   = 1 - editdistance / longer length when above 0.7, else 0
+desc     = share of f's words (its name and description, and the name and
+           mapped type of the object it holds) found in p's label or description
+lexical  = 0.85·name + 0.15·desc
+semantic = clamp((cos(f, p) - 0.25) / 0.5, 0, 1)
+score    = 0.5·lexical + 0.5·semantic      (lexical alone without embeddings)
+         + 0.3 if p's range holds the mapped type of the object f holds
+         + 0.1 if p's range holds f's primitive as a schema.org data type
+           (datetime is DateTime, string Text, integer Integer, ...)
+           (a range bonus only when lexical or semantic is above 0)
+score    capped at 1, rounded to 3 places; candidates under 0.2 are left out
+```
+
+`cover` makes one shared word weak when either side has more (`id` in
+`paymentMethodId` is a third of the label). An identity field gets only
+identifier properties, with a name part of at least 0.6: `identifier`,
+`sku`, or a label ending in `id`, `number` or `code` whose other words name
+the object or its type (`orderNumber` for an `Order`), never another
+thing's ID (`taxID`, `paymentMethodId`). `next` proposes mapping a field
+only when its best candidate scores 0.6 or more, and never an identity
+field (often an internal key: its candidates are listed, the choice is
+left to you).
+
+Words split names at case changes, digits and underscores, in lower case
+with a plural `s` and a past `-ed` dropped (`orderedItems` is `order
+item`); descriptions lose stopwords. `cos` compares the field's text (`placed at: when it was
+placed`, embedded as a query) with the property's stored vector, through
+the same embedding server and parity check as search; without one, `mode`
+is `keyword` and a `search.semantic_disabled` warning says why. The
+weights are a first guess, checked against a subset of the real schema.org
+30.1 vocabulary (`internal/schemaorg/testdata/checkout-30.1.jsonld`, the
+terms the checkout example touches; `TestSchemaSuggest_RealVocabulary`)
+keyword-only and with the fake embedder; they are untested with a real
+embedding server, and the plan's labelled set should retune them.
+
 ## validate
 
 `validate` returns problems in the usual envelope. Errors make it exit 1;
@@ -547,6 +701,7 @@ fragment whatever its line is now. Phase 2 checks:
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
 | `model.schema_unknown` | error | semantic | a `schema:` mapping is not in the pinned schema.org database (a warning when the installed database is another release; see below) |
 | `req.unknown` | error | semantic | an object links a requirement that does not exist |
+| `schema.out_of_domain` | warning | | a field is mapped to a property schema.org does not define on its object's mapped type or any supertype (`totalPaymentDue` on an `Order`); checked only with a database of the pinned release |
 | `model.schema_unchecked` | warning | | the mappings could not be checked (no database installed, or it failed); reported once |
 | `model.schema_version_mismatch` | warning | | the installed database is not the release `schemaorg_version` pins |
 | `ddd.entity_without_aggregate` | warning | | an entity with no owning aggregate, or whose `aggregate:` names a missing object, an object in another context, or one that is not an aggregate |
@@ -565,7 +720,7 @@ fragment whatever its line is now. Phase 2 checks:
 **Structural and semantic errors.** A structural error (and
 `model.parse_error`) leaves the model unsavable or ambiguous: files that
 would collide or not read back, names that are not names, values outside
-their vocabulary. Every write (`apply`, `fmt`, and later the edit commands)
+their vocabulary. Every write (`apply`, `fmt` and the edit commands)
 refuses a model with one: exit 1, nothing written. A semantic error says the
 model is incomplete or inconsistent (a field typed `ref Invoice` before
 `Invoice` exists). Writes report semantic errors with their result but go
@@ -591,8 +746,12 @@ and, for library callers, `model.missing_id` or `model.render_mismatch`
 ## The checkout example
 
 `examples/checkout/` is the reference project, in this layout with its
-`meta:` sections: the phase 2 exit script builds it end to end with
-commands, and the playground will bundle it. A test loads it, validates it
+`meta:` sections: the phase 2 exit script, `scripts/checkout.sh` (`task
+example`; `TestCheckoutScript_BuildsTheExample` runs the same commands
+in-process), builds it end to end from an empty directory with the edit
+commands only and checks that validate finds no errors, that applying
+`model.yaml` would change nothing, and that `export | apply` is a no-op. The
+playground will bundle it. A test loads it, validates it
 with no errors, and saves it into a fresh directory byte for byte.
 `examples/checkout/model.yaml` is the same model as one `apply` document,
 without `meta:`; the loader ignores it. A CLI test runs `init Checkout`

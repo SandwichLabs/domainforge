@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "object Ordering.OrderPlaced",
+    "uri": "df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW",
+    "element_ref": {
+      "kind": "object",
+      "label": "object Ordering.OrderPlaced",
+      "uri": "df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW",
+      "paths": [
+        "contexts/ordering/objects/order-placed.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-placed.yaml",
+        "added": 1,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge object show Ordering.OrderPlaced"
+  ]
+}

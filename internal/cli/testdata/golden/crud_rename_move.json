@@ -1,0 +1,99 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "moved",
+    "element": "object Payments.Amount",
+    "uri": "df://com.example.checkout/payments/Amount#01M7N59SS620QHFB5GH7HC54W6",
+    "element_ref": {
+      "kind": "object",
+      "label": "object Payments.Amount",
+      "uri": "df://com.example.checkout/payments/Amount#01M7N59SS620QHFB5GH7HC54W6",
+      "paths": [
+        "contexts/payments/objects/amount.yaml"
+      ]
+    },
+    "also": [
+      "field Ordering.OrderLine.price",
+      "field Ordering.OrderPlaced.total",
+      "field Ordering.Order.total",
+      "field Payments.Payment.amount"
+    ],
+    "also_refs": [
+      {
+        "kind": "field",
+        "label": "field Ordering.OrderLine.price",
+        "uri": "df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE",
+        "paths": [
+          "contexts/ordering/objects/order-line.yaml"
+        ]
+      },
+      {
+        "kind": "field",
+        "label": "field Ordering.OrderPlaced.total",
+        "uri": "df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29",
+        "paths": [
+          "contexts/ordering/objects/order-placed.yaml"
+        ]
+      },
+      {
+        "kind": "field",
+        "label": "field Ordering.Order.total",
+        "uri": "df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ]
+      },
+      {
+        "kind": "field",
+        "label": "field Payments.Payment.amount",
+        "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG",
+        "paths": [
+          "contexts/payments/objects/payment.yaml"
+        ]
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-line.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-placed.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "move",
+        "path": "contexts/payments/objects/amount.yaml",
+        "from": "contexts/ordering/objects/money.yaml",
+        "added": 4,
+        "removed": 4
+      },
+      {
+        "op": "update",
+        "path": "contexts/payments/objects/payment.yaml",
+        "added": 2,
+        "removed": 2
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

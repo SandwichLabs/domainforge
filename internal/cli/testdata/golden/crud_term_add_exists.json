@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.exists",
+      "severity": "error",
+      "message": "term Order already exists",
+      "hint": "domainforge term show Order"
+    }
+  ],
+  "next": []
+}

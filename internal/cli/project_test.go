@@ -453,21 +453,26 @@ func TestProject_SchemaChecksNeverDownload(t *testing.T) {
 	cfg := writeFile(t, filepath.Join(t.TempDir(), "config.yaml"), "db:\n  url: "+srv.URL+"\n  auto_pull: true\n")
 
 	dir := copyExample(t)
-	for _, args := range [][]string{
+	for i, args := range [][]string{
 		{"validate"},
 		{"apply", "-f", "-", "--dry-run"},
 		{"apply", "-f", "-"},
+		{"object", "show", "Ordering.Order"},
+		{"schema", "map", "Ordering.OrderPlaced", "schema:Order"},
+		{"object", "field", "add", "Ordering.Customer", "phone", "string", "--schema", "telephone"},
 	} {
 		r := runWith(t, Options{
 			Schema: func(env Env) core.SchemaDB {
 				return assets.New(env.Config, env.Log, assets.Options{Version: "test"}).SchemaDB()
 			},
 			OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
-			IDs:       seededIDs(5),
+			IDs:       seededIDs(byte(5 + i)), // each write mints its own
 			Stdin:     strings.NewReader("glossary: [{name: Refund}]\n"),
 		}, append(args, "--project", dir, "--config", cfg, "--json")...)
 		require.Equal(t, contract.ExitOK, r.code, "%v: %s", args, r.stdout)
-		assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.schema_unchecked", "%v", args)
+		if len(args) < 2 || args[1] != "show" { // show reports only the object's own problems
+			assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.schema_unchecked", "%v", args)
+		}
 	}
 	assert.Zero(t, requests.Load(), "validate and apply must not reach the network")
 }

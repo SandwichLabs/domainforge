@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.exists",
+      "severity": "error",
+      "message": "requirement REQ-001 (Place an order) already exists",
+      "hint": "domainforge req show REQ-001"
+    }
+  ],
+  "next": []
+}

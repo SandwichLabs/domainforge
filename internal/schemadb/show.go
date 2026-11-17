@@ -14,32 +14,70 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
 
-// Show implements core.SchemaDB.
 // Lookup implements core.SchemaDB: which of ids the database has.
 func (db *DB) Lookup(ctx context.Context, ids []string) (core.TermSet, error) {
-	out := core.TermSet{Version: db.meta[MetaSchemaOrg], Found: map[string]bool{}}
+	out := core.TermSet{Version: db.meta[MetaSchemaOrg], Found: map[string]bool{}, Kinds: map[string]string{},
+		Domains: map[string][]string{}, Ancestors: map[string][]string{}}
 	for start := 0; start < len(ids); start += 500 {
 		chunk := ids[start:min(start+500, len(ids))]
 		args := make([]any, len(chunk))
 		for i, id := range chunk {
 			args[i] = id
 		}
-		q := `SELECT id FROM terms WHERE id IN (?` + strings.Repeat(",?", len(chunk)-1) + `)`
+		q := `SELECT id, kind FROM terms WHERE id IN (?` + strings.Repeat(",?", len(chunk)-1) + `)`
 		rows, err := db.sql.QueryContext(ctx, q, args...)
 		if err != nil {
 			return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
 		}
-		found, err := scanIDs(rows)
+		for rows.Next() {
+			var id, kind string
+			if err := rows.Scan(&id, &kind); err != nil {
+				_ = rows.Close()
+				return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
+			}
+			out.Found[id], out.Kinds[id] = true, kind
+		}
+		err = rows.Err()
+		_ = rows.Close()
 		if err != nil {
 			return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
 		}
-		for _, id := range found {
-			out.Found[id] = true
-		}
+	}
+	if err := db.lookupStructure(ctx, &out); err != nil {
+		return core.TermSet{}, err
 	}
 	return out, nil
 }
 
+// lookupStructure fills a TermSet's Domains (for its properties) and
+// Ancestors (for its types). Both come from local tables.
+func (db *DB) lookupStructure(ctx context.Context, out *core.TermSet) error {
+	for id, kind := range out.Kinds {
+		var err error
+		switch kind {
+		case "property":
+			rows, qerr := db.sql.QueryContext(ctx, `SELECT type FROM domains WHERE property = ? ORDER BY type`, id)
+			if qerr != nil {
+				return fmt.Errorf("look up domains: %w", qerr)
+			}
+			out.Domains[id], err = scanIDs(rows)
+		case "type", "enumeration", "datatype":
+			rows, qerr := db.sql.QueryContext(ctx, `
+				WITH RECURSIVE anc(id) AS (SELECT ? UNION SELECT p.parent FROM parents p JOIN anc ON p.child = anc.id)
+				SELECT id FROM anc ORDER BY id`, id)
+			if qerr != nil {
+				return fmt.Errorf("look up supertypes: %w", qerr)
+			}
+			out.Ancestors[id], err = scanIDs(rows)
+		}
+		if err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// Show implements core.SchemaDB.
 func (db *DB) Show(ctx context.Context, id string) (core.SchemaTerm, error) {
 	t := core.SchemaTerm{
 		Parents: []core.TermRef{}, Properties: []core.PropertyRef{}, Inherited: []core.InheritedProperties{},

@@ -110,3 +110,51 @@ func TestDescribe_FileField(t *testing.T) {
 	assert.Contains(t, string(src), `cmd.Flags().StringVarP(&pathDoc, "file", "f", "", "read the document from this file (- for stdin)")`)
 	assert.Contains(t, string(src), `cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "y")`)
 }
+
+type ptrIn struct {
+	Ref   string    `json:"ref" arg:"ref" jsonschema:"r"`
+	Desc  *string   `json:"desc,omitempty" flag:"desc" jsonschema:"d"`
+	On    *bool     `json:"on,omitempty" flag:"on" jsonschema:"o"`
+	Enum  *[]string `json:"enum,omitempty" flag:"enum" split:"," jsonschema:"e"`
+	Words []string  `json:"words,omitempty" flag:"word" jsonschema:"w"`
+}
+
+type badPtrIn struct {
+	N *int `json:"n,omitempty" flag:"n" jsonschema:"x"`
+}
+
+type requiredPtrIn struct {
+	S *string `json:"s" flag:"s" jsonschema:"x"`
+}
+
+type badSplitIn struct {
+	S string `json:"s,omitempty" flag:"s" split:"," jsonschema:"x"`
+}
+
+// Pointer fields are set only when their flag is given, so an explicit
+// empty value is distinguishable from no flag; []string flags repeat
+// without splitting unless tagged split:",".
+func TestDescribe_PointerAndListFields(t *testing.T) {
+	ops, err := describeIn([]core.Describer{core.Op[ptrIn, struct{}]{Meta: meta("a.h")}}, testPkg)
+	require.NoError(t, err)
+	ops[0].InType = "core.X"
+	src, err := renderCLI(ops)
+	require.NoError(t, err)
+	for _, want := range []string{
+		`var flagDesc string`,
+		`if cmd.Flags().Changed("desc") {`,
+		`in.Desc = &flagDesc`,
+		`cmd.Flags().BoolVar(&flagOn, "on", false, "o")`,
+		`cmd.Flags().StringSliceVar(&flagEnum, "enum", nil, "e")`,
+		`cmd.Flags().StringArrayVar(&in.Words, "word", nil, "w")`,
+	} {
+		assert.Contains(t, string(src), want)
+	}
+
+	_, err = describeIn([]core.Describer{core.Op[badPtrIn, struct{}]{Meta: meta("a.i")}}, testPkg)
+	assert.ErrorContains(t, err, "pointer fields must be")
+	_, err = describeIn([]core.Describer{core.Op[requiredPtrIn, struct{}]{Meta: meta("a.k")}}, testPkg)
+	assert.ErrorContains(t, err, "omitempty")
+	_, err = describeIn([]core.Describer{core.Op[badSplitIn, struct{}]{Meta: meta("a.j")}}, testPkg)
+	assert.ErrorContains(t, err, "only []string fields can be split")
+}

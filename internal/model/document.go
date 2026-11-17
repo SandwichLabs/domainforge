@@ -1149,7 +1149,8 @@ func (a *applier) relations(c *Context, dc *DocContext) {
 			a.warns = append(a.warns, contract.Problem{
 				Code: CodeNotInDocument, Severity: contract.SeverityWarning,
 				Location: location(orFile(r.Pos, ContextFile(c)), c.Name+" -> "+r.To),
-				Message:  fmt.Sprintf("the relation %s -> %s is not in the document; apply keeps it (remove it from %s by hand)", c.Name, r.To, ContextFile(c)),
+				Message:  fmt.Sprintf("the relation %s -> %s is not in the document; apply keeps it", c.Name, r.To),
+				Hint:     "domainforge context unrelate " + quoteArg(c.Name) + " " + quoteArg(r.To),
 			})
 		}
 	}
@@ -1232,7 +1233,7 @@ func (a *applier) fields(c *Context, o *Object, do *DocObject) {
 	for _, f := range o.Fields {
 		if !seen[f] {
 			a.missing(fieldLoc(c, o, f), "field "+c.Name+"."+o.Name+"."+f.Name, FieldURI(a.p, c, o, f),
-				"domainforge field rm "+c.Name+"."+o.Name+"."+f.Name)
+				"domainforge object field rm "+c.Name+"."+o.Name+"."+f.Name)
 		}
 	}
 }

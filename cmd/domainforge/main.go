@@ -25,12 +25,13 @@ func main() {
 		return assets.New(env.Config, env.Log, assets.Options{Version: build.Version, Progress: env.Progress})
 	}
 	code := cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Options{
-		Build:       build,
-		Schema:      func(env cli.Env) core.SchemaDB { return manager(env).SchemaDB() },
-		Assets:      func(env cli.Env) core.Assets { return manager(env) },
-		OpenFiles:   func(dir string) (core.Files, error) { return store.Open(dir) },
-		Interactive: term.IsTerminal(int(os.Stdin.Fd())),
-		Stdin:       os.Stdin,
+		Build:          build,
+		Schema:         func(env cli.Env) core.SchemaDB { return manager(env).SchemaDB() },
+		Assets:         func(env cli.Env) core.Assets { return manager(env) },
+		OpenFiles:      func(dir string) (core.Files, error) { return store.Open(dir) },
+		Interactive:    term.IsTerminal(int(os.Stdin.Fd())),
+		StderrTerminal: term.IsTerminal(int(os.Stderr.Fd())),
+		Stdin:          os.Stdin,
 	})
 	stop()
 	os.Exit(code)

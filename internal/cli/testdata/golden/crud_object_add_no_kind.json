@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "an object needs a kind: one of aggregate, entity, value_object, event, service",
+      "hint": "domainforge object add Ordering.Refund --kind aggregate"
+    }
+  ],
+  "next": []
+}

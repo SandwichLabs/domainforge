@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "object Payments.Payment",
+    "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM",
+    "element_ref": {
+      "kind": "object",
+      "label": "object Payments.Payment",
+      "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM",
+      "paths": [
+        "contexts/payments/objects/payment.yaml"
+      ]
+    },
+    "also": [
+      "requirement REQ-002"
+    ],
+    "also_refs": [
+      {
+        "kind": "requirement",
+        "label": "requirement REQ-002",
+        "uri": "df://com.example.checkout/requirements/REQ-002",
+        "paths": [
+          "requirements.yaml"
+        ]
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/payments/objects/payment.yaml",
+        "added": 0,
+        "removed": 2
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge req show REQ-002"
+  ]
+}

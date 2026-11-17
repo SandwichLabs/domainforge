@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "relation Payments -> Ordering",
+    "uri": "",
+    "element_ref": {
+      "kind": "relation",
+      "label": "relation Payments -> Ordering",
+      "uri": "",
+      "paths": [
+        "contexts/payments/context.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/payments/context.yaml",
+        "added": 1,
+        "removed": 2
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge context show Payments"
+  ]
+}

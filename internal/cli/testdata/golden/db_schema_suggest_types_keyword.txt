@@ -1,0 +1,4 @@
+Types for Ordering.OrderPlaced (keyword):
+  schema:OrderStatus  0.968
+  schema:Order        0.953
+  schema:OrderItem    0.897

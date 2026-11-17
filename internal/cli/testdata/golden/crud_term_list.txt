@@ -1,0 +1,4 @@
+TERM      DEFINITION
+Order     A customer's request to buy one or more products.
+Customer  A person or organization that places orders.
+Payment   Money moved from a customer to settle an order.

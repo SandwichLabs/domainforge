@@ -1,0 +1,61 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "renamed",
+    "element": "context Billing",
+    "uri": "df://com.example.checkout/billing#01M7N59SS6FH7BVE5QFTJFVX4N",
+    "element_ref": {
+      "kind": "context",
+      "label": "context Billing",
+      "uri": "df://com.example.checkout/billing#01M7N59SS6FH7BVE5QFTJFVX4N",
+      "paths": [
+        "contexts/billing/context.yaml"
+      ]
+    },
+    "also": [
+      "relation Ordering -> Payments"
+    ],
+    "also_refs": [
+      {
+        "kind": "relation",
+        "label": "relation Ordering -> Payments",
+        "uri": "df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT",
+        "paths": [
+          "contexts/ordering/context.yaml"
+        ]
+      }
+    ],
+    "files": [
+      {
+        "op": "move",
+        "path": "contexts/billing/context.yaml",
+        "from": "contexts/payments/context.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "move",
+        "path": "contexts/billing/objects/payment.yaml",
+        "from": "contexts/payments/objects/payment.yaml",
+        "added": 5,
+        "removed": 5
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/context.yaml",
+        "added": 2,
+        "removed": 2
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

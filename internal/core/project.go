@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/diff"
@@ -57,10 +59,11 @@ func idSource(d Deps) model.IDs {
 // the one the project pins, unknown terms are warnings, not errors, and one
 // model.schema_version_mismatch warning says why.
 func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.Problem {
-	lookup, version := schemaLookup(ctx, d, p)
+	lookup, set := schemaLookup(ctx, d, p)
+	version := set.Version
 	probs := model.Validate(ctx, p, model.Options{Schema: lookup})
 	if lookup == nil || version == "" || p.SchemaorgVersion == "" || version == p.SchemaorgVersion {
-		return probs
+		return append(probs, outOfDomain(p, set)...)
 	}
 	for i := range probs {
 		if probs[i].Code == model.CodeSchemaUnknown {
@@ -78,10 +81,10 @@ func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.P
 // schemaLookup looks up every mapping in p at once. It returns nil, so
 // Validate warns once that mappings were not checked, when there is no
 // database (exit 4) or no mapping to check.
-func schemaLookup(ctx context.Context, d Deps, p *model.Project) (model.SchemaLookup, string) {
+func schemaLookup(ctx context.Context, d Deps, p *model.Project) (model.SchemaLookup, TermSet) {
 	mappings := model.SchemaMappings(p)
 	if d.Schema == nil || len(mappings) == 0 {
-		return nil, ""
+		return nil, TermSet{}
 	}
 	var ids []string
 	for _, m := range mappings {
@@ -95,11 +98,57 @@ func schemaLookup(ctx context.Context, d Deps, p *model.Project) (model.SchemaLo
 			if d.Log != nil {
 				d.Log.Debug("schema mappings not checked", "error", err)
 			}
-			return nil, ""
+			return nil, TermSet{}
 		}
-		return termLookup{err: err}, ""
+		return termLookup{err: err}, TermSet{}
 	}
-	return termLookup{found: set.Found}, set.Version
+	return termLookup{found: set.Found}, set
+}
+
+// CodeOutOfDomain is the warning for a field mapped to a property that is
+// not defined on its object's type or any of the type's supertypes.
+const CodeOutOfDomain = "schema.out_of_domain"
+
+// outOfDomain warns about each field mapped to a property whose domain
+// (schema:domainIncludes) holds neither its object's mapped type nor any of
+// the type's ancestors. It needs the lookup's Domains and Ancestors; it is
+// skipped for unmapped objects, without a database, and when the database
+// is another release than the project pins (the caller's check).
+func outOfDomain(p *model.Project, set TermSet) []contract.Problem {
+	if set.Domains == nil || set.Ancestors == nil {
+		return nil
+	}
+	var out []contract.Problem
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			typ, err := TermID(o.Schema)
+			if o.Schema == "" || err != nil {
+				continue
+			}
+			ancestors, ok := set.Ancestors[typ]
+			if !ok {
+				continue
+			}
+			for _, f := range o.Fields {
+				prop, err := TermID(f.Schema)
+				if f.Schema == "" || err != nil {
+					continue
+				}
+				domains, ok := set.Domains[prop]
+				if !ok || len(domains) == 0 || slices.ContainsFunc(ancestors, func(a string) bool { return slices.Contains(domains, a) }) {
+					continue
+				}
+				out = append(out, contract.Problem{
+					Code: CodeOutOfDomain, Severity: contract.SeverityWarning,
+					Message: fmt.Sprintf("%s.%s is mapped to %s, which schema.org defines on %s, not on %s or its supertypes",
+						o.Name, f.Name, prop, strings.Join(domains, ", "), typ),
+					Location: model.FieldLocation(c, o, f),
+					Hint:     "domainforge schema suggest " + quote(c.Name+"."+o.Name),
+				})
+			}
+		}
+	}
+	return model.AnnotateURIs(p, out)
 }
 
 type termLookup struct {
