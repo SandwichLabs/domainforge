@@ -112,3 +112,52 @@ func TestEncodeChunked_ExportDocument(t *testing.T) {
 	assert.Equal(t, string(whole), string(data))
 	assertChunksAlike(t, "an export", doc.Content[0])
 }
+
+// Comments that could move between parts make encode fall back to one
+// encode: on a key whose value is flow style or empty, on a scalar, head
+// and foot comments.
+func TestEncodeChunked_CommentsFallBackToOneEncode(t *testing.T) {
+	key := func(name, line, head, foot string) *yaml.Node {
+		k := strNode(name)
+		k.LineComment, k.HeadComment, k.FootComment = line, head, foot
+		return k
+	}
+	seq := func(flow bool, items ...string) *yaml.Node {
+		s := seqNode(flow)
+		for _, it := range items {
+			s.Content = append(s.Content, strNode(it))
+		}
+		return s
+	}
+	block := func() *yaml.Node { return seq(false, "x", "y", "z") }
+	commented := strNode("v")
+	commented.LineComment = "# on a scalar"
+	footed := seq(false, "x", "y")
+	footed.Content[1].FootComment = "# foot of an item"
+	inputs := map[string][]*yaml.Node{
+		"line comment, flow value":  {key("a", "# c", "", ""), seq(true, "1", "2"), strNode("b"), block()},
+		"line comment, empty value": {key("a", "# c", "", ""), mapNode(), strNode("b"), block()},
+		"line comment, empty seq":   {key("a", "# c", "", ""), seq(true), strNode("b"), block()},
+		"line comment, scalar":      {key("a", "# c", "", ""), strNode("v"), strNode("b"), block()},
+		"scalar value comment":      {strNode("a"), commented, strNode("b"), block()},
+		"head comment on a key":     {strNode("a"), block(), key("b", "", "# head", ""), block()},
+		"foot comment on a key":     {key("a", "", "", "# foot"), block(), strNode("b"), block()},
+		"foot comment in a list":    {strNode("a"), footed, strNode("b"), block()},
+	}
+	for name, content := range inputs {
+		m := mapNode()
+		m.Content = content
+		assert.False(t, commentsSplit(m), name)
+		whole, err := encodeWhole(m)
+		require.NoError(t, err)
+		got, err := encodeChunked(m, 1)
+		require.NoError(t, err)
+		assert.Equal(t, string(whole), string(got), name)
+	}
+	// The meta: line comment, on a non-empty block mapping, still splits.
+	m := mapNode()
+	meta := mapNode()
+	put(meta, "uri", strNode("df://x#y"))
+	m.Content = []*yaml.Node{strNode("a"), block(), key("meta", "# written by DomainForge", "", ""), meta}
+	assert.True(t, commentsSplit(m))
+}

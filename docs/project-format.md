@@ -112,8 +112,10 @@ df://com.example.checkout/requirements/REQ-001
   called; when neither does (the original was renamed by hand too), it is
   the one still in the file that path names (`order.yaml` for `…/Order`),
   since a copy is a new file. When that does not decide it either, the
-  first in directory order keeps it, and the warning's hint says how to
-  choose the other (remove the `meta:` block from the copy). `validate`,
+  first in directory order keeps it. This is a guess from the files, so
+  whenever the two are in different files the warning's hint says how to
+  choose the other (remove the `meta:` block from the file that kept it).
+  File names match the URI whatever their case (`Order.yaml`). `validate`,
   `fmt` and every edit pick the same one.
 - **A fragment that is not a ULID** (edited by hand) counts as no identity:
   `validate` warns `meta.invalid_id` and the next write mints a new one.
@@ -427,10 +429,12 @@ rules:
     `validate` warns once: `rule.unchecked`, "N rule cases not run: the
     validation time budget ran out". They are not failures, so which
     cases a slow machine reached never shows as a problem. Each distinct
-    case (payload, expression and the types it sees) runs once per
-    validation, and an edit's "before" and "after" validations share their
-    outcomes: an unchanged case runs once, comes out the same in both (not
-    run included), and the budget is not paid twice;
+    case (payload with its value types, so `2` is not `2.0`; expression;
+    the types it sees) runs once per validation, and an edit's "before"
+    and "after" validations share the outcomes of the cases that ran: an
+    unchanged case runs once, and "after" runs only the cases "before" did
+    not reach, within its own budget. A validation its caller cancels says
+    "N rule cases not run: the validation was cancelled";
   - a sample payload (a rule case, `rule test --payload`, a simulated
     object or event) is at most 64 KiB (counting strings and keys, 8 bytes
     per other value), 1024 items per list or mapping and 32 levels deep. A
@@ -1097,7 +1101,7 @@ fragment whatever its line is now. The checks (phase 2, and phase 4 for machines
 | `rule.test_failed` | error | semantic | a rule's test case is not what it expects, or cannot be evaluated |
 | `rule.duplicate_id` | error | semantic | two objects have a rule with one ID (a copied file) |
 | `rule.bad_constraint` | error (warning for an unknown format) | semantic | a field constraint does not suit the field's type, or min > max, or a pattern does not compile |
-| `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out; reported once, and an edit reports the count only when the budget ran out after the change and not before |
+| `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before |
 | `flow.unknown_object` | error | semantic | a step's aggregate or event, or a failure's event, is not an object |
 | `flow.wrong_kind` | warning | | a step's aggregate is not an aggregate or entity, or an event not an `event` |
 | `apply.not_in_document` | warning | | `apply`: an element the document leaves out (see [apply and export](#apply-and-export)) |

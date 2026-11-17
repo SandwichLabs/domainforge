@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"strings"
 	"testing"
 	"time"
 
@@ -98,8 +99,9 @@ func TestValidate_RuleBudgetRunsOut(t *testing.T) {
 	}
 }
 
-// Validations that share a CaseMemo run each unchanged case once and agree
-// on it, not run included; a changed case runs again.
+// Validations that share a CaseMemo run each case that ran once; a case
+// one validation's budget did not reach runs in the next, within its own
+// budget, and a changed case runs again.
 func TestValidate_CaseMemoSharesOutcomes(t *testing.T) {
 	calls := 0
 	p := casesProject(4, 5)
@@ -108,21 +110,54 @@ func TestValidate_CaseMemoSharesOutcomes(t *testing.T) {
 	first := Validate(context.Background(), p, opts)
 	require.Equal(t, 8, calls)
 
+	// The 7 that ran come from the memo; the 8th is tried again (and here
+	// cut short again).
 	second := Validate(context.Background(), p, opts)
 	assert.Equal(t, first, second)
-	assert.Equal(t, 8, calls, "every outcome came from the memo")
-
-	// A changed payload runs (and here passes, the engine being fast).
-	p.Contexts[0].Objects[0].Rules[3].Tests[4].Payload = map[string]any{"n": int64(99)}
-	opts.Expressions = slowEngine{fast: 100, calls: &calls}
-	third := ruleCodes(Validate(context.Background(), p, opts))
 	assert.Equal(t, 9, calls)
-	require.Len(t, third, 1)
-	assert.Equal(t, "12 rule cases not run: the validation time budget ran out", third[0].Message)
+
+	// With a fast engine the 13 not yet run run now, and only they.
+	opts.Expressions = slowEngine{fast: 100, calls: &calls}
+	assert.Empty(t, ruleCodes(Validate(context.Background(), p, opts)))
+	assert.Equal(t, 22, calls)
+
+	// A changed payload runs again.
+	p.Contexts[0].Objects[0].Rules[3].Tests[4].Payload = map[string]any{"n": int64(99)}
+	Validate(context.Background(), p, opts)
+	assert.Equal(t, 23, calls)
 
 	// So does a case whose types changed (n is now a decimal).
 	p.Contexts[0].Objects[0].Fields[0].Type = "decimal"
 	calls = 0
 	Validate(context.Background(), p, opts)
 	assert.Equal(t, 20, calls)
+}
+
+// The memo tells 2 from 2.0: the same digits as an integer and as a
+// double are different cases (a dyn variable divides them differently).
+func TestValidate_CaseMemoTellsIntFromDouble(t *testing.T) {
+	calls := 0
+	p := casesProject(1, 2)
+	r := p.Contexts[0].Objects[0].Rules[0]
+	r.Tests[0].Payload = map[string]any{"n": int64(1 << 53)}
+	r.Tests[1].Payload = map[string]any{"n": float64(1 << 53)}
+	Validate(context.Background(), p, Options{Expressions: slowEngine{fast: 100, calls: &calls}, Cases: NewCaseMemo()})
+	assert.Equal(t, 2, calls)
+
+	var a, b strings.Builder
+	require.True(t, writeTagged(&a, map[string]any{"x": int64(2), "y": []any{"2", true, nil}}))
+	require.True(t, writeTagged(&b, map[string]any{"x": 2.0, "y": []any{"2", true, nil}}))
+	assert.NotEqual(t, a.String(), b.String())
+	assert.False(t, writeTagged(&a, map[string]any{"x": struct{}{}}))
+}
+
+// A validation its caller cancels says so, not that the budget ran out.
+func TestValidate_CancelledIsNotTheBudget(t *testing.T) {
+	calls := 0
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	probs := ruleCodes(Validate(ctx, casesProject(1, 3), Options{Expressions: slowEngine{fast: 100, calls: &calls}}))
+	require.Len(t, probs, 1)
+	assert.Equal(t, "3 rule cases not run: the validation was cancelled", probs[0].Message)
+	assert.Zero(t, calls)
 }

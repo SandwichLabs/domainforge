@@ -3,8 +3,9 @@ package model
 import (
 	"context"
 	"crypto/sha256"
-	"encoding/json"
 	"fmt"
+	"io"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -712,6 +713,7 @@ func (v *validator) checkExpressions(ctx context.Context, opts Options) {
 	if budget <= 0 {
 		budget = ValidateTimeout
 	}
+	parent := ctx
 	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
 	// Without a memo to share, one for this validation still runs each
@@ -738,8 +740,12 @@ func (v *validator) checkExpressions(ctx context.Context, opts Options) {
 		}
 	}
 	if rc.unrun > 0 {
+		why := BudgetRanOut
+		if parent.Err() != nil {
+			why = "the validation was cancelled" // by its caller, not the budget
+		}
 		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "domainforge rule test <rule-id>",
-			"%d rule %s not run: %s", rc.unrun, plural(rc.unrun, "case", "cases"), BudgetRanOut)
+			"%d rule %s not run: %s", rc.unrun, plural(rc.unrun, "case", "cases"), why)
 	}
 }
 
@@ -751,9 +757,11 @@ const ValidateTimeout = 30 * time.Second
 const BudgetRanOut = "the validation time budget ran out"
 
 // CaseMemo remembers rule case outcomes across validations (Options.Cases):
-// keyed by the case's payload, its rule's expression and the types the
-// expression sees, so a case that did not change gives the same outcome,
-// not run included, without being run again. It is not safe for
+// keyed by the case's payload (type-tagged: 2 is not 2.0), its rule's
+// expression and the types the expression sees, so a case that did not
+// change gives the same outcome without being run again. Only outcomes of
+// cases that ran are kept: a case one validation's budget did not reach
+// runs in the next, within that one's budget. It is not safe for
 // concurrent use.
 type CaseMemo struct {
 	outcomes map[[sha256.Size]byte]caseOutcome
@@ -763,7 +771,6 @@ type CaseMemo struct {
 func NewCaseMemo() *CaseMemo { return &CaseMemo{outcomes: map[[sha256.Size]byte]caseOutcome{}} }
 
 type caseOutcome struct {
-	ran        bool
 	res, error string
 }
 
@@ -777,28 +784,66 @@ type caseRun struct {
 // types), or returns ran false when the validation's budget (ctx) ran out
 // before or while it ran. A case that exceeds its own limit still fails.
 func (rc *caseRun) run(ctx context.Context, e *Check, t *RuleTest, types, src string) (TestResult, bool) {
-	// Payloads are plain YAML values, NaN and Inf refused on read: they
-	// marshal, map keys sorted. One that did not would run unremembered.
-	payload, err := json.Marshal(t.Payload)
-	memo := err == nil
-	key := sha256.Sum256([]byte(types + "\x00" + src + "\x00" + string(payload)))
+	h := sha256.New()
+	h.Write([]byte(types + "\x00" + src + "\x00"))
+	memo := writeTagged(h, t.Payload)
+	var key [sha256.Size]byte
+	h.Sum(key[:0])
 	if o, ok := rc.memo.outcomes[key]; ok && memo {
-		if !o.ran {
-			return TestResult{}, false
-		}
 		return TestResult{Name: t.Name, Expect: t.Expect, Result: o.res, Error: o.error, OK: o.res == t.Expect}, true
 	}
-	var res TestResult
-	ran := ctx.Err() == nil
-	if ran {
-		res = RunTest(ctx, e, t)
-		// Cut short by the budget, not by its own limit: not run.
-		ran = !(res.Result == ResultError && ctx.Err() != nil)
+	if ctx.Err() != nil {
+		return TestResult{}, false
+	}
+	res := RunTest(ctx, e, t)
+	if res.Result == ResultError && ctx.Err() != nil {
+		return TestResult{}, false // cut short by the budget, not by its own limit
 	}
 	if memo {
-		rc.memo.outcomes[key] = caseOutcome{ran: ran, res: res.Result, error: res.Error}
+		rc.memo.outcomes[key] = caseOutcome{res: res.Result, error: res.Error}
 	}
-	return res, ran
+	return res, true
+}
+
+// writeTagged writes a payload value to w with its type: 2 and 2.0 differ
+// (an int and a double evaluate differently), as do "2" and 2. It returns
+// false for a value of no payload type, which is then not remembered.
+func writeTagged(w io.Writer, v any) bool {
+	switch x := v.(type) {
+	case nil:
+		_, _ = io.WriteString(w, "n;")
+	case bool:
+		_, _ = fmt.Fprintf(w, "b%t;", x)
+	case string:
+		_, _ = fmt.Fprintf(w, "s%d:%s;", len(x), x)
+	case int:
+		_, _ = fmt.Fprintf(w, "i%d;", x)
+	case int64:
+		_, _ = fmt.Fprintf(w, "i%d;", x)
+	case float64:
+		_, _ = fmt.Fprintf(w, "f%x;", math.Float64bits(x))
+	case []any:
+		_, _ = fmt.Fprintf(w, "l%d[", len(x))
+		for _, e := range x {
+			if !writeTagged(w, e) {
+				return false
+			}
+		}
+		_, _ = io.WriteString(w, "]")
+	case map[string]any:
+		keys := slices.Sorted(maps.Keys(x))
+		_, _ = fmt.Fprintf(w, "m%d{", len(x))
+		for _, k := range keys {
+			_, _ = fmt.Fprintf(w, "%d:%s=", len(k), k)
+			if !writeTagged(w, x[k]) {
+				return false
+			}
+		}
+		_, _ = io.WriteString(w, "}")
+	default:
+		return false
+	}
+	return true
 }
 
 // hasExpressions reports whether any rule or guard has an expression.

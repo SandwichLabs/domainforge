@@ -377,7 +377,7 @@ func encode(n *yaml.Node) ([]byte, error) {
 func encodeChunked(n *yaml.Node, limit int) ([]byte, error) {
 	if n.Kind == yaml.MappingNode {
 		ch := &chunker{sizes: map[*yaml.Node]int{}, limit: limit}
-		if ch.size(n) > limit && ch.descends(n) {
+		if ch.size(n) > limit && ch.descends(n) && commentsSplit(n) {
 			if out, ok := ch.encode(n); ok {
 				return out, nil
 			}
@@ -463,6 +463,35 @@ func (c *chunker) descends(n *yaml.Node) bool {
 func throughKey(k *yaml.Node) bool {
 	return k.Kind == yaml.ScalarNode && k.Style == 0 && !hasComment(k) && len(k.Value) <= 64 &&
 		!strings.ContainsAny(k.Value, "\n:#'\"")
+}
+
+// commentsSplit reports whether n's comments survive encoding in parts:
+// the only comment allowed is a line comment on a key whose value is a
+// non-empty block collection (meta: # written by DomainForge…), which
+// stays on the key's line. Any other (on a scalar, a flow or empty
+// collection, a head or foot comment) may move or gain blank lines
+// between parts, so n is encoded whole.
+func commentsSplit(n *yaml.Node) bool {
+	if n.HeadComment != "" || n.FootComment != "" || n.LineComment != "" {
+		return false
+	}
+	for i, k := range n.Content {
+		if n.Kind == yaml.MappingNode && i%2 == 0 {
+			v := n.Content[i+1]
+			if k.HeadComment != "" || k.FootComment != "" || len(k.Content) > 0 {
+				return false
+			}
+			if k.LineComment != "" && ((v.Kind != yaml.MappingNode && v.Kind != yaml.SequenceNode) ||
+				len(v.Content) == 0 || v.Style&yaml.FlowStyle != 0) {
+				return false
+			}
+			continue
+		}
+		if !commentsSplit(k) {
+			return false
+		}
+	}
+	return true
 }
 
 func hasComment(n *yaml.Node) bool {

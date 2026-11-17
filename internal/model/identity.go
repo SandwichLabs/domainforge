@@ -42,7 +42,7 @@ func rankOf(fits bool, file string, want string) int {
 	switch {
 	case fits:
 		return rankFits
-	case want != "" && file == want:
+	case want != "" && strings.EqualFold(file, want): // Order.yaml on a caseless disk
 		return rankFile
 	}
 	return rankNone
@@ -131,9 +131,11 @@ func claims(p *Project) []claim {
 // losers returns the claims that must give up a repeated identity, each
 // with the claim that keeps it. Of the claims on one fragment, the best
 // ranked keeps it: the one whose URI still names it, else the one still in
-// the file its URI names (so a copy of order.yaml never takes Order's
-// identity, whatever the copy is called and even when Order was renamed
-// by hand too); on a tie, the first in order keeps it.
+// the file its URI names, else the first in order. That is a guess from
+// what the files say, usually right (a copy of order.yaml is a new file
+// whose URI still names Order) but not always (an original renamed and
+// moved by hand while a copy took its old file), so the meta.duplicate_id
+// warning says how to choose the other.
 func losers(cs []claim) map[*string]claim {
 	keeper := map[string]int{} // fragment -> index of the claim keeping it
 	for i, c := range cs {

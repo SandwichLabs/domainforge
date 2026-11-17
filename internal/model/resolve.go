@@ -177,11 +177,11 @@ func (r *Resolution) index() {
 }
 
 // duplicateHint is the hint on a meta.duplicate_id warning: fmt, which
-// keeps the identity with k. When nothing marks either as the copy (both
-// renamed and moved by hand), k is just the first in directory order, so
-// the hint says how to choose the other.
+// keeps the identity with k. Which of the two is the copy is a guess from
+// the files (see losers), so when they are in different files the hint
+// also says how to choose the other.
 func duplicateHint(c, k claim) string {
-	if k.rank > c.rank || k.pos.File == "" || k.pos.File == c.pos.File {
+	if k.pos.File == "" || c.pos.File == "" || k.pos.File == c.pos.File {
 		return fmtHint
 	}
 	return fmt.Sprintf("%s; if %s is the original, first remove the meta: block from %s, the copy", fmtHint, c.what, k.pos.File)

@@ -67,10 +67,10 @@ func (x slowExpr) Eval(ctx context.Context, _ map[string]any) (bool, error) {
 	return true, nil
 }
 
-// An edit on a project whose rule cases outrun the validation budget runs
-// them once, not once for "before" and again for "after", and reports no
-// rule problem as new: the cases it did not reach are one rule.unchecked
-// warning in the totals, the same before and after.
+// An edit on a project whose rule cases outrun the validation budget does
+// not run them twice: "after" reuses what "before" ran and tries only the
+// cases "before" did not reach, within its own budget. No rule problem is
+// new: the cases neither reached are one rule.unchecked warning.
 func TestEdit_RuleBudgetIsPaidOnceAndAgrees(t *testing.T) {
 	dir := t.TempDir()
 	files := openRoot(t, dir)
@@ -95,7 +95,7 @@ func TestEdit_RuleBudgetIsPaidOnceAndAgrees(t *testing.T) {
 	}
 	res, err := TermAdd().Run(context.Background(), d, TermAddIn{Name: "Widget"})
 	require.NoError(t, err)
-	assert.Equal(t, 8, calls, "the after validation reused the before's outcomes")
+	assert.Equal(t, 9, calls, "after reused the 7 before ran and tried the next")
 	for _, pr := range res.Problems {
 		assert.NotContains(t, pr.Code, "rule.", "%+v", pr)
 	}

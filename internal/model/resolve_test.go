@@ -290,3 +290,48 @@ func TestResolve_UndecidedCopyNamesBothFiles(t *testing.T) {
 	}
 	assert.True(t, found)
 }
+
+// When the files guess wrong which is the copy, the warning on the loser
+// still says how to choose it: the escape is offered whenever the two are
+// in different files, and order.yaml matches …/Order whatever its case.
+func TestResolve_DuplicateIDHintOffersTheOtherChoice(t *testing.T) {
+	const dir = "contexts/ordering/objects/"
+	cases := []struct {
+		name          string
+		files         map[string]string // file -> name: Order becomes
+		loser, keeper string            // the loser's object name, the keeper's file
+	}{
+		// The original moved and renamed by hand; the copy stayed in order.yaml.
+		{"original moved", map[string]string{"order.yaml": "Invoice", "purchase-order.yaml": "PurchaseOrder"}, "PurchaseOrder", "order.yaml"},
+		// The original renamed in place; a backup still named Order.
+		{"backup named Order", map[string]string{"order.yaml": "PurchaseOrder", "order-backup.yaml": "Order"}, "PurchaseOrder", "order-backup.yaml"},
+		// Order.yaml is the file …/Order names on a caseless disk (Invoice.yaml
+		// sorts first, so directory order alone would keep the copy).
+		{"file name case", map[string]string{"Order.yaml": "PurchaseOrder", "Invoice.yaml": "Invoice"}, "Invoice", "Order.yaml"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, tree := loadExample(t)
+			src := tree[dir+"order.yaml"]
+			delete(tree, dir+"order.yaml")
+			for f, name := range tc.files {
+				tree[dir+f] = strings.Replace(src, "name: Order\n", "name: "+name+"\n", 1)
+			}
+			p, err := Load(newMemFS(tree))
+			require.NoError(t, err)
+			var found bool
+			for _, pr := range Resolve(p).Problems() {
+				if pr.Code != CodeDuplicateID {
+					continue
+				}
+				assert.True(t, strings.HasPrefix(pr.Message, "object "+tc.loser+" ") || !strings.HasPrefix(pr.Message, "object "), pr.Message)
+				if strings.HasPrefix(pr.Message, "object "+tc.loser+" ") {
+					found = true
+					assert.Contains(t, pr.Message, "("+dir+tc.keeper+") keeps")
+					assert.Equal(t, "domainforge fmt; if object "+tc.loser+" is the original, first remove the meta: block from "+dir+tc.keeper+", the copy", pr.Hint)
+				}
+			}
+			assert.True(t, found)
+		})
+	}
+}
