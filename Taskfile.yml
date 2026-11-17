@@ -99,9 +99,20 @@ tasks:
       - go mod tidy -diff
       - cd spikes/kronk && go mod tidy -diff
 
-  check:
-    desc: fmt, tidy, gen:check, vet, lint, build, wasm, test (what CI runs)
+  blobs:
+    desc: Fail if git would carry a binary or a file over 512 KiB (BASE=origin/main also checks the branch's commits)
     cmds:
+      - scripts/check-blobs.sh
+
+  hooks:
+    desc: Use the repo's git hooks (.githooks/pre-commit runs the blob check)
+    cmds:
+      - git config core.hooksPath .githooks
+
+  check:
+    desc: blobs, fmt, tidy, gen:check, vet, lint, build, wasm, test (what CI runs)
+    cmds:
+      - task: blobs
       - task: fmt
       - task: tidy
       - task: gen:check

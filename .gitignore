@@ -13,11 +13,27 @@
 *.wasm
 *.wasm.gz
 *.wasm.br
+*.test
+*.prof
+
+# Bulk data: databases, archives and models never go in git (scripts/check-blobs.sh)
+*.db
+*.db-*
+*.db.zst
+*.zst
+*.sqlite
+*.sqlite3
+*.gguf
+*.safetensors
+*.onnx
+*.tar
+*.tar.gz
+*.tgz
+*.zip
 
 # Kronk spike: downloaded models, native libraries, results scratch
 /spikes/kronk/.cache/
 /.cache/
-*.gguf
 
 # Test and coverage artefacts
 coverage.out
