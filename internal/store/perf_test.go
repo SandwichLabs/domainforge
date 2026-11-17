@@ -4,6 +4,8 @@ package store
 
 import (
 	"fmt"
+	"io/fs"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -37,15 +39,26 @@ func TestSave_NoOpIsFastWith2000Objects(t *testing.T) {
 
 	p, err = model.Load(files)
 	require.NoError(t, err)
+	counted := &countingFS{OSFiles: files}
 	start := time.Now()
-	ch, err := model.Save(p, files, model.SystemULIDs())
+	ch, err := model.Save(p, counted, model.SystemULIDs())
 	elapsed := time.Since(start)
 	require.NoError(t, err)
 	assert.True(t, ch.Empty())
-	limit := 200 * time.Millisecond
-	if raceEnabled {
-		limit *= 10 // the race detector slows everything down about tenfold
-	}
-	assert.Less(t, elapsed, limit, "a no-op save of 2000 objects took %v", elapsed)
-	t.Logf("no-op save of 2000 objects: %v", elapsed)
+	// Wall time is too noisy on shared CI runners (and under -race) to
+	// assert on; the listing count is what made this quadratic.
+	assert.Less(t, counted.listings.Load(), int64(50),
+		"a no-op save of 2000 objects listed directories %d times", counted.listings.Load())
+	t.Logf("no-op save of 2000 objects: %v, %d directory listings", elapsed, counted.listings.Load())
+}
+
+// countingFS counts directory listings.
+type countingFS struct {
+	*OSFiles
+	listings atomic.Int64
+}
+
+func (c *countingFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	c.listings.Add(1)
+	return fs.ReadDir(c.OSFiles, name)
 }
