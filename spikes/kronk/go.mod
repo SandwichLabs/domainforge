@@ -1,6 +1,6 @@
 module github.com/SandwichLabs/domainforge/spikes/kronk
 
-go 1.27.3
+go 1.27.4
 
 require github.com/ardanlabs/kronk v1.33.2
 

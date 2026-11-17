@@ -29,9 +29,8 @@ import (
 	"github.com/ardanlabs/kronk/sdk/tools/libs"
 )
 
-// Defaults follow the original EmbeddingGemma prompt format. Whether
-// EmbeddingGemma 2 uses the same prefixes is unverified: check its model card
-// and pass -query-prefix / -doc-prefix if it differs. Workers AI must use the
+// Defaults match the SearchQuery and Document prompts on the EmbeddingGemma 2
+// model card (checked 16 Nov 2026). Workers AI must use the
 // same prefixes and dimensions, or local and hosted rankings will not match.
 const (
 	defaultQueryPrefix = "task: search result | query: "

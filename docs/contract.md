@@ -13,7 +13,7 @@ stdout. Logs and progress always go to stderr.
 ```json
 {
   "ok": true,
-  "data": { "version": "v0.1.0", "commit": "abcdef123456", "date": "…", "go_version": "go1.27.3", "platform": "linux/amd64" },
+  "data": { "version": "v0.1.0", "commit": "abcdef123456", "date": "…", "go_version": "go1.27.4", "platform": "linux/amd64" },
   "problems": [],
   "next": []
 }

@@ -113,7 +113,7 @@ tasks:
     requires:
       vars: [MODEL]
     cmds:
-      - go build -trimpath -ldflags "-s -w" -o .cache/kronk-spike .
+      - go build -trimpath -buildvcs=false -ldflags "-s -w" -o .cache/kronk-spike .
       - ./.cache/kronk-spike -model "{{.MODEL}}" -out results-{{OS}}-{{ARCH}}.json
 
   clean:

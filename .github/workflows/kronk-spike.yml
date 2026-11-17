@@ -13,6 +13,10 @@ on:
       model_sha256:
         description: Expected SHA-256 of the GGUF file (recommended)
         required: false
+      processor:
+        description: llama.cpp backend (cpu, metal, vulkan...); empty lets Kronk detect
+        required: false
+        default: cpu
 
 permissions:
   contents: read
@@ -38,6 +42,7 @@ jobs:
     timeout-minutes: 45
     env:
       CGO_ENABLED: "0"
+      KRONK_PROCESSOR: ${{ inputs.processor }}
     steps:
       - name: container prerequisites
         if: matrix.container != ''

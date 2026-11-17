@@ -18,7 +18,7 @@ It is one Go core behind four front ends:
 
 ## Build
 
-You need Go 1.27.3+ and [Task](https://taskfile.dev). Linux and macOS only.
+You need Go 1.27.4+ and [Task](https://taskfile.dev). Linux and macOS only.
 
 ```sh
 task build                 # dist/domainforge (cgo-free)
