@@ -1,0 +1,19 @@
+name: OrderPlaced
+kind: event
+requirements: [REQ-002]
+fields:
+  - name: orderId
+    type: ref Order
+    required: true
+  - name: total
+    type: Money
+    required: true
+meta: # written by DomainForge; do not edit
+  uri: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+  fields:
+    orderId: df://com.example.checkout/ordering/OrderPlaced/orderId#01M7N59SS6PW1Z6ZNC09EN0JQS
+    total: df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29
+  refs:
+    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+    REQ-002: df://com.example.checkout/requirements/REQ-002

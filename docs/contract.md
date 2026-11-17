@@ -47,7 +47,7 @@ problems on stderr; `--quiet` hides warnings but never errors.
 | `code` | Stable, dot-separated, lower snake case. Agents branch on this, never on `message` |
 | `severity` | `error`, `warning` or `info` |
 | `message` | Human-readable; may change between releases |
-| `location` | Optional: a project file path or object reference |
+| `location` | Optional: a project file path, with `:line` when known, then the element in parentheses: `contexts/ordering/objects/order.yaml:10 (Order.customer)` |
 | `hint` | Optional: the exact command that fixes the problem |
 
 Codes in use:
@@ -60,6 +60,7 @@ Codes in use:
 | Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found` |
 | Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
+| Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*` and `meta.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
 
 ## Exit codes
 

@@ -1,0 +1,167 @@
+package model
+
+import (
+	"bytes"
+
+	"go.yaml.in/yaml/v3"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// domainforge.yaml is shared with the tool config layer (internal/config):
+// only its project: and meta: keys are model data. renderProjectFile edits
+// those two in the file's yaml.Node tree and leaves every other key and
+// comment where it is. When project: and meta: already hold what p says, the
+// file is returned unchanged, byte for byte; a re-encode would normalise
+// indentation and drop blank lines.
+
+// renderProjectFile returns domainforge.yaml as it should be for p, given
+// its current bytes (nil when it does not exist). A current file that is
+// not one YAML mapping is a model.parse_error.
+func renderProjectFile(current []byte, p *Project) ([]byte, error) {
+	p.URI = ProjectURI(p)
+	p.Pos = Pos{File: ProjectFile}
+	want := []kv{
+		{"name", p.Name}, {"namespace", p.Namespace}, {"schemaorg_version", p.SchemaorgVersion},
+	}
+	doc, err := parseProjectFile(current)
+	if err != nil {
+		return nil, err
+	}
+	var keep []byte
+	if len(doc.Content) == 0 {
+		// Empty, or comments only (yaml.v3 drops those): keep the text
+		// above a new mapping.
+		if len(bytes.TrimSpace(current)) > 0 {
+			keep = append(bytes.TrimRight(current, "\n"), '\n')
+		}
+		doc.Content = []*yaml.Node{mapNode()}
+		current = nil
+	}
+	root := doc.Content[0]
+	projIdx := keyIndex(root, "project")
+	metaIdx := keyIndex(root, "meta")
+	if current != nil && projIdx >= 0 && metaIdx >= 0 &&
+		scalarsEqual(root.Content[projIdx+1], want) &&
+		scalarsEqual(root.Content[metaIdx+1], []kv{{"uri", p.URI}}) {
+		return current, nil
+	}
+
+	if projIdx < 0 {
+		root.Content = append([]*yaml.Node{strNode("project"), mapNode()}, root.Content...)
+		projIdx = 0
+		if metaIdx >= 0 {
+			metaIdx += 2
+		}
+	}
+	proj := ensureMapping(root, projIdx)
+	for _, w := range want {
+		setScalar(proj, w.key, w.val)
+	}
+	if metaIdx < 0 {
+		at := projIdx + 2 // right after project:, as the spec shows
+		k := strNode("meta")
+		k.LineComment = "# " + metaComment
+		root.Content = append(root.Content[:at], append([]*yaml.Node{k, mapNode()}, root.Content[at:]...)...)
+		metaIdx = at
+	}
+	setScalar(ensureMapping(root, metaIdx), "uri", p.URI)
+	out, err := encode(doc)
+	if err != nil {
+		return nil, err
+	}
+	return append(keep, out...), nil
+}
+
+// parseProjectFile reads domainforge.yaml as a single document whose top
+// level is a mapping. It returns a document node (possibly with no content,
+// for an empty or comment-only file); anything else is a *contract.Error.
+func parseProjectFile(data []byte) (*yaml.Node, error) {
+	var probs []contract.Problem
+	d := decoder{file: ProjectFile, probs: &probs}
+	root := d.parse(data)
+	if root != nil && root.Kind != yaml.MappingNode {
+		d.fail(root, "the top level must be a mapping")
+	}
+	if len(probs) > 0 {
+		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+	}
+	var doc yaml.Node
+	if len(data) > 0 {
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			return nil, &contract.Error{Exit: contract.ExitInvalid, Err: err, Problems: []contract.Problem{{
+				Code: CodeParseError, Severity: contract.SeverityError, Location: ProjectFile, Message: err.Error(),
+			}}}
+		}
+	}
+	if doc.Kind != yaml.DocumentNode {
+		doc = yaml.Node{Kind: yaml.DocumentNode}
+	}
+	return &doc, nil
+}
+
+type kv struct{ key, val string }
+
+func keyIndex(m *yaml.Node, key string) int {
+	for i := 0; i+1 < len(m.Content); i += 2 {
+		if m.Content[i].Value == key {
+			return i
+		}
+	}
+	return -1
+}
+
+// scalarsEqual reports whether mapping m holds exactly the non-empty pairs
+// in want.
+func scalarsEqual(m *yaml.Node, want []kv) bool {
+	if m.Kind != yaml.MappingNode {
+		return false
+	}
+	n := 0
+	for _, w := range want {
+		i := keyIndex(m, w.key)
+		if w.val == "" {
+			if i >= 0 {
+				return false
+			}
+			continue
+		}
+		if i < 0 || m.Content[i+1].Kind != yaml.ScalarNode || m.Content[i+1].Value != w.val {
+			return false
+		}
+		n++
+	}
+	return len(m.Content) == 2*n
+}
+
+// ensureMapping makes the value of the key at index i a mapping and returns
+// it.
+func ensureMapping(m *yaml.Node, i int) *yaml.Node {
+	v := m.Content[i+1]
+	if v.Kind != yaml.MappingNode {
+		v = mapNode()
+		m.Content[i+1] = v
+	}
+	return v
+}
+
+// setScalar sets key to val in mapping m, keeping the key's comments; an
+// empty val removes the key.
+func setScalar(m *yaml.Node, key, val string) {
+	i := keyIndex(m, key)
+	switch {
+	case val == "" && i >= 0:
+		m.Content = append(m.Content[:i], m.Content[i+2:]...)
+	case val == "":
+	case i >= 0:
+		v := m.Content[i+1]
+		if v.Kind == yaml.ScalarNode && v.Value == val {
+			return
+		}
+		n := strNode(val)
+		n.LineComment, n.HeadComment, n.FootComment = v.LineComment, v.HeadComment, v.FootComment
+		m.Content[i+1] = n
+	default:
+		put(m, key, strNode(val))
+	}
+}
