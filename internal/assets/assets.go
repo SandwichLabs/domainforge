@@ -246,7 +246,8 @@ func (m *Manager) kronkOptions(mf modelFile) kronk.Options {
 	}
 	return kronk.Options{
 		LibDir: m.libDir(), ModelPath: mf.Path, Processor: device, Model: mf.Model,
-		Log: func(msg string, args ...any) { m.log.Debug(msg, args...) },
+		LibVersion: m.cfg.Embed.LibVersion,
+		Log:        func(msg string, args ...any) { m.log.Debug(msg, args...) },
 	}
 }
 

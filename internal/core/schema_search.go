@@ -50,7 +50,7 @@ type SchemaHit struct {
 	Kind    string   `json:"kind" jsonschema:"type, property or enumeration"`
 	Label   string   `json:"label" jsonschema:"human-readable label"`
 	Score   float64  `json:"score" jsonschema:"fused relevance, 0 to 1: 1 means ranked first by every search that ran"`
-	Signals []string `json:"signals" jsonschema:"which searches matched: keyword, semantic"`
+	Signals []string `json:"signals" jsonschema:"why it matched: exact (label equals the query), keyword, semantic"`
 }
 
 // SearchResult is what the seam returns.

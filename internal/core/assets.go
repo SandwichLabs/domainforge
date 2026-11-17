@@ -3,6 +3,8 @@ package core
 import (
 	"context"
 	"fmt"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
 // Assets installs and reports what schema search needs on disk: the
@@ -59,9 +61,12 @@ type ModelInfo struct {
 // EmptyIn is the input of operations that take no arguments.
 type EmptyIn struct{}
 
-func needAssets(d Deps, op string) error {
+// needAssets reports platforms that cannot install anything (the browser)
+// as unavailable, not as a bug.
+func needAssets(d Deps, _ string) error {
 	if d.Assets == nil {
-		return fmt.Errorf("%s: no Assets in Deps", op)
+		return contract.Fail(contract.ExitUnavailable, "assets.unavailable",
+			"databases and models cannot be installed here", "use the domainforge CLI")
 	}
 	return nil
 }

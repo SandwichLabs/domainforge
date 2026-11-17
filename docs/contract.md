@@ -91,14 +91,23 @@ Tools today: `version`, `schema_search`, `schema_show`, `schema_tree`,
 ## Schema search
 
 `schema search` fuses two ranked lists with weighted reciprocal rank fusion
-(k = 60; semantic weight 1, keyword 0.5):
+(k = 60; semantic weight 1, keyword 0.1):
 
 - **keyword:** FTS5 over labels (also split into words), and descriptions;
 - **semantic:** the query embedded locally and compared with every term's
   stored vector.
 
+A term whose label equals the query, ignoring case and spaces ("postal
+address" is `schema:PostalAddress`), is placed first with score 1 and signal
+`exact`, in every mode.
+
 `score` is scaled to (0, 1]: 1 means ranked first by every search that ran.
-`signals` lists which searches found the term. `mode` is the mode actually
+`signals` lists why the term matched: `exact`, `keyword`, `semantic`. `mode` is the mode actually
 used: hybrid falls back to `keyword` with a `search.semantic_disabled`
 warning when the model is missing or does not match the database. Asking
 for `--mode semantic` then fails with exit 4 instead.
+
+The weights come from ten queries in `internal/schemadb/eval_test.go` (run
+it against a real database and model). Top-3 accuracy: hybrid 9/10,
+semantic 9/10, keyword 6/10; an even fusion scored 6/10. Ten queries is a
+smoke test, not a tuning set; the plan's labelled set replaces it.

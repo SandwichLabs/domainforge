@@ -42,9 +42,8 @@ type DB struct {
 	vecs    []idVec
 	vecErr  error
 
-	embOnce sync.Once
-	emb     embed.Embedder
-	embErr  error
+	embMu sync.Mutex
+	emb   embed.Embedder
 }
 
 type idVec struct {
@@ -99,6 +98,8 @@ func (db *DB) Model() embed.Model {
 
 // Close closes the database and unloads the query embedder, if loaded.
 func (db *DB) Close() error {
+	db.embMu.Lock()
+	defer db.embMu.Unlock()
 	var errs []error
 	if db.emb != nil {
 		errs = append(errs, db.emb.Close())
@@ -144,20 +145,54 @@ func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult
 	if err != nil {
 		return res, err
 	}
-	res.Hits = hits
-	return res, nil
+	res.Hits, err = db.pinExact(ctx, q.Text, hits, q.Limit)
+	return res, err
+}
+
+// pinExact puts a term whose label is the query (ignoring case and spaces:
+// "postal address" is PostalAddress) first, with score 1 and signal exact.
+func (db *DB) pinExact(ctx context.Context, text string, hits []core.SchemaHit, limit int) ([]core.SchemaHit, error) {
+	key := strings.ToLower(strings.Join(strings.Fields(text), ""))
+	rows, err := db.sql.QueryContext(ctx,
+		`SELECT id FROM terms WHERE lower(label) = ? AND superseded_by = '' ORDER BY id`, key)
+	if err != nil {
+		return nil, fmt.Errorf("exact match: %w", err)
+	}
+	exact, err := scanIDs(rows)
+	if err != nil || len(exact) == 0 {
+		return hits, err
+	}
+	out := make([]core.SchemaHit, 0, limit)
+	for _, id := range exact {
+		ref, err := db.ref(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		h := core.SchemaHit{ID: ref.ID, Kind: ref.Kind, Label: ref.Label, Score: 1, Signals: []string{signalExact}}
+		if i := slices.IndexFunc(hits, func(x core.SchemaHit) bool { return x.ID == id }); i >= 0 {
+			h.Signals = append(h.Signals, hits[i].Signals...)
+		}
+		out = append(out, h)
+	}
+	for _, h := range hits {
+		if !slices.Contains(exact, h.ID) {
+			out = append(out, h)
+		}
+	}
+	return out[:min(limit, len(out))], nil
 }
 
 const (
+	signalExact    = "exact"
 	signalKeyword  = "keyword"
 	signalSemantic = "semantic"
 )
 
-// fusionWeight weights each signal in rank fusion. Semantic ranking is much
-// better on natural-language queries ("how the customer pays"); keyword
-// search earns its place on exact names ("billingAddress"), so it counts
-// half. Revisit with the shared test queries.
-var fusionWeight = map[string]float64{signalKeyword: 0.5, signalSemantic: 1}
+// fusionWeight weights each signal in rank fusion. On the ten queries in
+// eval_test.go, semantic alone scored 8/10, an even fusion 6/10, and this
+// weighting 8/10 (9/10 with the exact-label rule): keyword search mostly
+// breaks ties. Retune with the plan's labelled test set.
+var fusionWeight = map[string]float64{signalKeyword: 0.1, signalSemantic: 1}
 
 func (db *DB) keyword(ctx context.Context, text string, limit int) ([]string, error) {
 	match := ftsQuery(text)
@@ -237,30 +272,39 @@ func (db *DB) semantic(ctx context.Context, text string, limit int) ([]string, e
 	return ids, nil
 }
 
+// embedder builds the query embedder on first use and checks it matches the
+// database. Only success is cached, so a model pulled mid-session is picked
+// up on the next search.
 func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, error) {
-	db.embOnce.Do(func() {
-		if db.opts.Embedder == nil {
-			db.embErr = contract.Fail(contract.ExitUnavailable, "embed.unavailable",
-				"no embedding provider is configured (embed.provider is none)", "")
-			return
-		}
-		emb, err := db.opts.Embedder(ctx, want)
-		if err != nil {
-			db.embErr = err
-			return
-		}
-		got := emb.Model()
-		if got.ID != want.ID || got.Dims != want.Dims || (got.SHA256 != "" && want.SHA256 != "" && got.SHA256 != want.SHA256) {
-			_ = emb.Close()
-			db.embErr = contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
-				fmt.Sprintf("the database was built with %s (%d dimensions) but the local model is %s (%d dimensions)",
-					want.ID, want.Dims, got.ID, got.Dims),
-				"domainforge model pull")
-			return
-		}
-		db.emb = emb
-	})
-	return db.emb, db.embErr
+	db.embMu.Lock()
+	defer db.embMu.Unlock()
+	if db.emb != nil {
+		return db.emb, nil
+	}
+	if db.opts.Embedder == nil {
+		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+			"no embedding provider is configured (embed.provider is none)", "")
+	}
+	if q, d := db.meta[MetaQueryFormat], db.meta[MetaDocumentFormat]; q != embed.QueryFormat || d != embed.DocumentFormat {
+		return nil, contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
+			fmt.Sprintf("the database was embedded with prompts %q / %q, this build uses %q / %q",
+				q, d, embed.QueryFormat, embed.DocumentFormat),
+			"domainforge db pull")
+	}
+	emb, err := db.opts.Embedder(ctx, want)
+	if err != nil {
+		return nil, err
+	}
+	got := emb.Model()
+	if got.ID != want.ID || got.Dims != want.Dims || (got.SHA256 != "" && want.SHA256 != "" && got.SHA256 != want.SHA256) {
+		_ = emb.Close()
+		return nil, contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
+			fmt.Sprintf("the database was built with %s (%d dimensions) but the local model is %s (%d dimensions)",
+				want.ID, want.Dims, got.ID, got.Dims),
+			"domainforge model pull")
+	}
+	db.emb = emb
+	return emb, nil
 }
 
 func (db *DB) vectors(ctx context.Context) ([]idVec, error) {

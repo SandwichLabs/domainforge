@@ -9,6 +9,7 @@
         "label": "OrderStatus",
         "score": 1,
         "signals": [
+          "exact",
           "keyword",
           "semantic"
         ]
@@ -17,17 +18,18 @@
         "id": "schema:orderStatus",
         "kind": "property",
         "label": "orderStatus",
-        "score": 0.984,
+        "score": 1,
         "signals": [
+          "exact",
           "keyword",
           "semantic"
         ]
       },
       {
-        "id": "schema:OrderCancelled",
-        "kind": "member",
-        "label": "OrderCancelled",
-        "score": 0.934,
+        "id": "schema:customer",
+        "kind": "property",
+        "label": "customer",
+        "score": 0.946,
         "signals": [
           "keyword",
           "semantic"

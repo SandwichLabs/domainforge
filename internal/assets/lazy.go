@@ -17,15 +17,25 @@ import (
 func (m *Manager) SchemaDB() core.SchemaDB { return &lazyDB{m: m} }
 
 type lazyDB struct {
-	m    *Manager
-	once sync.Once
-	db   *schemadb.DB
-	err  error
+	m  *Manager
+	mu sync.Mutex
+	db *schemadb.DB
 }
 
+// get opens the database on first use. Only success is cached: in an MCP
+// session an agent that hits db.unavailable can run db_pull and retry.
 func (l *lazyDB) get(ctx context.Context) (*schemadb.DB, error) {
-	l.once.Do(func() { l.db, l.err = l.open(ctx) })
-	return l.db, l.err
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	if l.db != nil {
+		return l.db, nil
+	}
+	db, err := l.open(ctx)
+	if err != nil {
+		return nil, err
+	}
+	l.db = db
+	return db, nil
 }
 
 func (l *lazyDB) open(ctx context.Context) (*schemadb.DB, error) {
@@ -81,6 +91,8 @@ func (l *lazyDB) Tree(ctx context.Context, q core.TreeQuery) (core.SchemaTreeOut
 
 // Close closes the database and unloads the model, if they were opened.
 func (l *lazyDB) Close() error {
+	l.mu.Lock()
+	defer l.mu.Unlock()
 	if l.db == nil {
 		return nil
 	}

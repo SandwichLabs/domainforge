@@ -59,9 +59,11 @@ v1.33.2 with llama.cpp b12283.
 | linux/amd64, Fedora (glibc 2.43), Ryzen AI Max+ 395 | ROCm (auto-detected) | 1.2 GB, 17.0 s | 0.91 s | 17 ms | 5.3 / 11.5 ms | 141 ms |
 | same machine, `KRONK_PROCESSOR=cpu` | CPU | 23 MB (57 MB unpacked), 3.3 s | 0.59 s | 8 ms | 20.6 / 22.3 ms | 174 ms |
 | linux/amd64, Ubuntu 24.04, GitHub runner (glibc 2.39) | CPU | 23 MB, 1.4 s | 1.5 s | 87 ms | 88 / 93 ms | 1.3 s |
-| linux/amd64, Ubuntu 26.04 container, GitHub runner | CPU | 23 MB, 1.3 s | failed: `libgomp.so.1` missing | | | |
+| linux/amd64, Ubuntu 26.04 container, GitHub runner | CPU | 23 MB, 1.3 s | failed without `libgomp1` installed | | | |
+| same, with `libgomp1` | CPU | | 1.5 s | 89 ms | 127 / 143 ms | 1.4 s |
 | darwin/arm64, macOS 15, GitHub runner | Metal (auto-detected) | 1.4 s | 24.3 s | 7.8 s | 7.8 / 8.6 s | 77 s |
 | darwin/arm64, macOS 15, GitHub runner | CPU | 1.3 s | 23.4 s | 8.1 s | 7.6 / 8.4 s | 77 s |
+| same, second run | CPU | | 27.8 s | 6.3 s | 7.5 / 8.9 s | 76 s |
 
 Rankings were identical on every platform and backend that ran. Top hit was right for 5 of 6
 queries: "the company that sells the goods" ranked `schema:Product` above
@@ -75,10 +77,11 @@ queries: "the company that sells the goods" ranked `schema:Product` above
   (`libgomp.so.1`). Desktop Linux installs usually have it; minimal
   containers do not. DomainForge should name the package (`libgomp1`) when
   the library fails to load.
-- **macOS works but is unmeasured.** It ran on both backends with correct
-  rankings, but GitHub's macOS VMs took 8 s a query either way, against
-  88 ms on the 2-core Linux runner. That points at the virtualised runner,
-  not Kronk. A real Mac run is still needed for latency.
+- **macOS latency is an open risk.** It ran on both backends, three times,
+  with correct rankings, but took 6–9 s a query and over 20 s to initialise,
+  against 70–130 ms on the 2-core Linux runners. The virtualised runner is a
+  likely cause but this is unproven: run `task spike:kronk` on a real Mac
+  before relying on semantic search there.
 
 - In-process embedding works without cgo, and a query costs about 20 ms on CPU,
   so semantic search adds little to a CLI call once the model is loaded.

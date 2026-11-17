@@ -63,3 +63,11 @@ func TestSchemaShowSuggestsReplacement(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{"domainforge schema show schema:paymentDueDate", "domainforge schema tree schema:paymentDue"}, res.Next)
 }
+
+func TestAssetOpsWithoutAssetsAreUnavailable(t *testing.T) {
+	_, err := DBStatus().Run(context.Background(), Deps{}, EmptyIn{})
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+	assert.Equal(t, "assets.unavailable", contract.ProblemsOf(err)[0].Code)
+	_, err = ModelPull().Run(context.Background(), Deps{}, EmptyIn{})
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+}
