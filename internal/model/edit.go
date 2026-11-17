@@ -481,8 +481,10 @@ func Locate(p *Project, frag string) (Located, bool) {
 	if frag == "" {
 		return Located{}, false
 	}
-	for _, c := range claims(p) {
-		if *c.id == frag && c.what != "the project" {
+	cs := claims(p)
+	lost := losers(cs) // a copy's element is not the one its identity names
+	for _, c := range cs {
+		if *c.id == frag && c.what != "the project" && !lostID(lost, c.id) {
 			return located(c.ref), true
 		}
 	}

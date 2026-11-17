@@ -60,9 +60,15 @@ func idSource(d Deps) model.IDs {
 // the one the project pins, unknown terms are warnings, not errors, and one
 // model.schema_version_mismatch warning says why.
 func validateProject(ctx context.Context, d Deps, p *model.Project) []contract.Problem {
+	return validateWith(ctx, d, p, nil)
+}
+
+// validateWith is validateProject sharing rule case outcomes through
+// cases (edit's before and after: each unchanged case runs once).
+func validateWith(ctx context.Context, d Deps, p *model.Project, cases *model.CaseMemo) []contract.Problem {
 	lookup, set := schemaLookup(ctx, d, p)
 	version := set.Version
-	probs := model.Validate(ctx, p, model.Options{Schema: lookup, Expressions: expressions(d)})
+	probs := model.Validate(ctx, p, model.Options{Schema: lookup, Expressions: expressions(d), RuleBudget: d.RuleBudget, Cases: cases})
 	if lookup == nil || version == "" || p.SchemaorgVersion == "" || version == p.SchemaorgVersion {
 		return append(probs, outOfDomain(p, set)...)
 	}

@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"slices"
+	"strings"
 	"time"
 )
 
@@ -28,6 +29,49 @@ func NewScopeFor(exprs Expressions, objects map[string][]ExprField) (*Scope, err
 		return nil, fmt.Errorf("build the expression scope: %w", err)
 	}
 	return &Scope{engine: sc, objects: objects}, nil
+}
+
+// typesKey describes the types an expression over vars sees: each
+// variable's type and, for every object type it can reach, its fields.
+// Two expressions with one source and one typesKey compile alike.
+func (s *Scope) typesKey(vars []ExprVar) string {
+	var b strings.Builder
+	seen := map[string]bool{}
+	var queue []string
+	var walk func(t ExprType)
+	walk = func(t ExprType) {
+		b.WriteString(t.Kind)
+		switch {
+		case t.Elem != nil:
+			b.WriteByte('(')
+			walk(*t.Elem)
+			b.WriteByte(')')
+		case t.Kind == ExprObject:
+			b.WriteString("(" + t.Object + ")")
+			if !seen[t.Object] {
+				seen[t.Object] = true
+				queue = append(queue, t.Object)
+			}
+		}
+	}
+	for _, v := range vars {
+		b.WriteString(v.Name + ":")
+		walk(v.Type)
+		b.WriteByte(';')
+	}
+	for len(queue) > 0 {
+		name := queue[0]
+		queue = queue[1:]
+		fs, ok := s.objects[name]
+		fmt.Fprintf(&b, "|%s %v{", name, ok)
+		for _, f := range fs {
+			b.WriteString(f.Name + ":")
+			walk(f.Type)
+			b.WriteByte(';')
+		}
+		b.WriteByte('}')
+	}
+	return b.String()
 }
 
 // Check is a compiled expression with the types of its variables.

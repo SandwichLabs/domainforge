@@ -267,3 +267,71 @@ func TestSave_CaseInsensitiveDiskKeepsFilesWhoseNameOnlyChangesCase(t *testing.T
 		assert.Equal(t, []string{want}, ops(ch))
 	}
 }
+
+// A copy and its original both renamed and moved by hand: nothing says
+// which is the copy, so the first in directory order keeps the identity,
+// and the warning names both files and how to choose the other.
+func TestResolve_UndecidedCopyNamesBothFiles(t *testing.T) {
+	_, tree := loadExample(t)
+	const orderFile = "contexts/ordering/objects/order.yaml"
+	src := tree[orderFile]
+	delete(tree, orderFile)
+	tree["contexts/ordering/objects/invoice.yaml"] = strings.Replace(src, "name: Order\n", "name: Invoice\n", 1)
+	tree["contexts/ordering/objects/purchase-order.yaml"] = strings.Replace(src, "name: Order\n", "name: PurchaseOrder\n", 1)
+	p, err := Load(newMemFS(tree))
+	require.NoError(t, err)
+	var found bool
+	for _, pr := range Resolve(p).Problems() {
+		if pr.Code == CodeDuplicateID && strings.HasPrefix(pr.Message, "object PurchaseOrder ") {
+			found = true
+			assert.Contains(t, pr.Message, "which object Invoice (contexts/ordering/objects/invoice.yaml) keeps")
+			assert.Equal(t, "domainforge fmt; if object PurchaseOrder is the original, first remove the meta: block from contexts/ordering/objects/invoice.yaml, the copy", pr.Hint)
+		}
+	}
+	assert.True(t, found)
+}
+
+// When the files guess wrong which is the copy, the warning on the loser
+// still says how to choose it: the escape is offered whenever the two are
+// in different files, and order.yaml matches …/Order whatever its case.
+func TestResolve_DuplicateIDHintOffersTheOtherChoice(t *testing.T) {
+	const dir = "contexts/ordering/objects/"
+	cases := []struct {
+		name          string
+		files         map[string]string // file -> name: Order becomes
+		loser, keeper string            // the loser's object name, the keeper's file
+	}{
+		// The original moved and renamed by hand; the copy stayed in order.yaml.
+		{"original moved", map[string]string{"order.yaml": "Invoice", "purchase-order.yaml": "PurchaseOrder"}, "PurchaseOrder", "order.yaml"},
+		// The original renamed in place; a backup still named Order.
+		{"backup named Order", map[string]string{"order.yaml": "PurchaseOrder", "order-backup.yaml": "Order"}, "PurchaseOrder", "order-backup.yaml"},
+		// Order.yaml is the file …/Order names on a caseless disk (Invoice.yaml
+		// sorts first, so directory order alone would keep the copy).
+		{"file name case", map[string]string{"Order.yaml": "PurchaseOrder", "Invoice.yaml": "Invoice"}, "Invoice", "Order.yaml"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			_, tree := loadExample(t)
+			src := tree[dir+"order.yaml"]
+			delete(tree, dir+"order.yaml")
+			for f, name := range tc.files {
+				tree[dir+f] = strings.Replace(src, "name: Order\n", "name: "+name+"\n", 1)
+			}
+			p, err := Load(newMemFS(tree))
+			require.NoError(t, err)
+			var found bool
+			for _, pr := range Resolve(p).Problems() {
+				if pr.Code != CodeDuplicateID {
+					continue
+				}
+				assert.True(t, strings.HasPrefix(pr.Message, "object "+tc.loser+" ") || !strings.HasPrefix(pr.Message, "object "), pr.Message)
+				if strings.HasPrefix(pr.Message, "object "+tc.loser+" ") {
+					found = true
+					assert.Contains(t, pr.Message, "("+dir+tc.keeper+") keeps")
+					assert.Equal(t, "domainforge fmt; if object "+tc.loser+" is the original, first remove the meta: block from "+dir+tc.keeper+", the copy", pr.Hint)
+				}
+			}
+			assert.True(t, found)
+		})
+	}
+}

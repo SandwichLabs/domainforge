@@ -148,13 +148,17 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	// A copied file's elements give up the identities they copied now,
 	// while their meta URIs still say which element is the copy.
 	model.ReleaseCopiedIDs(p)
+	// The before and after validations share rule case outcomes: a case
+	// the change left alone runs once, and the two agree on it (not run
+	// included, when the time budget runs out).
+	cases := model.NewCaseMemo()
 	if !opts.all {
 		model.RefreshURIs(p)
 		if err := model.AssignIDs(p, idSource(d)); err != nil {
 			return nil, err
 		}
 		base = model.Clone(p)
-		before = validateProject(ctx, d, base)
+		before = validateWith(ctx, d, base, cases)
 	}
 	if err := change(p); err != nil {
 		return nil, err
@@ -163,7 +167,7 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	if err := model.AssignIDs(p, idSource(d)); err != nil {
 		return nil, err
 	}
-	after := validateProject(ctx, d, p)
+	after := validateWith(ctx, d, p, cases)
 	if opts.extra != nil {
 		after = append(opts.extra(), after...)
 	}
@@ -367,6 +371,15 @@ func newProblems(before, after []contract.Problem, r *renaming) []contract.Probl
 			return p.Code + "\x00#" + model.Fragment(p.URI) + "\x00" + msg
 		}
 		return p.Code + "\x00" + p.URI + "\x00" + p.Message
+	}
+	// The rule.unchecked that counts the cases the time budget did not
+	// reach: a change of the count is not a new problem.
+	plainKey := key
+	key = func(p contract.Problem) string {
+		if p.Code == model.CodeRuleUnchecked && strings.HasSuffix(p.Message, model.BudgetRanOut) {
+			return p.Code + "\x00" + model.BudgetRanOut
+		}
+		return plainKey(p)
 	}
 	seen := map[string]int{}
 	for _, p := range before {

@@ -2,7 +2,10 @@ package model
 
 import (
 	"context"
+	"crypto/sha256"
 	"fmt"
+	"io"
+	"maps"
 	"math"
 	"regexp"
 	"slices"
@@ -201,18 +204,18 @@ type ruleAt struct {
 // whose own meta URI names it with that ID in its object (the oldest of
 // them), else the first with an identity of its own, else the first. Each gets its own next free
 // ID as its fix; it returns the ID after the last one handed out.
-func (v *validator) duplicateRuleIDs(id string, group []ruleAt, lost map[*string]bool, next string) string {
+func (v *validator) duplicateRuleIDs(id string, group []ruleAt, lost map[*string]claim, next string) string {
 	keep := -1
 	for i, g := range group {
 		// Of the rules whose meta URI names them, the oldest (ULIDs sort by
 		// the time they were minted) keeps the ID: a copy is minted later.
-		if IsULID(g.r.UID) && !lost[&g.r.UID] && uriPath(g.r.URI) == Kebab(g.c.Name)+"/"+g.o.Name+"/rule:"+id &&
+		if IsULID(g.r.UID) && !lostID(lost, &g.r.UID) && uriPath(g.r.URI) == Kebab(g.c.Name)+"/"+g.o.Name+"/rule:"+id &&
 			(keep < 0 || g.r.UID < group[keep].r.UID) {
 			keep = i
 		}
 	}
 	for i, g := range group {
-		if keep < 0 && IsULID(g.r.UID) && !lost[&g.r.UID] {
+		if keep < 0 && IsULID(g.r.UID) && !lostID(lost, &g.r.UID) {
 			keep = i
 		}
 	}
@@ -224,7 +227,7 @@ func (v *validator) duplicateRuleIDs(id string, group []ruleAt, lost map[*string
 		// A copy's rule shares the original's identity until fmt gives it
 		// its own; then it can be renamed by its URI.
 		hint := "domainforge fmt, then domainforge validate (its hint names the rename)"
-		if IsULID(g.r.UID) && !lost[&g.r.UID] {
+		if IsULID(g.r.UID) && !lostID(lost, &g.r.UID) {
 			hint = "domainforge rename " + RuleURI(v.p, g.c, g.o, g.r) + " " + next
 			next = bumpRuleID(next)
 		}
@@ -690,7 +693,8 @@ func (v *validator) checkRuleLinks(c *Context, o *Object) {
 
 // checkExpressions type-checks every rule and guard and runs every rule's
 // tests, or warns once that they could not be checked.
-func (v *validator) checkExpressions(ctx context.Context, exprs Expressions) {
+func (v *validator) checkExpressions(ctx context.Context, opts Options) {
+	exprs := opts.Expressions
 	if !hasExpressions(v.p) {
 		return
 	}
@@ -703,13 +707,25 @@ func (v *validator) checkExpressions(ctx context.Context, exprs Expressions) {
 		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "", "rule and guard expressions were not checked: %v", err)
 		return
 	}
-	// One deadline over every rule's cases, on top of each evaluation's.
-	ctx, cancel := context.WithTimeout(ctx, ValidateTimeout)
+	// One budget over every rule's cases, on top of each evaluation's
+	// own limit. Cases it does not reach are not run (and not failed).
+	budget := opts.RuleBudget
+	if budget <= 0 {
+		budget = ValidateTimeout
+	}
+	parent := ctx
+	ctx, cancel := context.WithTimeout(ctx, budget)
 	defer cancel()
+	// Without a memo to share, one for this validation still runs each
+	// distinct case once.
+	rc := &caseRun{memo: opts.Cases}
+	if rc.memo == nil {
+		rc.memo = NewCaseMemo()
+	}
 	for _, c := range v.p.Contexts {
 		for _, o := range c.Objects {
 			for _, r := range o.Rules {
-				v.checkRule(ctx, sc, c, o, r)
+				v.checkRule(ctx, sc, rc, c, o, r)
 			}
 			for _, m := range o.Machines {
 				for _, t := range m.Transitions {
@@ -723,10 +739,112 @@ func (v *validator) checkExpressions(ctx context.Context, exprs Expressions) {
 			}
 		}
 	}
+	if rc.unrun > 0 {
+		why := BudgetRanOut
+		if parent.Err() != nil {
+			why = "the validation was cancelled" // by its caller, not the budget
+		}
+		v.add(CodeRuleUnchecked, contract.SeverityWarning, "", "domainforge rule test <rule-id>",
+			"%d rule %s not run: %s", rc.unrun, plural(rc.unrun, "case", "cases"), why)
+	}
 }
 
 // ValidateTimeout bounds evaluating every rule's cases in one validation.
 const ValidateTimeout = 30 * time.Second
+
+// BudgetRanOut ends the rule.unchecked warning that counts the rule cases
+// a validation did not run.
+const BudgetRanOut = "the validation time budget ran out"
+
+// CaseMemo remembers rule case outcomes across validations (Options.Cases):
+// keyed by the case's payload (type-tagged: 2 is not 2.0), its rule's
+// expression and the types the expression sees, so a case that did not
+// change gives the same outcome without being run again. Only outcomes of
+// cases that ran are kept: a case one validation's budget did not reach
+// runs in the next, within that one's budget. It is not safe for
+// concurrent use.
+type CaseMemo struct {
+	outcomes map[[sha256.Size]byte]caseOutcome
+}
+
+// NewCaseMemo returns an empty memo.
+func NewCaseMemo() *CaseMemo { return &CaseMemo{outcomes: map[[sha256.Size]byte]caseOutcome{}} }
+
+type caseOutcome struct {
+	res, error string
+}
+
+// caseRun runs one validation's rule cases, each distinct one once.
+type caseRun struct {
+	memo  *CaseMemo
+	unrun int
+}
+
+// run runs case t of a rule (expression src, its variables' types
+// types), or returns ran false when the validation's budget (ctx) ran out
+// before or while it ran. A case that exceeds its own limit still fails.
+func (rc *caseRun) run(ctx context.Context, e *Check, t *RuleTest, types, src string) (TestResult, bool) {
+	h := sha256.New()
+	h.Write([]byte(types + "\x00" + src + "\x00"))
+	memo := writeTagged(h, t.Payload)
+	var key [sha256.Size]byte
+	h.Sum(key[:0])
+	if o, ok := rc.memo.outcomes[key]; ok && memo {
+		return TestResult{Name: t.Name, Expect: t.Expect, Result: o.res, Error: o.error, OK: o.res == t.Expect}, true
+	}
+	if ctx.Err() != nil {
+		return TestResult{}, false
+	}
+	res := RunTest(ctx, e, t)
+	if res.Result == ResultError && ctx.Err() != nil {
+		return TestResult{}, false // cut short by the budget, not by its own limit
+	}
+	if memo {
+		rc.memo.outcomes[key] = caseOutcome{res: res.Result, error: res.Error}
+	}
+	return res, true
+}
+
+// writeTagged writes a payload value to w with its type: 2 and 2.0 differ
+// (an int and a double evaluate differently), as do "2" and 2. It returns
+// false for a value of no payload type, which is then not remembered.
+func writeTagged(w io.Writer, v any) bool {
+	switch x := v.(type) {
+	case nil:
+		_, _ = io.WriteString(w, "n;")
+	case bool:
+		_, _ = fmt.Fprintf(w, "b%t;", x)
+	case string:
+		_, _ = fmt.Fprintf(w, "s%d:%s;", len(x), x)
+	case int:
+		_, _ = fmt.Fprintf(w, "i%d;", x)
+	case int64:
+		_, _ = fmt.Fprintf(w, "i%d;", x)
+	case float64:
+		_, _ = fmt.Fprintf(w, "f%x;", math.Float64bits(x))
+	case []any:
+		_, _ = fmt.Fprintf(w, "l%d[", len(x))
+		for _, e := range x {
+			if !writeTagged(w, e) {
+				return false
+			}
+		}
+		_, _ = io.WriteString(w, "]")
+	case map[string]any:
+		keys := slices.Sorted(maps.Keys(x))
+		_, _ = fmt.Fprintf(w, "m%d{", len(x))
+		for _, k := range keys {
+			_, _ = fmt.Fprintf(w, "%d:%s=", len(k), k)
+			if !writeTagged(w, x[k]) {
+				return false
+			}
+		}
+		_, _ = io.WriteString(w, "}")
+	default:
+		return false
+	}
+	return true
+}
 
 // hasExpressions reports whether any rule or guard has an expression.
 func hasExpressions(p *Project) bool {
@@ -746,17 +864,22 @@ func hasExpressions(p *Project) bool {
 }
 
 // checkRule type-checks a rule and runs its tests.
-func (v *validator) checkRule(ctx context.Context, sc *Scope, c *Context, o *Object, r *Rule) {
+func (v *validator) checkRule(ctx context.Context, sc *Scope, rc *caseRun, c *Context, o *Object, r *Rule) {
 	if r.Expression == "" {
 		return
 	}
-	e, issues := sc.Compile(RuleVars(v.r, c, o), r.Expression)
+	vars := RuleVars(v.r, c, o)
+	e, issues := sc.Compile(vars, r.Expression)
 	if v.typeErrors(ruleLoc(c, o, r), "rule "+r.ID, issues, "domainforge rule edit "+r.ID+" --expression '…'") {
 		return
 	}
 	self := ExprType{Kind: ExprObject, Object: c.Name + "." + o.Name}
+	types := sc.typesKey(vars)
 	for i, t := range r.Tests {
-		if res := RunTest(ctx, e, t); !res.OK {
+		res, ran := rc.run(ctx, e, t, types, r.Expression)
+		if !ran {
+			rc.unrun++
+		} else if !res.OK {
 			v.add(CodeRuleTestFailed, contract.SeverityError, ruleLoc(c, o, r), "domainforge rule test "+r.ID,
 				"rule %s: test %s expects %s but %s", r.ID, testLabel(t, i), t.Expect, res.Describe())
 		}

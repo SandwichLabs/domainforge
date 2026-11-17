@@ -147,9 +147,11 @@ func (r *Resolution) index() {
 			r.warn(CodeInvalidID, c.pos, c.elem,
 				fmt.Sprintf("%s has the identity %q, which is not a ULID; it gets a new one on the next write", c.what, Fragment(c.uri)), fmtHint)
 		case *c.id == "":
-		case lost[c.id]:
+		case lostID(lost, c.id):
+			k := lost[c.id]
 			r.warn(CodeDuplicateID, c.pos, c.elem,
-				fmt.Sprintf("%s has the identity %s, which another element already has (a copied file?); it gets a new one on the next write", c.what, *c.id), fmtHint)
+				fmt.Sprintf("%s (%s) has the identity %s, which %s (%s) keeps (a copied file?); it gets a new one on the next write",
+					c.what, c.pos.File, *c.id, k.what, k.pos.File), duplicateHint(c, k))
 		default:
 			r.byID[*c.id] = c.ref
 		}
@@ -172,6 +174,17 @@ func (r *Resolution) index() {
 			r.reqs[q.ID] = q
 		}
 	}
+}
+
+// duplicateHint is the hint on a meta.duplicate_id warning: fmt, which
+// keeps the identity with k. Which of the two is the copy is a guess from
+// the files (see losers), so when they are in different files the hint
+// also says how to choose the other.
+func duplicateHint(c, k claim) string {
+	if k.pos.File == "" || c.pos.File == "" || k.pos.File == c.pos.File {
+		return fmtHint
+	}
+	return fmt.Sprintf("%s; if %s is the original, first remove the meta: block from %s, the copy", fmtHint, c.what, k.pos.File)
 }
 
 // checkElementURIs warns when a context or object URI path no longer matches
