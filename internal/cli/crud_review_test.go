@@ -376,3 +376,90 @@ func TestEdit_NoFalsePositives(t *testing.T) {
 		cleanAfter(t, p)
 	}
 }
+
+// A project with a structural problem written by hand can be repaired by
+// the edit that fixes it; the full plan is written, gated on the result.
+func TestEdit_RepairsStructuralProblems(t *testing.T) {
+	const money = "contexts/ordering/objects/money.yaml"
+	cases := []struct {
+		name  string
+		edits [][3]string
+		files map[string]string
+		args  []string
+		gone  string
+	}{
+		{"reserved name, rename", [][3]string{{money, "name: Money\n", "name: string\n"}}, nil,
+			[]string{"object", "rename", "Ordering.string", "Cash"}, ""},
+		{"reserved name, rm", [][3]string{{money, "name: Money\n", "name: string\n"}}, nil,
+			[]string{"object", "rm", "Ordering.string", "--yes"}, "string"},
+		{"invalid name, rename by URI", [][3]string{{money, "name: Money\n", "name: \"bad name\"\n"}}, nil,
+			[]string{"object", "rename", "df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6", "Cash"}, ""},
+		{"two files for one name", nil, map[string]string{"contexts/ordering/objects/order_line.yaml": "name: Order_Line\nkind: value_object\n"},
+			[]string{"object", "rename", "Ordering.Order_Line", "Thing"}, ""},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := handEdited(t, tc.edits)
+			for rel, content := range tc.files {
+				writeFile(t, filepath.Join(p.dir, rel), content)
+			}
+			r := p.run("validate", "--json")
+			require.Equal(t, contract.ExitInvalid, r.code, "broken first: %s", r.stdout)
+			r = p.run(append(tc.args, "--json")...)
+			require.Equal(t, contract.ExitOK, r.code, r.stdout)
+			r = p.run("validate", "--json")
+			for _, code := range problemCodes(envelope(t, r).Problems) {
+				assert.NotContains(t, []string{"model.reserved_name", "model.invalid_name", "model.duplicate_name", "meta.duplicate_id"}, code)
+			}
+		})
+	}
+}
+
+// Swapped names and a copied file move identities between files: an edit
+// writes the full plan (model.normalised) instead of narrowing, and fmt
+// and apply keep every element too.
+func TestEdit_IdentityChangesAreNotNarrowed(t *testing.T) {
+	const money, customer = "contexts/ordering/objects/money.yaml", "contexts/ordering/objects/customer.yaml"
+	swap := func(t *testing.T) *project {
+		return handEdited(t, [][3]string{{customer, "name: Customer\n", "name: Money\n"}, {money, "name: Money\n", "name: Customer\n"}})
+	}
+	copied := func(t *testing.T) *project {
+		p := example(t)
+		data, err := os.ReadFile(filepath.Join(p.dir, money))
+		require.NoError(t, err)
+		writeFile(t, filepath.Join(p.dir, "contexts/ordering/objects/cash.yaml"), strings.Replace(string(data), "name: Money\n", "name: Cash\n", 1))
+		return p
+	}
+	chain := func(t *testing.T) *project {
+		return handEdited(t, [][3]string{{customer, "name: Customer\n", "name: Client\n"}, {money, "name: Money\n", "name: Customer\n"}})
+	}
+	for name, setup := range map[string]func(*testing.T) *project{"swap": swap, "copy": copied, "chain": chain} {
+		t.Run(name+" edit", func(t *testing.T) {
+			p := setup(t)
+			r := p.run("term", "add", "Zed", "--json")
+			require.Equal(t, contract.ExitOK, r.code, r.stdout)
+			assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.normalised")
+			cleanAfter(t, p)
+		})
+		t.Run(name+" fmt", func(t *testing.T) {
+			p := setup(t)
+			r := p.run("fmt", "--json")
+			require.Equal(t, contract.ExitOK, r.code, r.stdout)
+			cleanAfter(t, p)
+		})
+		t.Run(name+" export then apply", func(t *testing.T) {
+			p := setup(t)
+			if name == "copy" {
+				// An export of an unfixed copy carries one fragment twice,
+				// which apply refuses (as since S2): fmt first, as validate's
+				// meta.duplicate_id hint says.
+				require.Equal(t, contract.ExitOK, p.run("fmt").code)
+			}
+			doc := p.run("export")
+			require.Equal(t, contract.ExitOK, doc.code, doc.stderr)
+			p.stdin = doc.stdout
+			r := p.run("apply", "-f", "-", "--json")
+			require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		})
+	}
+}

@@ -122,22 +122,28 @@ behave alike:
 - **An edit writes only the files its own change touches** when what else
   is pending is content only. The project is first normalised in memory
   (identities for elements without one, meta URIs refreshed) and planned.
-  If that plan only updates files in place (a comment written by hand, a
-  field with no identity yet, a reference to an element renamed by hand
-  whose file was renamed too), only files whose outcome differs between it
+  If that plan only updates files in place, each file keeping its element
+  (a comment written by hand, a field with no identity yet, a reference to
+  an element renamed by hand whose file was renamed too), only files whose outcome differs between it
   and the plan after the change are written (and any file that newly
   writes an identity a written file refers to); the rest is left for `fmt`
   and reported once as `model.pending_fmt` (info, hint `domainforge fmt`).
-  If it creates, deletes or moves a file (a rename by hand, a file added by
-  hand), the edit writes the whole normalisation with its change, as `fmt`
-  would, and reports `model.normalised` (info) listing the extra files.
+  If it creates, deletes or moves a file, or moves an identity between
+  files (a rename or swap by hand, a copied or added file), the edit writes
+  the whole normalisation with its change, as `fmt` would, and reports
+  `model.normalised` (info) listing the extra files. If the project has a
+  structural problem (a reserved or invalid name, two files for one name),
+  the edit that fixes it writes the whole changed model, gated as usual on
+  the result; an unrelated edit is refused until it is fixed.
   Stale names in references are left for `fmt` either way.
 - **Safety net.** Before writing, an edit loads its planned result in
   memory. It is refused with `model.conflict` (exit 5, hint `domainforge
   fmt`) and nothing is written if an element the files held would be lost
   though the change kept it, an element the change removed would remain, or
   the files would gain a structural problem (a duplicate name or identity,
-  a file that does not read) they do not have now.
+  a file that does not read) they do not have now. `apply` and `fmt` get
+  the same check without the removal case: no element on disk may
+  disappear and no structural problem may appear.
 - **`action`** says whether the change altered the model: `unchanged` when
   it did not (an add with `--if-not-exists` of an existing element, an edit
   to the current values), whatever else is pending.

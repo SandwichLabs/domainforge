@@ -910,7 +910,14 @@ func renderField(f *Field) *yaml.Node {
 // load baseline keeps the old hash of every file it leaves alone.
 func Narrow(ch, base *Changes) (out *Changes, incidental []string, narrowed bool) {
 	kept, left := splitIncidental(ch, base)
-	if !slices.ContainsFunc(base.Files, func(c Change) bool { return c.Op != OpUpdate }) {
+	// Content only: every base change updates a file in place, and the file
+	// still holds the same element (swapped names keep their files but
+	// trade identities).
+	contentOnly := !slices.ContainsFunc(base.Files, func(c Change) bool {
+		was := ownFragment(c.Old) // none: written by hand, given one now
+		return c.Op != OpUpdate || (was != "" && was != ownFragment(c.Data))
+	})
+	if contentOnly {
 		kept, left = pullIn(kept, left)
 		narrowed = true
 	}
@@ -988,6 +995,18 @@ func pullIn(kept, left []Change) ([]Change, []Change) {
 	}
 	slices.SortFunc(kept, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	return kept, left
+}
+
+// ownURIRE matches a file's own meta URI: meta.uri, indented once.
+var ownURIRE = regexp.MustCompile(`(?m)^  uri: (\S+)`)
+
+// ownFragment is the identity a model file's meta.uri gives its element,
+// or "" when it has none.
+func ownFragment(data []byte) string {
+	if m := ownURIRE.FindSubmatch(data); m != nil {
+		return Fragment(string(m[1]))
+	}
+	return ""
 }
 
 // fragmentRE matches the ULID fragment of a meta URI.

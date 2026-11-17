@@ -87,6 +87,23 @@ func TestCheckWrite_SafetyNet(t *testing.T) {
 		assert.Contains(t, contract.ProblemsOf(err)[0].Message, "object Cash")
 		assert.Equal(t, "domainforge fmt", contract.ProblemsOf(err)[0].Hint)
 	})
+	t.Run("apply and fmt: nothing may disappear", func(t *testing.T) {
+		files, p, onDisk, _, blocking := setup(t, true)
+		ch, err := model.Plan(p, files)
+		require.NoError(t, err)
+		require.NoError(t, checkWrite(files, ch, onDisk, nil, nil, blocking))
+		broken := *ch
+		broken.Files = nil
+		for _, c := range ch.Files {
+			if c.Op == model.OpMove { // the move's delete without its write
+				c.Op, c.Path, c.Data = model.OpDelete, c.From, nil
+			}
+			broken.Files = append(broken.Files, c)
+		}
+		err = checkWrite(files, &broken, onDisk, nil, nil, blocking)
+		require.Error(t, err)
+		assert.Contains(t, contract.ProblemsOf(err)[0].Message, "object Cash")
+	})
 	t.Run("removed but still there", func(t *testing.T) {
 		files, p, onDisk, before, blocking := setup(t, false)
 		ordering := model.ContextNamed(p, "Ordering")

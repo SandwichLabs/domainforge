@@ -143,7 +143,8 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	var before []contract.Problem
 	onDisk := model.Identities(p) // the identities the files hold now
 	// Structural problems the files already have; a write must not add any.
-	onDiskBlocking := blockingKeys(model.Validate(ctx, p, model.Options{}))
+	onDiskProblems := model.Validate(ctx, p, model.Options{})
+	onDiskBlocking := blockingKeys(onDiskProblems)
 	if !opts.all {
 		model.RefreshURIs(p)
 		if err := model.AssignIDs(p, idSource(d)); err != nil {
@@ -174,33 +175,20 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	if err != nil {
 		return nil, err
 	}
-	if base != nil {
-		baseCh, err := model.Plan(base, files)
-		if err != nil {
+	switch {
+	case base != nil:
+		var info []contract.Problem
+		if ch, info, err = narrowPlan(files, ch, base, onDiskProblems); err != nil {
 			return nil, err
 		}
-		var incidental []string
-		var narrowed bool
-		ch, incidental, narrowed = model.Narrow(ch, baseCh)
-		switch {
-		case len(incidental) == 0:
-		case narrowed:
-			n := len(incidental)
-			introduced = append(introduced, contract.Problem{
-				Code: CodePendingFmt, Severity: contract.SeverityInfo,
-				Message: fmt.Sprintf("%d other %s would change on a full write (hand edits, missing identities or stale names); this edit leaves %s alone",
-					n, plural(n, "file", "files"), plural(n, "it", "them")),
-				Hint: "domainforge fmt",
-			})
-		default:
-			n := len(incidental)
-			introduced = append(introduced, contract.Problem{
-				Code: CodeNormalised, Severity: contract.SeverityInfo,
-				Message: fmt.Sprintf("the project had changes that move files (a rename by hand, or a file added by hand), so this edit also wrote them, as fmt would: %s %s",
-					plural(n, "file", "files"), strings.Join(incidental, ", ")),
-			})
-		}
+		introduced = append(introduced, info...)
 		if err := checkWrite(files, ch, onDisk, model.Identities(base), model.Identities(p), onDiskBlocking); err != nil {
+			return nil, err
+		}
+	default:
+		// apply and fmt: no element may disappear (they never remove one)
+		// and no structural problem may appear.
+		if err := checkWrite(files, ch, onDisk, nil, nil, onDiskBlocking); err != nil {
 			return nil, err
 		}
 	}
@@ -231,12 +219,55 @@ confirmed:
 	return e, nil
 }
 
+// narrowPlan narrows an edit's plan to the files its change touches, when
+// the pending normalisation of base is content-only (model.Narrow), and
+// returns the info problem that says what it left out or wrote besides.
+// The normalised base may not plan at all: the project has a structural
+// problem (a reserved or invalid name, two files for one name) that this
+// edit may be the fix for. Then nothing is narrowed: the changed model,
+// already gated on its own problems, is written whole. A copied file (a
+// duplicate identity) is not narrowed either: its fix moves an identity
+// between files.
+func narrowPlan(files Files, ch *model.Changes, base *model.Project, onDisk []contract.Problem) (*model.Changes, []contract.Problem, error) {
+	baseCh, err := model.Plan(base, files)
+	if err != nil {
+		if contract.ExitCode(err) != contract.ExitInvalid {
+			return nil, nil, err
+		}
+		return ch, nil, nil
+	}
+	out, incidental, narrowed := model.Narrow(ch, baseCh)
+	if hasDuplicateIDs(onDisk) {
+		out, narrowed = ch, false
+	}
+	n := len(incidental)
+	switch {
+	case n == 0:
+		return out, nil, nil
+	case narrowed:
+		return out, []contract.Problem{{
+			Code: CodePendingFmt, Severity: contract.SeverityInfo,
+			Message: fmt.Sprintf("%d other %s would change on a full write (hand edits, missing identities or stale names); this edit leaves %s alone",
+				n, plural(n, "file", "files"), plural(n, "it", "them")),
+			Hint: "domainforge fmt",
+		}}, nil
+	}
+	return out, []contract.Problem{{
+		Code: CodeNormalised, Severity: contract.SeverityInfo,
+		Message: fmt.Sprintf("the project had changes by hand that move files or identities (a rename, a copied or added file), so this edit also wrote them, as fmt would: %s %s",
+			plural(n, "file", "files"), strings.Join(incidental, ", ")),
+	}}, nil
+}
+
 // checkWrite is the safety net under every edit: the planned write is
 // loaded in memory first, and refused (model.conflict, hint fmt) when
 //   - an element the files held is gone, though the change kept it;
 //   - an element the change removed is still there;
 //   - it has a structural problem (a duplicate name or identity, a file
 //     that does not read) the files did not have.
+//
+// kept nil means every element is kept (apply, fmt), and before nil skips
+// the removal check.
 func checkWrite(files Files, ch *model.Changes, onDisk, before, kept map[string]string, onDiskBlocking map[string]bool) error {
 	sim, err := ch.Simulate(files)
 	if err != nil {
@@ -245,7 +276,7 @@ func checkWrite(files Files, ch *model.Changes, onDisk, before, kept map[string]
 	have := model.Identities(sim)
 	var lost, stays []string
 	for id, label := range onDisk {
-		if _, ok := kept[id]; ok {
+		if _, ok := kept[id]; ok || kept == nil {
 			if _, ok := have[id]; !ok {
 				lost = append(lost, label)
 			}
@@ -273,6 +304,13 @@ func checkWrite(files Files, ch *model.Changes, onDisk, before, kept map[string]
 		}
 	}
 	return nil
+}
+
+// hasDuplicateIDs reports whether two elements share an identity (a copied
+// file): its fix moves an identity between files, which narrowing cannot
+// follow.
+func hasDuplicateIDs(ps []contract.Problem) bool {
+	return slices.ContainsFunc(ps, func(p contract.Problem) bool { return p.Code == model.CodeDuplicateID })
 }
 
 func refuseWrite(why string) error {
