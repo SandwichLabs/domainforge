@@ -80,6 +80,9 @@ func (d decoder) parse(data []byte) *yaml.Node {
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
 		return nil
 	}
+	if !d.scalarAliasesOnly(doc.Content[0]) {
+		return nil
+	}
 	return doc.Content[0]
 }
 
@@ -137,13 +140,41 @@ func (d decoder) mapping(n *yaml.Node, what string, allowed ...string) map[strin
 
 func isNull(n *yaml.Node) bool { return n.Kind == yaml.ScalarNode && n.Tag == "!!null" }
 
-// deref follows a YAML alias (*name) to the node it names, so an anchored
-// value reads the same wherever it is used.
+// deref follows a YAML alias (*name) to the plain value it names, so an
+// anchored scalar reads the same wherever it is used. An alias of a list or
+// mapping is not followed (parse has already refused one).
 func deref(n *yaml.Node) *yaml.Node {
-	for i := 0; n != nil && n.Kind == yaml.AliasNode && n.Alias != nil && i < 32; i++ {
-		n = n.Alias
+	t := n
+	for i := 0; t != nil && t.Kind == yaml.AliasNode && i < 32; i++ {
+		t = t.Alias
+	}
+	if t != nil && t.Kind == yaml.ScalarNode {
+		return t
 	}
 	return n
+}
+
+// scalarAliasesOnly refuses an alias that stands for a list or a mapping.
+// The node tree shares an aliased collection, but reading it expands every
+// use: a few kilobytes of nested aliases (a billion laughs) would expand to
+// gigabytes. Scalar aliases cannot multiply, so they are kept. The walk
+// visits each node once and never follows an alias.
+func (d decoder) scalarAliasesOnly(root *yaml.Node) bool {
+	ok := true
+	stack := []*yaml.Node{root}
+	for len(stack) > 0 {
+		n := stack[len(stack)-1]
+		stack = stack[:len(stack)-1]
+		if n.Kind == yaml.AliasNode {
+			if t := deref(n); t.Kind != yaml.ScalarNode {
+				d.fail(n, "the alias *%s stands for a list or mapping; only plain values may be aliased, since expanding collections can make a small file enormous", n.Value)
+				ok = false
+			}
+			continue
+		}
+		stack = append(stack, n.Content...)
+	}
+	return ok
 }
 
 // MaxProblems is how many parse problems one read reports; the rest are

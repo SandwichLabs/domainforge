@@ -350,7 +350,17 @@ func ParseDocument(data []byte) (*Document, error) {
 	d := decoder{file: DocumentName, probs: &probs}
 	var root *yaml.Node
 	if t := bytes.TrimLeft(data, " \t\r\n\ufeff"); len(t) > 0 && t[0] == '{' {
-		root = d.parseJSON(data)
+		// JSON first; a YAML flow mapping ({contexts: [...]}) also starts
+		// with '{', so a document that is not valid JSON is read as YAML.
+		var jsonProbs []contract.Problem
+		root = decoder{file: DocumentName, probs: &jsonProbs}.parseJSON(data)
+		if len(jsonProbs) > 0 {
+			var yamlProbs []contract.Problem
+			root = decoder{file: DocumentName, probs: &yamlProbs}.parse(data)
+			if len(yamlProbs) > 0 { // neither: report it as the JSON it looks like
+				probs = append(probs, jsonProbs...)
+			}
+		}
 	} else {
 		root = d.parse(data)
 	}
@@ -747,74 +757,92 @@ func lastSegment(uri string) string {
 	return p
 }
 
+// rename is one rename the document asks for: run renames the element,
+// rewriting references to it.
+type rename struct {
+	to   string
+	line int
+	run  func(name string) error
+}
+
 // renames renames the elements the document matches by fragment under
-// another name, and records the names they had for references.
+// another name, and records the names they had for references. All renames
+// are collected first and then made in two phases, each element through a
+// temporary name, so swaps (A and B exchanging names) and chains (A to B, B
+// to C) work in any document order; a final name that collides is still
+// refused by the rename helper.
 func (a *applier) renames(doc *Document) {
+	var plan []rename
 	for _, dc := range doc.Contexts {
-		if c := a.renameContext(dc); c != nil {
-			for _, do := range dc.Objects {
-				a.renameObject(c, do)
-			}
+		c, r := a.renameContext(dc)
+		plan = append(plan, r...)
+		if c == nil {
+			continue
+		}
+		for _, do := range dc.Objects {
+			plan = append(plan, a.renameObject(c, do)...)
 		}
 	}
 	for _, dt := range doc.Glossary {
 		if t := byFragment(a.p.Glossary, dt.Meta, termID); t != nil && dt.Name != "" && dt.Name != t.Name {
-			if err := RenameTerm(a.p, t, dt.Name); err != nil {
-				a.failErr(err, dt.line)
-			}
+			plan = append(plan, rename{dt.Name, dt.line, func(n string) error { return RenameTerm(a.p, t, n) }})
+		}
+	}
+	for i, r := range plan {
+		if err := r.run(fmt.Sprintf("DomainforgeRenaming%dX", i)); err != nil {
+			a.failErr(err, r.line)
+			return
+		}
+	}
+	for _, r := range plan {
+		if err := r.run(r.to); err != nil {
+			a.failErr(err, r.line)
 		}
 	}
 }
 
-// renameContext renames the context dc matches by fragment, if its name
-// changed, and returns the context dc stands for (nil when it is new or
-// the rename failed).
-func (a *applier) renameContext(dc *DocContext) *Context {
+// renameContext finds the context dc stands for (nil when it is new) and
+// the rename it asks for, if any.
+func (a *applier) renameContext(dc *DocContext) (*Context, []rename) {
 	c := byFragment(a.p.Contexts, dc.Meta, ctxID)
 	if c == nil {
 		if dc.Name == "" {
-			return nil
+			return nil, nil
 		}
-		return a.contextNamed(dc.Name)
+		return a.contextNamed(dc.Name), nil
 	}
 	a.ctxAlias[uriPath(dc.Meta.URI)] = c // the kebab-case directory label
-	if dc.Name != "" && dc.Name != c.Name {
-		a.ctxAlias[c.Name] = c
-		if err := RenameContext(a.p, c, dc.Name); err != nil {
-			a.failErr(err, dc.line)
-			return nil
-		}
+	if dc.Name == "" || dc.Name == c.Name {
+		return c, nil
 	}
-	return c
+	a.ctxAlias[c.Name] = c
+	return c, []rename{{dc.Name, dc.line, func(n string) error { return RenameContext(a.p, c, n) }}}
 }
 
-// renameObject renames the object of c that do matches by fragment, and
-// its fields, when their names changed.
-func (a *applier) renameObject(c *Context, do *DocObject) {
+// renameObject lists the renames the document asks for an object of c and
+// its fields.
+func (a *applier) renameObject(c *Context, do *DocObject) []rename {
+	var plan []rename
 	o := byFragment(c.Objects, do.Meta, objID)
 	switch {
 	case o != nil:
 		a.objAliasFor(c)[lastSegment(do.Meta.URI)] = o
 		if do.Name != "" && do.Name != o.Name {
 			a.objAliasFor(c)[o.Name] = o
-			if err := RenameObject(a.p, o, do.Name); err != nil {
-				a.failErr(err, do.line)
-				return
-			}
+			plan = append(plan, rename{do.Name, do.line, func(n string) error { return RenameObject(a.p, o, n) }})
 		}
 	case do.Name != "":
 		o = objectNamed(c, do.Name)
 	}
 	if o == nil {
-		return
+		return plan
 	}
 	for _, df := range do.Fields {
 		if f := byFragment(o.Fields, df.Meta, fieldID); f != nil && df.Name != "" && df.Name != f.Name {
-			if err := RenameField(a.p, o, f, df.Name); err != nil {
-				a.failErr(err, df.line)
-			}
+			plan = append(plan, rename{df.Name, df.line, func(n string) error { return RenameField(a.p, o, f, n) }})
 		}
 	}
+	return plan
 }
 
 func (a *applier) objAliasFor(c *Context) map[string]*Object {
@@ -944,6 +972,15 @@ func setList(dst *[]string, v []string) {
 func (a *applier) projectMeta(meta *DocMeta) {
 	frag := fragmentOf(meta)
 	if frag == "" || frag == a.p.ID {
+		return
+	}
+	// A project that has an identity and content keeps its identity: the
+	// document is another project's, or an old export.
+	if IsULID(a.p.ID) && (len(a.p.Contexts) > 0 || len(a.p.Glossary) > 0 || len(a.p.Requirements) > 0) {
+		a.warns = append(a.warns, contract.Problem{
+			Code: CodeIDInUse, Severity: contract.SeverityWarning, Location: a.docLoc(0, "project"),
+			Message: "the document's project meta URI differs from this project's identity, which is kept: only a new, empty project takes the document's",
+		})
 		return
 	}
 	if owner, used := a.ids[frag]; used {

@@ -381,17 +381,23 @@ contexts:
   A document over 16 MiB is `apply.too_large` (exit 2); the CLI stops
   reading one byte past the limit.
 - **YAML or JSON.** A document whose first character is `{` is read as JSON
-  (every JSON escape works, surrogate pairs included); anything else as
-  YAML. Both are read as strictly as project files, with `document:line`
-  locations. YAML anchors and aliases are followed.
+  (every JSON escape works, surrogate pairs included), or as YAML when it
+  is not valid JSON (a flow mapping such as `{contexts: [...]}`); anything
+  else as YAML. Both are read as strictly as project files, with
+  `document:line` locations. YAML aliases (`*name`) may stand only for a
+  plain value: an alias of a list or mapping is a `model.parse_error`, in
+  apply documents and project files alike, because expanding nested ones
+  can make a few kilobytes enormous.
 - **Matching:** an element matches by its `meta` URI fragment when present,
   otherwise by name within its parent; requirements match by ID and
   relations by `to:`. A fragment that belongs to some other element (an
   object of another context, or one the document already used) is warned
   about (`apply.id_in_use`) and ignored; the element then matches by name.
   Matching is within the parent: `apply` does not move an object between
-  contexts. The top-level `meta:` gives the project its identity, unless
-  another element has that fragment.
+  contexts. The top-level `meta:` gives the project its identity only when
+  the project has none yet or is still empty (no contexts, terms or
+  requirements: just `init`ed); otherwise the project keeps its own and
+  `apply.id_in_use` says so.
 - **Renames come first.** A fragment match under a different name is a
   rename, done as `object rename` and friends do it before anything else
   is applied: the element keeps its identity and every reference to it in
@@ -403,7 +409,10 @@ contexts:
   element. So a document that renames `Customer` to `Client` may say
   `ref Client` or still `ref Customer`, and applying it a second time
   changes nothing. A relation to a renamed context is the same relation, not
-  a second one.
+  a second one. All of a document's renames are made together (through
+  temporary names), so swaps (`A` and `B` exchanging names) and chains
+  (`A` to `B` while `B` becomes `C`) work in any order; a final name that
+  is already taken is `model.duplicate_name`.
 - **Unmatched elements are created**, appended after their siblings (on
   disk, contexts and objects are then in file order). A created element
   keeps the document's fragment as its identity when no element has it, so
@@ -533,6 +542,7 @@ fragment whatever its line is now. Phase 2 checks:
 | `model.invalid_name` | error | structural | a context, object or field name is empty or not an identifier |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
 | `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 |
+| `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
 | `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
 | `model.schema_unknown` | error | semantic | a `schema:` mapping is not in the pinned schema.org database (a warning when the installed database is another release; see below) |

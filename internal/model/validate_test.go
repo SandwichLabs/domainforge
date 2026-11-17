@@ -41,7 +41,7 @@ func TestValidate_Checks(t *testing.T) {
 		{"unknown type", func(p *Project) { obj(p, "Ordering", "Order").Fields[3].Type = "Price" },
 			CodeUnknownType, contract.SeverityError, "contexts/ordering/objects/order.yaml:18 (Order.total)"},
 		{"malformed type", func(p *Project) { obj(p, "Ordering", "Order").Fields[3].Type = "ref uuid" },
-			CodeUnknownType, contract.SeverityError, "contexts/ordering/objects/order.yaml:18 (Order.total)"},
+			CodeInvalidType, contract.SeverityError, "contexts/ordering/objects/order.yaml:18 (Order.total)"},
 		{"unqualified cross-context type", func(p *Project) { obj(p, "Payments", "Payment").Fields[2].Type = "Money" },
 			CodeUnknownType, contract.SeverityError, "contexts/payments/objects/payment.yaml:12 (Payment.amount)"},
 		{"qualified type, unknown context", func(p *Project) { obj(p, "Payments", "Payment").Fields[2].Type = "Billing.Money" },

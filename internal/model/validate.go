@@ -27,6 +27,7 @@ const (
 	CodeMissingTerm            = "glossary.missing_term"
 	CodeReqUnknown             = "req.unknown"
 	CodeDuplicateRelation      = "model.duplicate_relation"
+	CodeInvalidType            = "model.invalid_type"
 	CodeSchemaVersionMismatch  = "model.schema_version_mismatch"
 )
 
@@ -39,7 +40,7 @@ const (
 // ref X before X exists).
 func Structural(code string) bool {
 	switch code {
-	case CodeParseError, CodeInvalidName, CodeReservedName, CodeDuplicateName, CodeDuplicateRelation, CodeInvalid:
+	case CodeParseError, CodeInvalidName, CodeReservedName, CodeDuplicateName, CodeDuplicateRelation, CodeInvalid, CodeInvalidType:
 		return true
 	}
 	return false
@@ -382,7 +383,7 @@ func (v *validator) checkFieldTypes(c *Context, o *Object) {
 		}
 		t, err := ParseType(f.Type)
 		if err != nil {
-			v.add(CodeUnknownType, contract.SeverityError, loc, "", "%s.%s: %v", o.Name, f.Name, err)
+			v.add(CodeInvalidType, contract.SeverityError, loc, "", "%s.%s: %v", o.Name, f.Name, err)
 			continue
 		}
 		if t.Primitive != "" {

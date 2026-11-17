@@ -105,9 +105,10 @@ These follow Slaw (`../vibe`) and deli:
 - Renames go through `RenameObject`/`RenameContext`/`RenameField`/`RenameTerm`, which resolve first; `RewriteStaleNames` is only for hand renames already recorded in `meta.refs`.
 - Editing the example by hand: write it without `meta:` changes, then load and save it once (`model.Load` + `model.Save` with `model.SystemULIDs()`, or `domainforge fmt --project examples/checkout`) so `meta:` stays canonical.
 - The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go`. Writes go Plan, then Commit of the same plan (dry runs stop after Plan and return diffs from `internal/diff`). Apply is `ParseDocument` + `ApplyDocument` (on a clone; renames first through the `Rename*` helpers) + `AssignIDs` + `validateProject` + Plan/Commit.
-- Writes refuse only structural errors (`model.BlocksWrite`: parse, names, duplicates, `model.invalid`); semantic errors (unknown type, context, requirement, schema term) ride along with `ok: true`. `validate` exits 1 on any error. A failed operation's envelope has `data: null`.
+- Writes refuse only structural errors (`model.BlocksWrite`: parse, names, duplicates, `model.invalid`, `model.invalid_type`); semantic errors (unknown type, context, requirement, schema term) ride along with `ok: true`. `validate` exits 1 on any error. A failed operation's envelope has `data: null`.
 - Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
 - In apply documents null means absent (`decoder.docMapping`); in project files null and absent both read as empty.
+- YAML aliases of lists or mappings are refused at parse (`decoder.scalarAliasesOnly`): reading expands every use, so nested ones are a memory bomb. Never make `deref` follow a collection alias.
 
 ## Things that are easy to get wrong here
 

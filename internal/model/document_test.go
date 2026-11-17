@@ -3,9 +3,11 @@ package model
 import (
 	"context"
 	"encoding/json"
+	"fmt"
 	"os"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
@@ -511,4 +513,149 @@ func TestExport_EmptyListsAreArrays(t *testing.T) {
 	b, err := json.Marshal(Export(&Project{Name: "Shop", Namespace: "com.example.shop"}))
 	require.NoError(t, err)
 	assert.Contains(t, string(b), `"glossary":[],"requirements":[],"contexts":[]`)
+}
+
+// billionLaughs is a small document whose collection aliases would expand
+// to 300 contexts x 300 objects x 300 fields.
+func billionLaughs() string {
+	var b strings.Builder
+	b.WriteString("contexts:\n  - name: C0\n    objects: &objs\n      - name: O0\n        fields: &fields\n")
+	for i := range 300 {
+		fmt.Fprintf(&b, "          - {name: f%d, type: string}\n", i)
+	}
+	for i := 1; i < 300; i++ {
+		fmt.Fprintf(&b, "      - {name: O%d, fields: *fields}\n", i)
+	}
+	for i := 1; i < 300; i++ {
+		fmt.Fprintf(&b, "  - {name: C%d, objects: *objs}\n", i)
+	}
+	return b.String()
+}
+
+// N1: aliases of lists and mappings are refused before anything expands
+// them, in apply documents and project files alike; scalar aliases work.
+func TestAliasesOfCollectionsAreRefused(t *testing.T) {
+	doc := billionLaughs()
+	require.Less(t, len(doc), 40_000)
+	start := time.Now()
+	_, err := ParseDocument([]byte(doc))
+	assert.Less(t, time.Since(start), time.Second)
+	ps := contract.ProblemsOf(err)
+	require.NotEmpty(t, ps)
+	assert.Equal(t, CodeParseError, ps[0].Code)
+	assert.Contains(t, ps[0].Message, "only plain values may be aliased")
+
+	_, tree := loadExample(t)
+	tree["contexts/ordering/objects/money.yaml"] = "name: Money\nkind: value_object\nfields:\n  - &f {name: amount, type: decimal}\n  - *f\n"
+	_, err = Load(newMemFS(tree))
+	assert.Equal(t, []string{"model.parse_error contexts/ordering/objects/money.yaml:5"}, codesAt(contract.ProblemsOf(err)))
+}
+
+// N3: a YAML flow mapping that starts with '{' is not JSON, and is read
+// as YAML.
+func TestParseDocument_YAMLFlowMapping(t *testing.T) {
+	doc, err := ParseDocument([]byte("{contexts: [{name: Ordering, description: x}]}"))
+	require.NoError(t, err)
+	assert.Equal(t, "Ordering", doc.Contexts[0].Name)
+}
+
+// N4: a project that has an identity and content keeps it.
+func TestApply_KeepsAnExistingProjectIdentity(t *testing.T) {
+	p, _ := loadExample(t)
+	id := p.ID
+	res := applyDoc(t, p, "meta: {uri: 'df://x#01M7N59SS6AAAAAAAAAAAAAAAA'}\n")
+	assert.Equal(t, id, p.ID)
+	assert.Equal(t, []string{"apply.id_in_use document (project)"}, codesAt(res.Problems))
+}
+
+// metaOf is an element's meta line for a document.
+func metaOf(uri string) string { return "meta: {uri: '" + uri + "'}" }
+
+// N2: swaps and chains, in any order, for every kind; then re-applying the
+// same document is a no-op.
+func TestApply_SwapsAndChains(t *testing.T) {
+	p0, _ := loadExample(t)
+	ord, pay := p0.Contexts[0], p0.Contexts[1]
+	cust, money, order := ord.Objects[0], ord.Objects[1], ord.Objects[4]
+	terms := p0.Glossary
+	obj := func(name, uri string) string { return "      - {name: " + name + ", " + metaOf(uri) + "}\n" }
+	cases := []struct {
+		name  string
+		doc   string
+		check func(t *testing.T, p *Project)
+	}{
+		{"object swap", "contexts:\n  - name: Ordering\n    objects:\n" + obj("Money", cust.URI) + obj("Customer", money.URI),
+			func(t *testing.T, p *Project) {
+				c := p.Contexts[0]
+				assert.Equal(t, cust.ID, objectNamed(c, "Money").ID)
+				assert.Equal(t, money.ID, objectNamed(c, "Customer").ID)
+				assert.Equal(t, "ref Money", objectNamed(c, "Order").Fields[1].Type, "Order.customer still points at the same element")
+			}},
+		{"context swap", "contexts:\n  - {name: Payments, " + metaOf(ord.URI) + "}\n  - {name: Ordering, " + metaOf(pay.URI) + "}\n",
+			func(t *testing.T, p *Project) {
+				for _, c := range p.Contexts {
+					if c.ID == ord.ID {
+						assert.Equal(t, "Payments", c.Name)
+						assert.Equal(t, "Ordering", c.Relations[0].To)
+					}
+				}
+			}},
+		{"chain, first link first", "contexts:\n  - name: Ordering\n    objects:\n" + obj("Money", cust.URI) + obj("Amount", money.URI),
+			func(t *testing.T, p *Project) {
+				assert.Equal(t, cust.ID, objectNamed(p.Contexts[0], "Money").ID)
+				assert.Equal(t, money.ID, objectNamed(p.Contexts[0], "Amount").ID)
+			}},
+		{"chain, last link first", "contexts:\n  - name: Ordering\n    objects:\n" + obj("Amount", money.URI) + obj("Money", cust.URI),
+			func(t *testing.T, p *Project) {
+				assert.Equal(t, cust.ID, objectNamed(p.Contexts[0], "Money").ID)
+				assert.Equal(t, money.ID, objectNamed(p.Contexts[0], "Amount").ID)
+			}},
+		{"field swap", "contexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        fields:\n" +
+			"          - {name: total, " + metaOf(order.Fields[0].URI) + "}\n          - {name: id, " + metaOf(order.Fields[3].URI) + "}\n",
+			func(t *testing.T, p *Project) {
+				o := objectNamed(p.Contexts[0], "Order")
+				assert.Equal(t, "total", o.Fields[0].Name)
+				assert.Equal(t, "id", o.Fields[3].Name)
+			}},
+		{"term swap", "glossary:\n  - {name: Customer, " + metaOf(terms[0].URI) + "}\n  - {name: Order, " + metaOf(terms[1].URI) + "}\n",
+			func(t *testing.T, p *Project) {
+				assert.Equal(t, terms[0].ID, p.Glossary[0].ID)
+				assert.Equal(t, "Customer", p.Glossary[0].Name)
+			}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p, tree := loadExample(t)
+			applyDoc(t, p, tc.doc)
+			tc.check(t, p)
+			assert.False(t, BlocksWrite(Validate(context.Background(), p, Options{})))
+			fsys := newMemFS(tree)
+			_, err := Save(p, fsys, testIDs())
+			require.NoError(t, err)
+			again, err := Load(fsys)
+			require.NoError(t, err)
+			res := applyDoc(t, again, tc.doc)
+			assert.Empty(t, res.Updated)
+			ch, err := Save(again, fsys, testIDs())
+			require.NoError(t, err)
+			assert.True(t, ch.Empty(), "%v", ops(ch))
+		})
+	}
+}
+
+func TestApply_RenameToATakenNameIsRefused(t *testing.T) {
+	p, _ := loadExample(t)
+	doc, err := ParseDocument([]byte("contexts:\n  - name: Ordering\n    objects:\n      - {name: Money, " + metaOf(p.Contexts[0].Objects[0].URI) + "}\n"))
+	require.NoError(t, err)
+	_, err = ApplyDocument(p, doc)
+	assert.Equal(t, CodeDuplicateName, contract.ProblemsOf(err)[0].Code)
+}
+
+// A type that does not parse is structural: it blocks a write.
+func TestValidate_InvalidTypeIsStructural(t *testing.T) {
+	p, _ := loadExample(t)
+	p.Contexts[0].Objects[4].Fields[0].Type = "list<"
+	probs := Validate(context.Background(), p, Options{})
+	assert.Contains(t, codesAt(probs), "model.invalid_type contexts/ordering/objects/order.yaml:7 (Order.id)")
+	assert.True(t, BlocksWrite(probs))
 }
