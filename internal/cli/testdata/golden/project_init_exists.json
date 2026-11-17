@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "project.exists",
+      "severity": "error",
+      "message": "domainforge.yaml already holds the project Checkout",
+      "hint": "domainforge validate"
+    }
+  ],
+  "next": []
+}

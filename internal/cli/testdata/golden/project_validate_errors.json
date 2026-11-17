@@ -1,0 +1,126 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:Person is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/customer.yaml:1 (Customer)",
+      "hint": "domainforge schema search \"Person\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:name is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/customer.yaml:8 (Customer.name)",
+      "hint": "domainforge schema search \"name\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:email is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/customer.yaml:12 (Customer.email)",
+      "hint": "domainforge schema search \"email\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:MonetaryAmount is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/money.yaml:1 (Money)",
+      "hint": "domainforge schema search \"MonetaryAmount\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:value is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/money.yaml:5 (Money.amount)",
+      "hint": "domainforge schema search \"value\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:currency is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/money.yaml:9 (Money.currency)",
+      "hint": "domainforge schema search \"currency\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:OrderItem is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
+      "hint": "domainforge schema search \"OrderItem\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:sku is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order-line.yaml:9 (OrderLine.sku)",
+      "hint": "domainforge schema search \"sku\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:orderQuantity is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order-line.yaml:13 (OrderLine.quantity)",
+      "hint": "domainforge schema search \"orderQuantity\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:Order is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order.yaml:1 (Order)",
+      "hint": "domainforge schema search \"Order\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:customer is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order.yaml:10 (Order.customer)",
+      "hint": "domainforge schema search \"customer\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:orderedItem is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order.yaml:14 (Order.lines)",
+      "hint": "domainforge schema search \"orderedItem\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:totalPaymentDue is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order.yaml:18 (Order.total)",
+      "hint": "domainforge schema search \"totalPaymentDue\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:orderStatus is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order.yaml:21 (Order.status)",
+      "hint": "domainforge schema search \"orderStatus\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:orderDate is not a term in the pinned schema.org release",
+      "location": "contexts/ordering/objects/order.yaml:25 (Order.placedAt)",
+      "hint": "domainforge schema search \"orderDate\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:PayAction is not a term in the pinned schema.org release",
+      "location": "contexts/payments/objects/payment.yaml:1 (Payment)",
+      "hint": "domainforge schema search \"PayAction\""
+    },
+    {
+      "code": "model.schema_unknown",
+      "severity": "error",
+      "message": "schema:paymentMethod is not a term in the pinned schema.org release",
+      "location": "contexts/payments/objects/payment.yaml:15 (Payment.method)",
+      "hint": "domainforge schema search \"paymentMethod\""
+    }
+  ],
+  "next": []
+}

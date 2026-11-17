@@ -1,0 +1,208 @@
+project:
+  name: Checkout
+  namespace: com.example.checkout
+  schemaorg_version: "30.1"
+meta:
+  uri: df://com.example.checkout#01M7N59SS6VRP4VDZM64HVR4P1
+glossary:
+  - name: Order
+    definition: A customer's request to buy one or more products.
+    synonyms: [Purchase]
+    forbidden: [Basket]
+    meta:
+      uri: df://com.example.checkout/glossary/Order#01M7N59SS6PJ04DZJ5AED0TV75
+  - name: Customer
+    definition: A person or organization that places orders.
+    meta:
+      uri: df://com.example.checkout/glossary/Customer#01M7N59SS6C6K0AXZEDXNR7FWR
+  - name: Payment
+    definition: Money moved from a customer to settle an order.
+    meta:
+      uri: df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV
+requirements:
+  - id: REQ-001
+    title: Place an order
+    status: accepted
+    body: When a customer checks out, the system shall create an order with one line per product.
+    acceptance:
+      - The order total equals the sum of its lines.
+  - id: REQ-002
+    title: Pay for an order
+    status: draft
+    body: When an order is placed, the system shall request payment for its total.
+contexts:
+  - name: Ordering
+    description: Taking and tracking customer orders.
+    relations:
+      - to: Payments
+        kind: customer_supplier
+        role: downstream
+        note: Ordering asks Payments to charge an order.
+    objects:
+      - name: Customer
+        kind: aggregate
+        schema: schema:Person
+        fields:
+          - name: id
+            type: uuid
+            identity: true
+            meta:
+              uri: df://com.example.checkout/ordering/Customer/id#01M7N59SS652P7SJTTA6ZXJP5A
+          - name: name
+            type: string
+            required: true
+            schema: schema:name
+            meta:
+              uri: df://com.example.checkout/ordering/Customer/name#01M7N59SS6B2HDDGZAMF6GCTEE
+          - name: email
+            type: email
+            required: true
+            schema: schema:email
+            meta:
+              uri: df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6
+        meta:
+          uri: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
+      - name: Money
+        kind: value_object
+        schema: schema:MonetaryAmount
+        fields:
+          - name: amount
+            type: decimal
+            required: true
+            schema: schema:value
+            meta:
+              uri: df://com.example.checkout/ordering/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F
+          - name: currency
+            type: string
+            required: true
+            schema: schema:currency
+            meta:
+              uri: df://com.example.checkout/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R
+        meta:
+          uri: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+      - name: OrderLine
+        kind: entity
+        aggregate: Order
+        schema: schema:OrderItem
+        fields:
+          - name: id
+            type: uuid
+            identity: true
+            meta:
+              uri: df://com.example.checkout/ordering/OrderLine/id#01M7N59SS6WYQ8YQBPA4YQ54B9
+          - name: sku
+            type: string
+            required: true
+            schema: schema:sku
+            meta:
+              uri: df://com.example.checkout/ordering/OrderLine/sku#01M7N59SS6CM50104QGENBFQMN
+          - name: quantity
+            type: integer
+            required: true
+            schema: schema:orderQuantity
+            meta:
+              uri: df://com.example.checkout/ordering/OrderLine/quantity#01M7N59SS63G1CPTJZQBWFDKPC
+          - name: price
+            type: Money
+            required: true
+            meta:
+              uri: df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE
+        meta:
+          uri: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
+      - name: OrderPlaced
+        kind: event
+        requirements: [REQ-002]
+        fields:
+          - name: orderId
+            type: ref Order
+            required: true
+            meta:
+              uri: df://com.example.checkout/ordering/OrderPlaced/orderId#01M7N59SS6PW1Z6ZNC09EN0JQS
+          - name: total
+            type: Money
+            required: true
+            meta:
+              uri: df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29
+        meta:
+          uri: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+      - name: Order
+        kind: aggregate
+        description: A customer's purchase of one or more products.
+        schema: schema:Order
+        requirements: [REQ-001]
+        fields:
+          - name: id
+            type: uuid
+            identity: true
+            meta:
+              uri: df://com.example.checkout/ordering/Order/id#01M7N59SS6J1AMK2X5K2TRCWZP
+          - name: customer
+            type: ref Customer
+            required: true
+            schema: schema:customer
+            meta:
+              uri: df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z
+          - name: lines
+            type: list OrderLine
+            required: true
+            schema: schema:orderedItem
+            meta:
+              uri: df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W
+          - name: total
+            type: Money
+            schema: schema:totalPaymentDue
+            meta:
+              uri: df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC
+          - name: status
+            type: string
+            schema: schema:orderStatus
+            enum: [draft, placed, paid, shipped, cancelled]
+            meta:
+              uri: df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F
+          - name: placedAt
+            type: datetime
+            schema: schema:orderDate
+            meta:
+              uri: df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP
+        meta:
+          uri: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+    meta:
+      uri: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
+  - name: Payments
+    description: Charging customers and recording the result.
+    relations:
+      - to: Ordering
+        kind: customer_supplier
+        role: upstream
+        note: Payments charges the orders Ordering places.
+    objects:
+      - name: Payment
+        kind: aggregate
+        schema: schema:PayAction
+        requirements: [REQ-002]
+        fields:
+          - name: id
+            type: uuid
+            identity: true
+            meta:
+              uri: df://com.example.checkout/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR
+          - name: orderId
+            type: ref Ordering.Order
+            required: true
+            meta:
+              uri: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
+          - name: amount
+            type: Ordering.Money
+            required: true
+            meta:
+              uri: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
+          - name: method
+            type: string
+            schema: schema:paymentMethod
+            enum: [card, bank_transfer]
+            meta:
+              uri: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+        meta:
+          uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
+    meta:
+      uri: df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N

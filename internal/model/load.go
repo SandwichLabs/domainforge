@@ -145,7 +145,7 @@ func idOf(uri string) string {
 
 func notAProject(why string) *contract.Error {
 	return contract.Fail(contract.ExitNotFound, CodeProjectNotFound,
-		"not a DomainForge project: "+why, "domainforge init")
+		"not a DomainForge project: "+why, "domainforge init <name>")
 }
 
 func (l *loader) glossary() ([]*Term, error) {

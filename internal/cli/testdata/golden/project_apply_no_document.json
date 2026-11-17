@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "apply.no_document",
+      "severity": "error",
+      "message": "there is no document to apply: give it with -f FILE (- for stdin), or as the document argument over MCP",
+      "hint": "domainforge apply -f model.yaml"
+    }
+  ],
+  "next": []
+}

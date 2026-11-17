@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "created": [
+      "object Payments.Refund",
+      "field Payments.Refund.amount"
+    ],
+    "updated": [],
+    "files": [
+      {
+        "op": "create",
+        "path": "contexts/payments/objects/refund.yaml",
+        "added": 12,
+        "removed": 0
+      }
+    ]
+  },
+  "problems": [
+    {
+      "code": "apply.not_in_document",
+      "severity": "warning",
+      "message": "object Payments.Payment (df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM) is not in the document; apply keeps it",
+      "location": "contexts/payments/objects/payment.yaml:1 (Payment)",
+      "hint": "domainforge object rm Payments.Payment"
+    },
+    {
+      "code": "model.schema_unchecked",
+      "severity": "warning",
+      "message": "schema.org mappings were not checked: no schema database is installed",
+      "hint": "domainforge db pull"
+    }
+  ],
+  "next": [
+    "domainforge validate"
+  ]
+}

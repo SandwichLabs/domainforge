@@ -7,15 +7,19 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/mcp"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
+	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
 // TestParity_CLIAndMCPReturnTheSameEnvelope runs each operation through the
@@ -90,3 +94,69 @@ func callTool(t *testing.T, d core.Deps, name string, args map[string]any) *sdk.
 }
 
 func discard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, nil)) }
+
+// TestParity_ProjectOperations runs the project operations through the CLI
+// and MCP, each against its own copy of the same project with the same
+// identity source, and compares the envelopes. The CLI reads the apply
+// document from a file or stdin; MCP passes it inline.
+func TestParity_ProjectOperations(t *testing.T) {
+	modelYAML, err := os.ReadFile(filepath.Join(exampleDir, "model.yaml"))
+	require.NoError(t, err)
+	const refund = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
+	empty := func(t *testing.T) string { return t.TempDir() }
+	initialised := func(t *testing.T) string {
+		dir := t.TempDir()
+		p := newProject(t, dir)
+		p.ids = seededIDs(3)
+		require.Equal(t, contract.ExitOK, p.run("init", "Checkout").code)
+		return dir
+	}
+	cases := []struct {
+		name    string
+		dir     func(*testing.T) string
+		schema  core.SchemaDB
+		cliArgs []string
+		stdin   string
+		tool    string
+		toolIn  map[string]any
+	}{
+		{"init", empty, nil, []string{"init", "Checkout"}, "", "project_init", map[string]any{"name": "Checkout"}},
+		{"init dry run", empty, nil, []string{"init", "Shop", "--namespace", "com.example.shop", "--dry-run"}, "",
+			"project_init", map[string]any{"name": "Shop", "namespace": "com.example.shop", "dry_run": true}},
+		{"init exists", copyExample, nil, []string{"init", "Checkout"}, "", "project_init", map[string]any{"name": "Checkout"}},
+		{"init bad template", empty, nil, []string{"init", "Checkout", "--template", "x"}, "",
+			"project_init", map[string]any{"name": "Checkout", "template": "x"}},
+		{"validate", copyExample, nil, []string{"validate"}, "", "validate", map[string]any{}},
+		{"validate errors", copyExample, fixtureSearcher{}, []string{"validate"}, "", "validate", map[string]any{}},
+		{"validate no project", empty, nil, []string{"validate"}, "", "validate", map[string]any{}},
+		{"export", copyExample, nil, []string{"export"}, "", "model_get", map[string]any{}},
+		{"apply model.yaml", initialised, knownTerms{}, []string{"apply", "-f", "-"}, string(modelYAML),
+			"model_apply", map[string]any{"document": string(modelYAML)}},
+		{"apply dry run", copyExample, nil, []string{"apply", "-f", "-", "--dry-run"}, refund,
+			"model_apply", map[string]any{"document": refund, "dry_run": true}},
+		{"apply no document", copyExample, nil, []string{"apply"}, "", "model_apply", map[string]any{"document": ""}},
+		{"apply parse error", copyExample, nil, []string{"apply", "-f", "-"}, "contexts: {}\n",
+			"model_apply", map[string]any{"document": "contexts: {}\n"}},
+		{"fmt", copyExample, nil, []string{"fmt", "--dry-run"}, "", "model_fmt", map[string]any{"dry_run": true}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newProject(t, tc.dir(t))
+			p.ids, p.schema, p.stdin = seededIDs(9), tc.schema, tc.stdin
+			cli := p.run(append(tc.cliArgs, "--json")...)
+
+			mcpDir := tc.dir(t)
+			res := callTool(t, core.Deps{
+				Build: testBuild, Schema: tc.schema, Log: discard(), IDs: seededIDs(9),
+				Files: func() (core.Files, error) { return store.Open(mcpDir) },
+			}, tc.tool, tc.toolIn)
+			got, err := json.Marshal(res.StructuredContent)
+			require.NoError(t, err)
+
+			assert.JSONEq(t, cli.stdout, string(got))
+			var env struct{ OK bool }
+			require.NoError(t, json.Unmarshal(got, &env))
+			assert.Equal(t, !env.OK, res.IsError, "IsError must be set exactly when ok is false")
+		})
+	}
+}

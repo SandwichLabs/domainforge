@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "data": {
+    "files": 11,
+    "errors": 0,
+    "warnings": 1,
+    "info": 0
+  },
+  "problems": [
+    {
+      "code": "model.schema_unchecked",
+      "severity": "warning",
+      "message": "schema.org mappings were not checked: no schema database is installed",
+      "hint": "domainforge db pull"
+    }
+  ],
+  "next": [
+    "domainforge export"
+  ]
+}

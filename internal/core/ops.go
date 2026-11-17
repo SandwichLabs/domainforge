@@ -13,5 +13,10 @@ func Operations() []Describer {
 		DBPull(),
 		ModelStatus(),
 		ModelPull(),
+		Init(),
+		Validate(),
+		Export(),
+		Apply(),
+		Fmt(),
 	}
 }

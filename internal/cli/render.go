@@ -15,6 +15,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // runOp runs one operation and renders its envelope. Every generated command
@@ -97,9 +98,94 @@ func renderText(w io.Writer, data any) error {
 		return renderTerm(w, d)
 	case core.SchemaTreeOut:
 		return renderTree(w, d)
+	case core.InitOut:
+		verb := "Created"
+		if d.DryRun {
+			verb = "Would create"
+		}
+		return renderChanges(w, fmt.Sprintf("%s the project %s (namespace %s, schema.org %s).\n",
+			verb, d.Name, d.Namespace, d.SchemaorgVersion), nil, d.Files, d.DryRun)
+	case core.ApplyOut:
+		var b strings.Builder
+		for _, e := range d.Created {
+			fmt.Fprintf(&b, "  + %s\n", e)
+		}
+		for _, e := range d.Updated {
+			fmt.Fprintf(&b, "  ~ %s\n", e)
+		}
+		head := fmt.Sprintf("Created %d %s, updated %d.\n", len(d.Created), plural(len(d.Created), "element", "elements"), len(d.Updated))
+		if d.DryRun {
+			head = fmt.Sprintf("Would create %d %s and update %d.\n", len(d.Created), plural(len(d.Created), "element", "elements"), len(d.Updated))
+		}
+		return renderChanges(w, head, []string{b.String()}, d.Files, d.DryRun)
+	case core.FmtOut:
+		head := ""
+		if d.Renamed > 0 {
+			head = fmt.Sprintf("%s %d stale %s.\n", wouldBe(d.DryRun, "Rewrote", "Would rewrite"), d.Renamed, plural(d.Renamed, "name", "names"))
+		}
+		return renderChanges(w, head, nil, d.Files, d.DryRun)
+	case core.ValidateOut:
+		_, err := fmt.Fprintf(w, "OK: %d files checked, %d %s, %d info.\n",
+			d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
+		return err
+	case model.Document:
+		b, err := model.EncodeDocument(&d)
+		if err != nil {
+			return err
+		}
+		_, err = w.Write(b)
+		return err
 	default:
 		return yamlEncode(w, data)
 	}
+}
+
+func wouldBe(dryRun bool, done, would string) string {
+	if dryRun {
+		return would
+	}
+	return done
+}
+
+func plural(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// renderChanges writes a summary line, any extra sections, the files a
+// write touched and, for a dry run, their diffs.
+func renderChanges(w io.Writer, head string, sections []string, files []core.FileChange, dryRun bool) error {
+	var b strings.Builder
+	b.WriteString(head)
+	for _, s := range sections {
+		b.WriteString(s)
+	}
+	if len(files) == 0 {
+		b.WriteString("No files to change.\n")
+	} else {
+		fmt.Fprintf(&b, "%s %d %s:\n", wouldBe(dryRun, "Wrote", "Would write"), len(files), plural(len(files), "file", "files"))
+		tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+		for _, f := range files {
+			path := f.Path
+			if f.From != "" {
+				path += " (from " + f.From + ")"
+			}
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\t+%d -%d\n", f.Op, path, f.Added, f.Removed)
+		}
+		_ = tw.Flush()
+	}
+	if dryRun {
+		for _, f := range files {
+			if f.Diff != "" {
+				b.WriteString("\n")
+				b.WriteString(f.Diff)
+			}
+		}
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
 }
 
 // yamlEncode writes v as YAML using its JSON field names.

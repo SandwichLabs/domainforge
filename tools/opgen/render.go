@@ -37,6 +37,8 @@ var funcs = template.FuncMap{
 		}
 		return fn
 	},
+	// fileVar names the variable holding a file field's path.
+	"fileVar": func(f field) string { return "path" + f.GoName },
 	"zero": func(f field) string {
 		return map[string]string{
 			"string": `""`, "int": "0", "bool": "false", "float64": "0", "strings": "nil",
@@ -57,6 +59,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 {{- range .}}
 	{ // {{.Name}}
 		var in {{.InType}}
+{{- range .Flags}}{{if .File}}
+		var {{fileVar .}} string
+{{- end}}{{end}}
 		cmd := &cobra.Command{
 			Use:         {{q (use .)}},
 			Short:       {{q .Summary}},
@@ -66,11 +71,16 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 {{- range $i, $a := .Args}}
 				in.{{$a.GoName}} = args[{{$i}}]
 {{- end}}
+{{- range .Flags}}{{if .File}}
+				if err := readFileFlag(cmd, {{q .Name}}, {{fileVar .}}, &in.{{.GoName}}); err != nil {
+					return err
+				}
+{{- end}}{{end}}
 				return runOp(cmd, a, core.{{.GoName}}(), in)
 			},
 		}
 {{- range .Flags}}
-		cmd.Flags().{{flagFn .}}(&in.{{.GoName}}, {{q .Name}},{{if .Short}} {{q .Short}},{{end}} {{zero .}}, {{q .Usage}})
+		cmd.Flags().{{flagFn .}}({{if .File}}&{{fileVar .}}{{else}}&in.{{.GoName}}{{end}}, {{q .Name}},{{if .Short}} {{q .Short}},{{end}} {{zero .}}, {{q .Usage}})
 {{- end}}
 		group(root{{with parents .}}, {{.}}{{end}}).AddCommand(cmd)
 	}

@@ -1,0 +1,14 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.conflict",
+      "severity": "error",
+      "message": "glossary.yaml exists but was not loaded; DomainForge does not overwrite files it did not read",
+      "location": "glossary.yaml",
+      "hint": "reload the project and run the command again"
+    }
+  ],
+  "next": []
+}

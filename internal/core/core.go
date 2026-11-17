@@ -9,8 +9,9 @@
 //     (`task gen`).
 //
 // core must keep compiling for GOOS=js GOARCH=wasm, so it depends only on the
-// standard library and internal/contract. Platform-specific behaviour (files,
-// schema search) arrives through the seams in Deps.
+// standard library and plain-Go internal packages (contract, model, diff).
+// Platform-specific behaviour (files, schema search) arrives through the
+// seams in Deps.
 package core
 
 import (
@@ -21,6 +22,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // Deps are the platform seams and services an operation may use. Each front
@@ -37,7 +39,11 @@ type Deps struct {
 	// never touch a project (version, schema search) work anywhere. It is
 	// nil where the platform has no project storage yet.
 	Files func() (Files, error)
-	Log   *slog.Logger
+	// IDs mints identities (ULIDs) for new model elements; nil means the
+	// wall clock and crypto/rand (model.SystemULIDs). Tests set a seeded
+	// source so output is deterministic.
+	IDs model.IDs
+	Log *slog.Logger
 }
 
 // Files is the project-file seam: the OS directory natively, browser storage

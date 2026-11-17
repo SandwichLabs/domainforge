@@ -54,13 +54,15 @@ Codes in use:
 
 | Area | Codes |
 |---|---|
-| General | `usage`, `internal`, `config.invalid`, `project.not_found`, `offline`, `file.not_found` |
+| General | `usage`, `internal`, `config.invalid`, `project.not_found`, `project.unavailable` (no project storage on this platform), `offline`, `file.not_found` (exit 3), `file.unreadable` (exit 4): a file named by `-f` |
 | Schema | `schema.bad_id`, `schema.not_found`, `schema.search.empty_query`, `schema.search.bad_limit`, `schema.search.bad_mode`, `schema.tree.bad_depth` |
 | Search warnings | `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it |
 | Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found` |
 | Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
-| Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*` and `meta.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
+| Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
+| init | `project.exists` (exit 5), `init.bad_name`, `init.bad_template`, `init.bad_namespace` (exit 2), `init.default_namespace` (info) |
+| apply | `apply.no_document` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
 
 ## Exit codes
 
@@ -87,7 +89,13 @@ missing required argument, an unknown property), the tool result is a
 plain-text error with no envelope.
 
 Tools today: `version`, `schema_search`, `schema_show`, `schema_tree`,
-`db_status`, `db_pull`, `model_status`, `model_pull`.
+`db_status`, `db_pull`, `model_status`, `model_pull`, `project_init`,
+`validate`, `model_get` (CLI `export`), `model_apply` (CLI `apply`) and
+`model_fmt` (CLI `fmt`).
+
+An input the CLI reads from a file is a string argument over MCP: `apply
+-f FILE` (or `-f -` for stdin) is `model_apply` with the file's text in
+`document`. Paths are the CLI's business; MCP clients never pass one.
 
 ## Schema search
 

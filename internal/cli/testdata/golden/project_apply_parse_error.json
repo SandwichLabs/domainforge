@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.parse_error",
+      "severity": "error",
+      "message": "document: a context has an unknown key \"objets\" (expected one of name, description, relations, objects, meta)",
+      "location": "document:3"
+    }
+  ],
+  "next": []
+}

@@ -21,4 +21,9 @@ func addGeneratedTools(s *mcp.Server, d core.Deps) {
 	addTool(s, d, core.DBPull())
 	addTool(s, d, core.ModelStatus())
 	addTool(s, d, core.ModelPull())
+	addTool(s, d, core.Init())
+	addTool(s, d, core.Validate())
+	addTool(s, d, core.Export())
+	addTool(s, d, core.Apply())
+	addTool(s, d, core.Fmt())
 }

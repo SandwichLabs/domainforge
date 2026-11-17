@@ -1,0 +1,21 @@
+Would create 2 elements and update 0.
+  + object Payments.Refund
+  + field Payments.Refund.amount
+Would write 1 file:
+  create  contexts/payments/objects/refund.yaml  +12 -0
+
+--- /dev/null
++++ b/contexts/payments/objects/refund.yaml
+@@ -0,0 +1,12 @@
++name: Refund
++kind: value_object
++fields:
++  - name: amount
++    type: Ordering.Money
++    required: true
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.checkout/payments/Refund#01M3250V001S1D9JQ8GS4GHR5R
++  fields:
++    amount: df://com.example.checkout/payments/Refund/amount#01M3250V00RX90WDGAMG244Z4G
++  refs:
++    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
