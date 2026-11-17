@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "moved",
+    "element": "object Payments.Amount",
+    "uri": "df://com.example.checkout/payments/Amount#01M7N59SS620QHFB5GH7HC54W6",
+    "also": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-line.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-placed.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "move",
+        "path": "contexts/payments/objects/amount.yaml",
+        "from": "contexts/ordering/objects/money.yaml",
+        "added": 4,
+        "removed": 4
+      },
+      {
+        "op": "update",
+        "path": "contexts/payments/objects/payment.yaml",
+        "added": 2,
+        "removed": 2
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

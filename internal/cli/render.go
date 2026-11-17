@@ -1,10 +1,12 @@
 package cli
 
 import (
+	"bufio"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"reflect"
 	"strconv"
 	"strings"
 	"text/tabwriter"
@@ -24,6 +26,9 @@ import (
 // calls it, so all operations report results and errors the same way.
 func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) error {
 	env, err := op.Envelope(cmd.Context(), a.deps, in)
+	if err != nil && a.confirm(cmd, err) && setYes(&in) {
+		env, err = op.Envelope(cmd.Context(), a.deps, in)
+	}
 	var ce *contract.Error
 	if err != nil && !errors.As(err, &ce) {
 		a.deps.Log.Error("operation failed", "operation", op.Name, "error", err)
@@ -37,6 +42,39 @@ func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) 
 		return fmt.Errorf("render output: %w", rerr) // exit 70
 	}
 	return err
+}
+
+// confirm asks on the terminal whether to go ahead with a destructive
+// write that core refused for want of yes (confirm.required). It asks only
+// in text mode with a terminal and without --no-input; agents and scripts
+// get the error, which lists what would break, and pass --yes.
+func (a *app) confirm(cmd *cobra.Command, err error) bool {
+	ps := contract.ProblemsOf(err)
+	if len(ps) == 0 || ps[0].Code != core.CodeConfirmRequired || !a.opts.Interactive || a.cfg.NoInput || a.cfg.Output != config.OutputText {
+		return false
+	}
+	for _, p := range ps[1:] {
+		writeProblems(a.stderr, []contract.Problem{p})
+	}
+	msg, _, _ := strings.Cut(ps[0].Message, " needs confirmation")
+	_, _ = fmt.Fprintf(a.stderr, "Go ahead with %s? [y/N] ", printable(msg))
+	line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
+	answer := strings.ToLower(strings.TrimSpace(line))
+	return answer == "y" || answer == "yes"
+}
+
+// setYes sets an operation input's Yes field, if it has one.
+func setYes[In any](in *In) bool {
+	v := reflect.ValueOf(in).Elem()
+	if v.Kind() != reflect.Struct {
+		return false
+	}
+	f := v.FieldByName("Yes")
+	if !f.IsValid() || f.Kind() != reflect.Bool || !f.CanSet() {
+		return false
+	}
+	f.SetBool(true)
+	return true
 }
 
 // render writes a result in the configured format. In json and yaml modes
@@ -130,6 +168,29 @@ func renderText(w io.Writer, data any) error {
 		_, err := fmt.Fprintf(w, "OK: %d files checked, %d %s, %d info.\n",
 			d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
 		return err
+	case core.EditOut:
+		return renderEdit(w, d)
+	case core.ContextListOut:
+		return table(w, "NAME\tOBJECTS\tRELATIONS\tDESCRIPTION", len(d.Contexts), func(i int) string {
+			c := d.Contexts[i]
+			return fmt.Sprintf("%s\t%d\t%d\t%s", printable(c.Name), c.Objects, c.Relations, printable(c.Description))
+		})
+	case core.ObjectListOut:
+		return table(w, "OBJECT\tKIND\tFIELDS\tSCHEMA", len(d.Objects), func(i int) string {
+			o := d.Objects[i]
+			return fmt.Sprintf("%s.%s\t%s\t%d\t%s", printable(o.Context), printable(o.Name), o.Kind, o.Fields, printable(o.Schema))
+		})
+	case core.TermListOut:
+		return table(w, "TERM\tDEFINITION", len(d.Terms), func(i int) string {
+			return printable(d.Terms[i].Name) + "\t" + printable(d.Terms[i].Definition)
+		})
+	case core.ReqListOut:
+		return table(w, "ID\tSTATUS\tTITLE", len(d.Requirements), func(i int) string {
+			q := d.Requirements[i]
+			return q.ID + "\t" + printable(q.Status) + "\t" + printable(q.Title)
+		})
+	case core.SchemaSuggestOut:
+		return renderSuggest(w, d)
 	case model.Document:
 		b, err := model.EncodeDocument(&d)
 		if err != nil {
@@ -298,4 +359,68 @@ func trimSchema(ids []string) []string {
 		out[i] = strings.TrimPrefix(id, "schema:")
 	}
 	return out
+}
+
+// table writes a header and n rows, tab-separated columns aligned.
+func table(w io.Writer, header string, n int, row func(i int) string) error {
+	tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, header)
+	for i := range n {
+		_, _ = fmt.Fprintln(tw, row(i))
+	}
+	return tw.Flush()
+}
+
+// renderEdit reports a CRUD write: what happened to which element, then
+// the files (with diffs on a dry run).
+func renderEdit(w io.Writer, d core.EditOut) error {
+	verbs := map[string][2]string{
+		core.ActionCreated:   {"Created", "Would create"},
+		core.ActionUpdated:   {"Updated", "Would update"},
+		core.ActionRenamed:   {"Renamed", "Would rename"},
+		core.ActionMoved:     {"Moved", "Would move"},
+		core.ActionRemoved:   {"Removed", "Would remove"},
+		core.ActionUnchanged: {"Unchanged:", "Unchanged:"},
+	}
+	v := verbs[d.Action]
+	head := fmt.Sprintf("%s %s.\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element))
+	var b strings.Builder
+	for _, e := range d.Also {
+		fmt.Fprintf(&b, "  also %s\n", printable(e))
+	}
+	if d.Action == core.ActionUnchanged {
+		_, err := io.WriteString(w, head+b.String())
+		return err
+	}
+	return renderChanges(w, head, []string{b.String()}, d.Files, d.DryRun)
+}
+
+func renderSuggest(w io.Writer, d core.SchemaSuggestOut) error {
+	var b strings.Builder
+	if d.Type == "" {
+		fmt.Fprintf(&b, "Types for %s (%s):\n", printable(d.For), d.Mode)
+		tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+		for _, h := range d.Types {
+			_, _ = fmt.Fprintf(tw, "  %s\t%.3f\n", h.ID, h.Score)
+		}
+		_ = tw.Flush()
+		_, err := io.WriteString(w, b.String())
+		return err
+	}
+	fmt.Fprintf(&b, "%s as %s (%s):\n", printable(d.For), d.Type, d.Mode)
+	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	for _, f := range d.Fields {
+		now := f.Schema
+		if f.Custom {
+			now = "custom"
+		}
+		cands := make([]string, len(f.Candidates))
+		for i, c := range f.Candidates {
+			cands[i] = fmt.Sprintf("%s %.2f", c.ID, c.Score)
+		}
+		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", printable(f.Field), printable(f.Type), printable(now), strings.Join(cands, ", "))
+	}
+	_ = tw.Flush()
+	_, err := io.WriteString(w, b.String())
+	return err
 }

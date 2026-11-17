@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.invalid_type",
+      "severity": "error",
+      "message": "type \"ref string\": ref needs an object, not the primitive string",
+      "hint": "types: string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email, an object name, ref X, list T"
+    }
+  ],
+  "next": []
+}

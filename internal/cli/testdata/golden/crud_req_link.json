@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "object Ordering.OrderLine",
+    "uri": "df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN",
+    "also": [
+      "requirement REQ-001"
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-line.yaml",
+        "added": 2,
+        "removed": 0
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge req show REQ-001"
+  ]
+}

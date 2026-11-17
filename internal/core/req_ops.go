@@ -1,0 +1,262 @@
+package core
+
+import (
+	"context"
+	"slices"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// RequirementView is one requirement.
+type RequirementView struct {
+	ID         string   `json:"id" jsonschema:"its ID: REQ-001"`
+	Title      string   `json:"title" jsonschema:"a short title"`
+	Status     string   `json:"status" jsonschema:"draft, accepted, done or dropped"`
+	Body       string   `json:"body" jsonschema:"the requirement's text"`
+	Acceptance []string `json:"acceptance" jsonschema:"acceptance criteria"`
+	URI        string   `json:"uri" jsonschema:"its meta URI"`
+}
+
+// ReqListOut lists requirements.
+type ReqListOut struct {
+	Requirements []RequirementView `json:"requirements" jsonschema:"requirements, in file order"`
+}
+
+// ReqShowOut describes a requirement and the objects that link it.
+type ReqShowOut struct {
+	RequirementView
+	LinkedBy []model.Reference `json:"linked_by" jsonschema:"objects that link it"`
+}
+
+func reqView(p *model.Project, q *model.Requirement) RequirementView {
+	return RequirementView{ID: q.ID, Title: q.Title, Status: q.Status, Body: q.Body, Acceptance: nonNilStrings(q.Acceptance), URI: model.RequirementURI(p, q)}
+}
+
+// ReqAddIn adds a requirement.
+type ReqAddIn struct {
+	Title       string   `json:"title" flag:"title" jsonschema:"a short title: Place an order"`
+	Body        string   `json:"body,omitempty" flag:"body" jsonschema:"the requirement's text"`
+	Status      string   `json:"status,omitempty" flag:"status" jsonschema:"draft (the default), accepted, done or dropped"`
+	Acceptance  []string `json:"acceptance,omitempty" flag:"acceptance" jsonschema:"an acceptance criterion (repeat the flag for more)"`
+	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when a requirement with this title exists"`
+	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// ReqAdd adds a requirement with the next REQ-nnn ID.
+func ReqAdd() Op[ReqAddIn, EditOut] {
+	return Op[ReqAddIn, EditOut]{
+		Meta: Meta{Name: "req.add", Path: []string{"req", "add"}, Summary: "Add a requirement; it takes the next REQ-nnn ID"},
+		Run: func(ctx context.Context, d Deps, in ReqAddIn) (Result[EditOut], error) {
+			title := strings.TrimSpace(in.Title)
+			if title == "" {
+				return Result[EditOut]{}, usage(CodeBadValue, "a requirement needs a --title", `domainforge req add --title "Place an order"`)
+			}
+			if err := oneOf("status", in.Status, model.RequirementStatuses()); err != nil {
+				return Result[EditOut]{}, err
+			}
+			var q *model.Requirement
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				for _, r := range p.Requirements {
+					if r.Title == title {
+						if in.IfNotExists {
+							q = r
+							return nil
+						}
+						return exists("requirement "+r.ID+" ("+title+")", "domainforge req show "+r.ID)
+					}
+				}
+				status := in.Status
+				if status == "" {
+					status = "draft"
+				}
+				q = &model.Requirement{ID: model.NextRequirementID(p), Title: title, Status: status,
+					Body: strings.TrimSpace(in.Body), Acceptance: cleanList(in.Acceptance)}
+				p.Requirements = append(p.Requirements, q)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionCreated, reqLabel(q), model.RequirementURI(e.p, q), nil,
+				[]string{"domainforge req link " + q.ID + " <Context.Object>"}), nil
+		},
+	}
+}
+
+// ReqListIn filters the requirement list.
+type ReqListIn struct {
+	Status string `json:"status,omitempty" flag:"status" jsonschema:"only requirements with this status"`
+}
+
+// ReqList lists requirements.
+func ReqList() Op[ReqListIn, ReqListOut] {
+	return Op[ReqListIn, ReqListOut]{
+		Meta: Meta{Name: "req.list", Path: []string{"req", "list"}, Summary: "List requirements, optionally of one status", ReadOnly: true},
+		Run: func(_ context.Context, d Deps, in ReqListIn) (Result[ReqListOut], error) {
+			if err := oneOf("status", in.Status, model.RequirementStatuses()); err != nil {
+				return Result[ReqListOut]{}, err
+			}
+			p, _, err := loadProject(d)
+			if err != nil {
+				return Result[ReqListOut]{}, err
+			}
+			out := ReqListOut{Requirements: []RequirementView{}}
+			for _, q := range p.Requirements {
+				if in.Status == "" || q.Status == in.Status {
+					out.Requirements = append(out.Requirements, reqView(p, q))
+				}
+			}
+			return Result[ReqListOut]{Data: out, Next: []string{}}, nil
+		},
+	}
+}
+
+// ReqShowIn names a requirement.
+type ReqShowIn struct {
+	ID string `json:"id" arg:"id" jsonschema:"the requirement: REQ-001"`
+}
+
+// ReqShow describes a requirement and the objects that link it.
+func ReqShow() Op[ReqShowIn, ReqShowOut] {
+	return Op[ReqShowIn, ReqShowOut]{
+		Meta: Meta{Name: "req.show", Path: []string{"req", "show"}, Summary: "Show a requirement and the objects that link it", ReadOnly: true},
+		Run: func(_ context.Context, d Deps, in ReqShowIn) (Result[ReqShowOut], error) {
+			p, _, err := loadProject(d)
+			if err != nil {
+				return Result[ReqShowOut]{}, err
+			}
+			q, err := findRequirement(p, in.ID)
+			if err != nil {
+				return Result[ReqShowOut]{}, err
+			}
+			return Result[ReqShowOut]{Data: ReqShowOut{RequirementView: reqView(p, q), LinkedBy: model.RequirementLinks(p, q.ID)}, Next: []string{}}, nil
+		},
+	}
+}
+
+// ReqEditIn changes a requirement. Each option is applied only when given.
+type ReqEditIn struct {
+	ID         string    `json:"id" arg:"id" jsonschema:"the requirement: REQ-001"`
+	Title      *string   `json:"title,omitempty" flag:"title" jsonschema:"a short title"`
+	Body       *string   `json:"body,omitempty" flag:"body" jsonschema:"the requirement's text; empty clears"`
+	Status     *string   `json:"status,omitempty" flag:"status" jsonschema:"draft, accepted, done or dropped"`
+	Acceptance *[]string `json:"acceptance,omitempty" flag:"acceptance" jsonschema:"replace the acceptance criteria (repeat the flag; --acceptance '' clears)"`
+	DryRun     bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// ReqEdit changes a requirement's title, body, status or acceptance criteria.
+func ReqEdit() Op[ReqEditIn, EditOut] {
+	return Op[ReqEditIn, EditOut]{
+		Meta: Meta{Name: "req.edit", Path: []string{"req", "edit"}, Summary: "Change a requirement's title, body, status or acceptance criteria"},
+		Run: func(ctx context.Context, d Deps, in ReqEditIn) (Result[EditOut], error) {
+			if in.Title == nil && in.Body == nil && in.Status == nil && in.Acceptance == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of --title, --body, --status, --acceptance", "")
+			}
+			if in.Title != nil && strings.TrimSpace(*in.Title) == "" {
+				return Result[EditOut]{}, usage(CodeBadValue, "a requirement's title cannot be empty", "")
+			}
+			if in.Status != nil {
+				if *in.Status == "" {
+					return Result[EditOut]{}, usage(CodeBadValue, "a requirement's status cannot be empty", "")
+				}
+				if err := oneOf("status", *in.Status, model.RequirementStatuses()); err != nil {
+					return Result[EditOut]{}, err
+				}
+			}
+			var q *model.Requirement
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				var err error
+				if q, err = findRequirement(p, in.ID); err != nil {
+					return err
+				}
+				setPtr(&q.Title, in.Title)
+				setPtr(&q.Body, in.Body)
+				setPtr(&q.Status, in.Status)
+				if in.Acceptance != nil {
+					q.Acceptance = cleanList(*in.Acceptance)
+				}
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, reqLabel(q), model.RequirementURI(e.p, q), nil, []string{"domainforge req show " + q.ID}), nil
+		},
+	}
+}
+
+// ReqRmIn removes a requirement.
+type ReqRmIn struct {
+	ID     string `json:"id" arg:"id" jsonschema:"the requirement: REQ-001"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// ReqRm removes a requirement and every object's link to it. Its ID is
+// not reused while a higher one exists.
+func ReqRm() Op[ReqRmIn, EditOut] {
+	return Op[ReqRmIn, EditOut]{
+		Meta: Meta{Name: "req.rm", Path: []string{"req", "rm"}, Summary: "Remove a requirement and the objects' links to it"},
+		Run: func(ctx context.Context, d Deps, in ReqRmIn) (Result[EditOut], error) {
+			return remove(ctx, d, RmIn{Ref: in.ID, Kind: KindRequirement, Yes: in.Yes, DryRun: in.DryRun}, "req rm")
+		},
+	}
+}
+
+// ReqLinkIn links a requirement and an object.
+type ReqLinkIn struct {
+	ID     string `json:"id" arg:"id" jsonschema:"the requirement: REQ-001"`
+	Object string `json:"object" arg:"object" jsonschema:"the object: Context.Object"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// ReqLink links an object to a requirement (the object's requirements:).
+// Linking twice changes nothing.
+func ReqLink() Op[ReqLinkIn, EditOut] {
+	return Op[ReqLinkIn, EditOut]{
+		Meta: Meta{Name: "req.link", Path: []string{"req", "link"}, Summary: "Link a requirement to the object that realises it"},
+		Run: func(ctx context.Context, d Deps, in ReqLinkIn) (Result[EditOut], error) {
+			return reqLink(ctx, d, in, true)
+		},
+	}
+}
+
+// ReqUnlink removes an object's link to a requirement.
+func ReqUnlink() Op[ReqLinkIn, EditOut] {
+	return Op[ReqLinkIn, EditOut]{
+		Meta: Meta{Name: "req.unlink", Path: []string{"req", "unlink"}, Summary: "Remove an object's link to a requirement"},
+		Run: func(ctx context.Context, d Deps, in ReqLinkIn) (Result[EditOut], error) {
+			return reqLink(ctx, d, in, false)
+		},
+	}
+}
+
+func reqLink(ctx context.Context, d Deps, in ReqLinkIn, link bool) (Result[EditOut], error) {
+	var c *model.Context
+	var o *model.Object
+	var q *model.Requirement
+	e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+		var err error
+		if q, err = findRequirement(p, in.ID); err != nil {
+			return err
+		}
+		if c, o, err = findObject(p, in.Object); err != nil {
+			return err
+		}
+		has := slices.Contains(o.Requirements, q.ID)
+		switch {
+		case link && !has:
+			o.Requirements = append(o.Requirements, q.ID)
+		case !link && has:
+			o.Requirements = slices.DeleteFunc(o.Requirements, func(id string) bool { return id == q.ID })
+		case !link:
+			return notFound("a link from "+objLabel(c, o)+" to "+q.ID, "domainforge req show "+q.ID)
+		}
+		return nil
+	})
+	if err != nil {
+		return Result[EditOut]{}, err
+	}
+	return e.result(in.DryRun, ActionUpdated, objLabel(c, o), model.ObjectURI(e.p, c, o), []string{reqLabel(q)}, []string{"domainforge req show " + q.ID}), nil
+}

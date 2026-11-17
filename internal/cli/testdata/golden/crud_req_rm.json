@@ -1,0 +1,37 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "removed",
+    "element": "requirement REQ-002",
+    "uri": "df://com.example.checkout/requirements/REQ-002",
+    "also": [
+      "link REQ-002 from object Ordering.OrderPlaced",
+      "link REQ-002 from object Payments.Payment"
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order-placed.yaml",
+        "added": 0,
+        "removed": 2
+      },
+      {
+        "op": "update",
+        "path": "contexts/payments/objects/payment.yaml",
+        "added": 0,
+        "removed": 2
+      },
+      {
+        "op": "update",
+        "path": "requirements.yaml",
+        "added": 0,
+        "removed": 4
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

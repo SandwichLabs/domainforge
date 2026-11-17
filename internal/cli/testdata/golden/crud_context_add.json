@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "context Shipping",
+    "uri": "df://com.example.checkout/shipping#01M3250V001S1D9JQ8GS4GHR5R",
+    "also": [],
+    "files": [
+      {
+        "op": "create",
+        "path": "contexts/shipping/context.yaml",
+        "added": 4,
+        "removed": 0
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge object add Shipping.Name --kind aggregate",
+    "domainforge context relate Shipping <other> --kind customer_supplier"
+  ]
+}

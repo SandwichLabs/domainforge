@@ -26,4 +26,9 @@ func addGeneratedTools(s *mcp.Server, d core.Deps) {
 	addTool(s, d, core.Export())
 	addTool(s, d, core.Apply())
 	addTool(s, d, core.Fmt())
+	addTool(s, d, core.SchemaMap())
+	addTool(s, d, core.SchemaUnmap())
+	addTool(s, d, core.SchemaSuggest())
+	addTool(s, d, core.Rename())
+	addTool(s, d, core.Rm())
 }

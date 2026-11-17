@@ -1,0 +1,3 @@
+NAME      OBJECTS  RELATIONS  DESCRIPTION
+Ordering  5        1          Taking and tracking customer orders.
+Payments  1        1          Charging customers and recording the result.

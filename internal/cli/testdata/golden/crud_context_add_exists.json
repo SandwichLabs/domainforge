@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.exists",
+      "severity": "error",
+      "message": "context Ordering already exists; pass --if-not-exists to accept that",
+      "hint": "domainforge context show Ordering"
+    }
+  ],
+  "next": []
+}

@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "term Line Item",
+    "uri": "df://com.example.checkout/glossary/Line%20Item#01M3250V001S1D9JQ8GS4GHR5R",
+    "also": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "glossary.yaml",
+        "added": 4,
+        "removed": 0
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge term list"
+  ]
+}

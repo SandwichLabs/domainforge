@@ -1,0 +1,30 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "renamed",
+    "element": "term Purchase",
+    "uri": "df://com.example.checkout/glossary/Purchase#01M7N59SS6PJ04DZJ5AED0TV75",
+    "also": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "glossary.yaml",
+        "added": 2,
+        "removed": 2
+      }
+    ]
+  },
+  "problems": [
+    {
+      "code": "glossary.missing_term",
+      "severity": "info",
+      "message": "the aggregate Order is not in the glossary",
+      "location": "contexts/ordering/objects/order.yaml:1 (Order)",
+      "uri": "df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3"
+    }
+  ],
+  "next": [
+    "domainforge validate"
+  ]
+}

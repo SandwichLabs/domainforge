@@ -14,32 +14,38 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
 
-// Show implements core.SchemaDB.
 // Lookup implements core.SchemaDB: which of ids the database has.
 func (db *DB) Lookup(ctx context.Context, ids []string) (core.TermSet, error) {
-	out := core.TermSet{Version: db.meta[MetaSchemaOrg], Found: map[string]bool{}}
+	out := core.TermSet{Version: db.meta[MetaSchemaOrg], Found: map[string]bool{}, Kinds: map[string]string{}}
 	for start := 0; start < len(ids); start += 500 {
 		chunk := ids[start:min(start+500, len(ids))]
 		args := make([]any, len(chunk))
 		for i, id := range chunk {
 			args[i] = id
 		}
-		q := `SELECT id FROM terms WHERE id IN (?` + strings.Repeat(",?", len(chunk)-1) + `)`
+		q := `SELECT id, kind FROM terms WHERE id IN (?` + strings.Repeat(",?", len(chunk)-1) + `)`
 		rows, err := db.sql.QueryContext(ctx, q, args...)
 		if err != nil {
 			return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
 		}
-		found, err := scanIDs(rows)
+		for rows.Next() {
+			var id, kind string
+			if err := rows.Scan(&id, &kind); err != nil {
+				_ = rows.Close()
+				return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
+			}
+			out.Found[id], out.Kinds[id] = true, kind
+		}
+		err = rows.Err()
+		_ = rows.Close()
 		if err != nil {
 			return core.TermSet{}, fmt.Errorf("look up terms: %w", err)
-		}
-		for _, id := range found {
-			out.Found[id] = true
 		}
 	}
 	return out, nil
 }
 
+// Show implements core.SchemaDB.
 func (db *DB) Show(ctx context.Context, id string) (core.SchemaTerm, error) {
 	t := core.SchemaTerm{
 		Parents: []core.TermRef{}, Properties: []core.PropertyRef{}, Inherited: []core.InheritedProperties{},

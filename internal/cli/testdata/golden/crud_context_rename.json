@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "renamed",
+    "element": "context Billing",
+    "uri": "df://com.example.checkout/billing#01M7N59SS6FH7BVE5QFTJFVX4N",
+    "also": [],
+    "files": [
+      {
+        "op": "move",
+        "path": "contexts/billing/context.yaml",
+        "from": "contexts/payments/context.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "move",
+        "path": "contexts/billing/objects/payment.yaml",
+        "from": "contexts/payments/objects/payment.yaml",
+        "added": 5,
+        "removed": 5
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/context.yaml",
+        "added": 2,
+        "removed": 2
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

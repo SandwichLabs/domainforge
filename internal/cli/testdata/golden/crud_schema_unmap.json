@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "field Ordering.Order.status",
+    "uri": "df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F",
+    "also": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 1,
+        "removed": 1
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema suggest Ordering.Order"
+  ]
+}

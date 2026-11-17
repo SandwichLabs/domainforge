@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "removed",
+    "element": "object Ordering.Customer",
+    "uri": "df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2",
+    "also": [],
+    "files": [
+      {
+        "op": "delete",
+        "path": "contexts/ordering/objects/customer.yaml",
+        "added": 0,
+        "removed": 21
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 0,
+        "removed": 1
+      }
+    ]
+  },
+  "problems": [
+    {
+      "code": "model.unknown_type",
+      "severity": "error",
+      "message": "Order.customer: type ref Customer is neither a primitive nor an object in Ordering",
+      "location": "contexts/ordering/objects/order.yaml:10 (Order.customer)",
+      "uri": "df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z"
+    }
+  ],
+  "next": [
+    "domainforge validate"
+  ]
+}

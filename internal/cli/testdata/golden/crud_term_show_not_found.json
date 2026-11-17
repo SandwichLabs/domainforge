@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.not_found",
+      "severity": "error",
+      "message": "term Basket is not in this project",
+      "hint": "domainforge term list"
+    }
+  ],
+  "next": []
+}

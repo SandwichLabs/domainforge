@@ -26,7 +26,15 @@ type field struct {
 	Name   string // CLI name: flag name, or the positional's placeholder
 	Short  string
 	Usage  string
-	Kind   string // string, int, bool, float64, strings
+	Kind   string // string, int, bool, float64, strings; for pointers, the element's kind
+	// Ptr is set for a pointer field (*string, *bool, *[]string): zero means
+	// unset, so the generated command sets it only when the flag is given,
+	// and an explicit empty value ("--description ''") clears.
+	Ptr bool
+	// Split is set for a []string field tagged split:",": the flag takes
+	// comma-separated values (--enum a,b). Without it a []string flag is
+	// repeatable and never split, so free text can hold commas.
+	Split bool
 	// File is set for a file:"name" field: the CLI flag takes a path (or -
 	// for stdin) and the generated command reads that file into the
 	// string field, while MCP takes the content itself.
@@ -98,11 +106,27 @@ func describeField(f reflect.StructField) (field, bool, error) {
 	if fl.Usage == "" {
 		return fl, false, fmt.Errorf("missing jsonschema description tag")
 	}
-	kind, err := kindOf(f.Type)
+	typ := f.Type
+	if typ.Kind() == reflect.Pointer {
+		fl.Ptr, typ = true, typ.Elem()
+	}
+	kind, err := kindOf(typ)
 	if err != nil {
 		return fl, false, err
 	}
 	fl.Kind = kind
+	if fl.Ptr && kind != "string" && kind != "bool" && kind != "strings" {
+		return fl, false, fmt.Errorf("pointer fields must be *string, *bool or *[]string")
+	}
+	switch split := f.Tag.Get("split"); {
+	case split == ",":
+		if kind != "strings" {
+			return fl, false, fmt.Errorf("only []string fields can be split")
+		}
+		fl.Split = true
+	case split != "":
+		return fl, false, fmt.Errorf("split must be \",\"")
+	}
 	arg, flagName, file := f.Tag.Get("arg"), f.Tag.Get("flag"), f.Tag.Get("file")
 	bound := 0
 	for _, t := range []string{arg, flagName, file} {
@@ -113,8 +137,10 @@ func describeField(f reflect.StructField) (field, bool, error) {
 	switch {
 	case bound > 1:
 		return fl, false, fmt.Errorf("has more than one of the arg, flag and file tags")
+	case fl.Ptr && arg != "":
+		return fl, false, fmt.Errorf("positional arguments cannot be pointers")
 	case file != "":
-		if kind != "string" {
+		if kind != "string" || fl.Ptr {
 			return fl, false, fmt.Errorf("file fields must be strings")
 		}
 		fl.Name, fl.File = file, true

@@ -1,0 +1,23 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "field Ordering.Customer.phone",
+    "uri": "df://com.example.checkout/ordering/Customer/phone#01M3250V001S1D9JQ8GS4GHR5R",
+    "also": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/customer.yaml",
+        "added": 4,
+        "removed": 0
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge object show Ordering.Customer",
+    "domainforge schema suggest Ordering.Customer"
+  ]
+}

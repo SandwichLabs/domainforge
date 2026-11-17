@@ -31,7 +31,7 @@ internal/
   mcp/                MCP server (!js); zz_tools_gen.go is generated
   buildinfo/          version, commit and date from ldflags
   schemaorg/          parse a schema.org JSON-LD release into terms; plain Go
-  schemadb/           build, open and search the SQLite database (!js), manifest format, Unavailable
+  schemadb/           build, open and search the SQLite database (!js), MatchProperties (schema suggest), manifest format, Unavailable
   embed/              Embedder seam, prompt formats, Fake for tests
   embed/openai/       OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
@@ -43,7 +43,7 @@ tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spikes/kronk/         separate module: the phase 0 in-process embedding spike (retired)
-scripts/              wasm-smoke.mjs
+scripts/              wasm-smoke.mjs, checkout.sh (phase 2 exit: the example from CRUD commands)
 ```
 
 **Rules that keep the front ends honest**
@@ -104,7 +104,11 @@ These follow Slaw (`../vibe`) and deli:
 - Identity is the URI fragment (ULID; `REQ-nnn` for requirements). `AssignIDs` mints them from a `model.IDs` (`Save` calls it); tests use a fixed clock and a seeded ChaCha8.
 - Renames go through `RenameObject`/`RenameContext`/`RenameField`/`RenameTerm`, which resolve first; `RewriteStaleNames` is only for hand renames already recorded in `meta.refs`.
 - Editing the example by hand: write it without `meta:` changes, then load and save it once (`model.Load` + `model.Save` with `model.SystemULIDs()`, or `domainforge fmt --project examples/checkout`) so `meta:` stays canonical.
-- The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go`. Writes go Plan, then Commit of the same plan (dry runs stop after Plan and return diffs from `internal/diff`). Apply is `ParseDocument` + `ApplyDocument` (on a clone; renames first through the `Rename*` helpers) + `AssignIDs` + `validateProject` + Plan/Commit.
+- The project commands (`init`, `validate`, `export`, `apply`, `fmt`) live in `internal/core/project_ops.go`; the edit commands in `context_ops.go`, `object_ops.go`, `field_ops.go`, `glossary_ops.go`, `req_ops.go`, `schema_map.go`, `schema_suggest.go` and `element_ops.go` (`rm`, `rename`).
+- **Every write except `init` goes through `edit` (`internal/core/edit.go`)**: load, validate, run a mutation func, `RefreshURIs`, `AssignIDs`, validate, refuse structural errors, refuse a destructive change without `yes` (`confirm.required`, listing what it would break), then Plan and Commit (dry runs stop after Plan and return diffs from `internal/diff`). Never write another load/plan/commit sequence: give `edit` a closure. It returns the problems the change introduces (keyed by code, URI and message; `byIdentity` for renames and moves); `editOpts.all` (apply, fmt) returns all of them. Apply's closure is `ParseDocument` + `ApplyDocument` (renames first through the `Rename*` helpers).
+- References on the command line resolve in `internal/core/refs.go` (`resolve`): `Ctx.Obj`, bare `Obj` if unique, `Ctx.Obj.field`, terms, `REQ-nnn`, `From -> To`, meta URIs. Not found is exit 3, ambiguous exit 2 listing candidates. Model-side edit helpers (`MoveObject`, `Remove*`, `ReferencesTo`…) are in `internal/model/edit.go`; removal never rewrites references, it leaves them for validation to report.
+- **MCP tool policy**: keep the tool list small (about 20). The fine-grained edit commands have `Tool: ""` (CLI only); agents use `model_apply` to add and change, and `model_rm`, `model_rename`, `schema_map`, `schema_unmap`, `schema_suggest`. A new op is CLI only unless an agent cannot do the job with those.
+- Input pointers (`*string`, `*bool`, `*[]string`) mean "set only if given": opgen sets them when the flag `Changed`, so `--description ''` clears. `[]string` flags repeat without splitting (`StringArrayVar`); tag `split:","` for comma lists (`--enum a,b`).
 - Writes refuse only structural errors (`model.BlocksWrite`: parse, names, duplicates, `model.invalid`, `model.invalid_type`); semantic errors (unknown type, context, requirement, schema term) ride along with `ok: true`. `validate` exits 1 on any error. A failed operation's envelope has `data: null`.
 - Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
 - In apply documents null means absent (`decoder.docMapping`); in project files null and absent both read as empty.

@@ -1,0 +1,6 @@
+Removed context Payments.
+  also object Payments.Payment
+Wrote 3 files:
+  update  contexts/ordering/context.yaml          +0 -2
+  delete  contexts/payments/context.yaml          +0 -11
+  delete  contexts/payments/objects/payment.yaml  +0 -29

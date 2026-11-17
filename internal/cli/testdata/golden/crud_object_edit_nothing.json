@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.nothing_to_change",
+      "severity": "error",
+      "message": "give at least one of --kind, --aggregate, --description, --schema"
+    }
+  ],
+  "next": []
+}

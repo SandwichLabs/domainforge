@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "kind \"friends\" is not one of customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership, separate_ways"
+    }
+  ],
+  "next": []
+}

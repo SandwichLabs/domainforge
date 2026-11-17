@@ -38,6 +38,8 @@ func TestParity_CLIAndMCPReturnTheSameEnvelope(t *testing.T) {
 		toolIn  map[string]any
 	}{
 		{"version", none, []string{"version"}, "version", map[string]any{}},
+		{"search for", fake, []string{"schema", "search", "order", "--for", "Ordering.Order", "-n", "1"},
+			"schema_search", map[string]any{"query": "order", "for": "Ordering.Order", "limit": 1}},
 		{"search hits", fake, []string{"schema", "search", "order", "--limit", "1"},
 			"schema_search", map[string]any{"query": "order", "limit": 1}},
 		{"search defaults", fake, []string{"schema", "search", "order"},
@@ -67,6 +69,37 @@ func TestParity_CLIAndMCPReturnTheSameEnvelope(t *testing.T) {
 			var env struct{ OK bool }
 			require.NoError(t, json.Unmarshal(got, &env))
 			assert.Equal(t, !env.OK, res.IsError, "IsError must be set exactly when ok is false")
+		})
+	}
+}
+
+// TestParity_SchemaSuggest compares schema suggest over the CLI and MCP
+// against the fixture database (fake embedder), each with its own copy of
+// the example.
+func TestParity_SchemaSuggest(t *testing.T) {
+	cases := []struct {
+		name    string
+		cliArgs []string
+		toolIn  map[string]any
+	}{
+		{"fields", []string{"schema", "suggest", "Ordering.Order"}, map[string]any{"object": "Ordering.Order"}},
+		{"types", []string{"schema", "suggest", "Ordering.OrderPlaced", "-n", "3"}, map[string]any{"object": "Ordering.OrderPlaced", "limit": 3}},
+		{"with type", []string{"schema", "suggest", "Payment", "--type", "Invoice"}, map[string]any{"object": "Payment", "type": "Invoice"}},
+		{"property is not a type", []string{"schema", "suggest", "Payment", "--type", "customer"}, map[string]any{"object": "Payment", "type": "customer"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newProject(t, copyExample(t))
+			p.schema = fixtureDB(t)
+			cli := p.run(append(tc.cliArgs, "--json")...)
+			mcpDir := copyExample(t)
+			res := callTool(t, core.Deps{
+				Build: testBuild, Schema: fixtureDB(t), Log: discard(),
+				Files: func() (core.Files, error) { return store.Open(mcpDir) },
+			}, "schema_suggest", tc.toolIn)
+			got, err := json.Marshal(res.StructuredContent)
+			require.NoError(t, err)
+			assert.JSONEq(t, cli.stdout, string(got))
 		})
 	}
 }
@@ -138,6 +171,22 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"apply parse error", copyExample, nil, []string{"apply", "-f", "-"}, "contexts: {}\n",
 			"model_apply", map[string]any{"document": "contexts: {}\n"}},
 		{"fmt", copyExample, nil, []string{"fmt", "--dry-run"}, "", "model_fmt", map[string]any{"dry_run": true}},
+		{"rm needs yes", copyExample, nil, []string{"rm", "Ordering.Money"}, "", "model_rm", map[string]any{"ref": "Ordering.Money"}},
+		{"rm", copyExample, nil, []string{"rm", "Ordering.Money", "--yes"}, "", "model_rm", map[string]any{"ref": "Ordering.Money", "yes": true}},
+		{"rm dry run", copyExample, nil, []string{"rm", "REQ-002", "--dry-run"}, "", "model_rm", map[string]any{"ref": "REQ-002", "dry_run": true}},
+		{"rm ambiguous", copyExample, nil, []string{"rm", "Order"}, "", "model_rm", map[string]any{"ref": "Order"}},
+		{"rm by uri", copyExample, nil, []string{"rm", "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "--yes"}, "",
+			"model_rm", map[string]any{"ref": "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "yes": true}},
+		{"rename", copyExample, nil, []string{"rename", "Ordering.Customer", "Client"}, "", "model_rename", map[string]any{"ref": "Ordering.Customer", "new_name": "Client"}},
+		{"rename move", copyExample, nil, []string{"rename", "Ordering.Money", "Payments.Money", "--dry-run"}, "",
+			"model_rename", map[string]any{"ref": "Ordering.Money", "new_name": "Payments.Money", "dry_run": true}},
+		{"rename taken", copyExample, nil, []string{"rename", "Payments", "Ordering"}, "", "model_rename", map[string]any{"ref": "Payments", "new_name": "Ordering"}},
+		{"schema map", copyExample, knownTerms{}, []string{"schema", "map", "Ordering.OrderPlaced", "schema:Order"}, "",
+			"schema_map", map[string]any{"target": "Ordering.OrderPlaced", "term": "schema:Order"}},
+		{"schema map unchecked", copyExample, nil, []string{"schema", "map", "Ordering.OrderLine.price", "price"}, "",
+			"schema_map", map[string]any{"target": "Ordering.OrderLine.price", "term": "price"}},
+		{"schema unmap", copyExample, nil, []string{"schema", "unmap", "Ordering.Order.status", "--custom"}, "",
+			"schema_unmap", map[string]any{"target": "Ordering.Order.status", "custom": true}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

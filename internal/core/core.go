@@ -79,6 +79,10 @@ type SchemaDB interface {
 type TermSet struct {
 	Version string          // the database's schema.org release, e.g. 30.1
 	Found   map[string]bool // the ids it has
+	// Kinds is each found id's kind (type, property, enumeration, member,
+	// datatype). An implementation may leave it nil; kind checks are then
+	// skipped.
+	Kinds map[string]string
 }
 
 // Meta describes an operation for the generators and for agent describe.
@@ -134,3 +138,37 @@ func (o Op[In, Out]) Envelope(ctx context.Context, d Deps, in In) (contract.Enve
 
 // Describer is implemented by every Op.
 type Describer interface{ Describe() Descriptor }
+
+// PropertyMatcher is the part of the schema.org seam schema suggest needs:
+// a type's properties, own and inherited, and how close each is to some
+// short texts. The native database implements it; a SchemaDB that does
+// not makes suggest fail with db.unavailable.
+type PropertyMatcher interface {
+	MatchProperties(ctx context.Context, q PropertyQuery) (PropertyMatches, error)
+}
+
+// PropertyQuery asks for a type's properties, scored against Texts.
+type PropertyQuery struct {
+	Type  string   // a type CURIE: schema:Order
+	Texts []string // one per field: "placed at: when the order was placed"
+}
+
+// PropertyCandidate is one property a type has.
+type PropertyCandidate struct {
+	ID          string
+	Label       string
+	Description string
+	Range       []string // the types its values take, sorted
+	From        string   // the type that defines it: the type itself or an ancestor
+}
+
+// PropertyMatches is the answer to a PropertyQuery.
+type PropertyMatches struct {
+	Type       TermRef
+	Properties []PropertyCandidate // own first, then each ancestor's, nearest first
+	// Similarity[i][j] is the cosine similarity of Texts[i] and
+	// Properties[j], from the embedding server; nil when it is unavailable
+	// (Problems then says why).
+	Similarity [][]float64
+	Problems   []contract.Problem
+}

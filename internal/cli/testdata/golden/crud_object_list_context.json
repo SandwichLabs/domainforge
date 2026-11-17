@@ -1,0 +1,20 @@
+{
+  "ok": true,
+  "data": {
+    "objects": [
+      {
+        "context": "Payments",
+        "name": "Payment",
+        "kind": "aggregate",
+        "aggregate": "",
+        "schema": "schema:PayAction",
+        "fields": 4,
+        "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge object show Payments.Payment"
+  ]
+}

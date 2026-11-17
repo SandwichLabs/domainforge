@@ -30,8 +30,11 @@ var funcs = template.FuncMap{
 	"flagFn": func(f field) string {
 		fn := map[string]string{
 			"string": "StringVar", "int": "IntVar", "bool": "BoolVar",
-			"float64": "Float64Var", "strings": "StringSliceVar",
+			"float64": "Float64Var", "strings": "StringArrayVar",
 		}[f.Kind]
+		if f.Split {
+			fn = "StringSliceVar"
+		}
 		if f.Short != "" {
 			fn += "P"
 		}
@@ -39,6 +42,11 @@ var funcs = template.FuncMap{
 	},
 	// fileVar names the variable holding a file field's path.
 	"fileVar": func(f field) string { return "path" + f.GoName },
+	// ptrVar names the variable a pointer field's flag binds to.
+	"ptrVar": func(f field) string { return "flag" + f.GoName },
+	"goType": func(f field) string {
+		return map[string]string{"string": "string", "bool": "bool", "strings": "[]string"}[f.Kind]
+	},
 	"zero": func(f field) string {
 		return map[string]string{
 			"string": `""`, "int": "0", "bool": "false", "float64": "0", "strings": "nil",
@@ -61,6 +69,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in {{.InType}}
 {{- range .Flags}}{{if .File}}
 		var {{fileVar .}} string
+{{- else if .Ptr}}
+		var {{ptrVar .}} {{goType .}}
 {{- end}}{{end}}
 		cmd := &cobra.Command{
 			Use:         {{q (use .)}},
@@ -75,12 +85,16 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if err := readFileFlag(cmd, {{q .Name}}, {{fileVar .}}, &in.{{.GoName}}); err != nil {
 					return err
 				}
+{{- else if .Ptr}}
+				if cmd.Flags().Changed({{q .Name}}) {
+					in.{{.GoName}} = &{{ptrVar .}}
+				}
 {{- end}}{{end}}
 				return runOp(cmd, a, core.{{.GoName}}(), in)
 			},
 		}
 {{- range .Flags}}
-		cmd.Flags().{{flagFn .}}({{if .File}}&{{fileVar .}}{{else}}&in.{{.GoName}}{{end}}, {{q .Name}},{{if .Short}} {{q .Short}},{{end}} {{zero .}}, {{q .Usage}})
+		cmd.Flags().{{flagFn .}}({{if .File}}&{{fileVar .}}{{else if .Ptr}}&{{ptrVar .}}{{else}}&in.{{.GoName}}{{end}}, {{q .Name}},{{if .Short}} {{q .Short}},{{end}} {{zero .}}, {{q .Usage}})
 {{- end}}
 		group(root{{with parents .}}, {{.}}{{end}}).AddCommand(cmd)
 	}

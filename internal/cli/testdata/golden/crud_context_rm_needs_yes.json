@@ -1,0 +1,34 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "confirm.required",
+      "severity": "error",
+      "message": "removing context Ordering needs confirmation: pass --yes (yes: true over MCP); it would leave 3 problems, listed after this one",
+      "hint": "domainforge context rm Ordering --yes"
+    },
+    {
+      "code": "model.unknown_context",
+      "severity": "error",
+      "message": "Payments relates to Ordering, which is not a context in this project",
+      "location": "contexts/payments/context.yaml:4 (Payments -> Ordering)",
+      "uri": "df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N"
+    },
+    {
+      "code": "model.unknown_context",
+      "severity": "error",
+      "message": "Payment.orderId: type ref Ordering.Order names the context Ordering, which does not exist",
+      "location": "contexts/payments/objects/payment.yaml:9 (Payment.orderId)",
+      "uri": "df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA"
+    },
+    {
+      "code": "model.unknown_context",
+      "severity": "error",
+      "message": "Payment.amount: type Ordering.Money names the context Ordering, which does not exist",
+      "location": "contexts/payments/objects/payment.yaml:12 (Payment.amount)",
+      "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG"
+    }
+  ],
+  "next": []
+}

@@ -1,0 +1,129 @@
+{
+  "ok": true,
+  "data": {
+    "for": "Ordering.Order",
+    "schema": "schema:Order",
+    "type": "schema:Order",
+    "mode": "hybrid",
+    "types": [],
+    "fields": [
+      {
+        "field": "id",
+        "type": "uuid",
+        "schema": "",
+        "custom": false,
+        "candidates": [
+          {
+            "id": "schema:paymentDueDate",
+            "label": "paymentDueDate",
+            "from": "schema:Order",
+            "range": [
+              "schema:Text"
+            ],
+            "score": 0.1,
+            "name": 0,
+            "semantic": 0
+          }
+        ]
+      },
+      {
+        "field": "customer",
+        "type": "ref Customer",
+        "schema": "schema:customer",
+        "custom": false,
+        "candidates": [
+          {
+            "id": "schema:customer",
+            "label": "customer",
+            "from": "schema:Order",
+            "range": [
+              "schema:Person"
+            ],
+            "score": 0.725,
+            "name": 0.85,
+            "semantic": 0
+          },
+          {
+            "id": "schema:paymentDueDate",
+            "label": "paymentDueDate",
+            "from": "schema:Order",
+            "range": [
+              "schema:Text"
+            ],
+            "score": 0.285,
+            "name": 0,
+            "semantic": 0.569
+          }
+        ]
+      },
+      {
+        "field": "lines",
+        "type": "list OrderLine",
+        "schema": "schema:orderedItem",
+        "custom": false,
+        "candidates": [
+          {
+            "id": "schema:orderedItem",
+            "label": "orderedItem",
+            "from": "schema:Order",
+            "range": [
+              "schema:Offer",
+              "schema:OrderItem"
+            ],
+            "score": 0.3,
+            "name": 0,
+            "semantic": 0
+          }
+        ]
+      },
+      {
+        "field": "total",
+        "type": "Money",
+        "schema": "schema:totalPaymentDue",
+        "custom": false,
+        "candidates": []
+      },
+      {
+        "field": "status",
+        "type": "string",
+        "schema": "schema:orderStatus",
+        "custom": false,
+        "candidates": [
+          {
+            "id": "schema:orderStatus",
+            "label": "orderStatus",
+            "from": "schema:Order",
+            "range": [
+              "schema:OrderStatus"
+            ],
+            "score": 0.663,
+            "name": 0.717,
+            "semantic": 0.609
+          },
+          {
+            "id": "schema:paymentDueDate",
+            "label": "paymentDueDate",
+            "from": "schema:Order",
+            "range": [
+              "schema:Text"
+            ],
+            "score": 0.1,
+            "name": 0,
+            "semantic": 0
+          }
+        ]
+      },
+      {
+        "field": "placedAt",
+        "type": "datetime",
+        "schema": "schema:orderDate",
+        "custom": false,
+        "candidates": []
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema map Ordering.Order.id schema:paymentDueDate"
+  ]
+}

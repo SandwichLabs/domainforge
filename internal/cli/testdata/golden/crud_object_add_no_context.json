@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.not_found",
+      "severity": "error",
+      "message": "context Shipping is not in this project",
+      "hint": "domainforge context add Shipping"
+    }
+  ],
+  "next": []
+}

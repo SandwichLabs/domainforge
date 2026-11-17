@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "removed",
+    "element": "field Ordering.Order.total",
+    "uri": "df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC",
+    "also": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 0,
+        "removed": 5
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

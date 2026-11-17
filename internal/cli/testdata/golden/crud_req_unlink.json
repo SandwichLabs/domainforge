@@ -1,0 +1,24 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "object Payments.Payment",
+    "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM",
+    "also": [
+      "requirement REQ-002"
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/payments/objects/payment.yaml",
+        "added": 0,
+        "removed": 2
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge req show REQ-002"
+  ]
+}

@@ -286,36 +286,23 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 			"there is no document to apply: give it with -f FILE (- for stdin), or as the document argument over MCP",
 			"domainforge apply -f model.yaml")
 	}
-	p, files, err := loadProject(d)
-	if err != nil {
-		return Result[ApplyOut]{}, err
-	}
-	doc, err := model.ParseDocument([]byte(in.Document))
-	if err != nil {
-		return Result[ApplyOut]{}, err
-	}
-	res, err := model.ApplyDocument(p, doc)
-	if err != nil {
-		return Result[ApplyOut]{}, err
-	}
-	if err := model.AssignIDs(p, idSource(d)); err != nil {
-		return Result[ApplyOut]{}, err
-	}
 	// Only structural errors refuse the write; semantic ones (an unknown
 	// type, say) are reported with the result, so a model can be built up
 	// through incomplete states. validate still exits 1 on them.
-	probs := append(res.Problems, validateProject(ctx, d, p)...)
-	if model.BlocksWrite(probs) {
-		return Result[ApplyOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
-	}
-	ch, err := model.Plan(p, files)
+	var res model.ApplyResult
+	opts := editOpts{dryRun: in.DryRun, all: true, extra: func() []contract.Problem { return res.Problems }}
+	e, err := edit(ctx, d, opts, func(p *model.Project) error {
+		doc, err := model.ParseDocument([]byte(in.Document))
+		if err != nil {
+			return err
+		}
+		res, err = model.ApplyDocument(p, doc)
+		return err
+	})
 	if err != nil {
 		return Result[ApplyOut]{}, err
 	}
-	changes, err := write(p, files, ch, in.DryRun)
-	if err != nil {
-		return Result[ApplyOut]{}, err
-	}
+	probs, changes := e.problems, e.files
 	next := []string{"domainforge validate"}
 	if in.DryRun {
 		next = []string{} // the CLI knows the file; core does not
@@ -344,25 +331,15 @@ func Fmt() Op[FmtIn, FmtOut] {
 		Meta: Meta{Name: "fmt", Path: []string{"fmt"}, Tool: "model_fmt",
 			Summary: "Rewrite stale names, assign missing identities and write the files in canonical form"},
 		Run: func(ctx context.Context, d Deps, in FmtIn) (Result[FmtOut], error) {
-			p, files, err := loadProject(d)
+			renamed := 0
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun, all: true}, func(p *model.Project) error {
+				renamed = model.RewriteStaleNames(p)
+				return nil
+			})
 			if err != nil {
 				return Result[FmtOut]{}, err
 			}
-			renamed := model.RewriteStaleNames(p)
-			if probs := model.Validate(ctx, p, model.Options{}); model.BlocksWrite(probs) {
-				return Result[FmtOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
-			}
-			if err := model.AssignIDs(p, idSource(d)); err != nil {
-				return Result[FmtOut]{}, err
-			}
-			ch, err := model.Plan(p, files)
-			if err != nil {
-				return Result[FmtOut]{}, err
-			}
-			changes, err := write(p, files, ch, in.DryRun)
-			if err != nil {
-				return Result[FmtOut]{}, err
-			}
+			changes := e.files
 			next := []string{"domainforge validate"}
 			if in.DryRun && len(changes) > 0 {
 				next = []string{"domainforge fmt"}

@@ -1,0 +1,22 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "removed",
+    "element": "relation Payments -> Ordering",
+    "uri": "",
+    "also": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/payments/context.yaml",
+        "added": 0,
+        "removed": 7
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge validate"
+  ]
+}

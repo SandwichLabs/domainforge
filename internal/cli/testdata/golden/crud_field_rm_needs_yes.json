@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "confirm.required",
+      "severity": "error",
+      "message": "removing field Ordering.Order.total needs confirmation: pass --yes (yes: true over MCP); it leaves no problems behind",
+      "hint": "domainforge object field rm Ordering.Order.total --yes"
+    }
+  ],
+  "next": []
+}

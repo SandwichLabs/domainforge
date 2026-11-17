@@ -52,3 +52,10 @@ func (u Unavailable) Show(context.Context, string) (core.SchemaTerm, error) {
 func (u Unavailable) Tree(context.Context, core.TreeQuery) (core.SchemaTreeOut, error) {
 	return core.SchemaTreeOut{}, u.Err()
 }
+
+var _ core.PropertyMatcher = Unavailable{}
+
+// MatchProperties implements core.PropertyMatcher.
+func (u Unavailable) MatchProperties(context.Context, core.PropertyQuery) (core.PropertyMatches, error) {
+	return core.PropertyMatches{}, u.Err()
+}

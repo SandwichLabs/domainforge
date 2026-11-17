@@ -79,3 +79,73 @@ func TestRun_GoldenWithDatabase(t *testing.T) {
 		})
 	}
 }
+
+// keywordOnlyDB opens the mini database built without vectors.
+func keywordOnlyDB(t *testing.T) core.SchemaDB {
+	t.Helper()
+	f, err := os.Open(miniJSONLD)
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+	v, err := schemaorg.Parse(f)
+	require.NoError(t, err)
+	path := filepath.Join(t.TempDir(), "mini-keyword.db")
+	require.NoError(t, schemadb.Build(context.Background(), path, v, nil, schemadb.BuildInfo{
+		SchemaOrgVersion: "0.test", BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
+	}))
+	db, err := schemadb.Open(path, schemadb.Options{})
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+// schema suggest against the fixture database: hybrid (fake embedder) and
+// keyword-only (no vectors), as types for an unmapped object and as
+// properties for a mapped one.
+func TestSchemaSuggest_Golden(t *testing.T) {
+	cases := []struct {
+		name     string
+		schema   func(*testing.T) core.SchemaDB
+		args     []string
+		wantCode int
+	}{
+		{"suggest_fields.json", fixtureDB, []string{"schema", "suggest", "Ordering.Order", "--json"}, contract.ExitOK},
+		{"suggest_fields.txt", fixtureDB, []string{"schema", "suggest", "Ordering.Order", "-n", "2"}, contract.ExitOK},
+		{"suggest_fields_keyword.txt", keywordOnlyDB, []string{"schema", "suggest", "Ordering.Order", "-n", "2"}, contract.ExitOK},
+		{"suggest_types.json", fixtureDB, []string{"schema", "suggest", "Ordering.OrderPlaced", "-n", "3", "--json"}, contract.ExitOK},
+		{"suggest_types_keyword.txt", keywordOnlyDB, []string{"schema", "suggest", "Ordering.OrderPlaced", "-n", "3"}, contract.ExitOK},
+		{"suggest_no_db.json", func(*testing.T) core.SchemaDB { return schemadb.NotInstalled() }, []string{"schema", "suggest", "Ordering.Order", "--json"}, contract.ExitUnavailable},
+		{"suggest_bad_type.json", fixtureDB, []string{"schema", "suggest", "Ordering.Order", "--type", "customer", "--json"}, contract.ExitUsage},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := newProject(t, copyExample(t))
+			p.schema = tc.schema(t)
+			r := p.run(tc.args...)
+			assert.Equal(t, tc.wantCode, r.code, "stdout: %s\nstderr: %s", r.stdout, r.stderr)
+			golden(t, "db_schema_"+tc.name, r.stdout)
+		})
+	}
+}
+
+// With a database, schema map checks that the term exists and is the right
+// kind: a type for an object, a property for a field.
+func TestSchemaMap_ChecksKinds(t *testing.T) {
+	for _, tc := range []struct {
+		args []string
+		want int
+		code string
+	}{
+		{[]string{"schema", "map", "Ordering.OrderPlaced", "schema:customer"}, contract.ExitUsage, "schema.wrong_kind"},
+		{[]string{"schema", "map", "Ordering.OrderLine.price", "schema:Order"}, contract.ExitUsage, "schema.wrong_kind"},
+		{[]string{"schema", "map", "Ordering.OrderLine.price", "schema:paymentDue"}, contract.ExitOK, ""},
+		{[]string{"schema", "map", "Ordering.OrderPlaced", "Invoice"}, contract.ExitOK, ""},
+	} {
+		p := newProject(t, copyExample(t))
+		p.schema = fixtureDB(t)
+		r := p.run(append(tc.args, "--json")...)
+		assert.Equal(t, tc.want, r.code, "%v: %s", tc.args, r.stdout)
+		if tc.code != "" {
+			assert.Equal(t, []string{tc.code}, problemCodes(envelope(t, r).Problems))
+		}
+	}
+}

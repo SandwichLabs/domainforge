@@ -1,0 +1,20 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "confirm.required",
+      "severity": "error",
+      "message": "removing term Payment needs confirmation: pass --yes (yes: true over MCP); it would leave 1 problem, listed after this one",
+      "hint": "domainforge term rm Payment --yes"
+    },
+    {
+      "code": "glossary.missing_term",
+      "severity": "info",
+      "message": "the aggregate Payment is not in the glossary",
+      "location": "contexts/payments/objects/payment.yaml:1 (Payment)",
+      "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
+    }
+  ],
+  "next": []
+}

@@ -1,0 +1,18 @@
+Would remove relation Ordering -> Payments.
+Would write 1 file:
+  update  contexts/ordering/context.yaml  +0 -7
+
+--- a/contexts/ordering/context.yaml
++++ b/contexts/ordering/context.yaml
+@@ -1,11 +1,4 @@
+ name: Ordering
+ description: Taking and tracking customer orders.
+-relations:
+-  - to: Payments
+-    kind: customer_supplier
+-    role: downstream
+-    note: Ordering asks Payments to charge an order.
+ meta: # written by DomainForge; do not edit
+   uri: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
+-  refs:
+-    Payments: df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N
