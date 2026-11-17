@@ -1,0 +1,334 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"errors"
+	"fmt"
+	"io/fs"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// The markers around the section agent init owns in AGENTS.md and the
+// skill file. Everything outside them is left byte for byte.
+const (
+	AgentBeginMarker = "<!-- domainforge:begin -->"
+	AgentEndMarker   = "<!-- domainforge:end -->"
+)
+
+// Files agent init writes, relative to the project directory.
+const (
+	AgentsFile = "AGENTS.md"
+	SkillFile  = ".claude/skills/domainforge/SKILL.md"
+)
+
+// AgentInitIn is the input to agent init.
+type AgentInitIn struct {
+	Skill  bool `json:"skill,omitempty" flag:"skill" jsonschema:"also write a Claude Code skill, .claude/skills/domainforge/SKILL.md"`
+	DryRun bool `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the diff without writing"`
+}
+
+// AgentInitOut reports the agent guidance written.
+type AgentInitOut struct {
+	DryRun bool         `json:"dry_run" jsonschema:"true when nothing was written"`
+	Action string       `json:"action" jsonschema:"created, updated, or unchanged when every file was already current"`
+	Files  []FileChange `json:"files" jsonschema:"files written, or that would be; empty when nothing changed"`
+	MCP    []MCPConfig  `json:"mcp" jsonschema:"how to connect common MCP clients to domainforge mcp (not written anywhere)"`
+}
+
+// MCPConfig is how to register the MCP server with one kind of client.
+type MCPConfig struct {
+	Client  string `json:"client" jsonschema:"the client or config format"`
+	Command string `json:"command,omitempty" jsonschema:"a command that registers the server"`
+	Config  string `json:"config,omitempty" jsonschema:"a config snippet to merge into the client's file"`
+	File    string `json:"file,omitempty" jsonschema:"where the snippet usually goes"`
+}
+
+// AgentInit writes DomainForge's agent guidance into the project directory.
+func AgentInit() Op[AgentInitIn, AgentInitOut] {
+	return Op[AgentInitIn, AgentInitOut]{
+		Meta: Meta{Name: "agent.init", Path: []string{"agent", "init"},
+			Summary: "Write DomainForge guidance for coding agents into AGENTS.md (and a Claude Code skill)"},
+		Run: runAgentInit,
+	}
+}
+
+func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOut], error) {
+	files, err := needFiles(d)
+	if err != nil {
+		return Result[AgentInitOut]{}, err
+	}
+	targets := []struct{ name, fresh string }{{AgentsFile, "# Agent instructions\n\n" + agentSection() + "\n"}}
+	if in.Skill {
+		targets = append(targets, struct{ name, fresh string }{SkillFile, skillFrontmatter + agentSection() + "\n"})
+	}
+	ch := &model.Changes{Files: []model.Change{}}
+	for _, t := range targets {
+		old, err := files.ReadFile(t.name)
+		exists := err == nil
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return Result[AgentInitOut]{}, contract.Fail(contract.ExitUnavailable, "project.unreadable",
+				fmt.Sprintf("cannot read %s: %v", t.name, err), "")
+		}
+		data := []byte(t.fresh)
+		if exists {
+			if data, err = upsertSection(t.name, old, agentSection()); err != nil {
+				return Result[AgentInitOut]{}, err
+			}
+			if t.name == SkillFile {
+				data = withFrontmatter(data)
+			}
+		}
+		switch {
+		case !exists:
+			ch.Files = append(ch.Files, model.Change{Op: model.OpCreate, Path: t.name, Data: data})
+		case !bytes.Equal(old, data):
+			ch.Files = append(ch.Files, model.Change{Op: model.OpUpdate, Path: t.name, Old: old, Data: data})
+		}
+	}
+	out := AgentInitOut{DryRun: in.DryRun, Action: ActionUnchanged, MCP: mcpConfigs()}
+	for _, c := range ch.Files {
+		if c.Op == model.OpCreate {
+			out.Action = ActionCreated
+		} else if out.Action == ActionUnchanged {
+			out.Action = ActionUpdated
+		}
+	}
+	if out.Files, err = applyChanges(files, ch, in.DryRun); err != nil {
+		return Result[AgentInitOut]{}, err
+	}
+	next := []string{"domainforge agent describe"}
+	if in.DryRun {
+		cmd := "domainforge agent init"
+		if in.Skill {
+			cmd += " --skill"
+		}
+		next = []string{cmd}
+	}
+	return Result[AgentInitOut]{Data: out, Next: next}, nil
+}
+
+// applyChanges shows plain file changes (dry run) or makes them.
+func applyChanges(files Files, ch *model.Changes, dryRun bool) ([]FileChange, error) {
+	if dryRun || len(ch.Files) == 0 {
+		return fileChanges(ch, true), nil
+	}
+	done, err := model.Apply(files, ch)
+	if err != nil {
+		return nil, err
+	}
+	return fileChanges(done, false), nil
+}
+
+// upsertSection replaces the marked section in old with section, or
+// appends section when old has no markers. A marker counts only on a line
+// of its own outside fenced code blocks, so a file that quotes them in an
+// example is safe. Bytes outside the section are kept; a file with CRLF
+// line endings gets the section with CRLF too. Files that are not UTF-8
+// text (UTF-16, binary) are refused.
+func upsertSection(name string, old []byte, section string) ([]byte, error) {
+	if !utf8.Valid(old) || bytes.IndexByte(old, 0) >= 0 {
+		return nil, contract.Fail(contract.ExitConflict, "agent.not_text",
+			name+" is not UTF-8 text (it may be UTF-16); convert it to UTF-8 and run agent init again", "")
+	}
+	crlf := bytes.Contains(old, []byte("\r\n"))
+	if crlf {
+		section = strings.ReplaceAll(section, "\n", "\r\n")
+	}
+	begins, ends, unclosed := markerLines(old)
+	if len(begins) == 0 && len(ends) == 0 {
+		out := bytes.Clone(old)
+		switch {
+		case len(out) == 0:
+		case bytes.HasSuffix(out, []byte("\n\n")), bytes.HasSuffix(out, []byte("\r\n\r\n")):
+		case bytes.HasSuffix(out, []byte("\r\n")):
+			out = append(out, "\r\n"...)
+		case bytes.HasSuffix(out, []byte("\n")):
+			out = append(out, '\n')
+		default:
+			out = append(out, "\n\n"...)
+		}
+		out = append(out, section...)
+		if crlf {
+			return append(out, "\r\n"...), nil
+		}
+		return append(out, '\n'), nil
+	}
+	if len(begins) != 1 || len(ends) != 1 || ends[0][0] < begins[0][1] {
+		msg := fmt.Sprintf("%s must hold %s once, followed by %s once, each on a line of its own outside code blocks (it has %d and %d); fix them by hand, or delete both so the section is appended",
+			name, AgentBeginMarker, AgentEndMarker, len(begins), len(ends))
+		if unclosed || len(begins)+len(ends) == 1 {
+			msg += "; markers inside a code fence do not count, so check for a code fence (``` or ~~~) that is never closed"
+		}
+		return nil, contract.Fail(contract.ExitConflict, "agent.bad_markers", msg, "")
+	}
+	out := make([]byte, 0, len(old)+len(section))
+	out = append(out, old[:begins[0][0]]...)
+	out = append(out, section...)
+	return append(out, old[ends[0][1]:]...), nil
+}
+
+// markerLines finds the begin and end marker lines outside fenced code
+// blocks, as [start, end) byte offsets of the marker line's text (without
+// its line ending).
+func markerLines(data []byte) (begins, ends [][2]int, unclosed bool) {
+	fence := ""
+	for off := 0; off < len(data); {
+		next := bytes.IndexByte(data[off:], '\n')
+		lineEnd := len(data)
+		if next >= 0 {
+			lineEnd = off + next
+		}
+		text := strings.TrimRight(string(data[off:lineEnd]), "\r")
+		trimmed := strings.TrimSpace(text)
+		switch {
+		case fence != "":
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+				fence = ""
+			}
+		case (strings.HasPrefix(trimmed, "```") && !strings.Contains(strings.TrimLeft(trimmed, "`"), "`")) ||
+			strings.HasPrefix(trimmed, "~~~"):
+			// CommonMark: a backtick fence's info string has no backtick,
+			// so "```x``` is handy" is inline code, not a fence.
+			n := len(trimmed) - len(strings.TrimLeft(trimmed, trimmed[:1]))
+			fence = strings.Repeat(trimmed[:1], n)
+		case trimmed == AgentBeginMarker:
+			begins = append(begins, [2]int{off, off + len(text)})
+		case trimmed == AgentEndMarker:
+			ends = append(ends, [2]int{off, off + len(text)})
+		}
+		if next < 0 {
+			break
+		}
+		off = lineEnd + 1
+	}
+	return begins, ends, fence != ""
+}
+
+// withFrontmatter adds the skill's frontmatter to an existing SKILL.md
+// that has none: Claude Code needs it to load the skill.
+func withFrontmatter(data []byte) []byte {
+	body := bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	if bytes.HasPrefix(body, []byte("---\n")) || bytes.HasPrefix(body, []byte("---\r\n")) {
+		return data
+	}
+	fm := skillFrontmatter
+	if bytes.Contains(data, []byte("\r\n")) {
+		fm = strings.ReplaceAll(fm, "\n", "\r\n")
+	}
+	return append([]byte(fm), body...)
+}
+
+func mcpConfigs() []MCPConfig {
+	return []MCPConfig{
+		{Client: "Claude Code", Command: "claude mcp add domainforge -- domainforge mcp"},
+		{Client: "mcpServers JSON (Claude Desktop, Cursor, Windsurf, and others)", File: "the client's MCP config, e.g. .cursor/mcp.json",
+			Config: "{\n  \"mcpServers\": {\n    \"domainforge\": {\n      \"command\": \"domainforge\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n"},
+		{Client: "VS Code", File: ".vscode/mcp.json",
+			Config: "{\n  \"servers\": {\n    \"domainforge\": {\n      \"type\": \"stdio\",\n      \"command\": \"domainforge\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n"},
+		{Client: "Codex", File: "~/.codex/config.toml",
+			Config: "[mcp_servers.domainforge]\ncommand = \"domainforge\"\nargs = [\"mcp\"]\n"},
+	}
+}
+
+const skillFrontmatter = `---
+name: domainforge
+description: Model a domain in domain-driven design terms with the domainforge CLI (bounded contexts, aggregates, entities, value objects, events, glossary, requirements), ground it in schema.org, and validate it. Use when creating or changing a DomainForge project (a directory with domainforge.yaml), mapping objects to schema.org, or answering questions about the domain model.
+---
+
+`
+
+// agentSection is the marked section agent init writes. It carries no
+// version or date, so a second run changes nothing.
+func agentSection() string {
+	var exits strings.Builder
+	for _, e := range ExitCodes() {
+		exits.WriteString("| " + strconv.Itoa(e.Code) + " | " + e.Meaning + " |\n")
+	}
+	guide := strings.Replace(agentGuide, "{{exit codes}}", exits.String(), 1)
+	prims := make([]string, 0, len(model.Primitives()))
+	for _, p := range model.Primitives() {
+		prims = append(prims, "`"+p+"`")
+	}
+	guide = strings.Replace(guide, "{{primitives}}", strings.Join(prims, ", "), 1)
+	return AgentBeginMarker + "\n" + guide + AgentEndMarker
+}
+
+const agentGuide = "## DomainForge\n\n" +
+	"This repository models its domain with [DomainForge](https://github.com/SandwichLabs/domainforge): " +
+	"bounded contexts, aggregates, entities, value objects and events, a glossary and requirements, " +
+	"kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to " +
+	"schema.org terms. Generating OpenAPI and JSON Schema from the model is planned, not built yet. " +
+	"Change the model through `domainforge`, not by editing its YAML by hand.\n\n" +
+	"### Start with these commands\n\n" +
+	"- `domainforge agent describe --json`: every command, its flags, input and output JSON Schemas, and the exit codes (`--op 'object add'` for one).\n" +
+	"- `domainforge schema search \"<noun>\" --json`: schema.org types and properties for a concept.\n" +
+	"- `domainforge apply -f model.yaml --dry-run --json`: what a model document would change, as diffs; drop `--dry-run` to write.\n" +
+	"- `domainforge validate --json`: every problem in the model; exit 1 on errors.\n" +
+	"- `domainforge export --json`: the whole model as one document, with identities.\n\n" +
+	"### The loop\n\n" +
+	"1. `domainforge agent describe --json` once, to learn the commands.\n" +
+	"2. `domainforge export` to read the current model (or `domainforge init <Name> --namespace <reverse.dns>` in an empty directory).\n" +
+	"3. For each new noun, `domainforge schema search \"<noun>\"`; map it only where a term genuinely fits, else leave it custom.\n" +
+	"4. Write a document with the changes and run `domainforge apply -f <file> --dry-run --json`.\n" +
+	"5. Fix every problem it reports (each has a `code`, a `location` and usually a `hint` with the fixing command).\n" +
+	"6. `domainforge apply -f <file> --json`, then `domainforge validate --json` until it reports no errors.\n\n" +
+	"### The apply document\n\n" +
+	"A partial document is a patch: elements are matched by identity (the `meta:` URIs `export` writes), else by name. " +
+	"`apply` adds and updates, and never deletes; elements the document leaves out are reported, not removed. " +
+	"Remove and rename with `domainforge rm <ref>` and `domainforge rename <ref> <new>`.\n\n" +
+	"```yaml\n" + AgentExample + "```\n\n" +
+	"References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term, `REQ-nnn`, `From -> To` for a relation.\n\n" +
+	"### Field types\n\n" +
+	"- A primitive: {{primitives}}.\n" +
+	"- An object's name embeds it: a value object, or one of the aggregate's own entities.\n" +
+	"- `ref X` holds X's identity, not a copy: use it for another aggregate.\n" +
+	"- `list T` is a list of any of these (`list ref Order` too).\n" +
+	"- A bare name resolves in the field's own context; `Context.Name` names an object in another context. " +
+	"Cross-context references are allowed (usually `ref Payments.Payment`).\n" +
+	"- A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.\n\n" +
+	"### Context relations\n\n" +
+	"`domainforge context relate From To --kind K --role R`: the role is From's side. In `customer_supplier` the downstream side is the customer. " +
+	"Declaring the other side on To is optional; if both sides declare the relation, the kinds must agree and the roles be one upstream and one downstream (`model.relation_mismatch` otherwise).\n\n" +
+	"### Exit codes\n\n" +
+	"| Code | Meaning |\n" +
+	"|---|---|\n" +
+	"{{exit codes}}\n" +
+	"### Never block\n\n" +
+	"- Pass `--json` and branch on `ok`, problem `code`s and the exit code, never on message text.\n" +
+	"- Pass `--no-input`: nothing prompts (it is the default without a terminal).\n" +
+	"- Removals need `--yes`; without it nothing is removed and the error lists what would break.\n" +
+	"- Every write except the downloads (`db pull`, `model pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.\n" +
+	"- Adds take `--if-not-exists`, so retries are safe.\n" +
+	"- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename` and more.\n"
+
+// AgentExample is the apply document the guidance shows. A test applies it
+// to a new project, so it stays valid.
+const AgentExample = `glossary:
+  - {name: Order, definition: A customer's request to buy products., forbidden: [Basket]}
+requirements:
+  - {id: REQ-001, title: Place an order, status: accepted}
+contexts:
+  - name: Ordering
+    description: Taking and tracking customer orders.
+    objects:
+      - name: Order
+        kind: aggregate          # aggregate | entity | value_object | event | service
+        schema: schema:Order
+        requirements: [REQ-001]
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: placedAt, type: datetime, schema: schema:orderDate}
+          - {name: lines, type: list OrderLine, required: true}
+      - name: OrderLine
+        kind: entity
+        aggregate: Order
+        fields:
+          - {name: sku, type: string, required: true}
+          - {name: quantity, type: integer}
+`

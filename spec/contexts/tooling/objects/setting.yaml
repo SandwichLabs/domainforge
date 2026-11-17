@@ -1,0 +1,24 @@
+name: Setting
+kind: value_object
+description: One config key's resolved value.
+fields:
+  - name: key
+    type: string
+    required: true
+  - name: value
+    type: string
+    required: true
+  - name: source
+    type: string
+    required: true
+    enum: [flag, env, project, user, default]
+  - name: userOnly
+    type: boolean
+    description: a project file may not set it
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/Setting#01M7NJCZBBTTJ0K8W7T8YNWQ6Q
+  fields:
+    key: df://dev.sandwichlabs.domainforge/tooling/Setting/key#01M7NJCZBBHWJNDWZ0PPP4MK2T
+    value: df://dev.sandwichlabs.domainforge/tooling/Setting/value#01M7NJCZBBFF2NZA89PBPPM5QG
+    source: df://dev.sandwichlabs.domainforge/tooling/Setting/source#01M7NJCZBBHT9J7E8FG8RQ7WCA
+    userOnly: df://dev.sandwichlabs.domainforge/tooling/Setting/userOnly#01M7NJCZBB11B80TZ95KBPEG1Q

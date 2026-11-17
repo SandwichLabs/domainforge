@@ -1,0 +1,73 @@
+requirements:
+  - id: REQ-001
+    title: Search schema.org locally
+    status: done
+    body: 'Phase 1: schema search, show and tree work against a local schema.org database, fusing keyword and semantic rankings, with keyword-only fallback.'
+  - id: REQ-002
+    title: Load, validate and save a project
+    status: done
+    body: 'Phase 2, slice S1: internal/model loads a project, resolves references through meta URIs, validates it and saves it back byte-stable.'
+  - id: REQ-003
+    title: Whole-model commands
+    status: done
+    body: 'Phase 2, slice S2: init, validate, export, apply and fmt, on the CLI and over MCP.'
+  - id: REQ-004
+    title: Edit one element at a time
+    status: done
+    body: 'Phase 2, slice S3: context, object, field, term and requirement commands, rm and rename, and schema map, unmap and suggest, sharing one write path.'
+  - id: REQ-005
+    title: Agents can drive DomainForge unaided
+    status: done
+    body: 'Phase 2, slice S4: agent describe returns a catalog generated from the operation table; agent init writes AGENTS.md guidance; config get, set, list and path; this spec is a DomainForge project kept valid in CI.'
+    acceptance:
+      - agent describe lists every operation with its input and output JSON Schemas, the same ones MCP serves.
+      - A second agent init changes nothing.
+      - validate --project spec reports no errors.
+  - id: REQ-006
+    title: Release builds and a public database
+    status: draft
+    body: 'Phase 3: releases from native-matrix builds without GoReleaser, and the database published at a public db.url.'
+  - id: REQ-007
+    title: Flows and rules
+    status: draft
+    body: 'Phase 4: model flows and business rules beside the contexts.'
+  - id: REQ-008
+    title: Generate OpenAPI and JSON Schema
+    status: draft
+    body: 'Phase 5: generate OpenAPI 3.1 and JSON Schema from the model into gen/, with a trace from every output back to the element it came from.'
+  - id: REQ-009
+    title: Terminal UI
+    status: draft
+    body: 'Phase 6: a Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal.'
+  - id: REQ-010
+    title: Browser playground
+    status: draft
+    body: The browser playground runs the same Cobra tree and core as WebAssembly, with OPFS for project files and hosted schema search.
+  - id: REQ-011
+    title: apply never deletes
+    status: done
+    body: apply adds and updates elements; elements a document leaves out are reported as apply.not_in_document, never removed.
+  - id: REQ-012
+    title: validate never downloads
+    status: done
+    body: validate, apply and the edit commands check mappings against the installed database only; with none they report model.schema_unchecked.
+  - id: REQ-013
+    title: The CLI and MCP agree
+    status: done
+    body: Every operation exposed on both the CLI and MCP returns the same envelope through the CLI (--json) and the MCP tool; a parity test compares them. CLI-only operations (the edit commands, agent, config) have no tool.
+  - id: REQ-014
+    title: Model writes never block an agent
+    status: done
+    body: Nothing prompts without a terminal or with --no-input. Model writes (init, apply, fmt and the edit commands) take --dry-run; removals need --yes and otherwise list what would break.
+  - id: REQ-015
+    title: A project cannot route secrets
+    status: done
+    body: A project's domainforge.yaml cannot set embed.url or embed.api_key_env, so a cloned repository cannot send queries or keys elsewhere.
+  - id: REQ-016
+    title: Writes never lose work
+    status: done
+    body: Model files are machine-formatted; every write is planned, checked in memory and written atomically, and is refused if an element would be lost.
+  - id: REQ-017
+    title: A static binary
+    status: done
+    body: The binary builds with CGO_ENABLED=0 and links no model runtime; embedding goes to an external server.

@@ -1,0 +1,31 @@
+name: Term
+kind: aggregate
+description: 'A glossary entry: a word of the ubiquitous language and its definition.'
+schema: schema:DefinedTerm
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
+  - name: name
+    type: string
+    required: true
+    schema: schema:name
+  - name: definition
+    type: text
+    schema: schema:description
+  - name: synonyms
+    type: list string
+    custom: true
+  - name: forbidden
+    type: list string
+    description: words flagged when used as an object or field name
+    custom: true
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Term#01M7NJCZBB7J8YYEQAY8JDJ1GZ
+  fields:
+    id: df://dev.sandwichlabs.domainforge/modelling/Term/id#01M7NJCZBBY3HABQXH5E2QB4T9
+    name: df://dev.sandwichlabs.domainforge/modelling/Term/name#01M7NJCZBBJXGD8KCB8HGR9T20
+    definition: df://dev.sandwichlabs.domainforge/modelling/Term/definition#01M7NJCZBBAZK3KCBJ7W4R647Y
+    synonyms: df://dev.sandwichlabs.domainforge/modelling/Term/synonyms#01M7NJCZBBFXQ973J31MYJKT2K
+    forbidden: df://dev.sandwichlabs.domainforge/modelling/Term/forbidden#01M7NJCZBB9X9BWH8XQ66SADJ3

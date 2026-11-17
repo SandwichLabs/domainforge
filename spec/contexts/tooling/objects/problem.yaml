@@ -1,0 +1,32 @@
+name: Problem
+kind: value_object
+description: One actionable finding.
+fields:
+  - name: code
+    type: string
+    required: true
+    description: stable and dot-separated, e.g. model.not_found
+  - name: severity
+    type: string
+    required: true
+    enum: [error, warning, info]
+  - name: message
+    type: text
+    required: true
+  - name: location
+    type: string
+  - name: hint
+    type: string
+    description: usually the command that fixes it
+  - name: uri
+    type: string
+    description: the element's meta URI
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/Problem#01M7NJCZBB70W7QRNBEXVEJ6F2
+  fields:
+    code: df://dev.sandwichlabs.domainforge/tooling/Problem/code#01M7NJCZBBSQ53S8P3NB0Y2WHH
+    severity: df://dev.sandwichlabs.domainforge/tooling/Problem/severity#01M7NJCZBB11GB0ZK0W02JXY1M
+    message: df://dev.sandwichlabs.domainforge/tooling/Problem/message#01M7NJCZBBK7DXDJRYSDJ3ASEM
+    location: df://dev.sandwichlabs.domainforge/tooling/Problem/location#01M7NJCZBB9M8WFP0KKEMRGXDD
+    hint: df://dev.sandwichlabs.domainforge/tooling/Problem/hint#01M7NJCZBB3H5CARQQAJE17D70
+    uri: df://dev.sandwichlabs.domainforge/tooling/Problem/uri#01M7NJCZBBVWSK8EXYYT32Z2VF

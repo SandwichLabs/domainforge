@@ -1,0 +1,44 @@
+name: Field
+kind: entity
+aggregate: Context
+description: One field of an object.
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
+  - name: name
+    type: string
+    required: true
+  - name: type
+    type: string
+    required: true
+    description: a primitive, an object name, ref X or list T
+  - name: required
+    type: boolean
+  - name: identity
+    type: boolean
+  - name: description
+    type: text
+  - name: schema
+    type: string
+    description: the mapped schema.org property
+  - name: custom
+    type: boolean
+    description: deliberately unmapped
+  - name: enum
+    type: list string
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Field#01M7NJCZBBWTBSHEJ6Y13J3PB4
+  fields:
+    id: df://dev.sandwichlabs.domainforge/modelling/Field/id#01M7NJCZBB4V6QWRQTMZPJDX3M
+    name: df://dev.sandwichlabs.domainforge/modelling/Field/name#01M7NJCZBBR4HMQPJ7DX2ZFJJA
+    type: df://dev.sandwichlabs.domainforge/modelling/Field/type#01M7NJCZBBE4DTEPVQE9F5WHJ9
+    required: df://dev.sandwichlabs.domainforge/modelling/Field/required#01M7NJCZBB72ZQSGBB56C5NS83
+    identity: df://dev.sandwichlabs.domainforge/modelling/Field/identity#01M7NJCZBBMGYXT6WHJ8S70T6H
+    description: df://dev.sandwichlabs.domainforge/modelling/Field/description#01M7NJCZBB8M6XJ5WG2GKEVFC9
+    schema: df://dev.sandwichlabs.domainforge/modelling/Field/schema#01M7NJCZBBGZYG7YW919WKTM9S
+    custom: df://dev.sandwichlabs.domainforge/modelling/Field/custom#01M7NJCZBBSKZNK7N06VG256G4
+    enum: df://dev.sandwichlabs.domainforge/modelling/Field/enum#01M7NJCZBBGD24PVV7BT40N329
+  refs:
+    Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ

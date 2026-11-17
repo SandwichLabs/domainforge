@@ -62,6 +62,7 @@
       "severity": "error",
       "message": "Refund.total: type Monee is neither a primitive nor an object in Ordering",
       "location": "contexts/ordering/objects/refund.yaml (Refund.total)",
+      "hint": "domainforge object add Ordering.Monee --kind <kind>; the type resolves once it exists",
       "uri": "df://com.example.checkout/ordering/Refund/total#01M3250V00RX90WDGAMG244Z4G"
     },
     {

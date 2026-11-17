@@ -1,0 +1,22 @@
+name: Output
+kind: entity
+aggregate: Target
+description: A generated file under gen/, read-only.
+fields:
+  - name: path
+    type: string
+    identity: true
+  - name: sha256
+    type: string
+    required: true
+  - name: traces
+    type: list Trace
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/Output#01M7NJCZBB4S8AM09VPHXFFH77
+  fields:
+    path: df://dev.sandwichlabs.domainforge/generation/Output/path#01M7NJCZBB3ECJN95YQJ2F95K4
+    sha256: df://dev.sandwichlabs.domainforge/generation/Output/sha256#01M7NJCZBB2MWW0N2ENH9BZNAC
+    traces: df://dev.sandwichlabs.domainforge/generation/Output/traces#01M7NJCZBBXWHB38R2W9T0F1YX
+  refs:
+    Target: df://dev.sandwichlabs.domainforge/generation/Target#01M7NJCZBBZV64N956JNBGXYZM
+    Trace: df://dev.sandwichlabs.domainforge/generation/Trace#01M7NJCZBB2VM7SPK5KZKEX0V5

@@ -159,13 +159,30 @@ func (a *app) setup(cmd *cobra.Command) error {
 			dir = wd
 		}
 	}
-	cfg, err := config.Load(a.v, config.Sources{
+	src := config.Sources{
 		UserFile:    a.configFile,
 		ProjectDir:  dir,
 		Interactive: a.opts.Interactive,
 		NoFiles:     a.opts.NoConfigFiles,
-	})
-	if err != nil {
+	}
+	cfg, err := config.Load(a.v, src)
+	var store *configStore
+	if !a.opts.NoConfigFiles {
+		store = &configStore{src: src, flags: a.changedFlags(cmd)}
+	}
+	switch {
+	case err == nil:
+	case isConfigCommand(cmd) && store != nil:
+		// The config commands are how a broken config file is found and
+		// fixed, so they run anyway and report the error. A bad flag or
+		// variable is still a usage error: only the files are forgiven.
+		store.loadErr = err
+		noFiles := src
+		noFiles.NoFiles = true
+		if cfg, err = config.Load(withFlags(store.flags), noFiles); err != nil {
+			return err
+		}
+	default:
 		return err
 	}
 	a.cfg = cfg
@@ -176,6 +193,13 @@ func (a *app) setup(cmd *cobra.Command) error {
 	}
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
 	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log}
+	if store != nil {
+		a.deps.Config = store
+	}
+	if store != nil && store.loadErr != nil {
+		log.Debug("configured despite a config error", "command", cmd.CommandPath(), "error", store.loadErr)
+		return nil
+	}
 	env := Env{Config: cfg, Log: log, Progress: a.progress}
 	if a.opts.Schema != nil {
 		a.deps.Schema = a.opts.Schema(env)
@@ -246,4 +270,15 @@ var groupSummaries = map[string]string{
 	"field":   "Add, change, rename, reorder and remove an object's fields",
 	"term":    "Add, show, change, rename and remove glossary terms",
 	"req":     "Add, show, change, link and remove requirements",
+	"agent":   "Describe the commands for agents and write agent guidance",
+	"config":  "Show and change configuration",
+}
+
+// withFlags is a fresh Viper with the command line's config keys set.
+func withFlags(flags map[string]string) *viper.Viper {
+	v := viper.New()
+	for k, val := range flags {
+		v.Set(k, val)
+	}
+	return v
 }

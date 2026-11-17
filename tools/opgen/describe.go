@@ -14,8 +14,10 @@ const corePkg = "github.com/SandwichLabs/domainforge/internal/core"
 // op is the generator's view of one operation.
 type op struct {
 	core.Meta
-	GoName string  // SchemaSearch: the constructor func in internal/core
-	InType string  // core.SchemaSearchIn
+	GoName string // SchemaSearch: the constructor func in internal/core
+	InType string // core.SchemaSearchIn
+	In     reflect.Type
+	Out    reflect.Type
 	Args   []field // positional arguments, in order
 	Flags  []field
 }
@@ -23,6 +25,7 @@ type op struct {
 // field is one input struct field bound to the CLI.
 type field struct {
 	GoName string // Limit
+	JSON   string // limit: the MCP argument and input schema property
 	Name   string // CLI name: flag name, or the positional's placeholder
 	Short  string
 	Usage  string
@@ -75,14 +78,21 @@ func describeIn(ds []core.Describer, pkg string) ([]op, error) {
 }
 
 func describeOne(d core.Descriptor, pkg string) (op, error) {
-	o := op{Meta: d.Meta, GoName: goName(d.Name)}
+	o := op{Meta: d.Meta, GoName: goName(d.Name), In: d.In, Out: d.Out}
 	if d.Name == "" || len(d.Path) == 0 || d.Summary == "" {
 		return o, fmt.Errorf("name, path and summary are required")
+	}
+	if d.ReadOnly && d.Destructive {
+		return o, fmt.Errorf("an operation cannot be both read-only and destructive")
 	}
 	if d.In.Kind() != reflect.Struct || d.In.PkgPath() != pkg {
 		return o, fmt.Errorf("input must be a struct type declared in internal/core, got %v", d.In)
 	}
 	o.InType = "core." + d.In.Name()
+	if f, ok := d.In.FieldByName("Yes"); ok && f.Type.Kind() == reflect.Bool && !d.Destructive {
+		// A Yes input means a confirmation, which only removals ask for.
+		return o, fmt.Errorf("an operation with a Yes input must be marked Destructive")
+	}
 	for i := range d.In.NumField() {
 		f := d.In.Field(i)
 		if !f.IsExported() || f.Tag.Get("json") == "-" {
@@ -102,7 +112,11 @@ func describeOne(d core.Descriptor, pkg string) (op, error) {
 }
 
 func describeField(f reflect.StructField) (field, bool, error) {
-	fl := field{GoName: f.Name, Usage: f.Tag.Get("jsonschema"), Short: f.Tag.Get("short")}
+	jsonName, _, _ := strings.Cut(f.Tag.Get("json"), ",")
+	if jsonName == "" {
+		jsonName = f.Name
+	}
+	fl := field{GoName: f.Name, JSON: jsonName, Usage: f.Tag.Get("jsonschema"), Short: f.Tag.Get("short")}
 	if fl.Usage == "" {
 		return fl, false, fmt.Errorf("missing jsonschema description tag")
 	}

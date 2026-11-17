@@ -1,0 +1,27 @@
+name: Requirement
+kind: aggregate
+description: A numbered requirement, linked to the objects that meet it.
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: the human ID, REQ-nnn (three or more digits)
+  - name: title
+    type: string
+    required: true
+  - name: status
+    type: string
+    required: true
+    enum: [draft, accepted, done, dropped]
+  - name: body
+    type: text
+  - name: acceptance
+    type: list string
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
+  fields:
+    id: df://dev.sandwichlabs.domainforge/modelling/Requirement/id#01M7NJCZBBZAWK01HH5XQNTEDV
+    title: df://dev.sandwichlabs.domainforge/modelling/Requirement/title#01M7NJCZBBDB21ZDA63T0X9XDQ
+    status: df://dev.sandwichlabs.domainforge/modelling/Requirement/status#01M7NJCZBBFY6N0TBHBJ7F2N6S
+    body: df://dev.sandwichlabs.domainforge/modelling/Requirement/body#01M7NJCZBBTVJ8F4JMTE464Q0F
+    acceptance: df://dev.sandwichlabs.domainforge/modelling/Requirement/acceptance#01M7NJCZBB9F6R4J0GRRP784EB

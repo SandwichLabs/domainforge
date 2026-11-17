@@ -1,0 +1,20 @@
+name: Suggestion
+kind: value_object
+description: A ranked candidate from schema suggest or schema search.
+fields:
+  - name: term
+    type: string
+    required: true
+  - name: score
+    type: number
+    required: true
+    description: 0 to 1; 1 means ranked first by every search that ran
+  - name: signals
+    type: list string
+    enum: [exact, keyword, semantic]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/schema/Suggestion#01M7NJCZBBH1BFZ7WM0QNZ6EME
+  fields:
+    term: df://dev.sandwichlabs.domainforge/schema/Suggestion/term#01M7NJCZBB4EY85KRDV18G9CSB
+    score: df://dev.sandwichlabs.domainforge/schema/Suggestion/score#01M7NJCZBBRDYJQ61RGV261TF8
+    signals: df://dev.sandwichlabs.domainforge/schema/Suggestion/signals#01M7NJCZBB839HF7ZEHXFJHCTN

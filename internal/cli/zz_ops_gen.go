@@ -282,7 +282,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagNote string
 		cmd := &cobra.Command{
 			Use:         "relate <from> <to>",
-			Short:       "Relate one bounded context to another (or update the relation); declare each side on its own context",
+			Short:       "Relate one bounded context to another (or update the relation); the other side's declaration is optional, and must agree if made",
 			Args:        usageArgs(cobra.ExactArgs(2)),
 			Annotations: map[string]string{"operation": "context.relate", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -298,7 +298,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.Kind, "kind", "", "customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership or separate_ways (required for a new relation)")
-		cmd.Flags().StringVar(&flagRole, "role", "", "From's side: upstream or downstream; empty for none")
+		cmd.Flags().StringVar(&flagRole, "role", "", "this (From) context's side: upstream or downstream; in customer_supplier the downstream side is the customer, the upstream side the supplier; empty for none (symmetric kinds: shared_kernel, partnership, separate_ways)")
 		cmd.Flags().StringVar(&flagNote, "note", "", "free text about the relationship")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "context").AddCommand(cmd)
@@ -515,7 +515,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.ObjectFieldEdit(), in)
 			},
 		}
-		cmd.Flags().StringVar(&flagType, "type", "", "its type")
+		cmd.Flags().StringVar(&flagType, "type", "", "its new type: a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email), an object's name (embeds it), ref X (holds X's identity) or list T; Context.Name for another context's object")
 		cmd.Flags().BoolVar(&flagRequired, "required", false, "whether it is required (false clears)")
 		cmd.Flags().BoolVar(&flagIdentity, "identity", false, "whether it is the object's identity (false clears)")
 		cmd.Flags().StringVar(&flagDescription, "description", "", "what it holds; empty clears")
@@ -893,5 +893,90 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal; without it nothing is removed and the problems it would leave are listed")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes and the problems they would leave, without writing (needs no yes)")
 		group(root).AddCommand(cmd)
+	}
+	{ // agent.describe
+		var in core.AgentDescribeIn
+		cmd := &cobra.Command{
+			Use:         "describe",
+			Short:       "Describe every command for agents: usage, flags, schemas, exit codes",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "agent.describe", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.AgentDescribe(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Op, "op", "", "describe only this operation: its dotted name (object.add), its command path (object add, with or without domainforge) or its MCP tool (model_apply)")
+		group(root, "agent").AddCommand(cmd)
+	}
+	{ // agent.init
+		var in core.AgentInitIn
+		cmd := &cobra.Command{
+			Use:         "init",
+			Short:       "Write DomainForge guidance for coding agents into AGENTS.md (and a Claude Code skill)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "agent.init", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.AgentInit(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.Skill, "skill", false, "also write a Claude Code skill, .claude/skills/domainforge/SKILL.md")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the diff without writing")
+		group(root, "agent").AddCommand(cmd)
+	}
+	{ // config.get
+		var in core.ConfigGetIn
+		cmd := &cobra.Command{
+			Use:         "get <key>",
+			Short:       "Show a config key's resolved value and where it came from",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "config.get", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Key = args[0]
+				return runOp(cmd, a, core.ConfigGet(), in)
+			},
+		}
+		group(root, "config").AddCommand(cmd)
+	}
+	{ // config.set
+		var in core.ConfigSetIn
+		cmd := &cobra.Command{
+			Use:         "set <key> <value>",
+			Short:       "Set a key in the user config file",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "config.set", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Key = args[0]
+				in.Value = args[1]
+				return runOp(cmd, a, core.ConfigSet(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "check the value and report the change without writing")
+		group(root, "config").AddCommand(cmd)
+	}
+	{ // config.list
+		var in core.ConfigListIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List every config key with its resolved value and source",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "config.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ConfigList(), in)
+			},
+		}
+		group(root, "config").AddCommand(cmd)
+	}
+	{ // config.path
+		var in core.ConfigPathIn
+		cmd := &cobra.Command{
+			Use:         "path",
+			Short:       "Show the user config file and the project file, and whether each exists",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "config.path", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ConfigPath(), in)
+			},
+		}
+		group(root, "config").AddCommand(cmd)
 	}
 }

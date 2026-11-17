@@ -1,0 +1,24 @@
+name: ModelWritten
+kind: event
+description: A write (an edit, apply or fmt) changed the project's files.
+requirements: [REQ-016]
+fields:
+  - name: project
+    type: ref Project
+    required: true
+  - name: action
+    type: string
+    required: true
+    enum: [created, updated, renamed, moved, removed]
+  - name: files
+    type: list string
+    required: true
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/ModelWritten#01M7NJCZBBHBE8DWG0E9J6JMWM
+  fields:
+    project: df://dev.sandwichlabs.domainforge/modelling/ModelWritten/project#01M7NJCZBBHJ9074KJDD8HYF49
+    action: df://dev.sandwichlabs.domainforge/modelling/ModelWritten/action#01M7NJCZBBA9WX2MQVB3YS932B
+    files: df://dev.sandwichlabs.domainforge/modelling/ModelWritten/files#01M7NJCZBB5F7902X6Y9806E7Z
+  refs:
+    Project: df://dev.sandwichlabs.domainforge/modelling/Project#01M7NJCZBB6HQYN1BGW887A7SX
+    REQ-016: df://dev.sandwichlabs.domainforge/requirements/REQ-016

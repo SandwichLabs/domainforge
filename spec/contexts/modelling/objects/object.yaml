@@ -1,0 +1,50 @@
+name: Object
+kind: entity
+aggregate: Context
+description: An aggregate, entity, value object, event or service.
+requirements: [REQ-004]
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
+  - name: name
+    type: string
+    required: true
+  - name: kind
+    type: string
+    required: true
+    enum: [aggregate, entity, value_object, event, service]
+  - name: aggregate
+    type: string
+    description: entities - the aggregate in the same context that owns them
+  - name: description
+    type: text
+  - name: schema
+    type: string
+    description: the mapped schema.org type
+  - name: uri
+    type: MetaURI
+    required: true
+  - name: fields
+    type: list Field
+  - name: requirements
+    type: list ref Requirement
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Object#01M7NJCZBBB6EVJGZQEN54G90F
+  fields:
+    id: df://dev.sandwichlabs.domainforge/modelling/Object/id#01M7NJCZBB0VHQE8SQEVJEPNCB
+    name: df://dev.sandwichlabs.domainforge/modelling/Object/name#01M7NJCZBB3FKJG954KCJRG6P5
+    kind: df://dev.sandwichlabs.domainforge/modelling/Object/kind#01M7NJCZBB5PDAJWRN493SYK9V
+    aggregate: df://dev.sandwichlabs.domainforge/modelling/Object/aggregate#01M7NJCZBBNFSBNPVNJEXWRKDE
+    description: df://dev.sandwichlabs.domainforge/modelling/Object/description#01M7NJCZBB5983KH9C97VWMM06
+    schema: df://dev.sandwichlabs.domainforge/modelling/Object/schema#01M7NJCZBB3RWT4QW2R8K7YDM0
+    uri: df://dev.sandwichlabs.domainforge/modelling/Object/uri#01M7NJCZBBRY7P0Q2S5XTAGG56
+    fields: df://dev.sandwichlabs.domainforge/modelling/Object/fields#01M7NJCZBBFSZ6PJDJ92TW94DG
+    requirements: df://dev.sandwichlabs.domainforge/modelling/Object/requirements#01M7NJCZBBHD6NA9Z428DQH2EB
+  refs:
+    Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
+    MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN
+    Field: df://dev.sandwichlabs.domainforge/modelling/Field#01M7NJCZBBWTBSHEJ6Y13J3PB4
+    Requirement: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
+    REQ-004: df://dev.sandwichlabs.domainforge/requirements/REQ-004

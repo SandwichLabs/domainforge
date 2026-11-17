@@ -229,7 +229,7 @@ type ContextRmIn struct {
 // ContextRm removes a context and its objects.
 func ContextRm() Op[ContextRmIn, EditOut] {
 	return Op[ContextRmIn, EditOut]{
-		Meta: Meta{Name: "context.rm", Path: []string{"context", "rm"},
+		Meta: Meta{Name: "context.rm", Destructive: true, Path: []string{"context", "rm"},
 			Summary: "Remove a bounded context and its objects; references to them are reported, not rewritten"},
 		Run: func(ctx context.Context, d Deps, in ContextRmIn) (Result[EditOut], error) {
 			return remove(ctx, d, RmIn{Ref: in.Context, Kind: KindContext, Yes: in.Yes, DryRun: in.DryRun}, "context rm")
@@ -242,7 +242,7 @@ type ContextRelateIn struct {
 	From   string  `json:"from" arg:"from" jsonschema:"the context that declares the relation"`
 	To     string  `json:"to" arg:"to" jsonschema:"the context it relates to"`
 	Kind   string  `json:"kind,omitempty" flag:"kind" jsonschema:"customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership or separate_ways (required for a new relation)"`
-	Role   *string `json:"role,omitempty" flag:"role" jsonschema:"From's side: upstream or downstream; empty for none"`
+	Role   *string `json:"role,omitempty" flag:"role" jsonschema:"this (From) context's side: upstream or downstream; in customer_supplier the downstream side is the customer, the upstream side the supplier; empty for none (symmetric kinds: shared_kernel, partnership, separate_ways)"`
 	Note   *string `json:"note,omitempty" flag:"note" jsonschema:"free text about the relationship"`
 	DryRun bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -251,7 +251,7 @@ type ContextRelateIn struct {
 func ContextRelate() Op[ContextRelateIn, EditOut] {
 	return Op[ContextRelateIn, EditOut]{
 		Meta: Meta{Name: "context.relate", Path: []string{"context", "relate"},
-			Summary: "Relate one bounded context to another (or update the relation); declare each side on its own context"},
+			Summary: "Relate one bounded context to another (or update the relation); the other side's declaration is optional, and must agree if made"},
 		Run: func(ctx context.Context, d Deps, in ContextRelateIn) (Result[EditOut], error) {
 			if err := oneOf("kind", in.Kind, model.RelationKinds()); err != nil {
 				return Result[EditOut]{}, err

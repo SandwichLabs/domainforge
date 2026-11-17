@@ -1,0 +1,23 @@
+name: EmbeddingServer
+kind: aggregate
+description: An OpenAI-compatible embeddings server, used only after the parity check passes.
+requirements: [REQ-017]
+fields:
+  - name: url
+    type: uri
+    identity: true
+    description: embed.url; printed redacted to scheme and host
+  - name: model
+    type: string
+    description: embed.model; empty sends the database's model ID
+  - name: parity
+    type: number
+    description: similarity of its vectors to the stored ones
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/schema/EmbeddingServer#01M7NJCZBB6TM851WB6FQ70QTA
+  fields:
+    url: df://dev.sandwichlabs.domainforge/schema/EmbeddingServer/url#01M7NJCZBB7TKT24XY6BNGK6SC
+    model: df://dev.sandwichlabs.domainforge/schema/EmbeddingServer/model#01M7NJCZBBQFPGER36RYY0MVTJ
+    parity: df://dev.sandwichlabs.domainforge/schema/EmbeddingServer/parity#01M7NJCZBBMB9CVZQECQ8ZGNRY
+  refs:
+    REQ-017: df://dev.sandwichlabs.domainforge/requirements/REQ-017

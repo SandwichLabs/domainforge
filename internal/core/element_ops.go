@@ -21,7 +21,7 @@ type RmIn struct {
 // kind fixed.
 func Rm() Op[RmIn, EditOut] {
 	return Op[RmIn, EditOut]{
-		Meta: Meta{Name: "rm", Path: []string{"rm"}, Tool: "model_rm",
+		Meta: Meta{Name: "rm", Destructive: true, Path: []string{"rm"}, Tool: "model_rm",
 			Summary: "Remove a context, object, field, term, requirement or relation by reference; needs yes"},
 		Run: func(ctx context.Context, d Deps, in RmIn) (Result[EditOut], error) {
 			return remove(ctx, d, in, "rm")

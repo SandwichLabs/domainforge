@@ -17,8 +17,9 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 	ops, err := describe(core.Operations())
 	require.NoError(t, err)
 	for rel, render := range map[string]func([]op) ([]byte, error){
-		"internal/cli/zz_ops_gen.go":   renderCLI,
-		"internal/mcp/zz_tools_gen.go": renderMCP,
+		"internal/cli/zz_ops_gen.go":        renderCLI,
+		"internal/mcp/zz_tools_gen.go":      renderMCP,
+		"internal/core/zz_catalog_gen.json": renderCatalog,
 	} {
 		want, err := render(ops)
 		require.NoError(t, err)
@@ -46,6 +47,10 @@ type badFileIn struct {
 	N int `json:"n" file:"file" jsonschema:"x"`
 }
 
+type yesIn struct {
+	Yes bool `json:"yes,omitempty" flag:"yes" jsonschema:"x"`
+}
+
 type fileAndFlagIn struct {
 	Doc string `json:"doc" file:"file" flag:"doc" jsonschema:"x"`
 }
@@ -67,6 +72,9 @@ func TestDescribe_RejectsInputsTheCLICannotReach(t *testing.T) {
 		{"non-string positional", core.Op[badArgIn, struct{}]{Meta: meta("a.c")}, "positional arguments must be strings"},
 		{"non-string file field", core.Op[badFileIn, struct{}]{Meta: meta("a.e")}, "file fields must be strings"},
 		{"file and flag tags", core.Op[fileAndFlagIn, struct{}]{Meta: meta("a.f")}, "more than one of the arg, flag and file tags"},
+		{"a Yes input without Destructive", core.Op[yesIn, struct{}]{Meta: meta("a.l")}, "must be marked Destructive"},
+		{"read-only and destructive", core.Op[fileIn, struct{}]{Meta: core.Meta{Name: "a.m", Path: []string{"a.m"}, Summary: "s", ReadOnly: true, Destructive: true}},
+			"both read-only and destructive"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

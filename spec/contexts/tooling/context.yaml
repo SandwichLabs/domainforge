@@ -1,0 +1,21 @@
+name: Tooling
+description: How front ends reach the core - the operation table, the envelope and its problems, exit codes, and configuration.
+relations:
+  - to: Modelling
+    kind: customer_supplier
+    role: downstream
+    note: Operations call the model library.
+  - to: Schema
+    kind: customer_supplier
+    role: downstream
+    note: Operations search and install through the schema seams.
+  - to: Generation
+    kind: customer_supplier
+    role: downstream
+    note: Generate commands will run the targets.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling#01M7NJCZBB0PBYG0JQ6P6NX06F
+  refs:
+    Modelling: df://dev.sandwichlabs.domainforge/modelling#01M7NJCZBBW4HXHSEM7PS5P674
+    Schema: df://dev.sandwichlabs.domainforge/schema#01M7NJCZBBFXAZX7FAXRV787HW
+    Generation: df://dev.sandwichlabs.domainforge/generation#01M7NJCZBBF726M7DPVMN30W1X

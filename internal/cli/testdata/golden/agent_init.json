@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "files": [
+      {
+        "op": "create",
+        "path": ".claude/skills/domainforge/SKILL.md",
+        "added": 92,
+        "removed": 0
+      },
+      {
+        "op": "create",
+        "path": "AGENTS.md",
+        "added": 89,
+        "removed": 0
+      }
+    ],
+    "mcp": [
+      {
+        "client": "Claude Code",
+        "command": "claude mcp add domainforge -- domainforge mcp"
+      },
+      {
+        "client": "mcpServers JSON (Claude Desktop, Cursor, Windsurf, and others)",
+        "config": "{\n  \"mcpServers\": {\n    \"domainforge\": {\n      \"command\": \"domainforge\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n",
+        "file": "the client's MCP config, e.g. .cursor/mcp.json"
+      },
+      {
+        "client": "VS Code",
+        "config": "{\n  \"servers\": {\n    \"domainforge\": {\n      \"type\": \"stdio\",\n      \"command\": \"domainforge\",\n      \"args\": [\"mcp\"]\n    }\n  }\n}\n",
+        "file": ".vscode/mcp.json"
+      },
+      {
+        "client": "Codex",
+        "config": "[mcp_servers.domainforge]\ncommand = \"domainforge\"\nargs = [\"mcp\"]\n",
+        "file": "~/.codex/config.toml"
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge agent describe"
+  ]
+}

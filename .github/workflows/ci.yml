@@ -98,6 +98,20 @@ jobs:
         shell: bash
         run: scripts/checkout.sh dist/domainforge
 
+      # spec/ models DomainForge itself; it must validate with no errors.
+      # With no schema database here, model.schema_unchecked is expected.
+      - name: spec/ validates
+        shell: bash
+        run: |
+          ./dist/domainforge validate --project spec --json | tee validate.json
+          jq -e '.ok == true and .data.errors == 0' validate.json
+
+      - name: agent describe lists every operation
+        shell: bash
+        run: |
+          ./dist/domainforge agent describe --json > catalog.json
+          jq -e '.ok == true and (.data.operations | length) > 0 and (.data.exit_codes | length) == 7' catalog.json
+
   wasm:
     name: wasm
     runs-on: ubuntu-24.04

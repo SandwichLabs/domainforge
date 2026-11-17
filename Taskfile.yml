@@ -46,7 +46,7 @@ tasks:
     desc: Fail if generated code is stale
     cmds:
       - task: gen
-      - git diff --exit-code -- internal/cli/zz_ops_gen.go internal/mcp/zz_tools_gen.go
+      - git diff --exit-code -- internal/cli/zz_ops_gen.go internal/mcp/zz_tools_gen.go internal/core/zz_catalog_gen.json
 
   wasm:
     desc: Build the browser wasm bundle into dist/ and report its size

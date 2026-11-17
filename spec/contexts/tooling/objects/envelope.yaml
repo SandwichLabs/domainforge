@@ -1,0 +1,29 @@
+name: Envelope
+kind: value_object
+description: What every command prints with --json and every tool returns.
+requirements: [REQ-013]
+fields:
+  - name: ok
+    type: boolean
+    required: true
+  - name: problems
+    type: list Problem
+    required: true
+  - name: next
+    type: list string
+    required: true
+    description: likely follow-up commands
+  - name: exitCode
+    type: integer
+    required: true
+    description: 0 ok, 1 invalid model, 2 usage, 3 not found, 4 unavailable, 5 conflict, 70 internal
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/Envelope#01M7NJCZBBKXN9ZHFXQT2NYGNW
+  fields:
+    ok: df://dev.sandwichlabs.domainforge/tooling/Envelope/ok#01M7NJCZBBVDFQ8F9BBR291Q2G
+    problems: df://dev.sandwichlabs.domainforge/tooling/Envelope/problems#01M7NJCZBB3MKM0SS91RBSGCV9
+    next: df://dev.sandwichlabs.domainforge/tooling/Envelope/next#01M7NJCZBBS8ATHDYS3SJRWMC2
+    exitCode: df://dev.sandwichlabs.domainforge/tooling/Envelope/exitCode#01M7NJCZBB666J6J1N47HEV7W3
+  refs:
+    Problem: df://dev.sandwichlabs.domainforge/tooling/Problem#01M7NJCZBB70W7QRNBEXVEJ6F2
+    REQ-013: df://dev.sandwichlabs.domainforge/requirements/REQ-013

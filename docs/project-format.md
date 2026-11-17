@@ -190,8 +190,11 @@ meta:
 Relationship kinds: `customer_supplier`, `conformist`,
 `anticorruption_layer`, `shared_kernel`, `open_host`, `published_language`,
 `partnership`, `separate_ways`. `role` is optional, `upstream` or
-`downstream`; symmetric kinds (`shared_kernel`, `partnership`,
-`separate_ways`) need none.
+`downstream`, and is this context's side: in `customer_supplier` the
+downstream side is the customer. Symmetric kinds (`shared_kernel`,
+`partnership`, `separate_ways`) need none. Declaring the relation on the
+other context too is optional; when both do, the kinds must agree and the
+roles be complementary (`model.relation_mismatch` otherwise).
 
 ## Objects
 
@@ -705,6 +708,7 @@ fragment whatever its line is now. Phase 2 checks:
 | `model.schema_unchecked` | warning | | the mappings could not be checked (no database installed, or it failed); reported once |
 | `model.schema_version_mismatch` | warning | | the installed database is not the release `schemaorg_version` pins |
 | `ddd.entity_without_aggregate` | warning | | an entity with no owning aggregate, or whose `aggregate:` names a missing object, an object in another context, or one that is not an aggregate |
+| `model.relation_mismatch` | warning | | both contexts declare their relation, with different kinds, or both on the same side (two upstreams or two downstreams) of a kind with sides; declaring the other side is optional |
 | `ddd.aggregate_by_value` | warning | | an aggregate embeds another aggregate instead of `ref` (other kinds may embed one) |
 | `ddd.value_object_identity` | warning | | a value object has an `identity` field |
 | `glossary.forbidden_synonym` | warning | | an object or field name is a forbidden synonym |

@@ -1,0 +1,37 @@
+name: Operation
+kind: aggregate
+description: One entry in core.Operations; its CLI command and MCP tool are generated from it.
+requirements: [REQ-005, REQ-013, REQ-014]
+fields:
+  - name: name
+    type: string
+    identity: true
+    description: the stable dotted operation ID, e.g. object.add
+  - name: command
+    type: string
+    required: true
+    description: the CLI path, e.g. object add
+  - name: tool
+    type: string
+    description: the MCP tool name; empty for CLI-only operations
+  - name: summary
+    type: string
+    required: true
+  - name: readOnly
+    type: boolean
+  - name: destructive
+    type: boolean
+    description: removals; they need yes
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/Operation#01M7NJCZBBAXWH7JPTC2J6YRXK
+  fields:
+    name: df://dev.sandwichlabs.domainforge/tooling/Operation/name#01M7NJCZBB7MTY4B8H7J8KF36D
+    command: df://dev.sandwichlabs.domainforge/tooling/Operation/command#01M7NJCZBB4Y7R6ACG4NYA0M4H
+    tool: df://dev.sandwichlabs.domainforge/tooling/Operation/tool#01M7NJCZBB3REJW40JYK07NNVE
+    summary: df://dev.sandwichlabs.domainforge/tooling/Operation/summary#01M7NJCZBB13QAWKJ2MAF7Y2CF
+    readOnly: df://dev.sandwichlabs.domainforge/tooling/Operation/readOnly#01M7NJCZBB2TJSD09Y2TV23P03
+    destructive: df://dev.sandwichlabs.domainforge/tooling/Operation/destructive#01M7NJCZBBB1CWVD22DH1XWGSN
+  refs:
+    REQ-005: df://dev.sandwichlabs.domainforge/requirements/REQ-005
+    REQ-013: df://dev.sandwichlabs.domainforge/requirements/REQ-013
+    REQ-014: df://dev.sandwichlabs.domainforge/requirements/REQ-014

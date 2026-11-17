@@ -20,9 +20,11 @@ It is one Go core behind four front ends:
 >
 > Phase 2 (the project model) is under way: `init`, `validate`, `export`,
 > `apply` and `fmt` work on the YAML project format
-> ([docs/project-format.md](docs/project-format.md)), and
-> `examples/checkout/` is a project in that layout. The commands that edit
-> one element at a time (`context add`, `object rename`, …) come next.
+> ([docs/project-format.md](docs/project-format.md)), and so do the
+> commands that edit one element at a time (`context add`, `object
+> rename`, …). `agent describe`, `agent init` and `config` help agents and
+> people drive it. `examples/checkout/` is a project in that layout, and
+> `spec/` models DomainForge itself.
 
 ## Build
 
@@ -132,6 +134,31 @@ this way and checks it against `examples/checkout`. Over MCP, agents add
 and change elements with `model_apply` and use `model_rm`, `model_rename`,
 `schema_map`, `schema_unmap` and `schema_suggest` for the rest.
 
+## Agents
+
+Coding agents can drive DomainForge through the CLI or over MCP:
+
+```sh
+domainforge agent describe --json            # every command: flags, input/output JSON Schemas, exit codes
+domainforge agent describe --op 'object add' # one command
+domainforge agent init --skill               # AGENTS.md section + .claude/skills/domainforge/SKILL.md
+claude mcp add domainforge -- domainforge mcp
+```
+
+`agent init` writes only between `<!-- domainforge:begin -->` and
+`<!-- domainforge:end -->` in `AGENTS.md` (creating the file if needed), so
+rerunning it after an upgrade refreshes the guidance and leaves the rest of
+the file alone. It also prints MCP config snippets for other clients.
+
+## The spec
+
+`spec/` is DomainForge modelled as a DomainForge project (namespace
+`dev.sandwichlabs.domainforge`): the Modelling, Schema, Generation and
+Tooling contexts, the glossary of the words we use (and `SpecForge`, which we
+don't), and requirements for each roadmap slice and product rule. Change it
+with the CLI (`domainforge … --project spec`); CI and `task test` fail if it
+stops validating.
+
 ## Configuration
 
 Settings resolve in this order, first match wins:
@@ -170,6 +197,12 @@ output: text                        # text | json | yaml
 | `embed.api_key_env` | `DOMAINFORGE_EMBED_API_KEY` |
 | `embed.dir` | `<data dir>/models` |
 | `tui.theme`, `tui.mouse` | `auto`, `true` |
+
+`domainforge config list` shows every key's value and where it came from
+(flag, env, project, user or default); `config get KEY` shows one, `config
+set KEY VALUE` writes the user config file (keeping its comments), and
+`config path` shows which files are read. `embed.url` is printed as scheme
+and host only.
 
 `embed.url` and `embed.api_key_env` are user-only: a project's
 `domainforge.yaml` that sets them is an error. `tools/dbbuild` (and the

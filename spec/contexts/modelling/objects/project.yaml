@@ -1,0 +1,49 @@
+name: Project
+kind: aggregate
+description: A DomainForge project - the root of one model.
+requirements: [REQ-002, REQ-003, REQ-011, REQ-016]
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
+  - name: name
+    type: string
+    required: true
+  - name: namespace
+    type: string
+    required: true
+    description: reverse-DNS authority of every meta URI
+  - name: schemaorgVersion
+    type: string
+    required: true
+    description: the pinned schema.org release
+  - name: uri
+    type: MetaURI
+    required: true
+  - name: contexts
+    type: list ref Context
+  - name: glossary
+    type: list ref Term
+  - name: requirements
+    type: list ref Requirement
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Project#01M7NJCZBB6HQYN1BGW887A7SX
+  fields:
+    id: df://dev.sandwichlabs.domainforge/modelling/Project/id#01M7NJCZBBXVAT0AZARQJRST81
+    name: df://dev.sandwichlabs.domainforge/modelling/Project/name#01M7NJCZBB0PTG8T54AC8EPAAT
+    namespace: df://dev.sandwichlabs.domainforge/modelling/Project/namespace#01M7NJCZBBWP1HG88Q8YBWKFEB
+    schemaorgVersion: df://dev.sandwichlabs.domainforge/modelling/Project/schemaorgVersion#01M7NJCZBBWDCF6X9S1HSBEFF2
+    uri: df://dev.sandwichlabs.domainforge/modelling/Project/uri#01M7NJCZBB4TCPMGKMSY7QX9A2
+    contexts: df://dev.sandwichlabs.domainforge/modelling/Project/contexts#01M7NJCZBBQABP6FBPQY7KP7GX
+    glossary: df://dev.sandwichlabs.domainforge/modelling/Project/glossary#01M7NJCZBBGQDTX13H82RKYR9M
+    requirements: df://dev.sandwichlabs.domainforge/modelling/Project/requirements#01M7NJCZBBEP2P7XHAX321JWEA
+  refs:
+    MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN
+    Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
+    Term: df://dev.sandwichlabs.domainforge/modelling/Term#01M7NJCZBB7J8YYEQAY8JDJ1GZ
+    Requirement: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
+    REQ-002: df://dev.sandwichlabs.domainforge/requirements/REQ-002
+    REQ-003: df://dev.sandwichlabs.domainforge/requirements/REQ-003
+    REQ-011: df://dev.sandwichlabs.domainforge/requirements/REQ-011
+    REQ-016: df://dev.sandwichlabs.domainforge/requirements/REQ-016

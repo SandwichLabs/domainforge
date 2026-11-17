@@ -107,6 +107,9 @@ func (a *app) render(w io.Writer, env any, ok bool, problems []contract.Problem,
 		if !ok {
 			return nil
 		}
+		if e, isEdit := data.(core.EditOut); isEdit {
+			return renderEdit(w, e, toResolve(problems))
+		}
 		return renderText(w, data)
 	}
 }
@@ -184,7 +187,7 @@ func renderText(w io.Writer, data any) error {
 			d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
 		return err
 	case core.EditOut:
-		return renderEdit(w, d)
+		return renderEdit(w, d, 0)
 	case core.ContextListOut:
 		return table(w, "NAME\tOBJECTS\tRELATIONS\tDESCRIPTION", len(d.Contexts), func(i int) string {
 			c := d.Contexts[i]
@@ -206,6 +209,30 @@ func renderText(w io.Writer, data any) error {
 		})
 	case core.SchemaSuggestOut:
 		return renderSuggest(w, d)
+	case core.Catalog:
+		return renderCatalog(w, d)
+	case core.AgentInitOut:
+		return renderAgentInit(w, d)
+	case core.ConfigSetting:
+		_, err := fmt.Fprintf(w, "%s  (%s)\n", printable(d.Value), d.Source)
+		return err
+	case core.ConfigListOut:
+		return table(w, "KEY\tVALUE\tSOURCE", len(d.Settings), func(i int) string {
+			c := d.Settings[i]
+			return c.Key + "\t" + printable(c.Value) + "\t" + c.Source
+		})
+	case core.ConfigSetOut:
+		verb := map[string]string{core.ActionCreated: "Created %s with %s = %s.\n", core.ActionUpdated: "Set %[2]s = %[3]s in %[1]s.\n",
+			core.ActionUnchanged: "Unchanged: %[2]s is already %[3]s in %[1]s.\n"}[d.Action]
+		if d.DryRun && d.Action != core.ActionUnchanged {
+			verb = "Would set %[2]s = %[3]s in %[1]s.\n"
+		}
+		_, err := fmt.Fprintf(w, verb, printable(d.Path), d.Key, printable(d.Value))
+		return err
+	case core.ConfigPathOut:
+		_, err := fmt.Fprintf(w, "user     %s  (%s, %s)\nproject  %s\n", printable(d.User), d.UserFrom, existsWord(d.UserExists),
+			projectPathLine(d))
+		return err
 	case model.Document:
 		b, err := model.EncodeDocument(&d)
 		if err != nil {
@@ -388,7 +415,19 @@ func table(w io.Writer, header string, n int, row func(i int) string) error {
 
 // renderEdit reports a CRUD write: what happened to which element, then
 // the files (with diffs on a dry run).
-func renderEdit(w io.Writer, d core.EditOut) error {
+// toResolve counts the errors a successful write reported: semantic
+// problems it introduced (a reference to an object not made yet).
+func toResolve(ps []contract.Problem) int {
+	n := 0
+	for _, p := range ps {
+		if p.Severity == contract.SeverityError {
+			n++
+		}
+	}
+	return n
+}
+
+func renderEdit(w io.Writer, d core.EditOut, problems int) error {
 	verbs := map[string][2]string{
 		core.ActionCreated:   {"Created", "Would create"},
 		core.ActionUpdated:   {"Updated", "Would update"},
@@ -399,6 +438,12 @@ func renderEdit(w io.Writer, d core.EditOut) error {
 	}
 	v := verbs[d.Action]
 	head := fmt.Sprintf("%s %s.\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element))
+	if problems > 0 && d.Action != core.ActionUnchanged {
+		// Written, with problems the write introduced (shown above on
+		// stderr): say so, so an error line is not read as a failure.
+		head = fmt.Sprintf("%s %s, with %d %s to resolve (shown above).\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element),
+			problems, plural(problems, "error", "errors"))
+	}
 	var b strings.Builder
 	for _, e := range d.Also {
 		fmt.Fprintf(&b, "  also %s\n", printable(e))
@@ -436,6 +481,94 @@ func renderSuggest(w io.Writer, d core.SchemaSuggestOut) error {
 		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", printable(f.Field), printable(f.Type), printable(now), strings.Join(cands, ", "))
 	}
 	_ = tw.Flush()
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func existsWord(ok bool) string {
+	if ok {
+		return "exists"
+	}
+	return "missing"
+}
+
+func projectPathLine(d core.ConfigPathOut) string {
+	if d.Project == "" {
+		return "(no project directory)"
+	}
+	return printable(d.Project) + "  (" + existsWord(d.ProjectExists) + ")"
+}
+
+// renderCatalog lists the commands, or describes the one asked for.
+func renderCatalog(w io.Writer, c core.Catalog) error {
+	if len(c.Operations) != 1 {
+		return table(w, "COMMAND\tMCP TOOL\tSUMMARY", len(c.Operations), func(i int) string {
+			op := c.Operations[i]
+			tool := "-"
+			if op.Tool != nil {
+				tool = *op.Tool
+			}
+			return op.Command + "\t" + tool + "\t" + op.Summary
+		})
+	}
+	op := c.Operations[0]
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s\n  %s\n", op.Usage, op.Summary)
+	if op.Tool != nil {
+		fmt.Fprintf(&b, "  MCP tool: %s\n", *op.Tool)
+	}
+	switch {
+	case op.ReadOnly:
+		b.WriteString("  Read-only.\n")
+	case op.Destructive:
+		b.WriteString("  Destructive: needs --yes.\n")
+	}
+	if len(op.Flags) > 0 {
+		b.WriteString("\nFlags:\n")
+		tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+		for _, f := range op.Flags {
+			name := "--" + f.Name
+			if f.Short != "" {
+				name = "-" + f.Short + ", " + name
+			}
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\n", name, f.Type, f.Usage)
+		}
+		_ = tw.Flush()
+	}
+	fmt.Fprintf(&b, "\nOutput: %s (--json for the schemas)\n", op.OutputType)
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func renderAgentInit(w io.Writer, d core.AgentInitOut) error {
+	head := ""
+	if d.Action == core.ActionUnchanged {
+		head = "Agent guidance is up to date.\n"
+	}
+	var b strings.Builder
+	b.WriteString("\nConnect an MCP client:\n")
+	for _, m := range d.MCP {
+		fmt.Fprintf(&b, "  %s", m.Client)
+		if m.File != "" {
+			fmt.Fprintf(&b, " (%s)", m.File)
+		}
+		b.WriteString(":\n")
+		if m.Command != "" {
+			fmt.Fprintf(&b, "    %s\n", m.Command)
+		}
+		if m.Config != "" && m.Command == "" {
+			for _, line := range strings.Split(strings.TrimRight(m.Config, "\n"), "\n") {
+				fmt.Fprintf(&b, "    %s\n", line)
+			}
+		}
+	}
+	if d.Action == core.ActionUnchanged {
+		_, err := io.WriteString(w, head+b.String())
+		return err
+	}
+	if err := renderChanges(w, head, nil, d.Files, d.DryRun); err != nil {
+		return err
+	}
 	_, err := io.WriteString(w, b.String())
 	return err
 }

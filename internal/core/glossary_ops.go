@@ -211,7 +211,7 @@ type TermRmIn struct {
 // TermRm removes a glossary term.
 func TermRm() Op[TermRmIn, EditOut] {
 	return Op[TermRmIn, EditOut]{
-		Meta: Meta{Name: "term.rm", Path: []string{"term", "rm"}, Summary: "Remove a glossary term"},
+		Meta: Meta{Name: "term.rm", Destructive: true, Path: []string{"term", "rm"}, Summary: "Remove a glossary term"},
 		Run: func(ctx context.Context, d Deps, in TermRmIn) (Result[EditOut], error) {
 			return remove(ctx, d, RmIn{Ref: in.Term, Kind: KindTerm, Yes: in.Yes, DryRun: in.DryRun}, "term rm")
 		},

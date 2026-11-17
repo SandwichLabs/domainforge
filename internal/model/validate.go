@@ -26,6 +26,7 @@ const (
 	CodeForbiddenSynonym       = "glossary.forbidden_synonym"
 	CodeMissingTerm            = "glossary.missing_term"
 	CodeReqUnknown             = "req.unknown"
+	CodeRelationMismatch       = "model.relation_mismatch"
 	CodeDuplicateRelation      = "model.duplicate_relation"
 	CodeInvalidType            = "model.invalid_type"
 	CodeSchemaVersionMismatch  = "model.schema_version_mismatch"
@@ -368,17 +369,59 @@ func (v *validator) checkRelations(c *Context) {
 		switch {
 		case rel.To == "":
 			v.add(CodeInvalid, contract.SeverityError, loc, "", "a relation of %s has no to: context", c.Name)
+		case v.r.Context(c, rel.To) == c:
+			v.add(CodeInvalid, contract.SeverityError, loc, "", "a context cannot relate to itself (%s -> %s)", c.Name, rel.To)
 		case v.r.Context(c, rel.To) == nil:
-			v.add(CodeUnknownContext, contract.SeverityError, loc, "", "%s relates to %s, which is not a context in this project", c.Name, rel.To)
+			v.add(CodeUnknownContext, contract.SeverityError, loc, "domainforge context add "+shellQuote(rel.To)+"; the relation resolves once it exists",
+				"%s relates to %s, which is not a context in this project", c.Name, rel.To)
+		default:
+			v.checkOtherSide(c, rel, loc)
 		}
 	}
+}
+
+// checkOtherSide compares a relation with the other context's relation
+// back, when it declares one: the kind must agree and, for a kind with
+// sides, the roles must be one upstream and one downstream. Declaring the
+// other side is optional.
+func (v *validator) checkOtherSide(c *Context, rel *Relation, loc string) {
+	other := v.r.Context(c, rel.To)
+	var back *Relation
+	for _, r := range other.Relations {
+		if v.r.Context(other, r.To) == c {
+			back = r
+		}
+	}
+	kinds := RelationKinds()
+	if back == nil || c.Name > other.Name || !slices.Contains(kinds, rel.Kind) || !slices.Contains(kinds, back.Kind) {
+		return // report each pair once, and a bad kind only as model.invalid
+	}
+	switch {
+	case back.Kind != rel.Kind:
+		v.add(CodeRelationMismatch, contract.SeverityWarning, loc, "domainforge context show "+shellQuote(other.Name),
+			"%s calls its relation to %s %s, but %s calls it %s", c.Name, other.Name, rel.Kind, other.Name, back.Kind)
+	case rel.Role != "" && rel.Role == back.Role && !slices.Contains([]string{"shared_kernel", "partnership", "separate_ways"}, rel.Kind):
+		v.add(CodeRelationMismatch, contract.SeverityWarning, loc, "",
+			"%s and %s both say they are %s in their %s relation; one side is upstream and the other downstream", c.Name, other.Name, rel.Role, rel.Kind)
+	}
+}
+
+// shellQuote quotes a command-line argument for a hint, when it needs it.
+func shellQuote(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return !(r == '-' || r == '_' || r == '.' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
+	}) < 0 {
+		return s
+	}
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
 
 func (v *validator) checkFieldTypes(c *Context, o *Object) {
 	for _, f := range o.Fields {
 		loc := fieldLoc(c, o, f)
 		if f.Type == "" {
-			v.add(CodeUnknownType, contract.SeverityError, loc, "", "%s.%s has no type", o.Name, f.Name)
+			v.add(CodeUnknownType, contract.SeverityError, loc, "domainforge object field edit "+shellQuote(c.Name+"."+o.Name+"."+f.Name)+" --type string",
+				"%s.%s has no type", o.Name, f.Name)
 			continue
 		}
 		t, err := ParseType(f.Type)
@@ -392,9 +435,20 @@ func (v *validator) checkFieldTypes(c *Context, o *Object) {
 		target := v.r.Object(o, t.Target())
 		switch {
 		case target == nil && t.Context != "" && v.r.ctxByName[t.Context] == nil:
-			v.add(CodeUnknownContext, contract.SeverityError, loc, "", "%s.%s: type %s names the context %s, which does not exist", o.Name, f.Name, f.Type, t.Context)
+			v.add(CodeUnknownContext, contract.SeverityError, loc,
+				"domainforge context add "+shellQuote(t.Context)+", then domainforge object add "+shellQuote(t.Context+"."+t.Name)+" --kind <kind>; the type resolves once both exist",
+				"%s.%s: type %s names the context %s, which does not exist", o.Name, f.Name, f.Type, t.Context)
 		case target == nil:
-			v.add(CodeUnknownType, contract.SeverityError, loc, "", "%s.%s: type %s is neither a primitive nor an object in %s%s",
+			home := t.Context
+			if home == "" {
+				home = c.Name
+			}
+			hint := "domainforge object add " + shellQuote(home+"."+t.Name) + " --kind <kind>; the type resolves once it exists"
+			if alt := v.elsewhere(c, t); alt != "" {
+				hint = "domainforge object field edit " + shellQuote(c.Name+"."+o.Name+"."+f.Name) + " --type " +
+					shellQuote(FieldType{List: t.List, Ref: t.Ref, Context: v.elsewhereContext(c, t), Name: t.Name}.String())
+			}
+			v.add(CodeUnknownType, contract.SeverityError, loc, hint, "%s.%s: type %s is neither a primitive nor an object in %s%s",
 				o.Name, f.Name, f.Type, c.Name, v.elsewhere(c, t))
 		case !t.Ref && o.Kind == KindAggregate && target.Kind == KindAggregate:
 			v.add(CodeAggregateByValue, contract.SeverityWarning, loc, "", "%s.%s embeds the aggregate %s; reference it by identity instead (type: %s)",
@@ -417,18 +471,45 @@ func (v *validator) elsewhere(from *Context, t FieldType) string {
 	return ""
 }
 
+// elsewhereContext is the context elsewhere found the type in.
+func (v *validator) elsewhereContext(from *Context, t FieldType) string {
+	for _, c := range v.p.Contexts {
+		if c != from && v.r.objByName[c][t.Name] != nil {
+			return c.Name
+		}
+	}
+	return ""
+}
+
 func (v *validator) checkDDD(c *Context, o *Object) {
 	loc := objLoc(c, o)
 	if o.Kind == KindEntity {
+		root := "<Root>"
+		var roots []string
+		for _, x := range c.Objects {
+			if x.Kind == KindAggregate {
+				roots = append(roots, x.Name)
+			}
+		}
+		if len(roots) == 1 {
+			root = roots[0]
+		}
+		ref := shellQuote(c.Name + "." + o.Name)
+		if len(roots) == 1 {
+			root = shellQuote(root)
+		}
+		hint := "domainforge object edit " + ref + " --aggregate " + root + " (or --kind aggregate if it is a root itself)"
 		switch t := v.r.Object(o, o.Aggregate); {
 		case o.Aggregate == "":
-			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, "", "the entity %s has no aggregate: set aggregate: to the aggregate that owns it", o.Name)
+			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, hint, "the entity %s has no aggregate: set aggregate: to the aggregate that owns it", o.Name)
 		case t == nil:
-			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, "", "the entity %s names the aggregate %s, which is not an object in %s", o.Name, o.Aggregate, c.Name)
+			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, hint, "the entity %s names the aggregate %s, which is not an object in %s", o.Name, o.Aggregate, c.Name)
 		case v.r.ContextOf(t) != c:
-			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, "", "the entity %s names %s as its aggregate, which is in %s; an entity belongs to an aggregate in its own context", o.Name, o.Aggregate, v.r.ContextOf(t).Name)
+			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, hint, "the entity %s names %s as its aggregate, which is in %s; an entity belongs to an aggregate in its own context", o.Name, o.Aggregate, v.r.ContextOf(t).Name)
 		case t.Kind != KindAggregate:
-			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, "", "the entity %s names %s as its aggregate, but %s is a %s", o.Name, o.Aggregate, t.Name, t.Kind)
+			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc,
+				"domainforge object edit "+shellQuote(c.Name+"."+t.Name)+" --kind aggregate (or point "+o.Name+" at another aggregate)",
+				"the entity %s names %s as its aggregate, but %s is a %s", o.Name, o.Aggregate, t.Name, t.Kind)
 		}
 	}
 	if o.Kind == KindValueObject {
@@ -444,7 +525,9 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 func (v *validator) checkRequirementLinks(c *Context, o *Object) {
 	for _, id := range o.Requirements {
 		if v.r.Requirement(id) == nil {
-			v.add(CodeReqUnknown, contract.SeverityError, objLoc(c, o), "", "%s links %s, which is not in %s", o.Name, id, RequirementsFile)
+			v.add(CodeReqUnknown, contract.SeverityError, objLoc(c, o),
+				"add "+id+" (apply requirements: [{id: "+id+", title: …}]), or domainforge req unlink "+id+" "+shellQuote(c.Name+"."+o.Name),
+				"%s links %s, which is not in %s", o.Name, id, RequirementsFile)
 		}
 	}
 }

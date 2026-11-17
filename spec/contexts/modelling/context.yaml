@@ -1,0 +1,11 @@
+name: Modelling
+description: The domain model a project holds - contexts, objects and fields, the glossary and requirements - and the identities that keep references stable.
+relations:
+  - to: Schema
+    kind: customer_supplier
+    role: downstream
+    note: Validation and mapping check schema.org terms through the schema database.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling#01M7NJCZBBW4HXHSEM7PS5P674
+  refs:
+    Schema: df://dev.sandwichlabs.domainforge/schema#01M7NJCZBBFXAZX7FAXRV787HW
