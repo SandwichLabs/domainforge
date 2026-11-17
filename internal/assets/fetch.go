@@ -39,12 +39,12 @@ func (m *Manager) open(ctx context.Context, src string) (io.ReadCloser, int64, e
 		resp, err := m.client.Do(req)
 		if err != nil {
 			return nil, 0, contract.Fail(contract.ExitUnavailable, "download.failed",
-				"cannot download "+src+": "+err.Error(), "check the network, or use --from with a local file")
+				"cannot download "+src+": "+err.Error(), "check the network and the URL")
 		}
 		if resp.StatusCode != http.StatusOK {
 			_ = resp.Body.Close()
 			return nil, 0, contract.Fail(contract.ExitUnavailable, "download.failed",
-				fmt.Sprintf("cannot download %s: HTTP %d", src, resp.StatusCode), "")
+				fmt.Sprintf("cannot download %s: HTTP %d", src, resp.StatusCode), "check the URL (db.url, or the model URL in the database)")
 		}
 		return resp.Body, resp.ContentLength, nil
 	}

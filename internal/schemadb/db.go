@@ -38,9 +38,8 @@ type DB struct {
 	meta map[string]string
 	opts Options
 
-	vecOnce sync.Once
-	vecs    []idVec
-	vecErr  error
+	vecMu sync.Mutex
+	vecs  []idVec // nil until loaded
 
 	embMu sync.Mutex
 	emb   embed.Embedder
@@ -308,26 +307,33 @@ func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, e
 }
 
 func (db *DB) vectors(ctx context.Context) ([]idVec, error) {
-	db.vecOnce.Do(func() {
-		rows, err := db.sql.QueryContext(ctx,
-			`SELECT id, vector FROM terms WHERE vector IS NOT NULL AND superseded_by = '' ORDER BY id`)
-		if err != nil {
-			db.vecErr = fmt.Errorf("load vectors: %w", err)
-			return
+	db.vecMu.Lock()
+	defer db.vecMu.Unlock()
+	if db.vecs != nil {
+		return db.vecs, nil
+	}
+	// Only success is cached: a cancelled first load must not poison the
+	// session.
+	rows, err := db.sql.QueryContext(ctx,
+		`SELECT id, vector FROM terms WHERE vector IS NOT NULL AND superseded_by = '' ORDER BY id`)
+	if err != nil {
+		return nil, fmt.Errorf("load vectors: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	vecs := []idVec{}
+	for rows.Next() {
+		var id string
+		var b []byte
+		if err := rows.Scan(&id, &b); err != nil {
+			return nil, fmt.Errorf("load vectors: %w", err)
 		}
-		defer func() { _ = rows.Close() }()
-		for rows.Next() {
-			var id string
-			var b []byte
-			if err := rows.Scan(&id, &b); err != nil {
-				db.vecErr = fmt.Errorf("load vectors: %w", err)
-				return
-			}
-			db.vecs = append(db.vecs, idVec{id, decodeVector(b)})
-		}
-		db.vecErr = rows.Err()
-	})
-	return db.vecs, db.vecErr
+		vecs = append(vecs, idVec{id, decodeVector(b)})
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("load vectors: %w", err)
+	}
+	db.vecs = vecs
+	return vecs, nil
 }
 
 // fuse merges ranked lists with reciprocal rank fusion and fills in labels.

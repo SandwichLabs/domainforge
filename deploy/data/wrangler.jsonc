@@ -1,0 +1,16 @@
+// Serves https://domainforge.sandwichlabs.dev/data/* from the R2 bucket, through
+// the edge cache. The account comes from CLOUDFLARE_ACCOUNT_ID (in .env, never
+// committed); see Taskfile.yml data:* tasks.
+{
+  "name": "domainforge-data",
+  "main": "src/index.js",
+  "compatibility_date": "2026-10-29",
+  "workers_dev": false,
+  "routes": [
+    { "pattern": "domainforge.sandwichlabs.dev/data/*", "zone_name": "sandwichlabs.dev" }
+  ],
+  "r2_buckets": [
+    { "binding": "BUCKET", "bucket_name": "domainforge-data" }
+  ],
+  "observability": { "enabled": true }
+}

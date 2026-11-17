@@ -21,6 +21,7 @@ import (
 	"path/filepath"
 	"strconv"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/config"
@@ -38,6 +39,8 @@ type Manager struct {
 	build    string
 	client   *http.Client
 	progress func(format string, args ...any)
+	// pulls counts installs, so an open lazy database can see it is stale.
+	pulls atomic.Uint64
 }
 
 var _ core.Assets = (*Manager)(nil)
@@ -160,6 +163,7 @@ func (m *Manager) DBPull(ctx context.Context, q core.DBPullQuery) (core.DBInfo, 
 	if err := os.Rename(tmp.Name(), dst); err != nil {
 		return core.DBInfo{}, fmt.Errorf("install %s: %w", dst, err)
 	}
+	m.pulls.Add(1)
 	m.progress("installed schema.org %s database at %s", version, dst)
 	return m.DBStatus(ctx)
 }

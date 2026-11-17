@@ -137,8 +137,9 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("output", OutputText)
 	v.SetDefault("no_input", !src.Interactive)
 	v.SetDefault("offline", false)
-	// db.url stays empty until the bucket domain is decided (plan open
-	// question 1); phase 1 fills it in.
+	// Empty until the distribution pass: the public bucket
+	// (https://domainforge.sandwichlabs.dev/data, deploy/data) is not live,
+	// and internal users point db.url at an internal mirror.
 	v.SetDefault("db.url", "")
 	v.SetDefault("db.dir", filepath.Join(DataDir(), "db"))
 	v.SetDefault("db.auto_pull", true)
@@ -147,7 +148,9 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("embed.dir", filepath.Join(DataDir(), "models"))
 	v.SetDefault("embed.auto_pull", true)
 	v.SetDefault("embed.lib_version", "") // empty: the version pinned by this release
-	v.SetDefault("embed.device", "auto")
+	// cpu, not auto: auto lets llama.cpp pick a GPU bundle, which can be a
+	// 1.2 GB download (ROCm) to embed one short query.
+	v.SetDefault("embed.device", "cpu")
 	v.SetDefault("embed.url", "")
 	v.SetDefault("tui.theme", "auto")
 	v.SetDefault("tui.mouse", true)

@@ -58,6 +58,8 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.False(t, cfg.NoInput)
 	assert.Equal(t, "kronk", cfg.Embed.Provider)
 	assert.True(t, cfg.DB.AutoPull)
+	assert.Empty(t, cfg.DB.URL, "no default until the public bucket is live")
+	assert.Equal(t, "cpu", cfg.Embed.Device)
 }
 
 func TestLoad_NoInputDefaultsOnWithoutATerminal(t *testing.T) {
@@ -75,11 +77,11 @@ func TestLoad_Precedence(t *testing.T) {
 		flag               string
 		want               string
 	}{
-		{name: "default", want: "auto"},
-		{name: "user beats default", user: "cpu", want: "cpu"},
-		{name: "project beats user", user: "cpu", project: "gpu", want: "gpu"},
-		{name: "env beats project", user: "cpu", project: "gpu", env: "cpu", want: "cpu"},
-		{name: "flag beats env", user: "cpu", project: "cpu", env: "cpu", flag: "gpu", want: "gpu"},
+		{name: "default", want: "cpu"},
+		{name: "user beats default", user: "gpu", want: "gpu"},
+		{name: "project beats user", user: "gpu", project: "auto", want: "auto"},
+		{name: "env beats project", user: "gpu", project: "auto", env: "cpu", want: "cpu"},
+		{name: "flag beats env", user: "auto", project: "auto", env: "cpu", flag: "gpu", want: "gpu"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
