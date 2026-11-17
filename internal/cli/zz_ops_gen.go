@@ -113,7 +113,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.EmptyIn
 		cmd := &cobra.Command{
 			Use:         "pull",
-			Short:       "Download the embedding model and llama.cpp libraries",
+			Short:       "Download the embedding model for a local embeddings server",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "model.pull", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {

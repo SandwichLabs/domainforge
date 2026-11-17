@@ -4,8 +4,10 @@ package schemadb
 
 import (
 	"context"
+	"errors"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -276,4 +278,68 @@ func countID(hits []core.SchemaHit, id string) int {
 		}
 	}
 	return n
+}
+
+// flaky is embed.Fake that fails on demand, or answers with another model's
+// vectors (each reversed).
+type flaky struct {
+	embed.Fake
+	fail, other bool
+}
+
+func (f *flaky) Embed(ctx context.Context, texts []string) ([][]float32, error) {
+	if f.fail {
+		return nil, errors.New("connection refused")
+	}
+	vecs, err := f.Fake.Embed(ctx, texts)
+	if f.other {
+		for _, v := range vecs {
+			slices.Reverse(v)
+		}
+	}
+	return vecs, err
+}
+
+func (f *flaky) Close() error { return nil }
+
+// A server that fails is checked again when it comes back: it may have been
+// restarted with another model.
+func TestEmbedderRecheckedAfterFailure(t *testing.T) {
+	f := &flaky{}
+	calls := 0
+	db := openMini(t, Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
+		calls++
+		return f, nil
+	}})
+	q := core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeHybrid}
+	res, err := db.Search(context.Background(), q)
+	require.NoError(t, err)
+	require.Equal(t, core.ModeHybrid, res.Mode)
+
+	f.fail = true
+	_, err = db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeSemantic})
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err), "a server failure is exit 4, not 70")
+
+	f.fail, f.other = false, true
+	res, err = db.Search(context.Background(), q)
+	require.NoError(t, err)
+	assert.Equal(t, core.ModeKeyword, res.Mode, "the restarted server serves another model")
+	assert.Equal(t, 2, calls, "the failure dropped the cached embedder, so it was checked again")
+}
+
+// A failed server check is reused for a while instead of costing a timeout
+// on every search.
+func TestFailedServerCheckIsReused(t *testing.T) {
+	calls := 0
+	db := openMini(t, Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
+		calls++
+		return &flaky{other: true}, nil
+	}})
+	for range 3 {
+		res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeHybrid})
+		require.NoError(t, err)
+		assert.Equal(t, core.ModeKeyword, res.Mode)
+		assert.Equal(t, "search.semantic_disabled", res.Problems[0].Code)
+	}
+	assert.Equal(t, 1, calls)
 }

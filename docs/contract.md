@@ -58,7 +58,7 @@ Codes in use:
 | Schema | `schema.bad_id`, `schema.not_found`, `schema.search.empty_query`, `schema.search.bad_limit`, `schema.search.bad_mode`, `schema.tree.bad_depth` |
 | Search warnings | `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it |
 | Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found` |
-| Embedding | `embed.unavailable`, `embed.model_mismatch` |
+| Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
 
 ## Exit codes

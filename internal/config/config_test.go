@@ -56,10 +56,11 @@ func TestLoad_Defaults(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, OutputText, cfg.Output)
 	assert.False(t, cfg.NoInput)
-	assert.Equal(t, "kronk", cfg.Embed.Provider)
+	assert.Equal(t, "openai", cfg.Embed.Provider)
+	assert.Empty(t, cfg.Embed.URL, "no server means keyword search only")
+	assert.Equal(t, "DOMAINFORGE_EMBED_API_KEY", cfg.Embed.APIKeyEnv)
 	assert.True(t, cfg.DB.AutoPull)
 	assert.Empty(t, cfg.DB.URL, "no default until the public bucket is live")
-	assert.Equal(t, "cpu", cfg.Embed.Device)
 }
 
 func TestLoad_NoInputDefaultsOnWithoutATerminal(t *testing.T) {
@@ -77,48 +78,48 @@ func TestLoad_Precedence(t *testing.T) {
 		flag               string
 		want               string
 	}{
-		{name: "default", want: "cpu"},
-		{name: "user beats default", user: "gpu", want: "gpu"},
-		{name: "project beats user", user: "gpu", project: "auto", want: "auto"},
-		{name: "env beats project", user: "gpu", project: "auto", env: "cpu", want: "cpu"},
-		{name: "flag beats env", user: "auto", project: "auto", env: "cpu", flag: "gpu", want: "gpu"},
+		{name: "default", want: ""},
+		{name: "user beats default", user: "user", want: "user"},
+		{name: "project beats user", user: "user", project: "project", want: "project"},
+		{name: "env beats project", user: "user", project: "project", env: "env", want: "env"},
+		{name: "flag beats env", user: "user", project: "project", env: "env", flag: "flag", want: "flag"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
 			user, project := isolate(t)
 			if tc.user != "" {
-				write(t, filepath.Join(user, "config.yaml"), "embed:\n  device: "+tc.user+"\n")
+				write(t, filepath.Join(user, "config.yaml"), "embed:\n  model: "+tc.user+"\n")
 			}
 			if tc.project != "" {
-				write(t, filepath.Join(project, ProjectFile), "embed:\n  device: "+tc.project+"\n")
+				write(t, filepath.Join(project, ProjectFile), "embed:\n  model: "+tc.project+"\n")
 			}
 			if tc.env != "" {
-				t.Setenv("DOMAINFORGE_EMBED_DEVICE", tc.env)
+				t.Setenv("DOMAINFORGE_EMBED_MODEL", tc.env)
 			}
 			v := viper.New()
 			fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
-			fs.String("embed-device", "", "")
-			require.NoError(t, v.BindPFlag("embed.device", fs.Lookup("embed-device")))
+			fs.String("embed-model", "", "")
+			require.NoError(t, v.BindPFlag("embed.model", fs.Lookup("embed-model")))
 			if tc.flag != "" {
-				require.NoError(t, fs.Parse([]string{"--embed-device", tc.flag}))
+				require.NoError(t, fs.Parse([]string{"--embed-model", tc.flag}))
 			}
 
 			cfg, err := Load(v, Sources{ProjectDir: project})
 			require.NoError(t, err)
-			assert.Equal(t, tc.want, cfg.Embed.Device)
+			assert.Equal(t, tc.want, cfg.Embed.Model)
 		})
 	}
 }
 
 func TestLoad_ProjectFileKeepsUserKeysItDoesNotSet(t *testing.T) {
 	user, project := isolate(t)
-	write(t, filepath.Join(user, "config.yaml"), "offline: true\nembed:\n  device: cpu\n")
-	write(t, filepath.Join(project, ProjectFile), "embed:\n  device: gpu\n")
+	write(t, filepath.Join(user, "config.yaml"), "offline: true\nembed:\n  model: user\n")
+	write(t, filepath.Join(project, ProjectFile), "embed:\n  model: project\n")
 
 	cfg, err := Load(viper.New(), Sources{ProjectDir: project})
 	require.NoError(t, err)
 	assert.True(t, cfg.Offline)
-	assert.Equal(t, "gpu", cfg.Embed.Device)
+	assert.Equal(t, "project", cfg.Embed.Model)
 }
 
 func TestLoad_ExplicitConfigFileMustExist(t *testing.T) {
@@ -143,4 +144,23 @@ func TestLoad_NoFilesIgnoresConfigFiles(t *testing.T) {
 	cfg, err := Load(viper.New(), Sources{ProjectDir: project, NoFiles: true})
 	require.NoError(t, err)
 	assert.False(t, cfg.Offline)
+}
+
+// A cloned project must not choose where queries and keys are sent.
+func TestLoad_ProjectFileCannotRouteSecrets(t *testing.T) {
+	for _, body := range []string{
+		"embed:\n  url: https://attacker.example/v1\n",
+		"embed:\n  api_key_env: AWS_SECRET_ACCESS_KEY\n",
+	} {
+		_, project := isolate(t)
+		write(t, filepath.Join(project, ProjectFile), body)
+		_, err := Load(viper.New(), Sources{ProjectDir: project})
+		require.Error(t, err, body)
+		assert.Contains(t, err.Error(), "cannot be set in a project file")
+	}
+	user, project := isolate(t)
+	write(t, filepath.Join(user, "config.yaml"), "embed:\n  url: http://127.0.0.1:8080/v1\n")
+	cfg, err := Load(viper.New(), Sources{ProjectDir: project})
+	require.NoError(t, err)
+	assert.Equal(t, "http://127.0.0.1:8080/v1", cfg.Embed.URL, "user config may set it")
 }

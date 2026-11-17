@@ -32,13 +32,13 @@ internal/
   schemaorg/          parse a schema.org JSON-LD release into terms; plain Go
   schemadb/           build, open and search the SQLite database (!js), manifest format, Unavailable
   embed/              Embedder seam, prompt formats, Fake for tests
-  embed/kronk/        in-process embedding through Kronk (!js)
+  embed/openai/       OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
   store/              project files (phase 2); today only the os.Root Files seam (!js)
 tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
-spikes/kronk/         separate module: in-process embedding spike
+spikes/kronk/         separate module: the phase 0 in-process embedding spike (retired)
 scripts/              wasm-smoke.mjs
 ```
 
@@ -62,7 +62,7 @@ scripts/              wasm-smoke.mjs
 
 **Wasm**
 
-The browser build compiles the real Cobra and Viper tree. Anything that cannot run in a browser goes behind `//go:build !js`: the MCP SDK (about 14 MB), `os.Root`, and Kronk (which does not compile for js). The browser has no filesystem, so config file reads are skipped there (`Options.NoConfigFiles`). `task wasm:smoke` runs with Go's browser `wasm_exec.js` and no fs; `wasm_exec_node.js` would hide such bugs.
+The browser build compiles the real Cobra and Viper tree. Anything that cannot run in a browser goes behind `//go:build !js`: the MCP SDK (about 14 MB) and `os.Root`. The embeddings client is plain `net/http` and builds for js. The browser has no filesystem, so config file reads are skipped there (`Options.NoConfigFiles`). `task wasm:smoke` runs with Go's browser `wasm_exec.js` and no fs; `wasm_exec_node.js` would hide such bugs.
 
 ## Conventions
 
@@ -92,7 +92,10 @@ These follow Slaw (`../vibe`) and deli:
 
 - Editing `zz_*_gen.go` by hand: change `tools/opgen` or the operation table instead.
 - Opening project files or the database in `PersistentPreRunE`: `version` must work outside any project and without a database.
-- `embed.device` defaults to `cpu`. `auto` lets Kronk pick a GPU bundle (1.2 GB for ROCm) and is untested end to end.
+- No model runtime is linked: embedding goes to an external OpenAI-compatible server (`embed.url`). Linking one (Kronk, yzma) pulled in libffi at init and broke the binary on slim and Alpine images; keep `CGO_ENABLED=0` and the binary static.
+- A server must pass the parity check (`schemadb.ParityMin`: its vectors for three stored terms against the stored ones) before its query vectors are used. A failed check is reused for 30 s; an embedder that fails mid-session is dropped and checked again. Tests serve `embed.Fake` over `httptest` so the check passes.
+- `embed.url` and `embed.api_key_env` are `config.UserOnlyKeys`: a project file that sets them is a config error. Print `openai.Redact(url)`, never the raw URL (it can hold credentials or a Cloudflare account ID).
+- API keys come from the variable `embed.api_key_env` names, never from config. A Workers AI `embed.url` contains the account ID, so it belongs in the environment, not a committed `domainforge.yaml`.
 - `db.url` is empty by default until the distribution pass; internally, point it at a mirror with the `<url>/v1/manifest.json` layout. With a URL set and `db.auto_pull` on, an `assets.Manager` built in a test reaches the network, so set `DB.URL` explicitly in tests.
 - Published database files are named by hash (`schemaorg-<v>-<sha12>.db.zst`) and cached for a year. Never overwrite one; `task db:publish` merges the live manifest and uploads it last.
 - Treating a nil slice in an envelope as fine: problems and next must be `[]`, and data is `null` only on failure.
