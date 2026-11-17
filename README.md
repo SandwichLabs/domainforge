@@ -30,25 +30,43 @@ task check                 # everything CI runs
 
 ## Try it
 
-Build a database, install it, then search. Building with vectors needs the
-EmbeddingGemma 2 GGUF; `-keyword-only` skips it.
+Semantic search embeds queries through any OpenAI-compatible embeddings
+server (`POST {embed.url}/embeddings`): llama-server, Ollama or Workers AI.
+DomainForge links no model runtime, so the binary is static. The server must
+run the model the database was built with, EmbeddingGemma 2. Before trusting
+a server, DomainForge embeds one stored term and compares the vectors; a
+different model is refused and search falls back to keyword results.
+
+Build a database, install it, start a server, then search. Building with
+vectors needs the server too; `KEYWORD_ONLY=1` skips it.
 
 ```sh
+llama-server --embeddings -m path/to/embeddinggemma-2-Q8_0.gguf --port 8080 &
 task db:build MODEL=path/to/embeddinggemma-2-Q8_0.gguf   # dist/db/v1/
 ./dist/domainforge db pull --from dist/db/v1/schemaorg-30.1.db
-./dist/domainforge model pull     # 310 MB model + llama.cpp libraries
+export DOMAINFORGE_EMBED_URL=http://127.0.0.1:8080/v1
+./dist/domainforge model status   # check: ok, similarity 1.0
 ./dist/domainforge schema search "customer purchase with line items"
 ./dist/domainforge schema show Order
 ./dist/domainforge schema tree OrderStatus
 ./dist/domainforge mcp            # the same operations as MCP tools on stdio
 ```
 
-Or point `DOMAINFORGE_DB_URL=file://$PWD/dist/db` at the build output, and
-the first schema command downloads the database and model by itself.
-After that, `--offline` works.
+`model pull` downloads the exact GGUF the database names, for a local server
+to load. With no `embed.url`, search is keyword only.
 
-Semantic search loads the model on each CLI call (about 0.7 s on CPU); the
-MCP server keeps it loaded. `--mode keyword` skips the model.
+Or keep releases in `./data`, the local stand-in for the data bucket:
+`task db:data MODEL=…` builds into it, and with
+`DOMAINFORGE_DB_URL=file://$PWD/data` the first schema command installs the
+database by itself. After that, `--offline` works (a server on localhost is
+still used).
+
+For servers that need a key (Workers AI), put the key in
+`DOMAINFORGE_EMBED_API_KEY`, or name another variable with
+`embed.api_key_env`; keys are never config values. Ollama and Workers AI need
+`embed.model` set to their name for the model. Workers AI hosts EmbeddingGemma
+300m, not EmbeddingGemma 2, so it fails the vector check against today's
+database.
 
 The JSON envelope, problem codes and exit codes are specified in
 [docs/contract.md](docs/contract.md).

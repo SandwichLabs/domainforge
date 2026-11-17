@@ -41,8 +41,9 @@ type DB struct {
 	vecMu sync.Mutex
 	vecs  []idVec // nil until loaded
 
-	embMu sync.Mutex
-	emb   embed.Embedder
+	embMu  sync.Mutex
+	emb    embed.Embedder
+	parity float32
 }
 
 type idVec struct {
@@ -247,7 +248,7 @@ func (db *DB) semantic(ctx context.Context, text string, limit int) ([]string, e
 	}
 	qv, err := emb.Embed(ctx, []string{embed.Query(text)})
 	if err != nil {
-		return nil, fmt.Errorf("embed query: %w", err)
+		return nil, embedFailed(ctx, err)
 	}
 	if len(qv) != 1 || len(qv[0]) != want.Dims {
 		return nil, fmt.Errorf("embed query: got a vector of the wrong size")
@@ -271,9 +272,15 @@ func (db *DB) semantic(ctx context.Context, text string, limit int) ([]string, e
 	return ids, nil
 }
 
+// ParityMin is the cosine similarity an embedder's vector for a stored term
+// must reach before its query vectors are trusted. The same model at another
+// quantization scores above 0.98; a different model scores far lower.
+const ParityMin = 0.95
+
 // embedder builds the query embedder on first use and checks it matches the
-// database. Only success is cached, so a model pulled mid-session is picked
-// up on the next search.
+// database: same prompts, same model ID and dimensions, and vectors that
+// agree with a stored one. Only success is cached, so a server started or a
+// model pulled mid-session is picked up on the next search.
 func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, error) {
 	db.embMu.Lock()
 	defer db.embMu.Unlock()
@@ -298,12 +305,74 @@ func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, e
 	if got.ID != want.ID || got.Dims != want.Dims || (got.SHA256 != "" && want.SHA256 != "" && got.SHA256 != want.SHA256) {
 		_ = emb.Close()
 		return nil, contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
-			fmt.Sprintf("the database was built with %s (%d dimensions) but the local model is %s (%d dimensions)",
+			fmt.Sprintf("the database was built with %s (%d dimensions) but the embedder is %s (%d dimensions)",
 				want.ID, want.Dims, got.ID, got.Dims),
-			"domainforge model pull")
+			"")
 	}
-	db.emb = emb
+	sim, err := db.checkParity(ctx, emb)
+	if err != nil {
+		_ = emb.Close()
+		return nil, err
+	}
+	db.emb, db.parity = emb, sim
 	return emb, nil
+}
+
+// checkParity embeds one stored term's document text and compares it with
+// the stored vector. A server running another model, pooling or prompt
+// handling fails here instead of returning plausible but wrong rankings.
+func (db *DB) checkParity(ctx context.Context, emb embed.Embedder) (float32, error) {
+	var id, label, comment string
+	var b []byte
+	err := db.sql.QueryRowContext(ctx,
+		`SELECT id, label, comment, vector FROM terms WHERE vector IS NOT NULL ORDER BY id LIMIT 1`).
+		Scan(&id, &label, &comment, &b)
+	if err != nil {
+		return 0, fmt.Errorf("read a stored vector: %w", err)
+	}
+	vecs, err := emb.Embed(ctx, []string{DocumentText(label, comment)})
+	if err != nil {
+		return 0, embedFailed(ctx, err)
+	}
+	if len(vecs) != 1 {
+		return 0, fmt.Errorf("embed %s: got %d vectors", id, len(vecs))
+	}
+	embed.Normalize(vecs[0])
+	sim := embed.Dot(vecs[0], decodeVector(b))
+	if sim < ParityMin {
+		return sim, contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
+			fmt.Sprintf("the embedding server's vectors do not match this database (similarity %.2f for %s, want %.2f or more); it must serve %s",
+				sim, id, ParityMin, db.Model().ID),
+			"point embed.url at a server running the model the database was built with")
+	}
+	return sim, nil
+}
+
+// VerifyEmbedder loads the query embedder, running the parity check if it
+// has not passed yet, and returns the similarity it measured.
+func (db *DB) VerifyEmbedder(ctx context.Context) (float32, error) {
+	want := db.Model()
+	if want.Dims == 0 {
+		return 0, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+			"this database was built without vectors", "")
+	}
+	if _, err := db.embedder(ctx, want); err != nil {
+		return 0, err
+	}
+	db.embMu.Lock()
+	defer db.embMu.Unlock()
+	return db.parity, nil
+}
+
+// embedFailed turns an embedder error into exit 4, so hybrid search falls
+// back to keyword results instead of failing. Cancellation passes through.
+func embedFailed(ctx context.Context, err error) error {
+	if ctx.Err() != nil || contract.ExitCode(err) != contract.ExitInternal {
+		return err
+	}
+	return contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		"the embedding server failed: "+err.Error(),
+		"start the embedding server, or check embed.url (domainforge model status)")
 }
 
 func (db *DB) vectors(ctx context.Context) ([]idVec, error) {

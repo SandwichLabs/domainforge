@@ -8,8 +8,8 @@ import (
 )
 
 // Assets installs and reports what schema search needs on disk: the
-// schema.org database and, for semantic search, the embedding model and
-// llama.cpp libraries. Natively it is the cache under the data directory.
+// schema.org database and, for a local embeddings server, the model file.
+// Natively it is the cache under the data directory.
 type Assets interface {
 	DBStatus(ctx context.Context) (DBInfo, error)
 	DBPull(ctx context.Context, q DBPullQuery) (DBInfo, error)
@@ -46,16 +46,17 @@ type DBPullIn struct {
 	Version string `json:"version,omitempty" flag:"version" jsonschema:"schema.org version to install (default: the manifest's latest)"`
 }
 
-// ModelInfo reports the embedding model and llama.cpp libraries.
+// ModelInfo reports the embedding model and the server that runs it.
 type ModelInfo struct {
-	Provider      string `json:"provider" jsonschema:"embed.provider: kronk or none"`
-	ID            string `json:"id" jsonschema:"model the active database needs; empty when no database is installed"`
-	Dims          int    `json:"dims" jsonschema:"vector dimensions"`
-	Path          string `json:"path" jsonschema:"model file on disk"`
-	Installed     bool   `json:"installed" jsonschema:"the model file is present and verified"`
-	Bytes         int64  `json:"bytes" jsonschema:"model file size, or download size when not installed"`
-	Libs          string `json:"libs" jsonschema:"installed llama.cpp version and backend, e.g. b12283/cpu"`
-	LibsInstalled bool   `json:"libs_installed" jsonschema:"the llama.cpp libraries are present"`
+	Provider   string  `json:"provider" jsonschema:"embed.provider: openai or none"`
+	Server     string  `json:"server" jsonschema:"embed.url, the OpenAI-compatible API root; empty means keyword search only"`
+	Check      string  `json:"check" jsonschema:"whether the server's vectors match the database: ok, or why semantic search is off"`
+	Similarity float32 `json:"similarity" jsonschema:"cosine similarity of the server's vector for a stored term to the database's; 0.95 or more passes"`
+	ID         string  `json:"id" jsonschema:"model the active database needs; empty when no database is installed"`
+	Dims       int     `json:"dims" jsonschema:"vector dimensions"`
+	Path       string  `json:"path" jsonschema:"where model pull saves the GGUF, for a local server to load"`
+	Installed  bool    `json:"installed" jsonschema:"the model file is present and verified"`
+	Bytes      int64   `json:"bytes" jsonschema:"model file size, or download size when not installed"`
 }
 
 // EmptyIn is the input of operations that take no arguments.
@@ -111,7 +112,7 @@ func DBPull() Op[DBPullIn, DBInfo] {
 	}
 }
 
-// ModelStatus reports the embedding model and libraries.
+// ModelStatus reports the embedding model and checks the server.
 func ModelStatus() Op[EmptyIn, ModelInfo] {
 	return Op[EmptyIn, ModelInfo]{
 		Meta: Meta{Name: "model.status", Path: []string{"model", "status"}, Tool: "model_status",
@@ -125,7 +126,7 @@ func ModelStatus() Op[EmptyIn, ModelInfo] {
 				return Result[ModelInfo]{}, fmt.Errorf("model.status: %w", err)
 			}
 			next := []string{}
-			if st.ID != "" && (!st.Installed || !st.LibsInstalled) {
+			if st.ID != "" && st.Check != "ok" && !st.Installed {
 				next = append(next, "domainforge model pull")
 			}
 			return Result[ModelInfo]{Data: st, Next: next}, nil
@@ -133,11 +134,11 @@ func ModelStatus() Op[EmptyIn, ModelInfo] {
 	}
 }
 
-// ModelPull installs the embedding model and llama.cpp libraries.
+// ModelPull downloads the embedding model for a local server.
 func ModelPull() Op[EmptyIn, ModelInfo] {
 	return Op[EmptyIn, ModelInfo]{
 		Meta: Meta{Name: "model.pull", Path: []string{"model", "pull"}, Tool: "model_pull",
-			Summary: "Download the embedding model and llama.cpp libraries"},
+			Summary: "Download the embedding model for a local embeddings server"},
 		Run: func(ctx context.Context, d Deps, _ EmptyIn) (Result[ModelInfo], error) {
 			if err := needAssets(d, "model.pull"); err != nil {
 				return Result[ModelInfo]{}, err
@@ -146,7 +147,10 @@ func ModelPull() Op[EmptyIn, ModelInfo] {
 			if err != nil {
 				return Result[ModelInfo]{}, fmt.Errorf("model.pull: %w", err)
 			}
-			return Result[ModelInfo]{Data: st, Next: []string{`domainforge schema search "customer order"`}}, nil
+			return Result[ModelInfo]{Data: st, Next: []string{
+				"llama-server --embeddings -m " + st.Path + " --port 8080",
+				"domainforge model status",
+			}}, nil
 		},
 	}
 }

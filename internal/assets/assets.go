@@ -1,21 +1,22 @@
 //go:build !js
 
 // Package assets is the native install seam (core.Assets): it downloads,
-// verifies and caches the schema.org database, the embedding model and the
-// llama.cpp libraries, and opens the database lazily for schema commands.
+// verifies and caches the schema.org database and the embedding model file,
+// opens the database lazily for schema commands, and connects schema search
+// to the configured embeddings server.
 package assets
 
 import (
 	"context"
-	"crypto/sha256"
-	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
 	"log/slog"
+	"net"
 	"net/http"
+	"net/url"
 	"os"
 	"path"
 	"path/filepath"
@@ -28,7 +29,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/embed"
-	"github.com/SandwichLabs/domainforge/internal/embed/kronk"
+	"github.com/SandwichLabs/domainforge/internal/embed/openai"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 )
 
@@ -39,6 +40,7 @@ type Manager struct {
 	build    string
 	client   *http.Client
 	progress func(format string, args ...any)
+	getenv   func(string) string
 	// pulls counts installs, so an open lazy database can see it is stale.
 	pulls atomic.Uint64
 }
@@ -50,6 +52,9 @@ type Options struct {
 	Version string // sent in the User-Agent
 	// Progress receives human-readable download progress; nil discards it.
 	Progress func(format string, args ...any)
+	// Getenv reads the embedding API key from the variable embed.api_key_env
+	// names; nil means os.Getenv.
+	Getenv func(string) string
 }
 
 // New returns a Manager for the resolved configuration.
@@ -58,15 +63,17 @@ func New(cfg config.Config, log *slog.Logger, opts Options) *Manager {
 	if p == nil {
 		p = func(string, ...any) {}
 	}
-	return &Manager{cfg: cfg, log: log, build: opts.Version, progress: p,
+	getenv := opts.Getenv
+	if getenv == nil {
+		getenv = os.Getenv
+	}
+	return &Manager{cfg: cfg, log: log, build: opts.Version, progress: p, getenv: getenv,
 		client: &http.Client{Timeout: 30 * time.Minute}}
 }
 
 func (m *Manager) dbDir() string {
 	return filepath.Join(m.cfg.DB.Dir, "v"+strconv.Itoa(schemadb.FormatVersion))
 }
-
-func (m *Manager) libDir() string { return filepath.Join(m.cfg.Embed.Dir, "llama.cpp") }
 
 // installed lists installed databases, newest first.
 func (m *Manager) installed() ([]core.DBInstall, error) {
@@ -198,7 +205,8 @@ func (m *Manager) release(ctx context.Context, version string) (schemadb.Release
 	return rel, base, nil
 }
 
-// modelFile is the model the active database needs and where it lives.
+// modelFile is the model the active database needs and where model pull
+// puts it.
 type modelFile struct {
 	embed.Model
 	URL   string
@@ -221,17 +229,14 @@ func (m *Manager) activeModel() (modelFile, error) {
 	defer func() { _ = db.Close() }()
 	mf := modelFile{Model: db.Model(), URL: db.Meta(schemadb.MetaModelURL)}
 	mf.Bytes, _ = strconv.ParseInt(db.Meta(schemadb.MetaModelBytes), 10, 64)
-	switch {
-	case m.cfg.Embed.Model != "":
-		mf.Path = m.cfg.Embed.Model
-	case mf.URL != "":
+	if mf.URL != "" {
 		mf.Path = filepath.Join(m.cfg.Embed.Dir, path.Base(mf.URL))
 	}
 	return mf, nil
 }
 
 // verified reports whether a model file was downloaded and checked: a
-// marker file holds the SHA-256 that was verified, so loads do not rehash
+// marker file holds the SHA-256 that was verified, so status does not rehash
 // 300 MB.
 func verified(p, sha string) bool {
 	b, err := os.ReadFile(p + ".sha256")
@@ -243,35 +248,56 @@ func fileExists(p string) bool {
 	return err == nil
 }
 
-func (m *Manager) kronkOptions(mf modelFile) kronk.Options {
-	device := m.cfg.Embed.Device
-	if device == "gpu" {
-		device = "auto"
-	}
-	return kronk.Options{
-		LibDir: m.libDir(), ModelPath: mf.Path, Processor: device, Model: mf.Model,
-		LibVersion: m.cfg.Embed.LibVersion,
-		Log:        func(msg string, args ...any) { m.log.Debug(msg, args...) },
-	}
-}
-
-// ModelStatus implements core.Assets.
-func (m *Manager) ModelStatus(context.Context) (core.ModelInfo, error) {
-	st := core.ModelInfo{Provider: m.cfg.Embed.Provider}
+// ModelStatus implements core.Assets. With a server configured it also
+// checks the server's vectors against the active database.
+func (m *Manager) ModelStatus(ctx context.Context) (core.ModelInfo, error) {
+	st := core.ModelInfo{Provider: m.cfg.Embed.Provider, Server: m.cfg.Embed.URL}
 	mf, err := m.activeModel()
 	if err != nil {
 		if errors.Is(err, fs.ErrNotExist) || contract.ExitCode(err) == contract.ExitUnavailable {
-			return st, nil // no database: nothing to need yet
+			st.Check = "no database installed"
+			return st, nil
 		}
 		return st, err
 	}
 	st.ID, st.Dims, st.Path, st.Bytes = mf.ID, mf.Dims, mf.Path, mf.Bytes
-	st.Installed = mf.Path != "" && (m.cfg.Embed.Model != "" && fileExists(mf.Path) || verified(mf.Path, mf.SHA256))
-	st.Libs, st.LibsInstalled = kronk.Installed(m.kronkOptions(mf))
+	st.Installed = mf.Path != "" && verified(mf.Path, mf.SHA256)
+	st.Check, st.Similarity = m.checkServer(ctx, mf)
 	return st, nil
 }
 
-// ModelPull implements core.Assets.
+// checkServer reports whether semantic search would work, and the parity
+// similarity when it would.
+func (m *Manager) checkServer(ctx context.Context, mf modelFile) (string, float32) {
+	switch {
+	case m.cfg.Embed.Provider == "none":
+		return "off: embed.provider is none", 0
+	case mf.Dims == 0:
+		return "off: the database was built without vectors", 0
+	case m.cfg.Embed.URL == "":
+		return "off: embed.url is not set", 0
+	}
+	inst, err := m.installed()
+	if err != nil || len(inst) == 0 {
+		return "no database installed", 0
+	}
+	db, err := schemadb.Open(inst[0].Path, schemadb.Options{Embedder: m.embedder})
+	if err != nil {
+		return "error: " + err.Error(), 0
+	}
+	defer func() { _ = db.Close() }()
+	sim, err := db.VerifyEmbedder(ctx)
+	if err != nil {
+		if ps := contract.ProblemsOf(err); len(ps) > 0 {
+			return ps[0].Code + ": " + ps[0].Message, sim
+		}
+		return "error: " + err.Error(), sim
+	}
+	return "ok", sim
+}
+
+// ModelPull implements core.Assets. It downloads the GGUF the database was
+// built with, for a local server such as llama-server to load.
 func (m *Manager) ModelPull(ctx context.Context) (core.ModelInfo, error) {
 	mf, err := m.activeModel()
 	if err != nil {
@@ -281,99 +307,62 @@ func (m *Manager) ModelPull(ctx context.Context) (core.ModelInfo, error) {
 		return core.ModelInfo{}, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
 			"the installed database was built without vectors, so there is no model to pull", "")
 	}
-	if err := m.pullModel(ctx, mf); err != nil {
-		return core.ModelInfo{}, err
+	if !verified(mf.Path, mf.SHA256) {
+		if err := os.MkdirAll(filepath.Dir(mf.Path), 0o755); err != nil {
+			return core.ModelInfo{}, fmt.Errorf("create %s: %w", filepath.Dir(mf.Path), err)
+		}
+		part := mf.Path + ".part"
+		if err := m.fetch(ctx, mf.URL, part, mf.SHA256, "the embedding model"); err != nil {
+			return core.ModelInfo{}, err
+		}
+		if err := os.Rename(part, mf.Path); err != nil {
+			return core.ModelInfo{}, fmt.Errorf("install %s: %w", mf.Path, err)
+		}
+		if err := os.WriteFile(mf.Path+".sha256", []byte(mf.SHA256+"\n"), 0o644); err != nil {
+			return core.ModelInfo{}, fmt.Errorf("record checksum: %w", err)
+		}
+		m.progress("installed the embedding model at %s", mf.Path)
 	}
 	return m.ModelStatus(ctx)
 }
 
-func (m *Manager) pullModel(ctx context.Context, mf modelFile) error {
-	if m.cfg.Embed.Model == "" && !verified(mf.Path, mf.SHA256) {
-		if err := os.MkdirAll(filepath.Dir(mf.Path), 0o755); err != nil {
-			return fmt.Errorf("create %s: %w", filepath.Dir(mf.Path), err)
-		}
-		part := mf.Path + ".part"
-		if err := m.fetch(ctx, mf.URL, part, mf.SHA256, "the embedding model"); err != nil {
-			return err
-		}
-		if err := os.Rename(part, mf.Path); err != nil {
-			return fmt.Errorf("install %s: %w", mf.Path, err)
-		}
-		if err := os.WriteFile(mf.Path+".sha256", []byte(mf.SHA256+"\n"), 0o644); err != nil {
-			return fmt.Errorf("record checksum: %w", err)
-		}
-		m.progress("installed the embedding model at %s", mf.Path)
-	}
-	opts := m.kronkOptions(mf)
-	if _, ok := kronk.Installed(opts); !ok {
-		if m.cfg.Offline {
-			return contract.Fail(contract.ExitUnavailable, "offline",
-				"cannot download the llama.cpp libraries with --offline", "run again without --offline")
-		}
-		m.progress("downloading the llama.cpp libraries into %s", opts.LibDir)
-		v, err := kronk.Install(ctx, opts)
-		if err != nil {
-			return contract.Fail(contract.ExitUnavailable, "download.failed", err.Error(), "")
-		}
-		m.progress("installed llama.cpp %s", v)
-	}
-	return nil
-}
+// queryTimeout bounds one query embedding, so a hung server degrades search
+// to keyword results instead of stalling it.
+const queryTimeout = 15 * time.Second
 
-// embedder is the schemadb.EmbedderFunc for the configured provider.
-func (m *Manager) embedder(ctx context.Context, want embed.Model) (embed.Embedder, error) {
-	if m.cfg.Embed.Provider != "kronk" {
+// embedder is the schemadb.EmbedderFunc for the configured server. It does
+// not contact the server; schemadb's parity check does.
+func (m *Manager) embedder(_ context.Context, want embed.Model) (embed.Embedder, error) {
+	if m.cfg.Embed.URL == "" {
 		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
-			"embed.provider "+m.cfg.Embed.Provider+" is not supported yet", "set embed.provider to kronk")
+			"no embedding server is configured (embed.url)",
+			"run an OpenAI-compatible embeddings server and set embed.url, e.g. llama-server --embeddings -m <model> with http://127.0.0.1:8080/v1")
 	}
-	mf, err := m.activeModel()
+	if m.cfg.Offline && !loopback(m.cfg.Embed.URL) {
+		return nil, contract.Fail(contract.ExitUnavailable, "offline",
+			"embed.url is not on this machine and --offline is set", "run again without --offline")
+	}
+	c, err := openai.New(openai.Options{
+		BaseURL: m.cfg.Embed.URL, RequestModel: m.cfg.Embed.Model, Model: want,
+		APIKey: m.getenv(m.cfg.Embed.APIKeyEnv), Timeout: queryTimeout,
+		UserAgent: "domainforge/" + m.build,
+	})
 	if err != nil {
-		return nil, err
+		return nil, contract.Fail(contract.ExitUsage, "embed.bad_url", err.Error(), "")
 	}
-	if mf.Model != want {
-		return nil, fmt.Errorf("active database changed while searching")
-	}
-	st, err := m.ModelStatus(ctx)
-	if err != nil {
-		return nil, err
-	}
-	if m.cfg.Embed.Model != "" && st.Installed {
-		// A user-supplied file must be the model the vectors were built with.
-		got, err := hashFile(mf.Path)
-		if err != nil {
-			return nil, err
-		}
-		if !strings.EqualFold(got, mf.SHA256) {
-			return nil, contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
-				fmt.Sprintf("embed.model %s is not the model this database was built with (%s)", mf.Path, mf.ID),
-				"unset embed.model and run domainforge model pull")
-		}
-	}
-	if !st.Installed || !st.LibsInstalled {
-		if !m.cfg.Embed.AutoPull || m.cfg.Offline {
-			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
-				"the embedding model is not installed", "domainforge model pull")
-		}
-		if err := m.pullModel(ctx, mf); err != nil {
-			return nil, err
-		}
-	}
-	e, err := kronk.New(ctx, m.kronkOptions(mf))
-	if err != nil {
-		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", err.Error(), "domainforge model pull")
-	}
-	return e, nil
+	return c, nil
 }
 
-func hashFile(p string) (string, error) {
-	f, err := os.Open(p)
+// loopback reports whether a URL's host is this machine.
+func loopback(raw string) bool {
+	u, err := url.Parse(raw)
 	if err != nil {
-		return "", fmt.Errorf("open %s: %w", p, err)
+		return false
 	}
-	defer func() { _ = f.Close() }()
-	h := sha256.New()
-	if _, err := io.Copy(h, f); err != nil {
-		return "", fmt.Errorf("hash %s: %w", p, err)
+	h := u.Hostname()
+	if h == "localhost" {
+		return true
 	}
-	return hex.EncodeToString(h.Sum(nil)), nil
+	ip := net.ParseIP(h)
+	return ip != nil && ip.IsLoopback()
 }

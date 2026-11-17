@@ -8,6 +8,8 @@
 /dist/
 /domainforge
 /dbbuild
+# Local stand-in for the data bucket (task db:data)
+/data/
 *.wasm
 *.wasm.gz
 *.wasm.br

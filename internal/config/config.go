@@ -59,15 +59,13 @@ type DB struct {
 	AutoPull bool   `mapstructure:"auto_pull"`
 }
 
-// Embed configures query embedding.
+// Embed configures query embedding through an OpenAI-compatible server.
 type Embed struct {
-	Provider   string `mapstructure:"provider"`
-	Model      string `mapstructure:"model"`
-	Dir        string `mapstructure:"dir"`
-	AutoPull   bool   `mapstructure:"auto_pull"`
-	LibVersion string `mapstructure:"lib_version"`
-	Device     string `mapstructure:"device"`
-	URL        string `mapstructure:"url"`
+	Provider  string `mapstructure:"provider"`
+	URL       string `mapstructure:"url"`
+	Model     string `mapstructure:"model"`
+	APIKeyEnv string `mapstructure:"api_key_env"`
+	Dir       string `mapstructure:"dir"`
 }
 
 // TUI holds TUI preferences.
@@ -82,8 +80,7 @@ type TUI struct {
 var Keys = []string{
 	"output", "no_input", "offline",
 	"db.url", "db.dir", "db.auto_pull",
-	"embed.provider", "embed.model", "embed.dir", "embed.auto_pull",
-	"embed.lib_version", "embed.device", "embed.url",
+	"embed.provider", "embed.url", "embed.model", "embed.api_key_env", "embed.dir",
 	"tui.theme", "tui.mouse",
 }
 
@@ -143,15 +140,17 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("db.url", "")
 	v.SetDefault("db.dir", filepath.Join(DataDir(), "db"))
 	v.SetDefault("db.auto_pull", true)
-	v.SetDefault("embed.provider", "kronk")
-	v.SetDefault("embed.model", "") // empty: use the model named in the database manifest
-	v.SetDefault("embed.dir", filepath.Join(DataDir(), "models"))
-	v.SetDefault("embed.auto_pull", true)
-	v.SetDefault("embed.lib_version", "") // empty: the version pinned by this release
-	// cpu, not auto: auto lets llama.cpp pick a GPU bundle, which can be a
-	// 1.2 GB download (ROCm) to embed one short query.
-	v.SetDefault("embed.device", "cpu")
+	v.SetDefault("embed.provider", "openai")
+	// The OpenAI-compatible API root, e.g. http://127.0.0.1:8080/v1 for
+	// llama-server. Empty means keyword search only.
 	v.SetDefault("embed.url", "")
+	// The model name sent to the server; empty sends the database's model ID.
+	v.SetDefault("embed.model", "")
+	// The environment variable holding the server's API key, if it needs one.
+	// The key itself is never a config value.
+	v.SetDefault("embed.api_key_env", EnvPrefix+"_EMBED_API_KEY")
+	// Where model pull saves the GGUF for a local server.
+	v.SetDefault("embed.dir", filepath.Join(DataDir(), "models"))
 	v.SetDefault("tui.theme", "auto")
 	v.SetDefault("tui.mouse", true)
 }
@@ -189,8 +188,7 @@ func (c Config) validate() error {
 		allowed  []string
 	}{
 		{"output", c.Output, []string{OutputText, OutputJSON, OutputYAML}},
-		{"embed.provider", c.Embed.Provider, []string{"kronk", "ollama", "none"}},
-		{"embed.device", c.Embed.Device, []string{"auto", "cpu", "gpu"}},
+		{"embed.provider", c.Embed.Provider, []string{"openai", "none"}},
 		{"tui.theme", c.TUI.Theme, []string{"auto", "dark", "light", "high-contrast", "mono"}},
 	}
 	for _, ck := range checks {

@@ -39,13 +39,13 @@ import (
 	"github.com/klauspost/compress/zstd"
 
 	"github.com/SandwichLabs/domainforge/internal/embed"
-	"github.com/SandwichLabs/domainforge/internal/embed/kronk"
+	"github.com/SandwichLabs/domainforge/internal/embed/openai"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
 
 // Pinned inputs. Bump the schema.org release and model together with a
-// re-run of the Kronk spike.
+// re-run of TestEvalModes in internal/schemadb.
 const (
 	defaultSchemaOrgVersion = "30.1"
 	schemaOrgURL            = "https://raw.githubusercontent.com/schemaorg/schemaorg/v%[1]s/data/releases/%[1]s/schemaorg-current-https.jsonld"
@@ -60,7 +60,7 @@ type options struct {
 	version, source, out          string
 	model, modelID, modelURL, sha string
 	dims                          int
-	libDir, device                string
+	embedURL, embedModel          string
 	keywordOnly                   bool
 	baseManifest                  string
 }
@@ -70,13 +70,13 @@ func main() {
 	flag.StringVar(&o.version, "version", defaultSchemaOrgVersion, "schema.org release")
 	flag.StringVar(&o.source, "schemaorg", "", "schema.org JSON-LD file or URL (default: the release's current-https file on GitHub)")
 	flag.StringVar(&o.out, "out", "dist/db", "output directory")
-	flag.StringVar(&o.model, "model", "", "GGUF embedding model file (required unless -keyword-only)")
+	flag.StringVar(&o.model, "model", "", "the GGUF file the server runs, hashed and recorded (required unless -keyword-only)")
 	flag.StringVar(&o.modelID, "model-id", defaultModelID, "model ID recorded in the database")
 	flag.StringVar(&o.modelURL, "model-url", defaultModelURL, "where clients download the model")
 	flag.StringVar(&o.sha, "model-sha256", defaultModelSHA256, "expected SHA-256 of -model")
 	flag.IntVar(&o.dims, "dims", defaultDims, "embedding dimensions")
-	flag.StringVar(&o.libDir, "lib-dir", filepath.Join(".cache", "llama.cpp"), "llama.cpp library directory")
-	flag.StringVar(&o.device, "device", "cpu", "llama.cpp backend: auto, cpu, metal, cuda, vulkan, rocm")
+	flag.StringVar(&o.embedURL, "embed-url", "http://127.0.0.1:8080/v1", "OpenAI-compatible embeddings server running -model, e.g. llama-server --embeddings")
+	flag.StringVar(&o.embedModel, "embed-model", "", "model name sent to the server (default: -model-id)")
 	flag.BoolVar(&o.keywordOnly, "keyword-only", false, "build without vectors")
 	flag.StringVar(&o.baseManifest, "base-manifest", "", "published manifest (file or URL) whose other releases to keep; a 404 means none")
 	flag.Parse()
@@ -155,14 +155,12 @@ func loadModel(ctx context.Context, o options) (embed.Embedder, error) {
 	if o.sha != "" && got != o.sha {
 		return nil, fmt.Errorf("%s has SHA-256 %s, want %s (pass -model-sha256 for another model)", o.model, got, o.sha)
 	}
-	ko := kronk.Options{
-		LibDir: o.libDir, ModelPath: o.model, Processor: o.device,
+	// The server must run the file just hashed; nothing here can check that,
+	// so the client's parity check is what catches a mismatch later.
+	return openai.New(openai.Options{
+		BaseURL: o.embedURL, RequestModel: o.embedModel, Timeout: 5 * time.Minute,
 		Model: embed.Model{ID: o.modelID, SHA256: got, Dims: o.dims},
-	}
-	if _, err := kronk.Install(ctx, ko); err != nil {
-		return nil, err
-	}
-	return kronk.New(ctx, ko)
+	})
 }
 
 var errNotFound = errors.New("not found")

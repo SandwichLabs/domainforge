@@ -9,8 +9,11 @@ import (
 	"encoding/json"
 	"io"
 	"log/slog"
+	"net/http"
+	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"slices"
 	"testing"
 	"time"
 
@@ -80,8 +83,7 @@ func manager(t *testing.T, mutate func(*config.Config)) *Manager {
 	cfg.DB.Dir = filepath.Join(base, "db")
 	cfg.DB.AutoPull = true
 	cfg.Embed.Dir = filepath.Join(base, "models")
-	cfg.Embed.Provider = "kronk"
-	cfg.Embed.Device = "cpu"
+	cfg.Embed.Provider = "openai"
 	if mutate != nil {
 		mutate(&cfg)
 	}
@@ -190,7 +192,7 @@ func TestLazyDBWithoutDatabase(t *testing.T) {
 	}
 }
 
-func TestSemanticFallsBackWhenModelMissing(t *testing.T) {
+func TestSemanticFallsBackWithoutServer(t *testing.T) {
 	m := manager(t, func(c *config.Config) { c.Offline = true })
 	_, err := m.DBPull(context.Background(), core.DBPullQuery{From: buildDB(t, t.TempDir(), "30.1")})
 	require.NoError(t, err)
@@ -200,6 +202,7 @@ func TestSemanticFallsBackWhenModelMissing(t *testing.T) {
 	assert.Equal(t, "fake", st.ID)
 	assert.False(t, st.Installed)
 	assert.Equal(t, filepath.Join(m.cfg.Embed.Dir, "model.gguf"), st.Path)
+	assert.Equal(t, "off: embed.url is not set", st.Check)
 
 	db := m.SchemaDB()
 	t.Cleanup(func() { closeDB(t, db) })
@@ -207,16 +210,92 @@ func TestSemanticFallsBackWhenModelMissing(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, core.ModeKeyword, res.Mode)
 	require.Len(t, res.Problems, 1)
-	assert.Equal(t, "domainforge model pull", res.Problems[0].Hint)
+	assert.Contains(t, res.Problems[0].Message, "embed.url")
 
 	_, err = m.ModelPull(context.Background())
 	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err), "the fixture's model URL points nowhere")
 }
 
+// fakeServer serves embed.Fake's vectors over the OpenAI embeddings API, so
+// they match a database built with embed.Fake. skew reverses each vector,
+// to simulate a server running another model.
+func fakeServer(t *testing.T, skew bool) string {
+	t.Helper()
+	s := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			Input []string `json:"input"`
+		}
+		require.NoError(t, json.NewDecoder(r.Body).Decode(&req))
+		vecs, err := embed.Fake{}.Embed(r.Context(), req.Input)
+		require.NoError(t, err)
+		data := []map[string]any{}
+		for i, v := range vecs {
+			if skew {
+				slices.Reverse(v)
+			}
+			data = append(data, map[string]any{"index": i, "embedding": v})
+		}
+		_ = json.NewEncoder(w).Encode(map[string]any{"data": data})
+	}))
+	t.Cleanup(s.Close)
+	return s.URL + "/v1"
+}
+
+func TestSemanticThroughServer(t *testing.T) {
+	m := manager(t, func(c *config.Config) { c.Embed.URL = fakeServer(t, false) })
+	_, err := m.DBPull(context.Background(), core.DBPullQuery{From: buildDB(t, t.TempDir(), "30.1")})
+	require.NoError(t, err)
+
+	st, err := m.ModelStatus(context.Background())
+	require.NoError(t, err)
+	assert.Equal(t, "ok", st.Check)
+	assert.InDelta(t, 1.0, st.Similarity, 1e-4)
+
+	db := m.SchemaDB()
+	t.Cleanup(func() { closeDB(t, db) })
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeSemantic})
+	require.NoError(t, err)
+	assert.Equal(t, core.ModeSemantic, res.Mode)
+	assert.NotEmpty(t, res.Hits)
+}
+
+func TestServerWithOtherModelIsRejected(t *testing.T) {
+	m := manager(t, func(c *config.Config) { c.Embed.URL = fakeServer(t, true) })
+	_, err := m.DBPull(context.Background(), core.DBPullQuery{From: buildDB(t, t.TempDir(), "30.1")})
+	require.NoError(t, err)
+
+	st, err := m.ModelStatus(context.Background())
+	require.NoError(t, err)
+	assert.Contains(t, st.Check, "embed.model_mismatch")
+
+	db := m.SchemaDB()
+	t.Cleanup(func() { closeDB(t, db) })
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeHybrid})
+	require.NoError(t, err)
+	assert.Equal(t, core.ModeKeyword, res.Mode, "mismatched vectors are never used")
+
+	_, err = db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeSemantic})
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+}
+
+func TestServerDownIsUnavailableNotInternal(t *testing.T) {
+	s := httptest.NewServer(http.NotFoundHandler())
+	url := s.URL + "/v1"
+	s.Close()
+	m := manager(t, func(c *config.Config) { c.Embed.URL = url })
+	_, err := m.DBPull(context.Background(), core.DBPullQuery{From: buildDB(t, t.TempDir(), "30.1")})
+	require.NoError(t, err)
+	db := m.SchemaDB()
+	t.Cleanup(func() { closeDB(t, db) })
+	_, err = db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 3, Mode: core.ModeSemantic})
+	assert.Equal(t, "embed.unavailable", code(err))
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+}
+
 func TestModelStatusWithoutDatabase(t *testing.T) {
 	st, err := manager(t, nil).ModelStatus(context.Background())
 	require.NoError(t, err)
-	assert.Equal(t, core.ModelInfo{Provider: "kronk"}, st)
+	assert.Equal(t, core.ModelInfo{Provider: "openai", Check: "no database installed"}, st)
 }
 
 func closeDB(t *testing.T, db core.SchemaDB) {

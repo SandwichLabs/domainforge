@@ -14,7 +14,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/embed"
-	"github.com/SandwichLabs/domainforge/internal/embed/kronk"
+	"github.com/SandwichLabs/domainforge/internal/embed/openai"
 )
 
 // evalQueries are the Kronk spike's queries, with the terms a modeller would
@@ -39,18 +39,24 @@ var evalQueries = []struct {
 
 // TestEvalModes compares the three search modes on the real database.
 //
-//	EVAL_DB=…/schemaorg-30.1.db EVAL_MODEL=…/embeddinggemma-2-Q8_0.gguf \
-//	EVAL_LIBS=…/llama.cpp go test -run TestEvalModes -v ./internal/schemadb/
+// It needs an embeddings server running the database's model:
+//
+//	llama-server --embeddings -m …/embeddinggemma-2-Q8_0.gguf --port 8080 &
+//	EVAL_DB=…/schemaorg-30.1.db EVAL_EMBED_URL=http://127.0.0.1:8080/v1 \
+//	go test -run TestEvalModes -v ./internal/schemadb/
 func TestEvalModes(t *testing.T) {
-	dbPath, model, libs := os.Getenv("EVAL_DB"), os.Getenv("EVAL_MODEL"), os.Getenv("EVAL_LIBS")
-	if dbPath == "" || model == "" || libs == "" {
-		t.Skip("EVAL_DB, EVAL_MODEL and EVAL_LIBS not set")
+	dbPath, url := os.Getenv("EVAL_DB"), os.Getenv("EVAL_EMBED_URL")
+	if dbPath == "" || url == "" {
+		t.Skip("EVAL_DB and EVAL_EMBED_URL not set")
 	}
-	db, err := Open(dbPath, Options{Embedder: func(ctx context.Context, want embed.Model) (embed.Embedder, error) {
-		return kronk.New(ctx, kronk.Options{LibDir: libs, ModelPath: model, Processor: "cpu", Model: want})
+	db, err := Open(dbPath, Options{Embedder: func(_ context.Context, want embed.Model) (embed.Embedder, error) {
+		return openai.New(openai.Options{BaseURL: url, Model: want, RequestModel: os.Getenv("EVAL_EMBED_MODEL")})
 	}})
 	require.NoError(t, err)
 	defer func() { _ = db.Close() }()
+	sim, err := db.VerifyEmbedder(context.Background())
+	require.NoError(t, err)
+	t.Logf("parity similarity %.4f", sim)
 
 	for _, mode := range []string{core.ModeHybrid, core.ModeSemantic, core.ModeKeyword} {
 		hits := 0
