@@ -65,6 +65,8 @@ func TestValidate_Checks(t *testing.T) {
 			CodeReqUnknown, contract.SeverityError, "contexts/ordering/objects/order.yaml:1 (Order)"},
 		{"the two sides disagree on the kind", func(p *Project) { p.Contexts[1].Relations[0].Kind = "conformist" },
 			CodeRelationMismatch, contract.SeverityWarning, "contexts/ordering/context.yaml:4 (Ordering -> Payments)"},
+		{"a context related to itself", func(p *Project) { p.Contexts[0].Relations[0].To = "Ordering" },
+			CodeInvalid, contract.SeverityError, "contexts/ordering/context.yaml:4 (Ordering -> Ordering)"},
 		{"both sides downstream", func(p *Project) { p.Contexts[1].Relations[0].Role = "downstream" },
 			CodeRelationMismatch, contract.SeverityWarning, "contexts/ordering/context.yaml:4 (Ordering -> Payments)"},
 	}

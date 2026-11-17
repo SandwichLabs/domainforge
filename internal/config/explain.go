@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"net/url"
 	"os"
@@ -364,7 +365,11 @@ func SetYAML(data []byte, key string, value any) ([]byte, error) {
 	var doc yaml.Node
 	if len(bytes.TrimSpace(data)) > 0 {
 		dec := yaml.NewDecoder(bytes.NewReader(data))
-		if err := dec.Decode(&doc); err != nil {
+		switch err := dec.Decode(&doc); {
+		case errors.Is(err, io.EOF):
+			// Only comments: an empty document that keeps them.
+			doc = yaml.Node{HeadComment: strings.TrimRight(strings.ReplaceAll(string(data), "\r\n", "\n"), "\n")}
+		case err != nil:
 			return nil, invalid(fmt.Sprintf("the config file does not parse as YAML: %v", err))
 		}
 		var extra yaml.Node

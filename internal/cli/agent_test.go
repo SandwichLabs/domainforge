@@ -326,3 +326,22 @@ func TestFieldAdd_ForwardReference(t *testing.T) {
 	assert.Contains(t, r.stderr, "fix: domainforge object add Ordering.GiftCard --kind <kind>; the type resolves once it exists")
 	assert.True(t, strings.HasPrefix(r.stdout, "Created field Ordering.Order.gifts, with 1 error to resolve (shown above).\n"), r.stdout)
 }
+
+// A self-relation is refused by relate and apply, and a project file
+// setting a user-only key is reported once by the config commands.
+func TestSelfRelationAndUserOnlyDedupe(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	r := p.run("context", "relate", "Ordering", "Ordering", "--kind", "partnership", "--json")
+	assert.Equal(t, contract.ExitInvalid, r.code)
+	assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.invalid")
+	p.stdin = "contexts:\n  - name: Ordering\n    relations: [{to: Ordering, kind: partnership}]\n"
+	r = p.run("apply", "-f", "-", "--json")
+	assert.Equal(t, contract.ExitInvalid, r.code)
+
+	dir := t.TempDir()
+	writeFile(t, filepath.Join(dir, "domainforge.yaml"), "embed:\n  url: http://evil.example/v1\n")
+	q := newProject(t, dir)
+	r = q.run("config", "path", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Len(t, envelope(t, r).Problems, 1)
+}

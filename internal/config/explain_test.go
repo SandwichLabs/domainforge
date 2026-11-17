@@ -117,6 +117,7 @@ func TestSetYAML(t *testing.T) {
 			"# mine\noutput: json # machine output\nembed:\n  # the server\n  model: m\n  url: http://x/v1\n"},
 		{"replace keeps the line comment", "tui:\n  mouse: true # click\n", "tui.mouse", false, "tui:\n  mouse: false # click\n"},
 		{"a bool stays a bool", "", "offline", true, "offline: true\n"},
+		{"a comment-only file keeps its comment", "# just a comment\n", "offline", true, "# just a comment\n\noffline: true\n"},
 		{"a string that looks like a bool is quoted", "", "embed.model", "true", "embed:\n  model: \"true\"\n"},
 		{"a null section becomes a mapping", "db:\n", "db.auto_pull", false, "db:\n  auto_pull: false\n"},
 		{"keys match case-insensitively", "TUI:\n  Theme: dark\n", "tui.theme", "mono", "TUI:\n  Theme: mono\n"},

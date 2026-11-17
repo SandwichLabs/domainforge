@@ -25,6 +25,8 @@ func TestUpsertSection(t *testing.T) {
 		{"CRLF stays CRLF", "keep\r\n", "keep\r\n\r\n" + strings.ReplaceAll(sec, "\n", "\r\n") + "\r\n"},
 		{"markers in a fenced block are text", "```md\n" + sec + "\n```\n", "```md\n" + sec + "\n```\n\n" + sec + "\n"},
 		{"markers inside a line are text", "see `" + AgentBeginMarker + "`\n", "see `" + AgentBeginMarker + "`\n\n" + sec + "\n"},
+		{"inline code on a backtick line is not a fence", "```domainforge validate``` is handy\n" + AgentBeginMarker + "\nold\n" + AgentEndMarker + "\n",
+			"```domainforge validate``` is handy\n" + sec + "\n"},
 		{"indented marker lines count", "x\n  " + AgentBeginMarker + "\nold\n  " + AgentEndMarker + "\ny\n", "x\n" + sec + "\ny\n"},
 	}
 	for _, tc := range cases {
@@ -47,6 +49,11 @@ func TestUpsertSection(t *testing.T) {
 		assert.Equal(t, "agent.bad_markers", contract.ProblemsOf(err)[0].Code)
 		assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
 	}
+	// An unclosed fence hides the end marker; the error says to look for it.
+	_, err := upsertSection("AGENTS.md", []byte(AgentBeginMarker+"\n```sh\nnever closed\n"+AgentEndMarker+"\n"), sec)
+	require.Error(t, err)
+	assert.Equal(t, "agent.bad_markers", contract.ProblemsOf(err)[0].Code)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "never closed")
 	for _, bin := range []string{"\xff\xfe#\x00 \x00", "a\x00b\n", "\xc3\x28"} {
 		_, err := upsertSection("AGENTS.md", []byte(bin), sec)
 		require.Error(t, err)

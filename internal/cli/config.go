@@ -7,6 +7,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -33,7 +34,10 @@ func (s *configStore) Settings() ([]config.Setting, []contract.Problem) {
 			break
 		}
 		p.Severity = contract.SeverityWarning
-		if !slices.ContainsFunc(probs, func(q contract.Problem) bool { return q.Message == p.Message }) {
+		same := func(q contract.Problem) bool {
+			return q.Message == p.Message || (q.Code == p.Code && q.Location != "" && strings.Contains(p.Message, q.Location))
+		}
+		if !slices.ContainsFunc(probs, same) {
 			probs = append(probs, p)
 		}
 	}

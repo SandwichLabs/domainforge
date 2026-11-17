@@ -140,7 +140,7 @@ func upsertSection(name string, old []byte, section string) ([]byte, error) {
 	if crlf {
 		section = strings.ReplaceAll(section, "\n", "\r\n")
 	}
-	begins, ends := markerLines(old)
+	begins, ends, unclosed := markerLines(old)
 	if len(begins) == 0 && len(ends) == 0 {
 		out := bytes.Clone(old)
 		switch {
@@ -160,10 +160,12 @@ func upsertSection(name string, old []byte, section string) ([]byte, error) {
 		return append(out, '\n'), nil
 	}
 	if len(begins) != 1 || len(ends) != 1 || ends[0][0] < begins[0][1] {
-		return nil, contract.Fail(contract.ExitConflict, "agent.bad_markers",
-			fmt.Sprintf("%s must hold %s once, followed by %s once, each on a line of its own (it has %d and %d); fix them by hand, or delete both so the section is appended",
-				name, AgentBeginMarker, AgentEndMarker, len(begins), len(ends)),
-			"")
+		msg := fmt.Sprintf("%s must hold %s once, followed by %s once, each on a line of its own outside code blocks (it has %d and %d); fix them by hand, or delete both so the section is appended",
+			name, AgentBeginMarker, AgentEndMarker, len(begins), len(ends))
+		if unclosed || len(begins)+len(ends) == 1 {
+			msg += "; markers inside a code fence do not count, so check for a code fence (``` or ~~~) that is never closed"
+		}
+		return nil, contract.Fail(contract.ExitConflict, "agent.bad_markers", msg, "")
 	}
 	out := make([]byte, 0, len(old)+len(section))
 	out = append(out, old[:begins[0][0]]...)
@@ -174,7 +176,7 @@ func upsertSection(name string, old []byte, section string) ([]byte, error) {
 // markerLines finds the begin and end marker lines outside fenced code
 // blocks, as [start, end) byte offsets of the marker line's text (without
 // its line ending).
-func markerLines(data []byte) (begins, ends [][2]int) {
+func markerLines(data []byte) (begins, ends [][2]int, unclosed bool) {
 	fence := ""
 	for off := 0; off < len(data); {
 		next := bytes.IndexByte(data[off:], '\n')
@@ -189,7 +191,10 @@ func markerLines(data []byte) (begins, ends [][2]int) {
 			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
 				fence = ""
 			}
-		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
+		case (strings.HasPrefix(trimmed, "```") && !strings.Contains(strings.TrimLeft(trimmed, "`"), "`")) ||
+			strings.HasPrefix(trimmed, "~~~"):
+			// CommonMark: a backtick fence's info string has no backtick,
+			// so "```x``` is handy" is inline code, not a fence.
 			n := len(trimmed) - len(strings.TrimLeft(trimmed, trimmed[:1]))
 			fence = strings.Repeat(trimmed[:1], n)
 		case trimmed == AgentBeginMarker:
@@ -202,7 +207,7 @@ func markerLines(data []byte) (begins, ends [][2]int) {
 		}
 		off = lineEnd + 1
 	}
-	return begins, ends
+	return begins, ends, fence != ""
 }
 
 // withFrontmatter adds the skill's frontmatter to an existing SKILL.md

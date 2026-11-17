@@ -369,6 +369,8 @@ func (v *validator) checkRelations(c *Context) {
 		switch {
 		case rel.To == "":
 			v.add(CodeInvalid, contract.SeverityError, loc, "", "a relation of %s has no to: context", c.Name)
+		case v.r.Context(c, rel.To) == c:
+			v.add(CodeInvalid, contract.SeverityError, loc, "", "a context cannot relate to itself (%s -> %s)", c.Name, rel.To)
 		case v.r.Context(c, rel.To) == nil:
 			v.add(CodeUnknownContext, contract.SeverityError, loc, "domainforge context add "+shellQuote(rel.To)+"; the relation resolves once it exists",
 				"%s relates to %s, which is not a context in this project", c.Name, rel.To)
@@ -482,7 +484,7 @@ func (v *validator) elsewhereContext(from *Context, t FieldType) string {
 func (v *validator) checkDDD(c *Context, o *Object) {
 	loc := objLoc(c, o)
 	if o.Kind == KindEntity {
-		root := "<aggregate>"
+		root := "<Root>"
 		var roots []string
 		for _, x := range c.Objects {
 			if x.Kind == KindAggregate {
@@ -493,7 +495,10 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 			root = roots[0]
 		}
 		ref := shellQuote(c.Name + "." + o.Name)
-		hint := "domainforge object edit " + ref + " --aggregate " + shellQuote(root) + " (or --kind aggregate if it is a root itself)"
+		if len(roots) == 1 {
+			root = shellQuote(root)
+		}
+		hint := "domainforge object edit " + ref + " --aggregate " + root + " (or --kind aggregate if it is a root itself)"
 		switch t := v.r.Object(o, o.Aggregate); {
 		case o.Aggregate == "":
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, hint, "the entity %s has no aggregate: set aggregate: to the aggregate that owns it", o.Name)
