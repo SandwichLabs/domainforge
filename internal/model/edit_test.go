@@ -2,7 +2,6 @@ package model
 
 import (
 	"context"
-	"slices"
 	"strings"
 	"testing"
 
@@ -136,36 +135,43 @@ func TestFindByFragment(t *testing.T) {
 	assert.True(t, c == nil && o == nil && f == nil && term == nil)
 }
 
-// With a hand rename pending, an edit that writes the renamed element's
-// old path keeps the move that rehomes it (Narrow couples them), and Lost
-// notices a plan that would drop it.
-func TestNarrow_KeepsTheMoveOfAHandRename(t *testing.T) {
+// Narrow narrows only content-only normalisation; a pending hand rename
+// (a move in the base plan) makes it return the whole plan. Simulate loads
+// what a plan would leave on disk.
+func TestNarrow_OnlyContentOnlyNormalisation(t *testing.T) {
+	plans := func(t *testing.T, tree map[string]string, add string) (*Changes, *Changes, *memFS) {
+		fsys := newMemFS(tree)
+		p, err := Load(fsys)
+		require.NoError(t, err)
+		RefreshURIs(p)
+		require.NoError(t, AssignIDs(p, testIDs()))
+		base, err := Plan(Clone(p), fsys)
+		require.NoError(t, err)
+		ordering := ContextNamed(p, "Ordering")
+		ordering.Objects = append(ordering.Objects, &Object{Name: add, Kind: KindValueObject})
+		require.NoError(t, AssignIDs(p, testIDs()))
+		full, err := Plan(p, fsys)
+		require.NoError(t, err)
+		return full, base, fsys
+	}
+
 	_, tree := loadExample(t)
 	tree["contexts/ordering/objects/money.yaml"] = strings.Replace(tree["contexts/ordering/objects/money.yaml"], "name: Money\n", "name: Cash\n", 1)
-	fsys := newMemFS(tree)
-	p, err := Load(fsys)
+	full, base, fsys := plans(t, tree, "Money")
+	out, incidental, narrowed := Narrow(full, base)
+	assert.False(t, narrowed, "a hand rename moves a file")
+	assert.Same(t, full, out)
+	assert.Contains(t, incidental, "contexts/ordering/objects/cash.yaml")
+	sim, err := out.Simulate(fsys)
 	require.NoError(t, err)
-	onDisk := Identities(p)
-	RefreshURIs(p)
-	require.NoError(t, AssignIDs(p, testIDs()))
-	base, err := Plan(Clone(p), fsys)
-	require.NoError(t, err)
-	ordering := ContextNamed(p, "Ordering")
-	ordering.Objects = append(ordering.Objects, &Object{Name: "Money", Kind: KindValueObject})
-	require.NoError(t, AssignIDs(p, testIDs()))
-	full, err := Plan(p, fsys)
-	require.NoError(t, err)
+	assert.NotNil(t, findObject(sim, "Ordering", "Cash"))
+	assert.NotNil(t, findObject(sim, "Ordering", "Money"))
 
-	narrowed, _ := Narrow(full, base)
-	assert.Contains(t, ops(narrowed), "create contexts/ordering/objects/cash.yaml")
-	lost, err := narrowed.Lost(fsys, onDisk)
-	require.NoError(t, err)
-	assert.Empty(t, lost)
-
-	// Without the coupled move, Cash would be overwritten: Lost says so.
-	broken := *narrowed
-	broken.Files = slices.DeleteFunc(slices.Clone(narrowed.Files), func(c Change) bool { return c.Path == "contexts/ordering/objects/cash.yaml" })
-	lost, err = broken.Lost(fsys, onDisk)
-	require.NoError(t, err)
-	assert.Contains(t, lost, "object Cash")
+	_, tree = loadExample(t)
+	tree["contexts/ordering/objects/customer.yaml"] = "# by hand\n" + tree["contexts/ordering/objects/customer.yaml"]
+	full, base, _ = plans(t, tree, "Refund")
+	out, incidental, narrowed = Narrow(full, base)
+	assert.True(t, narrowed, "a comment is content only")
+	assert.Equal(t, []string{"contexts/ordering/objects/customer.yaml"}, incidental)
+	assert.Equal(t, []string{"create contexts/ordering/objects/refund.yaml"}, ops(out))
 }

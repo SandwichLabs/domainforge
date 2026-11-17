@@ -895,28 +895,37 @@ func renderField(f *Field) *yaml.Node {
 // same directory: the files whose outcome (new bytes, or removal) under ch
 // is not already their outcome under base. Edit commands plan the project
 // as loaded and normalised (base: identities assigned, URIs refreshed) and
-// as changed (ch), and write only Narrow(ch, base), so an edit touches the
-// files its own change touches and leaves pending normalisation (hand
-// edits, missing identities) to fmt. The result commits like ch: its load
-// baseline keeps the old hash of every file it leaves alone. dropped is how
-// many of ch's files were left out.
-func Narrow(ch, base *Changes) (narrowed *Changes, dropped int) {
+// as changed (ch), and write only the narrowed plan, so an edit touches
+// the files its own change touches and leaves pending normalisation to
+// fmt.
+//
+// It narrows only when that normalisation is content-only: every change in
+// base is an update of a file in place. Anything that changes the layout
+// (a create, delete or move: a hand rename, a hand-added file) couples
+// files in ways a per-file comparison cannot see, so then ch is returned
+// whole and narrowed is false. Either way incidental lists the paths of
+// ch's changes that base makes too: left out when narrowed, written anyway
+// when not. A left-out file that newly writes an identity a kept file
+// refers to (meta.refs) is kept. The narrowed plan commits like ch; its
+// load baseline keeps the old hash of every file it leaves alone.
+func Narrow(ch, base *Changes) (out *Changes, incidental []string, narrowed bool) {
 	kept, left := splitIncidental(ch, base)
-	kept, left = pullIn(kept, left, coupledTo(base))
-	out := &Changes{Files: kept, source: ch.source, next: ch.next, baseline: maps.Clone(ch.baseline)}
-	for _, c := range left {
-		dropped++
-		switch c.Op {
-		case OpCreate:
-			delete(out.baseline, c.Path)
-		case OpMove:
-			delete(out.baseline, c.Path)
-			out.baseline[c.From] = hashOf(c.Old)
-		default:
-			out.baseline[c.Path] = hashOf(c.Old)
-		}
+	if !slices.ContainsFunc(base.Files, func(c Change) bool { return c.Op != OpUpdate }) {
+		kept, left = pullIn(kept, left)
+		narrowed = true
 	}
-	return out, dropped
+	for _, c := range left {
+		incidental = append(incidental, c.Path)
+	}
+	if !narrowed {
+		return ch, incidental, false
+	}
+	out = &Changes{Files: kept, source: ch.source, next: ch.next, baseline: maps.Clone(ch.baseline)}
+	for _, c := range left {
+		// Only updates are left out (base, content-only, made only updates).
+		out.baseline[c.Path] = hashOf(c.Old)
+	}
+	return out, incidental, true
 }
 
 // splitIncidental separates ch's changes into those that differ from base
@@ -962,48 +971,14 @@ func splitIncidental(ch, base *Changes) (kept, left []Change) {
 	return kept, left
 }
 
-// coupledTo returns whether a left-out change rehomes an element that the
-// kept changes would otherwise clobber. Moves are coupled: when base moves
-// an element's file away from a path (a hand rename, normalised) and a kept
-// change writes or removes that path, or the context.yaml of the directory
-// it moves out of, the change that writes the element's new file goes too.
-// Otherwise the edit would overwrite the renamed element, or leave its
-// objects in a directory that now belongs to another context.
-func coupledTo(base *Changes) func(c Change, kept []Change) bool {
-	vacated := map[string]string{} // base move source -> its destination
-	for _, c := range base.Files {
-		if c.Op == OpMove {
-			vacated[c.From] = c.Path
-		}
-	}
-	touches := func(kept []Change, path string) bool {
-		return slices.ContainsFunc(kept, func(k Change) bool { return path != "" && (k.Path == path || k.From == path) })
-	}
-	return func(c Change, kept []Change) bool {
-		for from, to := range vacated {
-			if to != c.Path {
-				continue
-			}
-			ctxFile := ""
-			if parts := strings.Split(from, "/"); len(parts) >= 3 && parts[0] == ContextsDir {
-				ctxFile = ContextsDir + "/" + parts[1] + "/context.yaml"
-			}
-			if touches(kept, from) || touches(kept, ctxFile) {
-				return true
-			}
-		}
-		return false
-	}
-}
-
-// pullIn moves left-out changes into kept until stable: a coupled move, or
-// a file that newly writes an identity a kept file refers to (meta.refs to
-// an element of a hand-written file, given its identity in memory).
-func pullIn(kept, left []Change, coupled func(Change, []Change) bool) ([]Change, []Change) {
+// pullIn moves left-out changes into kept until stable: a file that newly
+// writes an identity a kept file refers to (meta.refs to an element of a
+// hand-written file, given its identity in memory).
+func pullIn(kept, left []Change) ([]Change, []Change) {
 	for changed := true; changed; {
 		changed = false
 		for i := 0; i < len(left); i++ {
-			if refersTo(kept, newFragments(left[i])) || coupled(left[i], kept) {
+			if refersTo(kept, newFragments(left[i])) {
 				kept = append(kept, left[i])
 				left = append(left[:i], left[i+1:]...)
 				i--
@@ -1053,12 +1028,10 @@ func Identities(p *Project) map[string]string {
 	return out
 }
 
-// Lost loads the project as it would be on disk after ch (the files ch
-// was planned from, with ch applied) and returns the labels of the
-// identities in want that it no longer has, sorted. Edit commands check a
-// narrowed plan with it: an element that neither the change removed nor
-// the write keeps would be destroyed.
-func (c *Changes) Lost(fsys fs.FS, want map[string]string) ([]string, error) {
+// Simulate loads the project as it would be on disk after ch: the files ch
+// was planned from, with ch applied, in memory. Edit commands check a plan
+// with it before writing.
+func (c *Changes) Simulate(fsys fs.FS) (*Project, error) {
 	files := fstest.MapFS{}
 	for name := range c.source.loaded {
 		data, err := readOptional(fsys, name)
@@ -1080,17 +1053,5 @@ func (c *Changes) Lost(fsys fs.FS, want map[string]string) ([]string, error) {
 			files[ch.Path] = &fstest.MapFile{Data: ch.Data}
 		}
 	}
-	after, err := Load(files)
-	if err != nil {
-		return nil, err
-	}
-	have := Identities(after)
-	var lost []string
-	for id, label := range want {
-		if _, ok := have[id]; !ok {
-			lost = append(lost, label)
-		}
-	}
-	slices.Sort(lost)
-	return lost, nil
+	return Load(files)
 }

@@ -45,7 +45,9 @@ func TestEdit_WritesOnlyItsOwnFiles(t *testing.T) {
 	}
 	edit("contexts/ordering/objects/money.yaml", "name: Money\n", "# kept until fmt\nname: Money\n")
 	edit("contexts/ordering/objects/order-placed.yaml", "fields:\n", "fields:\n  - {name: note, type: text}\n")
+	// A hand rename that renamed the file too: only references are stale.
 	edit("contexts/ordering/objects/customer.yaml", "name: Customer\n", "name: Client\n")
+	require.NoError(t, os.Rename(filepath.Join(dir, "contexts/ordering/objects/customer.yaml"), filepath.Join(dir, "contexts/ordering/objects/client.yaml")))
 	before := readDir(t, dir)
 	p := newProject(t, dir)
 
@@ -68,7 +70,7 @@ func TestEdit_WritesOnlyItsOwnFiles(t *testing.T) {
 
 	after := readDir(t, dir)
 	for _, rel := range []string{"/contexts/ordering/objects/money.yaml", "/contexts/ordering/objects/order-placed.yaml",
-		"/contexts/ordering/objects/customer.yaml", "/contexts/ordering/objects/order.yaml"} {
+		"/contexts/ordering/objects/client.yaml", "/contexts/ordering/objects/order.yaml"} {
 		assert.Equal(t, before[rel], after[rel], rel)
 	}
 
@@ -232,35 +234,71 @@ func TestFieldMv_QualifiedTarget(t *testing.T) {
 	assert.Equal(t, contract.ExitUsage, r.code)
 }
 
-// A pending hand rename survives an edit that reuses the old name: the
-// renamed element keeps its identity, fields and references.
-func TestEdit_PendingHandRenameSurvives(t *testing.T) {
-	handRename := func(t *testing.T, rel, old, new string) *project {
-		dir := copyExample(t)
-		path := filepath.Join(dir, rel)
+// handEdited copies the example and applies hand edits: replacements in
+// files, then file renames.
+func handEdited(t *testing.T, edits [][3]string, renames ...[2]string) *project {
+	t.Helper()
+	dir := copyExample(t)
+	for _, e := range edits {
+		path := filepath.Join(dir, e[0])
 		data, err := os.ReadFile(path)
 		require.NoError(t, err)
-		writeFile(t, path, strings.Replace(string(data), old, new, 1))
-		return newProject(t, dir)
+		require.Contains(t, string(data), e[1])
+		writeFile(t, path, strings.Replace(string(data), e[1], e[2], 1))
 	}
+	for _, r := range renames {
+		require.NoError(t, os.MkdirAll(filepath.Dir(filepath.Join(dir, r[1])), 0o755))
+		require.NoError(t, os.Rename(filepath.Join(dir, r[0]), filepath.Join(dir, r[1])))
+	}
+	return newProject(t, dir)
+}
 
-	t.Run("object", func(t *testing.T) {
-		p := handRename(t, "contexts/ordering/objects/money.yaml", "name: Money\n", "name: Cash\n")
+// cleanAfter checks a project has no duplicate names or identities and
+// no dangling references, and that fmt (which rewrites stale names, the one
+// normalisation edits never do) leaves it fully clean.
+func cleanAfter(t *testing.T, p *project) {
+	t.Helper()
+	bad := []string{"meta.duplicate_id", "meta.dangling", "model.duplicate_name"}
+	for _, code := range problemCodes(envelope(t, p.run("validate", "--json")).Problems) {
+		assert.NotContains(t, bad, code)
+	}
+	r := p.run("fmt", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	for _, code := range problemCodes(envelope(t, p.run("validate", "--json")).Problems) {
+		assert.NotContains(t, append(bad, "meta.stale_name"), code)
+	}
+	r = p.run("fmt", "--json")
+	assert.Empty(t, editFiles(t, r), "fmt is stable")
+}
+
+func editFiles(t *testing.T, r result) []any {
+	var out struct{ Files []any }
+	require.NoError(t, json.Unmarshal(envelope(t, r).Data, &out))
+	return out.Files
+}
+
+// With a hand rename pending (a file to move), an edit writes the whole
+// normalisation, as fmt would, and says so (model.normalised): nothing is
+// lost, duplicated or left behind.
+func TestEdit_PendingHandRenames(t *testing.T) {
+	const money, customer = "contexts/ordering/objects/money.yaml", "contexts/ordering/objects/customer.yaml"
+	t.Run("object reuses the old name", func(t *testing.T) {
+		p := handEdited(t, [][3]string{{money, "name: Money\n", "name: Cash\n"}})
 		r := p.run("object", "add", "Ordering.Money", "--kind", "value_object", "--json")
 		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.normalised")
 		show := p.run("object", "show", "Ordering.Cash", "--json")
 		require.Equal(t, contract.ExitOK, show.code, show.stdout)
 		var cash core.ObjectShowOut
 		require.NoError(t, json.Unmarshal(envelope(t, show).Data, &cash))
 		assert.Equal(t, "df://com.example.checkout/ordering/Cash#01M7N59SS620QHFB5GH7HC54W6", cash.URI, "same identity")
 		assert.Len(t, cash.Fields, 2)
-		assert.Len(t, cash.ReferencedBy, 4, "its referrers still resolve to it")
-		show = p.run("object", "show", "Ordering.Money", "--json")
-		require.Equal(t, contract.ExitOK, show.code, show.stdout)
+		assert.Len(t, cash.ReferencedBy, 4, "its referrers follow it")
+		require.Equal(t, contract.ExitOK, p.run("object", "show", "Ordering.Money", "--json").code)
+		cleanAfter(t, p)
 	})
-
-	t.Run("context", func(t *testing.T) {
-		p := handRename(t, "contexts/payments/context.yaml", "name: Payments\n", "name: Billing\n")
+	t.Run("context reuses the old name", func(t *testing.T) {
+		p := handEdited(t, [][3]string{{"contexts/payments/context.yaml", "name: Payments\n", "name: Billing\n"}})
 		r := p.run("context", "add", "Payments", "--json")
 		require.Equal(t, contract.ExitOK, r.code, r.stdout)
 		show := p.run("context", "show", "Billing", "--json")
@@ -268,13 +306,73 @@ func TestEdit_PendingHandRenameSurvives(t *testing.T) {
 		var billing core.ContextShowOut
 		require.NoError(t, json.Unmarshal(envelope(t, show).Data, &billing))
 		assert.Equal(t, "Charging customers and recording the result.", billing.Description)
-		assert.Equal(t, "df://com.example.checkout/billing#01M7N59SS6FH7BVE5QFTJFVX4N", billing.URI, "same identity")
+		assert.Equal(t, "df://com.example.checkout/billing#01M7N59SS6FH7BVE5QFTJFVX4N", billing.URI)
 		require.Len(t, billing.Relations, 1)
-		assert.Equal(t, "Ordering", billing.Relations[0].To)
 		require.Len(t, billing.Objects, 1)
 		assert.Equal(t, "Payment", billing.Objects[0].Name)
-		show = p.run("context", "show", "Payments", "--json")
-		require.Equal(t, contract.ExitOK, show.code, show.stdout)
-		assert.Contains(t, string(envelope(t, show).Data), `"objects": []`)
+		cleanAfter(t, p)
 	})
+	t.Run("chain", func(t *testing.T) {
+		p := handEdited(t, [][3]string{{customer, "name: Customer\n", "name: Client\n"}, {money, "name: Money\n", "name: Customer\n"}})
+		r := p.run("object", "field", "add", "Ordering.Client", "nick", "string", "--json")
+		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		assert.Contains(t, problemCodes(envelope(t, r).Problems), "model.normalised")
+		cleanAfter(t, p)
+		var client core.ObjectShowOut
+		require.NoError(t, json.Unmarshal(envelope(t, p.run("object", "show", "Ordering.Client", "--json")).Data, &client))
+		assert.Len(t, client.Fields, 4)
+	})
+	t.Run("swap", func(t *testing.T) {
+		p := handEdited(t, [][3]string{{customer, "name: Customer\n", "name: Money\n"}, {money, "name: Money\n", "name: Customer\n"}})
+		r := p.run("term", "add", "Zed", "--json")
+		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		cleanAfter(t, p)
+	})
+	t.Run("rm the renamed element", func(t *testing.T) {
+		p := handEdited(t, [][3]string{{"contexts/ordering/objects/order-placed.yaml", "name: OrderPlaced\n", "name: Placed\n"}})
+		r := p.run("object", "rm", "Ordering.Placed", "--yes", "--json")
+		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		for _, f := range []string{"order-placed.yaml", "placed.yaml"} {
+			_, err := os.Stat(filepath.Join(p.dir, "contexts", "ordering", "objects", f))
+			assert.True(t, os.IsNotExist(err), f)
+		}
+		assert.Equal(t, contract.ExitNotFound, p.run("object", "show", "Ordering.Placed", "--json").code)
+		cleanAfter(t, p)
+	})
+	t.Run("context and object renamed by hand", func(t *testing.T) {
+		p := handEdited(t, [][3]string{
+			{"contexts/payments/context.yaml", "name: Payments\n", "name: Billing\n"},
+			{"contexts/payments/objects/payment.yaml", "name: Payment\n", "name: Charge\n"},
+		})
+		r := p.run("term", "add", "Zed", "--json")
+		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		require.Equal(t, contract.ExitOK, p.run("object", "show", "Billing.Charge", "--json").code)
+		cleanAfter(t, p)
+	})
+}
+
+// On the clean example nothing is pending: no edit reports normalisation
+// or is refused by the safety net.
+func TestEdit_NoFalsePositives(t *testing.T) {
+	for _, args := range [][]string{
+		{"object", "rm", "Ordering.Customer", "--yes"},
+		{"object", "mv", "Ordering.Money", "Payments"},
+		{"context", "rename", "Payments", "Billing"},
+		{"context", "rm", "Payments", "--yes"},
+		{"object", "field", "rm", "Ordering.Order.total", "--yes"},
+		{"object", "field", "mv", "Ordering.Order.placedAt", "--before", "id"},
+		{"req", "rm", "REQ-002", "--yes"},
+		{"term", "rm", "Payment", "--yes"},
+		{"rename", "Ordering.Order", "Purchase", "--kind", "object"},
+		{"rename", "Ordering.Money", "Payments.Amount"},
+		{"object", "field", "rename", "Ordering.Order.placedAt", "orderedAt"},
+	} {
+		p := example(t)
+		r := p.run(append(args, "--json")...)
+		require.Equal(t, contract.ExitOK, r.code, "%v: %s", args, r.stdout)
+		codes := problemCodes(envelope(t, r).Problems)
+		assert.NotContains(t, codes, "model.normalised", "%v", args)
+		assert.NotContains(t, codes, "model.pending_fmt", "%v", args)
+		cleanAfter(t, p)
+	}
 }

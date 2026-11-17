@@ -23,6 +23,7 @@ const (
 	CodeWrongKind       = "schema.wrong_kind"       // schema map: a property for an object, a type for a field (exit 2)
 	CodeNothingToChange = "model.nothing_to_change" // edit with no options (exit 2)
 	CodePendingFmt      = "model.pending_fmt"       // info: other files await fmt; the edit left them alone
+	CodeNormalised      = "model.normalised"        // info: the edit also wrote pending layout changes (a hand rename)
 )
 
 // Actions an edit reports.
@@ -141,6 +142,8 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	var base *model.Project
 	var before []contract.Problem
 	onDisk := model.Identities(p) // the identities the files hold now
+	// Structural problems the files already have; a write must not add any.
+	onDiskBlocking := blockingKeys(model.Validate(ctx, p, model.Options{}))
 	if !opts.all {
 		model.RefreshURIs(p)
 		if err := model.AssignIDs(p, idSource(d)); err != nil {
@@ -176,17 +179,29 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 		if err != nil {
 			return nil, err
 		}
-		var dropped int
-		if ch, dropped = model.Narrow(ch, baseCh); dropped > 0 {
-			if err := checkNothingLost(files, ch, onDisk, model.Identities(p)); err != nil {
-				return nil, err
-			}
+		var incidental []string
+		var narrowed bool
+		ch, incidental, narrowed = model.Narrow(ch, baseCh)
+		switch {
+		case len(incidental) == 0:
+		case narrowed:
+			n := len(incidental)
 			introduced = append(introduced, contract.Problem{
 				Code: CodePendingFmt, Severity: contract.SeverityInfo,
 				Message: fmt.Sprintf("%d other %s would change on a full write (hand edits, missing identities or stale names); this edit leaves %s alone",
-					dropped, plural(dropped, "file", "files"), plural(dropped, "it", "them")),
+					n, plural(n, "file", "files"), plural(n, "it", "them")),
 				Hint: "domainforge fmt",
 			})
+		default:
+			n := len(incidental)
+			introduced = append(introduced, contract.Problem{
+				Code: CodeNormalised, Severity: contract.SeverityInfo,
+				Message: fmt.Sprintf("the project had changes that move files (a rename by hand, or a file added by hand), so this edit also wrote them, as fmt would: %s %s",
+					plural(n, "file", "files"), strings.Join(incidental, ", ")),
+			})
+		}
+		if err := checkWrite(files, ch, onDisk, model.Identities(base), model.Identities(p), onDiskBlocking); err != nil {
+			return nil, err
 		}
 	}
 	if what := ""; opts.destructive && !opts.yes && !opts.dryRun {
@@ -216,27 +231,73 @@ confirmed:
 	return e, nil
 }
 
-// checkNothingLost is the safety net under narrowing: once the narrowed
-// plan is written, every element the files held must still be there,
-// unless the change itself removed it. Otherwise the edit would destroy
-// work that only a full write (fmt) handles right, so it is refused.
-func checkNothingLost(files Files, ch *model.Changes, onDisk, kept map[string]string) error {
-	want := map[string]string{}
+// checkWrite is the safety net under every edit: the planned write is
+// loaded in memory first, and refused (model.conflict, hint fmt) when
+//   - an element the files held is gone, though the change kept it;
+//   - an element the change removed is still there;
+//   - it has a structural problem (a duplicate name or identity, a file
+//     that does not read) the files did not have.
+func checkWrite(files Files, ch *model.Changes, onDisk, before, kept map[string]string, onDiskBlocking map[string]bool) error {
+	sim, err := ch.Simulate(files)
+	if err != nil {
+		return refuseWrite("the files would not read back: " + firstMessage(err))
+	}
+	have := model.Identities(sim)
+	var lost, stays []string
 	for id, label := range onDisk {
 		if _, ok := kept[id]; ok {
-			want[id] = label
+			if _, ok := have[id]; !ok {
+				lost = append(lost, label)
+			}
 		}
 	}
-	lost, err := ch.Lost(files, want)
-	if err != nil {
-		return err
+	for id, label := range before {
+		if _, ok := kept[id]; !ok {
+			if _, ok := have[id]; ok {
+				stays = append(stays, label)
+			}
+		}
 	}
-	if len(lost) == 0 {
-		return nil
+	slices.Sort(lost)
+	slices.Sort(stays)
+	switch {
+	case len(lost) > 0:
+		return refuseWrite("this edit would lose " + strings.Join(lost, ", "))
+	case len(stays) > 0:
+		return refuseWrite("this edit would leave " + strings.Join(stays, ", ") + " in place although the edit removes them")
 	}
+	for k := range blockingKeys(model.Validate(context.Background(), sim, model.Options{})) {
+		if !onDiskBlocking[k] {
+			_, msg, _ := strings.Cut(k, "\x00")
+			return refuseWrite("the files would have a problem they do not have now: " + msg)
+		}
+	}
+	return nil
+}
+
+func refuseWrite(why string) error {
 	return contract.Fail(contract.ExitConflict, model.CodeConflict,
-		"this edit would lose "+strings.Join(lost, ", ")+": the project has changes only a full write handles (a rename by hand?); nothing was written",
+		why+"; the project has changes by hand that this edit cannot combine with; nothing was written",
 		"domainforge fmt")
+}
+
+// blockingKeys are the structural problems (and duplicate identities)
+// among ps, by code and message.
+func blockingKeys(ps []contract.Problem) map[string]bool {
+	out := map[string]bool{}
+	for _, p := range ps {
+		if (p.Severity == contract.SeverityError && model.Structural(p.Code)) || p.Code == model.CodeDuplicateID {
+			out[p.Code+"\x00"+p.Message] = true
+		}
+	}
+	return out
+}
+
+func firstMessage(err error) string {
+	if ps := contract.ProblemsOf(err); len(ps) > 0 {
+		return ps[0].Message
+	}
+	return err.Error()
 }
 
 // sameModel compares two projects as their JSON: names, values, identities

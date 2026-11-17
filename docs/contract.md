@@ -66,7 +66,7 @@ Codes in use:
 | apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
 | Edits (CRUD) | `model.not_found` (exit 3: a reference names nothing), `model.ambiguous` (exit 2: it names several; the message lists them, the hint says how to narrow it), `model.exists` (exit 5: an add of an element that is there; `--if-not-exists` accepts it), `model.duplicate_name` (exit 5 from a rename or move onto a taken name; exit 1 from `apply`), `confirm.required` (exit 2: a removal without `yes`; see below), `model.bad_reference`, `model.bad_value`, `model.nothing_to_change`, `model.invalid_type` (exit 2: bad arguments) |
 | Mappings | `schema.wrong_kind` (exit 2: a property for an object, a type for a field), `schema.not_found` (exit 3), `model.schema_unchecked` (a warning: mapped with no database to check against), `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype) |
-| Edit info | `model.pending_fmt` (info: other files await `fmt`; the edit left them alone) |
+| Edit info | `model.pending_fmt` (info: other files await `fmt`; the edit left them alone), `model.normalised` (info: the edit also wrote pending layout changes, listed) |
 
 ## Exit codes
 
@@ -119,20 +119,25 @@ behave alike:
 
 - **`--dry-run`** (`dry_run`) returns the same data, with unified diffs,
   and writes nothing.
-- **An edit writes only the files its own change touches.** The project
-  is first normalised in memory (identities for elements without one, meta
-  URIs refreshed) and planned; only files whose outcome differs between
-  that plan and the plan after the change are written. Other pending
-  normalisation (a comment written by hand, a field with no identity yet,
-  a hand rename) is left for `fmt` and reported once as `model.pending_fmt`
-  (info, hint `domainforge fmt`). A file both touch gets both. Pending
-  moves are coupled: when the edit writes or removes a path a hand-renamed
-  element still lives at (or its context's `context.yaml`), the move that
-  rehomes the element is written too, as is any file whose newly written
-  identity a written file refers to. As a safety net the narrowed write
-  is loaded in memory first; if any element the files held would be lost
-  without the change having removed it, the edit is refused with
-  `model.conflict` (exit 5, hint `domainforge fmt`) and nothing is written.
+- **An edit writes only the files its own change touches** when what else
+  is pending is content only. The project is first normalised in memory
+  (identities for elements without one, meta URIs refreshed) and planned.
+  If that plan only updates files in place (a comment written by hand, a
+  field with no identity yet, a reference to an element renamed by hand
+  whose file was renamed too), only files whose outcome differs between it
+  and the plan after the change are written (and any file that newly
+  writes an identity a written file refers to); the rest is left for `fmt`
+  and reported once as `model.pending_fmt` (info, hint `domainforge fmt`).
+  If it creates, deletes or moves a file (a rename by hand, a file added by
+  hand), the edit writes the whole normalisation with its change, as `fmt`
+  would, and reports `model.normalised` (info) listing the extra files.
+  Stale names in references are left for `fmt` either way.
+- **Safety net.** Before writing, an edit loads its planned result in
+  memory. It is refused with `model.conflict` (exit 5, hint `domainforge
+  fmt`) and nothing is written if an element the files held would be lost
+  though the change kept it, an element the change removed would remain, or
+  the files would gain a structural problem (a duplicate name or identity,
+  a file that does not read) they do not have now.
 - **`action`** says whether the change altered the model: `unchanged` when
   it did not (an add with `--if-not-exists` of an existing element, an edit
   to the current values), whatever else is pending.
