@@ -10,7 +10,8 @@ package model
 
 import (
 	"strings"
-	"unicode"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
 // Object kinds.
@@ -61,6 +62,15 @@ type Project struct {
 	Glossary         []*Term        `json:"glossary"`
 	Requirements     []*Requirement `json:"requirements"`
 	Pos              Pos            `json:"-"`
+
+	// loaded maps each file Load read to the SHA-256 of its bytes: the
+	// baseline Plan checks so it never removes a file it did not load or
+	// overwrites one changed since. It is empty for a project built in
+	// memory.
+	loaded map[string]string
+	// notes are findings from Load that are not errors (ignored files);
+	// Validate reports them.
+	notes []contract.Problem
 }
 
 // Context is a bounded context.
@@ -138,6 +148,12 @@ type Requirement struct {
 	Pos        Pos      `json:"-"`
 }
 
+// Detach forgets the files p was loaded from, as if it had been built in
+// memory: the next Save may create files but conflicts rather than
+// overwrite or remove any. Use it to write a loaded project to another
+// directory.
+func (p *Project) Detach() { p.loaded = nil }
+
 // Pos is where an element was read from. Elements built in memory have a
 // zero Pos; their location is the file they will be written to.
 type Pos struct {
@@ -147,45 +163,61 @@ type Pos struct {
 
 // Kebab turns a name into the kebab-case used for directory and file names:
 // OrderLine is order-line, HTTPServer is http-server, Order_Line is
-// order-line.
+// order-line. Only ASCII letters and digits are kept; anything else
+// separates words, so a name with no ASCII letters or digits has no kebab
+// form (and cannot be saved; see IsIdentifier).
 func Kebab(name string) string {
-	rs := []rune(name)
 	var b strings.Builder
 	dash := func() {
-		if s := b.String(); s != "" && !strings.HasSuffix(s, "-") {
+		if b.Len() > 0 && !strings.HasSuffix(b.String(), "-") {
 			b.WriteByte('-')
 		}
 	}
-	for i, r := range rs {
-		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+	for i := range len(name) {
+		r := name[i]
+		lower, upper, digit := r >= 'a' && r <= 'z', r >= 'A' && r <= 'Z', r >= '0' && r <= '9'
+		if !lower && !upper && !digit {
 			dash()
 			continue
 		}
-		if unicode.IsUpper(r) && i > 0 {
-			prev := rs[i-1]
-			nextLower := i+1 < len(rs) && unicode.IsLower(rs[i+1])
-			if unicode.IsLower(prev) || unicode.IsDigit(prev) || (unicode.IsUpper(prev) && nextLower) {
+		if upper && i > 0 {
+			prev := name[i-1]
+			prevLowerOrDigit := (prev >= 'a' && prev <= 'z') || (prev >= '0' && prev <= '9')
+			prevUpper := prev >= 'A' && prev <= 'Z'
+			nextLower := i+1 < len(name) && name[i+1] >= 'a' && name[i+1] <= 'z'
+			if prevLowerOrDigit || (prevUpper && nextLower) {
 				dash()
 			}
 		}
-		b.WriteRune(unicode.ToLower(r))
+		if upper {
+			r += 'a' - 'A'
+		}
+		b.WriteByte(r)
 	}
 	return strings.TrimSuffix(b.String(), "-")
 }
 
-// IsIdentifier reports whether s can name a context, object or field: a
-// letter followed by letters, digits or underscores. Such names can be
-// written in a field type and become JSON property names unchanged.
+// IsIdentifier reports whether s can name a context, object or field: an
+// ASCII letter followed by ASCII letters, digits or underscores. Such names
+// can be written in a field type, become JSON property names unchanged, and
+// give a file name.
 func IsIdentifier(s string) bool {
-	for i, r := range s {
+	for i := range len(s) {
+		c := s[i]
 		switch {
-		case r < unicode.MaxASCII && unicode.IsLetter(r):
-		case i > 0 && (r == '_' || (r < unicode.MaxASCII && unicode.IsDigit(r))):
+		case (c >= 'a' && c <= 'z') || (c >= 'A' && c <= 'Z'):
+		case i > 0 && (c == '_' || (c >= '0' && c <= '9')):
 		default:
 			return false
 		}
 	}
 	return s != ""
+}
+
+// IsReservedObjectName reports whether an object name would be read as part
+// of a field type: a primitive, ref or list.
+func IsReservedObjectName(name string) bool {
+	return name == "ref" || name == "list" || IsPrimitive(name)
 }
 
 // IsReservedContextName reports whether a context name would collide with

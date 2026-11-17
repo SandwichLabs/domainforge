@@ -50,6 +50,15 @@ func (f *OSFiles) WriteFile(name string, data []byte) error {
 	return nil
 }
 
+// Rename moves oldname to newname, replacing newname if it exists. On one
+// filesystem the replacement is atomic.
+func (f *OSFiles) Rename(oldname, newname string) error {
+	if err := f.root.Rename(oldname, newname); err != nil {
+		return fmt.Errorf("rename %s to %s: %w", oldname, newname, err)
+	}
+	return nil
+}
+
 // Remove deletes name, a file or an empty directory.
 func (f *OSFiles) Remove(name string) error { return f.root.Remove(name) }
 

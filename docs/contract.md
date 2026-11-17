@@ -60,7 +60,7 @@ Codes in use:
 | Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found` |
 | Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
-| Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*` and `meta.*`: listed in [project-format.md](project-format.md#validate) |
+| Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*` and `meta.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
 
 ## Exit codes
 

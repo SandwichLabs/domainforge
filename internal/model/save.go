@@ -2,9 +2,11 @@ package model
 
 import (
 	"bytes"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"io/fs"
+	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -14,87 +16,173 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
+// Problem codes raised by Plan, Apply and Save.
+const (
+	CodeConflict       = "model.conflict"
+	CodeRenderMismatch = "model.render_mismatch"
+	CodeWriteFailed    = "project.write_failed"
+)
+
+const reloadHint = "reload the project and run the command again"
+
 // FS is a writable project directory, the same shape as core.Files: names
-// are slash-separated and relative to the project root, WriteFile creates
-// parent directories, and Remove deletes a file or an empty directory.
+// are slash-separated and relative to the project root, Open lists
+// directories, WriteFile creates parent directories, Rename replaces its
+// target, and Remove deletes a file or an empty directory.
 type FS interface {
 	fs.ReadFileFS
 	WriteFile(name string, data []byte) error
+	Rename(oldname, newname string) error
 	Remove(name string) error
 }
 
-// Changes are the file operations a Save makes: files whose bytes change,
-// then model files no element maps to any more (a rename moves a file).
-// Files whose bytes would not change are left alone.
-type Changes struct {
-	Writes  []FileWrite `json:"writes"`
-	Removes []string    `json:"removes"`
-}
+// Change operations.
+const (
+	OpCreate = "create" // a new file
+	OpUpdate = "update" // new bytes for an existing file
+	OpMove   = "move"   // a renamed context or object: From is removed, Path written
+	OpDelete = "delete" // a loaded file nothing maps to any more
+)
 
-// FileWrite is one file to create or replace.
-type FileWrite struct {
+// Change is one file operation. Old and Data hold the bytes before and
+// after, so a caller can show a unified diff: Old is nil for a create, Data
+// is nil for a delete, and for a move Old is From's bytes.
+type Change struct {
+	Op   string `json:"op"`
 	Path string `json:"path"`
+	From string `json:"from,omitempty"`
+	Old  []byte `json:"-"`
 	Data []byte `json:"-"`
 }
 
-// Empty reports whether there is nothing to do.
-func (c *Changes) Empty() bool { return len(c.Writes) == 0 && len(c.Removes) == 0 }
+// Changes are the file operations that bring a project directory in line
+// with a model, sorted by path.
+type Changes struct {
+	Files []Change `json:"files"`
 
-// Save writes p to fsys and returns what it changed. See Plan.
+	next     *Project          // the planned model, URIs and positions settled
+	baseline map[string]string // the load baseline once applied
+}
+
+// Empty reports whether there is nothing to do.
+func (c *Changes) Empty() bool { return len(c.Files) == 0 }
+
+// Save gives new elements identities from ids (AssignIDs), plans the write
+// (Plan) and applies it (Apply). Afterwards p's URIs, refs and positions
+// describe the files as written, and its load baseline is the new files, so
+// it can be changed and saved again. On a failed Apply it returns what was
+// applied with the error, and p's URIs and positions are left as they were.
 func Save(p *Project, fsys FS, ids IDs) (*Changes, error) {
-	ch, err := Plan(p, fsys, ids)
+	if err := AssignIDs(p, ids); err != nil {
+		return nil, err
+	}
+	ch, err := Plan(p, fsys)
 	if err != nil {
 		return nil, err
 	}
-	if err := Apply(fsys, ch); err != nil {
+	done, err := Apply(fsys, ch)
+	if err != nil {
+		return done, err
+	}
+	adopt(p, ch.next)
+	p.loaded = ch.baseline
+	return done, nil
+}
+
+// Plan computes the files that represent p and compares them with fsys. It
+// does not change p or fsys, so two plans of the same state are identical.
+//
+// It refuses:
+//   - (exit 1) a model whose files would collide or that cannot be written:
+//     duplicate names, names that map to the same file, empty or
+//     non-identifier names, reserved names, or invalid UTF-8;
+//   - (exit 70, a caller bug) an element with no identity: call AssignIDs;
+//   - (exit 5, model.conflict) a write that would lose someone's work: a
+//     loaded file changed or deleted since Load, a file it would overwrite
+//     that Load never read, or a model file that appeared since Load in a
+//     directory it writes. It never removes a file Load did not read.
+//
+// Output is deterministic: fixed key order, lists in model order, meta:
+// last, no timestamps. Every rendered file is parsed back and compared with
+// the model before anything is planned (model.render_mismatch, exit 70,
+// otherwise). Model files are machine-formatted, so comments in them are
+// not kept. domainforge.yaml is edited in place: only project: and meta:
+// change, and the file is left alone when they have not.
+//
+// It does not rewrite stale names in references; see RewriteStaleNames.
+func Plan(p *Project, fsys fs.FS) (*Changes, error) {
+	if probs := blockingProblems(p); len(probs) > 0 {
+		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+	}
+	if err := checkIDs(p); err != nil {
 		return nil, err
 	}
+	next := Clone(p)
+	files, err := render(next, fsys)
+	if err != nil {
+		return nil, err
+	}
+	var bad []contract.Problem
+	for _, f := range files {
+		if msg := f.verify(f.data); msg != "" {
+			bad = append(bad, contract.Problem{
+				Code: CodeRenderMismatch, Severity: contract.SeverityError, Location: f.path,
+				Message: "DomainForge would write " + f.path + " in a form it cannot read back (" + msg + "); nothing was written. This is a bug: please report it",
+			})
+		}
+	}
+	if len(bad) > 0 {
+		return nil, &contract.Error{Exit: contract.ExitInternal, Problems: bad}
+	}
+	ch, err := diff(fsys, p.loaded, files)
+	if err != nil {
+		return nil, err
+	}
+	ch.next = next
 	return ch, nil
 }
 
-// Plan computes the files that represent p and compares them with fsys.
-//
-// It refuses (a *contract.Error, exit 1) a project whose files would
-// collide: duplicate names, names that map to the same file, empty names, or
-// reserved context names. Otherwise it brings p's identity up to date, which
-// changes p: elements without an identity, or with one an earlier element
-// already holds, get a new ULID from ids, and every URI and refs map is set
-// to what is written. It does not rewrite stale names in references; see
-// RewriteStaleNames.
-//
-// Output is deterministic: fixed key order, lists in model order, meta:
-// last, no timestamps. Model files are machine-formatted, so comments in
-// them are not kept. domainforge.yaml is edited in place: only project: and
-// meta: change, and the file is not rewritten when they have not.
-func Plan(p *Project, fsys fs.FS, ids IDs) (*Changes, error) {
-	if probs := layoutProblems(p); len(probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
-	}
-	if err := assignIDs(p, ids); err != nil {
-		return nil, err
-	}
+// rendered is one file as it should be. from is the file its element was
+// loaded from, when that differs (a rename); verify parses data back,
+// compares it with the model, and records the elements' new positions.
+type rendered struct {
+	path   string
+	from   string
+	data   []byte
+	verify func(data []byte) string
+}
+
+func render(p *Project, fsys fs.FS) ([]rendered, error) {
 	r := Resolve(p)
-	want := map[string][]byte{}
-	add := func(file string, n *yaml.Node) error {
+	var files []rendered
+	add := func(file, from string, n *yaml.Node, verify func([]byte) string) error {
 		data, err := encode(n)
 		if err != nil {
-			return fmt.Errorf("render %s: %w", file, err)
+			return &contract.Error{Exit: contract.ExitInternal, Err: err, Problems: []contract.Problem{{
+				Code: CodeRenderMismatch, Severity: contract.SeverityError, Location: file,
+				Message: fmt.Sprintf("render %s: %v", file, err),
+			}}}
 		}
-		want[file] = data
+		if from == file {
+			from = ""
+		}
+		files = append(files, rendered{path: file, from: from, data: data, verify: verify})
 		return nil
 	}
-	if err := add(GlossaryFile, renderGlossary(p)); err != nil {
+	if err := add(GlossaryFile, "", renderGlossary(p), verifyGlossary(p)); err != nil {
 		return nil, err
 	}
-	if err := add(RequirementsFile, renderRequirements(p)); err != nil {
+	if err := add(RequirementsFile, "", renderRequirements(p), verifyRequirements(p)); err != nil {
 		return nil, err
 	}
 	for _, c := range p.Contexts {
-		if err := add(ContextFile(c), renderContext(p, r, c)); err != nil {
+		from := c.Pos.File
+		if err := add(ContextFile(c), from, renderContext(p, r, c), verifyContext(c)); err != nil {
 			return nil, err
 		}
 		for _, o := range c.Objects {
-			if err := add(ObjectFile(c, o), renderObject(p, r, c, o)); err != nil {
+			from := o.Pos.File
+			if err := add(ObjectFile(c, o), from, renderObject(p, r, c, o), verifyObject(o)); err != nil {
 				return nil, err
 			}
 		}
@@ -107,171 +195,444 @@ func Plan(p *Project, fsys fs.FS, ids IDs) (*Changes, error) {
 	if err != nil {
 		return nil, err
 	}
-	want[ProjectFile] = pf
-	return diff(fsys, want)
+	files = append(files, rendered{path: ProjectFile, data: pf, verify: verifyProject(p)})
+	slices.SortFunc(files, func(a, b rendered) int { return strings.Compare(a.path, b.path) })
+	return files, nil
 }
 
-func readOptional(fsys fs.FS, name string) ([]byte, error) {
-	data, err := fs.ReadFile(fsys, name)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, nil
-	}
-	if err != nil {
-		return nil, fmt.Errorf("read %s: %w", name, err)
-	}
-	return data, nil
+// sameJSON compares two values as their JSON: what people write, with
+// positions left out and nil and empty lists alike.
+func sameJSON(a, b any) bool {
+	x, errA := json.Marshal(a)
+	y, errB := json.Marshal(b)
+	return errA == nil && errB == nil && bytes.Equal(x, y)
 }
 
-func diff(fsys fs.FS, want map[string][]byte) (*Changes, error) {
-	ch := &Changes{Writes: []FileWrite{}, Removes: []string{}}
-	paths := make([]string, 0, len(want))
-	for k := range want {
-		paths = append(paths, k)
+// readBack parses one rendered file strictly, as Load would.
+func readBack(file string, data []byte) (*yaml.Node, decoder, func() string) {
+	var probs []contract.Problem
+	d := decoder{file: file, probs: &probs}
+	root := d.parse(data)
+	return root, d, func() string {
+		if len(probs) > 0 {
+			return probs[0].Message
+		}
+		return ""
 	}
-	slices.Sort(paths)
-	for _, name := range paths {
-		cur, err := readOptional(fsys, name)
+}
+
+func verifyObject(o *Object) func([]byte) string {
+	return func(data []byte) string {
+		root, d, failed := readBack("", data)
+		got := decodeObject(d, root)
+		if msg := failed(); msg != "" {
+			return msg
+		}
+		if !sameJSON(got, o) {
+			return "object " + o.Name + " reads back differently"
+		}
+		o.Pos.Line = got.Pos.Line
+		for i, f := range o.Fields {
+			f.Pos.Line = got.Fields[i].Pos.Line
+		}
+		return ""
+	}
+}
+
+func verifyContext(c *Context) func([]byte) string {
+	return func(data []byte) string {
+		root, d, failed := readBack("", data)
+		got, _ := decodeContext(d, root)
+		if msg := failed(); msg != "" {
+			return msg
+		}
+		want := *c
+		want.Objects = nil
+		if !sameJSON(got, &want) {
+			return "context " + c.Name + " reads back differently"
+		}
+		c.Pos.Line = got.Pos.Line
+		for i, r := range c.Relations {
+			r.Pos.Line = got.Relations[i].Pos.Line
+		}
+		return ""
+	}
+}
+
+func verifyGlossary(p *Project) func([]byte) string {
+	return func(data []byte) string {
+		root, d, failed := readBack("", data)
+		got := decodeGlossary(d, root)
+		if msg := failed(); msg != "" {
+			return msg
+		}
+		if !sameJSON(got, p.Glossary) && (len(got) > 0 || len(p.Glossary) > 0) {
+			return "the glossary reads back differently"
+		}
+		for i, t := range p.Glossary {
+			t.Pos.Line = got[i].Pos.Line
+		}
+		return ""
+	}
+}
+
+func verifyRequirements(p *Project) func([]byte) string {
+	return func(data []byte) string {
+		root, d, failed := readBack("", data)
+		got := decodeRequirements(d, root)
+		if msg := failed(); msg != "" {
+			return msg
+		}
+		if !sameJSON(got, p.Requirements) && (len(got) > 0 || len(p.Requirements) > 0) {
+			return "the requirements read back differently"
+		}
+		for i, q := range p.Requirements {
+			q.Pos.Line = got[i].Pos.Line
+		}
+		return ""
+	}
+}
+
+func verifyProject(p *Project) func([]byte) string {
+	return func(data []byte) string {
+		root, d, failed := readBack("", data)
+		top := d.mapping(root, ProjectFile)
+		if msg := failed(); msg != "" {
+			return msg
+		}
+		got := decodeProject(d, top)
+		if msg := failed(); msg != "" {
+			return msg
+		}
+		if got.Name != p.Name || got.Namespace != p.Namespace || got.SchemaorgVersion != p.SchemaorgVersion || got.URI != p.URI {
+			return "project: or meta: reads back differently"
+		}
+		p.Pos.Line = got.Pos.Line
+		return ""
+	}
+}
+
+// diff turns the rendered files into changes, checking each against the
+// load baseline (path -> hash).
+func diff(fsys fs.FS, baseline map[string]string, files []rendered) (*Changes, error) {
+	pl := &planner{fsys: fsys, baseline: baseline, targets: map[string]bool{}, next: map[string]string{}}
+	ch := &Changes{Files: []Change{}}
+	for _, f := range files {
+		c, err := pl.file(f)
 		if err != nil {
 			return nil, err
 		}
-		if cur == nil || !bytes.Equal(cur, want[name]) {
-			ch.Writes = append(ch.Writes, FileWrite{Path: name, Data: want[name]})
+		if c != nil {
+			ch.Files = append(ch.Files, *c)
 		}
 	}
-	existing, err := modelFiles(fsys)
-	if err != nil {
+	if err := pl.moves(ch); err != nil {
 		return nil, err
 	}
-	folded := map[string]string{}
-	for name := range want {
-		folded[strings.ToLower(name)] = name
+	if err := pl.deletes(ch); err != nil {
+		return nil, err
 	}
-	for _, name := range existing {
-		if _, ok := want[name]; ok {
-			continue
-		}
-		ch.Removes = append(ch.Removes, name)
-		// contexts/Ordering/context.yaml on a case-insensitive disk is the
-		// file contexts/ordering/context.yaml reads back: Apply removes it
-		// first, so the write must happen even if the bytes matched.
-		if w, ok := folded[strings.ToLower(name)]; ok && !slices.ContainsFunc(ch.Writes, func(f FileWrite) bool { return f.Path == w }) {
-			ch.Writes = append(ch.Writes, FileWrite{Path: w, Data: want[w]})
-		}
+	if err := pl.newcomers(ch); err != nil {
+		return nil, err
 	}
-	slices.SortFunc(ch.Writes, func(a, b FileWrite) int { return strings.Compare(a.Path, b.Path) })
+	if len(pl.conflicts) > 0 {
+		return nil, &contract.Error{Exit: contract.ExitConflict, Problems: pl.conflicts}
+	}
+	slices.SortFunc(ch.Files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
+	ch.baseline = pl.next
 	return ch, nil
 }
 
-// modelFiles lists the context and object files present in fsys.
-func modelFiles(fsys fs.FS) ([]string, error) {
-	dirs, err := fs.ReadDir(fsys, ContextsDir)
-	if errors.Is(err, fs.ErrNotExist) {
+type planner struct {
+	fsys      fs.FS
+	baseline  map[string]string
+	targets   map[string]bool   // on-disk paths the model maps to
+	next      map[string]string // the baseline after the write
+	moved     map[string]bool   // move sources
+	conflicts []contract.Problem
+}
+
+func (pl *planner) conflict(file, why string) {
+	pl.conflicts = append(pl.conflicts, contract.Problem{
+		Code: CodeConflict, Severity: contract.SeverityError, Location: file,
+		Message: file + " " + why, Hint: reloadHint,
+	})
+}
+
+// loaded returns the baseline hash of a file, matching case-insensitively
+// when there is no exact entry (a file created as contexts/ordering/… on a
+// case-insensitive disk lives in contexts/Ordering/…).
+func (pl *planner) loaded(name string) (string, bool) {
+	if h, ok := pl.baseline[name]; ok {
+		return h, true
+	}
+	for k, h := range pl.baseline {
+		if strings.EqualFold(k, name) {
+			return h, true
+		}
+	}
+	return "", false
+}
+
+// file plans one rendered file.
+func (pl *planner) file(f rendered) (*Change, error) {
+	target, exists, err := locate(pl.fsys, f.path)
+	if err != nil {
+		return nil, err
+	}
+	pl.targets[target] = true
+	pl.next[target] = hashOf(f.data)
+	h, wasLoaded := pl.loaded(target)
+	if !exists {
+		if _, exact := pl.baseline[target]; exact {
+			pl.conflict(target, "was deleted since the project was loaded")
+		}
+		c := &Change{Op: OpCreate, Path: target, Data: f.data}
+		if _, fromLoaded := pl.loaded(f.from); f.from != "" && fromLoaded {
+			c.Op, c.From = OpMove, f.from
+		}
+		return c, nil
+	}
+	cur, err := readOptional(pl.fsys, target)
+	if err != nil {
+		return nil, err
+	}
+	same := bytes.Equal(cur, f.data)
+	switch {
+	case f.path == ProjectFile && !wasLoaded:
+		// Shared with tool config: merged, not overwritten, unless it is
+		// already some other project's.
+		if hasProjectKey(cur) && !same {
+			pl.conflict(target, "already describes a project that was not loaded")
+		}
+	case !wasLoaded && !same:
+		pl.conflict(target, "exists but was not loaded; DomainForge does not overwrite files it did not read")
+	case wasLoaded && hashOf(cur) != h:
+		pl.conflict(target, "changed since the project was loaded")
+	}
+	if same {
 		return nil, nil
 	}
-	if err != nil {
-		return nil, fmt.Errorf("list contexts: %w", err)
-	}
-	var out []string
-	for _, d := range dirs {
-		if !d.IsDir() {
+	return &Change{Op: OpUpdate, Path: target, Old: cur, Data: f.data}, nil
+}
+
+// moves checks each move's source and records its bytes; a source that is
+// itself a target (two names swapped) is not removed, so the change is a
+// plain create.
+func (pl *planner) moves(ch *Changes) error {
+	pl.moved = map[string]bool{}
+	for i := range ch.Files {
+		c := &ch.Files[i]
+		if c.Op != OpMove {
 			continue
 		}
-		dir := ContextsDir + "/" + d.Name()
-		if _, err := fs.Stat(fsys, dir+"/context.yaml"); err == nil {
-			out = append(out, dir+"/context.yaml")
+		cur, err := readOptional(pl.fsys, c.From)
+		if err != nil {
+			return err
 		}
-		objs, err := fs.ReadDir(fsys, dir+"/objects")
+		if cur == nil || pl.targets[c.From] {
+			c.Op, c.From = OpCreate, ""
+			continue
+		}
+		if h, _ := pl.loaded(c.From); hashOf(cur) != h {
+			pl.conflict(c.From, "changed since the project was loaded")
+		}
+		c.Old = cur
+		pl.moved[c.From] = true
+	}
+	return nil
+}
+
+// deletes removes loaded files the model no longer maps to. Only loaded
+// files are ever removed.
+func (pl *planner) deletes(ch *Changes) error {
+	for _, name := range slices.Sorted(maps.Keys(pl.baseline)) {
+		if pl.targets[name] || pl.moved[name] {
+			continue
+		}
+		cur, err := readOptional(pl.fsys, name)
+		if err != nil {
+			return err
+		}
+		if cur == nil {
+			continue // already gone
+		}
+		if hashOf(cur) != pl.baseline[name] {
+			pl.conflict(name, "changed since the project was loaded")
+			continue
+		}
+		ch.Files = append(ch.Files, Change{Op: OpDelete, Path: name, Old: cur})
+	}
+	return nil
+}
+
+// newcomers refuses a write into a directory that holds a model file the
+// project did not load: someone else's new context or object.
+func (pl *planner) newcomers(ch *Changes) error {
+	dirs := map[string]bool{}
+	for _, c := range ch.Files {
+		for _, p := range []string{c.Path, c.From} {
+			// Touching any file of a context touches the whole context:
+			// its context.yaml and its objects/.
+			if parts := strings.Split(p, "/"); len(parts) >= 3 && parts[0] == ContextsDir {
+				dirs[ContextsDir+"/"+parts[1]] = true
+				dirs[ContextsDir+"/"+parts[1]+"/objects"] = true
+			}
+		}
+	}
+	for _, d := range slices.Sorted(maps.Keys(dirs)) {
+		entries, err := fs.ReadDir(pl.fsys, d)
 		if errors.Is(err, fs.ErrNotExist) {
 			continue
 		}
 		if err != nil {
-			return nil, fmt.Errorf("list objects in %s: %w", dir, err)
+			return unreadable(d, err)
 		}
-		for _, o := range objs {
-			if !o.IsDir() && path.Ext(o.Name()) == ".yaml" {
-				out = append(out, dir+"/objects/"+o.Name())
+		for _, e := range entries {
+			name := d + "/" + e.Name()
+			if !isModelFile(name, e) || pl.targets[name] {
+				continue
+			}
+			if _, ok := pl.loaded(name); !ok {
+				pl.conflict(name, "appeared since the project was loaded")
 			}
 		}
 	}
-	return out, nil
+	return nil
 }
 
-// Apply makes the changes: writes first, then removals, so an interrupted
-// apply leaves a file twice rather than not at all. The exception is a
-// removal whose path differs from a write's only in case: on a
-// case-insensitive disk (macOS) they are the same file, so it is removed
-// before the write instead of after it. Directories left empty by a removal
-// are removed too.
-func Apply(fsys FS, ch *Changes) error {
-	writes := map[string]bool{}
-	for _, w := range ch.Writes {
-		writes[strings.ToLower(w.Path)] = true
+func isModelFile(name string, e fs.DirEntry) bool {
+	if e.IsDir() {
+		return false
 	}
-	var first, last []string
-	for _, name := range ch.Removes {
-		if writes[strings.ToLower(name)] {
-			first = append(first, name)
-		} else {
-			last = append(last, name)
+	parts := strings.Split(name, "/")
+	switch {
+	case len(parts) == 3:
+		return parts[2] == "context.yaml"
+	case len(parts) == 4 && parts[2] == "objects":
+		return strings.HasSuffix(parts[3], ".yaml")
+	}
+	return false
+}
+
+// locate finds where a wanted path is on disk. A path that exists is
+// returned with its directory listing's case (a case-insensitive disk finds
+// contexts/ordering/… in contexts/Ordering/…), so the file is written in
+// place rather than created again and removed.
+func locate(fsys fs.FS, want string) (string, bool, error) {
+	_, err := fs.Stat(fsys, want)
+	if errors.Is(err, fs.ErrNotExist) {
+		return want, false, nil
+	}
+	if err != nil {
+		return "", false, unreadable(want, err)
+	}
+	actual := "."
+	for _, seg := range strings.Split(want, "/") {
+		entries, err := fs.ReadDir(fsys, actual)
+		if err != nil {
+			return want, true, nil //nolint:nilerr // a disk that will not list: use the wanted spelling
 		}
+		match := ""
+		for _, e := range entries {
+			if e.Name() == seg {
+				match = seg
+				break
+			}
+			if match == "" && strings.EqualFold(e.Name(), seg) {
+				match = e.Name()
+			}
+		}
+		if match == "" {
+			return want, true, nil
+		}
+		actual = path.Join(actual, match)
+	}
+	return actual, true, nil
+}
+
+func hasProjectKey(data []byte) bool {
+	var top map[string]any
+	return yaml.Unmarshal(data, &top) == nil && top["project"] != nil
+}
+
+// Apply makes the changes: every write first (each to a temporary file in
+// the same directory, then renamed over its target, so a crash leaves the
+// old file or the new one, never half of one), then removals (deletes and
+// move sources), then directories left empty. A failure stops it; the
+// result lists the changes fully applied, and nothing a write would replace
+// is lost.
+func Apply(fsys FS, ch *Changes) (*Changes, error) {
+	done := &Changes{Files: []Change{}}
+	pending := map[string]int{} // move source -> index in done
+	for _, c := range ch.Files {
+		if c.Op == OpDelete {
+			continue
+		}
+		if err := writeAtomic(fsys, c.Path, c.Data); err != nil {
+			return done, writeFailed(c.Path, err)
+		}
+		if c.Op == OpMove {
+			pending[c.From] = len(done.Files)
+			done.Files = append(done.Files, Change{Op: OpCreate, Path: c.Path, Data: c.Data})
+			continue
+		}
+		done.Files = append(done.Files, c)
 	}
 	dirs := map[string]bool{}
-	remove := func(names []string) error {
-		for _, name := range names {
-			if err := fsys.Remove(name); err != nil {
-				return fmt.Errorf("remove %s: %w", name, err)
-			}
-			for d := path.Dir(name); d != ContextsDir && d != "."; d = path.Dir(d) {
-				dirs[d] = true
-			}
+	for _, c := range ch.Files {
+		var gone string
+		switch c.Op {
+		case OpDelete:
+			gone = c.Path
+		case OpMove:
+			gone = c.From
+		default:
+			continue
 		}
-		return nil
-	}
-	if err := remove(first); err != nil {
-		return err
-	}
-	for _, w := range ch.Writes {
-		if err := fsys.WriteFile(w.Path, w.Data); err != nil {
-			return fmt.Errorf("write %s: %w", w.Path, err)
+		if err := fsys.Remove(gone); err != nil {
+			return done, writeFailed(gone, err)
 		}
-	}
-	if err := remove(last); err != nil {
-		return err
+		if i, ok := pending[gone]; ok {
+			done.Files[i] = c
+		} else {
+			done.Files = append(done.Files, c)
+		}
+		for d := path.Dir(gone); d != ContextsDir && d != "."; d = path.Dir(d) {
+			dirs[d] = true
+		}
 	}
 	// Deepest first, so objects/ goes before its context directory.
-	ordered := make([]string, 0, len(dirs))
-	for d := range dirs {
-		ordered = append(ordered, d)
-	}
-	slices.SortFunc(ordered, func(a, b string) int { return len(b) - len(a) })
-	for _, d := range ordered {
+	for _, d := range slices.SortedFunc(maps.Keys(dirs), func(a, b string) int { return len(b) - len(a) }) {
 		entries, err := fs.ReadDir(fsys, d)
 		if err != nil || len(entries) > 0 {
 			continue
 		}
 		if err := fsys.Remove(d); err != nil {
-			return fmt.Errorf("remove empty directory %s: %w", d, err)
+			return done, writeFailed(d, err)
 		}
+	}
+	slices.SortFunc(done.Files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
+	return done, nil
+}
+
+func writeAtomic(fsys FS, name string, data []byte) error {
+	tmp := path.Join(path.Dir(name), "."+path.Base(name)+".tmp")
+	if err := fsys.WriteFile(tmp, data); err != nil {
+		return err
+	}
+	if err := fsys.Rename(tmp, name); err != nil {
+		_ = fsys.Remove(tmp)
+		return err
 	}
 	return nil
 }
 
-// assignIDs gives a new ULID to every element without one, or that must
-// give up an identity another element keeps (see losers).
-func assignIDs(p *Project, ids IDs) error {
-	cs := claims(p)
-	lost := losers(cs)
-	for _, c := range cs {
-		if *c.id != "" && !lost[c.id] {
-			continue
-		}
-		id, err := ids.NewID()
-		if err != nil {
-			return fmt.Errorf("mint identity: %w", err)
-		}
-		*c.id = id
-	}
-	return nil
+func writeFailed(name string, err error) *contract.Error {
+	return &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
+		Code: CodeWriteFailed, Severity: contract.SeverityError, Location: name,
+		Message: fmt.Sprintf("cannot write %s: %v", name, err),
+	}}}
 }
 
 func renderGlossary(p *Project) *yaml.Node {
@@ -286,6 +647,7 @@ func renderGlossary(p *Project) *yaml.Node {
 		putStrs(m, "forbidden", t.Forbidden, true)
 		terms.Content = append(terms.Content, m)
 		t.URI = TermURI(p, t)
+		t.Pos = Pos{File: GlossaryFile}
 		uris.set(t.Name, t.URI)
 	}
 	put(root, "terms", terms)
@@ -308,6 +670,7 @@ func renderRequirements(p *Project) *yaml.Node {
 		putStr(m, "body", q.Body)
 		putStrs(m, "acceptance", q.Acceptance, false)
 		reqs.Content = append(reqs.Content, m)
+		q.Pos = Pos{File: RequirementsFile}
 	}
 	put(root, "requirements", reqs)
 	return root
@@ -327,6 +690,7 @@ func renderContext(p *Project, r *Resolution, c *Context) *yaml.Node {
 			putStr(m, "role", rel.Role)
 			putStr(m, "note", rel.Note)
 			rels.Content = append(rels.Content, m)
+			rel.Pos = Pos{File: ContextFile(c)}
 			if t := r.Context(c, rel.To); t != nil {
 				refs.set(rel.To, ContextURI(p, t))
 			}
@@ -335,7 +699,7 @@ func renderContext(p *Project, r *Resolution, c *Context) *yaml.Node {
 	}
 	c.URI = ContextURI(p, c)
 	c.Refs = refs.asMap()
-	moved(&c.Pos, ContextFile(c))
+	c.Pos = Pos{File: ContextFile(c)}
 	meta := mapNode()
 	putStr(meta, "uri", c.URI)
 	if len(refs.keys) > 0 {
@@ -346,6 +710,7 @@ func renderContext(p *Project, r *Resolution, c *Context) *yaml.Node {
 }
 
 func renderObject(p *Project, r *Resolution, c *Context, o *Object) *yaml.Node {
+	file := ObjectFile(c, o)
 	root := mapNode()
 	putStr(root, "name", o.Name)
 	putStr(root, "kind", o.Kind)
@@ -359,8 +724,8 @@ func renderObject(p *Project, r *Resolution, c *Context, o *Object) *yaml.Node {
 		for _, f := range o.Fields {
 			fields.Content = append(fields.Content, renderField(f))
 			f.URI = FieldURI(p, c, o, f)
+			f.Pos = Pos{File: file}
 			fieldURIs.set(f.Name, f.URI)
-			moved(&f.Pos, ObjectFile(c, o))
 		}
 		put(root, "fields", fields)
 	}
@@ -377,7 +742,7 @@ func renderObject(p *Project, r *Resolution, c *Context, o *Object) *yaml.Node {
 	}
 	o.URI = ObjectURI(p, c, o)
 	o.Refs = refs.asMap()
-	moved(&o.Pos, ObjectFile(c, o))
+	o.Pos = Pos{File: file}
 	meta := mapNode()
 	putStr(meta, "uri", o.URI)
 	if len(fieldURIs.keys) > 0 {
@@ -388,14 +753,6 @@ func renderObject(p *Project, r *Resolution, c *Context, o *Object) *yaml.Node {
 	}
 	putMeta(root, meta)
 	return root
-}
-
-// moved points pos at the file an element is now written to; its line is
-// unknown until the file is read again.
-func moved(pos *Pos, file string) {
-	if pos.File != file {
-		*pos = Pos{File: file}
-	}
 }
 
 func renderField(f *Field) *yaml.Node {

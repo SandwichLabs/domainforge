@@ -23,6 +23,8 @@ func TestKebab(t *testing.T) {
 		"ID":          "id",
 		"":            "",
 		"__":          "",
+		"Größe":       "gr-e",
+		"Ärger":       "rger",
 	}
 	for in, want := range cases {
 		assert.Equal(t, want, Kebab(in), in)

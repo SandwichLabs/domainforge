@@ -132,7 +132,7 @@ func TestSave_QuotesStringsThatLookLikeOtherTypes(t *testing.T) {
 	p.Contexts[0].Objects[0].Fields[0].Enum[4] = "~"
 	_, err = Save(p, fsys, testIDs())
 	require.NoError(t, err)
-	assert.Contains(t, string(fsys.files["contexts/a/objects/o.yaml"]), `enum: [yes, no, "true", "1.0", "~"]`)
+	assert.Contains(t, string(fsys.files["contexts/a/objects/o.yaml"]), `enum: ["yes", "no", "true", "1.0", "~"]`)
 	// An unchanged value keeps the form it was written in.
 	assert.Contains(t, string(fsys.files[ProjectFile]), "schemaorg_version: 30.1\n")
 

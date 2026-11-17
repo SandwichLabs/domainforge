@@ -36,7 +36,7 @@ internal/
   embed/openai/       OpenAI-compatible /embeddings client (llama-server, Ollama, Workers AI); plain Go
   assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
   model/              project model: types, ULIDs, meta URIs, load/save of the YAML project, resolve, validate; plain Go
-  store/              native core.Files: os.Root, WriteFile creates parent dirs (!js)
+  store/              native core.Files: os.Root; WriteFile creates parent dirs, Rename replaces (!js)
 tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
@@ -96,7 +96,9 @@ These follow Slaw (`../vibe`) and deli:
 - `docs/project-format.md` is the spec; `internal/model` implements it and `examples/checkout/` is a project in the layout. Tests load, validate and byte-compare it.
 - `model` must not import `core` (core will import it): it reads `fs.FS` and writes `model.FS`, the same shape as `core.Files`.
 - Writes are deterministic and skip unchanged files. Model files are machine-formatted (comments are not kept); `domainforge.yaml` is edited in place, `project:` and `meta:` only.
-- Identity is the URI fragment (ULID; `REQ-nnn` for requirements). New identities come from a `model.IDs` passed to `Save`; tests use a fixed clock and a seeded ChaCha8.
+- `Plan` is pure (works on a `Clone`, mints nothing) and checks every write against the load baseline: it never removes a file `Load` did not read and conflicts (`model.conflict`, exit 5) rather than overwrite one changed since. `Apply` writes temp file + `Rename`, all writes before removes. A project written elsewhere needs `Detach()` first.
+- Identity is the URI fragment (ULID; `REQ-nnn` for requirements). `AssignIDs` mints them from a `model.IDs` (`Save` calls it); tests use a fixed clock and a seeded ChaCha8.
+- Renames go through `RenameObject`/`RenameContext`/`RenameField`/`RenameTerm`, which resolve first; `RewriteStaleNames` is only for hand renames already recorded in `meta.refs`.
 - Editing the example by hand: write it without `meta:` changes, then load and save it once (`model.Load` + `model.Save` with `model.SystemULIDs()`) so `meta:` stays canonical.
 
 ## Things that are easy to get wrong here

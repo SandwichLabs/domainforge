@@ -24,6 +24,19 @@ func testIDs() *ULIDs {
 	return NewULIDs(func() time.Time { return time.UnixMilli(1_790_000_000_000) }, rand.NewChaCha8([32]byte{1}))
 }
 
+// ops summarises changes as "op path[ <- from]".
+func ops(ch *Changes) []string {
+	out := []string{}
+	for _, c := range ch.Files {
+		s := c.Op + " " + c.Path
+		if c.From != "" {
+			s += " <- " + c.From
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
 // readTree returns every file under dir that Save writes, by relative path.
 func readTree(t *testing.T, fsys fs.FS) map[string]string {
 	t.Helper()
@@ -62,11 +75,12 @@ func TestExample_ValidatesWithoutErrors(t *testing.T) {
 func TestExample_RoundTripsByteForByte(t *testing.T) {
 	p, tree := loadExample(t)
 
-	ch, err := Plan(p, newMemFS(tree), testIDs())
+	ch, err := Plan(p, newMemFS(tree))
 	require.NoError(t, err)
 	assert.True(t, ch.Empty(), "unchanged project should write nothing: %+v", ch)
 
 	p, _ = loadExample(t)
+	p.Detach()
 	empty := newMemFS(nil)
 	_, err = Save(p, empty, testIDs())
 	require.NoError(t, err)
@@ -90,7 +104,14 @@ func TestSave_MintsIdentityOnceThenIsStable(t *testing.T) {
 	require.NoError(t, err)
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
-	assert.Equal(t, []string{"contexts/sales/objects/x.yaml", "contexts/sales/objects/y.yaml"}, ch.Removes)
+	assert.Equal(t, []string{
+		"update contexts/sales/context.yaml",
+		"move contexts/sales/objects/cart-line.yaml <- contexts/sales/objects/y.yaml",
+		"move contexts/sales/objects/cart.yaml <- contexts/sales/objects/x.yaml",
+		"update domainforge.yaml",
+		"create glossary.yaml",
+		"create requirements.yaml",
+	}, ops(ch))
 	assert.Equal(t, []string{
 		"contexts/sales/context.yaml", "contexts/sales/objects/cart-line.yaml", "contexts/sales/objects/cart.yaml",
 		"domainforge.yaml", "glossary.yaml", "requirements.yaml",
@@ -142,7 +163,7 @@ func TestExample_ApplyDocumentMatchesTheFiles(t *testing.T) {
 // stripIdentity clears identity, meta and positions, leaving what people
 // write.
 func stripIdentity(p *Project) *Project {
-	p.ID, p.URI, p.Pos = "", "", Pos{}
+	p.ID, p.URI, p.Pos, p.loaded = "", "", Pos{}, nil
 	for _, t := range p.Glossary {
 		t.ID, t.URI, t.Pos = "", "", Pos{}
 	}

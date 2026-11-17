@@ -12,6 +12,7 @@ const (
 	CodeStaleName   = "meta.stale_name"
 	CodeDangling    = "meta.dangling"
 	CodeDuplicateID = "meta.duplicate_id"
+	CodeInvalidID   = "meta.invalid_id"
 )
 
 const fmtHint = "domainforge fmt"
@@ -111,12 +112,15 @@ func (r *Resolution) index() {
 	lost := losers(cs)
 	for _, c := range cs {
 		switch {
+		case *c.id == "" && Fragment(c.uri) != "":
+			r.warn(CodeInvalidID, c.pos, c.elem,
+				fmt.Sprintf("%s has the identity %q, which is not a ULID; it gets a new one on the next write", c.what, Fragment(c.uri)), fmtHint)
 		case *c.id == "":
 		case lost[c.id]:
-			r.warn(CodeDuplicateID, c.pos, c.what,
+			r.warn(CodeDuplicateID, c.pos, c.elem,
 				fmt.Sprintf("%s has the identity %s, which another element already has (a copied file?); it gets a new one on the next write", c.what, *c.id), fmtHint)
 		default:
-			r.byID[*c.id] = c.elem
+			r.byID[*c.id] = c.ref
 		}
 	}
 	for _, c := range r.p.Contexts {
@@ -215,6 +219,13 @@ func (r *Resolution) resolveObjectRefs(c *Context, o *Object) {
 			continue
 		}
 		if e, ok := r.byID[Fragment(uri)]; ok && Fragment(uri) != "" && e.obj != nil && e.field == nil {
+			// An unqualified name is local to the context. When its fragment
+			// points into another context (a copied context) and the name
+			// exists here, the local element wins; the write corrects refs.
+			if _, _, qualified := cutQualified(n.name); !qualified && byName != nil && e.ctx != c {
+				res[n.name] = refResult[*Object]{target: byName}
+				continue
+			}
 			stale := e.obj != byName
 			if stale {
 				r.warn(CodeStaleName, n.pos, n.elem,

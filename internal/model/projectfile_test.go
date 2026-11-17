@@ -51,8 +51,8 @@ db:
 	require.NoError(t, err)
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
-	for _, w := range ch.Writes {
-		assert.NotEqual(t, ProjectFile, w.Path)
+	for _, c := range ch.Files {
+		assert.NotEqual(t, ProjectFile, c.Path)
 	}
 	assert.Equal(t, spaced, string(fsys.files[ProjectFile]))
 }

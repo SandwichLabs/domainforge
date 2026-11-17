@@ -6,6 +6,7 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
@@ -44,9 +45,8 @@ type Options struct {
 func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem {
 	r := Resolve(p)
 	v := &validator{p: p, r: r, probs: []contract.Problem{}}
-	v.probs = append(v.probs, layoutProblems(p)...)
+	v.probs = append(v.probs, blockingProblems(p)...)
 	v.checkProject()
-	v.checkIdentifiers()
 	v.checkValues()
 	for _, c := range p.Contexts {
 		v.checkRelations(c)
@@ -59,6 +59,7 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 	v.checkGlossary()
 	v.checkSchema(ctx, opts.Schema)
 	v.probs = append(v.probs, r.Problems()...)
+	v.probs = append(v.probs, p.notes...)
 	return v.probs
 }
 
@@ -114,73 +115,115 @@ func fieldLoc(c *Context, o *Object, f *Field) string {
 
 func ctxLoc(c *Context) string { return location(orFile(c.Pos, ContextFile(c)), c.Name) }
 
-// layoutProblems are the problems that stop Save: two elements that would
-// share a file or a meta key, a name that gives no file name, or a reserved
-// context name.
-func layoutProblems(p *Project) []contract.Problem {
-	var probs []contract.Problem
-	dup := func(loc, format string, args ...any) {
-		probs = append(probs, contract.Problem{
-			Code: CodeDuplicateName, Severity: contract.SeverityError, Message: fmt.Sprintf(format, args...), Location: loc,
-		})
-	}
-	empty := func(loc, what string) {
-		probs = append(probs, contract.Problem{
-			Code: CodeInvalidName, Severity: contract.SeverityError, Message: what + " has no name", Location: loc,
-		})
-	}
+// blockingProblems are the problems that stop Plan: two elements that would
+// share a file or a meta key, a name that gives no file name or cannot be
+// written in a type, a reserved name, or text that is not UTF-8.
+func blockingProblems(p *Project) []contract.Problem {
+	b := &blocker{}
 	ctxFiles := map[string]string{}
 	for _, c := range p.Contexts {
+		loc := ctxLoc(c)
 		switch {
-		case Kebab(c.Name) == "":
-			empty(ctxLoc(c), "a context")
+		case b.name(loc, "a context", c.Name):
 		case IsReservedContextName(c.Name):
-			probs = append(probs, reservedProblem(c.Name, orFile(c.Pos, ContextFile(c))))
+			b.probs = append(b.probs, reservedProblem(c.Name, orFile(c.Pos, ContextFile(c))))
 		case ctxFiles[Kebab(c.Name)] != "":
-			dup(ctxLoc(c), "contexts %s and %s share the directory %s", ctxFiles[Kebab(c.Name)], c.Name, ContextDir(c))
+			b.dup(loc, "contexts %s and %s share the directory %s", ctxFiles[Kebab(c.Name)], c.Name, ContextDir(c))
 		default:
 			ctxFiles[Kebab(c.Name)] = c.Name
 		}
+		b.text(loc, "context "+c.Name, c.Name, c.Description)
+		for _, r := range c.Relations {
+			b.text(loc, "a relation of "+c.Name, r.To, r.Kind, r.Role, r.Note)
+		}
 		objFiles := map[string]string{}
 		for _, o := range c.Objects {
-			switch k := Kebab(o.Name); {
-			case k == "":
-				empty(objLoc(c, o), "an object in "+c.Name)
-			case objFiles[k] != "":
-				dup(objLoc(c, o), "objects %s and %s in %s share the file %s", objFiles[k], o.Name, c.Name, ObjectFile(c, o))
-			default:
-				objFiles[k] = o.Name
-			}
-			seen := map[string]bool{}
-			for _, f := range o.Fields {
-				switch {
-				case f.Name == "":
-					empty(fieldLoc(c, o, f), "a field of "+o.Name)
-				case seen[f.Name]:
-					dup(fieldLoc(c, o, f), "%s has two fields named %s", o.Name, f.Name)
-				}
-				seen[f.Name] = true
-			}
+			b.object(c, o, objFiles)
 		}
 	}
 	terms := map[string]bool{}
 	for _, t := range p.Glossary {
+		loc := location(orFile(t.Pos, GlossaryFile), t.Name)
 		switch {
-		case t.Name == "":
-			empty(location(orFile(t.Pos, GlossaryFile), ""), "a glossary term")
+		case strings.TrimSpace(t.Name) == "":
+			b.add(CodeInvalidName, loc, "a glossary term has no name")
 		case terms[t.Name]:
-			dup(location(orFile(t.Pos, GlossaryFile), t.Name), "the glossary has two terms named %s", t.Name)
+			b.dup(loc, "the glossary has two terms named %s", t.Name)
 		}
 		terms[t.Name] = true
+		b.text(loc, "term "+t.Name, append(append([]string{t.Name, t.Definition}, t.Synonyms...), t.Forbidden...)...)
 	}
 	reqs := map[string]bool{}
 	for _, q := range p.Requirements {
+		loc := location(orFile(q.Pos, RequirementsFile), q.ID)
 		if reqs[q.ID] {
-			dup(location(orFile(q.Pos, RequirementsFile), q.ID), "two requirements have the ID %s", q.ID)
+			b.dup(loc, "two requirements have the ID %s", q.ID)
 		}
 		reqs[q.ID] = true
+		b.text(loc, "requirement "+q.ID, append([]string{q.ID, q.Title, q.Status, q.Body}, q.Acceptance...)...)
 	}
-	return probs
+	b.text(location(orFile(p.Pos, ProjectFile), "project"), "the project", p.Name, p.Namespace, p.SchemaorgVersion)
+	return b.probs
+}
+
+type blocker struct{ probs []contract.Problem }
+
+func (b *blocker) add(code, loc, format string, args ...any) {
+	b.probs = append(b.probs, contract.Problem{
+		Code: code, Severity: contract.SeverityError, Message: fmt.Sprintf(format, args...), Location: loc,
+	})
+}
+
+func (b *blocker) dup(loc, format string, args ...any) {
+	b.add(CodeDuplicateName, loc, format, args...)
+}
+
+// name reports an empty or non-identifier name and whether it did.
+func (b *blocker) name(loc, what, name string) bool {
+	switch {
+	case name == "":
+		b.add(CodeInvalidName, loc, "%s has no name", what)
+	case !IsIdentifier(name):
+		b.add(CodeInvalidName, loc, "%s name %q is not an identifier: start with an ASCII letter and use only ASCII letters, digits and underscores", what, name)
+	default:
+		return false
+	}
+	return true
+}
+
+// text reports strings that are not valid UTF-8.
+func (b *blocker) text(loc, what string, vals ...string) {
+	for _, v := range vals {
+		if !utf8.ValidString(v) {
+			b.add(CodeInvalid, loc, "%s has text that is not valid UTF-8: %q", what, v)
+			return
+		}
+	}
+}
+
+func (b *blocker) object(c *Context, o *Object, files map[string]string) {
+	loc := objLoc(c, o)
+	switch k := Kebab(o.Name); {
+	case b.name(loc, "an object in "+c.Name, o.Name):
+	case IsReservedObjectName(o.Name):
+		b.add(CodeReservedName, loc, "the object name %q is reserved: it would read as a field type", o.Name)
+	case files[k] != "":
+		b.dup(loc, "objects %s and %s in %s share the file %s", files[k], o.Name, c.Name, ObjectFile(c, o))
+	default:
+		files[k] = o.Name
+	}
+	b.text(loc, "object "+o.Name, append([]string{o.Name, o.Kind, o.Aggregate, o.Description, o.Schema}, o.Requirements...)...)
+	seen := map[string]bool{}
+	for _, f := range o.Fields {
+		floc := fieldLoc(c, o, f)
+		switch {
+		case b.name(floc, "a field of "+o.Name, f.Name):
+		case seen[f.Name]:
+			b.dup(floc, "%s has two fields named %s", o.Name, f.Name)
+		}
+		seen[f.Name] = true
+		b.text(floc, "field "+o.Name+"."+f.Name, append([]string{f.Name, f.Type, f.Description, f.Schema}, f.Enum...)...)
+	}
 }
 
 func (v *validator) checkProject() {
@@ -191,33 +234,31 @@ func (v *validator) checkProject() {
 	switch ns := v.p.Namespace; {
 	case ns == "":
 		v.add(CodeInvalid, contract.SeverityError, loc, "", "the project has no namespace (the URI authority, e.g. com.example.checkout)")
-	case strings.ContainsAny(ns, "/#?@: \t"):
-		v.add(CodeInvalid, contract.SeverityError, loc, "", "the namespace %q must be a URI authority: no /, #, ?, @, : or spaces", ns)
+	case !IsNamespace(ns):
+		v.add(CodeInvalid, contract.SeverityError, loc, "", "the namespace %q must be reverse-DNS style, like com.example.checkout: two or more dot-separated labels of letters, digits and hyphens", ns)
 	}
 }
 
-// checkIdentifiers flags names that cannot be written in a field type or
-// used as a JSON property. Empty names are a layout problem.
-func (v *validator) checkIdentifiers() {
-	bad := func(loc, what, name string) {
-		v.add(CodeInvalidName, contract.SeverityError, loc, "",
-			"%s name %q must start with a letter and contain only letters, digits and underscores", what, name)
+// IsNamespace reports whether ns is a reverse-DNS style namespace: two or
+// more dot-separated labels of ASCII letters, digits and hyphens, none
+// empty or starting or ending with a hyphen.
+func IsNamespace(ns string) bool {
+	labels := strings.Split(ns, ".")
+	if len(labels) < 2 {
+		return false
 	}
-	for _, c := range v.p.Contexts {
-		if c.Name != "" && !IsIdentifier(c.Name) {
-			bad(ctxLoc(c), "context", c.Name)
+	for _, l := range labels {
+		if l == "" || l[0] == '-' || l[len(l)-1] == '-' {
+			return false
 		}
-		for _, o := range c.Objects {
-			if o.Name != "" && !IsIdentifier(o.Name) {
-				bad(objLoc(c, o), "object", o.Name)
-			}
-			for _, f := range o.Fields {
-				if f.Name != "" && !IsIdentifier(f.Name) {
-					bad(fieldLoc(c, o, f), "field", f.Name)
-				}
+		for i := range len(l) {
+			c := l[i]
+			if (c < 'a' || c > 'z') && (c < 'A' || c > 'Z') && (c < '0' || c > '9') && c != '-' {
+				return false
 			}
 		}
 	}
+	return true
 }
 
 // checkValues checks the closed vocabularies: object kinds, relation kinds
@@ -282,7 +323,7 @@ func (v *validator) checkFieldTypes(c *Context, o *Object) {
 		case target == nil:
 			v.add(CodeUnknownType, contract.SeverityError, loc, "", "%s.%s: type %s is neither a primitive nor an object in %s%s",
 				o.Name, f.Name, f.Type, c.Name, v.elsewhere(c, t))
-		case !t.Ref && target.Kind == KindAggregate:
+		case !t.Ref && o.Kind == KindAggregate && target.Kind == KindAggregate:
 			v.add(CodeAggregateByValue, contract.SeverityWarning, loc, "", "%s.%s embeds the aggregate %s; reference it by identity instead (type: %s)",
 				o.Name, f.Name, target.Name, FieldType{List: t.List, Ref: true, Context: t.Context, Name: t.Name})
 		}
@@ -311,6 +352,8 @@ func (v *validator) checkDDD(c *Context, o *Object) {
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, "", "the entity %s has no aggregate: set aggregate: to the aggregate that owns it", o.Name)
 		case t == nil:
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, "", "the entity %s names the aggregate %s, which is not an object in %s", o.Name, o.Aggregate, c.Name)
+		case v.r.ContextOf(t) != c:
+			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, "", "the entity %s names %s as its aggregate, which is in %s; an entity belongs to an aggregate in its own context", o.Name, o.Aggregate, v.r.ContextOf(t).Name)
 		case t.Kind != KindAggregate:
 			v.add(CodeEntityWithoutAggregate, contract.SeverityWarning, loc, "", "the entity %s names %s as its aggregate, but %s is a %s", o.Name, o.Aggregate, t.Name, t.Kind)
 		}

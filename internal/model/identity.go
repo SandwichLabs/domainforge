@@ -1,10 +1,22 @@
 package model
 
+import (
+	"fmt"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// CodeMissingID is the problem code for Plan given an element without an
+// identity: a caller bug (call AssignIDs first; Save does).
+const CodeMissingID = "model.missing_id"
+
 // claim is one element's hold on an identity (a URI fragment).
 type claim struct {
 	id   *string
-	elem element
-	what string
+	uri  string // the meta URI it was read with, if any
+	ref  element
+	what string // "object Order", for messages
+	elem string // "Order.id", for locations
 	pos  Pos
 	// fits is true when the element's own meta URI path still matches it.
 	// A copied file keeps the original's URI, so its path names the
@@ -15,22 +27,22 @@ type claim struct {
 // claims lists every element's identity in a fixed order: the project, then
 // each context, its objects and their fields, then the glossary.
 func claims(p *Project) []claim {
-	out := []claim{{id: &p.ID, what: "the project", pos: p.Pos, fits: true}}
+	out := []claim{{id: &p.ID, uri: p.URI, what: "the project", elem: "project", pos: p.Pos, fits: true}}
 	for _, c := range p.Contexts {
 		ctxPath := Kebab(c.Name)
-		out = append(out, claim{&c.ID, element{ctx: c}, "context " + c.Name, c.Pos, uriPath(c.URI) == ctxPath})
+		out = append(out, claim{&c.ID, c.URI, element{ctx: c}, "context " + c.Name, c.Name, c.Pos, uriPath(c.URI) == ctxPath})
 		for _, o := range c.Objects {
-			objPath := ctxPath + "/" + o.Name
-			fits := uriPath(o.URI) == objPath
-			out = append(out, claim{&o.ID, element{ctx: c, obj: o}, "object " + o.Name, o.Pos, fits})
+			fits := uriPath(o.URI) == ctxPath+"/"+o.Name
+			out = append(out, claim{&o.ID, o.URI, element{ctx: c, obj: o}, "object " + o.Name, o.Name, o.Pos, fits})
 			for _, f := range o.Fields {
 				// Fields go with their object: meta.fields is keyed by name.
-				out = append(out, claim{&f.ID, element{ctx: c, obj: o, field: f}, "field " + o.Name + "." + f.Name, f.Pos, fits})
+				out = append(out, claim{&f.ID, f.URI, element{ctx: c, obj: o, field: f},
+					"field " + o.Name + "." + f.Name, o.Name + "." + f.Name, f.Pos, fits})
 			}
 		}
 	}
 	for _, t := range p.Glossary {
-		out = append(out, claim{&t.ID, element{term: t}, "term " + t.Name, t.Pos, true})
+		out = append(out, claim{&t.ID, t.URI, element{term: t}, "term " + t.Name, t.Name, t.Pos, true})
 	}
 	return out
 }
@@ -57,4 +69,52 @@ func losers(cs []claim) map[*string]bool {
 		}
 	}
 	return out
+}
+
+// AssignIDs gives a new ULID from ids to every element that has none, whose
+// identity is not a ULID, or whose identity another element keeps (a copied
+// file). Elements that already have a sound identity keep it. ids may be nil
+// when nothing needs one; otherwise a nil ids is a model.missing_id error.
+func AssignIDs(p *Project, ids IDs) error {
+	cs := claims(p)
+	lost := losers(cs)
+	for _, c := range cs {
+		if IsULID(*c.id) && !lost[c.id] {
+			continue
+		}
+		if ids == nil {
+			return missingID(c, "no identity source was given")
+		}
+		id, err := ids.NewID()
+		if err != nil {
+			return &contract.Error{Exit: contract.ExitInternal, Err: err, Problems: []contract.Problem{{
+				Code: CodeMissingID, Severity: contract.SeverityError, Message: "mint an identity: " + err.Error(),
+			}}}
+		}
+		*c.id = id
+	}
+	return nil
+}
+
+// checkIDs is Plan's precondition: every element has its own ULID.
+func checkIDs(p *Project) error {
+	cs := claims(p)
+	lost := losers(cs)
+	for _, c := range cs {
+		switch {
+		case !IsULID(*c.id):
+			return missingID(c, "it has no identity")
+		case lost[c.id]:
+			return missingID(c, "another element has the same identity")
+		}
+	}
+	return nil
+}
+
+func missingID(c claim, why string) *contract.Error {
+	return &contract.Error{Exit: contract.ExitInternal, Problems: []contract.Problem{{
+		Code: CodeMissingID, Severity: contract.SeverityError,
+		Message:  fmt.Sprintf("%s cannot be written: %s; call model.AssignIDs first (Save does)", c.what, why),
+		Location: location(c.pos, c.elem),
+	}}}
 }

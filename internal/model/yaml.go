@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"fmt"
+	"io"
 	"slices"
 	"strconv"
 	"strings"
@@ -47,12 +48,28 @@ func (d decoder) fail(n *yaml.Node, format string, args ...any) {
 }
 
 // parse returns the document's root node, or nil for an empty document or a
-// syntax error (which it records).
+// syntax error (which it records). A second document in the file is an
+// error: a write would drop it.
 func (d decoder) parse(data []byte) *yaml.Node {
+	dec := yaml.NewDecoder(bytes.NewReader(data))
 	var doc yaml.Node
-	if err := yaml.Unmarshal(data, &doc); err != nil {
-		d.yamlError(err)
+	if err := dec.Decode(&doc); err != nil {
+		if !errors.Is(err, io.EOF) {
+			d.yamlError(err)
+		}
 		return nil
+	}
+	var extra yaml.Node
+	switch err := dec.Decode(&extra); {
+	case errors.Is(err, io.EOF):
+	case err != nil:
+		d.yamlError(err)
+	default:
+		at := &extra
+		if len(extra.Content) > 0 {
+			at = extra.Content[0]
+		}
+		d.fail(at, "holds more than one YAML document; a project file has exactly one")
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
 		return nil
@@ -170,12 +187,39 @@ func (d decoder) strMap(n *yaml.Node, what string) map[string]string {
 
 // Encoding. Model files are built as yaml.Node trees so key order is fixed
 // and meta maps keep file order; every string is tagged !!str so values such
-// as "30.1", "true" or "no" are quoted and read back as strings.
+// as "30.1", "true" or "~" are quoted and read back as strings.
 
 const metaComment = "written by DomainForge; do not edit"
 
 func strNode(v string) *yaml.Node {
-	return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
+	n := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!str", Value: v}
+	if needsDoubleQuotes(v) {
+		n.Style = yaml.DoubleQuotedStyle
+	}
+	return n
+}
+
+// needsDoubleQuotes picks the escaped style for strings the default styles
+// would mangle or another reader would misread:
+//   - yes, no, on, off, y and n, which YAML 1.1 readers take as booleans;
+//   - control characters other than newline (tab, carriage return), and the
+//     Unicode line breaks U+0085, U+2028 and U+2029, which plain and block
+//     scalars cannot carry faithfully;
+//   - multi-line text whose first line starts with a space or tab, which a
+//     literal block would read as indentation.
+func needsDoubleQuotes(v string) bool {
+	switch strings.ToLower(v) {
+	case "y", "n", "yes", "no", "on", "off":
+		return true
+	}
+	for _, r := range v {
+		switch {
+		case r == '\n':
+		case r < 0x20, r == 0x7f, r == 0x85, r == 0x2028, r == 0x2029, r == 0xfeff:
+			return true
+		}
+	}
+	return strings.Contains(v, "\n") && (strings.HasPrefix(v, " ") || strings.HasPrefix(v, "\t"))
 }
 
 func mapNode() *yaml.Node { return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"} }

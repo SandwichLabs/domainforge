@@ -1,9 +1,11 @@
 package model
 
 import (
-	"fmt"
+	"bytes"
 
 	"go.yaml.in/yaml/v3"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
 // domainforge.yaml is shared with the tool config layer (internal/config):
@@ -14,26 +16,29 @@ import (
 // indentation and drop blank lines.
 
 // renderProjectFile returns domainforge.yaml as it should be for p, given
-// its current bytes (nil when it does not exist).
+// its current bytes (nil when it does not exist). A current file that is
+// not one YAML mapping is a model.parse_error.
 func renderProjectFile(current []byte, p *Project) ([]byte, error) {
 	p.URI = ProjectURI(p)
+	p.Pos = Pos{File: ProjectFile}
 	want := []kv{
 		{"name", p.Name}, {"namespace", p.Namespace}, {"schemaorg_version", p.SchemaorgVersion},
 	}
-	var doc yaml.Node
-	if len(current) > 0 {
-		if err := yaml.Unmarshal(current, &doc); err != nil {
-			return nil, fmt.Errorf("read %s: %w", ProjectFile, err)
-		}
+	doc, err := parseProjectFile(current)
+	if err != nil {
+		return nil, err
 	}
-	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
-		doc = yaml.Node{Kind: yaml.DocumentNode, Content: []*yaml.Node{mapNode()}}
+	var keep []byte
+	if len(doc.Content) == 0 {
+		// Empty, or comments only (yaml.v3 drops those): keep the text
+		// above a new mapping.
+		if len(bytes.TrimSpace(current)) > 0 {
+			keep = append(bytes.TrimRight(current, "\n"), '\n')
+		}
+		doc.Content = []*yaml.Node{mapNode()}
 		current = nil
 	}
 	root := doc.Content[0]
-	if root.Kind != yaml.MappingNode {
-		return nil, fmt.Errorf("%s: the top level must be a mapping", ProjectFile)
-	}
 	projIdx := keyIndex(root, "project")
 	metaIdx := keyIndex(root, "meta")
 	if current != nil && projIdx >= 0 && metaIdx >= 0 &&
@@ -61,7 +66,38 @@ func renderProjectFile(current []byte, p *Project) ([]byte, error) {
 		metaIdx = at
 	}
 	setScalar(ensureMapping(root, metaIdx), "uri", p.URI)
-	return encode(&doc)
+	out, err := encode(doc)
+	if err != nil {
+		return nil, err
+	}
+	return append(keep, out...), nil
+}
+
+// parseProjectFile reads domainforge.yaml as a single document whose top
+// level is a mapping. It returns a document node (possibly with no content,
+// for an empty or comment-only file); anything else is a *contract.Error.
+func parseProjectFile(data []byte) (*yaml.Node, error) {
+	var probs []contract.Problem
+	d := decoder{file: ProjectFile, probs: &probs}
+	root := d.parse(data)
+	if root != nil && root.Kind != yaml.MappingNode {
+		d.fail(root, "the top level must be a mapping")
+	}
+	if len(probs) > 0 {
+		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+	}
+	var doc yaml.Node
+	if len(data) > 0 {
+		if err := yaml.Unmarshal(data, &doc); err != nil {
+			return nil, &contract.Error{Exit: contract.ExitInvalid, Err: err, Problems: []contract.Problem{{
+				Code: CodeParseError, Severity: contract.SeverityError, Location: ProjectFile, Message: err.Error(),
+			}}}
+		}
+	}
+	if doc.Kind != yaml.DocumentNode {
+		doc = yaml.Node{Kind: yaml.DocumentNode}
+	}
+	return &doc, nil
 }
 
 type kv struct{ key, val string }

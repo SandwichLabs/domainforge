@@ -58,13 +58,14 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 	p, err := model.Load(src)
 	require.NoError(t, err)
 
+	p.Detach() // written to another directory
 	dir := t.TempDir()
 	dst, err := Open(dir)
 	require.NoError(t, err)
 	t.Cleanup(func() { _ = dst.Close() })
 	ch, err := model.Save(p, dst, model.SystemULIDs())
 	require.NoError(t, err)
-	assert.Len(t, ch.Writes, 11)
+	assert.Len(t, ch.Files, 11)
 
 	require.NoError(t, fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || name == "model.yaml" {
@@ -78,12 +79,46 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 		return nil
 	}))
 
-	p.Contexts[1].Name = "Billing"
-	model.RewriteStaleNames(p)
-	_, err = model.Save(p, dst, model.SystemULIDs())
+	require.NoError(t, model.RenameContext(p, p.Contexts[1], "Billing"))
+	require.NoError(t, model.RenameObject(p, p.Contexts[0].Objects[1], "Amount")) // Money
+	ch, err = model.Save(p, dst, model.SystemULIDs())
 	require.NoError(t, err)
 	_, err = os.Stat(filepath.Join(dir, "contexts", "payments"))
-	assert.ErrorIs(t, err, fs.ErrNotExist)
+	assert.ErrorIs(t, err, fs.ErrNotExist, "the emptied context directory is removed")
 	_, err = os.Stat(filepath.Join(dir, "contexts", "billing", "objects", "payment.yaml"))
 	assert.NoError(t, err)
+	_, err = os.Stat(filepath.Join(dir, "contexts", "ordering", "objects", "money.yaml"))
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+	moves := 0
+	for _, c := range ch.Files {
+		if c.Op == model.OpMove {
+			moves++
+		}
+	}
+	assert.Equal(t, 3, moves)
+	entries, err := os.ReadDir(filepath.Join(dir, "contexts", "ordering", "objects"))
+	require.NoError(t, err)
+	for _, e := range entries {
+		assert.NotContains(t, e.Name(), ".tmp", "no temporary files left")
+	}
+
+	again, err := model.Load(dst)
+	require.NoError(t, err)
+	ch, err = model.Save(again, dst, model.SystemULIDs())
+	require.NoError(t, err)
+	assert.True(t, ch.Empty())
+}
+
+func TestOSFiles_RenameReplacesItsTarget(t *testing.T) {
+	f, err := Open(t.TempDir())
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	require.NoError(t, f.WriteFile("a/x.yaml", []byte("old")))
+	require.NoError(t, f.WriteFile("a/.x.yaml.tmp", []byte("new")))
+	require.NoError(t, f.Rename("a/.x.yaml.tmp", "a/x.yaml"))
+	got, err := f.ReadFile("a/x.yaml")
+	require.NoError(t, err)
+	assert.Equal(t, "new", string(got))
+	require.NoError(t, f.Remove("a/x.yaml"))
+	require.NoError(t, f.Remove("a"))
 }

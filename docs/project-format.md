@@ -45,9 +45,12 @@ spec/                          the project root (any directory)
 - **`glossary` and `requirements` are reserved.** They are URI path
   segments, so no context may be named either (in any case, after
   kebab-casing): reading or creating one is a `model.reserved_name` error.
-- **Context, object and field names are identifiers**: a letter, then
-  letters, digits or underscores. They appear in field types and become JSON
-  property names. Term names are free text.
+- **Context, object and field names are identifiers**: an ASCII letter,
+  then ASCII letters, digits or underscores. They appear in field types,
+  become JSON property names and give file names (kebab-case is ASCII-only).
+  A write refuses any other name (`model.invalid_name`). Objects may not be
+  named after a primitive type, `ref` or `list` (`model.reserved_name`).
+  Term names are free text.
 - **What people write is names only.** Types, references, relations and
   aggregates name things (`ref Customer`). Identity is kept out of the way, in
   the reserved `meta:` section at the end of each file (see
@@ -92,6 +95,8 @@ df://com.example.checkout/requirements/REQ-001
   `…/Order#…`), so the original keeps its identity whatever the copy's file
   is called; when that does not decide it, the first in directory order
   keeps it.
+- **A fragment that is not a ULID** (edited by hand) counts as no identity:
+  `validate` warns `meta.invalid_id` and the next write mints a new one.
 
 ```yaml
 # contexts/ordering/objects/order.yaml
@@ -232,7 +237,13 @@ meta:
 References are written as names and resolved through `meta.refs` (see
 [System metadata](#system-metadata-meta)). An unqualified name resolves in
 the object's own context only; cross-context references use `Context.Name`
-(`ref Payments.Payment`).
+(`ref Payments.Payment`). Because an unqualified name is context-local, a
+`meta.refs` fragment that points into another context does not override it:
+if the name exists in the object's own context, that element wins (this is
+what a copied context looks like) and the next write corrects the entry.
+Only when the name does not exist locally does the fragment decide (a hand
+rename). An entity's `aggregate:` must name an aggregate in its own context;
+anything else is `ddd.entity_without_aggregate`.
 
 ## glossary.yaml
 
@@ -268,12 +279,33 @@ Model files are machine-formatted. Every DomainForge write produces the same
 bytes for the same model: keys in the fixed orders above, lists in model
 order, `meta:` last (its key carries the comment `# written by DomainForge;
 do not edit`), two-space indentation, no line wrapping, no timestamps.
-Strings that YAML would read as another type (`"30.1"`, `"true"`) are
-quoted. A file whose bytes would not change is not written, and a write
-removes the files of renamed or removed contexts and objects, and any
-directory that leaves empty. On a case-insensitive disk a file whose name
-changes only in case (`contexts/Ordering/` for `Ordering`) is removed before
-it is rewritten, so it is never lost; the directory keeps its old case.
+Strings that YAML would read as another type (`"30.1"`, `"true"`, and
+`yes`, `no`, `on`, `off`, `y`, `n`, which YAML 1.1 readers take as
+booleans) are quoted; text with tabs, carriage returns, other control
+characters or Unicode line breaks, or multi-line text starting with a space
+or tab, is written double-quoted with escapes. Every file is parsed back and
+compared with the model before anything is written; a mismatch is
+`model.render_mismatch` (exit 70, a bug) and nothing is written.
+
+A write changes only what it must, and never loses work:
+
+- **Only changed files are written**, each to a temporary file in the same
+  directory (`.order.yaml.tmp`) that is then renamed over the real one, so a
+  crash leaves the old file or the new one. All writes happen before any
+  removal.
+- **A renamed context or object moves**: its new file is written, then its
+  old file is removed, then any directory that leaves empty.
+- **Only files the project was loaded from are removed.** A write compares
+  each file it would replace or remove with the bytes it was loaded from, and
+  stops with `model.conflict` (exit 5, nothing written) when one changed or
+  was deleted since, when it would overwrite a file it never loaded, or when
+  a context or object file it never loaded has appeared in a context it
+  writes to. A model built in memory (`init`) has loaded nothing: it may
+  create files but not overwrite them. `domainforge.yaml` is merged into
+  rather than overwritten, unless it already holds another `project:`.
+- **Case-insensitive disks** (macOS): when `contexts/ordering/…` is found as
+  `contexts/Ordering/…`, the file is updated in place; the directory keeps
+  its case and is never removed and re-created.
 
 - **Comments in model files are not kept.** `context.yaml`, object files,
   `glossary.yaml` and `requirements.yaml` are rewritten from the model, so
@@ -281,10 +313,13 @@ it is rewritten, so it is never lost; the directory keeps its old case.
   Put prose in `description:`, `note:`, `definition:` or `body:`.
   `domainforge.yaml` is the exception (above).
 - **Reading is strict.** An unknown key (a typo such as `requried:`), a
-  repeated key or a value of the wrong shape is a `model.parse_error` with a
-  `file:line` location, because a write would otherwise drop it silently.
-  Every broken file is reported at once, and nothing is written until all of
-  them read.
+  repeated key, a value of the wrong shape, invalid UTF-8, or a second YAML
+  document in the file (`---`) is a `model.parse_error` with a `file:line`
+  location, because a write would otherwise drop it silently. Every broken
+  file is reported at once, and nothing is written until all of them read.
+  A file that exists but cannot be read is `project.unreadable` (exit 4).
+- **Only `.yaml` files directly in `objects/` are objects.** A `.yml` file
+  or a directory there is reported as `model.ignored_file` (info).
 - **Hand edits are welcome otherwise.** Inline (flow) and block styles, any
   key order and missing `meta:` sections all read; the next write
   normalises them.
@@ -332,14 +367,14 @@ yet written have no line. Phase 2 checks:
 |---|---|---|
 | `model.duplicate_name` | error | two objects, contexts, fields of one object, terms or requirement IDs share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
 | `model.invalid_name` | error | a context, object or field name is empty or not an identifier |
-| `model.reserved_name` | error | a context is named `glossary` or `requirements` |
-| `model.invalid` | error | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status; or a missing project name or namespace |
+| `model.reserved_name` | error | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
+| `model.invalid` | error | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 |
 | `model.unknown_type` | error | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | a relation or a qualified reference names a missing context |
 | `model.schema_unknown` | error | a `schema:` mapping is not in the pinned schema.org database |
 | `model.schema_unchecked` | warning | the mappings could not be checked (no database installed, or it failed); reported once |
-| `ddd.entity_without_aggregate` | warning | an entity with no owning aggregate, or whose `aggregate:` names a missing object or one that is not an aggregate |
-| `ddd.aggregate_by_value` | warning | an aggregate embeds another aggregate instead of `ref` |
+| `ddd.entity_without_aggregate` | warning | an entity with no owning aggregate, or whose `aggregate:` names a missing object, an object in another context, or one that is not an aggregate |
+| `ddd.aggregate_by_value` | warning | an aggregate embeds another aggregate instead of `ref` (other kinds may embed one) |
 | `ddd.value_object_identity` | warning | a value object has an `identity` field |
 | `glossary.forbidden_synonym` | warning | an object or field name is a forbidden synonym |
 | `glossary.missing_term` | info | an aggregate's name is not in the glossary |
@@ -347,12 +382,17 @@ yet written have no line. Phase 2 checks:
 | `meta.stale_name` | warning | a name in a reference or URI path no longer matches the element its fragment points to (a hand rename); the fix rewrites the name |
 | `meta.dangling` | warning | a `meta` fragment points to an element that no longer exists; the name is resolved instead |
 | `meta.duplicate_id` | warning | two elements carry the same fragment (a copied file); the copy gets a new ULID on the next write |
+| `meta.invalid_id` | warning | a `meta` fragment is not a ULID; the element gets a new one on the next write |
+| `model.ignored_file` | info | a `.yml` file or a directory in `objects/` is not read |
 
 Reading a project can fail before validation with `model.parse_error`
-(exit 1, above), `model.reserved_name`, or `project.not_found` (exit 3: no
-`domainforge.yaml`, or one without `project:`). A write refuses (exit 1) a
-model with `model.duplicate_name`, `model.reserved_name` or an empty name,
-since its files would collide.
+(exit 1, above), `model.reserved_name`, `project.unreadable` (exit 4), or
+`project.not_found` (exit 3: no `domainforge.yaml`, or one without
+`project:`). A write refuses (exit 1) a model with `model.duplicate_name`,
+`model.invalid_name`, `model.reserved_name` or non-UTF-8 text, since its
+files would collide or not read back. Writes can also fail with
+`model.conflict` (exit 5, above), `project.write_failed` (exit 4), and, for
+library callers, `model.missing_id` or `model.render_mismatch` (exit 70).
 
 ## The checkout example
 

@@ -1,6 +1,8 @@
 package model
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io/fs"
@@ -12,56 +14,98 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
-// CodeReservedName is the problem code for a context named glossary or
-// requirements.
-const CodeReservedName = "model.reserved_name"
+// Problem codes raised while reading a project.
+const (
+	CodeReservedName = "model.reserved_name"
+	CodeIgnoredFile  = "model.ignored_file"
+	CodeUnreadable   = "project.unreadable"
+)
 
 // Load reads a whole project from fsys, whose root is the project root.
 //
 // Problems that stop the project being read (a missing domainforge.yaml,
 // YAML that does not parse, an unknown key, a reserved context name) come
 // back together as one *contract.Error, and no project is returned, so a
-// partly read model can never be saved over the files.
+// partly read model can never be saved over the files. A file that exists
+// but cannot be read is a project.unreadable error (exit 4).
+//
+// The project remembers each file it read and its hash, so Plan can refuse
+// to overwrite a file changed since, or remove one it never read.
 func Load(fsys fs.FS) (*Project, error) {
-	l := &loader{fsys: fsys}
+	l := &loader{fsys: fsys, hashes: map[string]string{}}
 	p, err := l.project()
 	if err != nil {
 		return nil, err
 	}
-	p.Glossary = l.glossary()
-	p.Requirements = l.requirements()
-	p.Contexts = l.contexts()
+	if p.Glossary, err = l.glossary(); err != nil {
+		return nil, err
+	}
+	if p.Requirements, err = l.requirements(); err != nil {
+		return nil, err
+	}
+	if p.Contexts, err = l.contexts(); err != nil {
+		return nil, err
+	}
 	if len(l.probs) > 0 {
 		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: l.probs}
 	}
+	p.loaded, p.notes = l.hashes, l.notes
 	return p, nil
 }
 
 type loader struct {
-	fsys  fs.FS
-	probs []contract.Problem
+	fsys   fs.FS
+	probs  []contract.Problem
+	notes  []contract.Problem
+	hashes map[string]string
 }
 
 func (l *loader) dec(file string) decoder { return decoder{file: file, probs: &l.probs} }
 
-// read returns a file's root node; ok is false when the file is missing.
-func (l *loader) read(file string) (root *yaml.Node, ok bool, err error) {
-	data, err := fs.ReadFile(l.fsys, file)
-	if errors.Is(err, fs.ErrNotExist) {
-		return nil, false, nil
+func hashOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// read returns a file's root node; found is false when it does not exist.
+func (l *loader) read(file string) (root *yaml.Node, found bool, err error) {
+	data, err := readOptional(l.fsys, file)
+	if err != nil || data == nil {
+		return nil, false, err
 	}
-	if err != nil {
-		return nil, false, fmt.Errorf("read %s: %w", file, err)
-	}
+	l.hashes[file] = hashOf(data)
 	return l.dec(file).parse(data), true, nil
 }
 
+func unreadable(what string, err error) *contract.Error {
+	return &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
+		Code: CodeUnreadable, Severity: contract.SeverityError,
+		Message: fmt.Sprintf("cannot read %s: %v", what, err), Location: what,
+	}}}
+}
+
+// readOptional returns a file's bytes, or nil when it does not exist. Any
+// other failure is a project.unreadable *contract.Error.
+func readOptional(fsys fs.FS, name string) ([]byte, error) {
+	data, err := fs.ReadFile(fsys, name)
+	if errors.Is(err, fs.ErrNotExist) {
+		return nil, nil
+	}
+	if err != nil {
+		return nil, unreadable(name, err)
+	}
+	if data == nil {
+		data = []byte{}
+	}
+	return data, nil
+}
+
 func (l *loader) project() (*Project, error) {
-	root, ok, err := l.read(ProjectFile)
+	root, found, err := l.read(ProjectFile)
 	if err != nil {
 		return nil, err
 	}
-	if !ok {
+	if !found {
 		return nil, notAProject("there is no " + ProjectFile + " here")
 	}
 	d := l.dec(ProjectFile)
@@ -69,10 +113,14 @@ func (l *loader) project() (*Project, error) {
 	if len(l.probs) > 0 {
 		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: l.probs}
 	}
-	pn := top["project"]
-	if pn == nil {
+	if top["project"] == nil {
 		return nil, notAProject(ProjectFile + " has no project: section")
 	}
+	return decodeProject(d, top), nil
+}
+
+func decodeProject(d decoder, top map[string]*yaml.Node) *Project {
+	pn := top["project"]
 	pv := d.mapping(pn, "project", "name", "namespace", "schemaorg_version")
 	mv := d.mapping(top["meta"], "meta", "uri")
 	p := &Project{
@@ -80,10 +128,19 @@ func (l *loader) project() (*Project, error) {
 		Namespace:        d.str(pv["namespace"], "project.namespace"),
 		SchemaorgVersion: d.str(pv["schemaorg_version"], "project.schemaorg_version"),
 		URI:              d.str(mv["uri"], "meta.uri"),
-		Pos:              Pos{File: ProjectFile, Line: pn.Line},
+		Pos:              Pos{File: d.file, Line: lineOf(pn)},
 	}
-	p.ID = Fragment(p.URI)
-	return p, nil
+	p.ID = idOf(p.URI)
+	return p
+}
+
+// idOf is a URI's fragment when it is a ULID. Any other fragment counts as
+// no identity (Resolve warns meta.invalid_id), so the next write mints one.
+func idOf(uri string) string {
+	if f := Fragment(uri); IsULID(f) {
+		return f
+	}
+	return ""
 }
 
 func notAProject(why string) *contract.Error {
@@ -91,14 +148,17 @@ func notAProject(why string) *contract.Error {
 		"not a DomainForge project: "+why, "domainforge init")
 }
 
-func (l *loader) glossary() []*Term {
-	root, ok, err := l.read(GlossaryFile)
-	if !l.ok(ok, err) {
-		return nil
+func (l *loader) glossary() ([]*Term, error) {
+	root, found, err := l.read(GlossaryFile)
+	if err != nil || !found {
+		return nil, err
 	}
-	d := l.dec(GlossaryFile)
+	return decodeGlossary(l.dec(GlossaryFile), root), nil
+}
+
+func decodeGlossary(d decoder, root *yaml.Node) []*Term {
 	top := d.mapping(root, GlossaryFile, "terms", "meta")
-	ids := d.strMap(d.mapping(top["meta"], "meta", "terms")["terms"], "meta.terms")
+	uris := d.strMap(d.mapping(top["meta"], "meta", "terms")["terms"], "meta.terms")
 	var terms []*Term
 	for _, n := range d.seq(top["terms"], "terms") {
 		v := d.mapping(n, "a term", "name", "definition", "synonyms", "forbidden")
@@ -107,32 +167,24 @@ func (l *loader) glossary() []*Term {
 			Definition: d.str(v["definition"], "definition"),
 			Synonyms:   d.strs(v["synonyms"], "synonyms"),
 			Forbidden:  d.strs(v["forbidden"], "forbidden"),
-			Pos:        Pos{File: GlossaryFile, Line: n.Line},
+			Pos:        Pos{File: d.file, Line: n.Line},
 		}
-		t.URI = ids[t.Name]
-		t.ID = Fragment(t.URI)
+		t.URI = uris[t.Name]
+		t.ID = idOf(t.URI)
 		terms = append(terms, t)
 	}
 	return terms
 }
 
-// ok records a read error and reports whether there is a root to decode.
-func (l *loader) ok(found bool, err error) bool {
-	if err != nil {
-		l.probs = append(l.probs, contract.Problem{
-			Code: CodeParseError, Severity: contract.SeverityError, Message: err.Error(),
-		})
-		return false
+func (l *loader) requirements() ([]*Requirement, error) {
+	root, found, err := l.read(RequirementsFile)
+	if err != nil || !found {
+		return nil, err
 	}
-	return found
+	return decodeRequirements(l.dec(RequirementsFile), root), nil
 }
 
-func (l *loader) requirements() []*Requirement {
-	root, ok, err := l.read(RequirementsFile)
-	if !l.ok(ok, err) {
-		return nil
-	}
-	d := l.dec(RequirementsFile)
+func decodeRequirements(d decoder, root *yaml.Node) []*Requirement {
 	top := d.mapping(root, RequirementsFile, "requirements")
 	var reqs []*Requirement
 	for _, n := range d.seq(top["requirements"], "requirements") {
@@ -143,7 +195,7 @@ func (l *loader) requirements() []*Requirement {
 			Status:     d.str(v["status"], "status"),
 			Body:       d.str(v["body"], "body"),
 			Acceptance: d.strs(v["acceptance"], "acceptance"),
-			Pos:        Pos{File: RequirementsFile, Line: n.Line},
+			Pos:        Pos{File: d.file, Line: n.Line},
 		})
 	}
 	return reqs
@@ -152,37 +204,68 @@ func (l *loader) requirements() []*Requirement {
 // contexts reads contexts/*/context.yaml and contexts/*/objects/*.yaml, in
 // directory order. A directory with no context.yaml and no objects (what a
 // context rename can leave behind) is skipped.
-func (l *loader) contexts() []*Context {
+func (l *loader) contexts() ([]*Context, error) {
 	entries, err := fs.ReadDir(l.fsys, ContextsDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
-	if !l.ok(true, err) {
-		return nil
+	if err != nil {
+		return nil, unreadable(ContextsDir, err)
 	}
 	var out []*Context
 	for _, e := range entries {
 		if !e.IsDir() {
 			continue
 		}
-		if c := l.context(path.Join(ContextsDir, e.Name())); c != nil {
+		c, err := l.context(path.Join(ContextsDir, e.Name()))
+		if err != nil {
+			return nil, err
+		}
+		if c != nil {
 			out = append(out, c)
 		}
 	}
-	return out
+	return out, nil
 }
 
-func (l *loader) context(dir string) *Context {
-	objFiles := l.objectFiles(dir)
+func (l *loader) context(dir string) (*Context, error) {
+	objFiles, err := l.objectFiles(dir)
+	if err != nil {
+		return nil, err
+	}
 	file := dir + "/context.yaml"
-	root, ok, err := l.read(file)
-	if !l.ok(ok, err) {
-		if err == nil && len(objFiles) > 0 {
+	root, found, err := l.read(file)
+	if err != nil {
+		return nil, err
+	}
+	if !found {
+		if len(objFiles) > 0 {
 			l.dec(dir).fail(nil, "has objects but no context.yaml")
 		}
-		return nil
+		return nil, nil
 	}
 	d := l.dec(file)
+	c, top := decodeContext(d, root)
+	if dirName := path.Base(dir); IsReservedContextName(dirName) {
+		l.probs = append(l.probs, contract.Problem{
+			Code: CodeReservedName, Severity: contract.SeverityError,
+			Message:  fmt.Sprintf("the directory %s is reserved: %q and %q are URI segments, not context names; rename the directory and the context", dir, ReservedGlossary, ReservedRequirements),
+			Location: dir,
+		})
+	} else if IsReservedContextName(c.Name) {
+		l.probs = append(l.probs, reservedProblem(c.Name, Pos{File: file, Line: lineOf(top["name"])}))
+	}
+	for _, f := range objFiles {
+		root, _, err := l.read(f)
+		if err != nil {
+			return nil, err
+		}
+		c.Objects = append(c.Objects, decodeObject(l.dec(f), root))
+	}
+	return c, nil
+}
+
+func decodeContext(d decoder, root *yaml.Node) (*Context, map[string]*yaml.Node) {
 	top := d.mapping(root, "context.yaml", "name", "description", "relations", "meta")
 	mv := d.mapping(top["meta"], "meta", "uri", "refs")
 	c := &Context{
@@ -190,12 +273,9 @@ func (l *loader) context(dir string) *Context {
 		Description: d.str(top["description"], "description"),
 		URI:         d.str(mv["uri"], "meta.uri"),
 		Refs:        d.strMap(mv["refs"], "meta.refs"),
-		Pos:         Pos{File: file, Line: lineOf(root)},
+		Pos:         Pos{File: d.file, Line: lineOf(root)},
 	}
-	c.ID = Fragment(c.URI)
-	if dirName := path.Base(dir); IsReservedContextName(dirName) || IsReservedContextName(c.Name) {
-		l.probs = append(l.probs, reservedProblem(c.Name, Pos{File: file, Line: lineOf(top["name"])}))
-	}
+	c.ID = idOf(c.URI)
 	for _, n := range d.seq(top["relations"], "relations") {
 		v := d.mapping(n, "a relation", "to", "kind", "role", "note")
 		c.Relations = append(c.Relations, &Relation{
@@ -203,15 +283,10 @@ func (l *loader) context(dir string) *Context {
 			Kind: d.str(v["kind"], "kind"),
 			Role: d.str(v["role"], "role"),
 			Note: d.str(v["note"], "note"),
-			Pos:  Pos{File: file, Line: n.Line},
+			Pos:  Pos{File: d.file, Line: n.Line},
 		})
 	}
-	for _, f := range objFiles {
-		if o := l.object(f); o != nil {
-			c.Objects = append(c.Objects, o)
-		}
-	}
-	return c
+	return c, top
 }
 
 func reservedProblem(name string, pos Pos) contract.Problem {
@@ -229,29 +304,39 @@ func lineOf(n *yaml.Node) int {
 	return n.Line
 }
 
-func (l *loader) objectFiles(dir string) []string {
-	entries, err := fs.ReadDir(l.fsys, dir+"/objects")
+// objectFiles lists contexts/<dir>/objects/*.yaml. A .yml file or a
+// directory there is never read, which is worth knowing: it is noted.
+func (l *loader) objectFiles(dir string) ([]string, error) {
+	objDir := dir + "/objects"
+	entries, err := fs.ReadDir(l.fsys, objDir)
 	if errors.Is(err, fs.ErrNotExist) {
-		return nil
+		return nil, nil
 	}
-	if !l.ok(true, err) {
-		return nil
+	if err != nil {
+		return nil, unreadable(objDir, err)
 	}
 	var out []string
 	for _, e := range entries {
-		if !e.IsDir() && strings.HasSuffix(e.Name(), ".yaml") {
-			out = append(out, dir+"/objects/"+e.Name())
+		name := objDir + "/" + e.Name()
+		switch {
+		case e.IsDir():
+			l.ignored(name, "is a directory; objects are the .yaml files directly in "+objDir)
+		case strings.HasSuffix(e.Name(), ".yaml"):
+			out = append(out, name)
+		case strings.HasSuffix(e.Name(), ".yml"):
+			l.ignored(name, "is not read: object files end in .yaml")
 		}
 	}
-	return out
+	return out, nil
 }
 
-func (l *loader) object(file string) *Object {
-	root, _, err := l.read(file)
-	if !l.ok(true, err) {
-		return nil
-	}
-	d := l.dec(file)
+func (l *loader) ignored(name, why string) {
+	l.notes = append(l.notes, contract.Problem{
+		Code: CodeIgnoredFile, Severity: contract.SeverityInfo, Message: name + " " + why, Location: name,
+	})
+}
+
+func decodeObject(d decoder, root *yaml.Node) *Object {
 	top := d.mapping(root, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "meta")
 	mv := d.mapping(top["meta"], "meta", "uri", "fields", "refs")
 	fieldURIs := d.strMap(mv["fields"], "meta.fields")
@@ -264,9 +349,9 @@ func (l *loader) object(file string) *Object {
 		Requirements: d.strs(top["requirements"], "requirements"),
 		URI:          d.str(mv["uri"], "meta.uri"),
 		Refs:         d.strMap(mv["refs"], "meta.refs"),
-		Pos:          Pos{File: file, Line: lineOf(root)},
+		Pos:          Pos{File: d.file, Line: lineOf(root)},
 	}
-	o.ID = Fragment(o.URI)
+	o.ID = idOf(o.URI)
 	for _, n := range d.seq(top["fields"], "fields") {
 		v := d.mapping(n, "a field", "name", "type", "required", "identity", "description", "schema", "custom", "enum")
 		f := &Field{
@@ -278,10 +363,10 @@ func (l *loader) object(file string) *Object {
 			Schema:      d.str(v["schema"], "schema"),
 			Custom:      d.boolean(v["custom"], "custom"),
 			Enum:        d.strs(v["enum"], "enum"),
-			Pos:         Pos{File: file, Line: n.Line},
+			Pos:         Pos{File: d.file, Line: n.Line},
 		}
 		f.URI = fieldURIs[f.Name]
-		f.ID = Fragment(f.URI)
+		f.ID = idOf(f.URI)
 		o.Fields = append(o.Fields, f)
 	}
 	return o
