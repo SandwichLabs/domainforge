@@ -241,3 +241,23 @@ func TestLazyDBRetriesAfterPull(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "Order", term.Label)
 }
+
+// A pull in a long session must reach a database handle opened before it.
+func TestLazyDBReopensAfterNewerPull(t *testing.T) {
+	m := manager(t, func(c *config.Config) { c.Embed.Provider = "none" })
+	_, err := m.DBPull(context.Background(), core.DBPullQuery{From: buildDB(t, t.TempDir(), "9.0")})
+	require.NoError(t, err)
+	db := m.SchemaDB()
+	t.Cleanup(func() { closeDB(t, db) })
+	_, err = db.Show(context.Background(), "schema:Order")
+	require.NoError(t, err)
+	lazy, ok := db.(*lazyDB)
+	require.True(t, ok)
+	require.Equal(t, "9.0", lazy.db.Meta(schemadb.MetaSchemaOrg))
+
+	_, err = m.DBPull(context.Background(), core.DBPullQuery{From: buildDB(t, t.TempDir(), "30.1")})
+	require.NoError(t, err)
+	_, err = db.Show(context.Background(), "schema:Order")
+	require.NoError(t, err)
+	assert.Equal(t, "30.1", lazy.db.Meta(schemadb.MetaSchemaOrg))
+}

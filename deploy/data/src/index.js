@@ -9,6 +9,8 @@
 const PREFIX = "/data/";
 const IMMUTABLE = "public, max-age=31536000, immutable";
 const MANIFEST = "public, max-age=60";
+// Only names dbbuild gives by hash are immutable; any other .zst is not.
+const HASHED = /-[0-9a-f]{12}\.db\.zst$/;
 
 export default {
   async fetch(request, env, ctx) {
@@ -19,16 +21,22 @@ export default {
     if (!url.pathname.startsWith(PREFIX)) {
       return new Response("not found", { status: 404 });
     }
-    const key = decodeURIComponent(url.pathname.slice(PREFIX.length));
+    let key;
+    try {
+      key = decodeURIComponent(url.pathname.slice(PREFIX.length));
+    } catch {
+      return new Response("not found", { status: 404, headers: { "cache-control": "no-store" } });
+    }
     if (key === "" || key.includes("..")) {
       return new Response("not found", { status: 404 });
     }
 
     // Only content-addressed files go in the edge cache; the manifest must
     // show a new release within a minute without a purge.
-    const immutable = key.endsWith(".zst");
+    const immutable = HASHED.test(key);
     const cache = caches.default;
-    const cacheKey = new Request(url.toString(), { method: "GET" });
+    // Keyed on the path alone, so a query string cannot bypass the cache.
+    const cacheKey = new Request(url.origin + url.pathname, { method: "GET" });
     if (immutable) {
       const hit = await cache.match(cacheKey);
       if (hit) {
@@ -36,7 +44,7 @@ export default {
       }
     }
 
-    const object = request.method === "HEAD" && !immutable ? await env.BUCKET.head(key) : await env.BUCKET.get(key);
+    const object = request.method === "HEAD" ? await env.BUCKET.head(key) : await env.BUCKET.get(key);
     if (object === null) {
       return new Response("not found", { status: 404, headers: { "cache-control": "no-store" } });
     }
