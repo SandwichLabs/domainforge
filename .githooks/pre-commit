@@ -1,0 +1,3 @@
+#!/usr/bin/env bash
+# Installed by `task hooks`. Keeps binaries and bulk data out of commits.
+exec "$(git rev-parse --show-toplevel)/scripts/check-blobs.sh"

@@ -81,8 +81,42 @@ Settings resolve in this order, first match wins:
 1. command flag
 2. `DOMAINFORGE_*` environment variable
 3. the project's `domainforge.yaml`
-4. `~/.config/domainforge/config.yaml`
+4. the user config file: `--config`, else `$DOMAINFORGE_CONFIG`, else
+   `~/.config/domainforge/config.yaml` (`$XDG_CONFIG_HOME` is honoured)
 5. built-in default
+
+Every key has an environment variable: `DOMAINFORGE_` plus the key in
+capitals with dots as underscores. Files use the same keys, nested:
+
+```yaml
+# ~/.config/domainforge/config.yaml
+embed:
+  url: http://127.0.0.1:8080/v1     # DOMAINFORGE_EMBED_URL
+  model: ""                         # DOMAINFORGE_EMBED_MODEL; empty sends the database's model ID
+  api_key_env: DOMAINFORGE_EMBED_API_KEY
+db:
+  url: file:///path/to/domainforge/data   # DOMAINFORGE_DB_URL
+  auto_pull: true
+offline: false
+output: text                        # text | json | yaml
+```
+
+| Key | Default |
+|---|---|
+| `output` | `text` |
+| `no_input` | on when stdin is not a terminal |
+| `offline` | `false` |
+| `db.url`, `db.dir`, `db.auto_pull` | empty, `<data dir>/db`, `true` |
+| `embed.provider` | `openai` (or `none`) |
+| `embed.url`, `embed.model` | empty, empty |
+| `embed.api_key_env` | `DOMAINFORGE_EMBED_API_KEY` |
+| `embed.dir` | `<data dir>/models` |
+| `tui.theme`, `tui.mouse` | `auto`, `true` |
+
+`embed.url` and `embed.api_key_env` are user-only: a project's
+`domainforge.yaml` that sets them is an error. `tools/dbbuild` (and the
+`task db:*` builds) read the `embed.*` keys the same way, with their own
+flags on top.
 
 ## Layout
 

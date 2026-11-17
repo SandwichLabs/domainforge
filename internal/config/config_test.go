@@ -1,8 +1,13 @@
 package config
 
 import (
+	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"reflect"
+	"slices"
+	"strings"
 	"testing"
 
 	"github.com/spf13/pflag"
@@ -19,9 +24,9 @@ func isolate(t *testing.T) (userDir, projectDir string) {
 	base := t.TempDir()
 	t.Setenv("XDG_CONFIG_HOME", filepath.Join(base, "config"))
 	t.Setenv("XDG_DATA_HOME", filepath.Join(base, "data"))
-	for _, k := range Keys {
-		t.Setenv(envName(k), "")
-		require.NoError(t, os.Unsetenv(envName(k)))
+	for _, name := range append(slices.Clone(Keys), "config") {
+		t.Setenv(envName(name), "")
+		require.NoError(t, os.Unsetenv(envName(name)))
 	}
 	userDir = filepath.Join(base, "config", AppName)
 	projectDir = filepath.Join(base, "project")
@@ -163,4 +168,105 @@ func TestLoad_ProjectFileCannotRouteSecrets(t *testing.T) {
 	cfg, err := Load(viper.New(), Sources{ProjectDir: project})
 	require.NoError(t, err)
 	assert.Equal(t, "http://127.0.0.1:8080/v1", cfg.Embed.URL, "user config may set it")
+}
+
+// keysOf lists the dotted mapstructure keys of a config struct's leaves.
+func keysOf(t reflect.Type, prefix string) []string {
+	var keys []string
+	for f := range t.Fields() {
+		key := prefix + f.Tag.Get("mapstructure")
+		if f.Type.Kind() == reflect.Struct {
+			keys = append(keys, keysOf(f.Type, key+".")...)
+			continue
+		}
+		keys = append(keys, key)
+	}
+	return keys
+}
+
+// valueOf reads the leaf of cfg that key names.
+func valueOf(cfg Config, key string) any {
+	v := reflect.ValueOf(cfg)
+	for part := range strings.SplitSeq(key, ".") {
+		for i := range v.NumField() {
+			if v.Type().Field(i).Tag.Get("mapstructure") == part {
+				v = v.Field(i)
+				break
+			}
+		}
+	}
+	return v.Interface()
+}
+
+// A field missing from Keys would silently lose its environment variable.
+func TestKeysCoverEveryField(t *testing.T) {
+	assert.ElementsMatch(t, keysOf(reflect.TypeFor[Config](), ""), Keys)
+}
+
+// Every key loads from the user file, from DOMAINFORGE_<KEY> over the file,
+// and from a bound flag over both.
+func TestLoad_EveryKeyFromEachSource(t *testing.T) {
+	// Three valid values per key: file, env, flag.
+	vals := map[string][3]string{
+		"output":            {"json", "yaml", "text"},
+		"no_input":          {"true", "false", "true"},
+		"offline":           {"true", "false", "true"},
+		"db.url":            {"file:///f", "file:///e", "file:///x"},
+		"db.dir":            {"/f/db", "/e/db", "/x/db"},
+		"db.auto_pull":      {"false", "true", "false"},
+		"embed.provider":    {"none", "openai", "none"},
+		"embed.url":         {"http://127.0.0.1:1/v1", "http://127.0.0.1:2/v1", "http://127.0.0.1:3/v1"},
+		"embed.model":       {"file-model", "env-model", "flag-model"},
+		"embed.api_key_env": {"FILE_KEY", "ENV_KEY", "FLAG_KEY"},
+		"embed.dir":         {"/f/models", "/e/models", "/x/models"},
+		"tui.theme":         {"dark", "light", "mono"},
+		"tui.mouse":         {"false", "true", "false"},
+	}
+	require.ElementsMatch(t, Keys, slices.Collect(maps.Keys(vals)), "add the new key to this table")
+
+	for _, key := range Keys {
+		v := vals[key]
+		t.Run(key, func(t *testing.T) {
+			load := func(env, flag bool) any {
+				user, project := isolate(t)
+				section, leaf, nested := strings.Cut(key, ".")
+				body := key + ": " + v[0] + "\n"
+				if nested {
+					body = section + ":\n  " + leaf + ": " + v[0] + "\n"
+				}
+				write(t, filepath.Join(user, "config.yaml"), body)
+				if env {
+					t.Setenv(envName(key), v[1])
+				}
+				vp := viper.New()
+				fs := pflag.NewFlagSet("test", pflag.ContinueOnError)
+				fs.String("x", "", "")
+				require.NoError(t, vp.BindPFlag(key, fs.Lookup("x")))
+				if flag {
+					require.NoError(t, fs.Parse([]string{"--x", v[2]}))
+				}
+				cfg, err := Load(vp, Sources{ProjectDir: project})
+				require.NoError(t, err)
+				return valueOf(cfg, key)
+			}
+			assert.Equal(t, v[0], fmt.Sprint(load(false, false)), "user file")
+			assert.Equal(t, v[1], fmt.Sprint(load(true, false)), "env over file")
+			assert.Equal(t, v[2], fmt.Sprint(load(true, true)), "flag over env")
+		})
+	}
+}
+
+func TestLoad_ConfigFileFromEnv(t *testing.T) {
+	_, project := isolate(t)
+	path := filepath.Join(project, "elsewhere.yaml")
+	write(t, path, "embed:\n  url: http://127.0.0.1:9/v1\n")
+	t.Setenv(ConfigEnv, path)
+	cfg, err := Load(viper.New(), Sources{ProjectDir: project})
+	require.NoError(t, err)
+	assert.Equal(t, "http://127.0.0.1:9/v1", cfg.Embed.URL)
+
+	t.Setenv(ConfigEnv, filepath.Join(project, "missing.yaml"))
+	_, err = Load(viper.New(), Sources{ProjectDir: project})
+	require.Error(t, err, "a named file must exist")
+	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 }

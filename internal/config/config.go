@@ -3,6 +3,10 @@
 //	command flag > DOMAINFORGE_* env > project domainforge.yaml >
 //	user config.yaml > built-in default
 //
+// Every key in Keys reads from DOMAINFORGE_<KEY>, dots as underscores
+// (embed.url is DOMAINFORGE_EMBED_URL). The user config file is --config,
+// else DOMAINFORGE_CONFIG, else ConfigDir()/config.yaml.
+//
 // Viper gives flag > env > config file > default natively; the two config
 // files are layered by reading the user file and then merging the project
 // file over it. Each command tree gets its own *viper.Viper (never the
@@ -86,8 +90,9 @@ var Keys = []string{
 
 // Sources says where to look for config files and what the environment is.
 type Sources struct {
-	// UserFile overrides the user config path (--config). When set, the file
-	// must exist.
+	// UserFile overrides the user config path (--config). Empty falls back
+	// to $DOMAINFORGE_CONFIG, then ConfigDir()/config.yaml. A path given
+	// either way must exist.
 	UserFile string
 	// ProjectDir is the project root; its domainforge.yaml is optional.
 	ProjectDir string
@@ -155,7 +160,13 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("tui.mouse", true)
 }
 
+// ConfigEnv names the user config file when --config is not given.
+const ConfigEnv = EnvPrefix + "_CONFIG"
+
 func readUserFile(v *viper.Viper, explicit string) error {
+	if explicit == "" {
+		explicit = os.Getenv(ConfigEnv)
+	}
 	path := explicit
 	if path == "" {
 		path = filepath.Join(ConfigDir(), "config.yaml")
@@ -219,7 +230,8 @@ func (c Config) validate() error {
 }
 
 func invalid(msg string) error {
-	return contract.Fail(contract.ExitUsage, "config.invalid", msg, "domainforge config path")
+	return contract.Fail(contract.ExitUsage, "config.invalid", msg,
+		"check --config or "+ConfigEnv+", "+filepath.Join(ConfigDir(), "config.yaml")+", the project's "+ProjectFile+" and any "+EnvPrefix+"_* variables")
 }
 
 // ConfigDir is $XDG_CONFIG_HOME/domainforge, else ~/.config/domainforge, on
