@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "Ordering.Customer has no status or state field; name the field that holds the machine's state",
+      "hint": "domainforge machine add Ordering.Customer --field <field>"
+    }
+  ],
+  "next": []
+}

@@ -11,8 +11,8 @@ import (
 
 // RmIn is the input to rm: remove any element by reference.
 type RmIn struct {
-	Ref    string `json:"ref" arg:"ref" jsonschema:"what to remove: Context, Context.Object, Context.Object.field, a term, REQ-nnn, 'From -> To' (a relation) or a meta URI"`
-	Kind   string `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field, term, requirement or relation"`
+	Ref    string `json:"ref" arg:"ref" jsonschema:"what to remove: Context, Context.Object, Context.Object.field, a term, REQ-nnn, 'From -> To' (a relation), Context.Object#machine, Context.Object#machine/State, Context.Object#machine/From:Event:To (a transition), R-nnn (a rule), Context.Flow, Context.Flow/Command (a step) or a meta URI"`
+	Kind   string `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step"`
 	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal; without it nothing is removed and the problems it would leave are listed"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes and the problems they would leave, without writing (needs no yes)"`
 }
@@ -22,7 +22,7 @@ type RmIn struct {
 func Rm() Op[RmIn, EditOut] {
 	return Op[RmIn, EditOut]{
 		Meta: Meta{Name: "rm", Destructive: true, Path: []string{"rm"}, Tool: "model_rm",
-			Summary: "Remove a context, object, field, term, requirement or relation by reference; needs yes"},
+			Summary: "Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes"},
 		Run: func(ctx context.Context, d Deps, in RmIn) (Result[EditOut], error) {
 			return remove(ctx, d, in, "rm")
 		},
@@ -56,12 +56,31 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 			for _, o := range el.ctx.Objects {
 				also = append(also, objEl(el.ctx, o).ref(p))
 			}
+			for _, f := range el.ctx.Flows {
+				also = append(also, element{kind: KindFlow, ctx: el.ctx, flow: f}.ref(p))
+			}
 			also = append(also, referenceRefs(p, model.ReferencesToContext(p, el.ctx))...)
 			return model.RemoveContext(p, el.ctx)
+		case KindMachine:
+			return model.RemoveMachine(el.obj, el.mach)
+		case KindState:
+			for _, t := range model.TransitionsWith(el.mach, el.state) {
+				also = append(also, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))
+			}
+			return model.RemoveState(el.mach, el.state)
+		case KindTransition:
+			return model.RemoveTransition(el.mach, el.tr)
+		case KindRule:
+			return model.RemoveRule(el.obj, el.rule)
+		case KindFlow:
+			return model.RemoveFlow(el.ctx, el.flow)
+		case KindStep:
+			return model.RemoveStep(el.flow, el.step)
 		case KindObject:
 			also = referenceRefs(p, model.ReferencesTo(p, el.obj))
 			return model.RemoveObject(p, el.obj)
 		case KindField:
+			also = readersOf(p, el)
 			return model.RemoveField(el.obj, el.fld)
 		case KindTerm:
 			return model.RemoveTerm(p, el.term)
@@ -105,9 +124,9 @@ func rmCommand(in RmIn, verb string, yes bool) string {
 
 // RenameIn is the input to rename.
 type RenameIn struct {
-	Ref     string `json:"ref" arg:"ref" jsonschema:"what to rename: Context, Context.Object, Context.Object.field, a term or a meta URI"`
+	Ref     string `json:"ref" arg:"ref" jsonschema:"what to rename: Context, Context.Object, Context.Object.field, a term, Context.Object#machine, Context.Object#machine/State, R-nnn (a rule's ID), Context.Flow, Context.Flow/Command (a step's command) or a meta URI"`
 	NewName string `json:"new_name" arg:"new-name" jsonschema:"the new name; for an object, Context.Name moves it to another context too"`
-	Kind    string `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field or term"`
+	Kind    string `json:"kind,omitempty" flag:"kind" jsonschema:"narrow the reference to one kind: context, object, field, term, machine, state, rule, flow or step"`
 	DryRun  bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 	// moveTo, set by object mv, moves the object to this context under its
 	// own name; NewName is then unused.
@@ -119,7 +138,7 @@ type RenameIn struct {
 func Rename() Op[RenameIn, EditOut] {
 	return Op[RenameIn, EditOut]{
 		Meta: Meta{Name: "rename", Path: []string{"rename"}, Tool: "model_rename",
-			Summary: "Rename a context, object, field or term (or move an object to another context), keeping its identity and rewriting references"},
+			Summary: "Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references"},
 		Run: rename,
 	}
 }
@@ -169,7 +188,24 @@ func renameAs(ctx context.Context, d Deps, in RenameIn, verb string) (Result[Edi
 			}
 			return model.RenameObject(p, el.obj, name)
 		case KindField:
+			also = readersOf(p, el)
 			return model.RenameField(p, el.obj, el.fld, newName)
+		case KindMachine:
+			return model.RenameMachine(p, el.obj, el.mach, newName)
+		case KindState:
+			for _, t := range model.TransitionsWith(el.mach, el.state) {
+				also = append(also, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))
+			}
+			return model.RenameState(p, el.obj, el.mach, el.state, newName)
+		case KindRule:
+			return model.RenameRule(p, el.rule, newName)
+		case KindFlow:
+			return model.RenameFlow(p, el.flow, newName)
+		case KindStep:
+			return model.RenameStep(p, el.flow, el.step, newName)
+		case KindTransition:
+			return usage(CodeBadReference, "a transition is named by its states and event; change them instead",
+				"domainforge machine transition edit "+quote(el.name())+" --event <Event>")
 		case KindTerm:
 			return model.RenameTerm(p, el.term, newName)
 		case KindRequirement:
@@ -203,6 +239,16 @@ func (e element) nameForms() []string {
 		return []string{e.obj.Name + "." + e.fld.Name, e.fld.Name}
 	case KindTerm:
 		return []string{e.term.Name}
+	case KindMachine:
+		return []string{machineRef(e.ctx, e.obj, e.mach), model.MachineRef(e.obj, e.mach)}
+	case KindState:
+		return []string{model.MachineRef(e.obj, e.mach) + "/" + e.state.Name, e.state.Name}
+	case KindRule:
+		return []string{e.rule.ID}
+	case KindFlow:
+		return []string{flowRef(e.ctx, e.flow), e.flow.Name}
+	case KindStep:
+		return []string{e.flow.Name + "/" + e.step.Command, e.step.Command}
 	}
 	return nil
 }
@@ -211,4 +257,23 @@ func (e element) nameForms() []string {
 func longestFirst(names []string) []string {
 	slices.SortStableFunc(names, func(a, b string) int { return len(b) - len(a) })
 	return slices.DeleteFunc(names, func(s string) bool { return s == "" })
+}
+
+// readersOf lists the rules and guards whose expressions name a field:
+// renaming or removing it leaves them for validation to report
+// (rule.type_error); expressions are not rewritten.
+func readersOf(p *model.Project, el element) []ElementRef {
+	var out []ElementRef
+	rules, guards := model.RulesReading(el.obj, el.fld.Name)
+	for _, r := range rules {
+		out = append(out, element{kind: KindRule, ctx: el.ctx, obj: el.obj, rule: r}.ref(p))
+	}
+	for _, t := range guards {
+		for _, m := range el.obj.Machines {
+			if slices.Contains(m.Transitions, t) {
+				out = append(out, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: m, tr: t}.ref(p))
+			}
+		}
+	}
+	return out
 }

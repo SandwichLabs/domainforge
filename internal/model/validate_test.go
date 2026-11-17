@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"slices"
 	"strings"
 	"testing"
 
@@ -75,7 +76,7 @@ func TestValidate_Checks(t *testing.T) {
 			p, _ := loadExample(t)
 			c.mut(p)
 			var got []contract.Problem
-			for _, pr := range Validate(context.Background(), p, Options{}) {
+			for _, pr := range validateNoCEL(p) {
 				if pr.Code != CodeSchemaUnchecked {
 					got = append(got, pr)
 				}
@@ -97,7 +98,7 @@ func TestValidate_Checks(t *testing.T) {
 func TestValidate_SuggestsTheQualifiedName(t *testing.T) {
 	p, _ := loadExample(t)
 	findObject(p, "Payments", "Payment").Fields[2].Type = "Money"
-	probs := Validate(context.Background(), p, Options{})
+	probs := validateNoCEL(p)
 	assert.Contains(t, probs[0].Message, "did you mean Ordering.Money?")
 }
 
@@ -124,10 +125,13 @@ func TestValidate_SchemaMappings(t *testing.T) {
 		}
 	}
 	db := &fakeSchema{known: known}
-	assert.Empty(t, Validate(context.Background(), p, Options{Schema: db}))
+	noCEL := func(probs []contract.Problem) []contract.Problem {
+		return slices.DeleteFunc(probs, func(pr contract.Problem) bool { return pr.Code == CodeRuleUnchecked })
+	}
+	assert.Empty(t, noCEL(Validate(context.Background(), p, Options{Schema: db})))
 
 	delete(known, "schema:orderDate")
-	probs := Validate(context.Background(), p, Options{Schema: db})
+	probs := noCEL(Validate(context.Background(), p, Options{Schema: db}))
 	require.Len(t, probs, 1)
 	assert.Equal(t, CodeSchemaUnknown, probs[0].Code)
 	assert.Equal(t, contract.SeverityError, probs[0].Severity)
@@ -136,12 +140,12 @@ func TestValidate_SchemaMappings(t *testing.T) {
 
 	// A database that fails is one warning, not one per mapping.
 	failing := &fakeSchema{err: errors.New("database unavailable")}
-	probs = Validate(context.Background(), p, Options{Schema: failing})
+	probs = noCEL(Validate(context.Background(), p, Options{Schema: failing}))
 	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(probs))
 	assert.Equal(t, 1, failing.calls)
 
 	// No database: one warning with the install command.
-	probs = Validate(context.Background(), p, Options{})
+	probs = validateNoCEL(p)
 	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(probs))
 	assert.Equal(t, "domainforge db pull", probs[0].Hint)
 }

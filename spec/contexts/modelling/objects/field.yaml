@@ -28,6 +28,38 @@ fields:
     description: deliberately unmapped
   - name: enum
     type: list string
+  - name: min
+    type: number
+    description: 'numbers: the smallest value allowed'
+  - name: max
+    type: number
+    description: 'numbers: the largest value allowed'
+  - name: min_length
+    type: integer
+    description: 'text and lists: the fewest characters or items'
+    min: 0
+  - name: max_length
+    type: integer
+    description: 'text and lists: the most characters or items'
+    min: 0
+  - name: pattern
+    type: string
+    description: 'text: a regular expression (RE2) the value matches'
+  - name: format
+    type: string
+    description: 'text: a JSON Schema format'
+rules:
+  - id: R-001
+    expression: '!(custom && schema != '''')'
+    message: A field is mapped or custom, not both.
+    requirements: [REQ-004]
+    tests:
+      - name: custom
+        expect: pass
+        payload: {custom: true, schema: ""}
+      - name: mapped and custom
+        expect: fail
+        payload: {custom: true, schema: 'schema:name'}
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Field#01M7NJCZBBWTBSHEJ6Y13J3PB4
   fields:
@@ -40,5 +72,14 @@ meta: # written by DomainForge; do not edit
     schema: df://dev.sandwichlabs.domainforge/modelling/Field/schema#01M7NJCZBBGZYG7YW919WKTM9S
     custom: df://dev.sandwichlabs.domainforge/modelling/Field/custom#01M7NJCZBBSKZNK7N06VG256G4
     enum: df://dev.sandwichlabs.domainforge/modelling/Field/enum#01M7NJCZBBGD24PVV7BT40N329
+    min: df://dev.sandwichlabs.domainforge/modelling/Field/min#01M7NQNYJS7CX536Q09PRD6TX8
+    max: df://dev.sandwichlabs.domainforge/modelling/Field/max#01M7NQNYKDSH6B5P3GBFRTQM8Y
+    min_length: df://dev.sandwichlabs.domainforge/modelling/Field/min_length#01M7NQNYM24QMK2JM52VDFA9X2
+    max_length: df://dev.sandwichlabs.domainforge/modelling/Field/max_length#01M7NQNYMQX907D7HG49C2PACN
+    pattern: df://dev.sandwichlabs.domainforge/modelling/Field/pattern#01M7NQNYNB54RP6Z8AQFQ0AQQN
+    format: df://dev.sandwichlabs.domainforge/modelling/Field/format#01M7NQNYNYX28XA1T3Q0D59Y6F
+  rules:
+    R-001: df://dev.sandwichlabs.domainforge/modelling/Field/rule:R-001#01M7NQP03DJDDTBV9B0EW4N3RT
   refs:
     Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
+    REQ-004: df://dev.sandwichlabs.domainforge/requirements/REQ-004

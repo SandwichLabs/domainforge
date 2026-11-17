@@ -1,0 +1,32 @@
+name: Flow
+kind: entity
+aggregate: Context
+description: 'A use case of a context: ordered steps, one file each under flows/.'
+requirements: [REQ-007]
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
+  - name: name
+    type: string
+    required: true
+  - name: description
+    type: text
+  - name: steps
+    type: list Step
+  - name: requirements
+    type: list ref Requirement
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Flow#01M7NQNZAQSWFNWDZY1A9WWB1F
+  fields:
+    id: df://dev.sandwichlabs.domainforge/modelling/Flow/id#01M7NQNZBEAX20GSVTXQ8GTZ08
+    name: df://dev.sandwichlabs.domainforge/modelling/Flow/name#01M7NQNZC56K9NJ1PAHP3MC8N5
+    description: df://dev.sandwichlabs.domainforge/modelling/Flow/description#01M7NQNZCX26C3MCQCVN7K299K
+    steps: df://dev.sandwichlabs.domainforge/modelling/Flow/steps#01M7NQNZDN9NP2ETF2ESWJXDXE
+    requirements: df://dev.sandwichlabs.domainforge/modelling/Flow/requirements#01M7NQNZEC63EAQ73SSHQCGHE0
+  refs:
+    Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
+    Step: df://dev.sandwichlabs.domainforge/modelling/Step#01M7NQNZF4SM92AFM7YMEG3PZG
+    Requirement: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
+    REQ-007: df://dev.sandwichlabs.domainforge/requirements/REQ-007

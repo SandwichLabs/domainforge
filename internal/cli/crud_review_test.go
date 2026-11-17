@@ -128,7 +128,8 @@ func TestEdit_AlsoAndTotals(t *testing.T) {
 	r := p.run("object", "rename", "Ordering.Money", "Amount", "--dry-run", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	out := editOut(t, r)
-	assert.Equal(t, []string{"field Ordering.OrderLine.price", "field Ordering.OrderPlaced.total", "field Ordering.Order.total", "field Payments.Payment.amount"}, out.Also)
+	assert.Equal(t, []string{"field Ordering.OrderLine.price", "field Ordering.OrderPlaced.total", "field Ordering.Order.total",
+		"field Ordering.PaymentReceived.amount", "field Payments.Payment.amount"}, out.Also)
 	assert.Equal(t, "field", out.AlsoRefs[0].Kind)
 	assert.Equal(t, []string{"contexts/ordering/objects/order-line.yaml"}, out.AlsoRefs[0].Paths)
 	assert.Equal(t, core.ElementRef{Kind: "object", Label: "object Ordering.Amount", URI: out.URI,
@@ -293,7 +294,7 @@ func TestEdit_PendingHandRenames(t *testing.T) {
 		require.NoError(t, json.Unmarshal(envelope(t, show).Data, &cash))
 		assert.Equal(t, "df://com.example.checkout/ordering/Cash#01M7N59SS620QHFB5GH7HC54W6", cash.URI, "same identity")
 		assert.Len(t, cash.Fields, 2)
-		assert.Len(t, cash.ReferencedBy, 4, "its referrers follow it")
+		assert.Len(t, cash.ReferencedBy, 5, "its referrers follow it")
 		require.Equal(t, contract.ExitOK, p.run("object", "show", "Ordering.Money", "--json").code)
 		cleanAfter(t, p)
 	})

@@ -32,6 +32,8 @@ type Resolution struct {
 	ctxOf     map[*Object]*Context
 	reqs      map[string]*Requirement
 	objRefs   map[*Object]map[string]refResult[*Object]
+	flowRefs  map[*Flow]map[string]refResult[*Object]
+	flowCtx   map[*Flow]*Context
 	ctxRefs   map[*Context]map[string]refResult[*Context]
 	probs     []contract.Problem
 }
@@ -41,7 +43,15 @@ type element struct {
 	obj   *Object
 	field *Field
 	term  *Term
+	// sub is set for the elements inside an object or context file that
+	// are not fields: a *Machine, *State, *Transition, *Rule, *Flow or
+	// *Step.
+	sub any
 }
+
+// isObject and isContext say what an element found by fragment is.
+func (e element) isObject() bool  { return e.obj != nil && e.field == nil && e.sub == nil }
+func (e element) isContext() bool { return e.ctx != nil && e.obj == nil && e.sub == nil }
 
 type refResult[T any] struct {
 	target T
@@ -58,6 +68,8 @@ func Resolve(p *Project) *Resolution {
 		ctxOf:     map[*Object]*Context{},
 		reqs:      map[string]*Requirement{},
 		objRefs:   map[*Object]map[string]refResult[*Object]{},
+		flowRefs:  map[*Flow]map[string]refResult[*Object]{},
+		flowCtx:   map[*Flow]*Context{},
 		ctxRefs:   map[*Context]map[string]refResult[*Context]{},
 	}
 	r.index()
@@ -65,11 +77,30 @@ func Resolve(p *Project) *Resolution {
 	for _, c := range p.Contexts {
 		r.resolveRelations(c)
 		for _, o := range c.Objects {
-			r.resolveObjectRefs(c, o)
+			r.objRefs[o] = r.resolveRefs(c, o.Refs, objectNames(o))
+		}
+		for _, f := range c.Flows {
+			r.flowCtx[f] = c
+			r.flowRefs[f] = r.resolveRefs(c, f.Refs, flowNames(f))
 		}
 	}
 	return r
 }
+
+// FlowObject returns the object name, as written in flow f, refers to, or
+// nil.
+func (r *Resolution) FlowObject(f *Flow, name string) *Object {
+	if res, ok := r.flowRefs[f][name]; ok {
+		return res.target
+	}
+	return r.lookupObject(r.flowCtx[f], name)
+}
+
+// ContextOfFlow returns the context a flow belongs to.
+func (r *Resolution) ContextOfFlow(f *Flow) *Context { return r.flowCtx[f] }
+
+// ContextNamed returns the context called name, or nil.
+func (r *Resolution) ContextNamed(name string) *Context { return r.ctxByName[name] }
 
 // Problems returns the meta.* problems resolution found.
 func (r *Resolution) Problems() []contract.Problem { return r.probs }
@@ -158,6 +189,12 @@ func (r *Resolution) checkElementURIs() {
 					fmt.Sprintf("object %s: its meta URI still says %q (renamed or moved by hand?); the next write updates it", o.Name, uriPath(o.URI)), fmtHint)
 			}
 		}
+		for _, f := range c.Flows {
+			if want := Kebab(c.Name) + "/flow:" + f.Name; f.URI != "" && uriPath(f.URI) != want {
+				r.warn(CodeStaleName, f.Pos, f.Name,
+					fmt.Sprintf("flow %s: its meta URI still says %q (renamed or moved by hand?); the next write updates it", f.Name, uriPath(f.URI)), fmtHint)
+			}
+		}
 	}
 }
 
@@ -188,37 +225,68 @@ type namedRef struct {
 	elem string
 }
 
-// objectNames lists the object names o writes, in meta.refs order: its
-// aggregate, then field type targets in field order.
-func objectNames(o *Object) []namedRef {
-	var out []namedRef
-	seen := map[string]bool{}
-	add := func(n string, pos Pos, elem string) {
-		if n != "" && !seen[n] {
-			seen[n] = true
-			out = append(out, namedRef{n, pos, elem})
-		}
-	}
-	add(o.Aggregate, o.Pos, o.Name)
-	for _, f := range o.Fields {
-		if t, err := ParseType(f.Type); err == nil && t.Primitive == "" {
-			add(t.Target(), f.Pos, o.Name+"."+f.Name)
-		}
-	}
-	return out
+// namer collects names in first-appearance order.
+type namer struct {
+	out  []namedRef
+	seen map[string]bool
 }
 
-func (r *Resolution) resolveObjectRefs(c *Context, o *Object) {
+func (nm *namer) add(n string, pos Pos, elem string) {
+	if nm.seen == nil {
+		nm.seen = map[string]bool{}
+	}
+	if n != "" && !nm.seen[n] {
+		nm.seen[n] = true
+		nm.out = append(nm.out, namedRef{n, pos, elem})
+	}
+}
+
+// objectNames lists the object names o writes, in meta.refs order: its
+// aggregate, then field type targets in field order, then the events of
+// its machines' transitions.
+func objectNames(o *Object) []namedRef {
+	nm := &namer{}
+	nm.add(o.Aggregate, o.Pos, o.Name)
+	for _, f := range o.Fields {
+		if t, err := ParseType(f.Type); err == nil && t.Primitive == "" {
+			nm.add(t.Target(), f.Pos, o.Name+"."+f.Name)
+		}
+	}
+	for _, m := range o.Machines {
+		for _, t := range m.Transitions {
+			nm.add(t.Event, t.Pos, o.Name+"#"+m.Name+"/"+t.Key())
+		}
+	}
+	return nm.out
+}
+
+// flowNames lists the object names a flow writes, in meta.refs order: each
+// step's aggregate and event, then the events of its failures.
+func flowNames(f *Flow) []namedRef {
+	nm := &namer{}
+	for _, s := range f.Steps {
+		elem := f.Name + "/" + s.Command
+		nm.add(s.Aggregate, s.Pos, elem)
+		nm.add(s.Event, s.Pos, elem)
+		for _, fl := range s.Failures {
+			nm.add(fl.Event, s.Pos, elem)
+		}
+	}
+	return nm.out
+}
+
+// resolveRefs resolves the object names an element of context c writes,
+// through its meta.refs.
+func (r *Resolution) resolveRefs(c *Context, refs map[string]string, names []namedRef) map[string]refResult[*Object] {
 	res := map[string]refResult[*Object]{}
-	r.objRefs[o] = res
-	for _, n := range objectNames(o) {
+	for _, n := range names {
 		byName := r.lookupObject(c, n.name)
-		uri, has := o.Refs[n.name]
+		uri, has := refs[n.name]
 		if !has {
 			res[n.name] = refResult[*Object]{target: byName}
 			continue
 		}
-		if e, ok := r.byID[Fragment(uri)]; ok && Fragment(uri) != "" && e.obj != nil && e.field == nil {
+		if e, ok := r.byID[Fragment(uri)]; ok && Fragment(uri) != "" && e.isObject() {
 			// An unqualified name is local to the context. When its fragment
 			// points into another context (a copied context) and the name
 			// exists here, the local element wins; the write corrects refs.
@@ -238,6 +306,7 @@ func (r *Resolution) resolveObjectRefs(c *Context, o *Object) {
 			fmt.Sprintf("%s: the element %s last resolved to (%s) no longer exists; resolving %s by name", n.elem, n.name, uri, n.name), fmtHint)
 		res[n.name] = refResult[*Object]{target: byName}
 	}
+	return res
 }
 
 func (r *Resolution) resolveRelations(c *Context) {
@@ -254,7 +323,7 @@ func (r *Resolution) resolveRelations(c *Context) {
 			res[name] = refResult[*Context]{target: byName}
 			continue
 		}
-		if e, ok := r.byID[Fragment(uri)]; ok && Fragment(uri) != "" && e.ctx != nil && e.obj == nil {
+		if e, ok := r.byID[Fragment(uri)]; ok && Fragment(uri) != "" && e.isContext() {
 			stale := e.ctx != byName
 			if stale {
 				r.warn(CodeStaleName, rel.Pos, c.Name,
@@ -309,7 +378,38 @@ func RewriteStaleNames(p *Project) int {
 			}
 			n += renameInObject(o, objRenames)
 		}
+		for _, f := range c.Flows {
+			renames := map[string]string{}
+			for name, res := range r.flowRefs[f] {
+				if res.stale {
+					renames[name] = r.QualifiedName(c, res.target)
+				}
+			}
+			n += renameInFlow(f, renames)
+		}
 	}
+	return n
+}
+
+func renameInFlow(f *Flow, renames map[string]string) int {
+	if len(renames) == 0 {
+		return 0
+	}
+	n := 0
+	swap := func(s *string) {
+		if to, ok := renames[*s]; ok && *s != "" {
+			*s = to
+			n++
+		}
+	}
+	for _, s := range f.Steps {
+		swap(&s.Aggregate)
+		swap(&s.Event)
+		for _, fl := range s.Failures {
+			swap(&fl.Event)
+		}
+	}
+	f.Refs = renameKeys(f.Refs, renames)
 	return n
 }
 
@@ -331,6 +431,14 @@ func renameInObject(o *Object, renames map[string]string) int {
 			t.Context, t.Name, _ = cutQualified(to)
 			f.Type = t.String()
 			n++
+		}
+	}
+	for _, m := range o.Machines {
+		for _, t := range m.Transitions {
+			if to, ok := renames[t.Event]; ok && t.Event != "" {
+				t.Event = to
+				n++
+			}
 		}
 	}
 	o.Refs = renameKeys(o.Refs, renames)

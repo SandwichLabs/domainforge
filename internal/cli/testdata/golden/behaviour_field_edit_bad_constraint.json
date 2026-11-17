@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "field Ordering.Customer.email",
+    "uri": "df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6",
+    "element_ref": {
+      "kind": "field",
+      "label": "field Ordering.Customer.email",
+      "uri": "df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6",
+      "paths": [
+        "contexts/ordering/objects/customer.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/customer.yaml",
+        "added": 1,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 1,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "rule.bad_constraint",
+      "severity": "error",
+      "message": "Customer.email is an email: min and max bound numbers (integer, number, decimal)",
+      "location": "contexts/ordering/objects/customer.yaml:12 (Customer.email)",
+      "hint": "domainforge object field edit Ordering.Customer.email --min ''",
+      "uri": "df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6"
+    }
+  ],
+  "next": [
+    "domainforge object show Ordering.Customer"
+  ]
+}

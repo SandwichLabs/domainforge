@@ -1,1 +1,1 @@
-OK: 11 files checked, 0 warnings, 0 info.
+OK: 17 files checked, 0 warnings, 0 info.

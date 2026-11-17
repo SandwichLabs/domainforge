@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "rule R-003",
+    "uri": "df://com.example.checkout/ordering/Money/rule:R-003#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "rule",
+      "label": "rule R-003",
+      "uri": "df://com.example.checkout/ordering/Money/rule:R-003#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/ordering/objects/money.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/money.yaml",
+        "added": 6,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule case add R-003 --payload '{…}' --expect pass"
+  ]
+}

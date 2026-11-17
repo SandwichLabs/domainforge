@@ -1225,6 +1225,42 @@
           "comma_separated": true
         },
         {
+          "name": "min",
+          "property": "min",
+          "type": "string",
+          "usage": "numbers: the smallest value allowed, e.g. 1"
+        },
+        {
+          "name": "max",
+          "property": "max",
+          "type": "string",
+          "usage": "numbers: the largest value allowed, e.g. 99"
+        },
+        {
+          "name": "min-length",
+          "property": "min_length",
+          "type": "string",
+          "usage": "text and lists: the fewest characters or items allowed"
+        },
+        {
+          "name": "max-length",
+          "property": "max_length",
+          "type": "string",
+          "usage": "text and lists: the most characters or items allowed"
+        },
+        {
+          "name": "pattern",
+          "property": "pattern",
+          "type": "string",
+          "usage": "text: a regular expression (RE2 syntax) the value must match"
+        },
+        {
+          "name": "format",
+          "property": "format",
+          "type": "string",
+          "usage": "text: a JSON Schema format, e.g. email, uri, date-time, uuid"
+        },
+        {
           "name": "if-not-exists",
           "property": "if_not_exists",
           "type": "bool",
@@ -1281,6 +1317,30 @@
               "type": "string"
             },
             "description": "allowed values, comma-separated: draft,placed"
+          },
+          "min": {
+            "type": "string",
+            "description": "numbers: the smallest value allowed, e.g. 1"
+          },
+          "max": {
+            "type": "string",
+            "description": "numbers: the largest value allowed, e.g. 99"
+          },
+          "min_length": {
+            "type": "string",
+            "description": "text and lists: the fewest characters or items allowed"
+          },
+          "max_length": {
+            "type": "string",
+            "description": "text and lists: the most characters or items allowed"
+          },
+          "pattern": {
+            "type": "string",
+            "description": "text: a regular expression (RE2 syntax) the value must match"
+          },
+          "format": {
+            "type": "string",
+            "description": "text: a JSON Schema format, e.g. email, uri, date-time, uuid"
           },
           "if_not_exists": {
             "type": "boolean",
@@ -1359,6 +1419,42 @@
           "comma_separated": true
         },
         {
+          "name": "min",
+          "property": "min",
+          "type": "string",
+          "usage": "numbers: the smallest value allowed; empty clears"
+        },
+        {
+          "name": "max",
+          "property": "max",
+          "type": "string",
+          "usage": "numbers: the largest value allowed; empty clears"
+        },
+        {
+          "name": "min-length",
+          "property": "min_length",
+          "type": "string",
+          "usage": "text and lists: the fewest characters or items allowed; empty clears"
+        },
+        {
+          "name": "max-length",
+          "property": "max_length",
+          "type": "string",
+          "usage": "text and lists: the most characters or items allowed; empty clears"
+        },
+        {
+          "name": "pattern",
+          "property": "pattern",
+          "type": "string",
+          "usage": "text: a regular expression (RE2 syntax) the value must match; empty clears"
+        },
+        {
+          "name": "format",
+          "property": "format",
+          "type": "string",
+          "usage": "text: a JSON Schema format (email, uri, date-time, uuid, …); empty clears"
+        },
+        {
           "name": "dry-run",
           "property": "dry_run",
           "type": "bool",
@@ -1423,6 +1519,48 @@
               "type": "string"
             },
             "description": "allowed values, comma-separated; empty clears"
+          },
+          "min": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "numbers: the smallest value allowed; empty clears"
+          },
+          "max": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "numbers: the largest value allowed; empty clears"
+          },
+          "min_length": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "text and lists: the fewest characters or items allowed; empty clears"
+          },
+          "max_length": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "text and lists: the most characters or items allowed; empty clears"
+          },
+          "pattern": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "text: a regular expression (RE2 syntax) the value must match; empty clears"
+          },
+          "format": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "text: a JSON Schema format (email, uri, date-time, uuid, …); empty clears"
           },
           "dry_run": {
             "type": "boolean",
@@ -2481,11 +2619,1457 @@
       "output_type": "SchemaSuggestOut"
     },
     {
+      "name": "machine.add",
+      "command": "machine add",
+      "usage": "domainforge machine add <machine> [flags]",
+      "tool": null,
+      "summary": "Add a state machine (a lifecycle) to an object, bound to its status field",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "machine",
+          "property": "machine"
+        }
+      ],
+      "flags": [
+        {
+          "name": "field",
+          "property": "field",
+          "type": "string",
+          "usage": "the object's field that holds the state (default: its status or state field)"
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what the machine models"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the object already has the machine"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "the object and the machine's name: Ordering.Order#lifecycle (Ordering.Order alone means #lifecycle)"
+          },
+          "field": {
+            "type": "string",
+            "description": "the object's field that holds the state (default: its status or state field)"
+          },
+          "description": {
+            "type": "string",
+            "description": "what the machine models"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the object already has the machine"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "machine"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "machine.list",
+      "command": "machine list",
+      "usage": "domainforge machine list [flags]",
+      "tool": null,
+      "summary": "List state machines, optionally of one context or object",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "context",
+          "property": "context",
+          "type": "string",
+          "usage": "only this context's machines"
+        },
+        {
+          "name": "object",
+          "property": "object",
+          "type": "string",
+          "usage": "only this object's machines: Context.Object"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "description": "only this context's machines"
+          },
+          "object": {
+            "type": "string",
+            "description": "only this object's machines: Context.Object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "MachineListOut"
+    },
+    {
+      "name": "machine.show",
+      "command": "machine show",
+      "usage": "domainforge machine show <machine>",
+      "tool": null,
+      "summary": "Show a state machine: states, transitions and their problems",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "machine",
+          "property": "machine"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "the machine: Ordering.Order#lifecycle (Ordering.Order alone means #lifecycle), or a meta URI"
+          }
+        },
+        "required": [
+          "machine"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "MachineShowOut"
+    },
+    {
+      "name": "machine.edit",
+      "command": "machine edit",
+      "usage": "domainforge machine edit <machine> [flags]",
+      "tool": null,
+      "summary": "Change a state machine's status field or description",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "machine",
+          "property": "machine"
+        }
+      ],
+      "flags": [
+        {
+          "name": "field",
+          "property": "field",
+          "type": "string",
+          "usage": "the field that holds its state"
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what it models; empty clears"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "the machine: Ordering.Order#lifecycle"
+          },
+          "field": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the field that holds its state"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what it models; empty clears"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "machine"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "machine.state.add",
+      "command": "machine state add",
+      "usage": "domainforge machine state add <machine> <name> [flags]",
+      "tool": null,
+      "summary": "Add a state to a state machine",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "machine",
+          "property": "machine"
+        },
+        {
+          "name": "name",
+          "property": "name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "initial",
+          "property": "initial",
+          "type": "bool",
+          "usage": "a new object starts in this state (the machine's other states stop being initial)"
+        },
+        {
+          "name": "terminal",
+          "property": "terminal",
+          "type": "bool",
+          "usage": "there is no way out of this state"
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what the state means"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the machine already has the state"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "the machine: Ordering.Order#lifecycle"
+          },
+          "name": {
+            "type": "string",
+            "description": "the state's name, an identifier: Placed"
+          },
+          "initial": {
+            "type": "boolean",
+            "description": "a new object starts in this state (the machine's other states stop being initial)"
+          },
+          "terminal": {
+            "type": "boolean",
+            "description": "there is no way out of this state"
+          },
+          "description": {
+            "type": "string",
+            "description": "what the state means"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the machine already has the state"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "machine",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "machine.state.edit",
+      "command": "machine state edit",
+      "usage": "domainforge machine state edit <state> [flags]",
+      "tool": null,
+      "summary": "Mark a state initial or terminal, or change its description",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "state",
+          "property": "state"
+        }
+      ],
+      "flags": [
+        {
+          "name": "initial",
+          "property": "initial",
+          "type": "bool",
+          "usage": "whether a new object starts here (true makes the other states not initial)"
+        },
+        {
+          "name": "terminal",
+          "property": "terminal",
+          "type": "bool",
+          "usage": "whether there is no way out"
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what it means; empty clears"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "state": {
+            "type": "string",
+            "description": "the state: Ordering.Order#lifecycle/Placed"
+          },
+          "initial": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "whether a new object starts here (true makes the other states not initial)"
+          },
+          "terminal": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "whether there is no way out"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what it means; empty clears"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "state"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "machine.transition.add",
+      "command": "machine transition add",
+      "usage": "domainforge machine transition add <machine> <from> <to> [flags]",
+      "tool": null,
+      "summary": "Add a transition between two states, fired by an event (created when new), with an optional guard",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "machine",
+          "property": "machine"
+        },
+        {
+          "name": "from",
+          "property": "from"
+        },
+        {
+          "name": "to",
+          "property": "to"
+        }
+      ],
+      "flags": [
+        {
+          "name": "event",
+          "property": "event",
+          "type": "string",
+          "usage": "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"
+        },
+        {
+          "name": "guard",
+          "property": "guard",
+          "type": "string",
+          "usage": "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"
+        },
+        {
+          "name": "action",
+          "property": "action",
+          "type": "strings",
+          "usage": "what the system does as it fires (repeat the flag for more)",
+          "repeatable": true
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what it means"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the machine already has this transition (same states and event)"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "the machine: Ordering.Order#lifecycle"
+          },
+          "from": {
+            "type": "string",
+            "description": "the state it leaves"
+          },
+          "to": {
+            "type": "string",
+            "description": "the state it enters"
+          },
+          "event": {
+            "type": "string",
+            "description": "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"
+          },
+          "guard": {
+            "type": "string",
+            "description": "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"
+          },
+          "action": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "what the system does as it fires (repeat the flag for more)"
+          },
+          "description": {
+            "type": "string",
+            "description": "what it means"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the machine already has this transition (same states and event)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "machine",
+          "from",
+          "to",
+          "event"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "machine.transition.edit",
+      "command": "machine transition edit",
+      "usage": "domainforge machine transition edit <transition> [flags]",
+      "tool": null,
+      "summary": "Change a transition's event, guard, actions or description",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "transition",
+          "property": "transition"
+        }
+      ],
+      "flags": [
+        {
+          "name": "event",
+          "property": "event",
+          "type": "string",
+          "usage": "the event that fires it (created when it does not exist yet)"
+        },
+        {
+          "name": "guard",
+          "property": "guard",
+          "type": "string",
+          "usage": "a CEL condition that must hold; empty clears"
+        },
+        {
+          "name": "action",
+          "property": "action",
+          "type": "strings",
+          "usage": "what the system does as it fires (repeat; replaces the list; empty clears)",
+          "repeatable": true
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what it means; empty clears"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "transition": {
+            "type": "string",
+            "description": "the transition: Ordering.Order#lifecycle/Placed:PaymentReceived:Paid (or Placed:Paid when unique)"
+          },
+          "event": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the event that fires it (created when it does not exist yet)"
+          },
+          "guard": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "a CEL condition that must hold; empty clears"
+          },
+          "action": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "what the system does as it fires (repeat; replaces the list; empty clears)"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what it means; empty clears"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "transition"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "machine.analyze",
+      "command": "machine analyze",
+      "usage": "domainforge machine analyze <machine>",
+      "tool": null,
+      "summary": "Analyse a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "machine",
+          "property": "machine"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "the machine: Ordering.Order#lifecycle"
+          }
+        },
+        "required": [
+          "machine"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "MachineAnalyzeOut"
+    },
+    {
+      "name": "machine.simulate",
+      "command": "machine simulate",
+      "usage": "domainforge machine simulate <machine> [flags]",
+      "tool": "machine_simulate",
+      "summary": "Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "machine",
+          "property": "machine"
+        }
+      ],
+      "flags": [
+        {
+          "name": "from",
+          "property": "from",
+          "type": "string",
+          "usage": "the state to start in (default: the initial state)"
+        },
+        {
+          "name": "event",
+          "property": "event",
+          "type": "strings",
+          "usage": "an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}",
+          "repeatable": true
+        },
+        {
+          "name": "object",
+          "property": "object",
+          "type": "string",
+          "usage": "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "machine": {
+            "type": "string",
+            "description": "the machine: Ordering.Order#lifecycle"
+          },
+          "from": {
+            "type": "string",
+            "description": "the state to start in (default: the initial state)"
+          },
+          "event": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}"
+          },
+          "object": {
+            "type": "string",
+            "description": "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)"
+          }
+        },
+        "required": [
+          "machine"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "SimOutput"
+    },
+    {
+      "name": "flow.add",
+      "command": "flow add",
+      "usage": "domainforge flow add <flow> [flags]",
+      "tool": null,
+      "summary": "Add a flow (a use case of ordered steps) to a context",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        }
+      ],
+      "flags": [
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what it is for"
+        },
+        {
+          "name": "requirement",
+          "property": "requirement",
+          "type": "strings",
+          "usage": "a requirement it realises, REQ-nnn (repeat the flag for more)",
+          "repeatable": true
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the context already has the flow"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the new flow as Context.Name: Ordering.PlaceOrder"
+          },
+          "description": {
+            "type": "string",
+            "description": "what it is for"
+          },
+          "requirement": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a requirement it realises, REQ-nnn (repeat the flag for more)"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the context already has the flow"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "flow.list",
+      "command": "flow list",
+      "usage": "domainforge flow list [flags]",
+      "tool": null,
+      "summary": "List flows, optionally of one context",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "context",
+          "property": "context",
+          "type": "string",
+          "usage": "only this context's flows"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "description": "only this context's flows"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "FlowListOut"
+    },
+    {
+      "name": "flow.show",
+      "command": "flow show",
+      "usage": "domainforge flow show <flow>",
+      "tool": null,
+      "summary": "Show a flow: its steps and the objects they name",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the flow: Ordering.PlaceOrder, a bare name unique across contexts, or a meta URI"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "FlowShowOut"
+    },
+    {
+      "name": "flow.step.add",
+      "command": "flow step add",
+      "usage": "domainforge flow step add <flow> <command> [flags]",
+      "tool": null,
+      "summary": "Add a step to a flow: actor, command, aggregate, resulting event and policy",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        },
+        {
+          "name": "command",
+          "property": "command"
+        }
+      ],
+      "flags": [
+        {
+          "name": "actor",
+          "property": "actor",
+          "type": "string",
+          "usage": "who or what sends the command: Customer"
+        },
+        {
+          "name": "aggregate",
+          "property": "aggregate",
+          "type": "string",
+          "usage": "the object that handles it: an aggregate of the flow's context, or Context.Name"
+        },
+        {
+          "name": "event",
+          "property": "event",
+          "type": "string",
+          "usage": "the event that results: an event object, or Context.Name"
+        },
+        {
+          "name": "policy",
+          "property": "policy",
+          "type": "string",
+          "usage": "what happens next, as prose: when an order is placed, request payment"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the flow already has a step with this command"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the flow: Ordering.PlaceOrder"
+          },
+          "command": {
+            "type": "string",
+            "description": "the command, an identifier that names the step: PlaceOrder"
+          },
+          "actor": {
+            "type": "string",
+            "description": "who or what sends the command: Customer"
+          },
+          "aggregate": {
+            "type": "string",
+            "description": "the object that handles it: an aggregate of the flow's context, or Context.Name"
+          },
+          "event": {
+            "type": "string",
+            "description": "the event that results: an event object, or Context.Name"
+          },
+          "policy": {
+            "type": "string",
+            "description": "what happens next, as prose: when an order is placed, request payment"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the flow already has a step with this command"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "flow",
+          "command"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "flow.failure.add",
+      "command": "flow failure add",
+      "usage": "domainforge flow failure add <step> [flags]",
+      "tool": null,
+      "summary": "Add a failure path to a flow step: what goes wrong, the event raised and the compensation",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "step",
+          "property": "step"
+        }
+      ],
+      "flags": [
+        {
+          "name": "when",
+          "property": "when",
+          "type": "string",
+          "usage": "what goes wrong: The card is declined"
+        },
+        {
+          "name": "event",
+          "property": "event",
+          "type": "string",
+          "usage": "the event raised when it does, if any: an event object, or Context.Name"
+        },
+        {
+          "name": "compensation",
+          "property": "compensation",
+          "type": "string",
+          "usage": "how it is put right: Cancel the order"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the step already has a failure with this when"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "step": {
+            "type": "string",
+            "description": "the step: Ordering.PlaceOrder/CapturePayment"
+          },
+          "when": {
+            "type": "string",
+            "description": "what goes wrong: The card is declined"
+          },
+          "event": {
+            "type": "string",
+            "description": "the event raised when it does, if any: an event object, or Context.Name"
+          },
+          "compensation": {
+            "type": "string",
+            "description": "how it is put right: Cancel the order"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the step already has a failure with this when"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "step",
+          "when"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "rule.add",
+      "command": "rule add",
+      "usage": "domainforge rule add <object> [flags]",
+      "tool": null,
+      "summary": "Add a rule to an object: a CEL expression every valid instance satisfies, or prose; it takes the next R-nnn ID",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        }
+      ],
+      "flags": [
+        {
+          "name": "expression",
+          "property": "expression",
+          "type": "string",
+          "usage": "a CEL expression that holds for every valid object, over its fields by name and self: endDate > startDate, or total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum(); leave it out for a rule in prose only"
+        },
+        {
+          "name": "message",
+          "property": "message",
+          "type": "string",
+          "usage": "what the rule says, as people read it (shown when it is broken)"
+        },
+        {
+          "name": "severity",
+          "property": "severity",
+          "type": "string",
+          "usage": "error (the default), warning or info"
+        },
+        {
+          "name": "requirement",
+          "property": "requirement",
+          "type": "strings",
+          "usage": "a requirement it implements, REQ-nnn (repeat the flag for more)",
+          "repeatable": true
+        },
+        {
+          "name": "id",
+          "property": "id",
+          "type": "string",
+          "usage": "its ID, R-nnn (default: the next free one)"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the object already has a rule with this expression (or, without one, this message)"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object the rule constrains: Context.Object"
+          },
+          "expression": {
+            "type": "string",
+            "description": "a CEL expression that holds for every valid object, over its fields by name and self: endDate \u003e startDate, or total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum(); leave it out for a rule in prose only"
+          },
+          "message": {
+            "type": "string",
+            "description": "what the rule says, as people read it (shown when it is broken)"
+          },
+          "severity": {
+            "type": "string",
+            "description": "error (the default), warning or info"
+          },
+          "requirement": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a requirement it implements, REQ-nnn (repeat the flag for more)"
+          },
+          "id": {
+            "type": "string",
+            "description": "its ID, R-nnn (default: the next free one)"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the object already has a rule with this expression (or, without one, this message)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "object"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "rule.list",
+      "command": "rule list",
+      "usage": "domainforge rule list [flags]",
+      "tool": null,
+      "summary": "List rules (object rules, field constraints and guards) with their kind and enforcement: native, extension or docs",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "context",
+          "property": "context",
+          "type": "string",
+          "usage": "only this context's rules"
+        },
+        {
+          "name": "object",
+          "property": "object",
+          "type": "string",
+          "usage": "only this object's rules: Context.Object"
+        },
+        {
+          "name": "kind",
+          "property": "kind",
+          "type": "string",
+          "usage": "only rules of this kind: field, cross_field, invariant or guard"
+        },
+        {
+          "name": "enforcement",
+          "property": "enforcement",
+          "type": "string",
+          "usage": "only rules with this enforcement: native, extension or docs"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "description": "only this context's rules"
+          },
+          "object": {
+            "type": "string",
+            "description": "only this object's rules: Context.Object"
+          },
+          "kind": {
+            "type": "string",
+            "description": "only rules of this kind: field, cross_field, invariant or guard"
+          },
+          "enforcement": {
+            "type": "string",
+            "description": "only rules with this enforcement: native, extension or docs"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "RuleListOut"
+    },
+    {
+      "name": "rule.show",
+      "command": "rule show",
+      "usage": "domainforge rule show <rule>",
+      "tool": null,
+      "summary": "Show a rule: its expression, kind, enforcement, sample payloads and problems",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001, a field with constraints (Ordering.OrderLine.quantity), or a transition with a guard (Ordering.Order#lifecycle/Placed:Paid)"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "RuleShowOut"
+    },
+    {
+      "name": "rule.edit",
+      "command": "rule edit",
+      "usage": "domainforge rule edit <rule> [flags]",
+      "tool": null,
+      "summary": "Change a rule's expression, message, severity or requirements",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        }
+      ],
+      "flags": [
+        {
+          "name": "expression",
+          "property": "expression",
+          "type": "string",
+          "usage": "its CEL expression; empty makes it a rule in prose only"
+        },
+        {
+          "name": "message",
+          "property": "message",
+          "type": "string",
+          "usage": "what it says; empty clears"
+        },
+        {
+          "name": "severity",
+          "property": "severity",
+          "type": "string",
+          "usage": "error, warning or info; empty means error"
+        },
+        {
+          "name": "requirement",
+          "property": "requirement",
+          "type": "strings",
+          "usage": "the requirements it implements (repeat; replaces the list; empty clears)",
+          "repeatable": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001"
+          },
+          "expression": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "its CEL expression; empty makes it a rule in prose only"
+          },
+          "message": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what it says; empty clears"
+          },
+          "severity": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "error, warning or info; empty means error"
+          },
+          "requirement": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "the requirements it implements (repeat; replaces the list; empty clears)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "rule.case.add",
+      "command": "rule case add",
+      "usage": "domainforge rule case add <rule> [flags]",
+      "tool": null,
+      "summary": "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        }
+      ],
+      "flags": [
+        {
+          "name": "payload",
+          "property": "payload",
+          "type": "string",
+          "usage": "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}"
+        },
+        {
+          "name": "expect",
+          "property": "expect",
+          "type": "string",
+          "usage": "what the rule should make of it: pass or fail"
+        },
+        {
+          "name": "name",
+          "property": "name",
+          "type": "string",
+          "usage": "a name for the case: total matches the lines"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the rule already has a case with this name (or, unnamed, this payload)"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001"
+          },
+          "payload": {
+            "type": "string",
+            "description": "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}"
+          },
+          "expect": {
+            "type": "string",
+            "description": "what the rule should make of it: pass or fail"
+          },
+          "name": {
+            "type": "string",
+            "description": "a name for the case: total matches the lines"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the rule already has a case with this name (or, unnamed, this payload)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "rule",
+          "payload",
+          "expect"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "rule.test",
+      "command": "rule test",
+      "usage": "domainforge rule test <rule> [flags]",
+      "tool": "rule_test",
+      "summary": "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        }
+      ],
+      "flags": [
+        {
+          "name": "payload",
+          "property": "payload",
+          "type": "string",
+          "usage": "a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)"
+        },
+        {
+          "name": "expect",
+          "property": "expect",
+          "type": "string",
+          "usage": "with payload: pass or fail; a different result is a failure"
+        },
+        {
+          "name": "expression",
+          "property": "expression",
+          "type": "string",
+          "usage": "an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against"
+          },
+          "payload": {
+            "type": "string",
+            "description": "a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)"
+          },
+          "expect": {
+            "type": "string",
+            "description": "with payload: pass or fail; a different result is a failure"
+          },
+          "expression": {
+            "type": "string",
+            "description": "an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "RuleTestOut"
+    },
+    {
       "name": "rename",
       "command": "rename",
       "usage": "domainforge rename <ref> <new-name> [flags]",
       "tool": "model_rename",
-      "summary": "Rename a context, object, field or term (or move an object to another context), keeping its identity and rewriting references",
+      "summary": "Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -2503,7 +4087,7 @@
           "name": "kind",
           "property": "kind",
           "type": "string",
-          "usage": "narrow the reference to one kind: context, object, field or term"
+          "usage": "narrow the reference to one kind: context, object, field, term, machine, state, rule, flow or step"
         },
         {
           "name": "dry-run",
@@ -2517,7 +4101,7 @@
         "properties": {
           "ref": {
             "type": "string",
-            "description": "what to rename: Context, Context.Object, Context.Object.field, a term or a meta URI"
+            "description": "what to rename: Context, Context.Object, Context.Object.field, a term, Context.Object#machine, Context.Object#machine/State, R-nnn (a rule's ID), Context.Flow, Context.Flow/Command (a step's command) or a meta URI"
           },
           "new_name": {
             "type": "string",
@@ -2525,7 +4109,7 @@
           },
           "kind": {
             "type": "string",
-            "description": "narrow the reference to one kind: context, object, field or term"
+            "description": "narrow the reference to one kind: context, object, field, term, machine, state, rule, flow or step"
           },
           "dry_run": {
             "type": "boolean",
@@ -2545,7 +4129,7 @@
       "command": "rm",
       "usage": "domainforge rm <ref> [flags]",
       "tool": "model_rm",
-      "summary": "Remove a context, object, field, term, requirement or relation by reference; needs yes",
+      "summary": "Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes",
       "read_only": false,
       "destructive": true,
       "args": [
@@ -2559,7 +4143,7 @@
           "name": "kind",
           "property": "kind",
           "type": "string",
-          "usage": "narrow the reference to one kind: context, object, field, term, requirement or relation"
+          "usage": "narrow the reference to one kind: context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step"
         },
         {
           "name": "yes",
@@ -2580,11 +4164,11 @@
         "properties": {
           "ref": {
             "type": "string",
-            "description": "what to remove: Context, Context.Object, Context.Object.field, a term, REQ-nnn, 'From -\u003e To' (a relation) or a meta URI"
+            "description": "what to remove: Context, Context.Object, Context.Object.field, a term, REQ-nnn, 'From -\u003e To' (a relation), Context.Object#machine, Context.Object#machine/State, Context.Object#machine/From:Event:To (a transition), R-nnn (a rule), Context.Flow, Context.Flow/Command (a step) or a meta URI"
           },
           "kind": {
             "type": "string",
-            "description": "narrow the reference to one kind: context, object, field, term, requirement or relation"
+            "description": "narrow the reference to one kind: context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step"
           },
           "yes": {
             "type": "boolean",
@@ -3970,6 +5554,431 @@
                               "type": "string"
                             }
                           },
+                          "min": {
+                            "type": [
+                              "null",
+                              "number"
+                            ]
+                          },
+                          "max": {
+                            "type": [
+                              "null",
+                              "number"
+                            ]
+                          },
+                          "min_length": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "max_length": {
+                            "type": [
+                              "null",
+                              "integer"
+                            ]
+                          },
+                          "pattern": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "format": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "meta": {
+                            "type": [
+                              "null",
+                              "object"
+                            ],
+                            "properties": {
+                              "uri": {
+                                "type": "string",
+                                "description": "the element's meta URI; its fragment is the identity"
+                              }
+                            },
+                            "required": [
+                              "uri"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "machines": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": [
+                          "null",
+                          "object"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "field": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "description": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "states": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": [
+                                "null",
+                                "object"
+                              ],
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "initial": {
+                                  "type": [
+                                    "null",
+                                    "boolean"
+                                  ]
+                                },
+                                "terminal": {
+                                  "type": [
+                                    "null",
+                                    "boolean"
+                                  ]
+                                },
+                                "description": {
+                                  "type": [
+                                    "null",
+                                    "string"
+                                  ]
+                                },
+                                "meta": {
+                                  "type": [
+                                    "null",
+                                    "object"
+                                  ],
+                                  "properties": {
+                                    "uri": {
+                                      "type": "string",
+                                      "description": "the element's meta URI; its fragment is the identity"
+                                    }
+                                  },
+                                  "required": [
+                                    "uri"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "additionalProperties": false
+                            }
+                          },
+                          "transitions": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": [
+                                "null",
+                                "object"
+                              ],
+                              "properties": {
+                                "from": {
+                                  "type": "string"
+                                },
+                                "to": {
+                                  "type": "string"
+                                },
+                                "event": {
+                                  "type": "string"
+                                },
+                                "guard": {
+                                  "type": [
+                                    "null",
+                                    "string"
+                                  ]
+                                },
+                                "actions": {
+                                  "type": [
+                                    "null",
+                                    "array"
+                                  ],
+                                  "items": {
+                                    "type": "string"
+                                  }
+                                },
+                                "description": {
+                                  "type": [
+                                    "null",
+                                    "string"
+                                  ]
+                                },
+                                "meta": {
+                                  "type": [
+                                    "null",
+                                    "object"
+                                  ],
+                                  "properties": {
+                                    "uri": {
+                                      "type": "string",
+                                      "description": "the element's meta URI; its fragment is the identity"
+                                    }
+                                  },
+                                  "required": [
+                                    "uri"
+                                  ],
+                                  "additionalProperties": false
+                                }
+                              },
+                              "required": [
+                                "from",
+                                "to"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "meta": {
+                            "type": [
+                              "null",
+                              "object"
+                            ],
+                            "properties": {
+                              "uri": {
+                                "type": "string",
+                                "description": "the element's meta URI; its fragment is the identity"
+                              }
+                            },
+                            "required": [
+                              "uri"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "rules": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": [
+                          "null",
+                          "object"
+                        ],
+                        "properties": {
+                          "id": {
+                            "type": "string"
+                          },
+                          "severity": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "expression": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "message": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "requirements": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "tests": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": [
+                                "null",
+                                "object"
+                              ],
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "expect": {
+                                  "type": "string"
+                                },
+                                "payload": {
+                                  "type": "object",
+                                  "additionalProperties": true
+                                }
+                              },
+                              "required": [
+                                "expect"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
+                          "meta": {
+                            "type": [
+                              "null",
+                              "object"
+                            ],
+                            "properties": {
+                              "uri": {
+                                "type": "string",
+                                "description": "the element's meta URI; its fragment is the identity"
+                              }
+                            },
+                            "required": [
+                              "uri"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "required": [
+                          "id"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "meta": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "uri": {
+                          "type": "string",
+                          "description": "the element's meta URI; its fragment is the identity"
+                        }
+                      },
+                      "required": [
+                        "uri"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "flows": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "description": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "requirements": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "steps": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": [
+                          "null",
+                          "object"
+                        ],
+                        "properties": {
+                          "command": {
+                            "type": "string"
+                          },
+                          "actor": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "aggregate": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "event": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "policy": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "failures": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": [
+                                "null",
+                                "object"
+                              ],
+                              "properties": {
+                                "when": {
+                                  "type": "string"
+                                },
+                                "event": {
+                                  "type": "string"
+                                },
+                                "compensation": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "when"
+                              ],
+                              "additionalProperties": false
+                            }
+                          },
                           "meta": {
                             "type": [
                               "null",
@@ -4052,7 +6061,7 @@
         },
         "element": {
           "type": "string",
-          "description": "the element, as it is named now: object Ordering.Order, field Ordering.Order.total, term Order, requirement REQ-001, context Ordering, relation Ordering -\u003e Payments"
+          "description": "the element, as it is named now: object Ordering.Order, field Ordering.Order.total, term Order, requirement REQ-001, context Ordering, relation Ordering -\u003e Payments, machine Ordering.Order#lifecycle, state …#lifecycle/Draft, transition …#lifecycle/Draft:OrderPlaced:Placed, rule R-001, flow Ordering.PlaceOrder, step Ordering.PlaceOrder/PlaceOrder"
         },
         "uri": {
           "type": "string",
@@ -4063,7 +6072,7 @@
           "properties": {
             "kind": {
               "type": "string",
-              "description": "context, object, field, term, requirement, relation or link"
+              "description": "context, object, field, term, requirement, relation, link, machine, state, transition, rule, flow or step"
             },
             "label": {
               "type": "string",
@@ -4113,7 +6122,7 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "description": "context, object, field, term, requirement, relation or link"
+                "description": "context, object, field, term, requirement, relation, link, machine, state, transition, rule, flow or step"
               },
               "label": {
                 "type": "string",
@@ -4222,6 +6231,176 @@
         "also_refs",
         "files",
         "totals"
+      ],
+      "additionalProperties": false
+    },
+    "FlowListOut": {
+      "type": "object",
+      "properties": {
+        "flows": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "flow": {
+                "type": "string",
+                "description": "the flow: Ordering.PlaceOrder"
+              },
+              "context": {
+                "type": "string",
+                "description": "the context it belongs to"
+              },
+              "name": {
+                "type": "string",
+                "description": "its name"
+              },
+              "description": {
+                "type": "string",
+                "description": "what it is for"
+              },
+              "steps": {
+                "type": "integer",
+                "description": "how many steps it has"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "flow",
+              "context",
+              "name",
+              "description",
+              "steps",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "flows, by context in directory order"
+        }
+      },
+      "required": [
+        "flows"
+      ],
+      "additionalProperties": false
+    },
+    "FlowShowOut": {
+      "type": "object",
+      "properties": {
+        "flow": {
+          "type": "string",
+          "description": "the flow: Ordering.PlaceOrder"
+        },
+        "description": {
+          "type": "string",
+          "description": "what it is for"
+        },
+        "requirements": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "requirements it links"
+        },
+        "steps": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "command": {
+                "type": "string",
+                "description": "the command, which names the step"
+              },
+              "actor": {
+                "type": "string",
+                "description": "who or what sends it"
+              },
+              "aggregate": {
+                "type": "string",
+                "description": "the object that handles it"
+              },
+              "event": {
+                "type": "string",
+                "description": "the event that results"
+              },
+              "policy": {
+                "type": "string",
+                "description": "what happens next"
+              },
+              "failures": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "when": {
+                      "type": "string",
+                      "description": "what goes wrong"
+                    },
+                    "event": {
+                      "type": "string",
+                      "description": "the event raised, if any"
+                    },
+                    "compensation": {
+                      "type": "string",
+                      "description": "how it is put right"
+                    }
+                  },
+                  "required": [
+                    "when",
+                    "event",
+                    "compensation"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "what can go wrong, and the compensation"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "command",
+              "actor",
+              "aggregate",
+              "event",
+              "policy",
+              "failures",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "its steps, in order"
+        },
+        "uri": {
+          "type": "string",
+          "description": "its meta URI"
+        },
+        "file": {
+          "type": "string",
+          "description": "its file"
+        }
+      },
+      "required": [
+        "flow",
+        "description",
+        "requirements",
+        "steps",
+        "uri",
+        "file"
       ],
       "additionalProperties": false
     },
@@ -4394,6 +6573,302 @@
         "uri",
         "dry_run",
         "files"
+      ],
+      "additionalProperties": false
+    },
+    "MachineAnalyzeOut": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string",
+          "description": "the machine"
+        },
+        "states": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the state's name"
+              },
+              "initial": {
+                "type": "boolean",
+                "description": "a new object starts here"
+              },
+              "terminal": {
+                "type": "boolean",
+                "description": "there is no way out"
+              },
+              "reachable": {
+                "type": "boolean",
+                "description": "some chain of transitions leads here from the initial state"
+              },
+              "description": {
+                "type": "string",
+                "description": "what it means"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "name",
+              "initial",
+              "terminal",
+              "reachable",
+              "description",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "its states, with whether each can be reached"
+        },
+        "unreachable": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "states no chain of transitions reaches from the initial state"
+        },
+        "dead_ends": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "states that are not terminal but have no way out"
+        },
+        "errors": {
+          "type": "integer",
+          "description": "error findings (listed in problems)"
+        },
+        "warnings": {
+          "type": "integer",
+          "description": "warning findings (listed in problems)"
+        }
+      },
+      "required": [
+        "machine",
+        "states",
+        "unreachable",
+        "dead_ends",
+        "errors",
+        "warnings"
+      ],
+      "additionalProperties": false
+    },
+    "MachineListOut": {
+      "type": "object",
+      "properties": {
+        "machines": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "machine": {
+                "type": "string",
+                "description": "the machine: Ordering.Order#lifecycle"
+              },
+              "object": {
+                "type": "string",
+                "description": "the object it belongs to: Ordering.Order"
+              },
+              "field": {
+                "type": "string",
+                "description": "the field that holds its state"
+              },
+              "initial": {
+                "type": "string",
+                "description": "its initial state"
+              },
+              "states": {
+                "type": "integer",
+                "description": "how many states it has"
+              },
+              "transitions": {
+                "type": "integer",
+                "description": "how many transitions it has"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "machine",
+              "object",
+              "field",
+              "initial",
+              "states",
+              "transitions",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "machines, by context and object in directory order"
+        }
+      },
+      "required": [
+        "machines"
+      ],
+      "additionalProperties": false
+    },
+    "MachineShowOut": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string",
+          "description": "the machine: Ordering.Order#lifecycle"
+        },
+        "object": {
+          "type": "string",
+          "description": "the object it belongs to"
+        },
+        "field": {
+          "type": "string",
+          "description": "the field that holds its state"
+        },
+        "description": {
+          "type": "string",
+          "description": "what it models"
+        },
+        "states": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the state's name"
+              },
+              "initial": {
+                "type": "boolean",
+                "description": "a new object starts here"
+              },
+              "terminal": {
+                "type": "boolean",
+                "description": "there is no way out"
+              },
+              "reachable": {
+                "type": "boolean",
+                "description": "some chain of transitions leads here from the initial state"
+              },
+              "description": {
+                "type": "string",
+                "description": "what it means"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "name",
+              "initial",
+              "terminal",
+              "reachable",
+              "description",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "its states, in order"
+        },
+        "transitions": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "transition": {
+                "type": "string",
+                "description": "its name: From:Event:To"
+              },
+              "from": {
+                "type": "string",
+                "description": "the state it leaves"
+              },
+              "to": {
+                "type": "string",
+                "description": "the state it enters"
+              },
+              "event": {
+                "type": "string",
+                "description": "the domain event that fires it"
+              },
+              "guard": {
+                "type": "string",
+                "description": "a CEL condition that must hold, if any"
+              },
+              "actions": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "what the system does as it fires"
+              },
+              "description": {
+                "type": "string",
+                "description": "what it means"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "transition",
+              "from",
+              "to",
+              "event",
+              "guard",
+              "actions",
+              "description",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "its transitions, in order"
+        },
+        "uri": {
+          "type": "string",
+          "description": "its meta URI"
+        },
+        "file": {
+          "type": "string",
+          "description": "the object file that holds it"
+        }
+      },
+      "required": [
+        "machine",
+        "object",
+        "field",
+        "description",
+        "states",
+        "transitions",
+        "uri",
+        "file"
       ],
       "additionalProperties": false
     },
@@ -4592,6 +7067,42 @@
                 },
                 "description": "allowed values, if any"
               },
+              "min": {
+                "type": [
+                  "null",
+                  "number"
+                ],
+                "description": "numbers: the smallest value allowed"
+              },
+              "max": {
+                "type": [
+                  "null",
+                  "number"
+                ],
+                "description": "numbers: the largest value allowed"
+              },
+              "min_length": {
+                "type": [
+                  "null",
+                  "integer"
+                ],
+                "description": "text and lists: the fewest characters or items"
+              },
+              "max_length": {
+                "type": [
+                  "null",
+                  "integer"
+                ],
+                "description": "text and lists: the most characters or items"
+              },
+              "pattern": {
+                "type": "string",
+                "description": "text: a regular expression it must match"
+              },
+              "format": {
+                "type": "string",
+                "description": "text: its JSON Schema format"
+              },
               "uri": {
                 "type": "string",
                 "description": "its meta URI"
@@ -4611,6 +7122,26 @@
             "additionalProperties": false
           },
           "description": "its fields, in order"
+        },
+        "machines": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "its state machines: Ordering.Order#lifecycle"
+        },
+        "rules": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "its rules' IDs: R-001"
         },
         "references": {
           "type": [
@@ -4644,7 +7175,7 @@
             ],
             "additionalProperties": false
           },
-          "description": "objects it refers to (aggregate, field types)"
+          "description": "objects it refers to (aggregate, field types, transition events)"
         },
         "referenced_by": {
           "type": [
@@ -4698,6 +7229,8 @@
         "schema",
         "requirements",
         "fields",
+        "machines",
+        "rules",
         "references",
         "referenced_by",
         "uri",
@@ -4841,6 +7374,258 @@
         "acceptance",
         "uri",
         "linked_by"
+      ],
+      "additionalProperties": false
+    },
+    "RuleListOut": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "the rule's ID: R-001 for an object's rule, the field (Ordering.OrderLine.quantity) for a field's constraints, the transition (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid) for a guard"
+              },
+              "kind": {
+                "type": "string",
+                "description": "field, cross_field, invariant or guard"
+              },
+              "enforcement": {
+                "type": "string",
+                "description": "native (JSON Schema expresses it), extension (an x-domainforge CEL extension only aware tools honour) or docs (documentation only; code must implement it)"
+              },
+              "target": {
+                "type": "string",
+                "description": "what it constrains: object Ordering.Order, field Ordering.OrderLine.quantity, transition Ordering.Order#lifecycle/…"
+              },
+              "severity": {
+                "type": "string",
+                "description": "error, warning or info"
+              },
+              "expression": {
+                "type": "string",
+                "description": "its CEL expression (for a field, the constraints as CEL; empty for a prose rule)"
+              },
+              "message": {
+                "type": "string",
+                "description": "what it says, as people read it"
+              },
+              "requirements": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "requirements it links"
+              },
+              "tests": {
+                "type": "integer",
+                "description": "how many sample payloads it has"
+              },
+              "uri": {
+                "type": "string",
+                "description": "the meta URI of the rule, field or transition"
+              },
+              "file": {
+                "type": "string",
+                "description": "the file that holds it"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "enforcement",
+              "target",
+              "severity",
+              "expression",
+              "message",
+              "requirements",
+              "tests",
+              "uri",
+              "file"
+            ],
+            "additionalProperties": false
+          },
+          "description": "rules in model order: per object, its field constraints, its rules, then its guards"
+        }
+      },
+      "required": [
+        "rules"
+      ],
+      "additionalProperties": false
+    },
+    "RuleShowOut": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "the rule's ID: R-001 for an object's rule, the field (Ordering.OrderLine.quantity) for a field's constraints, the transition (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid) for a guard"
+        },
+        "kind": {
+          "type": "string",
+          "description": "field, cross_field, invariant or guard"
+        },
+        "enforcement": {
+          "type": "string",
+          "description": "native (JSON Schema expresses it), extension (an x-domainforge CEL extension only aware tools honour) or docs (documentation only; code must implement it)"
+        },
+        "target": {
+          "type": "string",
+          "description": "what it constrains: object Ordering.Order, field Ordering.OrderLine.quantity, transition Ordering.Order#lifecycle/…"
+        },
+        "severity": {
+          "type": "string",
+          "description": "error, warning or info"
+        },
+        "expression": {
+          "type": "string",
+          "description": "its CEL expression (for a field, the constraints as CEL; empty for a prose rule)"
+        },
+        "message": {
+          "type": "string",
+          "description": "what it says, as people read it"
+        },
+        "requirements": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "requirements it links"
+        },
+        "tests": {
+          "type": "integer",
+          "description": "how many sample payloads it has"
+        },
+        "uri": {
+          "type": "string",
+          "description": "the meta URI of the rule, field or transition"
+        },
+        "file": {
+          "type": "string",
+          "description": "the file that holds it"
+        },
+        "cases": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the test's name"
+              },
+              "expect": {
+                "type": "string",
+                "description": "pass or fail"
+              },
+              "payload": {
+                "type": "object",
+                "description": "the sample payload: the object's fields by name",
+                "additionalProperties": true
+              }
+            },
+            "required": [
+              "name",
+              "expect",
+              "payload"
+            ],
+            "additionalProperties": false
+          },
+          "description": "its sample payloads (tests), in order"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "enforcement",
+        "target",
+        "severity",
+        "expression",
+        "message",
+        "requirements",
+        "tests",
+        "uri",
+        "file",
+        "cases"
+      ],
+      "additionalProperties": false
+    },
+    "RuleTestOut": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string",
+          "description": "what was evaluated: R-001, a field, a transition or an object"
+        },
+        "expression": {
+          "type": "string",
+          "description": "the expression evaluated"
+        },
+        "results": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the test's name, if it has one"
+              },
+              "expect": {
+                "type": "string",
+                "description": "what the test expects: pass or fail (empty for an ad-hoc payload)"
+              },
+              "result": {
+                "type": "string",
+                "description": "pass (the rule holds), fail (it does not) or error (it could not be evaluated)"
+              },
+              "ok": {
+                "type": "boolean",
+                "description": "the result is what the test expects (always true without an expectation)"
+              },
+              "error": {
+                "type": "string",
+                "description": "why it could not be evaluated"
+              }
+            },
+            "required": [
+              "result",
+              "ok"
+            ],
+            "additionalProperties": false
+          },
+          "description": "one per case or payload, in order"
+        },
+        "passed": {
+          "type": "integer",
+          "description": "results that are what was expected"
+        },
+        "failed": {
+          "type": "integer",
+          "description": "results that are not (rule test then fails, exit 1)"
+        }
+      },
+      "required": [
+        "rule",
+        "expression",
+        "results",
+        "passed",
+        "failed"
       ],
       "additionalProperties": false
     },
@@ -5466,6 +8251,123 @@
         "term",
         "ancestors",
         "descendants"
+      ],
+      "additionalProperties": false
+    },
+    "SimOutput": {
+      "type": "object",
+      "properties": {
+        "machine": {
+          "type": "string",
+          "description": "the machine: Ordering.Order#lifecycle"
+        },
+        "start": {
+          "type": "string",
+          "description": "the state it started in"
+        },
+        "steps": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "event": {
+                "type": "string",
+                "description": "the event"
+              },
+              "from": {
+                "type": "string",
+                "description": "the state before it"
+              },
+              "to": {
+                "type": "string",
+                "description": "the state after it (from, unless a transition fired)"
+              },
+              "outcome": {
+                "type": "string",
+                "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed)"
+              },
+              "fired": {
+                "type": "string",
+                "description": "the transition that fired: From:Event:To"
+              },
+              "candidates": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "transition": {
+                      "type": "string",
+                      "description": "the transition: From:Event:To"
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "the state it leads to"
+                    },
+                    "guard": {
+                      "type": "string",
+                      "description": "its guard, empty when it has none"
+                    },
+                    "result": {
+                      "type": "string",
+                      "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated)"
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "why the guard could not be evaluated"
+                    }
+                  },
+                  "required": [
+                    "transition",
+                    "to",
+                    "guard",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "every transition from the state on the event, in order, with its guard's result; the first that passes fires"
+              },
+              "note": {
+                "type": "string",
+                "description": "anything worth knowing: several transitions could fire, the state reached is terminal"
+              }
+            },
+            "required": [
+              "event",
+              "from",
+              "to",
+              "outcome",
+              "candidates"
+            ],
+            "additionalProperties": false
+          },
+          "description": "one per event, in order"
+        },
+        "final": {
+          "type": "string",
+          "description": "the state it ended in"
+        },
+        "terminal": {
+          "type": "boolean",
+          "description": "the final state is terminal"
+        },
+        "completed": {
+          "type": "boolean",
+          "description": "every event fired a transition"
+        }
+      },
+      "required": [
+        "machine",
+        "start",
+        "steps",
+        "final",
+        "terminal",
+        "completed"
       ],
       "additionalProperties": false
     },

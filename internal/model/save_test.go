@@ -349,10 +349,10 @@ func TestResolve_CopiedContextKeepsReferencesLocal(t *testing.T) {
 	returns := p.Contexts[2]
 	require.Equal(t, "Returns", returns.Name)
 	r := Resolve(p)
-	copied := returns.Objects[4] // order.yaml in returns
+	copied := objectNamed(returns, "Order") // order.yaml in returns
 	require.Equal(t, "Order", copied.Name)
-	require.Equal(t, "OrderLine", returns.Objects[2].Name)
-	assert.Same(t, returns.Objects[2], r.Object(copied, "OrderLine"), "local OrderLine, not Ordering's")
+	require.Equal(t, "OrderLine", objectNamed(returns, "OrderLine").Name)
+	assert.Same(t, objectNamed(returns, "OrderLine"), r.Object(copied, "OrderLine"), "local OrderLine, not Ordering's")
 	for _, pr := range r.Problems() {
 		assert.Contains(t, []string{CodeDuplicateID, CodeStaleName}, pr.Code, "%+v", pr)
 		assert.Contains(t, pr.Location, "contexts/returns/")

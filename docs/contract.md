@@ -61,7 +61,8 @@ Codes in use:
 | Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found` |
 | Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
-| Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
+| Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*`, `machine.*`, `rule.*`, `flow.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
+| Machines, rules, flows | `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping), `rule.type_error` and `rule.test_failed` (exit 1 from `rule test`: the expression does not type-check, or a case is not what it expects; data is null, the problems say which), `machine.event_rejected` and `machine.event_blocked` (info from `machine simulate`: an event no transition takes from the state, or whose guards all fail) |
 | init | `project.exists` (exit 5), `init.bad_name`, `init.bad_template`, `init.bad_namespace`, `init.bad_version` (exit 2), `init.default_namespace` (info) |
 | apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
 | Edits (CRUD) | `model.not_found` (exit 3: a reference names nothing), `model.ambiguous` (exit 2: it names several; the message lists them, the hint says how to narrow it), `model.exists` (exit 5: an add of an element that is there; `--if-not-exists` accepts it), `model.duplicate_name` (exit 5 from a rename or move onto a taken name; exit 1 from `apply`), `confirm.required` (exit 2: a removal without `yes`; see below), `model.bad_reference`, `model.bad_value`, `model.nothing_to_change`, `model.invalid_type` (exit 2: bad arguments) |
@@ -99,20 +100,28 @@ Each tool's annotations carry `readOnlyHint`. `destructiveHint` is set
 `apply`, `rename`, `fmt` and the rest change what is there and are not
 promised to be additive.
 
-Tools today (18; the plan keeps the list under about 20): `version`,
+Tools today (20; the plan keeps the list under about 20): `version`,
 `schema_search`, `schema_show`, `schema_tree`, `db_status`, `db_pull`,
 `model_status`, `model_pull`, `project_init`, `validate`, `model_get` (CLI
 `export`), `model_apply` (CLI `apply`), `model_fmt` (CLI `fmt`), `model_rm`
-(CLI `rm`), `model_rename` (CLI `rename`), `schema_map`, `schema_unmap` and
-`schema_suggest`.
+(CLI `rm`), `model_rename` (CLI `rename`), `schema_map`, `schema_unmap`,
+`schema_suggest`, `rule_test` (CLI `rule test`) and `machine_simulate` (CLI
+`machine simulate`). The last two are read-only and exist because an agent
+cannot run a rule's cases on a payload of its choosing, or step a lifecycle
+through events, with the others; machines, rules and flows themselves are
+added and changed through `model_apply`.
 
 The fine-grained edit commands (`context …`, `object …`, `object field …`,
-`term …`, `req …`) are CLI only. Agents add and change elements with
+`term …`, `req …`, `machine …`, `flow …`, `rule …` but `rule test` and
+`machine simulate`) are CLI only. Agents add and change elements with
 `model_apply` (a partial document is a patch), read with `model_get`, and
 use `model_rm` and `model_rename` for what `apply` cannot do: both take any
 element by reference (`Context`, `Context.Object`, `Context.Object.field`, a
-term, `REQ-nnn`, `From -> To` for a relation, or a meta URI as problems
-carry it in `uri`), with an optional `kind` to narrow an ambiguous one.
+term, `REQ-nnn`, `From -> To` for a relation, `Context.Object#machine`,
+`…#machine/State`, `…#machine/From:Event:To`, `R-nnn`, `Context.Flow`,
+`Context.Flow/Command`, or a meta URI as problems carry it in `uri`; see
+[project-format.md](project-format.md#identity-uris-and-references)), with an optional `kind`
+to narrow an ambiguous one.
 `model_rename` to `Context.Name` moves an object to another context.
 
 An input the CLI reads from a file is a string argument over MCP: `apply

@@ -65,7 +65,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 	t.Cleanup(func() { _ = dst.Close() })
 	ch, err := model.Save(p, dst, model.SystemULIDs())
 	require.NoError(t, err)
-	assert.Len(t, ch.Files, 11)
+	assert.Len(t, ch.Files, 17)
 
 	require.NoError(t, fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || name == "model.yaml" {

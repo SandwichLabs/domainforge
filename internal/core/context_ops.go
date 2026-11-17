@@ -185,6 +185,26 @@ func uriSet(p *model.Project, c *model.Context, only *model.Object) map[string]b
 		for _, f := range o.Fields {
 			out[model.FieldURI(p, c, o, f)] = true
 		}
+		for _, m := range o.Machines {
+			out[model.MachineURI(p, c, o, m)] = true
+			for _, s := range m.States {
+				out[model.StateURI(p, c, o, m, s)] = true
+			}
+			for _, t := range m.Transitions {
+				out[model.TransitionURI(p, c, o, m, t)] = true
+			}
+		}
+		for _, r := range o.Rules {
+			out[model.RuleURI(p, c, o, r)] = true
+		}
+	}
+	if only == nil {
+		for _, f := range c.Flows {
+			out[model.FlowURI(p, c, f)] = true
+			for _, s := range f.Steps {
+				out[model.StepURI(p, c, f, s)] = true
+			}
+		}
 	}
 	return out
 }

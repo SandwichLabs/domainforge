@@ -17,6 +17,33 @@ fields:
     type: text
   - name: acceptance
     type: list string
+machines:
+  - name: lifecycle
+    field: status
+    description: From draft to done, or dropped.
+    states:
+      - name: Draft
+        initial: true
+      - name: Accepted
+      - name: Done
+        terminal: true
+      - name: Dropped
+        terminal: true
+    transitions:
+      - from: Draft
+        to: Accepted
+        event: RequirementAccepted
+      - from: Accepted
+        to: Done
+        event: SliceLanded
+        actions:
+          - Accept the next slice's requirement
+      - from: Draft
+        to: Dropped
+        event: RequirementDropped
+      - from: Accepted
+        to: Dropped
+        event: RequirementDropped
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
   fields:
@@ -25,3 +52,20 @@ meta: # written by DomainForge; do not edit
     status: df://dev.sandwichlabs.domainforge/modelling/Requirement/status#01M7NJCZBBFY6N0TBHBJ7F2N6S
     body: df://dev.sandwichlabs.domainforge/modelling/Requirement/body#01M7NJCZBBTVJ8F4JMTE464Q0F
     acceptance: df://dev.sandwichlabs.domainforge/modelling/Requirement/acceptance#01M7NJCZBB9F6R4J0GRRP784EB
+  machines:
+    lifecycle:
+      uri: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle#01M7NQNZW16HVMTDJ9867G0JR2
+      states:
+        Draft: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Draft#01M7NQNZWW7GA2PQGNXXYDM033
+        Accepted: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Accepted#01M7NQNZXN67BEJCBBFY3BJCQN
+        Done: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Done#01M7NQNZYE2MC5ETZ9K5ZX4EQB
+        Dropped: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Dropped#01M7NQNZZ7C73YNXWP7HM147JM
+      transitions:
+        Draft:RequirementAccepted:Accepted: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Draft:RequirementAccepted:Accepted#01M7NQP002BATWKTXTASFMJ9ED
+        Accepted:SliceLanded:Done: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Accepted:SliceLanded:Done#01M7NQP00XT7C3QME04BHR4HC9
+        Draft:RequirementDropped:Dropped: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Draft:RequirementDropped:Dropped#01M7NQP01S6YTECQ4CFHSBDT3Q
+        Accepted:RequirementDropped:Dropped: df://dev.sandwichlabs.domainforge/modelling/Requirement/machine:lifecycle/Accepted:RequirementDropped:Dropped#01M7NQP02JQ48SMD0ZNY777AVM
+  refs:
+    RequirementAccepted: df://dev.sandwichlabs.domainforge/modelling/RequirementAccepted#01M7NQP002FP4Z795GS8EN5NXA
+    SliceLanded: df://dev.sandwichlabs.domainforge/modelling/SliceLanded#01M7NQP00X7AHG78QQ5317QZXM
+    RequirementDropped: df://dev.sandwichlabs.domainforge/modelling/RequirementDropped#01M7NQP01S1NF0M10WWNR1J81M

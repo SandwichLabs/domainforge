@@ -1,0 +1,19 @@
+name: RuleTest
+kind: value_object
+description: A sample payload and whether the rule should pass or fail on it.
+fields:
+  - name: name
+    type: string
+  - name: expect
+    type: string
+    required: true
+    enum: [pass, fail]
+  - name: payload
+    type: text
+    description: the object's fields as a mapping
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/RuleTest#01M7NQNZ7TTJ8DCXVYM7S0W447
+  fields:
+    name: df://dev.sandwichlabs.domainforge/modelling/RuleTest/name#01M7NQNZ8GDJ3BB0C75KBGSB4W
+    expect: df://dev.sandwichlabs.domainforge/modelling/RuleTest/expect#01M7NQNZ98PYSB32BCDNGS8WM2
+    payload: df://dev.sandwichlabs.domainforge/modelling/RuleTest/payload#01M7NQNZ9Z475V4ZBZPF9NT3AM

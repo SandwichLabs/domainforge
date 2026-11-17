@@ -1,0 +1,45 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "step Ordering.PlaceOrder/ShipOrder",
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/ShipOrder#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "step",
+      "label": "step Ordering.PlaceOrder/ShipOrder",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/ShipOrder#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/ordering/flows/place-order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/flows/place-order.yaml",
+        "added": 6,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 1,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "flow.unknown_object",
+      "severity": "error",
+      "message": "step ShipOrder of PlaceOrder: the aggregate Shipping.Parcel is not an object in Shipping",
+      "location": "contexts/ordering/flows/place-order.yaml (PlaceOrder/ShipOrder)",
+      "hint": "domainforge object add Shipping.Parcel --kind aggregate",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/ShipOrder#01M3250V001S1D9JQ8GS4GHR5R"
+    }
+  ],
+  "next": [
+    "domainforge flow show Ordering.PlaceOrder"
+  ]
+}

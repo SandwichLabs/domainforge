@@ -69,8 +69,10 @@ func RenameContext(p *Project, c *Context, name string) error {
 	return nil
 }
 
-// RenameField renames a field of o. Nothing refers to fields by name, so
-// only the field changes; meta.fields follows on the next write.
+// RenameField renames a field of o. A machine bound to it follows; rule
+// and guard expressions are not rewritten (validation reports them as
+// rule.type_error; see RulesReading). meta.fields follows on the next
+// write.
 func RenameField(p *Project, o *Object, f *Field, name string) error {
 	c := contextOf(p, o)
 	if c == nil || !containsPtr(o.Fields, f) {
@@ -82,6 +84,11 @@ func RenameField(p *Project, o *Object, f *Field, name string) error {
 	for _, other := range o.Fields {
 		if other != f && other.Name == name {
 			return renameRefused(CodeDuplicateName, fieldLoc(c, o, f), fmt.Sprintf("%s already has a field %s", o.Name, name))
+		}
+	}
+	for _, m := range o.Machines {
+		if m.Field == f.Name {
+			m.Field = name
 		}
 	}
 	f.Name = name
@@ -144,14 +151,15 @@ func notFound(what string) error {
 
 // refSnapshot is what every reference resolved to before a rename.
 type refSnapshot struct {
-	r    *Resolution
-	p    *Project
-	objs map[*Object]map[string]*Object   // referring object -> written name -> target
-	rels map[*Context]map[string]*Context // context -> relation to: -> target
+	r     *Resolution
+	p     *Project
+	objs  map[*Object]map[string]*Object   // referring object -> written name -> target
+	flows map[*Flow]map[string]*Object     // referring flow -> written name -> target
+	rels  map[*Context]map[string]*Context // context -> relation to: -> target
 }
 
 func snapshot(p *Project) *refSnapshot {
-	s := &refSnapshot{r: Resolve(p), p: p, objs: map[*Object]map[string]*Object{}, rels: map[*Context]map[string]*Context{}}
+	s := &refSnapshot{r: Resolve(p), p: p, objs: map[*Object]map[string]*Object{}, flows: map[*Flow]map[string]*Object{}, rels: map[*Context]map[string]*Context{}}
 	for _, c := range p.Contexts {
 		s.rels[c] = map[string]*Context{}
 		for _, rel := range c.Relations {
@@ -167,8 +175,25 @@ func snapshot(p *Project) *refSnapshot {
 				}
 			}
 		}
+		for _, f := range c.Flows {
+			s.flows[f] = map[string]*Object{}
+			for _, n := range flowNames(f) {
+				if t := s.r.FlowObject(f, n.name); t != nil {
+					s.flows[f][n.name] = t
+				}
+			}
+		}
 	}
 	return s
+}
+
+// keepForm is how a reference written as written names t after a rename:
+// qualified when it was, bare otherwise.
+func (s *refSnapshot) keepForm(written string, t *Object) string {
+	if _, _, qualified := cutQualified(written); qualified {
+		return s.r.ContextOf(t).Name + "." + t.Name
+	}
+	return t.Name
 }
 
 // rewrite renames every object reference whose target is affected, keeping
@@ -188,20 +213,122 @@ func (s *refSnapshot) rewrite(affected func(*Object) bool, ctx *Context) {
 		}
 		c.Refs = renameKeys(c.Refs, renames)
 		for _, o := range c.Objects {
-			renames := map[string]string{}
-			for written, t := range s.objs[o] {
-				if !affected(t) {
-					continue
-				}
-				now := t.Name
-				if _, _, qualified := cutQualified(written); qualified {
-					now = s.r.ContextOf(t).Name + "." + t.Name
-				}
-				if now != written {
-					renames[written] = now
-				}
-			}
-			renameInObject(o, renames)
+			renameInObject(o, s.renames(s.objs[o], affected))
+		}
+		for _, f := range c.Flows {
+			renameInFlow(f, s.renames(s.flows[f], affected))
 		}
 	}
+}
+
+func (s *refSnapshot) renames(written map[string]*Object, affected func(*Object) bool) map[string]string {
+	out := map[string]string{}
+	for w, t := range written {
+		if !affected(t) {
+			continue
+		}
+		if now := s.keepForm(w, t); now != w {
+			out[w] = now
+		}
+	}
+	return out
+}
+
+// RenameMachine renames a machine of o. Nothing refers to machines by name.
+func RenameMachine(p *Project, o *Object, m *Machine, name string) error {
+	c := contextOf(p, o)
+	if c == nil || !containsPtr(o.Machines, m) {
+		return notFound("machine " + MachineRef(o, m))
+	}
+	if err := checkRename(machineLoc(c, o, m), "a machine of "+o.Name, name); err != nil {
+		return err
+	}
+	if other := MachineNamed(o, name); other != nil && other != m {
+		return renameRefused(CodeDuplicateName, machineLoc(c, o, m), fmt.Sprintf("%s already has a machine %s", o.Name, name))
+	}
+	m.Name = name
+	return nil
+}
+
+// RenameState renames a state of m; m's transitions follow.
+func RenameState(p *Project, o *Object, m *Machine, s *State, name string) error {
+	c := contextOf(p, o)
+	if c == nil || !containsPtr(o.Machines, m) || !containsPtr(m.States, s) {
+		return notFound("state " + MachineRef(o, m) + "/" + s.Name)
+	}
+	if err := checkRename(stateLoc(c, o, m, s), "a state of "+MachineRef(o, m), name); err != nil {
+		return err
+	}
+	if other := StateNamed(m, name); other != nil && other != s {
+		return renameRefused(CodeDuplicateName, stateLoc(c, o, m, s), fmt.Sprintf("%s already has a state %s", MachineRef(o, m), name))
+	}
+	for _, t := range m.Transitions {
+		if t.From == s.Name {
+			t.From = name
+		}
+		if t.To == s.Name {
+			t.To = name
+		}
+	}
+	s.Name = name
+	return nil
+}
+
+// RenameFlow renames a flow; its file moves. Nothing refers to flows.
+func RenameFlow(p *Project, f *Flow, name string) error {
+	c := FlowOf(p, f)
+	if c == nil {
+		return notFound("flow " + f.Name)
+	}
+	if err := checkRename(flowLoc(c, f), "a flow of "+c.Name, name); err != nil {
+		return err
+	}
+	for _, other := range c.Flows {
+		if other != f && (other.Name == name || Kebab(other.Name) == Kebab(name)) {
+			return renameRefused(CodeDuplicateName, flowLoc(c, f), fmt.Sprintf("%s already has a flow %s (file %s)", c.Name, other.Name, FlowFile(c, other)))
+		}
+	}
+	f.Name = name
+	return nil
+}
+
+// RenameStep changes the command that names a step of f.
+func RenameStep(p *Project, f *Flow, s *Step, cmd string) error {
+	c := FlowOf(p, f)
+	if c == nil || !containsPtr(f.Steps, s) {
+		return notFound("step " + f.Name + "/" + s.Command)
+	}
+	if err := checkRename(stepLoc(c, f, s), "a step of "+f.Name, cmd); err != nil {
+		return err
+	}
+	if other := StepNamed(f, cmd); other != nil && other != s {
+		return renameRefused(CodeDuplicateName, stepLoc(c, f, s), fmt.Sprintf("%s already has a step %s", f.Name, cmd))
+	}
+	s.Command = cmd
+	return nil
+}
+
+// RenameRule gives a rule a new ID (R-001). Its identity is its ULID, so
+// nothing else changes; the ID must be free.
+func RenameRule(p *Project, r *Rule, id string) error {
+	var c *Context
+	var o *Object
+	for _, cc := range p.Contexts {
+		for _, oo := range cc.Objects {
+			if containsPtr(oo.Rules, r) {
+				c, o = cc, oo
+			}
+		}
+	}
+	if o == nil {
+		return notFound("rule " + r.ID)
+	}
+	if !IsRuleID(id) {
+		return renameRefused(CodeInvalid, ruleLoc(c, o, r), fmt.Sprintf("rule ID %q must have the form R-001", id))
+	}
+	if _, _, other := RuleWithID(p, id); other != nil && other != r {
+		return renameRefused(CodeDuplicateName, ruleLoc(c, o, r), "there is already a rule "+id)
+	}
+	r.ID = id
+	return nil
 }

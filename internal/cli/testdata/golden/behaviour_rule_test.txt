@@ -1,0 +1,4 @@
+R-001: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+  1 lines add up: pass (expected pass)
+  2 total too low: fail (expected fail)
+2 passed, 0 failed.

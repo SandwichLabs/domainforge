@@ -13,8 +13,37 @@
         "contexts/ordering/objects/order.yaml"
       ]
     },
-    "also": [],
-    "also_refs": [],
+    "also": [
+      "rule R-001",
+      "rule R-002",
+      "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"
+    ],
+    "also_refs": [
+      {
+        "kind": "rule",
+        "label": "rule R-001",
+        "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ]
+      },
+      {
+        "kind": "rule",
+        "label": "rule R-002",
+        "uri": "df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ]
+      },
+      {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ]
+      }
+    ],
     "files": [
       {
         "op": "update",
@@ -24,12 +53,37 @@
       }
     ],
     "totals": {
-      "errors": 0,
+      "errors": 3,
       "warnings": 1,
       "info": 0
     }
   },
-  "problems": [],
+  "problems": [
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "rule R-001: undeclared reference to 'total' (line 1, column 1)",
+      "location": "contexts/ordering/objects/order.yaml:73 (R-001)",
+      "hint": "domainforge rule edit R-001 --expression '…'",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
+    },
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "rule R-002: undeclared reference to 'total' (line 1, column 34)",
+      "location": "contexts/ordering/objects/order.yaml:94 (R-002)",
+      "hint": "domainforge rule edit R-002 --expression '…'",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH"
+    },
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "the guard of Order#lifecycle/Placed:PaymentReceived:Paid: undeclared reference to 'total' (line 1, column 17)",
+      "location": "contexts/ordering/objects/order.yaml:51 (Order#lifecycle/Placed:PaymentReceived:Paid)",
+      "hint": "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid' --guard '…'",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0"
+    }
+  ],
   "next": [
     "domainforge validate"
   ]

@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_reference",
+      "severity": "error",
+      "message": "a transition is named by its states and event; change them instead",
+      "hint": "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid' --event <Event>"
+    }
+  ],
+  "next": []
+}

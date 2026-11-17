@@ -1,7 +1,9 @@
-Removed context Payments, with 1 error to resolve (shown above).
+Removed context Payments, with 2 errors to resolve (shown above).
   also object Payments.Payment
   also relation Ordering -> Payments
-Wrote 3 files:
-  update  contexts/ordering/context.yaml          +0 -2
-  delete  contexts/payments/context.yaml          +0 -11
-  delete  contexts/payments/objects/payment.yaml  +0 -29
+  also step Ordering.PlaceOrder/CapturePayment
+Wrote 4 files:
+  update  contexts/ordering/context.yaml            +0 -2
+  update  contexts/ordering/flows/place-order.yaml  +0 -1
+  delete  contexts/payments/context.yaml            +0 -11
+  delete  contexts/payments/objects/payment.yaml    +0 -29

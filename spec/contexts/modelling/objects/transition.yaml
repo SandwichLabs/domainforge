@@ -1,0 +1,31 @@
+name: Transition
+kind: entity
+aggregate: Context
+description: A move between two states of a machine, named From:Event:To.
+fields:
+  - name: from
+    type: string
+    required: true
+  - name: to
+    type: string
+    required: true
+  - name: event
+    type: ref Object
+    required: true
+    description: the event object that fires it
+  - name: guard
+    type: string
+    description: a CEL condition over the object's fields, self and event
+  - name: actions
+    type: list string
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Transition#01M7NQNYYN31Q4PY93AMBRR50V
+  fields:
+    from: df://dev.sandwichlabs.domainforge/modelling/Transition/from#01M7NQNYZBX5P01YAPRGVY4DAM
+    to: df://dev.sandwichlabs.domainforge/modelling/Transition/to#01M7NQNZ0178D5R2B19QN2RQ9H
+    event: df://dev.sandwichlabs.domainforge/modelling/Transition/event#01M7NQNZ0PZAS67A8RDCQA4DHC
+    guard: df://dev.sandwichlabs.domainforge/modelling/Transition/guard#01M7NQNZ1DHPJ3GVRMXFVK3EH8
+    actions: df://dev.sandwichlabs.domainforge/modelling/Transition/actions#01M7NQNZ23A9MKXGPBT27XPEHR
+  refs:
+    Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ
+    Object: df://dev.sandwichlabs.domainforge/modelling/Object#01M7NJCZBBB6EVJGZQEN54G90F

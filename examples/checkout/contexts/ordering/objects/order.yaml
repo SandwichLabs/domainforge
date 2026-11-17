@@ -21,10 +21,95 @@ fields:
   - name: status
     type: string
     schema: schema:orderStatus
-    enum: [draft, placed, paid, shipped, cancelled]
+    enum: [draft, placed, paid, shipped, delivered, cancelled, refunded]
   - name: placedAt
     type: datetime
     schema: schema:orderDate
+machines:
+  - name: lifecycle
+    field: status
+    description: An order from checkout to delivery.
+    states:
+      - name: Draft
+        initial: true
+        description: Being filled in; not yet placed.
+      - name: Placed
+      - name: Paid
+      - name: Shipped
+      - name: Delivered
+        terminal: true
+      - name: Cancelled
+        terminal: true
+      - name: Refunded
+        terminal: true
+    transitions:
+      - from: Draft
+        to: Placed
+        event: OrderPlaced
+        actions:
+          - Request payment
+      - from: Placed
+        to: Paid
+        event: PaymentReceived
+        guard: event.amount == total
+      - from: Paid
+        to: Shipped
+        event: OrderShipped
+      - from: Shipped
+        to: Delivered
+        event: OrderDelivered
+      - from: Draft
+        to: Cancelled
+        event: OrderCancelled
+      - from: Placed
+        to: Cancelled
+        event: OrderCancelled
+      - from: Paid
+        to: Refunded
+        event: OrderRefunded
+        actions:
+          - Refund the payment
+rules:
+  - id: R-001
+    expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+    message: The order total equals the sum of its lines.
+    requirements: [REQ-001]
+    tests:
+      - name: lines add up
+        expect: pass
+        payload:
+          lines:
+            - price: {amount: 10, currency: EUR}
+              quantity: 2
+            - price: {amount: 5, currency: EUR}
+              quantity: 1
+          total: {amount: 25, currency: EUR}
+      - name: total too low
+        expect: fail
+        payload:
+          lines:
+            - price: {amount: 10.5, currency: EUR}
+              quantity: 2
+          total: {amount: 20, currency: EUR}
+  - id: R-002
+    severity: warning
+    expression: lines.all(l, l.price.currency == total.currency)
+    message: Every line is priced in the order's currency.
+    tests:
+      - name: one currency
+        expect: pass
+        payload:
+          lines:
+            - price: {amount: 10, currency: EUR}
+              quantity: 1
+          total: {amount: 10, currency: EUR}
+      - name: mixed currencies
+        expect: fail
+        payload:
+          lines:
+            - price: {amount: 10, currency: USD}
+              quantity: 1
+          total: {amount: 10, currency: EUR}
 meta: # written by DomainForge; do not edit
   uri: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
   fields:
@@ -34,8 +119,36 @@ meta: # written by DomainForge; do not edit
     total: df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC
     status: df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F
     placedAt: df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP
+  machines:
+    lifecycle:
+      uri: df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0
+      states:
+        Draft: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576
+        Placed: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV
+        Paid: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid#01M7NQ08MHHBTF41KJRMNSR9HN
+        Shipped: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped#01M7NQ08MRRB4S3VJ9KXACQ7DE
+        Delivered: df://com.example.checkout/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5
+        Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Cancelled#01M7NQ08NB3C534TWM98T9H977
+        Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Refunded#01M7NQ08NKPF2DDS0A56EK95Y2
+      transitions:
+        Draft:OrderPlaced:Placed: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0
+        Placed:PaymentReceived:Paid: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0
+        Paid:OrderShipped:Shipped: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB
+        Shipped:OrderDelivered:Delivered: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270
+        Draft:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
+        Placed:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
+        Paid:OrderRefunded:Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
+  rules:
+    R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
+    R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
   refs:
     Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
     OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
     Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+    OrderShipped: df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
+    OrderDelivered: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
+    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+    OrderRefunded: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
     REQ-001: df://com.example.checkout/requirements/REQ-001

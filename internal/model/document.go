@@ -60,6 +60,7 @@ type DocContext struct {
 	Description *string        `json:"description,omitempty"`
 	Relations   []*DocRelation `json:"relations,omitempty"`
 	Objects     []*DocObject   `json:"objects,omitempty"`
+	Flows       []*DocFlow     `json:"flows,omitempty"`
 	Meta        *DocMeta       `json:"meta,omitempty"`
 	line        int
 }
@@ -76,14 +77,16 @@ type DocRelation struct {
 
 // DocObject is an object and its fields.
 type DocObject struct {
-	Name         string      `json:"name,omitempty"`
-	Kind         *string     `json:"kind,omitempty"`
-	Aggregate    *string     `json:"aggregate,omitempty"`
-	Description  *string     `json:"description,omitempty"`
-	Schema       *string     `json:"schema,omitempty"`
-	Requirements []string    `json:"requirements,omitempty"`
-	Fields       []*DocField `json:"fields,omitempty"`
-	Meta         *DocMeta    `json:"meta,omitempty"`
+	Name         string        `json:"name,omitempty"`
+	Kind         *string       `json:"kind,omitempty"`
+	Aggregate    *string       `json:"aggregate,omitempty"`
+	Description  *string       `json:"description,omitempty"`
+	Schema       *string       `json:"schema,omitempty"`
+	Requirements []string      `json:"requirements,omitempty"`
+	Fields       []*DocField   `json:"fields,omitempty"`
+	Machines     []*DocMachine `json:"machines,omitempty"`
+	Rules        []*DocRule    `json:"rules,omitempty"`
+	Meta         *DocMeta      `json:"meta,omitempty"`
 	line         int
 }
 
@@ -97,6 +100,12 @@ type DocField struct {
 	Schema      *string  `json:"schema,omitempty"`
 	Custom      *bool    `json:"custom,omitempty"`
 	Enum        []string `json:"enum,omitempty"`
+	Min         *float64 `json:"min,omitempty"`
+	Max         *float64 `json:"max,omitempty"`
+	MinLength   *int     `json:"min_length,omitempty"`
+	MaxLength   *int     `json:"max_length,omitempty"`
+	Pattern     *string  `json:"pattern,omitempty"`
+	Format      *string  `json:"format,omitempty"`
 	Meta        *DocMeta `json:"meta,omitempty"`
 	line        int
 }
@@ -163,11 +172,16 @@ func Export(p *Project) *Document {
 				do.Fields = append(do.Fields, &DocField{
 					Name: f.Name, Type: opt(f.Type), Required: optTrue(f.Required), Identity: optTrue(f.Identity),
 					Description: opt(f.Description), Schema: opt(f.Schema), Custom: optTrue(f.Custom),
-					Enum: optList(f.Enum), Meta: docMeta(f.ID, FieldURI(p, c, o, f)),
+					Enum: optList(f.Enum), Min: optCopy(f.Min), Max: optCopy(f.Max), MinLength: optCopy(f.MinLength),
+					MaxLength: optCopy(f.MaxLength), Pattern: opt(f.Pattern), Format: opt(f.Format),
+					Meta: docMeta(f.ID, FieldURI(p, c, o, f)),
 				})
 			}
+			do.Machines = exportMachines(p, c, o)
+			do.Rules = exportRules(p, c, o)
 			dc.Objects = append(dc.Objects, do)
 		}
+		dc.Flows = exportFlows(p, c)
 		doc.Contexts = append(doc.Contexts, dc)
 	}
 	return doc
@@ -273,6 +287,7 @@ func encodeDocContext(c *DocContext) *yaml.Node {
 		}
 		put(m, "objects", objs)
 	}
+	encodeDocFlows(m, c.Flows)
 	putDocMeta(m, c.Meta)
 	return m
 }
@@ -297,11 +312,19 @@ func encodeDocObject(o *DocObject) *yaml.Node {
 			putOpt(fm, "schema", f.Schema)
 			putOptBool(fm, "custom", f.Custom)
 			putList(fm, "enum", f.Enum, true)
+			putNumber(fm, "min", f.Min)
+			putNumber(fm, "max", f.Max)
+			putCount(fm, "min_length", f.MinLength)
+			putCount(fm, "max_length", f.MaxLength)
+			putOpt(fm, "pattern", f.Pattern)
+			putOpt(fm, "format", f.Format)
 			putDocMeta(fm, f.Meta)
 			fields.Content = append(fields.Content, fm)
 		}
 		put(m, "fields", fields)
 	}
+	encodeDocMachines(m, o.Machines)
+	encodeDocRules(m, o.Rules)
 	putDocMeta(m, o.Meta)
 	return m
 }
@@ -412,7 +435,7 @@ func ParseDocument(data []byte) (*Document, error) {
 }
 
 func (d decoder) docContext(n *yaml.Node) *DocContext {
-	v := d.docMapping(n, "a context", "name", "description", "relations", "objects", "meta")
+	v := d.docMapping(n, "a context", "name", "description", "relations", "objects", "flows", "meta")
 	c := &DocContext{
 		Name: d.str(v["name"], "context name"), Description: d.optStr(v["description"], "description"),
 		Meta: d.docMeta(v["meta"]), line: n.Line,
@@ -433,11 +456,12 @@ func (d decoder) docContext(n *yaml.Node) *DocContext {
 			c.Objects = append(c.Objects, d.docObject(o))
 		}
 	}
+	c.Flows = d.docFlows(v["flows"])
 	return c
 }
 
 func (d decoder) docObject(n *yaml.Node) *DocObject {
-	v := d.docMapping(n, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "meta")
+	v := d.docMapping(n, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "machines", "rules", "meta")
 	o := &DocObject{
 		Name: d.str(v["name"], "object name"), Kind: d.optStr(v["kind"], "kind"),
 		Aggregate: d.optStr(v["aggregate"], "aggregate"), Description: d.optStr(v["description"], "description"),
@@ -447,16 +471,21 @@ func (d decoder) docObject(n *yaml.Node) *DocObject {
 	if fn := v["fields"]; fn != nil {
 		o.Fields = []*DocField{}
 		for _, f := range d.seq(fn, "fields") {
-			fv := d.docMapping(f, "a field", "name", "type", "required", "identity", "description", "schema", "custom", "enum", "meta")
+			fv := d.docMapping(f, "a field", append(fieldKeys(), "meta")...)
 			o.Fields = append(o.Fields, &DocField{
 				Name: d.str(fv["name"], "field name"), Type: d.optStr(fv["type"], "type"),
 				Required: d.optBool(fv["required"], "required"), Identity: d.optBool(fv["identity"], "identity"),
 				Description: d.optStr(fv["description"], "description"), Schema: d.optStr(fv["schema"], "schema"),
 				Custom: d.optBool(fv["custom"], "custom"), Enum: d.optStrs(fv["enum"], "enum"),
+				Min: d.optNumber(fv["min"], "min"), Max: d.optNumber(fv["max"], "max"),
+				MinLength: d.optCount(fv["min_length"], "min_length"), MaxLength: d.optCount(fv["max_length"], "max_length"),
+				Pattern: d.optStr(fv["pattern"], "pattern"), Format: d.optStr(fv["format"], "format"),
 				Meta: d.docMeta(fv["meta"]), line: f.Line,
 			})
 		}
 	}
+	o.Machines = d.docMachines(v["machines"])
+	o.Rules = d.docRules(v["rules"])
 	return o
 }
 
@@ -546,6 +575,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 		p: q, whole: doc.Project != nil, ids: map[string]string{}, claimed: map[string]bool{},
 		before: map[any]snap{}, made: map[any]bool{}, initial: map[any]string{},
 		ctxAlias: map[string]*Context{}, objAlias: map[*Context]map[string]*Object{},
+		stateAlias: map[*Machine]map[string]*State{},
 	}
 	for _, c := range claims(q) {
 		if *c.id != "" {
@@ -599,6 +629,11 @@ func refreshURIs(p *Project) {
 				o.URI = ObjectURI(p, c, o)
 			}
 		}
+		for _, f := range c.Flows {
+			if IsULID(f.ID) {
+				f.URI = FlowURI(p, c, f)
+			}
+		}
 	}
 }
 
@@ -620,7 +655,9 @@ type applier struct {
 	errs     []contract.Problem
 	ctxAlias map[string]*Context             // old context name or URI label -> renamed context
 	objAlias map[*Context]map[string]*Object // per context: old object name -> object
-	pending  []func()                        // reference updates, run after every element exists
+	// stateAlias is, per machine, old state names -> renamed state.
+	stateAlias map[*Machine]map[string]*State
+	pending    []func() // reference updates, run after every element exists
 }
 
 func (a *applier) snapshot() {
@@ -638,6 +675,24 @@ func (a *applier) snapshot() {
 			for _, f := range o.Fields {
 				a.initial[f] = ownJSON(f)
 			}
+			for _, m := range o.Machines {
+				a.initial[m] = ownJSON(m)
+				for _, st := range m.States {
+					a.initial[st] = ownJSON(st)
+				}
+				for _, t := range m.Transitions {
+					a.initial[t] = ownJSON(t)
+				}
+			}
+			for _, r := range o.Rules {
+				a.initial[r] = ownJSON(r)
+			}
+		}
+		for _, f := range c.Flows {
+			a.initial[f] = ownJSON(f)
+			for _, st := range f.Steps {
+				a.initial[st] = ownJSON(st)
+			}
 		}
 	}
 }
@@ -649,12 +704,36 @@ func ownJSON(e any) string {
 	switch v := e.(type) {
 	case *Context:
 		c := *v
-		c.Objects, c.Refs, c.URI = nil, nil, ""
+		c.Objects, c.Flows, c.Refs, c.URI = nil, nil, nil, ""
 		e = &c
 	case *Object:
 		o := *v
-		o.Fields, o.Refs, o.URI = nil, nil, ""
+		o.Fields, o.Machines, o.Rules, o.Refs, o.URI = nil, nil, nil, nil, ""
 		e = &o
+	case *Machine:
+		m := *v
+		m.States, m.Transitions, m.URI = nil, nil, ""
+		e = &m
+	case *State:
+		st := *v
+		st.URI = ""
+		e = &st
+	case *Transition:
+		t := *v
+		t.URI = ""
+		e = &t
+	case *Rule:
+		r := *v
+		r.URI = ""
+		e = &r
+	case *Flow:
+		f := *v
+		f.Steps, f.Refs, f.URI = nil, nil, ""
+		e = &f
+	case *Step:
+		st := *v
+		st.URI = ""
+		e = &st
 	case *Field:
 		f := *v
 		f.URI = ""
@@ -782,6 +861,9 @@ func (a *applier) renames(doc *Document) {
 		for _, do := range dc.Objects {
 			plan = append(plan, a.renameObject(c, do)...)
 		}
+		for _, df := range dc.Flows {
+			plan = append(plan, a.renameFlow(c, df)...)
+		}
 	}
 	for _, dt := range doc.Glossary {
 		if t := byFragment(a.p.Glossary, dt.Meta, termID); t != nil && dt.Name != "" && dt.Name != t.Name {
@@ -842,7 +924,7 @@ func (a *applier) renameObject(c *Context, do *DocObject) []rename {
 			plan = append(plan, rename{df.Name, df.line, func(n string) error { return RenameField(a.p, o, f, n) }})
 		}
 	}
-	return plan
+	return append(plan, a.renameMachines(o, do)...)
 }
 
 func (a *applier) objAliasFor(c *Context) map[string]*Object {
@@ -1104,6 +1186,7 @@ func (a *applier) contexts(ctxs []*DocContext) {
 		c, dc := c, dc
 		a.pending = append(a.pending, func() { a.relations(c, dc) })
 		a.objects(c, dc)
+		a.flows(c, dc)
 	}
 	if a.whole {
 		for _, c := range a.p.Contexts {
@@ -1185,6 +1268,8 @@ func (a *applier) objects(c *Context, dc *DocContext) {
 			a.pending = append(a.pending, func() { o.Aggregate = a.objectRef(c, agg) })
 		}
 		a.fields(c, o, do)
+		a.machines(c, o, do)
+		a.rules(c, o, do)
 	}
 	if dc.Objects == nil && !a.whole {
 		return
@@ -1226,6 +1311,20 @@ func (a *applier) fields(c *Context, o *Object, do *DocObject) {
 		setStr(&f.Schema, df.Schema)
 		setBool(&f.Custom, df.Custom)
 		setList(&f.Enum, df.Enum)
+		if df.Min != nil {
+			f.Min = clonePtr(df.Min)
+		}
+		if df.Max != nil {
+			f.Max = clonePtr(df.Max)
+		}
+		if df.MinLength != nil {
+			f.MinLength = clonePtr(df.MinLength)
+		}
+		if df.MaxLength != nil {
+			f.MaxLength = clonePtr(df.MaxLength)
+		}
+		setStr(&f.Pattern, df.Pattern)
+		setStr(&f.Format, df.Format)
 	}
 	if do.Fields == nil && !a.whole {
 		return

@@ -1,12 +1,12 @@
 ---
 name: domainforge
-description: Model a domain in domain-driven design terms with the domainforge CLI (bounded contexts, aggregates, entities, value objects, events, glossary, requirements), ground it in schema.org, and validate it. Use when creating or changing a DomainForge project (a directory with domainforge.yaml), mapping objects to schema.org, or answering questions about the domain model.
+description: Model a domain in domain-driven design terms with the domainforge CLI (bounded contexts, aggregates, entities, value objects, events, lifecycles, rules, flows, glossary, requirements), ground it in schema.org, and validate it. Use when creating or changing a DomainForge project (a directory with domainforge.yaml), mapping objects to schema.org, or answering questions about the domain model.
 ---
 
 <!-- domainforge:begin -->
 ## DomainForge
 
-This repository models its domain with [DomainForge](https://github.com/SandwichLabs/domainforge): bounded contexts, aggregates, entities, value objects and events, a glossary and requirements, kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to schema.org terms. Generating OpenAPI and JSON Schema from the model is planned, not built yet. Change the model through `domainforge`, not by editing its YAML by hand.
+This repository models its domain with [DomainForge](https://github.com/SandwichLabs/domainforge): bounded contexts, aggregates, entities, value objects and events, a glossary and requirements, state machines (an aggregate's lifecycle), business rules in CEL with sample payloads, and flows (use cases as steps), kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to schema.org terms. Generating OpenAPI and JSON Schema from the model is planned, not built yet. Change the model through `domainforge`, not by editing its YAML by hand.
 
 ### Start with these commands
 
@@ -46,15 +46,28 @@ contexts:
           - {name: id, type: uuid, identity: true}
           - {name: placedAt, type: datetime, schema: schema:orderDate}
           - {name: lines, type: list OrderLine, required: true}
+          - {name: status, type: string, enum: [placed, paid]}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Placed, initial: true}, {name: Paid, terminal: true}]
+            transitions:
+              - {from: Placed, to: Paid, event: OrderPaid}
+        rules:
+          - id: R-001
+            expression: size(lines) > 0
+            message: An order has at least one line.
+            tests: [{expect: fail, payload: {lines: []}}]
       - name: OrderLine
         kind: entity
         aggregate: Order
         fields:
           - {name: sku, type: string, required: true}
-          - {name: quantity, type: integer}
+          - {name: quantity, type: integer, min: 1, max: 99}
+      - {name: OrderPaid, kind: event}
 ```
 
-References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term, `REQ-nnn`, `From -> To` for a relation.
+References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term, `REQ-nnn`, `From -> To` for a relation, `Context.Object#lifecycle` for a state machine (`/State`, or `/From:Event:To` for a transition), `R-nnn` for a rule, `Context.Flow` for a flow (`/Command` for a step).
 
 ### Field types
 
@@ -64,6 +77,14 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 - `list T` is a list of any of these (`list ref Order` too).
 - A bare name resolves in the field's own context; `Context.Name` names an object in another context. Cross-context references are allowed (usually `ref Payments.Payment`).
 - A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.
+
+### Lifecycles, rules and flows
+
+- A machine lives in its object (`machines:`), bound to a status field; one state is `initial`, end states are `terminal`. Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard`.
+- Rules live in their object (`rules:`): an `id` (R-nnn), a CEL `expression` over the object's fields by name (and `self`), a `message`, and `tests`: sample payloads that should `pass` or `fail`. A guard also sees `event`, the event's payload.
+- Field constraints (`min`, `max`, `min_length`, `max_length`, `pattern`, `format`) sit on the field.
+- `domainforge rule test R-001 --json` runs a rule's cases (MCP: `rule_test`); `domainforge machine simulate Ctx.Object --event Name --event 'Name={…}' --json` steps a lifecycle (MCP: `machine_simulate`). `validate` reports unreachable states, dead ends, ill-typed expressions and failing cases.
+- Flows are a context's use cases (`flows:`): steps with `command`, `actor`, `aggregate`, `event` and `policy`, and `failures` per step.
 
 ### Context relations
 
@@ -88,5 +109,5 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 - Removals need `--yes`; without it nothing is removed and the error lists what would break.
 - Every write except the downloads (`db pull`, `model pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.
 - Adds take `--if-not-exists`, so retries are safe.
-- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename` and more.
+- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate` and more.
 <!-- domainforge:end -->

@@ -200,7 +200,7 @@
               "additionalProperties": false,
               "properties": {
                 "kind": {
-                  "description": "context, object, field, term, requirement, relation or link",
+                  "description": "context, object, field, term, requirement, relation, link, machine, state, transition, rule, flow or step",
                   "type": "string"
                 },
                 "label": {
@@ -240,7 +240,7 @@
             "type": "boolean"
           },
           "element": {
-            "description": "the element, as it is named now: object Ordering.Order, field Ordering.Order.total, term Order, requirement REQ-001, context Ordering, relation Ordering -> Payments",
+            "description": "the element, as it is named now: object Ordering.Order, field Ordering.Order.total, term Order, requirement REQ-001, context Ordering, relation Ordering -> Payments, machine Ordering.Order#lifecycle, state …#lifecycle/Draft, transition …#lifecycle/Draft:OrderPlaced:Placed, rule R-001, flow Ordering.PlaceOrder, step Ordering.PlaceOrder/PlaceOrder",
             "type": "string"
           },
           "element_ref": {
@@ -248,7 +248,7 @@
             "description": "the element, structured: kind, label, URI and the files that hold it",
             "properties": {
               "kind": {
-                "description": "context, object, field, term, requirement, relation or link",
+                "description": "context, object, field, term, requirement, relation, link, machine, state, transition, rule, flow or step",
                 "type": "string"
               },
               "label": {

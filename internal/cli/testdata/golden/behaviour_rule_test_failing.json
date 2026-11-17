@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "rule.test_failed",
+      "severity": "error",
+      "message": "R-001: case 3 (wrong) expects fail but the rule holds",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
+    }
+  ],
+  "next": []
+}

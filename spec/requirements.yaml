@@ -28,12 +28,16 @@ requirements:
     status: draft
     body: 'Phase 3: releases from native-matrix builds without GoReleaser, and the database published at a public db.url.'
   - id: REQ-007
-    title: Flows and rules
-    status: draft
-    body: 'Phase 4: model flows and business rules beside the contexts.'
+    title: Lifecycles, rules and flows
+    status: done
+    body: 'Phase 4, slice S5: state machines (an aggregate''s lifecycle) with analysis and simulation, business rules in CEL with sample payloads and an enforcement class, field constraints, and flows of steps, kept in the project files and round-tripped by export and apply.'
+    acceptance:
+      - validate reports unreachable states, dead ends, a missing initial state, overlapping guards, rule type errors and failing rule cases.
+      - The checkout example has an Order lifecycle, rules with passing cases and a flow, and validates clean.
+      - export then apply changes nothing.
   - id: REQ-008
     title: Generate OpenAPI and JSON Schema
-    status: draft
+    status: accepted
     body: 'Phase 5: generate OpenAPI 3.1 and JSON Schema from the model into gen/, with a trace from every output back to the element it came from.'
   - id: REQ-009
     title: Terminal UI

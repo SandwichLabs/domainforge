@@ -5,7 +5,7 @@
     {
       "code": "model.parse_error",
       "severity": "error",
-      "message": "document: a context has an unknown key \"objets\" (expected one of name, description, relations, objects, meta)",
+      "message": "document: a context has an unknown key \"objets\" (expected one of name, description, relations, objects, flows, meta)",
       "location": "document:3"
     }
   ],

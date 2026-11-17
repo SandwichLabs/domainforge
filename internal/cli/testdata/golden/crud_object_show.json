@@ -43,6 +43,8 @@
         "uri": "df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6"
       }
     ],
+    "machines": [],
+    "rules": [],
     "references": [],
     "referenced_by": [
       {

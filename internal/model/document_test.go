@@ -1,7 +1,6 @@
 package model
 
 import (
-	"context"
 	"encoding/json"
 	"fmt"
 	"os"
@@ -66,7 +65,9 @@ func TestExport_ApplyIntoAnEmptyProjectKeepsIdentities(t *testing.T) {
 
 	fresh := &Project{Name: "Checkout", Namespace: "com.example.checkout", SchemaorgVersion: "30.1"}
 	res := applyDoc(t, fresh, string(y))
-	assert.Len(t, res.Created, 3+2+2+6+21) // terms, requirements, contexts, objects, fields
+	// terms, requirements, contexts, objects, fields, a machine with its
+	// states and transitions, rules, a flow and its steps
+	assert.Len(t, res.Created, 3+2+2+11+23+1+7+7+2+1+2)
 	fs := newMemFS(nil)
 	_, err = Save(fresh, fs, nil) // nil: nothing may need a new identity
 	require.NoError(t, err)
@@ -132,8 +133,13 @@ contexts:
       - name: Money
 `, []string{
 			"apply.not_in_document contexts/ordering/objects/customer.yaml:1 (Customer)",
+			"apply.not_in_document contexts/ordering/objects/order-cancelled.yaml:1 (OrderCancelled)",
+			"apply.not_in_document contexts/ordering/objects/order-delivered.yaml:1 (OrderDelivered)",
 			"apply.not_in_document contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
 			"apply.not_in_document contexts/ordering/objects/order-placed.yaml:1 (OrderPlaced)",
+			"apply.not_in_document contexts/ordering/objects/order-refunded.yaml:1 (OrderRefunded)",
+			"apply.not_in_document contexts/ordering/objects/order-shipped.yaml:1 (OrderShipped)",
+			"apply.not_in_document contexts/ordering/objects/payment-received.yaml:1 (PaymentReceived)",
 		}},
 		{"a parent without that list of children flags nothing", `
 contexts:
@@ -201,7 +207,7 @@ contexts:
           - {name: customer, required: false}
           - {name: note, type: text}
 `)
-	order := p.Contexts[0].Objects[4]
+	order := findObject(p, "Ordering", "Order")
 	require.Equal(t, "Order", order.Name)
 	assert.Empty(t, order.Description)
 	assert.Equal(t, "aggregate", order.Kind, "kind was not in the document")
@@ -237,10 +243,10 @@ contexts:
 	assert.Equal(t, id, customer.ID)
 	assert.Equal(t, "fullName", customer.Fields[1].Name)
 	assert.Equal(t, fieldID, customer.Fields[1].ID)
-	assert.Equal(t, "ref Client", p.Contexts[0].Objects[4].Fields[1].Type, "Order.customer follows the rename")
+	assert.Equal(t, "ref Client", findObject(p, "Ordering", "Order").Fields[1].Type, "Order.customer follows the rename")
 	assert.Empty(t, res.Created)
 	assert.Equal(t, []string{"object Ordering.Client", "field Ordering.Client.fullName"}, res.Updated)
-	assert.False(t, HasErrors(Validate(context.Background(), p, Options{})))
+	assert.False(t, HasErrors(validateNoCEL(p)))
 }
 
 func TestApply_FragmentOfAnotherElement(t *testing.T) {
@@ -340,8 +346,13 @@ contexts:
 	assert.Equal(t, []string{
 		"apply.not_in_document contexts/ordering/objects/customer.yaml:1 (Customer)",
 		"apply.not_in_document contexts/ordering/objects/money.yaml:1 (Money)",
+		"apply.not_in_document contexts/ordering/objects/order-cancelled.yaml:1 (OrderCancelled)",
+		"apply.not_in_document contexts/ordering/objects/order-delivered.yaml:1 (OrderDelivered)",
 		"apply.not_in_document contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
 		"apply.not_in_document contexts/ordering/objects/order-placed.yaml:1 (OrderPlaced)",
+		"apply.not_in_document contexts/ordering/objects/order-refunded.yaml:1 (OrderRefunded)",
+		"apply.not_in_document contexts/ordering/objects/order-shipped.yaml:1 (OrderShipped)",
+		"apply.not_in_document contexts/ordering/objects/payment-received.yaml:1 (PaymentReceived)",
 	}, codesAt(res.Problems))
 	assert.Empty(t, res.Updated)
 	require.NoError(t, AssignIDs(p, nil))
@@ -385,7 +396,7 @@ func TestParseDocument_CapsProblems(t *testing.T) {
 func renameDoc(t *testing.T, p *Project, updated bool) string {
 	t.Helper()
 	pay, cust := p.Contexts[1], p.Contexts[0].Objects[0]
-	order := p.Contexts[0].Objects[4]
+	order := findObject(p, "Ordering", "Order")
 	custRef, payRel := "ref Customer", "Payments"
 	if updated {
 		custRef, payRel = "ref Client", "Billing"
@@ -416,7 +427,7 @@ func TestApply_RenamesAreConsistentAndIdempotent(t *testing.T) {
 		t.Run(map[bool]string{true: "references updated", false: "references not updated"}[updated], func(t *testing.T) {
 			p, tree := loadExample(t)
 			// OrderPlaced refers to Order by hand, with no meta.refs entry.
-			p.Contexts[0].Objects[2].Refs = nil
+			findObject(p, "Ordering", "OrderLine").Refs = nil
 			doc := renameDoc(t, p, updated)
 			payID, custID := p.Contexts[1].ID, p.Contexts[0].Objects[0].ID
 
@@ -430,9 +441,9 @@ func TestApply_RenamesAreConsistentAndIdempotent(t *testing.T) {
 			require.Len(t, ordering.Relations, 1, "the relation is renamed, not duplicated")
 			assert.Equal(t, "Billing", ordering.Relations[0].To)
 			assert.Equal(t, "Ordering", billing.Relations[0].To)
-			assert.Equal(t, "ref Client", ordering.Objects[4].Fields[1].Type)
+			assert.Equal(t, "ref Client", objectNamed(ordering, "Order").Fields[1].Type)
 			assert.Equal(t, "ref Ordering.Order", billing.Objects[0].Fields[1].Type)
-			probs := Validate(context.Background(), p, Options{})
+			probs := validateNoCEL(p)
 			assert.False(t, HasErrors(probs), "%v", codesAt(probs))
 			assert.NotContains(t, codesAt(probs), "meta.stale_name contexts/payments/context.yaml:1 (Billing)", "the apply's own renames are not stale (S6)")
 			for _, pr := range probs {
@@ -459,7 +470,7 @@ func TestValidate_DuplicateRelation(t *testing.T) {
 	p, _ := loadExample(t)
 	c := p.Contexts[0]
 	c.Relations = append(c.Relations, &Relation{To: "Payments", Kind: "conformist"})
-	probs := Validate(context.Background(), p, Options{})
+	probs := validateNoCEL(p)
 	assert.Contains(t, codesAt(probs), "model.duplicate_relation contexts/ordering/context.yaml (Ordering -> Payments)")
 	assert.True(t, BlocksWrite(probs))
 }
@@ -485,7 +496,7 @@ func TestApply_ProblemsCarryURIs(t *testing.T) {
 // Refreshed meta.refs alone is not an update.
 func TestApply_RefsAloneAreNotAnUpdate(t *testing.T) {
 	p, _ := loadExample(t)
-	p.Contexts[0].Objects[4].Refs = nil
+	findObject(p, "Ordering", "Order").Refs = nil
 	res := applyDoc(t, p, "contexts: [{name: Ordering, objects: [{name: Order, kind: aggregate}]}]")
 	assert.Empty(t, res.Updated)
 }
@@ -576,7 +587,7 @@ func metaOf(uri string) string { return "meta: {uri: '" + uri + "'}" }
 func TestApply_SwapsAndChains(t *testing.T) {
 	p0, _ := loadExample(t)
 	ord, pay := p0.Contexts[0], p0.Contexts[1]
-	cust, money, order := ord.Objects[0], ord.Objects[1], ord.Objects[4]
+	cust, money, order := ord.Objects[0], ord.Objects[1], objectNamed(ord, "Order")
 	terms := p0.Glossary
 	obj := func(name, uri string) string { return "      - {name: " + name + ", " + metaOf(uri) + "}\n" }
 	cases := []struct {
@@ -628,7 +639,7 @@ func TestApply_SwapsAndChains(t *testing.T) {
 			p, tree := loadExample(t)
 			applyDoc(t, p, tc.doc)
 			tc.check(t, p)
-			assert.False(t, BlocksWrite(Validate(context.Background(), p, Options{})))
+			assert.False(t, BlocksWrite(validateNoCEL(p)))
 			fsys := newMemFS(tree)
 			_, err := Save(p, fsys, testIDs())
 			require.NoError(t, err)
@@ -654,8 +665,8 @@ func TestApply_RenameToATakenNameIsRefused(t *testing.T) {
 // A type that does not parse is structural: it blocks a write.
 func TestValidate_InvalidTypeIsStructural(t *testing.T) {
 	p, _ := loadExample(t)
-	p.Contexts[0].Objects[4].Fields[0].Type = "list<"
-	probs := Validate(context.Background(), p, Options{})
+	findObject(p, "Ordering", "Order").Fields[0].Type = "list<"
+	probs := validateNoCEL(p)
 	assert.Contains(t, codesAt(probs), "model.invalid_type contexts/ordering/objects/order.yaml:7 (Order.id)")
 	assert.True(t, BlocksWrite(probs))
 }

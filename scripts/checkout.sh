@@ -1,8 +1,10 @@
 #!/bin/sh
-# Phase 2 exit check: build examples/checkout from an empty directory with
-# the CRUD commands only (no apply), then check that
+# Phase 2 and 4 exit check: build examples/checkout (its model, then its
+# lifecycle, rules and flow) from an empty directory with the CRUD commands
+# only (no apply), then check that
 #   - validate reports no errors (no database needed: mappings are then
-#     unchecked, a warning);
+#     unchecked, a warning), so the machine has no unreachable states or
+#     dead ends and every rule's cases pass;
 #   - applying examples/checkout/model.yaml would change nothing: the
 #     project is the example, identities aside;
 #   - export | apply is a no-op.
@@ -83,6 +85,37 @@ df object field add Payments.Payment orderId "ref Ordering.Order" --required
 df object field add Payments.Payment amount Ordering.Money --required
 df object field add Payments.Payment method string --enum card,bank_transfer
 df schema unmap Payments.Payment.method --custom
+# Phase 4: the order's lifecycle, its rules and the place-an-order flow.
+df object field edit Ordering.Order.status --enum draft,placed,paid,shipped,delivered,cancelled,refunded
+df object field edit Ordering.OrderLine.quantity --min 1 --max 99
+df machine add Ordering.Order#lifecycle --field status --description "An order from checkout to delivery."
+df machine state add Ordering.Order#lifecycle Draft --initial --description "Being filled in; not yet placed."
+df machine state add Ordering.Order#lifecycle Placed
+df machine state add Ordering.Order#lifecycle Paid
+df machine state add Ordering.Order#lifecycle Shipped
+df machine state add Ordering.Order#lifecycle Delivered --terminal
+df machine state add Ordering.Order#lifecycle Cancelled --terminal
+df machine state add Ordering.Order#lifecycle Refunded --terminal
+df machine transition add Ordering.Order#lifecycle Draft Placed --event OrderPlaced --action "Request payment"
+df machine transition add Ordering.Order#lifecycle Placed Paid --event PaymentReceived --guard "event.amount == total"
+df object field add Ordering.PaymentReceived orderId "ref Order" --required
+df object field add Ordering.PaymentReceived amount Money --required
+df machine transition add Ordering.Order#lifecycle Paid Shipped --event OrderShipped
+df machine transition add Ordering.Order#lifecycle Shipped Delivered --event OrderDelivered
+df machine transition add Ordering.Order#lifecycle Draft Cancelled --event OrderCancelled
+df machine transition add Ordering.Order#lifecycle Placed Cancelled --event OrderCancelled
+df machine transition add Ordering.Order#lifecycle Paid Refunded --event OrderRefunded --action "Refund the payment"
+df rule add Ordering.Order --expression "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()" --message "The order total equals the sum of its lines." --requirement REQ-001
+df rule case add R-001 --name "lines add up" --expect pass --payload '{"total": {"amount": 25.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.0, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 5.0, "currency": "EUR"}}]}'
+df rule case add R-001 --name "total too low" --expect fail --payload '{"total": {"amount": 20.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.5, "currency": "EUR"}}]}'
+df rule add Ordering.Order --expression "lines.all(l, l.price.currency == total.currency)" --message "Every line is priced in the order's currency." --severity warning
+df rule case add R-002 --name "one currency" --expect pass --payload '{"total": {"amount": 10.0, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10.0, "currency": "EUR"}}]}'
+df rule case add R-002 --name "mixed currencies" --expect fail --payload '{"total": {"amount": 10.0, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10.0, "currency": "USD"}}]}'
+df flow add Ordering.PlaceOrder --description "A customer checks out and pays for the order." --requirement REQ-001 --requirement REQ-002
+df flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggregate Order --event OrderPlaced --policy "When an order is placed, request payment for its total."
+df flow failure add Ordering.PlaceOrder/PlaceOrder --when "The order has no lines" --compensation "Keep the order in Draft"
+df flow step add Ordering.PlaceOrder CapturePayment --actor Payments --aggregate Payments.Payment --event PaymentReceived --policy "When the payment is received, the order is paid."
+df flow failure add Ordering.PlaceOrder/CapturePayment --when "The card is declined" --event OrderCancelled --compensation "Cancel the order"
 # --- end ---
 
 fail() { echo "checkout: $*" >&2; exit 1; }

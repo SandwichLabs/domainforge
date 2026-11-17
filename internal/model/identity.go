@@ -39,6 +39,30 @@ func claims(p *Project) []claim {
 				out = append(out, claim{&f.ID, f.URI, element{ctx: c, obj: o, field: f},
 					"field " + o.Name + "." + f.Name, o.Name + "." + f.Name, f.Pos, fits})
 			}
+			// So do machines, their states and transitions, and rules.
+			for _, m := range o.Machines {
+				mref := o.Name + "#" + m.Name
+				out = append(out, claim{&m.ID, m.URI, element{ctx: c, obj: o, sub: m}, "machine " + mref, mref, m.Pos, fits})
+				for _, st := range m.States {
+					out = append(out, claim{&st.ID, st.URI, element{ctx: c, obj: o, sub: st},
+						"state " + mref + "/" + st.Name, mref + "/" + st.Name, st.Pos, fits})
+				}
+				for _, t := range m.Transitions {
+					out = append(out, claim{&t.ID, t.URI, element{ctx: c, obj: o, sub: t},
+						"transition " + mref + "/" + t.Key(), mref + "/" + t.Key(), t.Pos, fits})
+				}
+			}
+			for _, r := range o.Rules {
+				out = append(out, claim{&r.UID, r.URI, element{ctx: c, obj: o, sub: r}, "rule " + r.ID, r.ID, r.Pos, fits})
+			}
+		}
+		for _, f := range c.Flows {
+			fits := uriPath(f.URI) == ctxPath+"/flow:"+f.Name
+			out = append(out, claim{&f.ID, f.URI, element{ctx: c, sub: f}, "flow " + c.Name + "." + f.Name, f.Name, f.Pos, fits})
+			for _, s := range f.Steps {
+				out = append(out, claim{&s.ID, s.URI, element{ctx: c, sub: s},
+					"step " + c.Name + "." + f.Name + "/" + s.Command, f.Name + "/" + s.Command, s.Pos, fits})
+			}
 		}
 	}
 	for _, t := range p.Glossary {

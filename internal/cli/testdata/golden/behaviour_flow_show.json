@@ -1,0 +1,49 @@
+{
+  "ok": true,
+  "data": {
+    "flow": "Ordering.PlaceOrder",
+    "description": "A customer checks out and pays for the order.",
+    "requirements": [
+      "REQ-001",
+      "REQ-002"
+    ],
+    "steps": [
+      {
+        "command": "PlaceOrder",
+        "actor": "Customer",
+        "aggregate": "Order",
+        "event": "OrderPlaced",
+        "policy": "When an order is placed, request payment for its total.",
+        "failures": [
+          {
+            "when": "The order has no lines",
+            "event": "",
+            "compensation": "Keep the order in Draft"
+          }
+        ],
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9"
+      },
+      {
+        "command": "CapturePayment",
+        "actor": "Payments",
+        "aggregate": "Payments.Payment",
+        "event": "PaymentReceived",
+        "policy": "When the payment is received, the order is paid.",
+        "failures": [
+          {
+            "when": "The card is declined",
+            "event": "OrderCancelled",
+            "compensation": "Cancel the order"
+          }
+        ],
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y"
+      }
+    ],
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+    "file": "contexts/ordering/flows/place-order.yaml"
+  },
+  "problems": [],
+  "next": [
+    "domainforge flow step add Ordering.PlaceOrder <Command> --aggregate <Object> --event <Event>"
+  ]
+}

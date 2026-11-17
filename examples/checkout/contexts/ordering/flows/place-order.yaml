@@ -1,0 +1,34 @@
+name: PlaceOrder
+description: A customer checks out and pays for the order.
+requirements: [REQ-001, REQ-002]
+steps:
+  - command: PlaceOrder
+    actor: Customer
+    aggregate: Order
+    event: OrderPlaced
+    policy: When an order is placed, request payment for its total.
+    failures:
+      - when: The order has no lines
+        compensation: Keep the order in Draft
+  - command: CapturePayment
+    actor: Payments
+    aggregate: Payments.Payment
+    event: PaymentReceived
+    policy: When the payment is received, the order is paid.
+    failures:
+      - when: The card is declined
+        event: OrderCancelled
+        compensation: Cancel the order
+meta: # written by DomainForge; do not edit
+  uri: df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
+  steps:
+    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
+    CapturePayment: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
+  refs:
+    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
+    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+    REQ-001: df://com.example.checkout/requirements/REQ-001
+    REQ-002: df://com.example.checkout/requirements/REQ-002

@@ -82,6 +82,8 @@ type Context struct {
 	Description string      `json:"description,omitempty"`
 	Relations   []*Relation `json:"relations,omitempty"`
 	Objects     []*Object   `json:"objects"`
+	// Flows are the context's use cases, one file each under flows/.
+	Flows []*Flow `json:"flows,omitempty"`
 	// Refs is meta.refs: each name the file refers to, as written, mapped to
 	// the URI it resolved to when the file was last written.
 	Refs map[string]string `json:"refs,omitempty"`
@@ -108,6 +110,10 @@ type Object struct {
 	Schema       string   `json:"schema,omitempty"`
 	Requirements []string `json:"requirements,omitempty"`
 	Fields       []*Field `json:"fields,omitempty"`
+	// Machines are the object's state machines (its lifecycle), and Rules
+	// its business rules; both are written in the object's file.
+	Machines []*Machine `json:"machines,omitempty"`
+	Rules    []*Rule    `json:"rules,omitempty"`
 	// Refs is meta.refs; see Context.Refs.
 	Refs map[string]string `json:"refs,omitempty"`
 	Pos  Pos               `json:"-"`
@@ -125,7 +131,21 @@ type Field struct {
 	Schema      string   `json:"schema,omitempty"`
 	Custom      bool     `json:"custom,omitempty"`
 	Enum        []string `json:"enum,omitempty"`
-	Pos         Pos      `json:"-"`
+	// Field constraints (docs/project-format.md, Rules): bounds for numbers,
+	// lengths for strings and lists, a pattern and a format for strings.
+	// Nil means unset; zero is a bound.
+	Min       *float64 `json:"min,omitempty"`
+	Max       *float64 `json:"max,omitempty"`
+	MinLength *int     `json:"min_length,omitempty"`
+	MaxLength *int     `json:"max_length,omitempty"`
+	Pattern   string   `json:"pattern,omitempty"`
+	Format    string   `json:"format,omitempty"`
+	Pos       Pos      `json:"-"`
+}
+
+// HasConstraints reports whether any field constraint is set.
+func (f *Field) HasConstraints() bool {
+	return f.Min != nil || f.Max != nil || f.MinLength != nil || f.MaxLength != nil || f.Pattern != "" || f.Format != ""
 }
 
 // Term is a glossary entry.

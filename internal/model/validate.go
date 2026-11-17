@@ -82,9 +82,12 @@ func AnnotateURIs(p *Project, probs []contract.Problem) []contract.Problem {
 			add(location(r.Pos, c.Name), c.ID, uri)
 		}
 		for _, o := range c.Objects {
-			add(objLoc(c, o), o.ID, ObjectURI(p, c, o))
-			for _, f := range o.Fields {
-				add(fieldLoc(c, o, f), f.ID, FieldURI(p, c, o, f))
+			annotateObject(add, p, c, o)
+		}
+		for _, f := range c.Flows {
+			add(flowLoc(c, f), f.ID, FlowURI(p, c, f))
+			for _, s := range f.Steps {
+				add(stepLoc(c, f, s), s.ID, StepURI(p, c, f, s))
 			}
 		}
 	}
@@ -96,6 +99,26 @@ func AnnotateURIs(p *Project, probs []contract.Problem) []contract.Problem {
 	return probs
 }
 
+// annotateObject indexes the locations of o and what its file holds.
+func annotateObject(add func(loc, id, uri string), p *Project, c *Context, o *Object) {
+	add(objLoc(c, o), o.ID, ObjectURI(p, c, o))
+	for _, f := range o.Fields {
+		add(fieldLoc(c, o, f), f.ID, FieldURI(p, c, o, f))
+	}
+	for _, m := range o.Machines {
+		add(machineLoc(c, o, m), m.ID, MachineURI(p, c, o, m))
+		for _, s := range m.States {
+			add(stateLoc(c, o, m, s), s.ID, StateURI(p, c, o, m, s))
+		}
+		for _, t := range m.Transitions {
+			add(transitionLoc(c, o, m, t), t.ID, TransitionURI(p, c, o, m, t))
+		}
+	}
+	for _, r := range o.Rules {
+		add(ruleLoc(c, o, r), r.UID, RuleURI(p, c, o, r))
+	}
+}
+
 // SchemaLookup checks schema.org mappings (schema:Order) against the pinned
 // database. Validate skips the check, with a warning, when it is nil.
 type SchemaLookup interface {
@@ -105,6 +128,9 @@ type SchemaLookup interface {
 // Options configure Validate.
 type Options struct {
 	Schema SchemaLookup
+	// Expressions checks rule and guard expressions and runs rule tests;
+	// nil skips them, with one rule.unchecked warning when there are any.
+	Expressions Expressions
 }
 
 // Validate runs every check in the spec's validate table and returns the
@@ -120,11 +146,22 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 		v.checkRelations(c)
 		for _, o := range c.Objects {
 			v.checkFieldTypes(c, o)
+			v.checkConstraints(c, o)
 			v.checkDDD(c, o)
 			v.checkRequirementLinks(c, o)
+			v.checkBehaviourValues(c, o)
+			v.checkRuleLinks(c, o)
+			for _, m := range o.Machines {
+				v.checkMachine(c, o, m)
+			}
+		}
+		for _, f := range c.Flows {
+			v.checkFlow(c, f)
 		}
 	}
+	v.checkRuleIDs()
 	v.checkGlossary()
+	v.checkExpressions(ctx, opts.Expressions)
 	v.checkSchema(ctx, opts.Schema)
 	v.probs = append(v.probs, r.Problems()...)
 	v.probs = append(v.probs, p.notes...)
@@ -213,8 +250,11 @@ func blockingProblems(p *Project) []contract.Problem {
 		objFiles := map[string]string{}
 		for _, o := range c.Objects {
 			b.object(c, o, objFiles)
+			b.behaviour(c, o)
 		}
+		b.flows(c)
 	}
+	b.ruleIDs(p)
 	terms := map[string]bool{}
 	for _, t := range p.Glossary {
 		loc := location(orFile(t.Pos, GlossaryFile), t.Name)

@@ -1,0 +1,149 @@
+{
+  "ok": true,
+  "data": {
+    "machine": "Ordering.Order#lifecycle",
+    "object": "Ordering.Order",
+    "field": "status",
+    "description": "An order from checkout to delivery.",
+    "states": [
+      {
+        "name": "Draft",
+        "initial": true,
+        "terminal": false,
+        "reachable": true,
+        "description": "Being filled in; not yet placed.",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576"
+      },
+      {
+        "name": "Placed",
+        "initial": false,
+        "terminal": false,
+        "reachable": true,
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV"
+      },
+      {
+        "name": "Paid",
+        "initial": false,
+        "terminal": false,
+        "reachable": true,
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid#01M7NQ08MHHBTF41KJRMNSR9HN"
+      },
+      {
+        "name": "Shipped",
+        "initial": false,
+        "terminal": false,
+        "reachable": true,
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped#01M7NQ08MRRB4S3VJ9KXACQ7DE"
+      },
+      {
+        "name": "Delivered",
+        "initial": false,
+        "terminal": true,
+        "reachable": true,
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5"
+      },
+      {
+        "name": "Cancelled",
+        "initial": false,
+        "terminal": true,
+        "reachable": true,
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Cancelled#01M7NQ08NB3C534TWM98T9H977"
+      },
+      {
+        "name": "Refunded",
+        "initial": false,
+        "terminal": true,
+        "reachable": true,
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Refunded#01M7NQ08NKPF2DDS0A56EK95Y2"
+      }
+    ],
+    "transitions": [
+      {
+        "transition": "Draft:OrderPlaced:Placed",
+        "from": "Draft",
+        "to": "Placed",
+        "event": "OrderPlaced",
+        "guard": "",
+        "actions": [
+          "Request payment"
+        ],
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0"
+      },
+      {
+        "transition": "Placed:PaymentReceived:Paid",
+        "from": "Placed",
+        "to": "Paid",
+        "event": "PaymentReceived",
+        "guard": "event.amount == total",
+        "actions": [],
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0"
+      },
+      {
+        "transition": "Paid:OrderShipped:Shipped",
+        "from": "Paid",
+        "to": "Shipped",
+        "event": "OrderShipped",
+        "guard": "",
+        "actions": [],
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB"
+      },
+      {
+        "transition": "Shipped:OrderDelivered:Delivered",
+        "from": "Shipped",
+        "to": "Delivered",
+        "event": "OrderDelivered",
+        "guard": "",
+        "actions": [],
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270"
+      },
+      {
+        "transition": "Draft:OrderCancelled:Cancelled",
+        "from": "Draft",
+        "to": "Cancelled",
+        "event": "OrderCancelled",
+        "guard": "",
+        "actions": [],
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8"
+      },
+      {
+        "transition": "Placed:OrderCancelled:Cancelled",
+        "from": "Placed",
+        "to": "Cancelled",
+        "event": "OrderCancelled",
+        "guard": "",
+        "actions": [],
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7"
+      },
+      {
+        "transition": "Paid:OrderRefunded:Refunded",
+        "from": "Paid",
+        "to": "Refunded",
+        "event": "OrderRefunded",
+        "guard": "",
+        "actions": [
+          "Refund the payment"
+        ],
+        "description": "",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0"
+      }
+    ],
+    "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0",
+    "file": "contexts/ordering/objects/order.yaml"
+  },
+  "problems": [],
+  "next": [
+    "domainforge machine simulate 'Ordering.Order#lifecycle' --event <Event>"
+  ]
+}

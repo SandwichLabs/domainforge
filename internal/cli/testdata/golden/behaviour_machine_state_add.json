@@ -1,0 +1,61 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "state Ordering.Order#lifecycle/OnHold",
+    "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/OnHold#01M3250V001S1D9JQ8GS4GHR5R",
+    "element_ref": {
+      "kind": "state",
+      "label": "state Ordering.Order#lifecycle/OnHold",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/OnHold#01M3250V001S1D9JQ8GS4GHR5R",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 3,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 4,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "machine.state_mismatch",
+      "severity": "warning",
+      "message": "Order.status holds the state of Order#lifecycle, but they differ (states not in its enum: OnHold)",
+      "location": "contexts/ordering/objects/order.yaml:29 (Order#lifecycle)",
+      "hint": "domainforge object field edit Ordering.Order.status --enum 'draft,placed,paid,shipped,delivered,cancelled,refunded,onhold'",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0"
+    },
+    {
+      "code": "machine.unreachable_state",
+      "severity": "warning",
+      "message": "Order#lifecycle/OnHold cannot be reached from the initial state: no chain of transitions leads to it",
+      "location": "contexts/ordering/objects/order.yaml (Order#lifecycle/OnHold)",
+      "hint": "domainforge machine transition add 'Ordering.Order#lifecycle' <From> OnHold --event <Event>",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/OnHold#01M3250V001S1D9JQ8GS4GHR5R"
+    },
+    {
+      "code": "machine.dead_end",
+      "severity": "warning",
+      "message": "Order#lifecycle/OnHold has no way out but is not terminal: mark it terminal, or add a transition from it",
+      "location": "contexts/ordering/objects/order.yaml (Order#lifecycle/OnHold)",
+      "hint": "domainforge machine state edit 'Ordering.Order#lifecycle/OnHold' --terminal, or domainforge machine transition add 'Ordering.Order#lifecycle' OnHold <To> --event <Event>",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/OnHold#01M3250V001S1D9JQ8GS4GHR5R"
+    }
+  ],
+  "next": [
+    "domainforge machine transition add 'Ordering.Order#lifecycle' <From> OnHold --event <Event>"
+  ]
+}

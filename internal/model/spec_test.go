@@ -1,7 +1,6 @@
 package model
 
 import (
-	"context"
 	"os"
 	"strings"
 	"testing"
@@ -18,7 +17,7 @@ func TestSpec_IsValidAndCanonical(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "dev.sandwichlabs.domainforge", p.Namespace)
 
-	for _, pr := range Validate(context.Background(), p, Options{}) {
+	for _, pr := range validateNoCEL(p) {
 		// Without a schema database the mappings cannot be checked; CI
 		// has none. Anything else is a finding to fix in spec/.
 		assert.Equal(t, CodeSchemaUnchecked, pr.Code, "%+v", pr)

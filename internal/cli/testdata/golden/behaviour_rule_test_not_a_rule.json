@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_reference",
+      "severity": "error",
+      "message": "object Ordering.Customer is not a rule (R-001), a field with constraints, or a transition with a guard",
+      "hint": "domainforge rule list"
+    }
+  ],
+  "next": []
+}

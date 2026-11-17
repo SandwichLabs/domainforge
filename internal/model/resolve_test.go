@@ -1,7 +1,6 @@
 package model
 
 import (
-	"context"
 	"strings"
 	"testing"
 
@@ -48,7 +47,7 @@ func TestResolve_HandRenameStillResolves(t *testing.T) {
 	order := findObject(p, "Ordering", "Order")
 	assert.Same(t, findObject(p, "Ordering", "Client"), r.Object(order, "Customer"))
 
-	probs := Validate(context.Background(), p, Options{})
+	probs := validateNoCEL(p)
 	assert.False(t, HasErrors(probs), "%+v", probs)
 	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked, CodeStaleName, CodeStaleName}, codes(probs))
 	assert.Equal(t, "contexts/ordering/objects/customer.yaml:1 (Client)", probs[2].Location)
@@ -66,7 +65,7 @@ func TestResolve_HandRenameStillResolves(t *testing.T) {
 
 	p, err = Load(fsys)
 	require.NoError(t, err)
-	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked}, codes(Validate(context.Background(), p, Options{})))
+	assert.Equal(t, []string{CodeMissingTerm, CodeSchemaUnchecked}, codes(validateNoCEL(p)))
 }
 
 // Renaming through the model (what object rename will do) is a name change
@@ -77,7 +76,9 @@ func TestRename_MovesTheFileAndRewritesReferences(t *testing.T) {
 	order := findObject(p, "Ordering", "Order")
 	id := order.ID
 	order.Name = "Purchase"
-	assert.Equal(t, 3, RewriteStaleNames(p)) // OrderLine.aggregate, OrderPlaced.orderId, Payment.orderId
+	// OrderLine.aggregate, OrderPlaced.orderId, PaymentReceived.orderId,
+	// the PlaceOrder step's aggregate, Payment.orderId
+	assert.Equal(t, 5, RewriteStaleNames(p))
 
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
@@ -90,14 +91,15 @@ func TestRename_MovesTheFileAndRewritesReferences(t *testing.T) {
 func TestRename_ContextMovesItsDirectory(t *testing.T) {
 	p, tree := loadExample(t)
 	fsys := newMemFS(tree)
-	p.Contexts[1].Name = "Billing" // Payments
-	assert.Equal(t, 1, RewriteStaleNames(p))
+	p.Contexts[1].Name = "Billing"           // Payments
+	assert.Equal(t, 2, RewriteStaleNames(p)) // the relation, and the CapturePayment step's Payments.Payment
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
 	assert.Equal(t, []string{
 		"move contexts/billing/context.yaml <- contexts/payments/context.yaml",
 		"move contexts/billing/objects/payment.yaml <- contexts/payments/objects/payment.yaml",
 		"update contexts/ordering/context.yaml",
+		"update contexts/ordering/flows/place-order.yaml",
 	}, ops(ch))
 	assert.False(t, fsys.dirs["contexts/payments"], "the emptied directory is removed")
 	assert.Contains(t, string(fsys.files["contexts/ordering/context.yaml"]), "  - to: Billing\n")
@@ -105,7 +107,7 @@ func TestRename_ContextMovesItsDirectory(t *testing.T) {
 
 	p, err = Load(fsys)
 	require.NoError(t, err)
-	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(Validate(context.Background(), p, Options{})))
+	assert.Equal(t, []string{CodeSchemaUnchecked}, codes(validateNoCEL(p)))
 }
 
 // A fragment that no longer exists is a warning; the name resolves instead.
@@ -212,7 +214,9 @@ func TestRewriteStaleNames_HandlesSwappedNames(t *testing.T) {
 	customer.Name, money.Name = "Money", "Customer"
 	require.Same(t, money, findObject(p, "Ordering", "Customer"))
 
-	assert.Equal(t, 5, RewriteStaleNames(p)) // Order.customer, Order.total, OrderLine.price, OrderPlaced.total, Payment.amount
+	// Order.customer, Order.total, OrderLine.price, OrderPlaced.total,
+	// PaymentReceived.amount, Payment.amount
+	assert.Equal(t, 6, RewriteStaleNames(p))
 	o := findObject(p, "Ordering", "Order")
 	assert.Equal(t, "ref Money", o.Fields[1].Type)
 	assert.Equal(t, "Customer", o.Fields[3].Type)
@@ -249,7 +253,7 @@ func TestSave_CaseInsensitiveDiskKeepsFilesWhoseNameOnlyChangesCase(t *testing.T
 		again, err := Load(fsys)
 		require.NoError(t, err, "caseless=%v", caseless)
 		require.Len(t, again.Contexts, 2)
-		assert.Len(t, again.Contexts[0].Objects, 5, "caseless=%v", caseless)
+		assert.Len(t, again.Contexts[0].Objects, 10, "caseless=%v", caseless)
 		assert.Len(t, fsys.files, len(tree), "caseless=%v: %v", caseless, fsys.paths())
 
 		// A change inside the capitalised directory updates it in place.

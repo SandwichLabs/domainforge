@@ -1,0 +1,19 @@
+name: Failure
+kind: value_object
+description: What can go wrong at a step, the event raised and the compensation.
+fields:
+  - name: when
+    type: text
+    required: true
+  - name: event
+    type: ref Object
+  - name: compensation
+    type: text
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Failure#01M7NQNZMDJRWFR1Z2MQFAX7V0
+  fields:
+    when: df://dev.sandwichlabs.domainforge/modelling/Failure/when#01M7NQNZN48DK7F34TDHG2QX65
+    event: df://dev.sandwichlabs.domainforge/modelling/Failure/event#01M7NQNZNXR32WQDXF8QH0CPSG
+    compensation: df://dev.sandwichlabs.domainforge/modelling/Failure/compensation#01M7NQNZPMTT0FZRHZBEMQZFZ7
+  refs:
+    Object: df://dev.sandwichlabs.domainforge/modelling/Object#01M7NJCZBBB6EVJGZQEN54G90F

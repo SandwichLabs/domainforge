@@ -25,11 +25,20 @@
     ],
     "totals": {
       "errors": 0,
-      "warnings": 1,
+      "warnings": 2,
       "info": 0
     }
   },
-  "problems": [],
+  "problems": [
+    {
+      "code": "machine.state_mismatch",
+      "severity": "warning",
+      "message": "Order.status holds the state of Order#lifecycle, but they differ (states not in its enum: Paid, Shipped, Delivered, Cancelled, Refunded)",
+      "location": "contexts/ordering/objects/order.yaml:29 (Order#lifecycle)",
+      "hint": "domainforge object field edit Ordering.Order.status --enum 'draft,placed,paid,shipped,delivered,cancelled,refunded'",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0"
+    }
+  ],
   "next": [
     "domainforge object show Ordering.Order"
   ]

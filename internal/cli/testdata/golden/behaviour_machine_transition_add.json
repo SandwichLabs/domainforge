@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "created",
+    "element": "transition Ordering.Order#lifecycle/Placed:StockShort:OnHold",
+    "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:StockShort:OnHold#01M3250V00RX90WDGAMG244Z4G",
+    "element_ref": {
+      "kind": "transition",
+      "label": "transition Ordering.Order#lifecycle/Placed:StockShort:OnHold",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:StockShort:OnHold#01M3250V00RX90WDGAMG244Z4G",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [
+      "object Ordering.StockShort"
+    ],
+    "also_refs": [
+      {
+        "kind": "object",
+        "label": "object Ordering.StockShort",
+        "uri": "df://com.example.checkout/ordering/StockShort",
+        "paths": [
+          "contexts/ordering/objects/stock-short.yaml"
+        ]
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 5,
+        "removed": 0
+      },
+      {
+        "op": "create",
+        "path": "contexts/ordering/objects/stock-short.yaml",
+        "added": 4,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 3,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge machine analyze 'Ordering.Order#lifecycle'"
+  ]
+}

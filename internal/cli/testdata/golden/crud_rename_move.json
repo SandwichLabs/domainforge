@@ -17,6 +17,7 @@
       "field Ordering.OrderLine.price",
       "field Ordering.OrderPlaced.total",
       "field Ordering.Order.total",
+      "field Ordering.PaymentReceived.amount",
       "field Payments.Payment.amount"
     ],
     "also_refs": [
@@ -46,6 +47,14 @@
       },
       {
         "kind": "field",
+        "label": "field Ordering.PaymentReceived.amount",
+        "uri": "df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH",
+        "paths": [
+          "contexts/ordering/objects/payment-received.yaml"
+        ]
+      },
+      {
+        "kind": "field",
         "label": "field Payments.Payment.amount",
         "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG",
         "paths": [
@@ -69,6 +78,12 @@
       {
         "op": "update",
         "path": "contexts/ordering/objects/order.yaml",
+        "added": 2,
+        "removed": 2
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/payment-received.yaml",
         "added": 2,
         "removed": 2
       },

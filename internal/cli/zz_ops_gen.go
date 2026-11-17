@@ -471,6 +471,12 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Schema, "schema", "", "its schema.org property, e.g. schema:orderDate")
 		cmd.Flags().BoolVar(&in.Custom, "custom", false, "deliberately unmapped to schema.org")
 		cmd.Flags().StringSliceVar(&in.Enum, "enum", nil, "allowed values, comma-separated: draft,placed")
+		cmd.Flags().StringVar(&in.Min, "min", "", "numbers: the smallest value allowed, e.g. 1")
+		cmd.Flags().StringVar(&in.Max, "max", "", "numbers: the largest value allowed, e.g. 99")
+		cmd.Flags().StringVar(&in.MinLength, "min-length", "", "text and lists: the fewest characters or items allowed")
+		cmd.Flags().StringVar(&in.MaxLength, "max-length", "", "text and lists: the most characters or items allowed")
+		cmd.Flags().StringVar(&in.Pattern, "pattern", "", "text: a regular expression (RE2 syntax) the value must match")
+		cmd.Flags().StringVar(&in.Format, "format", "", "text: a JSON Schema format, e.g. email, uri, date-time, uuid")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the object already has the field")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "object", "field").AddCommand(cmd)
@@ -484,6 +490,12 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagSchema string
 		var flagCustom bool
 		var flagEnum []string
+		var flagMin string
+		var flagMax string
+		var flagMinLength string
+		var flagMaxLength string
+		var flagPattern string
+		var flagFormat string
 		cmd := &cobra.Command{
 			Use:         "edit <field>",
 			Short:       "Change a field's type or options",
@@ -512,6 +524,24 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("enum") {
 					in.Enum = &flagEnum
 				}
+				if cmd.Flags().Changed("min") {
+					in.Min = &flagMin
+				}
+				if cmd.Flags().Changed("max") {
+					in.Max = &flagMax
+				}
+				if cmd.Flags().Changed("min-length") {
+					in.MinLength = &flagMinLength
+				}
+				if cmd.Flags().Changed("max-length") {
+					in.MaxLength = &flagMaxLength
+				}
+				if cmd.Flags().Changed("pattern") {
+					in.Pattern = &flagPattern
+				}
+				if cmd.Flags().Changed("format") {
+					in.Format = &flagFormat
+				}
 				return runOp(cmd, a, core.ObjectFieldEdit(), in)
 			},
 		}
@@ -522,6 +552,12 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&flagSchema, "schema", "", "its schema.org property; empty clears")
 		cmd.Flags().BoolVar(&flagCustom, "custom", false, "deliberately unmapped (true also clears the mapping)")
 		cmd.Flags().StringSliceVar(&flagEnum, "enum", nil, "allowed values, comma-separated; empty clears")
+		cmd.Flags().StringVar(&flagMin, "min", "", "numbers: the smallest value allowed; empty clears")
+		cmd.Flags().StringVar(&flagMax, "max", "", "numbers: the largest value allowed; empty clears")
+		cmd.Flags().StringVar(&flagMinLength, "min-length", "", "text and lists: the fewest characters or items allowed; empty clears")
+		cmd.Flags().StringVar(&flagMaxLength, "max-length", "", "text and lists: the most characters or items allowed; empty clears")
+		cmd.Flags().StringVar(&flagPattern, "pattern", "", "text: a regular expression (RE2 syntax) the value must match; empty clears")
+		cmd.Flags().StringVar(&flagFormat, "format", "", "text: a JSON Schema format (email, uri, date-time, uuid, …); empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "object", "field").AddCommand(cmd)
 	}
@@ -860,11 +896,430 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().IntVarP(&in.Limit, "limit", "n", 0, "candidates per field (default 3) or types (default 10); at most 50")
 		group(root, "schema").AddCommand(cmd)
 	}
+	{ // machine.add
+		var in core.MachineAddIn
+		cmd := &cobra.Command{
+			Use:         "add <machine>",
+			Short:       "Add a state machine (a lifecycle) to an object, bound to its status field",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "machine.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Machine = args[0]
+				return runOp(cmd, a, core.MachineAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Field, "field", "", "the object's field that holds the state (default: its status or state field)")
+		cmd.Flags().StringVar(&in.Description, "description", "", "what the machine models")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the object already has the machine")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "machine").AddCommand(cmd)
+	}
+	{ // machine.list
+		var in core.MachineListIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List state machines, optionally of one context or object",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "machine.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.MachineList(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's machines")
+		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's machines: Context.Object")
+		group(root, "machine").AddCommand(cmd)
+	}
+	{ // machine.show
+		var in core.MachineShowIn
+		cmd := &cobra.Command{
+			Use:         "show <machine>",
+			Short:       "Show a state machine: states, transitions and their problems",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "machine.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Machine = args[0]
+				return runOp(cmd, a, core.MachineShow(), in)
+			},
+		}
+		group(root, "machine").AddCommand(cmd)
+	}
+	{ // machine.edit
+		var in core.MachineEditIn
+		var flagField string
+		var flagDescription string
+		cmd := &cobra.Command{
+			Use:         "edit <machine>",
+			Short:       "Change a state machine's status field or description",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "machine.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Machine = args[0]
+				if cmd.Flags().Changed("field") {
+					in.Field = &flagField
+				}
+				if cmd.Flags().Changed("description") {
+					in.Description = &flagDescription
+				}
+				return runOp(cmd, a, core.MachineEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagField, "field", "", "the field that holds its state")
+		cmd.Flags().StringVar(&flagDescription, "description", "", "what it models; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "machine").AddCommand(cmd)
+	}
+	{ // machine.state.add
+		var in core.MachineStateAddIn
+		cmd := &cobra.Command{
+			Use:         "add <machine> <name>",
+			Short:       "Add a state to a state machine",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "machine.state.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Machine = args[0]
+				in.Name = args[1]
+				return runOp(cmd, a, core.MachineStateAdd(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.Initial, "initial", false, "a new object starts in this state (the machine's other states stop being initial)")
+		cmd.Flags().BoolVar(&in.Terminal, "terminal", false, "there is no way out of this state")
+		cmd.Flags().StringVar(&in.Description, "description", "", "what the state means")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the machine already has the state")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "machine", "state").AddCommand(cmd)
+	}
+	{ // machine.state.edit
+		var in core.MachineStateEditIn
+		var flagInitial bool
+		var flagTerminal bool
+		var flagDescription string
+		cmd := &cobra.Command{
+			Use:         "edit <state>",
+			Short:       "Mark a state initial or terminal, or change its description",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "machine.state.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.State = args[0]
+				if cmd.Flags().Changed("initial") {
+					in.Initial = &flagInitial
+				}
+				if cmd.Flags().Changed("terminal") {
+					in.Terminal = &flagTerminal
+				}
+				if cmd.Flags().Changed("description") {
+					in.Description = &flagDescription
+				}
+				return runOp(cmd, a, core.MachineStateEdit(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&flagInitial, "initial", false, "whether a new object starts here (true makes the other states not initial)")
+		cmd.Flags().BoolVar(&flagTerminal, "terminal", false, "whether there is no way out")
+		cmd.Flags().StringVar(&flagDescription, "description", "", "what it means; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "machine", "state").AddCommand(cmd)
+	}
+	{ // machine.transition.add
+		var in core.MachineTransitionAddIn
+		cmd := &cobra.Command{
+			Use:         "add <machine> <from> <to>",
+			Short:       "Add a transition between two states, fired by an event (created when new), with an optional guard",
+			Args:        usageArgs(cobra.ExactArgs(3)),
+			Annotations: map[string]string{"operation": "machine.transition.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Machine = args[0]
+				in.From = args[1]
+				in.To = args[2]
+				return runOp(cmd, a, core.MachineTransitionAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Event, "event", "", "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event")
+		cmd.Flags().StringVar(&in.Guard, "guard", "", "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total")
+		cmd.Flags().StringArrayVar(&in.Action, "action", nil, "what the system does as it fires (repeat the flag for more)")
+		cmd.Flags().StringVar(&in.Description, "description", "", "what it means")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the machine already has this transition (same states and event)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "machine", "transition").AddCommand(cmd)
+	}
+	{ // machine.transition.edit
+		var in core.MachineTransitionEditIn
+		var flagEvent string
+		var flagGuard string
+		var flagAction []string
+		var flagDescription string
+		cmd := &cobra.Command{
+			Use:         "edit <transition>",
+			Short:       "Change a transition's event, guard, actions or description",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "machine.transition.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Transition = args[0]
+				if cmd.Flags().Changed("event") {
+					in.Event = &flagEvent
+				}
+				if cmd.Flags().Changed("guard") {
+					in.Guard = &flagGuard
+				}
+				if cmd.Flags().Changed("action") {
+					in.Action = &flagAction
+				}
+				if cmd.Flags().Changed("description") {
+					in.Description = &flagDescription
+				}
+				return runOp(cmd, a, core.MachineTransitionEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagEvent, "event", "", "the event that fires it (created when it does not exist yet)")
+		cmd.Flags().StringVar(&flagGuard, "guard", "", "a CEL condition that must hold; empty clears")
+		cmd.Flags().StringArrayVar(&flagAction, "action", nil, "what the system does as it fires (repeat; replaces the list; empty clears)")
+		cmd.Flags().StringVar(&flagDescription, "description", "", "what it means; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "machine", "transition").AddCommand(cmd)
+	}
+	{ // machine.analyze
+		var in core.MachineAnalyzeIn
+		cmd := &cobra.Command{
+			Use:         "analyze <machine>",
+			Short:       "Analyse a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "machine.analyze", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Machine = args[0]
+				return runOp(cmd, a, core.MachineAnalyze(), in)
+			},
+		}
+		group(root, "machine").AddCommand(cmd)
+	}
+	{ // machine.simulate
+		var in core.MachineSimulateIn
+		cmd := &cobra.Command{
+			Use:         "simulate <machine>",
+			Short:       "Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "machine.simulate", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Machine = args[0]
+				return runOp(cmd, a, core.MachineSimulate(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.From, "from", "", "the state to start in (default: the initial state)")
+		cmd.Flags().StringArrayVar(&in.Event, "event", nil, "an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}")
+		cmd.Flags().StringVar(&in.Object, "object", "", "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)")
+		group(root, "machine").AddCommand(cmd)
+	}
+	{ // flow.add
+		var in core.FlowAddIn
+		cmd := &cobra.Command{
+			Use:         "add <flow>",
+			Short:       "Add a flow (a use case of ordered steps) to a context",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "flow.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				return runOp(cmd, a, core.FlowAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Description, "description", "", "what it is for")
+		cmd.Flags().StringArrayVar(&in.Requirement, "requirement", nil, "a requirement it realises, REQ-nnn (repeat the flag for more)")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the context already has the flow")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow").AddCommand(cmd)
+	}
+	{ // flow.list
+		var in core.FlowListIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List flows, optionally of one context",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "flow.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.FlowList(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's flows")
+		group(root, "flow").AddCommand(cmd)
+	}
+	{ // flow.show
+		var in core.FlowShowIn
+		cmd := &cobra.Command{
+			Use:         "show <flow>",
+			Short:       "Show a flow: its steps and the objects they name",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "flow.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				return runOp(cmd, a, core.FlowShow(), in)
+			},
+		}
+		group(root, "flow").AddCommand(cmd)
+	}
+	{ // flow.step.add
+		var in core.FlowStepAddIn
+		cmd := &cobra.Command{
+			Use:         "add <flow> <command>",
+			Short:       "Add a step to a flow: actor, command, aggregate, resulting event and policy",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "flow.step.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				in.Command = args[1]
+				return runOp(cmd, a, core.FlowStepAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Actor, "actor", "", "who or what sends the command: Customer")
+		cmd.Flags().StringVar(&in.Aggregate, "aggregate", "", "the object that handles it: an aggregate of the flow's context, or Context.Name")
+		cmd.Flags().StringVar(&in.Event, "event", "", "the event that results: an event object, or Context.Name")
+		cmd.Flags().StringVar(&in.Policy, "policy", "", "what happens next, as prose: when an order is placed, request payment")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has a step with this command")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "step").AddCommand(cmd)
+	}
+	{ // flow.failure.add
+		var in core.FlowFailureAddIn
+		cmd := &cobra.Command{
+			Use:         "add <step>",
+			Short:       "Add a failure path to a flow step: what goes wrong, the event raised and the compensation",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "flow.failure.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Step = args[0]
+				return runOp(cmd, a, core.FlowFailureAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.When, "when", "", "what goes wrong: The card is declined")
+		cmd.Flags().StringVar(&in.Event, "event", "", "the event raised when it does, if any: an event object, or Context.Name")
+		cmd.Flags().StringVar(&in.Compensation, "compensation", "", "how it is put right: Cancel the order")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the step already has a failure with this when")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "failure").AddCommand(cmd)
+	}
+	{ // rule.add
+		var in core.RuleAddIn
+		cmd := &cobra.Command{
+			Use:         "add <object>",
+			Short:       "Add a rule to an object: a CEL expression every valid instance satisfies, or prose; it takes the next R-nnn ID",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "rule.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Object = args[0]
+				return runOp(cmd, a, core.RuleAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Expression, "expression", "", "a CEL expression that holds for every valid object, over its fields by name and self: endDate > startDate, or total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum(); leave it out for a rule in prose only")
+		cmd.Flags().StringVar(&in.Message, "message", "", "what the rule says, as people read it (shown when it is broken)")
+		cmd.Flags().StringVar(&in.Severity, "severity", "", "error (the default), warning or info")
+		cmd.Flags().StringArrayVar(&in.Requirement, "requirement", nil, "a requirement it implements, REQ-nnn (repeat the flag for more)")
+		cmd.Flags().StringVar(&in.ID, "id", "", "its ID, R-nnn (default: the next free one)")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the object already has a rule with this expression (or, without one, this message)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.list
+		var in core.RuleListIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List rules (object rules, field constraints and guards) with their kind and enforcement: native, extension or docs",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "rule.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.RuleList(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's rules")
+		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's rules: Context.Object")
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "only rules of this kind: field, cross_field, invariant or guard")
+		cmd.Flags().StringVar(&in.Enforcement, "enforcement", "", "only rules with this enforcement: native, extension or docs")
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.show
+		var in core.RuleShowIn
+		cmd := &cobra.Command{
+			Use:         "show <rule>",
+			Short:       "Show a rule: its expression, kind, enforcement, sample payloads and problems",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "rule.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				return runOp(cmd, a, core.RuleShow(), in)
+			},
+		}
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.edit
+		var in core.RuleEditIn
+		var flagExpression string
+		var flagMessage string
+		var flagSeverity string
+		var flagRequirement []string
+		cmd := &cobra.Command{
+			Use:         "edit <rule>",
+			Short:       "Change a rule's expression, message, severity or requirements",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "rule.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				if cmd.Flags().Changed("expression") {
+					in.Expression = &flagExpression
+				}
+				if cmd.Flags().Changed("message") {
+					in.Message = &flagMessage
+				}
+				if cmd.Flags().Changed("severity") {
+					in.Severity = &flagSeverity
+				}
+				if cmd.Flags().Changed("requirement") {
+					in.Requirement = &flagRequirement
+				}
+				return runOp(cmd, a, core.RuleEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagExpression, "expression", "", "its CEL expression; empty makes it a rule in prose only")
+		cmd.Flags().StringVar(&flagMessage, "message", "", "what it says; empty clears")
+		cmd.Flags().StringVar(&flagSeverity, "severity", "", "error, warning or info; empty means error")
+		cmd.Flags().StringArrayVar(&flagRequirement, "requirement", nil, "the requirements it implements (repeat; replaces the list; empty clears)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.case.add
+		var in core.RuleCaseAddIn
+		cmd := &cobra.Command{
+			Use:         "add <rule>",
+			Short:       "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "rule.case.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				return runOp(cmd, a, core.RuleCaseAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}")
+		cmd.Flags().StringVar(&in.Expect, "expect", "", "what the rule should make of it: pass or fail")
+		cmd.Flags().StringVar(&in.Name, "name", "", "a name for the case: total matches the lines")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the rule already has a case with this name (or, unnamed, this payload)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "rule", "case").AddCommand(cmd)
+	}
+	{ // rule.test
+		var in core.RuleTestIn
+		cmd := &cobra.Command{
+			Use:         "test <rule>",
+			Short:       "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "rule.test", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				return runOp(cmd, a, core.RuleTest(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)")
+		cmd.Flags().StringVar(&in.Expect, "expect", "", "with payload: pass or fail; a different result is a failure")
+		cmd.Flags().StringVar(&in.Expression, "expression", "", "an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's")
+		group(root, "rule").AddCommand(cmd)
+	}
 	{ // rename
 		var in core.RenameIn
 		cmd := &cobra.Command{
 			Use:         "rename <ref> <new-name>",
-			Short:       "Rename a context, object, field or term (or move an object to another context), keeping its identity and rewriting references",
+			Short:       "Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references",
 			Args:        usageArgs(cobra.ExactArgs(2)),
 			Annotations: map[string]string{"operation": "rename", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -873,7 +1328,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.Rename(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field or term")
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field, term, machine, state, rule, flow or step")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root).AddCommand(cmd)
 	}
@@ -881,7 +1336,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.RmIn
 		cmd := &cobra.Command{
 			Use:         "rm <ref>",
-			Short:       "Remove a context, object, field, term, requirement or relation by reference; needs yes",
+			Short:       "Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "rm", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -889,7 +1344,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.Rm(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field, term, requirement or relation")
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step")
 		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal; without it nothing is removed and the problems it would leave are listed")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes and the problems they would leave, without writing (needs no yes)")
 		group(root).AddCommand(cmd)
