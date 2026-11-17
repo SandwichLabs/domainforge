@@ -1,0 +1,90 @@
+# The checkout example as one apply document (docs/project-format.md).
+# IDs are omitted: apply generates them, and export writes them back.
+project:
+  name: Checkout
+  namespace: com.example.checkout
+  schemaorg_version: "30.1"
+
+glossary:
+  - name: Order
+    definition: A customer's request to buy one or more products.
+    synonyms: [Purchase]
+    forbidden: [Basket]
+  - name: Customer
+    definition: A person or organization that places orders.
+  - name: Payment
+    definition: Money moved from a customer to settle an order.
+
+requirements:
+  - id: REQ-001
+    title: Place an order
+    status: accepted
+    body: When a customer checks out, the system shall create an order with one line per product.
+    acceptance:
+      - The order total equals the sum of its lines.
+  - id: REQ-002
+    title: Pay for an order
+    status: draft
+    body: When an order is placed, the system shall request payment for its total.
+
+contexts:
+  - name: Ordering
+    description: Taking and tracking customer orders.
+    relations:
+      - to: Payments
+        kind: customer_supplier
+        role: downstream
+    objects:
+      - name: Order
+        kind: aggregate
+        description: A customer's purchase of one or more products.
+        schema: schema:Order
+        requirements: [REQ-001]
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: customer, type: ref Customer, schema: schema:customer, required: true}
+          - {name: lines, type: list OrderLine, required: true, schema: schema:orderedItem}
+          - {name: total, type: Money, schema: schema:totalPaymentDue}
+          - {name: status, type: string, enum: [draft, placed, paid, shipped, cancelled], schema: schema:orderStatus}
+          - {name: placedAt, type: datetime, schema: schema:orderDate}
+      - name: OrderLine
+        kind: entity
+        aggregate: Order
+        schema: schema:OrderItem
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: sku, type: string, required: true, schema: schema:sku}
+          - {name: quantity, type: integer, required: true, schema: schema:orderQuantity}
+          - {name: price, type: Money, required: true}
+      - name: Money
+        kind: value_object
+        schema: schema:MonetaryAmount
+        fields:
+          - {name: amount, type: decimal, required: true, schema: schema:value}
+          - {name: currency, type: string, required: true, schema: schema:currency}
+      - name: Customer
+        kind: aggregate
+        schema: schema:Person
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: name, type: string, required: true, schema: schema:name}
+          - {name: email, type: email, required: true, schema: schema:email}
+      - name: OrderPlaced
+        kind: event
+        requirements: [REQ-002]
+        fields:
+          - {name: orderId, type: ref Order, required: true}
+          - {name: total, type: Money, required: true}
+
+  - name: Payments
+    description: Charging customers and recording the result.
+    objects:
+      - name: Payment
+        kind: aggregate
+        schema: schema:PayAction
+        requirements: [REQ-002]
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: orderId, type: ref Ordering.Order, required: true}
+          - {name: amount, type: Ordering.Money, required: true}
+          - {name: method, type: string, enum: [card, bank_transfer], schema: schema:paymentMethod}
