@@ -25,11 +25,20 @@
     ],
     "totals": {
       "errors": 0,
-      "warnings": 1,
+      "warnings": 2,
       "info": 0
     }
   },
-  "problems": [],
+  "problems": [
+    {
+      "code": "model.relation_mismatch",
+      "severity": "warning",
+      "message": "Ordering calls its relation to Payments customer_supplier, but Payments calls it conformist",
+      "location": "contexts/ordering/context.yaml:4 (Ordering -> Payments)",
+      "hint": "domainforge context show Payments",
+      "uri": "df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT"
+    }
+  ],
   "next": [
     "domainforge context show Payments"
   ]

@@ -144,7 +144,11 @@ func TestConfig_RepairsABrokenConfig(t *testing.T) {
 	assert.Equal(t, contract.ExitOK, r.code, r.stderr)
 
 	// A --config file that does not exist yet: path reports it, set creates it.
-	other := filepath.Join(t.TempDir(), "sub", "c.yaml")
+	typo := filepath.Join(t.TempDir(), "sub", "c.yaml")
+	r = runWithEnv(t, "config", "set", "offline", "true", "--config", typo)
+	assert.Equal(t, contract.ExitUnavailable, r.code, "an explicit path's directory must exist")
+	assert.NoDirExists(t, filepath.Dir(typo))
+	other := filepath.Join(t.TempDir(), "c.yaml")
 	r = runWithEnv(t, "config", "path", "--config", other, "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	var p core.ConfigPathOut
@@ -155,4 +159,73 @@ func TestConfig_RepairsABrokenConfig(t *testing.T) {
 	assert.FileExists(t, other)
 	r = runWithEnv(t, "version", "--config", other)
 	assert.Equal(t, contract.ExitOK, r.code, r.stderr)
+}
+
+// Only config files are forgiven: a bad flag or variable for the command's
+// own output is still a usage error.
+func TestConfig_FlagAndEnvErrorsStayUsageErrors(t *testing.T) {
+	isolate(t)
+	r := runWithEnv(t, "config", "list", "-o", "xml")
+	assert.Equal(t, contract.ExitUsage, r.code)
+	t.Setenv("DOMAINFORGE_OUTPUT", "xml")
+	r = runWithEnv(t, "config", "path")
+	assert.Equal(t, contract.ExitUsage, r.code)
+}
+
+// set and path report a broken file too, and Explain names the key.
+func TestConfig_ProblemsOnEveryConfigCommand(t *testing.T) {
+	isolate(t)
+	user := filepath.Join(os.Getenv("XDG_CONFIG_HOME"), "domainforge", "config.yaml")
+	writeFile(t, user, "tui:\n  theme: bogus\n")
+	for _, args := range [][]string{{"config", "path"}, {"config", "list"}, {"config", "get", "tui.theme"}, {"config", "set", "offline", "true"}} {
+		r := runWithEnv(t, append(args, "--json")...)
+		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+		ps := envelope(t, r).Problems
+		require.Len(t, ps, 1, "%v: %+v", args, ps)
+		assert.Equal(t, "config.invalid", ps[0].Code)
+		assert.Equal(t, user, ps[0].Location)
+		assert.Equal(t, "domainforge config set tui.theme auto", ps[0].Hint)
+	}
+	// Fixing it clears the warning from the result of the fix itself.
+	r := runWithEnv(t, "config", "set", "tui.theme", "dark", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Empty(t, envelope(t, r).Problems)
+}
+
+func TestConfig_RefusesFilesItCannotEdit(t *testing.T) {
+	isolate(t)
+	dir := t.TempDir()
+	js := writeFile(t, filepath.Join(dir, "c.json"), `{"offline": true}`)
+	r := runWithEnv(t, "config", "set", "tui.mouse", "false", "--config", js, "--json")
+	assert.Equal(t, contract.ExitUsage, r.code)
+	assert.Equal(t, []string{"config.unsupported_file"}, problemCodes(envelope(t, r).Problems))
+	got, err := os.ReadFile(js)
+	require.NoError(t, err)
+	assert.JSONEq(t, `{"offline": true}`, string(got))
+
+	for _, body := range []string{"offline: true\n---\ntui:\n  mouse: true\n", "offline: true\nOffline: false\n"} {
+		y := writeFile(t, filepath.Join(dir, "c.yaml"), body)
+		r = runWithEnv(t, "config", "set", "tui.mouse", "false", "--config", y, "--json")
+		assert.Equal(t, contract.ExitUsage, r.code, body)
+		after, err := os.ReadFile(y)
+		require.NoError(t, err)
+		assert.Equal(t, body, string(after))
+	}
+}
+
+// db.url is redacted like embed.url, and the dry-run hint never echoes it.
+func TestConfig_RedactsDBURL(t *testing.T) {
+	isolate(t)
+	r := runWithEnv(t, "config", "set", "db.url", "https://user:SECRET@mirror.example/data?token=SECRET", "--dry-run", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.NotContains(t, r.stdout, "SECRET")
+	r = runWithEnv(t, "config", "set", "db.url", "https://user:SECRET@mirror.example/data?token=SECRET")
+	require.Equal(t, contract.ExitOK, r.code, r.stderr)
+	assert.NotContains(t, r.stdout+r.stderr, "SECRET")
+	r = runWithEnv(t, "config", "get", "db.url")
+	assert.Equal(t, "https://mirror.example/data  (user)\n", r.stdout)
+
+	r = runWithEnv(t, "config", "get", "https://user:SECRET@x/", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code)
+	assert.NotContains(t, r.stdout, "SECRET")
 }

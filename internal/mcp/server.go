@@ -47,9 +47,11 @@ func Serve(ctx context.Context, d core.Deps, r io.ReadCloser, w io.WriteCloser) 
 // returns its envelope, with IsError set.
 func addTool[In, Out any](s *mcp.Server, d core.Deps, op core.Op[In, Out]) {
 	ann := &mcp.ToolAnnotations{ReadOnlyHint: op.ReadOnly}
-	if !op.ReadOnly {
-		// The spec's default for a write is destructive; say which are.
-		destructive := op.Destructive
+	if op.Destructive {
+		// Only removals say so. Other writes (apply, rename, fmt) change
+		// what is there, so they are not promised to be additive either:
+		// the hint is left unset, which clients read as "may destroy".
+		destructive := true
 		ann.DestructiveHint = &destructive
 	}
 	tool := &mcp.Tool{Name: op.Tool, Description: op.Summary, Annotations: ann}

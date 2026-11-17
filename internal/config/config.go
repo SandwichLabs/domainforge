@@ -108,13 +108,8 @@ type Sources struct {
 func Load(v *viper.Viper, src Sources) (Config, error) {
 	setDefaults(v, src)
 
-	v.SetEnvPrefix(EnvPrefix)
-	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
-	v.AutomaticEnv()
-	for _, k := range Keys {
-		if err := v.BindEnv(k); err != nil {
-			return Config{}, fmt.Errorf("bind env %s: %w", k, err)
-		}
+	if err := bindEnv(v); err != nil {
+		return Config{}, err
 	}
 
 	if !src.NoFiles {
@@ -133,6 +128,19 @@ func Load(v *viper.Viper, src Sources) (Config, error) {
 		return Config{}, invalid(fmt.Sprintf("decode config: %v", err))
 	}
 	return cfg, cfg.validate()
+}
+
+// bindEnv binds every key to DOMAINFORGE_<KEY>.
+func bindEnv(v *viper.Viper) error {
+	v.SetEnvPrefix(EnvPrefix)
+	v.SetEnvKeyReplacer(strings.NewReplacer(".", "_"))
+	v.AutomaticEnv()
+	for _, k := range Keys {
+		if err := v.BindEnv(k); err != nil {
+			return fmt.Errorf("bind env %s: %w", k, err)
+		}
+	}
+	return nil
 }
 
 func setDefaults(v *viper.Viper, src Sources) {

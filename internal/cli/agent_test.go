@@ -8,6 +8,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"regexp"
+	"strings"
 	"testing"
 
 	sdk "github.com/modelcontextprotocol/go-sdk/mcp"
@@ -18,6 +20,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/mcp"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 func TestAgent_Golden(t *testing.T) {
@@ -110,6 +113,7 @@ func TestAgentDescribe_MatchesMCP(t *testing.T) {
 		byName[tool.Name] = tool
 	}
 	n := 0
+	var hinted []string
 	for _, op := range c.Operations {
 		if op.Tool == nil {
 			continue
@@ -119,9 +123,12 @@ func TestAgentDescribe_MatchesMCP(t *testing.T) {
 		require.NotNil(t, tool, *op.Tool)
 		assert.JSONEq(t, jsonOf(t, tool.InputSchema), jsonOf(t, op.InputSchema), *op.Tool)
 		assert.Equal(t, op.ReadOnly, tool.Annotations.ReadOnlyHint, *op.Tool)
-		if !op.ReadOnly {
+		if op.Destructive {
 			require.NotNil(t, tool.Annotations.DestructiveHint, *op.Tool)
-			assert.Equal(t, op.Destructive, *tool.Annotations.DestructiveHint, *op.Tool)
+			assert.True(t, *tool.Annotations.DestructiveHint, *op.Tool)
+			hinted = append(hinted, *op.Tool)
+		} else {
+			assert.Nil(t, tool.Annotations.DestructiveHint, *op.Tool)
 		}
 		// MCP's output schema is the envelope; its data is the catalog's.
 		var out map[string]any
@@ -132,6 +139,7 @@ func TestAgentDescribe_MatchesMCP(t *testing.T) {
 		assert.JSONEq(t, jsonOf(t, c.Schemas[op.OutputType]), jsonOf(t, stripNull(data)), *op.Tool)
 	}
 	assert.Equal(t, len(tools.Tools), n, "every tool is in the catalog")
+	assert.Equal(t, []string{"model_rm"}, hinted, "only removals carry destructiveHint")
 }
 
 // stripNull undoes what the envelope adds to data: ["null", "object"] and
@@ -182,4 +190,139 @@ func TestAgentExample_Applies(t *testing.T) {
 	r = p.run("validate", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	assert.Empty(t, envelope(t, r).Problems)
+}
+
+// Every command, flag and tool the AGENTS.md guidance names exists, and its
+// claims about dry runs and --if-not-exists hold for the catalog.
+func TestAgentGuide_ClaimsMatchTheCatalog(t *testing.T) {
+	r := run(t, nil, "agent", "describe", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stderr)
+	var c core.Catalog
+	require.NoError(t, json.Unmarshal(envelope(t, r).Data, &c))
+	byCmd := map[string]core.CatalogOp{}
+	tools := map[string]bool{}
+	for _, op := range c.Operations {
+		byCmd[op.Command] = op
+		if op.Tool != nil {
+			tools[*op.Tool] = true
+		}
+	}
+	global := map[string]bool{}
+	for _, f := range c.GlobalFlags {
+		global["--"+f.Name] = true
+	}
+
+	guide, err := os.ReadFile(filepath.Join(goldenDir, "agent_init_AGENTS.md"))
+	require.NoError(t, err)
+	spans := regexp.MustCompile("`([^`\n]+)`").FindAllStringSubmatch(string(guide), -1)
+	commands := 0
+	for _, m := range spans {
+		span := m[1]
+		if !strings.HasPrefix(span, "domainforge ") {
+			if regexp.MustCompile(`^(model|schema|db|project)_[a-z_]+$`).MatchString(span) {
+				assert.True(t, tools[span], "the guide names the MCP tool %q, which does not exist", span)
+			}
+			continue
+		}
+		words := strings.Fields(strings.TrimPrefix(span, "domainforge "))
+		if words[0] == "mcp" {
+			continue // a platform command, not an operation
+		}
+		var op core.CatalogOp
+		found := false
+		for n := len(words); n > 0 && !found; n-- {
+			op, found = byCmd[strings.Join(words[:n], " ")]
+		}
+		require.True(t, found, "the guide names %q, which is no command", span)
+		commands++
+		own := map[string]bool{}
+		for _, f := range op.Flags {
+			own["--"+f.Name] = true
+			if f.Short != "" {
+				own["-"+f.Short] = true
+			}
+		}
+		for _, w := range words {
+			if strings.HasPrefix(w, "-") {
+				assert.True(t, own[w] || global[w], "%q: %s has no flag %s", span, op.Command, w)
+			}
+		}
+	}
+	assert.Greater(t, commands, 10)
+
+	for _, op := range c.Operations {
+		props := map[string]bool{}
+		for _, f := range op.Flags {
+			props[f.Property] = true
+		}
+		if !op.ReadOnly && op.Name != "db.pull" && op.Name != "model.pull" {
+			assert.True(t, props["dry_run"], "the guide says every write but the downloads takes --dry-run; %s does not", op.Command)
+		}
+		if strings.HasSuffix(op.Command, " add") {
+			assert.True(t, props["if_not_exists"], "the guide says adds take --if-not-exists; %s does not", op.Command)
+		}
+		if op.Destructive {
+			assert.True(t, props["yes"], op.Command)
+		}
+	}
+	assert.Contains(t, string(guide), "is planned, not built yet", "generation must not be claimed")
+}
+
+// field add and field edit explain every primitive type.
+func TestFieldTypeHelp(t *testing.T) {
+	r := run(t, nil, "agent", "describe", "--json")
+	var c core.Catalog
+	require.NoError(t, json.Unmarshal(envelope(t, r).Data, &c))
+	for _, op := range c.Operations {
+		if op.Command != "object field add" && op.Command != "object field edit" {
+			continue
+		}
+		var usage string
+		for _, a := range op.Args {
+			if a.Property == "type" {
+				usage = fieldUsage(op, "type")
+			}
+		}
+		for _, f := range op.Flags {
+			if f.Property == "type" {
+				usage = f.Usage
+			}
+		}
+		for _, p := range model.Primitives() {
+			assert.Contains(t, usage, p, op.Command)
+		}
+		assert.Contains(t, usage, "ref X", op.Command)
+		assert.Contains(t, usage, "Context.Name", op.Command)
+	}
+}
+
+// fieldUsage is a positional argument's description, from the input schema.
+func fieldUsage(op core.CatalogOp, prop string) string {
+	s, _ := op.InputSchema.(map[string]any)
+	props, _ := s["properties"].(map[string]any)
+	p, _ := props[prop].(map[string]any)
+	d, _ := p["description"].(string)
+	return d
+}
+
+// object field edit --type changes a field's type, and checks it parses.
+func TestFieldEdit_Type(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	r := p.run("object", "field", "edit", "Ordering.Order.total", "--type", "decimal", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	r = p.run("object", "show", "Ordering.Order", "--json")
+	assert.Contains(t, r.stdout, `"decimal"`)
+	r = p.run("object", "field", "edit", "Ordering.Order.total", "--type", "list<", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code)
+	assert.Equal(t, []string{"model.invalid_type"}, problemCodes(envelope(t, r).Problems))
+}
+
+// A forward reference is written, reported with a hint, and headed so in
+// text output.
+func TestFieldAdd_ForwardReference(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	r := p.run("object", "field", "add", "Ordering.Order", "gifts", "list Ordering.GiftCard")
+	require.Equal(t, contract.ExitOK, r.code, r.stderr)
+	assert.Contains(t, r.stderr, "fix: domainforge object add Ordering.GiftCard --kind <kind>; the type resolves once it exists")
+	assert.True(t, strings.HasPrefix(r.stdout, "Created field Ordering.Order.gifts, with 1 error to resolve (shown above).\n"), r.stdout)
 }

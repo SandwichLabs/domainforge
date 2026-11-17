@@ -104,7 +104,7 @@ type generatedCatalog struct {
 
 // AgentDescribeIn is the input to agent describe.
 type AgentDescribeIn struct {
-	Op string `json:"op,omitempty" flag:"op" jsonschema:"describe only this operation: its name (object.add), command (object add) or MCP tool (model_apply)"`
+	Op string `json:"op,omitempty" flag:"op" jsonschema:"describe only this operation: its dotted name (object.add), its command path (object add, with or without domainforge) or its MCP tool (model_apply)"`
 }
 
 // AgentDescribe returns the operation catalog.
@@ -130,6 +130,7 @@ func runAgentDescribe(_ context.Context, d Deps, in AgentDescribeIn) (Result[Cat
 		GlobalFlags: GlobalFlags(), ExitCodes: ExitCodes(), Operations: gen.Operations, Schemas: gen.Schemas,
 	}
 	want := strings.Join(strings.Fields(in.Op), " ")
+	want = strings.TrimPrefix(want, "domainforge ")
 	if want == "" {
 		return Result[Catalog]{Data: c, Next: []string{"domainforge agent describe --op 'object add'"}}, nil
 	}

@@ -23,6 +23,9 @@ func TestUpsertSection(t *testing.T) {
 			"a  \n" + AgentBeginMarker + "\nold\nold\n" + AgentEndMarker + "\n\tz",
 			"a  \n" + sec + "\n\tz"},
 		{"CRLF stays CRLF", "keep\r\n", "keep\r\n\r\n" + strings.ReplaceAll(sec, "\n", "\r\n") + "\r\n"},
+		{"markers in a fenced block are text", "```md\n" + sec + "\n```\n", "```md\n" + sec + "\n```\n\n" + sec + "\n"},
+		{"markers inside a line are text", "see `" + AgentBeginMarker + "`\n", "see `" + AgentBeginMarker + "`\n\n" + sec + "\n"},
+		{"indented marker lines count", "x\n  " + AgentBeginMarker + "\nold\n  " + AgentEndMarker + "\ny\n", "x\n" + sec + "\ny\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -44,6 +47,17 @@ func TestUpsertSection(t *testing.T) {
 		assert.Equal(t, "agent.bad_markers", contract.ProblemsOf(err)[0].Code)
 		assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
 	}
+	for _, bin := range []string{"\xff\xfe#\x00 \x00", "a\x00b\n", "\xc3\x28"} {
+		_, err := upsertSection("AGENTS.md", []byte(bin), sec)
+		require.Error(t, err)
+		assert.Equal(t, "agent.not_text", contract.ProblemsOf(err)[0].Code)
+	}
+}
+
+func TestWithFrontmatter(t *testing.T) {
+	assert.Equal(t, skillFrontmatter+"# Mine\n", string(withFrontmatter([]byte("# Mine\n"))))
+	has := "---\nname: mine\n---\nbody\n"
+	assert.Equal(t, has, string(withFrontmatter([]byte(has))))
 }
 
 // The guidance names the exit codes from the contract and carries no

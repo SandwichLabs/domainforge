@@ -7,6 +7,7 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
@@ -14,6 +15,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 	"time"
 
@@ -339,4 +341,20 @@ func TestLazyDBReopensAfterNewerPull(t *testing.T) {
 	_, err = db.Show(context.Background(), "schema:Order")
 	require.NoError(t, err)
 	assert.Equal(t, "30.1", lazy.db.Meta(schemadb.MetaSchemaOrg))
+}
+
+// Download messages never carry db.url's credentials.
+func TestPull_RedactsTheURL(t *testing.T) {
+	srv := httptest.NewServer(http.NotFoundHandler())
+	t.Cleanup(srv.Close)
+	for _, base := range []string{
+		strings.Replace(srv.URL, "http://", "http://user:SECRET@", 1) + "/data?token=SECRET",
+		"http://user:SECRET@127.0.0.1:1/data?token=SECRET", // connection refused
+	} {
+		_, err := manager(t, func(c *config.Config) { c.DB.URL = base }).DBPull(context.Background(), core.DBPullQuery{})
+		require.Error(t, err)
+		msg := fmt.Sprint(contract.ProblemsOf(err))
+		assert.NotContains(t, msg, "SECRET")
+		assert.Contains(t, msg, "download.failed")
+	}
 }

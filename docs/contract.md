@@ -66,8 +66,8 @@ Codes in use:
 | apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
 | Edits (CRUD) | `model.not_found` (exit 3: a reference names nothing), `model.ambiguous` (exit 2: it names several; the message lists them, the hint says how to narrow it), `model.exists` (exit 5: an add of an element that is there; `--if-not-exists` accepts it), `model.duplicate_name` (exit 5 from a rename or move onto a taken name; exit 1 from `apply`), `confirm.required` (exit 2: a removal without `yes`; see below), `model.bad_reference`, `model.bad_value`, `model.nothing_to_change`, `model.invalid_type` (exit 2: bad arguments) |
 | Mappings | `schema.wrong_kind` (exit 2: a property for an object, a type for a field), `schema.not_found` (exit 3), `model.schema_unchecked` (a warning: mapped with no database to check against), `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype) |
-| Config | `config.unknown_key`, `config.invalid` (exit 2: `config set` refuses a value `config.Load` would), `config.unavailable` (exit 4: no config files on this platform, the browser), `config.unreadable`, `config.write_failed` (exit 4), `config.overridden` (a warning from `config set`: an environment variable or the project file outranks the user file for that key) |
-| Agents | `agent.unknown_operation` (exit 3: `agent describe --op` names nothing), `agent.bad_markers` (exit 5: a file has the `domainforge:begin`/`end` markers other than once each, in order) |
+| Config | `config.unknown_key`, `config.invalid` (exit 2: `config set` refuses a value `config.Load` would, an `embed.url` that is not an http(s) URL with a host, an `embed.api_key_env` that is not a variable name, and a file it cannot edit safely), `config.unsupported_file` (exit 2: the user file is not `.yaml`/`.yml`), `config.unavailable` (exit 4: no config files on this platform, the browser), `config.unreadable`, `config.write_failed` (exit 4), `config.overridden` (a warning from `config set`: an environment variable or the project file outranks the user file for that key) |
+| Agents | `agent.unknown_operation` (exit 3: `agent describe --op` names nothing), `agent.bad_markers` (exit 5: a file has the `domainforge:begin`/`end` marker lines other than once each, in order), `agent.not_text` (exit 5: the file is not UTF-8 text, e.g. UTF-16) |
 | Edit info | `model.pending_fmt` (info: other files await `fmt`; the edit left them alone), `model.normalised` (info: the edit also wrote pending layout changes, listed) |
 
 ## Exit codes
@@ -94,8 +94,10 @@ One gap: when the MCP SDK rejects arguments before DomainForge sees them (a
 missing required argument, an unknown property), the tool result is a
 plain-text error with no envelope.
 
-Each tool's annotations carry `readOnlyHint`, and every write also carries
-`destructiveHint`: true only for removals (`model_rm`), false otherwise.
+Each tool's annotations carry `readOnlyHint`. `destructiveHint` is set
+(true) only on removals (`model_rm`); other writes leave it unset, since
+`apply`, `rename`, `fmt` and the rest change what is there and are not
+promised to be additive.
 
 Tools today (18; the plan keeps the list under about 20): `version`,
 `schema_search`, `schema_show`, `schema_tree`, `db_status`, `db_pull`,
@@ -129,16 +131,19 @@ by `tools/opgen` from `core.Operations()` into
 | `schemas` | each output type's JSON Schema, of the envelope's `data`, keyed by `output_type` |
 | `global_flags`, `exit_codes`, `envelope` | the flags every command takes, the exit-code table below, and the envelope rules |
 
-`--op` narrows it to one operation, given by name (`object.add`), command
-(`object add`) or tool (`model_apply`). A test compares every input and
+`--op` narrows it to one operation, given by dotted name (`object.add`),
+command path (`object add` or `domainforge object add`) or tool
+(`model_apply`). A test compares every input and
 output schema with what the MCP server lists.
 
 `agent init` writes guidance for coding agents into `AGENTS.md` in the
 project directory, between `<!-- domainforge:begin -->` and `<!--
 domainforge:end -->`: it creates the file, appends the section to a file
 without markers, or replaces only the marked section, keeping every other
-byte (CRLF files get CRLF). `--skill` also writes
-`.claude/skills/domainforge/SKILL.md` the same way. The content has no
+byte (CRLF files get CRLF). A marker counts only on a line of its own,
+outside fenced code blocks. Files that are not UTF-8 text are refused.
+`--skill` also writes `.claude/skills/domainforge/SKILL.md` the same way,
+adding the skill frontmatter to an existing file that lacks it. The content has no
 version or date, so a second run is `action: unchanged`. `data.mcp` holds
 MCP client snippets (`claude mcp add domainforge -- domainforge mcp`, an
 `mcpServers` block, VS Code, Codex); they are not written anywhere.
@@ -152,20 +157,30 @@ MCP client snippets (`claude mcp add domainforge -- domainforge mcp`, an
 
 - `get` and `list` give each key's resolved `value` and its `source`:
   `flag`, `env`, `project`, `user` or `default`, resolved the way every
-  command resolves them. `embed.url` shows only its scheme and host.
+  command resolves them (values decoded as loading decodes them: `1` is
+  `true`). `embed.url` shows only its scheme and host, `db.url` drops user
+  info and query, here and in download messages. A value loading would
+  refuse is a `config.invalid` warning located at its file, variable or
+  flag.
 - `set` validates the value as loading would (unknown keys and bad values
   are exit 2), then writes the user file, creating it (mode 0600) and its
-  directory if missing. Other keys and comments are kept; the file is
-  re-encoded with two-space indentation. Setting the current value writes
+  default directory if missing (the directory of a `--config` or
+  `DOMAINFORGE_CONFIG` path must exist). Other keys, comments, a byte-order
+  mark and CRLF line endings are kept; the file is re-encoded with
+  two-space indentation, and a flat dotted key (`embed.url:` at the top) is
+  set where it is. It edits YAML only, and refuses a file with several
+  documents or duplicate keys, or one where the new value would not take
+  effect. Setting the current value writes
   nothing (`action: unchanged`); `--dry-run` writes nothing. There are no
   secret keys: API keys stay in the variable `embed.api_key_env` names.
 - `path` gives the user file (and how it was chosen), the project's
   `domainforge.yaml`, and whether each exists.
 
-A configuration that does not load stops every other command with
+A config file that does not load stops every other command with
 `config.invalid`, whose hint is `domainforge config path`; the config
-commands still run, on defaults, and report the error as a warning, so
-`config set` can repair it.
+commands (all four) still run and report the error as a warning, so `config
+set` can repair it. A bad flag or environment variable is still a usage
+error (exit 2) for them too.
 
 ## Edits
 

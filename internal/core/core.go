@@ -10,7 +10,7 @@
 //
 // core must keep compiling for GOOS=js GOARCH=wasm, so it depends only on the
 // standard library and plain-Go internal packages (contract, model, diff,
-// config, embed/openai).
+// config).
 // Platform-specific behaviour (files, schema search) arrives through the
 // seams in Deps.
 package core

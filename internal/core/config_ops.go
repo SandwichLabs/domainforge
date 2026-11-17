@@ -3,11 +3,11 @@ package core
 import (
 	"context"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
-	"github.com/SandwichLabs/domainforge/internal/embed/openai"
 )
 
 // ConfigFiles is the configuration seam: the user config file and the
@@ -145,6 +145,12 @@ func runConfigSet(_ context.Context, d Deps, in ConfigSetIn) (Result[ConfigSetOu
 	if err != nil {
 		return Result[ConfigSetOut]{}, err
 	}
+	paths := cf.Paths()
+	if !config.YAMLFile(paths.User) {
+		return Result[ConfigSetOut]{}, contract.Fail(contract.ExitUsage, "config.unsupported_file",
+			fmt.Sprintf("config set edits YAML files (.yaml or .yml) only, and %s is not one; edit it by hand, or convert it to YAML and point --config at it", paths.User),
+			"domainforge config path")
+	}
 	old, err := cf.ReadUser()
 	if err != nil {
 		return Result[ConfigSetOut]{}, err
@@ -153,7 +159,6 @@ func runConfigSet(_ context.Context, d Deps, in ConfigSetIn) (Result[ConfigSetOu
 	if err != nil {
 		return Result[ConfigSetOut]{}, err
 	}
-	paths := cf.Paths()
 	prev, wasSet := config.LookupYAML(old, key)
 	out := ConfigSetOut{
 		Key: key, Value: redactValue(key, fmt.Sprint(value)), Previous: redactValue(key, prev),
@@ -174,8 +179,7 @@ func runConfigSet(_ context.Context, d Deps, in ConfigSetIn) (Result[ConfigSetOu
 				fmt.Sprintf("cannot write %s: %v", paths.User, err), "domainforge config path")
 		}
 	}
-	var probs []contract.Problem
-	settings, _ := cf.Settings()
+	settings, probs := cf.Settings()
 	for _, s := range settings {
 		// A flag lasts one command, so only the environment and the project
 		// file outlast this write.
@@ -191,8 +195,8 @@ func runConfigSet(_ context.Context, d Deps, in ConfigSetIn) (Result[ConfigSetOu
 	next := []string{"domainforge config get " + key}
 	if in.DryRun {
 		v := in.Value
-		if key == "embed.url" && strings.TrimSpace(v) != "" {
-			v = "URL" // never echo the URL: it can hold credentials
+		if slices.Contains(config.URLKeys, key) && strings.TrimSpace(v) != "" {
+			v = "URL" // never echo a URL: it can hold credentials
 		}
 		next = []string{"domainforge config set " + key + " " + quote(v)}
 	}
@@ -210,10 +214,11 @@ func ConfigPath() Op[ConfigPathIn, ConfigPathOut] {
 				return Result[ConfigPathOut]{}, err
 			}
 			p := cf.Paths()
+			_, probs := cf.Settings()
 			return Result[ConfigPathOut]{Data: ConfigPathOut{
 				User: p.User, UserFrom: p.UserFrom, UserExists: p.UserExists,
 				Project: p.Project, ProjectExists: p.ProjectExists,
-			}, Problems: []contract.Problem{}, Next: []string{"domainforge config list"}}, nil
+			}, Problems: probs, Next: []string{"domainforge config list"}}, nil
 		},
 	}
 }
@@ -233,11 +238,5 @@ func settingOut(s config.Setting) ConfigSetting {
 	}
 }
 
-// redactValue hides everything but the scheme and host of embed.url: the
-// rest can hold credentials or a Cloudflare account ID.
-func redactValue(key, v string) string {
-	if key != "embed.url" || strings.TrimSpace(v) == "" {
-		return v
-	}
-	return openai.Redact(v)
-}
+// redactValue is how a key's value may be printed (config.RedactKey).
+func redactValue(key, v string) string { return config.RedactKey(key, v) }

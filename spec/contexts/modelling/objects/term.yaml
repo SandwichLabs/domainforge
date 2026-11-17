@@ -1,11 +1,12 @@
 name: Term
 kind: aggregate
-description: A glossary entry.
+description: 'A glossary entry: a word of the ubiquitous language and its definition.'
 schema: schema:DefinedTerm
 fields:
   - name: id
-    type: uuid
+    type: string
     identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
   - name: name
     type: string
     required: true

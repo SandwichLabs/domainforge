@@ -8,6 +8,7 @@ import (
 	"io/fs"
 	"strconv"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -79,6 +80,9 @@ func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOu
 			if data, err = upsertSection(t.name, old, agentSection()); err != nil {
 				return Result[AgentInitOut]{}, err
 			}
+			if t.name == SkillFile {
+				data = withFrontmatter(data)
+			}
 		}
 		switch {
 		case !exists:
@@ -122,14 +126,22 @@ func applyChanges(files Files, ch *model.Changes, dryRun bool) ([]FileChange, er
 }
 
 // upsertSection replaces the marked section in old with section, or
-// appends section when old has no markers. Bytes outside the section are
-// kept; a file with CRLF line endings gets the section with CRLF too.
+// appends section when old has no markers. A marker counts only on a line
+// of its own outside fenced code blocks, so a file that quotes them in an
+// example is safe. Bytes outside the section are kept; a file with CRLF
+// line endings gets the section with CRLF too. Files that are not UTF-8
+// text (UTF-16, binary) are refused.
 func upsertSection(name string, old []byte, section string) ([]byte, error) {
-	if bytes.Contains(old, []byte("\r\n")) {
+	if !utf8.Valid(old) || bytes.IndexByte(old, 0) >= 0 {
+		return nil, contract.Fail(contract.ExitConflict, "agent.not_text",
+			name+" is not UTF-8 text (it may be UTF-16); convert it to UTF-8 and run agent init again", "")
+	}
+	crlf := bytes.Contains(old, []byte("\r\n"))
+	if crlf {
 		section = strings.ReplaceAll(section, "\n", "\r\n")
 	}
-	begins, ends := bytes.Count(old, []byte(AgentBeginMarker)), bytes.Count(old, []byte(AgentEndMarker))
-	if begins == 0 && ends == 0 {
+	begins, ends := markerLines(old)
+	if len(begins) == 0 && len(ends) == 0 {
 		out := bytes.Clone(old)
 		switch {
 		case len(out) == 0:
@@ -142,22 +154,69 @@ func upsertSection(name string, old []byte, section string) ([]byte, error) {
 			out = append(out, "\n\n"...)
 		}
 		out = append(out, section...)
-		if bytes.Contains(old, []byte("\r\n")) {
+		if crlf {
 			return append(out, "\r\n"...), nil
 		}
 		return append(out, '\n'), nil
 	}
-	begin, end := bytes.Index(old, []byte(AgentBeginMarker)), bytes.Index(old, []byte(AgentEndMarker))
-	if begins != 1 || ends != 1 || end < begin {
+	if len(begins) != 1 || len(ends) != 1 || ends[0][0] < begins[0][1] {
 		return nil, contract.Fail(contract.ExitConflict, "agent.bad_markers",
-			fmt.Sprintf("%s must hold %s once, followed by %s once (it has %d and %d); fix them by hand, or delete both so the section is appended",
-				name, AgentBeginMarker, AgentEndMarker, begins, ends),
+			fmt.Sprintf("%s must hold %s once, followed by %s once, each on a line of its own (it has %d and %d); fix them by hand, or delete both so the section is appended",
+				name, AgentBeginMarker, AgentEndMarker, len(begins), len(ends)),
 			"")
 	}
 	out := make([]byte, 0, len(old)+len(section))
-	out = append(out, old[:begin]...)
+	out = append(out, old[:begins[0][0]]...)
 	out = append(out, section...)
-	return append(out, old[end+len(AgentEndMarker):]...), nil
+	return append(out, old[ends[0][1]:]...), nil
+}
+
+// markerLines finds the begin and end marker lines outside fenced code
+// blocks, as [start, end) byte offsets of the marker line's text (without
+// its line ending).
+func markerLines(data []byte) (begins, ends [][2]int) {
+	fence := ""
+	for off := 0; off < len(data); {
+		next := bytes.IndexByte(data[off:], '\n')
+		lineEnd := len(data)
+		if next >= 0 {
+			lineEnd = off + next
+		}
+		text := strings.TrimRight(string(data[off:lineEnd]), "\r")
+		trimmed := strings.TrimSpace(text)
+		switch {
+		case fence != "":
+			if strings.HasPrefix(trimmed, fence) && strings.Trim(trimmed, fence[:1]) == "" {
+				fence = ""
+			}
+		case strings.HasPrefix(trimmed, "```") || strings.HasPrefix(trimmed, "~~~"):
+			n := len(trimmed) - len(strings.TrimLeft(trimmed, trimmed[:1]))
+			fence = strings.Repeat(trimmed[:1], n)
+		case trimmed == AgentBeginMarker:
+			begins = append(begins, [2]int{off, off + len(text)})
+		case trimmed == AgentEndMarker:
+			ends = append(ends, [2]int{off, off + len(text)})
+		}
+		if next < 0 {
+			break
+		}
+		off = lineEnd + 1
+	}
+	return begins, ends
+}
+
+// withFrontmatter adds the skill's frontmatter to an existing SKILL.md
+// that has none: Claude Code needs it to load the skill.
+func withFrontmatter(data []byte) []byte {
+	body := bytes.TrimPrefix(data, []byte("\xef\xbb\xbf"))
+	if bytes.HasPrefix(body, []byte("---\n")) || bytes.HasPrefix(body, []byte("---\r\n")) {
+		return data
+	}
+	fm := skillFrontmatter
+	if bytes.Contains(data, []byte("\r\n")) {
+		fm = strings.ReplaceAll(fm, "\n", "\r\n")
+	}
+	return append([]byte(fm), body...)
 }
 
 func mcpConfigs() []MCPConfig {
@@ -186,14 +245,20 @@ func agentSection() string {
 	for _, e := range ExitCodes() {
 		exits.WriteString("| " + strconv.Itoa(e.Code) + " | " + e.Meaning + " |\n")
 	}
-	return AgentBeginMarker + "\n" + strings.Replace(agentGuide, "{{exit codes}}", exits.String(), 1) + AgentEndMarker
+	guide := strings.Replace(agentGuide, "{{exit codes}}", exits.String(), 1)
+	prims := make([]string, 0, len(model.Primitives()))
+	for _, p := range model.Primitives() {
+		prims = append(prims, "`"+p+"`")
+	}
+	guide = strings.Replace(guide, "{{primitives}}", strings.Join(prims, ", "), 1)
+	return AgentBeginMarker + "\n" + guide + AgentEndMarker
 }
 
 const agentGuide = "## DomainForge\n\n" +
 	"This repository models its domain with [DomainForge](https://github.com/SandwichLabs/domainforge): " +
 	"bounded contexts, aggregates, entities, value objects and events, a glossary and requirements, " +
 	"kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to " +
-	"schema.org terms; OpenAPI and JSON Schema are generated from the model. " +
+	"schema.org terms. Generating OpenAPI and JSON Schema from the model is planned, not built yet. " +
 	"Change the model through `domainforge`, not by editing its YAML by hand.\n\n" +
 	"### Start with these commands\n\n" +
 	"- `domainforge agent describe --json`: every command, its flags, input and output JSON Schemas, and the exit codes (`--op 'object add'` for one).\n" +
@@ -214,6 +279,17 @@ const agentGuide = "## DomainForge\n\n" +
 	"Remove and rename with `domainforge rm <ref>` and `domainforge rename <ref> <new>`.\n\n" +
 	"```yaml\n" + AgentExample + "```\n\n" +
 	"References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term, `REQ-nnn`, `From -> To` for a relation.\n\n" +
+	"### Field types\n\n" +
+	"- A primitive: {{primitives}}.\n" +
+	"- An object's name embeds it: a value object, or one of the aggregate's own entities.\n" +
+	"- `ref X` holds X's identity, not a copy: use it for another aggregate.\n" +
+	"- `list T` is a list of any of these (`list ref Order` too).\n" +
+	"- A bare name resolves in the field's own context; `Context.Name` names an object in another context. " +
+	"Cross-context references are allowed (usually `ref Payments.Payment`).\n" +
+	"- A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.\n\n" +
+	"### Context relations\n\n" +
+	"`domainforge context relate From To --kind K --role R`: the role is From's side. In `customer_supplier` the downstream side is the customer. " +
+	"Declaring the other side on To is optional; if both sides declare the relation, the kinds must agree and the roles be one upstream and one downstream (`model.relation_mismatch` otherwise).\n\n" +
 	"### Exit codes\n\n" +
 	"| Code | Meaning |\n" +
 	"|---|---|\n" +
@@ -222,9 +298,9 @@ const agentGuide = "## DomainForge\n\n" +
 	"- Pass `--json` and branch on `ok`, problem `code`s and the exit code, never on message text.\n" +
 	"- Pass `--no-input`: nothing prompts (it is the default without a terminal).\n" +
 	"- Removals need `--yes`; without it nothing is removed and the error lists what would break.\n" +
-	"- Every write takes `--dry-run`, which returns the same result with unified diffs and writes nothing.\n" +
+	"- Every write except the downloads (`db pull`, `model pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.\n" +
 	"- Adds take `--if-not-exists`, so retries are safe.\n" +
-	"- Over MCP (`domainforge mcp`) the same operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename` and more.\n"
+	"- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename` and more.\n"
 
 // AgentExample is the apply document the guidance shows. A test applies it
 // to a new project, so it stays valid.
@@ -250,7 +326,4 @@ contexts:
         fields:
           - {name: sku, type: string, required: true}
           - {name: quantity, type: integer}
-# Field types: string, text, integer, number, decimal, boolean, date, datetime,
-# duration, uuid, uri, email; another object by name (embeds it); ref X (holds
-# X's ID); list T.
 `

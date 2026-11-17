@@ -4,8 +4,9 @@ description: A bounded context, one directory under contexts/.
 requirements: [REQ-004]
 fields:
   - name: id
-    type: uuid
+    type: string
     identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
   - name: name
     type: string
     required: true

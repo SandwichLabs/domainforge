@@ -6,7 +6,7 @@ fields:
   - name: name
     type: string
     identity: true
-    description: e.g. object.add
+    description: the stable dotted operation ID, e.g. object.add
   - name: command
     type: string
     required: true

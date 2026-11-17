@@ -46,6 +46,7 @@
       "severity": "warning",
       "message": "the entity OrderLine names Order as its aggregate, but Order is a aggregat",
       "location": "contexts/ordering/objects/order-line.yaml:1 (OrderLine)",
+      "hint": "domainforge object edit Ordering.Order --kind aggregate (or point OrderLine at another aggregate)",
       "uri": "df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN"
     },
     {

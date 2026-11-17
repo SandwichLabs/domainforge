@@ -4,8 +4,9 @@ description: A DomainForge project - the root of one model.
 requirements: [REQ-002, REQ-003, REQ-011, REQ-016]
 fields:
   - name: id
-    type: uuid
+    type: string
     identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
   - name: name
     type: string
     required: true

@@ -173,12 +173,14 @@ func (a *app) setup(cmd *cobra.Command) error {
 	switch {
 	case err == nil:
 	case isConfigCommand(cmd) && store != nil:
-		// The config commands are how a broken configuration is found and
-		// fixed, so they run anyway, on defaults, and report the error.
+		// The config commands are how a broken config file is found and
+		// fixed, so they run anyway and report the error. A bad flag or
+		// variable is still a usage error: only the files are forgiven.
 		store.loadErr = err
-		cfg = config.Config{Output: a.cfg.Output}
-		if a.jsonFlag {
-			cfg.Output = config.OutputJSON
+		noFiles := src
+		noFiles.NoFiles = true
+		if cfg, err = config.Load(withFlags(store.flags), noFiles); err != nil {
+			return err
 		}
 	default:
 		return err
@@ -270,4 +272,13 @@ var groupSummaries = map[string]string{
 	"req":     "Add, show, change, link and remove requirements",
 	"agent":   "Describe the commands for agents and write agent guidance",
 	"config":  "Show and change configuration",
+}
+
+// withFlags is a fresh Viper with the command line's config keys set.
+func withFlags(flags map[string]string) *viper.Viper {
+	v := viper.New()
+	for k, val := range flags {
+		v.Set(k, val)
+	}
+	return v
 }

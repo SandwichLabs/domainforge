@@ -1,4 +1,4 @@
-Removed context Payments.
+Removed context Payments, with 1 error to resolve (shown above).
   also object Payments.Payment
   also relation Ordering -> Payments
 Wrote 3 files:

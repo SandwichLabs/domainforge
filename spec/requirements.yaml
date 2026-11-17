@@ -17,7 +17,7 @@ requirements:
     body: 'Phase 2, slice S3: context, object, field, term and requirement commands, rm and rename, and schema map, unmap and suggest, sharing one write path.'
   - id: REQ-005
     title: Agents can drive DomainForge unaided
-    status: accepted
+    status: done
     body: 'Phase 2, slice S4: agent describe returns a catalog generated from the operation table; agent init writes AGENTS.md guidance; config get, set, list and path; this spec is a DomainForge project kept valid in CI.'
     acceptance:
       - agent describe lists every operation with its input and output JSON Schemas, the same ones MCP serves.
@@ -54,11 +54,11 @@ requirements:
   - id: REQ-013
     title: The CLI and MCP agree
     status: done
-    body: Every operation returns the same envelope through the CLI (--json) and MCP; a parity test compares them.
+    body: Every operation exposed on both the CLI and MCP returns the same envelope through the CLI (--json) and the MCP tool; a parity test compares them. CLI-only operations (the edit commands, agent, config) have no tool.
   - id: REQ-014
-    title: Never block an agent
+    title: Model writes never block an agent
     status: done
-    body: Nothing prompts without a terminal or with --no-input; removals need --yes and otherwise list what would break; every write takes --dry-run.
+    body: Nothing prompts without a terminal or with --no-input. Model writes (init, apply, fmt and the edit commands) take --dry-run; removals need --yes and otherwise list what would break.
   - id: REQ-015
     title: A project cannot route secrets
     status: done

@@ -5,7 +5,7 @@ fields:
   - name: id
     type: string
     identity: true
-    description: REQ-nnn
+    description: the human ID, REQ-nnn (three or more digits)
   - name: title
     type: string
     required: true

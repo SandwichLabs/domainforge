@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"slices"
 
 	"github.com/spf13/cobra"
 
@@ -25,14 +26,24 @@ func (s *configStore) Paths() config.Paths { return config.FindPaths(s.src) }
 
 func (s *configStore) Settings() ([]config.Setting, []contract.Problem) {
 	settings, probs := config.Explain(s.src, s.flags)
-	if s.loadErr != nil && len(probs) == 0 {
-		// Shown, not fatal: the config commands are how it gets fixed.
-		for _, p := range contract.ProblemsOf(s.loadErr) {
-			p.Severity = contract.SeverityWarning
+	// Shown, not fatal: the config commands are how it gets fixed. Explain
+	// usually says the same thing more precisely; add what it does not.
+	for _, p := range contract.ProblemsOf(s.loadErr) {
+		if s.loadErr == nil {
+			break
+		}
+		p.Severity = contract.SeverityWarning
+		if !slices.ContainsFunc(probs, func(q contract.Problem) bool { return q.Message == p.Message }) {
 			probs = append(probs, p)
 		}
 	}
 	return settings, probs
+}
+
+// reload loads the configuration again, as the next command will, so
+// problems reported after a write are current.
+func (s *configStore) reload() {
+	_, s.loadErr = config.Load(withFlags(s.flags), s.src)
 }
 
 func (s *configStore) ReadUser() ([]byte, error) {
@@ -53,10 +64,17 @@ func (s *configStore) ReadUser() ([]byte, error) {
 // A new file is private (0600): it may come to hold an embedding server's
 // URL.
 func (s *configStore) WriteUser(data []byte) error {
-	path, _ := config.UserFilePath(s.src.UserFile)
-	if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
-		return err
+	path, from := config.UserFilePath(s.src.UserFile)
+	if from == config.SourceDefault {
+		if err := os.MkdirAll(filepath.Dir(path), 0o700); err != nil {
+			return err
+		}
+	} else if _, err := os.Stat(filepath.Dir(path)); err != nil {
+		// A path given with --config or DOMAINFORGE_CONFIG may be a typo:
+		// create the file, never a directory tree for it.
+		return fmt.Errorf("the directory of %s does not exist", path)
 	}
+	defer s.reload()
 	mode := os.FileMode(0o600)
 	if info, err := os.Lstat(path); err == nil {
 		if info.Mode()&os.ModeSymlink != 0 {

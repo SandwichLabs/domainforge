@@ -107,6 +107,9 @@ func (a *app) render(w io.Writer, env any, ok bool, problems []contract.Problem,
 		if !ok {
 			return nil
 		}
+		if e, isEdit := data.(core.EditOut); isEdit {
+			return renderEdit(w, e, toResolve(problems))
+		}
 		return renderText(w, data)
 	}
 }
@@ -184,7 +187,7 @@ func renderText(w io.Writer, data any) error {
 			d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
 		return err
 	case core.EditOut:
-		return renderEdit(w, d)
+		return renderEdit(w, d, 0)
 	case core.ContextListOut:
 		return table(w, "NAME\tOBJECTS\tRELATIONS\tDESCRIPTION", len(d.Contexts), func(i int) string {
 			c := d.Contexts[i]
@@ -412,7 +415,19 @@ func table(w io.Writer, header string, n int, row func(i int) string) error {
 
 // renderEdit reports a CRUD write: what happened to which element, then
 // the files (with diffs on a dry run).
-func renderEdit(w io.Writer, d core.EditOut) error {
+// toResolve counts the errors a successful write reported: semantic
+// problems it introduced (a reference to an object not made yet).
+func toResolve(ps []contract.Problem) int {
+	n := 0
+	for _, p := range ps {
+		if p.Severity == contract.SeverityError {
+			n++
+		}
+	}
+	return n
+}
+
+func renderEdit(w io.Writer, d core.EditOut, problems int) error {
 	verbs := map[string][2]string{
 		core.ActionCreated:   {"Created", "Would create"},
 		core.ActionUpdated:   {"Updated", "Would update"},
@@ -423,6 +438,12 @@ func renderEdit(w io.Writer, d core.EditOut) error {
 	}
 	v := verbs[d.Action]
 	head := fmt.Sprintf("%s %s.\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element))
+	if problems > 0 && d.Action != core.ActionUnchanged {
+		// Written, with problems the write introduced (shown above on
+		// stderr): say so, so an error line is not read as a failure.
+		head = fmt.Sprintf("%s %s, with %d %s to resolve (shown above).\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element),
+			problems, plural(problems, "error", "errors"))
+	}
 	var b strings.Builder
 	for _, e := range d.Also {
 		fmt.Fprintf(&b, "  also %s\n", printable(e))

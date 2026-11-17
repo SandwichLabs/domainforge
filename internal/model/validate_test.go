@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -62,6 +63,10 @@ func TestValidate_Checks(t *testing.T) {
 			CodeMissingTerm, contract.SeverityInfo, "contexts/payments/objects/payment.yaml:1 (Payment)"},
 		{"unknown requirement", func(p *Project) { obj(p, "Ordering", "Order").Requirements = []string{"REQ-009"} },
 			CodeReqUnknown, contract.SeverityError, "contexts/ordering/objects/order.yaml:1 (Order)"},
+		{"the two sides disagree on the kind", func(p *Project) { p.Contexts[1].Relations[0].Kind = "conformist" },
+			CodeRelationMismatch, contract.SeverityWarning, "contexts/ordering/context.yaml:4 (Ordering -> Payments)"},
+		{"both sides downstream", func(p *Project) { p.Contexts[1].Relations[0].Role = "downstream" },
+			CodeRelationMismatch, contract.SeverityWarning, "contexts/ordering/context.yaml:4 (Ordering -> Payments)"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -78,6 +83,11 @@ func TestValidate_Checks(t *testing.T) {
 			assert.Equal(t, c.severity, got[0].Severity)
 			assert.Equal(t, c.location, got[0].Location)
 			assert.NotEmpty(t, got[0].Message)
+			if c.code != CodeMissingTerm && c.code != CodeInvalid && c.code != CodeInvalidName && c.code != CodeDuplicateName &&
+				c.code != CodeInvalidType && c.code != CodeAggregateByValue && c.code != CodeValueObjectIdentity && c.code != CodeForbiddenSynonym &&
+				c.code != CodeRelationMismatch {
+				assert.True(t, strings.HasPrefix(got[0].Hint, "domainforge ") || strings.HasPrefix(got[0].Hint, "add "), "%s: hint %q", c.name, got[0].Hint)
+			}
 		})
 	}
 }

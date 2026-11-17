@@ -86,6 +86,11 @@ func TestCheckValue(t *testing.T) {
 		{"embed.url", "", "", ""},
 		{"embed.url", "http://127.0.0.1:8080/v1", "http://127.0.0.1:8080/v1", ""},
 		{"embed.key", "x", nil, "config.unknown_key"},
+		{"embed.url", "ftp://host/x", nil, "config.invalid"},
+		{"embed.url", "http:///v1", nil, "config.invalid"},
+		{"embed.api_key_env", "MY_KEY_2", "MY_KEY_2", ""},
+		{"embed.api_key_env", "2KEY", nil, "config.invalid"},
+		{"embed.api_key_env", "A-B", nil, "config.invalid"},
 	}
 	for _, tc := range cases {
 		got, err := CheckValue(tc.key, tc.raw)
@@ -115,6 +120,8 @@ func TestSetYAML(t *testing.T) {
 		{"a string that looks like a bool is quoted", "", "embed.model", "true", "embed:\n  model: \"true\"\n"},
 		{"a null section becomes a mapping", "db:\n", "db.auto_pull", false, "db:\n  auto_pull: false\n"},
 		{"keys match case-insensitively", "TUI:\n  Theme: dark\n", "tui.theme", "mono", "TUI:\n  Theme: mono\n"},
+		{"a flat dotted key is set where it is", "embed.url: http://a/v1\n", "embed.url", "http://b/v1", "embed.url: http://b/v1\n"},
+		{"CRLF and a byte-order mark are kept", "\xef\xbb\xbfoffline: true\r\n", "offline", false, "\xef\xbb\xbfoffline: false\r\n"},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -126,7 +133,7 @@ func TestSetYAML(t *testing.T) {
 			assert.Equal(t, fmt.Sprint(tc.value), val)
 		})
 	}
-	for _, bad := range []string{"- a list\n", "tui: dark\n", "a: [\n"} {
+	for _, bad := range []string{"- a list\n", "tui: dark\n", "a: [\n", "a: 1\n---\nb: 2\n", "tui:\n  theme: a\n  Theme: b\n"} {
 		_, err := SetYAML([]byte(bad), "tui.theme", "mono")
 		require.Error(t, err, bad)
 		assert.Equal(t, "config.invalid", contract.ProblemsOf(err)[0].Code, bad)
@@ -150,4 +157,73 @@ func TestFindPaths(t *testing.T) {
 	p = FindPaths(Sources{UserFile: "/elsewhere.yaml"})
 	assert.Equal(t, [2]string{"/elsewhere.yaml", SourceFlag}, [2]string{p.User, p.UserFrom})
 	assert.Empty(t, p.Project)
+}
+
+func TestRedactKey(t *testing.T) {
+	assert.Equal(t, "https://api.cloudflare.com", RedactKey("embed.url", "https://u:p@api.cloudflare.com/client/v4/accounts/abc/ai/v1?x=1"))
+	assert.Equal(t, "https://mirror.example/data", RedactKey("db.url", "https://u:p@mirror.example/data?token=t#f"))
+	assert.Equal(t, "file:///srv/data", RedactKey("db.url", "file:///srv/data"))
+	assert.Empty(t, RedactKey("db.url", ""))
+	assert.Equal(t, "dark", RedactKey("tui.theme", "dark"))
+	assert.Equal(t, "/plain/path.db", RedactURL("/plain/path.db"))
+}
+
+// Explain's values are Load's, whichever layers set them: bools from the
+// environment as ParseBool reads them, numbers as strings, a project
+// file's null wiping the user's value back to the default.
+func TestExplain_AgreesWithLoad(t *testing.T) {
+	cases := []struct {
+		name, user, project string
+		env                 map[string]string
+	}{
+		{"defaults", "", "", nil},
+		{"bool env forms", "", "", map[string]string{"DOMAINFORGE_OFFLINE": "1", "DOMAINFORGE_TUI_MOUSE": "F", "DOMAINFORGE_DB_AUTO_PULL": "TRUE"}},
+		{"user values", "offline: true\ndb:\n  url: file:///u\n  auto_pull: false\nembed:\n  model: 7\n", "", nil},
+		{"project null over user", "db:\n  url: file:///u\n  auto_pull: false\ntui:\n  theme: dark\n",
+			"project:\n  name: X\ndb:\n  url:\n  auto_pull:\ntui:\n", nil},
+		{"project over user, env over both", "tui:\n  theme: dark\n  mouse: false\n",
+			"tui:\n  theme: light\n  mouse: true\n", map[string]string{"DOMAINFORGE_TUI_THEME": "mono"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			user, project := isolate(t)
+			if tc.user != "" {
+				write(t, filepath.Join(user, "config.yaml"), tc.user)
+			}
+			if tc.project != "" {
+				write(t, filepath.Join(project, ProjectFile), tc.project)
+			}
+			for k, v := range tc.env {
+				t.Setenv(k, v)
+			}
+			src := Sources{ProjectDir: project, Interactive: true}
+			cfg, err := Load(viper.New(), src)
+			require.NoError(t, err)
+			ss, probs := Explain(src, nil)
+			assert.Empty(t, probs)
+			for _, s := range ss {
+				assert.Equal(t, fmt.Sprint(valueOf(cfg, s.Key)), s.Value, s.Key)
+			}
+		})
+	}
+	t.Run("sources", func(t *testing.T) {
+		user, project := isolate(t)
+		write(t, filepath.Join(user, "config.yaml"), "db:\n  url: file:///u\n  dir: /u\n")
+		write(t, filepath.Join(project, ProjectFile), "db:\n  url:\n")
+		ss, _ := Explain(Sources{ProjectDir: project}, nil)
+		assert.Equal(t, SourceDefault, settingOf(t, ss, "db.url").Source, "the project's null wiped the user's value")
+		assert.Equal(t, SourceUser, settingOf(t, ss, "db.dir").Source)
+	})
+}
+
+// A value Load would refuse is a warning on that key, located where it
+// was set.
+func TestExplain_FlagsInvalidValues(t *testing.T) {
+	user, project := isolate(t)
+	write(t, filepath.Join(user, "config.yaml"), "tui:\n  theme: bogus\n")
+	t.Setenv("DOMAINFORGE_TUI_MOUSE", "maybe")
+	_, probs := Explain(Sources{ProjectDir: project}, nil)
+	require.Len(t, probs, 2, "%+v", probs)
+	locs := []string{probs[0].Location, probs[1].Location}
+	assert.ElementsMatch(t, []string{filepath.Join(user, "config.yaml"), "DOMAINFORGE_TUI_MOUSE"}, locs)
 }

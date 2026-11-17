@@ -12,7 +12,7 @@ import (
 type FieldAddIn struct {
 	Object      string   `json:"object" arg:"object" jsonschema:"the object: Context.Object"`
 	Name        string   `json:"name" arg:"name" jsonschema:"the field's name, an identifier: placedAt"`
-	Type        string   `json:"type" arg:"type" jsonschema:"a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email), an object name, ref X or list T"`
+	Type        string   `json:"type" arg:"type" jsonschema:"a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email); an object's name, which embeds it (a value object, or the aggregate's own entity); ref X, which holds X's identity; or list T of any of these. Names resolve in the field's own context; Context.Name names another context's object (cross-context references are allowed, usually ref Context.Aggregate). An object not created yet is reported and resolves once it exists"`
 	Required    bool     `json:"required,omitempty" flag:"required" jsonschema:"the field is required"`
 	Identity    bool     `json:"identity,omitempty" flag:"identity" jsonschema:"the field is the object's identity"`
 	Description string   `json:"description,omitempty" flag:"description" jsonschema:"what the field holds"`
@@ -89,7 +89,7 @@ func checkType(s string) (string, error) {
 // FieldEditIn changes a field. Each option is applied only when given.
 type FieldEditIn struct {
 	Field       string    `json:"field" arg:"field" jsonschema:"the field: Context.Object.field"`
-	Type        *string   `json:"type,omitempty" flag:"type" jsonschema:"its type"`
+	Type        *string   `json:"type,omitempty" flag:"type" jsonschema:"its new type: a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email), an object's name (embeds it), ref X (holds X's identity) or list T; Context.Name for another context's object"`
 	Required    *bool     `json:"required,omitempty" flag:"required" jsonschema:"whether it is required (false clears)"`
 	Identity    *bool     `json:"identity,omitempty" flag:"identity" jsonschema:"whether it is the object's identity (false clears)"`
 	Description *string   `json:"description,omitempty" flag:"description" jsonschema:"what it holds; empty clears"`

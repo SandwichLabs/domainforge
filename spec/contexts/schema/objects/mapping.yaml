@@ -7,11 +7,10 @@ fields:
     required: true
   - name: term
     type: string
-    required: true
-    description: a CURIE
+    description: the schema.org CURIE (schema:Order); empty when the element is custom
   - name: custom
     type: boolean
-    description: deliberately unmapped
+    description: true when the element is deliberately left unmapped; term is then empty
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/schema/Mapping#01M7NJCZBBN2FWFM4X00VGDP8X
   fields:

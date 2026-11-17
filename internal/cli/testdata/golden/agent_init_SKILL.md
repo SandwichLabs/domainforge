@@ -6,7 +6,7 @@ description: Model a domain in domain-driven design terms with the domainforge C
 <!-- domainforge:begin -->
 ## DomainForge
 
-This repository models its domain with [DomainForge](https://github.com/SandwichLabs/domainforge): bounded contexts, aggregates, entities, value objects and events, a glossary and requirements, kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to schema.org terms; OpenAPI and JSON Schema are generated from the model. Change the model through `domainforge`, not by editing its YAML by hand.
+This repository models its domain with [DomainForge](https://github.com/SandwichLabs/domainforge): bounded contexts, aggregates, entities, value objects and events, a glossary and requirements, kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to schema.org terms. Generating OpenAPI and JSON Schema from the model is planned, not built yet. Change the model through `domainforge`, not by editing its YAML by hand.
 
 ### Start with these commands
 
@@ -52,12 +52,22 @@ contexts:
         fields:
           - {name: sku, type: string, required: true}
           - {name: quantity, type: integer}
-# Field types: string, text, integer, number, decimal, boolean, date, datetime,
-# duration, uuid, uri, email; another object by name (embeds it); ref X (holds
-# X's ID); list T.
 ```
 
 References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term, `REQ-nnn`, `From -> To` for a relation.
+
+### Field types
+
+- A primitive: `string`, `text`, `integer`, `number`, `decimal`, `boolean`, `date`, `datetime`, `duration`, `uuid`, `uri`, `email`.
+- An object's name embeds it: a value object, or one of the aggregate's own entities.
+- `ref X` holds X's identity, not a copy: use it for another aggregate.
+- `list T` is a list of any of these (`list ref Order` too).
+- A bare name resolves in the field's own context; `Context.Name` names an object in another context. Cross-context references are allowed (usually `ref Payments.Payment`).
+- A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.
+
+### Context relations
+
+`domainforge context relate From To --kind K --role R`: the role is From's side. In `customer_supplier` the downstream side is the customer. Declaring the other side on To is optional; if both sides declare the relation, the kinds must agree and the roles be one upstream and one downstream (`model.relation_mismatch` otherwise).
 
 ### Exit codes
 
@@ -76,7 +86,7 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 - Pass `--json` and branch on `ok`, problem `code`s and the exit code, never on message text.
 - Pass `--no-input`: nothing prompts (it is the default without a terminal).
 - Removals need `--yes`; without it nothing is removed and the error lists what would break.
-- Every write takes `--dry-run`, which returns the same result with unified diffs and writes nothing.
+- Every write except the downloads (`db pull`, `model pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.
 - Adds take `--if-not-exists`, so retries are safe.
-- Over MCP (`domainforge mcp`) the same operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename` and more.
+- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename` and more.
 <!-- domainforge:end -->

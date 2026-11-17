@@ -627,7 +627,7 @@
       "command": "context relate",
       "usage": "domainforge context relate <from> <to> [flags]",
       "tool": null,
-      "summary": "Relate one bounded context to another (or update the relation); declare each side on its own context",
+      "summary": "Relate one bounded context to another (or update the relation); the other side's declaration is optional, and must agree if made",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -651,7 +651,7 @@
           "name": "role",
           "property": "role",
           "type": "string",
-          "usage": "From's side: upstream or downstream; empty for none"
+          "usage": "this (From) context's side: upstream or downstream; in customer_supplier the downstream side is the customer, the upstream side the supplier; empty for none (symmetric kinds: shared_kernel, partnership, separate_ways)"
         },
         {
           "name": "note",
@@ -686,7 +686,7 @@
               "null",
               "string"
             ],
-            "description": "From's side: upstream or downstream; empty for none"
+            "description": "this (From) context's side: upstream or downstream; in customer_supplier the downstream side is the customer, the upstream side the supplier; empty for none (symmetric kinds: shared_kernel, partnership, separate_ways)"
           },
           "note": {
             "type": [
@@ -1250,7 +1250,7 @@
           },
           "type": {
             "type": "string",
-            "description": "a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email), an object name, ref X or list T"
+            "description": "a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email); an object's name, which embeds it (a value object, or the aggregate's own entity); ref X, which holds X's identity; or list T of any of these. Names resolve in the field's own context; Context.Name names another context's object (cross-context references are allowed, usually ref Context.Aggregate). An object not created yet is reported and resolves once it exists"
           },
           "required": {
             "type": "boolean",
@@ -1319,7 +1319,7 @@
           "name": "type",
           "property": "type",
           "type": "string",
-          "usage": "its type"
+          "usage": "its new type: a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email), an object's name (embeds it), ref X (holds X's identity) or list T; Context.Name for another context's object"
         },
         {
           "name": "required",
@@ -1377,7 +1377,7 @@
               "null",
               "string"
             ],
-            "description": "its type"
+            "description": "its new type: a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email), an object's name (embeds it), ref X (holds X's identity) or list T; Context.Name for another context's object"
           },
           "required": {
             "type": [
@@ -2616,7 +2616,7 @@
           "name": "op",
           "property": "op",
           "type": "string",
-          "usage": "describe only this operation: its name (object.add), command (object add) or MCP tool (model_apply)"
+          "usage": "describe only this operation: its dotted name (object.add), its command path (object add, with or without domainforge) or its MCP tool (model_apply)"
         }
       ],
       "input_schema": {
@@ -2624,7 +2624,7 @@
         "properties": {
           "op": {
             "type": "string",
-            "description": "describe only this operation: its name (object.add), command (object add) or MCP tool (model_apply)"
+            "description": "describe only this operation: its dotted name (object.add), its command path (object add, with or without domainforge) or its MCP tool (model_apply)"
           }
         },
         "additionalProperties": false

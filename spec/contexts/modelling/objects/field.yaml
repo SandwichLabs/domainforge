@@ -4,8 +4,9 @@ aggregate: Context
 description: One field of an object.
 fields:
   - name: id
-    type: uuid
+    type: string
     identity: true
+    description: 'the element''s ULID: the fragment of its meta URI'
   - name: name
     type: string
     required: true

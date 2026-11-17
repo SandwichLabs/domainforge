@@ -3,6 +3,7 @@ package model
 import (
 	"context"
 	"os"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -26,4 +27,32 @@ func TestSpec_IsValidAndCanonical(t *testing.T) {
 	ch, err := Plan(p, newMemFS(tree))
 	require.NoError(t, err)
 	assert.True(t, ch.Empty(), "spec/ is not in canonical form; run domainforge fmt --project spec: %v", ops(ch))
+}
+
+// Every term, context and object in spec/ says what it is, and so does
+// every field description written there: no empty or token text.
+func TestSpec_SaysWhatThingsAre(t *testing.T) {
+	p, err := Load(newMemFS(readTree(t, os.DirFS("../../spec"))))
+	require.NoError(t, err)
+	const least = 20
+	check := func(what, text string) {
+		assert.GreaterOrEqual(t, len(strings.TrimSpace(text)), least, "%s needs a real description, has %q", what, text)
+	}
+	for _, term := range p.Glossary {
+		check("term "+term.Name, term.Definition)
+	}
+	for _, q := range p.Requirements {
+		check(q.ID, q.Body)
+	}
+	for _, c := range p.Contexts {
+		check("context "+c.Name, c.Description)
+		for _, o := range c.Objects {
+			check("object "+c.Name+"."+o.Name, o.Description)
+			for _, f := range o.Fields {
+				if f.Description != "" {
+					check("field "+c.Name+"."+o.Name+"."+f.Name, f.Description)
+				}
+			}
+		}
+	}
 }

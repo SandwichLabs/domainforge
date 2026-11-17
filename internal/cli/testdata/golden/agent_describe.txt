@@ -17,7 +17,7 @@ context list         -               List the bounded contexts
 context show         -               Show a bounded context, its relations and objects
 context rename       -               Rename a bounded context, moving its directory and rewriting references to it
 context rm           -               Remove a bounded context and its objects; references to them are reported, not rewritten
-context relate       -               Relate one bounded context to another (or update the relation); declare each side on its own context
+context relate       -               Relate one bounded context to another (or update the relation); the other side's declaration is optional, and must agree if made
 context unrelate     -               Remove a relation from one bounded context to another
 object add           -               Add an aggregate, entity, value object, event or service to a context
 object list          -               List objects, optionally of one context or kind
