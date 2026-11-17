@@ -210,7 +210,7 @@ type FieldRmIn struct {
 // ObjectFieldRm removes a field.
 func ObjectFieldRm() Op[FieldRmIn, EditOut] {
 	return Op[FieldRmIn, EditOut]{
-		Meta: Meta{Name: "object.field.rm", Path: []string{"object", "field", "rm"}, Summary: "Remove a field from an object"},
+		Meta: Meta{Name: "object.field.rm", Destructive: true, Path: []string{"object", "field", "rm"}, Summary: "Remove a field from an object"},
 		Run: func(ctx context.Context, d Deps, in FieldRmIn) (Result[EditOut], error) {
 			return remove(ctx, d, RmIn{Ref: in.Field, Kind: KindField, Yes: in.Yes, DryRun: in.DryRun}, "object field rm")
 		},

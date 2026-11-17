@@ -1,0 +1,25 @@
+name: Relation
+kind: value_object
+description: A context's dependency on another, as the downstream or upstream side.
+fields:
+  - name: to
+    type: ref Context
+    required: true
+  - name: kind
+    type: string
+    required: true
+    enum: [customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership, separate_ways]
+  - name: role
+    type: string
+    enum: [upstream, downstream]
+  - name: note
+    type: text
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Relation#01M7NJCZBB31AS03PCSEP72YRC
+  fields:
+    to: df://dev.sandwichlabs.domainforge/modelling/Relation/to#01M7NJCZBBB8PPZXA5HRFSJA9C
+    kind: df://dev.sandwichlabs.domainforge/modelling/Relation/kind#01M7NJCZBB6HPPSC66EBSNHR4W
+    role: df://dev.sandwichlabs.domainforge/modelling/Relation/role#01M7NJCZBBFW2JFKN82D5GJN5M
+    note: df://dev.sandwichlabs.domainforge/modelling/Relation/note#01M7NJCZBBD1TY9A33GH2PPX9A
+  refs:
+    Context: df://dev.sandwichlabs.domainforge/modelling/Context#01M7NJCZBBB8BRGS3AP0YQ1KSQ

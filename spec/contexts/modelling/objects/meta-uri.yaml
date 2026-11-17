@@ -1,0 +1,21 @@
+name: MetaURI
+kind: value_object
+description: df://namespace/path#fragment - an element's identity and current name.
+fields:
+  - name: namespace
+    type: string
+    required: true
+  - name: path
+    type: string
+    required: true
+    description: the element's current name path, e.g. /ordering/Order
+  - name: fragment
+    type: string
+    required: true
+    description: the ULID that is the element's identity
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN
+  fields:
+    namespace: df://dev.sandwichlabs.domainforge/modelling/MetaURI/namespace#01M7NJCZBBSHYX2RMZ2ZGTAMAA
+    path: df://dev.sandwichlabs.domainforge/modelling/MetaURI/path#01M7NJCZBBCF7TFH27KR9J5W55
+    fragment: df://dev.sandwichlabs.domainforge/modelling/MetaURI/fragment#01M7NJCZBBSJP04RMA96TM49WK

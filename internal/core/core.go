@@ -9,7 +9,8 @@
 //     (`task gen`).
 //
 // core must keep compiling for GOOS=js GOARCH=wasm, so it depends only on the
-// standard library and plain-Go internal packages (contract, model, diff).
+// standard library and plain-Go internal packages (contract, model, diff,
+// config, embed/openai).
 // Platform-specific behaviour (files, schema search) arrives through the
 // seams in Deps.
 package core
@@ -39,6 +40,10 @@ type Deps struct {
 	// never touch a project (version, schema search) work anywhere. It is
 	// nil where the platform has no project storage yet.
 	Files func() (Files, error)
+	// Config reads the resolved settings and writes the user config file
+	// (the config commands). It is nil where there are no config files
+	// (the browser).
+	Config ConfigFiles
 	// IDs mints identities (ULIDs) for new model elements; nil means the
 	// wall clock and crypto/rand (model.SystemULIDs). Tests set a seeded
 	// source so output is deterministic.
@@ -104,6 +109,9 @@ type Meta struct {
 	Summary string
 	// ReadOnly operations never change state.
 	ReadOnly bool
+	// Destructive operations remove model elements; they need confirmation
+	// (a Yes input) and MCP clients are told so.
+	Destructive bool
 }
 
 // Result is what a successful operation returns.

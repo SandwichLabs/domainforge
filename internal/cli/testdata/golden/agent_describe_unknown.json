@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "agent.unknown_operation",
+      "severity": "error",
+      "message": "there is no operation \"frobnicate\"; give a name (object.add), a command (object add) or an MCP tool (model_apply)",
+      "hint": "domainforge agent describe"
+    }
+  ],
+  "next": []
+}

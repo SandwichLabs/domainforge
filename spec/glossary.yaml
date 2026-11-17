@@ -1,0 +1,98 @@
+terms:
+  - name: DomainForge
+    definition: The product - a CLI, MCP server, TUI and browser playground that model a domain in DDD terms and generate OpenAPI and JSON Schema from it. Every name in code is domainforge.
+    forbidden: [SpecForge]
+  - name: Project
+    definition: A directory of YAML files rooted at domainforge.yaml - one model, its glossary and its requirements.
+  - name: Namespace
+    definition: A project's reverse-DNS name (dev.sandwichlabs.domainforge), the authority of every meta URI it mints.
+  - name: Context
+    definition: A bounded context - a part of the domain with its own model and language, kept under contexts/.
+    synonyms: [Bounded context]
+  - name: Object
+    definition: A domain object in a context - an aggregate, entity, value object, event or service - kept one per file.
+    synonyms: [Domain object]
+  - name: Field
+    definition: A named, typed part of an object - a primitive, another object by name, ref X or list T.
+  - name: Relation
+    definition: How one context depends on another, as a DDD context-map kind (customer_supplier, conformist, …) and role.
+  - name: Term
+    definition: A glossary entry - a word of the ubiquitous language, with its definition, synonyms and forbidden synonyms.
+    synonyms: [Glossary term]
+  - name: Requirement
+    definition: A numbered statement of what the system shall do (REQ-nnn), with a status (draft, accepted, done, dropped) and acceptance criteria, linked to the objects that meet it.
+  - name: Meta URI
+    definition: An element's identity and name in one URI - df://namespace/path#fragment - kept in the meta section of its file.
+  - name: Fragment
+    definition: The ULID after
+  - name: Identity
+    definition: What makes an element the same element across renames and moves - its fragment, minted once and never reused.
+  - name: Structural problem
+    definition: A problem that makes the model unsavable or ambiguous (a reserved name, a duplicate, a value outside its vocabulary). Every write refuses a model with one.
+  - name: Semantic problem
+    definition: A problem that makes the model incomplete or inconsistent (an unknown type, a missing requirement). Writes report it and go ahead, so a model can be built up step by step.
+  - name: Dry run
+    definition: Running a write with --dry-run (dry_run over MCP) - the same result, with unified diffs, and nothing written.
+  - name: Normalisation
+    definition: Bringing a project to canonical form in memory before an edit - identities minted for elements without one, meta URIs refreshed, stale names rewritten. fmt writes all of it.
+  - name: Narrowing
+    definition: Writing only the files an edit's own change touches when what else is pending is content only, and leaving the rest of the normalisation for fmt.
+  - name: Apply document
+    definition: One YAML document holding a whole or partial model. apply matches its elements by identity, else by name, adds and updates, and never deletes.
+  - name: Mapping
+    definition: The schema.org term an object (a type) or a field (a property) stands for; custom marks a field deliberately left unmapped.
+  - name: SchemaTerm
+    definition: A schema.org type, property, enumeration, member or data type, as the schema database holds it, named by CURIE (schema:Order).
+    synonyms: [Schema term]
+  - name: SchemaDatabase
+    definition: The SQLite file holding one schema.org release with its full-text index and stored vectors, named by hash and installed with db pull.
+    synonyms: [Schema database]
+  - name: Suggestion
+    definition: A ranked schema.org candidate for an object or field, from schema suggest.
+  - name: EmbeddingServer
+    definition: An external OpenAI-compatible /embeddings server (llama-server, Ollama, Workers AI) that embeds search queries; trusted only after the parity check.
+    synonyms: [Embedding server]
+  - name: Parity check
+    definition: Embedding three stored terms through a server and comparing the vectors with the stored ones, before its query vectors are used.
+  - name: Operation
+    definition: One entry in core.Operations - typed input, typed output - from which the CLI command and MCP tool are generated.
+  - name: Envelope
+    definition: The one JSON object every command prints with --json and every tool returns - ok, data, problems, next.
+  - name: Problem
+    definition: One actionable finding - a stable code, a severity (error, warning, info), a message, a location and usually a hint holding the fixing command.
+  - name: Config
+    definition: The resolved settings - flag over DOMAINFORGE_* variable over the project's domainforge.yaml over the user config file over the default.
+    synonyms: [Configuration]
+  - name: Target
+    definition: A generator output format - OpenAPI 3.1 or JSON Schema (phase 5).
+meta: # written by DomainForge; do not edit
+  terms:
+    DomainForge: df://dev.sandwichlabs.domainforge/glossary/DomainForge#01M7NJCZBBDTVJ88XEZZS04VM3
+    Project: df://dev.sandwichlabs.domainforge/glossary/Project#01M7NJCZBBVNC948EQ756FYETM
+    Namespace: df://dev.sandwichlabs.domainforge/glossary/Namespace#01M7NJCZBBEZJAP7AFPVZV83ZX
+    Context: df://dev.sandwichlabs.domainforge/glossary/Context#01M7NJCZBB13E7AZEXGP3Z9P31
+    Object: df://dev.sandwichlabs.domainforge/glossary/Object#01M7NJCZBBD9A6C6MDX48KPVVK
+    Field: df://dev.sandwichlabs.domainforge/glossary/Field#01M7NJCZBBSVA8NQQW187DJFQK
+    Relation: df://dev.sandwichlabs.domainforge/glossary/Relation#01M7NJCZBB0EQ462ZCN9NKHAQP
+    Term: df://dev.sandwichlabs.domainforge/glossary/Term#01M7NJCZBBVP901VGZDZH1KJ7P
+    Requirement: df://dev.sandwichlabs.domainforge/glossary/Requirement#01M7NJCZBB9E77RB7JQT8AHHNE
+    Meta URI: df://dev.sandwichlabs.domainforge/glossary/Meta%20URI#01M7NJCZBBC1BY4CRCY62ED5EW
+    Fragment: df://dev.sandwichlabs.domainforge/glossary/Fragment#01M7NJCZBB5AW4TEAR30GX2AJ1
+    Identity: df://dev.sandwichlabs.domainforge/glossary/Identity#01M7NJCZBBVM863DKHMYAY4ZW1
+    Structural problem: df://dev.sandwichlabs.domainforge/glossary/Structural%20problem#01M7NJCZBBJE63FS3G3E17H9CD
+    Semantic problem: df://dev.sandwichlabs.domainforge/glossary/Semantic%20problem#01M7NJCZBBS0Q6NDJ12CE6S9VN
+    Dry run: df://dev.sandwichlabs.domainforge/glossary/Dry%20run#01M7NJCZBBAP9MFZKEA8DG4GTR
+    Normalisation: df://dev.sandwichlabs.domainforge/glossary/Normalisation#01M7NJCZBBA28FM2MVCKQBE926
+    Narrowing: df://dev.sandwichlabs.domainforge/glossary/Narrowing#01M7NJCZBBKVXWG83AWS9T50WP
+    Apply document: df://dev.sandwichlabs.domainforge/glossary/Apply%20document#01M7NJCZBB4VC1FPSZEH5V4EBM
+    Mapping: df://dev.sandwichlabs.domainforge/glossary/Mapping#01M7NJCZBBRE51ETBPE8WCK1F2
+    SchemaTerm: df://dev.sandwichlabs.domainforge/glossary/SchemaTerm#01M7NJCZBBPT315VMF9FPDBEHE
+    SchemaDatabase: df://dev.sandwichlabs.domainforge/glossary/SchemaDatabase#01M7NJCZBB2FFMVFN19B09974M
+    Suggestion: df://dev.sandwichlabs.domainforge/glossary/Suggestion#01M7NJCZBBSX03MFQMZN29V1ER
+    EmbeddingServer: df://dev.sandwichlabs.domainforge/glossary/EmbeddingServer#01M7NJCZBBHX20C0NZ2CSGGB8B
+    Parity check: df://dev.sandwichlabs.domainforge/glossary/Parity%20check#01M7NJCZBBYJHADT4VQ9CF1D0K
+    Operation: df://dev.sandwichlabs.domainforge/glossary/Operation#01M7NJCZBBSQX785XBGX2F0B2T
+    Envelope: df://dev.sandwichlabs.domainforge/glossary/Envelope#01M7NJCZBB16P4JFZQ44DVVVWB
+    Problem: df://dev.sandwichlabs.domainforge/glossary/Problem#01M7NJCZBB7ESYK1C8QQDNAK3S
+    Config: df://dev.sandwichlabs.domainforge/glossary/Config#01M7NJCZBBVY12FFV0X6E4VN1J
+    Target: df://dev.sandwichlabs.domainforge/glossary/Target#01M7NJCZBBV9V61QMBY1BM65KZ

@@ -1,0 +1,11 @@
+domainforge rm <ref> [flags]
+  Remove a context, object, field, term, requirement or relation by reference; needs yes
+  MCP tool: model_rm
+  Destructive: needs --yes.
+
+Flags:
+  --kind     string  narrow the reference to one kind: context, object, field, term, requirement or relation
+  -y, --yes  bool    confirm the removal; without it nothing is removed and the problems it would leave are listed
+  --dry-run  bool    show the changes and the problems they would leave, without writing (needs no yes)
+
+Output: EditOut (--json for the schemas)

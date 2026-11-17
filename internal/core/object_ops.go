@@ -332,7 +332,7 @@ type ObjectRmIn struct {
 // ObjectRm removes an object; references to it are reported, not rewritten.
 func ObjectRm() Op[ObjectRmIn, EditOut] {
 	return Op[ObjectRmIn, EditOut]{
-		Meta: Meta{Name: "object.rm", Path: []string{"object", "rm"}, Summary: "Remove an object; references to it are reported, not rewritten"},
+		Meta: Meta{Name: "object.rm", Destructive: true, Path: []string{"object", "rm"}, Summary: "Remove an object; references to it are reported, not rewritten"},
 		Run: func(ctx context.Context, d Deps, in ObjectRmIn) (Result[EditOut], error) {
 			return remove(ctx, d, RmIn{Ref: in.Object, Kind: KindObject, Yes: in.Yes, DryRun: in.DryRun}, "object rm")
 		},

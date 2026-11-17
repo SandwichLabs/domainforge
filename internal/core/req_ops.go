@@ -197,7 +197,7 @@ type ReqRmIn struct {
 // not reused while a higher one exists.
 func ReqRm() Op[ReqRmIn, EditOut] {
 	return Op[ReqRmIn, EditOut]{
-		Meta: Meta{Name: "req.rm", Path: []string{"req", "rm"}, Summary: "Remove a requirement and the objects' links to it"},
+		Meta: Meta{Name: "req.rm", Destructive: true, Path: []string{"req", "rm"}, Summary: "Remove a requirement and the objects' links to it"},
 		Run: func(ctx context.Context, d Deps, in ReqRmIn) (Result[EditOut], error) {
 			return remove(ctx, d, RmIn{Ref: in.ID, Kind: KindRequirement, Yes: in.Yes, DryRun: in.DryRun}, "req rm")
 		},

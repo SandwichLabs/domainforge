@@ -229,7 +229,7 @@ type ContextRmIn struct {
 // ContextRm removes a context and its objects.
 func ContextRm() Op[ContextRmIn, EditOut] {
 	return Op[ContextRmIn, EditOut]{
-		Meta: Meta{Name: "context.rm", Path: []string{"context", "rm"},
+		Meta: Meta{Name: "context.rm", Destructive: true, Path: []string{"context", "rm"},
 			Summary: "Remove a bounded context and its objects; references to them are reported, not rewritten"},
 		Run: func(ctx context.Context, d Deps, in ContextRmIn) (Result[EditOut], error) {
 			return remove(ctx, d, RmIn{Ref: in.Context, Kind: KindContext, Yes: in.Yes, DryRun: in.DryRun}, "context rm")

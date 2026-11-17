@@ -894,4 +894,89 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes and the problems they would leave, without writing (needs no yes)")
 		group(root).AddCommand(cmd)
 	}
+	{ // agent.describe
+		var in core.AgentDescribeIn
+		cmd := &cobra.Command{
+			Use:         "describe",
+			Short:       "Describe every command for agents: usage, flags, schemas, exit codes",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "agent.describe", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.AgentDescribe(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Op, "op", "", "describe only this operation: its name (object.add), command (object add) or MCP tool (model_apply)")
+		group(root, "agent").AddCommand(cmd)
+	}
+	{ // agent.init
+		var in core.AgentInitIn
+		cmd := &cobra.Command{
+			Use:         "init",
+			Short:       "Write DomainForge guidance for coding agents into AGENTS.md (and a Claude Code skill)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "agent.init", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.AgentInit(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.Skill, "skill", false, "also write a Claude Code skill, .claude/skills/domainforge/SKILL.md")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the diff without writing")
+		group(root, "agent").AddCommand(cmd)
+	}
+	{ // config.get
+		var in core.ConfigGetIn
+		cmd := &cobra.Command{
+			Use:         "get <key>",
+			Short:       "Show a config key's resolved value and where it came from",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "config.get", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Key = args[0]
+				return runOp(cmd, a, core.ConfigGet(), in)
+			},
+		}
+		group(root, "config").AddCommand(cmd)
+	}
+	{ // config.set
+		var in core.ConfigSetIn
+		cmd := &cobra.Command{
+			Use:         "set <key> <value>",
+			Short:       "Set a key in the user config file",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "config.set", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Key = args[0]
+				in.Value = args[1]
+				return runOp(cmd, a, core.ConfigSet(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "check the value and report the change without writing")
+		group(root, "config").AddCommand(cmd)
+	}
+	{ // config.list
+		var in core.ConfigListIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List every config key with its resolved value and source",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "config.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ConfigList(), in)
+			},
+		}
+		group(root, "config").AddCommand(cmd)
+	}
+	{ // config.path
+		var in core.ConfigPathIn
+		cmd := &cobra.Command{
+			Use:         "path",
+			Short:       "Show the user config file and the project file, and whether each exists",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "config.path", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ConfigPath(), in)
+			},
+		}
+		group(root, "config").AddCommand(cmd)
+	}
 }

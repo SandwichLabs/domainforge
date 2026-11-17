@@ -39,9 +39,10 @@ internal/
                       the apply/export document (document.go); plain Go
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   store/              native core.Files: os.Root; WriteFile creates parent dirs, Rename replaces (!js)
-tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
+tools/opgen/          generator: core.Operations to Cobra commands, MCP tools and the agent describe catalog
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
+spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid
 spikes/kronk/         separate module: the phase 0 in-process embedding spike (retired)
 scripts/              wasm-smoke.mjs, checkout.sh (phase 2 exit: the example from CRUD commands)
 ```
@@ -49,7 +50,8 @@ scripts/              wasm-smoke.mjs, checkout.sh (phase 2 exit: the example fro
 **Rules that keep the front ends honest**
 
 - `internal/core` never prints, prompts, or reads flags or environment variables. It takes typed input and returns `Result[Out]` or a `*contract.Error`.
-- Every operation is a constructor func in core (`func SchemaSearch() Op[In, Out]`) listed in `core.Operations()`. Commands and tools are generated from that list, never hand-written. Add an operation, then run `task gen`. `tools/opgen`'s test fails if the generated files are stale.
+- Every operation is a constructor func in core (`func SchemaSearch() Op[In, Out]`) listed in `core.Operations()`. Commands, tools and the `agent describe` catalog (`internal/core/zz_catalog_gen.json`) are generated from that list, never hand-written. Add an operation, then run `task gen`. `tools/opgen`'s test fails if the generated files are stale.
+- `Meta.Destructive` marks removals; an input with a `Yes` field must set it (opgen checks). MCP tools carry it as `destructiveHint`.
 - Input struct tags drive both front ends:
   - `json` is the MCP argument name; no `omitempty` means required.
   - `jsonschema` is the description, reused as the CLI flag usage.
@@ -63,6 +65,7 @@ scripts/              wasm-smoke.mjs, checkout.sh (phase 2 exit: the example fro
   - `Schema`: the local SQLite database natively, the hosted API in the browser. Opened lazily.
   - `Assets`: installs the database and model natively; nil in the browser.
   - `Files`: `os.Root` natively, OPFS in the browser. Opened lazily, on first use.
+  - `Config`: the resolved settings with their sources, and the user config file (`config get|set|list|path`); nil in the browser. The config commands run even when the configuration does not load, so they can repair it.
   - `IDs`: mints ULIDs for new model elements; nil is the system clock and crypto/rand. Tests pass a seeded source (`cli.Options.IDs`), shared by every command in one test or two runs mint the same IDs.
 - `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP and asserts the JSON is identical.
 
@@ -113,6 +116,10 @@ These follow Slaw (`../vibe`) and deli:
 - Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
 - In apply documents null means absent (`decoder.docMapping`); in project files null and absent both read as empty.
 - YAML aliases of lists or mappings are refused at parse (`decoder.scalarAliasesOnly`): reading expands every use, so nested ones are a memory bomb. Never make `deref` follow a collection alias.
+
+## The spec
+
+`spec/` models DomainForge itself. Keep it valid (`TestSpec_IsValidAndCanonical` and CI's `validate --project spec` fail otherwise), change it with the CLI (`--project spec`), and when a slice lands, update its requirement's status (`domainforge req edit REQ-nnn --status done --project spec`) and add the next slice's.
 
 ## Things that are easy to get wrong here
 

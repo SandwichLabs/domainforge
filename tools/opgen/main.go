@@ -32,8 +32,9 @@ func run(root string) error {
 		return err
 	}
 	files := map[string]func([]op) ([]byte, error){
-		"internal/cli/zz_ops_gen.go":   renderCLI,
-		"internal/mcp/zz_tools_gen.go": renderMCP,
+		"internal/cli/zz_ops_gen.go":        renderCLI,
+		"internal/mcp/zz_tools_gen.go":      renderMCP,
+		"internal/core/zz_catalog_gen.json": renderCatalog,
 	}
 	for rel, render := range files {
 		src, err := render(ops)

@@ -1,0 +1,5629 @@
+{
+  "operations": [
+    {
+      "name": "version",
+      "command": "version",
+      "usage": "domainforge version",
+      "tool": "version",
+      "summary": "Print version and build information",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "Info"
+    },
+    {
+      "name": "schema.search",
+      "command": "schema search",
+      "usage": "domainforge schema search <query> [flags]",
+      "tool": "schema_search",
+      "summary": "Search schema.org types and properties",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "query",
+          "property": "query"
+        }
+      ],
+      "flags": [
+        {
+          "name": "limit",
+          "short": "n",
+          "property": "limit",
+          "type": "int",
+          "usage": "maximum number of results (default 10, max 100)"
+        },
+        {
+          "name": "mode",
+          "property": "mode",
+          "type": "string",
+          "usage": "hybrid, keyword or semantic (default hybrid)"
+        },
+        {
+          "name": "for",
+          "property": "for",
+          "type": "string",
+          "usage": "the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "query": {
+            "type": "string",
+            "description": "free-text description of the concept to find"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "maximum number of results (default 10, max 100)"
+          },
+          "mode": {
+            "type": "string",
+            "description": "hybrid, keyword or semantic (default hybrid)"
+          },
+          "for": {
+            "type": "string",
+            "description": "the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it"
+          }
+        },
+        "required": [
+          "query"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "SchemaSearchOut"
+    },
+    {
+      "name": "schema.show",
+      "command": "schema show",
+      "usage": "domainforge schema show <id>",
+      "tool": "schema_show",
+      "summary": "Describe a schema.org type, property or enumeration",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "id",
+          "property": "id"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "schema.org term: schema:Order, Order or https://schema.org/Order"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "SchemaTerm"
+    },
+    {
+      "name": "schema.tree",
+      "command": "schema tree",
+      "usage": "domainforge schema tree <id> [flags]",
+      "tool": "schema_tree",
+      "summary": "Show a schema.org term's ancestors and descendants",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "id",
+          "property": "id"
+        }
+      ],
+      "flags": [
+        {
+          "name": "depth",
+          "short": "d",
+          "property": "depth",
+          "type": "int",
+          "usage": "levels of descendants to include (default 1, max 5)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "schema.org term: schema:Order, Order or https://schema.org/Order"
+          },
+          "depth": {
+            "type": "integer",
+            "description": "levels of descendants to include (default 1, max 5)"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "SchemaTreeOut"
+    },
+    {
+      "name": "db.status",
+      "command": "db status",
+      "usage": "domainforge db status",
+      "tool": "db_status",
+      "summary": "Show installed schema.org databases",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "DBInfo"
+    },
+    {
+      "name": "db.pull",
+      "command": "db pull",
+      "usage": "domainforge db pull [flags]",
+      "tool": "db_pull",
+      "summary": "Download, verify and install the schema.org database",
+      "read_only": false,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "from",
+          "property": "from",
+          "type": "string",
+          "usage": "install from this .db or .db.zst file or URL instead of the manifest"
+        },
+        {
+          "name": "version",
+          "property": "version",
+          "type": "string",
+          "usage": "schema.org version to install (default: the manifest's latest)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "install from this .db or .db.zst file or URL instead of the manifest"
+          },
+          "version": {
+            "type": "string",
+            "description": "schema.org version to install (default: the manifest's latest)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "DBInfo"
+    },
+    {
+      "name": "model.status",
+      "command": "model status",
+      "usage": "domainforge model status",
+      "tool": "model_status",
+      "summary": "Show the embedding model semantic search uses",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "ModelInfo"
+    },
+    {
+      "name": "model.pull",
+      "command": "model pull",
+      "usage": "domainforge model pull",
+      "tool": "model_pull",
+      "summary": "Download the embedding model for a local embeddings server",
+      "read_only": false,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "ModelInfo"
+    },
+    {
+      "name": "init",
+      "command": "init",
+      "usage": "domainforge init <name> [flags]",
+      "tool": "project_init",
+      "summary": "Create a DomainForge project in the project directory",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "name",
+          "property": "name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "namespace",
+          "property": "namespace",
+          "type": "string",
+          "usage": "reverse-DNS namespace, the authority of every meta URI (default: com.example.<name in kebab-case>)"
+        },
+        {
+          "name": "schemaorg-version",
+          "property": "schemaorg_version",
+          "type": "string",
+          "usage": "schema.org release to pin (default: the installed database's, else 30.1)"
+        },
+        {
+          "name": "template",
+          "property": "template",
+          "type": "string",
+          "usage": "what to start from: blank (the default and, for now, the only template)"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the files init would write, without writing them"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "the project's name, e.g. Checkout"
+          },
+          "namespace": {
+            "type": "string",
+            "description": "reverse-DNS namespace, the authority of every meta URI (default: com.example.\u003cname in kebab-case\u003e)"
+          },
+          "schemaorg_version": {
+            "type": "string",
+            "description": "schema.org release to pin (default: the installed database's, else 30.1)"
+          },
+          "template": {
+            "type": "string",
+            "description": "what to start from: blank (the default and, for now, the only template)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the files init would write, without writing them"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "InitOut"
+    },
+    {
+      "name": "validate",
+      "command": "validate",
+      "usage": "domainforge validate",
+      "tool": "validate",
+      "summary": "Check the project model and report problems",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "ValidateOut"
+    },
+    {
+      "name": "export",
+      "command": "export",
+      "usage": "domainforge export",
+      "tool": "model_get",
+      "summary": "Return the whole model as one document, the shape apply reads",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "Document"
+    },
+    {
+      "name": "apply",
+      "command": "apply",
+      "usage": "domainforge apply [flags]",
+      "tool": "model_apply",
+      "summary": "Add and update model elements from one YAML or JSON document; never deletes",
+      "read_only": false,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "file",
+          "short": "f",
+          "property": "document",
+          "type": "string",
+          "usage": "read the YAML or JSON document to apply from this file (- for stdin)",
+          "file": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "report the changes and problems without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "document": {
+            "type": "string",
+            "description": "the YAML or JSON document to apply"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "report the changes and problems without writing"
+          }
+        },
+        "required": [
+          "document"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ApplyOut"
+    },
+    {
+      "name": "fmt",
+      "command": "fmt",
+      "usage": "domainforge fmt [flags]",
+      "tool": "model_fmt",
+      "summary": "Rewrite stale names, assign missing identities and write the files in canonical form",
+      "read_only": false,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing them"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing them"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "FmtOut"
+    },
+    {
+      "name": "context.add",
+      "command": "context add",
+      "usage": "domainforge context add <name> [flags]",
+      "tool": null,
+      "summary": "Add a bounded context",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "name",
+          "property": "name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what the context is for"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the context already exists"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "the context's name, an identifier: Ordering"
+          },
+          "description": {
+            "type": "string",
+            "description": "what the context is for"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the context already exists"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "context.list",
+      "command": "context list",
+      "usage": "domainforge context list",
+      "tool": null,
+      "summary": "List the bounded contexts",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "ContextListOut"
+    },
+    {
+      "name": "context.show",
+      "command": "context show",
+      "usage": "domainforge context show <context>",
+      "tool": null,
+      "summary": "Show a bounded context, its relations and objects",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "context",
+          "property": "context"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "description": "the context's name or meta URI"
+          }
+        },
+        "required": [
+          "context"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ContextShowOut"
+    },
+    {
+      "name": "context.rename",
+      "command": "context rename",
+      "usage": "domainforge context rename <context> <new-name> [flags]",
+      "tool": null,
+      "summary": "Rename a bounded context, moving its directory and rewriting references to it",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "context",
+          "property": "context"
+        },
+        {
+          "name": "new-name",
+          "property": "new_name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "description": "the context to rename"
+          },
+          "new_name": {
+            "type": "string",
+            "description": "its new name"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "context",
+          "new_name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "context.rm",
+      "command": "context rm",
+      "usage": "domainforge context rm <context> [flags]",
+      "tool": null,
+      "summary": "Remove a bounded context and its objects; references to them are reported, not rewritten",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "context",
+          "property": "context"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes and the problems they would leave, without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "description": "the context to remove, with all its objects"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes and the problems they would leave, without writing"
+          }
+        },
+        "required": [
+          "context"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "context.relate",
+      "command": "context relate",
+      "usage": "domainforge context relate <from> <to> [flags]",
+      "tool": null,
+      "summary": "Relate one bounded context to another (or update the relation); declare each side on its own context",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "from",
+          "property": "from"
+        },
+        {
+          "name": "to",
+          "property": "to"
+        }
+      ],
+      "flags": [
+        {
+          "name": "kind",
+          "property": "kind",
+          "type": "string",
+          "usage": "customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership or separate_ways (required for a new relation)"
+        },
+        {
+          "name": "role",
+          "property": "role",
+          "type": "string",
+          "usage": "From's side: upstream or downstream; empty for none"
+        },
+        {
+          "name": "note",
+          "property": "note",
+          "type": "string",
+          "usage": "free text about the relationship"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "the context that declares the relation"
+          },
+          "to": {
+            "type": "string",
+            "description": "the context it relates to"
+          },
+          "kind": {
+            "type": "string",
+            "description": "customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership or separate_ways (required for a new relation)"
+          },
+          "role": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "From's side: upstream or downstream; empty for none"
+          },
+          "note": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "free text about the relationship"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "context.unrelate",
+      "command": "context unrelate",
+      "usage": "domainforge context unrelate <from> <to> [flags]",
+      "tool": null,
+      "summary": "Remove a relation from one bounded context to another",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "from",
+          "property": "from"
+        },
+        {
+          "name": "to",
+          "property": "to"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "from": {
+            "type": "string",
+            "description": "the context that declares the relation"
+          },
+          "to": {
+            "type": "string",
+            "description": "the context it relates to, as written"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "from",
+          "to"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.add",
+      "command": "object add",
+      "usage": "domainforge object add <object> [flags]",
+      "tool": null,
+      "summary": "Add an aggregate, entity, value object, event or service to a context",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        }
+      ],
+      "flags": [
+        {
+          "name": "kind",
+          "property": "kind",
+          "type": "string",
+          "usage": "aggregate, entity, value_object, event or service"
+        },
+        {
+          "name": "aggregate",
+          "property": "aggregate",
+          "type": "string",
+          "usage": "entities: the aggregate in the same context they belong to"
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what the object is"
+        },
+        {
+          "name": "schema",
+          "property": "schema",
+          "type": "string",
+          "usage": "its schema.org type, e.g. schema:Order"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the object already exists"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the new object as Context.Name: Ordering.Order"
+          },
+          "kind": {
+            "type": "string",
+            "description": "aggregate, entity, value_object, event or service"
+          },
+          "aggregate": {
+            "type": "string",
+            "description": "entities: the aggregate in the same context they belong to"
+          },
+          "description": {
+            "type": "string",
+            "description": "what the object is"
+          },
+          "schema": {
+            "type": "string",
+            "description": "its schema.org type, e.g. schema:Order"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the object already exists"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "object",
+          "kind"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.list",
+      "command": "object list",
+      "usage": "domainforge object list [flags]",
+      "tool": null,
+      "summary": "List objects, optionally of one context or kind",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "context",
+          "property": "context",
+          "type": "string",
+          "usage": "only this context's objects"
+        },
+        {
+          "name": "kind",
+          "property": "kind",
+          "type": "string",
+          "usage": "only objects of this kind"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "description": "only this context's objects"
+          },
+          "kind": {
+            "type": "string",
+            "description": "only objects of this kind"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "ObjectListOut"
+    },
+    {
+      "name": "object.show",
+      "command": "object show",
+      "usage": "domainforge object show <object>",
+      "tool": null,
+      "summary": "Show an object: fields, mapping, requirements and references",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object: Context.Object, a bare name unique across contexts, or a meta URI"
+          }
+        },
+        "required": [
+          "object"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ObjectShowOut"
+    },
+    {
+      "name": "object.edit",
+      "command": "object edit",
+      "usage": "domainforge object edit <object> [flags]",
+      "tool": null,
+      "summary": "Change an object's kind, aggregate, description or schema.org type",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        }
+      ],
+      "flags": [
+        {
+          "name": "kind",
+          "property": "kind",
+          "type": "string",
+          "usage": "aggregate, entity, value_object, event or service"
+        },
+        {
+          "name": "aggregate",
+          "property": "aggregate",
+          "type": "string",
+          "usage": "entities: the aggregate they belong to; empty clears"
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what the object is; empty clears"
+        },
+        {
+          "name": "schema",
+          "property": "schema",
+          "type": "string",
+          "usage": "its schema.org type; empty clears"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object: Context.Object"
+          },
+          "kind": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "aggregate, entity, value_object, event or service"
+          },
+          "aggregate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "entities: the aggregate they belong to; empty clears"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what the object is; empty clears"
+          },
+          "schema": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "its schema.org type; empty clears"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "object"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.rename",
+      "command": "object rename",
+      "usage": "domainforge object rename <object> <new-name> [flags]",
+      "tool": null,
+      "summary": "Rename an object, moving its file and rewriting references to it",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        },
+        {
+          "name": "new-name",
+          "property": "new_name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object: Context.Object"
+          },
+          "new_name": {
+            "type": "string",
+            "description": "its new name (to move it to another context, use object mv)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "object",
+          "new_name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.mv",
+      "command": "object mv",
+      "usage": "domainforge object mv <object> <context> [flags]",
+      "tool": null,
+      "summary": "Move an object to another context, rewriting references to and from it",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        },
+        {
+          "name": "context",
+          "property": "context"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object: Context.Object"
+          },
+          "context": {
+            "type": "string",
+            "description": "the context to move it to"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "object",
+          "context"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.rm",
+      "command": "object rm",
+      "usage": "domainforge object rm <object> [flags]",
+      "tool": null,
+      "summary": "Remove an object; references to it are reported, not rewritten",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes and the problems they would leave, without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object: Context.Object"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes and the problems they would leave, without writing"
+          }
+        },
+        "required": [
+          "object"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.field.add",
+      "command": "object field add",
+      "usage": "domainforge object field add <object> <name> <type> [flags]",
+      "tool": null,
+      "summary": "Add a field to an object",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        },
+        {
+          "name": "name",
+          "property": "name"
+        },
+        {
+          "name": "type",
+          "property": "type"
+        }
+      ],
+      "flags": [
+        {
+          "name": "required",
+          "property": "required",
+          "type": "bool",
+          "usage": "the field is required"
+        },
+        {
+          "name": "identity",
+          "property": "identity",
+          "type": "bool",
+          "usage": "the field is the object's identity"
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what the field holds"
+        },
+        {
+          "name": "schema",
+          "property": "schema",
+          "type": "string",
+          "usage": "its schema.org property, e.g. schema:orderDate"
+        },
+        {
+          "name": "custom",
+          "property": "custom",
+          "type": "bool",
+          "usage": "deliberately unmapped to schema.org"
+        },
+        {
+          "name": "enum",
+          "property": "enum",
+          "type": "strings",
+          "usage": "allowed values, comma-separated: draft,placed",
+          "comma_separated": true
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the object already has the field"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object: Context.Object"
+          },
+          "name": {
+            "type": "string",
+            "description": "the field's name, an identifier: placedAt"
+          },
+          "type": {
+            "type": "string",
+            "description": "a primitive (string, text, integer, number, decimal, boolean, date, datetime, duration, uuid, uri, email), an object name, ref X or list T"
+          },
+          "required": {
+            "type": "boolean",
+            "description": "the field is required"
+          },
+          "identity": {
+            "type": "boolean",
+            "description": "the field is the object's identity"
+          },
+          "description": {
+            "type": "string",
+            "description": "what the field holds"
+          },
+          "schema": {
+            "type": "string",
+            "description": "its schema.org property, e.g. schema:orderDate"
+          },
+          "custom": {
+            "type": "boolean",
+            "description": "deliberately unmapped to schema.org"
+          },
+          "enum": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "allowed values, comma-separated: draft,placed"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the object already has the field"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "object",
+          "name",
+          "type"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.field.edit",
+      "command": "object field edit",
+      "usage": "domainforge object field edit <field> [flags]",
+      "tool": null,
+      "summary": "Change a field's type or options",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "field",
+          "property": "field"
+        }
+      ],
+      "flags": [
+        {
+          "name": "type",
+          "property": "type",
+          "type": "string",
+          "usage": "its type"
+        },
+        {
+          "name": "required",
+          "property": "required",
+          "type": "bool",
+          "usage": "whether it is required (false clears)"
+        },
+        {
+          "name": "identity",
+          "property": "identity",
+          "type": "bool",
+          "usage": "whether it is the object's identity (false clears)"
+        },
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what it holds; empty clears"
+        },
+        {
+          "name": "schema",
+          "property": "schema",
+          "type": "string",
+          "usage": "its schema.org property; empty clears"
+        },
+        {
+          "name": "custom",
+          "property": "custom",
+          "type": "bool",
+          "usage": "deliberately unmapped (true also clears the mapping)"
+        },
+        {
+          "name": "enum",
+          "property": "enum",
+          "type": "strings",
+          "usage": "allowed values, comma-separated; empty clears",
+          "comma_separated": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "the field: Context.Object.field"
+          },
+          "type": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "its type"
+          },
+          "required": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "whether it is required (false clears)"
+          },
+          "identity": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "whether it is the object's identity (false clears)"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what it holds; empty clears"
+          },
+          "schema": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "its schema.org property; empty clears"
+          },
+          "custom": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "deliberately unmapped (true also clears the mapping)"
+          },
+          "enum": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "allowed values, comma-separated; empty clears"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.field.rename",
+      "command": "object field rename",
+      "usage": "domainforge object field rename <field> <new-name> [flags]",
+      "tool": null,
+      "summary": "Rename a field, keeping its identity",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "field",
+          "property": "field"
+        },
+        {
+          "name": "new-name",
+          "property": "new_name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "the field: Context.Object.field"
+          },
+          "new_name": {
+            "type": "string",
+            "description": "its new name"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "field",
+          "new_name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.field.mv",
+      "command": "object field mv",
+      "usage": "domainforge object field mv <field> [flags]",
+      "tool": null,
+      "summary": "Reorder a field: put it before or after another field of the same object",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "field",
+          "property": "field"
+        }
+      ],
+      "flags": [
+        {
+          "name": "before",
+          "property": "before",
+          "type": "string",
+          "usage": "put it just before this field of the same object (its name, or Context.Object.field)"
+        },
+        {
+          "name": "after",
+          "property": "after",
+          "type": "string",
+          "usage": "put it just after this field of the same object (its name, or Context.Object.field)"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "the field to move: Context.Object.field"
+          },
+          "before": {
+            "type": "string",
+            "description": "put it just before this field of the same object (its name, or Context.Object.field)"
+          },
+          "after": {
+            "type": "string",
+            "description": "put it just after this field of the same object (its name, or Context.Object.field)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "object.field.rm",
+      "command": "object field rm",
+      "usage": "domainforge object field rm <field> [flags]",
+      "tool": null,
+      "summary": "Remove a field from an object",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "field",
+          "property": "field"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "field": {
+            "type": "string",
+            "description": "the field: Context.Object.field"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "field"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "term.add",
+      "command": "term add",
+      "usage": "domainforge term add <name> [flags]",
+      "tool": null,
+      "summary": "Add a term to the glossary",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "name",
+          "property": "name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "definition",
+          "property": "definition",
+          "type": "string",
+          "usage": "what it means in this domain"
+        },
+        {
+          "name": "synonym",
+          "property": "synonyms",
+          "type": "strings",
+          "usage": "another word for it (repeat the flag for more)",
+          "repeatable": true
+        },
+        {
+          "name": "forbidden",
+          "property": "forbidden",
+          "type": "strings",
+          "usage": "a word not to use for it (repeat the flag for more)",
+          "repeatable": true
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the term already exists"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": "string",
+            "description": "the term, free text: Order, Line Item"
+          },
+          "definition": {
+            "type": "string",
+            "description": "what it means in this domain"
+          },
+          "synonyms": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "another word for it (repeat the flag for more)"
+          },
+          "forbidden": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a word not to use for it (repeat the flag for more)"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the term already exists"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "term.list",
+      "command": "term list",
+      "usage": "domainforge term list",
+      "tool": null,
+      "summary": "List the glossary",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "TermListOut"
+    },
+    {
+      "name": "term.show",
+      "command": "term show",
+      "usage": "domainforge term show <term>",
+      "tool": null,
+      "summary": "Show a glossary term and the objects and fields named like it",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "term",
+          "property": "term"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "the term's name or meta URI"
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "TermShowOut"
+    },
+    {
+      "name": "term.edit",
+      "command": "term edit",
+      "usage": "domainforge term edit <term> [flags]",
+      "tool": null,
+      "summary": "Change a glossary term's definition, synonyms or forbidden words",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "term",
+          "property": "term"
+        }
+      ],
+      "flags": [
+        {
+          "name": "definition",
+          "property": "definition",
+          "type": "string",
+          "usage": "what it means; empty clears"
+        },
+        {
+          "name": "synonym",
+          "property": "synonyms",
+          "type": "strings",
+          "usage": "replace the synonyms (an empty one clears)",
+          "repeatable": true
+        },
+        {
+          "name": "forbidden",
+          "property": "forbidden",
+          "type": "strings",
+          "usage": "replace the forbidden words (an empty one clears)",
+          "repeatable": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "the term's name"
+          },
+          "definition": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what it means; empty clears"
+          },
+          "synonyms": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "replace the synonyms (an empty one clears)"
+          },
+          "forbidden": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "replace the forbidden words (an empty one clears)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "term.rename",
+      "command": "term rename",
+      "usage": "domainforge term rename <term> <new-name> [flags]",
+      "tool": null,
+      "summary": "Rename a glossary term, keeping its identity",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "term",
+          "property": "term"
+        },
+        {
+          "name": "new-name",
+          "property": "new_name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "the term's name"
+          },
+          "new_name": {
+            "type": "string",
+            "description": "its new name"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "term",
+          "new_name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "term.rm",
+      "command": "term rm",
+      "usage": "domainforge term rm <term> [flags]",
+      "tool": null,
+      "summary": "Remove a glossary term",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "term",
+          "property": "term"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "term": {
+            "type": "string",
+            "description": "the term's name"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "term"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "req.add",
+      "command": "req add",
+      "usage": "domainforge req add [flags]",
+      "tool": null,
+      "summary": "Add a requirement; it takes the next REQ-nnn ID",
+      "read_only": false,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "title",
+          "property": "title",
+          "type": "string",
+          "usage": "a short title: Place an order"
+        },
+        {
+          "name": "body",
+          "property": "body",
+          "type": "string",
+          "usage": "the requirement's text"
+        },
+        {
+          "name": "status",
+          "property": "status",
+          "type": "string",
+          "usage": "draft (the default), accepted, done or dropped"
+        },
+        {
+          "name": "acceptance",
+          "property": "acceptance",
+          "type": "strings",
+          "usage": "an acceptance criterion (repeat the flag for more)",
+          "repeatable": true
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when a requirement with this title exists"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "title": {
+            "type": "string",
+            "description": "a short title: Place an order"
+          },
+          "body": {
+            "type": "string",
+            "description": "the requirement's text"
+          },
+          "status": {
+            "type": "string",
+            "description": "draft (the default), accepted, done or dropped"
+          },
+          "acceptance": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "an acceptance criterion (repeat the flag for more)"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when a requirement with this title exists"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "title"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "req.list",
+      "command": "req list",
+      "usage": "domainforge req list [flags]",
+      "tool": null,
+      "summary": "List requirements, optionally of one status",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "status",
+          "property": "status",
+          "type": "string",
+          "usage": "only requirements with this status"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "status": {
+            "type": "string",
+            "description": "only requirements with this status"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "ReqListOut"
+    },
+    {
+      "name": "req.show",
+      "command": "req show",
+      "usage": "domainforge req show <id>",
+      "tool": null,
+      "summary": "Show a requirement and the objects that link it",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "id",
+          "property": "id"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the requirement: REQ-001"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ReqShowOut"
+    },
+    {
+      "name": "req.edit",
+      "command": "req edit",
+      "usage": "domainforge req edit <id> [flags]",
+      "tool": null,
+      "summary": "Change a requirement's title, body, status or acceptance criteria",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "id",
+          "property": "id"
+        }
+      ],
+      "flags": [
+        {
+          "name": "title",
+          "property": "title",
+          "type": "string",
+          "usage": "a short title"
+        },
+        {
+          "name": "body",
+          "property": "body",
+          "type": "string",
+          "usage": "the requirement's text; empty clears"
+        },
+        {
+          "name": "status",
+          "property": "status",
+          "type": "string",
+          "usage": "draft, accepted, done or dropped"
+        },
+        {
+          "name": "acceptance",
+          "property": "acceptance",
+          "type": "strings",
+          "usage": "replace the acceptance criteria (an empty one clears)",
+          "repeatable": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the requirement: REQ-001"
+          },
+          "title": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "a short title"
+          },
+          "body": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the requirement's text; empty clears"
+          },
+          "status": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "draft, accepted, done or dropped"
+          },
+          "acceptance": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "replace the acceptance criteria (an empty one clears)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "req.link",
+      "command": "req link",
+      "usage": "domainforge req link <id> <object> [flags]",
+      "tool": null,
+      "summary": "Link a requirement to the object that realises it",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "id",
+          "property": "id"
+        },
+        {
+          "name": "object",
+          "property": "object"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the requirement: REQ-001"
+          },
+          "object": {
+            "type": "string",
+            "description": "the object: Context.Object"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "id",
+          "object"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "req.unlink",
+      "command": "req unlink",
+      "usage": "domainforge req unlink <id> <object> [flags]",
+      "tool": null,
+      "summary": "Remove an object's link to a requirement",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "id",
+          "property": "id"
+        },
+        {
+          "name": "object",
+          "property": "object"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the requirement: REQ-001"
+          },
+          "object": {
+            "type": "string",
+            "description": "the object: Context.Object"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "id",
+          "object"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "req.rm",
+      "command": "req rm",
+      "usage": "domainforge req rm <id> [flags]",
+      "tool": null,
+      "summary": "Remove a requirement and the objects' links to it",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "id",
+          "property": "id"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "the requirement: REQ-001"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "schema.map",
+      "command": "schema map",
+      "usage": "domainforge schema map <target> <term> [flags]",
+      "tool": "schema_map",
+      "summary": "Map an object to a schema.org type, or a field to a schema.org property",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "target",
+          "property": "target"
+        },
+        {
+          "name": "term",
+          "property": "term"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "the object (Context.Object) or field (Context.Object.field) to map"
+          },
+          "term": {
+            "type": "string",
+            "description": "the schema.org term: a type for an object (schema:Order), a property for a field (schema:orderDate)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "target",
+          "term"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "schema.unmap",
+      "command": "schema unmap",
+      "usage": "domainforge schema unmap <target> [flags]",
+      "tool": "schema_unmap",
+      "summary": "Remove an object's or field's schema.org mapping, optionally marking a field custom (deliberately unmapped)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "target",
+          "property": "target"
+        }
+      ],
+      "flags": [
+        {
+          "name": "custom",
+          "property": "custom",
+          "type": "bool",
+          "usage": "fields: also mark the field custom, deliberately unmapped"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "the object (Context.Object) or field (Context.Object.field) to unmap"
+          },
+          "custom": {
+            "type": "boolean",
+            "description": "fields: also mark the field custom, deliberately unmapped"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "target"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "schema.suggest",
+      "command": "schema suggest",
+      "usage": "domainforge schema suggest <object> [flags]",
+      "tool": "schema_suggest",
+      "summary": "Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "object",
+          "property": "object"
+        }
+      ],
+      "flags": [
+        {
+          "name": "type",
+          "property": "type",
+          "type": "string",
+          "usage": "score the fields against this schema.org type's properties (default: the object's mapping; without one, rank types for the object)"
+        },
+        {
+          "name": "limit",
+          "short": "n",
+          "property": "limit",
+          "type": "int",
+          "usage": "candidates per field (default 3) or types (default 10); at most 50"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object to map: Context.Object"
+          },
+          "type": {
+            "type": "string",
+            "description": "score the fields against this schema.org type's properties (default: the object's mapping; without one, rank types for the object)"
+          },
+          "limit": {
+            "type": "integer",
+            "description": "candidates per field (default 3) or types (default 10); at most 50"
+          }
+        },
+        "required": [
+          "object"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "SchemaSuggestOut"
+    },
+    {
+      "name": "rename",
+      "command": "rename",
+      "usage": "domainforge rename <ref> <new-name> [flags]",
+      "tool": "model_rename",
+      "summary": "Rename a context, object, field or term (or move an object to another context), keeping its identity and rewriting references",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "ref",
+          "property": "ref"
+        },
+        {
+          "name": "new-name",
+          "property": "new_name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "kind",
+          "property": "kind",
+          "type": "string",
+          "usage": "narrow the reference to one kind: context, object, field or term"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "what to rename: Context, Context.Object, Context.Object.field, a term or a meta URI"
+          },
+          "new_name": {
+            "type": "string",
+            "description": "the new name; for an object, Context.Name moves it to another context too"
+          },
+          "kind": {
+            "type": "string",
+            "description": "narrow the reference to one kind: context, object, field or term"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "ref",
+          "new_name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "rm",
+      "command": "rm",
+      "usage": "domainforge rm <ref> [flags]",
+      "tool": "model_rm",
+      "summary": "Remove a context, object, field, term, requirement or relation by reference; needs yes",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "ref",
+          "property": "ref"
+        }
+      ],
+      "flags": [
+        {
+          "name": "kind",
+          "property": "kind",
+          "type": "string",
+          "usage": "narrow the reference to one kind: context, object, field, term, requirement or relation"
+        },
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal; without it nothing is removed and the problems it would leave are listed"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes and the problems they would leave, without writing (needs no yes)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "ref": {
+            "type": "string",
+            "description": "what to remove: Context, Context.Object, Context.Object.field, a term, REQ-nnn, 'From -\u003e To' (a relation) or a meta URI"
+          },
+          "kind": {
+            "type": "string",
+            "description": "narrow the reference to one kind: context, object, field, term, requirement or relation"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal; without it nothing is removed and the problems it would leave are listed"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes and the problems they would leave, without writing (needs no yes)"
+          }
+        },
+        "required": [
+          "ref"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "agent.describe",
+      "command": "agent describe",
+      "usage": "domainforge agent describe [flags]",
+      "tool": null,
+      "summary": "Describe every command for agents: usage, flags, schemas, exit codes",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "op",
+          "property": "op",
+          "type": "string",
+          "usage": "describe only this operation: its name (object.add), command (object add) or MCP tool (model_apply)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "op": {
+            "type": "string",
+            "description": "describe only this operation: its name (object.add), command (object add) or MCP tool (model_apply)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "Catalog"
+    },
+    {
+      "name": "agent.init",
+      "command": "agent init",
+      "usage": "domainforge agent init [flags]",
+      "tool": null,
+      "summary": "Write DomainForge guidance for coding agents into AGENTS.md (and a Claude Code skill)",
+      "read_only": false,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "skill",
+          "property": "skill",
+          "type": "bool",
+          "usage": "also write a Claude Code skill, .claude/skills/domainforge/SKILL.md"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the diff without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "skill": {
+            "type": "boolean",
+            "description": "also write a Claude Code skill, .claude/skills/domainforge/SKILL.md"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the diff without writing"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "AgentInitOut"
+    },
+    {
+      "name": "config.get",
+      "command": "config get",
+      "usage": "domainforge config get <key>",
+      "tool": null,
+      "summary": "Show a config key's resolved value and where it came from",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "key",
+          "property": "key"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "the config key, e.g. embed.url"
+          }
+        },
+        "required": [
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ConfigSetting"
+    },
+    {
+      "name": "config.set",
+      "command": "config set",
+      "usage": "domainforge config set <key> <value> [flags]",
+      "tool": null,
+      "summary": "Set a key in the user config file",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "key",
+          "property": "key"
+        },
+        {
+          "name": "value",
+          "property": "value"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "check the value and report the change without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "key": {
+            "type": "string",
+            "description": "the config key, e.g. embed.url"
+          },
+          "value": {
+            "type": "string",
+            "description": "the value; true or false for a boolean key"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "check the value and report the change without writing"
+          }
+        },
+        "required": [
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ConfigSetOut"
+    },
+    {
+      "name": "config.list",
+      "command": "config list",
+      "usage": "domainforge config list",
+      "tool": null,
+      "summary": "List every config key with its resolved value and source",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "ConfigListOut"
+    },
+    {
+      "name": "config.path",
+      "command": "config path",
+      "usage": "domainforge config path",
+      "tool": null,
+      "summary": "Show the user config file and the project file, and whether each exists",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "ConfigPathOut"
+    }
+  ],
+  "schemas": {
+    "AgentInitOut": {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was written"
+        },
+        "action": {
+          "type": "string",
+          "description": "created, updated, or unchanged when every file was already current"
+        },
+        "files": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "description": "create, update, move or delete"
+              },
+              "path": {
+                "type": "string",
+                "description": "the file, relative to the project root"
+              },
+              "from": {
+                "type": "string",
+                "description": "for a move: the file it replaces"
+              },
+              "added": {
+                "type": "integer",
+                "description": "lines added"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "lines removed"
+              },
+              "diff": {
+                "type": "string",
+                "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none)"
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "added",
+              "removed"
+            ],
+            "additionalProperties": false
+          },
+          "description": "files written, or that would be; empty when nothing changed"
+        },
+        "mcp": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "client": {
+                "type": "string",
+                "description": "the client or config format"
+              },
+              "command": {
+                "type": "string",
+                "description": "a command that registers the server"
+              },
+              "config": {
+                "type": "string",
+                "description": "a config snippet to merge into the client's file"
+              },
+              "file": {
+                "type": "string",
+                "description": "where the snippet usually goes"
+              }
+            },
+            "required": [
+              "client"
+            ],
+            "additionalProperties": false
+          },
+          "description": "how to connect common MCP clients to domainforge mcp (not written anywhere)"
+        }
+      },
+      "required": [
+        "dry_run",
+        "action",
+        "files",
+        "mcp"
+      ],
+      "additionalProperties": false
+    },
+    "ApplyOut": {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was written"
+        },
+        "created": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "elements the document added, e.g. object Ordering.Order"
+        },
+        "updated": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "elements the document changed"
+        },
+        "files": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "description": "create, update, move or delete"
+              },
+              "path": {
+                "type": "string",
+                "description": "the file, relative to the project root"
+              },
+              "from": {
+                "type": "string",
+                "description": "for a move: the file it replaces"
+              },
+              "added": {
+                "type": "integer",
+                "description": "lines added"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "lines removed"
+              },
+              "diff": {
+                "type": "string",
+                "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none)"
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "added",
+              "removed"
+            ],
+            "additionalProperties": false
+          },
+          "description": "files written, or that would be; empty when the project already matches"
+        }
+      },
+      "required": [
+        "dry_run",
+        "created",
+        "updated",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "Catalog": {
+      "type": "object",
+      "properties": {
+        "program": {
+          "type": "string",
+          "description": "the executable: domainforge"
+        },
+        "version": {
+          "type": "string",
+          "description": "the build's version"
+        },
+        "envelope": {
+          "type": "string",
+          "description": "how results are reported"
+        },
+        "global_flags": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the long flag, without dashes"
+              },
+              "short": {
+                "type": "string",
+                "description": "the one-letter form, if any"
+              },
+              "property": {
+                "type": "string",
+                "description": "the input schema property it sets (operation flags)"
+              },
+              "key": {
+                "type": "string",
+                "description": "the config key it sets (global flags)"
+              },
+              "type": {
+                "type": "string",
+                "description": "string, int, bool, number or strings"
+              },
+              "usage": {
+                "type": "string",
+                "description": "what it means"
+              },
+              "repeatable": {
+                "type": "boolean",
+                "description": "strings: give the flag once per value"
+              },
+              "comma_separated": {
+                "type": "boolean",
+                "description": "strings: values may also be comma-separated"
+              },
+              "file": {
+                "type": "boolean",
+                "description": "takes a path, or - for stdin; over MCP the property holds the content itself"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "usage"
+            ],
+            "additionalProperties": false
+          },
+          "description": "flags every command takes"
+        },
+        "exit_codes": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "code": {
+                "type": "integer",
+                "description": "the exit status"
+              },
+              "meaning": {
+                "type": "string",
+                "description": "when it is returned"
+              }
+            },
+            "required": [
+              "code",
+              "meaning"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the process exit codes"
+        },
+        "operations": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the stable operation ID, e.g. object.add"
+              },
+              "command": {
+                "type": "string",
+                "description": "the CLI command path, e.g. object add"
+              },
+              "usage": {
+                "type": "string",
+                "description": "the CLI synopsis"
+              },
+              "tool": {
+                "type": [
+                  "null",
+                  "string"
+                ],
+                "description": "the MCP tool name; null when the operation is CLI only"
+              },
+              "summary": {
+                "type": "string",
+                "description": "what it does"
+              },
+              "read_only": {
+                "type": "boolean",
+                "description": "true when it never changes state"
+              },
+              "destructive": {
+                "type": "boolean",
+                "description": "true when it removes model elements; it needs --yes (yes over MCP)"
+              },
+              "args": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "its placeholder in usage"
+                    },
+                    "property": {
+                      "type": "string",
+                      "description": "the input schema property it sets"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "property"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "positional arguments, in order"
+              },
+              "flags": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "the long flag, without dashes"
+                    },
+                    "short": {
+                      "type": "string",
+                      "description": "the one-letter form, if any"
+                    },
+                    "property": {
+                      "type": "string",
+                      "description": "the input schema property it sets (operation flags)"
+                    },
+                    "key": {
+                      "type": "string",
+                      "description": "the config key it sets (global flags)"
+                    },
+                    "type": {
+                      "type": "string",
+                      "description": "string, int, bool, number or strings"
+                    },
+                    "usage": {
+                      "type": "string",
+                      "description": "what it means"
+                    },
+                    "repeatable": {
+                      "type": "boolean",
+                      "description": "strings: give the flag once per value"
+                    },
+                    "comma_separated": {
+                      "type": "boolean",
+                      "description": "strings: values may also be comma-separated"
+                    },
+                    "file": {
+                      "type": "boolean",
+                      "description": "takes a path, or - for stdin; over MCP the property holds the content itself"
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "type",
+                    "usage"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the command's own flags"
+              },
+              "input_schema": {
+                "description": "the input's JSON Schema, as MCP tools take it"
+              },
+              "output_type": {
+                "type": "string",
+                "description": "the key of the output's JSON Schema in schemas"
+              }
+            },
+            "required": [
+              "name",
+              "command",
+              "usage",
+              "tool",
+              "summary",
+              "read_only",
+              "destructive",
+              "args",
+              "flags",
+              "input_schema",
+              "output_type"
+            ],
+            "additionalProperties": false
+          },
+          "description": "every operation, in table order"
+        },
+        "schemas": {
+          "type": "object",
+          "description": "each output type's JSON Schema (of the envelope's data), by the name operations give as output_type",
+          "additionalProperties": true
+        }
+      },
+      "required": [
+        "program",
+        "version",
+        "envelope",
+        "global_flags",
+        "exit_codes",
+        "operations",
+        "schemas"
+      ],
+      "additionalProperties": false
+    },
+    "ConfigListOut": {
+      "type": "object",
+      "properties": {
+        "settings": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "key": {
+                "type": "string",
+                "description": "the config key, e.g. embed.url"
+              },
+              "value": {
+                "type": "string",
+                "description": "its resolved value; booleans as true or false; embed.url shows only its scheme and host"
+              },
+              "type": {
+                "type": "string",
+                "description": "string or bool"
+              },
+              "source": {
+                "type": "string",
+                "description": "where the value came from: flag, env, project, user or default"
+              },
+              "env": {
+                "type": "string",
+                "description": "the environment variable that sets it"
+              },
+              "user_only": {
+                "type": "boolean",
+                "description": "true when a project's domainforge.yaml may not set it"
+              }
+            },
+            "required": [
+              "key",
+              "value",
+              "type",
+              "source",
+              "env",
+              "user_only"
+            ],
+            "additionalProperties": false
+          },
+          "description": "every config key, in the documented order"
+        }
+      },
+      "required": [
+        "settings"
+      ],
+      "additionalProperties": false
+    },
+    "ConfigPathOut": {
+      "type": "object",
+      "properties": {
+        "user": {
+          "type": "string",
+          "description": "the user config file config set writes"
+        },
+        "user_from": {
+          "type": "string",
+          "description": "how it was chosen: flag (--config), env (DOMAINFORGE_CONFIG) or default"
+        },
+        "user_exists": {
+          "type": "boolean",
+          "description": "whether it exists"
+        },
+        "project": {
+          "type": "string",
+          "description": "the project's domainforge.yaml; empty without a project directory"
+        },
+        "project_exists": {
+          "type": "boolean",
+          "description": "whether it exists"
+        }
+      },
+      "required": [
+        "user",
+        "user_from",
+        "user_exists",
+        "project",
+        "project_exists"
+      ],
+      "additionalProperties": false
+    },
+    "ConfigSetOut": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "the key set"
+        },
+        "value": {
+          "type": "string",
+          "description": "its new value in the user config file (embed.url redacted)"
+        },
+        "previous": {
+          "type": "string",
+          "description": "its previous value in the user config file; empty when it was not set there"
+        },
+        "path": {
+          "type": "string",
+          "description": "the user config file"
+        },
+        "action": {
+          "type": "string",
+          "description": "created (the file was new), updated, or unchanged"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was written"
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "previous",
+        "path",
+        "action",
+        "dry_run"
+      ],
+      "additionalProperties": false
+    },
+    "ConfigSetting": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "the config key, e.g. embed.url"
+        },
+        "value": {
+          "type": "string",
+          "description": "its resolved value; booleans as true or false; embed.url shows only its scheme and host"
+        },
+        "type": {
+          "type": "string",
+          "description": "string or bool"
+        },
+        "source": {
+          "type": "string",
+          "description": "where the value came from: flag, env, project, user or default"
+        },
+        "env": {
+          "type": "string",
+          "description": "the environment variable that sets it"
+        },
+        "user_only": {
+          "type": "boolean",
+          "description": "true when a project's domainforge.yaml may not set it"
+        }
+      },
+      "required": [
+        "key",
+        "value",
+        "type",
+        "source",
+        "env",
+        "user_only"
+      ],
+      "additionalProperties": false
+    },
+    "ContextListOut": {
+      "type": "object",
+      "properties": {
+        "contexts": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the context's name"
+              },
+              "description": {
+                "type": "string",
+                "description": "what it is for"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              },
+              "objects": {
+                "type": "integer",
+                "description": "how many objects it has"
+              },
+              "relations": {
+                "type": "integer",
+                "description": "how many relations it declares"
+              }
+            },
+            "required": [
+              "name",
+              "description",
+              "uri",
+              "objects",
+              "relations"
+            ],
+            "additionalProperties": false
+          },
+          "description": "every context, in directory order"
+        }
+      },
+      "required": [
+        "contexts"
+      ],
+      "additionalProperties": false
+    },
+    "ContextShowOut": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "the context's name"
+        },
+        "description": {
+          "type": "string",
+          "description": "what it is for"
+        },
+        "uri": {
+          "type": "string",
+          "description": "its meta URI"
+        },
+        "file": {
+          "type": "string",
+          "description": "its context.yaml"
+        },
+        "relations": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "the context that declares the relation"
+              },
+              "to": {
+                "type": "string",
+                "description": "the context it relates to, as written"
+              },
+              "kind": {
+                "type": "string",
+                "description": "customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership or separate_ways"
+              },
+              "role": {
+                "type": "string",
+                "description": "From's side: upstream, downstream or empty"
+              },
+              "note": {
+                "type": "string",
+                "description": "free text"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "kind",
+              "role",
+              "note"
+            ],
+            "additionalProperties": false
+          },
+          "description": "relations it declares"
+        },
+        "related_by": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "the context that declares the relation"
+              },
+              "to": {
+                "type": "string",
+                "description": "the context it relates to, as written"
+              },
+              "kind": {
+                "type": "string",
+                "description": "customer_supplier, conformist, anticorruption_layer, shared_kernel, open_host, published_language, partnership or separate_ways"
+              },
+              "role": {
+                "type": "string",
+                "description": "From's side: upstream, downstream or empty"
+              },
+              "note": {
+                "type": "string",
+                "description": "free text"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "kind",
+              "role",
+              "note"
+            ],
+            "additionalProperties": false
+          },
+          "description": "relations other contexts declare to it"
+        },
+        "objects": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "context": {
+                "type": "string",
+                "description": "the context it belongs to"
+              },
+              "name": {
+                "type": "string",
+                "description": "the object's name"
+              },
+              "kind": {
+                "type": "string",
+                "description": "aggregate, entity, value_object, event or service"
+              },
+              "aggregate": {
+                "type": "string",
+                "description": "entities: the aggregate they belong to"
+              },
+              "schema": {
+                "type": "string",
+                "description": "its schema.org mapping, if any"
+              },
+              "fields": {
+                "type": "integer",
+                "description": "how many fields it has"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "context",
+              "name",
+              "kind",
+              "aggregate",
+              "schema",
+              "fields",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "its objects"
+        }
+      },
+      "required": [
+        "name",
+        "description",
+        "uri",
+        "file",
+        "relations",
+        "related_by",
+        "objects"
+      ],
+      "additionalProperties": false
+    },
+    "DBInfo": {
+      "type": "object",
+      "properties": {
+        "dir": {
+          "type": "string",
+          "description": "database cache directory"
+        },
+        "active": {
+          "type": "string",
+          "description": "schema.org version schema commands use; empty when none is installed"
+        },
+        "installed": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "schemaorg_version": {
+                "type": "string",
+                "description": "schema.org release, e.g. 30.1"
+              },
+              "path": {
+                "type": "string",
+                "description": "file on disk"
+              },
+              "bytes": {
+                "type": "integer",
+                "description": "file size"
+              },
+              "model_id": {
+                "type": "string",
+                "description": "embedding model the vectors were built with; empty for keyword-only"
+              },
+              "dims": {
+                "type": "integer",
+                "description": "vector dimensions; 0 for keyword-only"
+              },
+              "built_at": {
+                "type": "string",
+                "description": "build time, RFC 3339"
+              }
+            },
+            "required": [
+              "schemaorg_version",
+              "path",
+              "bytes",
+              "model_id",
+              "dims",
+              "built_at"
+            ],
+            "additionalProperties": false
+          },
+          "description": "installed databases, newest first"
+        }
+      },
+      "required": [
+        "dir",
+        "active",
+        "installed"
+      ],
+      "additionalProperties": false
+    },
+    "Document": {
+      "type": "object",
+      "properties": {
+        "project": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "name": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "namespace": {
+              "type": [
+                "null",
+                "string"
+              ]
+            },
+            "schemaorg_version": {
+              "type": [
+                "null",
+                "string"
+              ]
+            }
+          },
+          "description": "project settings; their presence marks the document as a whole model",
+          "additionalProperties": false
+        },
+        "meta": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "uri": {
+              "type": "string",
+              "description": "the element's meta URI; its fragment is the identity"
+            }
+          },
+          "description": "the project's meta URI",
+          "required": [
+            "uri"
+          ],
+          "additionalProperties": false
+        },
+        "glossary": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "definition": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "synonyms": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "forbidden": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              },
+              "meta": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "uri": {
+                    "type": "string",
+                    "description": "the element's meta URI; its fragment is the identity"
+                  }
+                },
+                "required": [
+                  "uri"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "glossary terms"
+        },
+        "requirements": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "id": {
+                "type": "string"
+              },
+              "title": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "status": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "body": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "acceptance": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                }
+              }
+            },
+            "required": [
+              "id"
+            ],
+            "additionalProperties": false
+          },
+          "description": "requirements"
+        },
+        "contexts": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": [
+              "null",
+              "object"
+            ],
+            "properties": {
+              "name": {
+                "type": "string"
+              },
+              "description": {
+                "type": [
+                  "null",
+                  "string"
+                ]
+              },
+              "relations": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "to": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "role": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "note": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    }
+                  },
+                  "required": [
+                    "to"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "objects": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": [
+                    "null",
+                    "object"
+                  ],
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "aggregate": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "description": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "schema": {
+                      "type": [
+                        "null",
+                        "string"
+                      ]
+                    },
+                    "requirements": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      }
+                    },
+                    "fields": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": [
+                          "null",
+                          "object"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "type": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "required": {
+                            "type": [
+                              "null",
+                              "boolean"
+                            ]
+                          },
+                          "identity": {
+                            "type": [
+                              "null",
+                              "boolean"
+                            ]
+                          },
+                          "description": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "schema": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "custom": {
+                            "type": [
+                              "null",
+                              "boolean"
+                            ]
+                          },
+                          "enum": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": "string"
+                            }
+                          },
+                          "meta": {
+                            "type": [
+                              "null",
+                              "object"
+                            ],
+                            "properties": {
+                              "uri": {
+                                "type": "string",
+                                "description": "the element's meta URI; its fragment is the identity"
+                              }
+                            },
+                            "required": [
+                              "uri"
+                            ],
+                            "additionalProperties": false
+                          }
+                        },
+                        "additionalProperties": false
+                      }
+                    },
+                    "meta": {
+                      "type": [
+                        "null",
+                        "object"
+                      ],
+                      "properties": {
+                        "uri": {
+                          "type": "string",
+                          "description": "the element's meta URI; its fragment is the identity"
+                        }
+                      },
+                      "required": [
+                        "uri"
+                      ],
+                      "additionalProperties": false
+                    }
+                  },
+                  "additionalProperties": false
+                }
+              },
+              "meta": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "uri": {
+                    "type": "string",
+                    "description": "the element's meta URI; its fragment is the identity"
+                  }
+                },
+                "required": [
+                  "uri"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "additionalProperties": false
+          },
+          "description": "bounded contexts, each with its objects"
+        }
+      },
+      "required": [
+        "glossary",
+        "requirements",
+        "contexts"
+      ],
+      "additionalProperties": false
+    },
+    "EditOut": {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was written"
+        },
+        "action": {
+          "type": "string",
+          "description": "created, updated, renamed, moved, removed, or unchanged when the change left the model as it was"
+        },
+        "element": {
+          "type": "string",
+          "description": "the element, as it is named now: object Ordering.Order, field Ordering.Order.total, term Order, requirement REQ-001, context Ordering, relation Ordering -\u003e Payments"
+        },
+        "uri": {
+          "type": "string",
+          "description": "the element's meta URI (empty for a relation; for a removal, the URI it had)"
+        },
+        "element_ref": {
+          "type": "object",
+          "properties": {
+            "kind": {
+              "type": "string",
+              "description": "context, object, field, term, requirement, relation or link"
+            },
+            "label": {
+              "type": "string",
+              "description": "how it is shown: object Ordering.Order"
+            },
+            "uri": {
+              "type": "string",
+              "description": "its meta URI; empty for a relation or link"
+            },
+            "paths": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "string"
+              },
+              "description": "the project files that hold it"
+            }
+          },
+          "description": "the element, structured: kind, label, URI and the files that hold it",
+          "required": [
+            "kind",
+            "label",
+            "uri",
+            "paths"
+          ],
+          "additionalProperties": false
+        },
+        "also": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "other elements the write changed or removed with this one, or whose references to it it rewrote (rename, move) or broke (rm)"
+        },
+        "also_refs": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "context, object, field, term, requirement, relation or link"
+              },
+              "label": {
+                "type": "string",
+                "description": "how it is shown: object Ordering.Order"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI; empty for a relation or link"
+              },
+              "paths": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "the project files that hold it"
+              }
+            },
+            "required": [
+              "kind",
+              "label",
+              "uri",
+              "paths"
+            ],
+            "additionalProperties": false
+          },
+          "description": "also, structured"
+        },
+        "files": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "description": "create, update, move or delete"
+              },
+              "path": {
+                "type": "string",
+                "description": "the file, relative to the project root"
+              },
+              "from": {
+                "type": "string",
+                "description": "for a move: the file it replaces"
+              },
+              "added": {
+                "type": "integer",
+                "description": "lines added"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "lines removed"
+              },
+              "diff": {
+                "type": "string",
+                "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none)"
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "added",
+              "removed"
+            ],
+            "additionalProperties": false
+          },
+          "description": "files written, or that would be; only the files this change touches"
+        },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "errors": {
+              "type": "integer",
+              "description": "error-severity problems"
+            },
+            "warnings": {
+              "type": "integer",
+              "description": "warnings"
+            },
+            "info": {
+              "type": "integer",
+              "description": "informational findings"
+            }
+          },
+          "description": "every problem in the model after the write, by severity (problems lists only those this write introduced)",
+          "required": [
+            "errors",
+            "warnings",
+            "info"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "dry_run",
+        "action",
+        "element",
+        "uri",
+        "element_ref",
+        "also",
+        "also_refs",
+        "files",
+        "totals"
+      ],
+      "additionalProperties": false
+    },
+    "FmtOut": {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was written"
+        },
+        "renamed": {
+          "type": "integer",
+          "description": "stale names rewritten (references to elements renamed by hand)"
+        },
+        "files": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "description": "create, update, move or delete"
+              },
+              "path": {
+                "type": "string",
+                "description": "the file, relative to the project root"
+              },
+              "from": {
+                "type": "string",
+                "description": "for a move: the file it replaces"
+              },
+              "added": {
+                "type": "integer",
+                "description": "lines added"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "lines removed"
+              },
+              "diff": {
+                "type": "string",
+                "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none)"
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "added",
+              "removed"
+            ],
+            "additionalProperties": false
+          },
+          "description": "files written, or that would be; empty when the project is already formatted"
+        }
+      },
+      "required": [
+        "dry_run",
+        "renamed",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "Info": {
+      "type": "object",
+      "properties": {
+        "version": {
+          "type": "string",
+          "description": "release version, or dev"
+        },
+        "commit": {
+          "type": "string",
+          "description": "git commit the binary was built from"
+        },
+        "date": {
+          "type": "string",
+          "description": "build time, UTC RFC 3339"
+        },
+        "go_version": {
+          "type": "string",
+          "description": "Go toolchain version"
+        },
+        "platform": {
+          "type": "string",
+          "description": "GOOS/GOARCH"
+        }
+      },
+      "required": [
+        "version",
+        "commit",
+        "date",
+        "go_version",
+        "platform"
+      ],
+      "additionalProperties": false
+    },
+    "InitOut": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "the project's name"
+        },
+        "namespace": {
+          "type": "string",
+          "description": "the URI authority"
+        },
+        "schemaorg_version": {
+          "type": "string",
+          "description": "the pinned schema.org release"
+        },
+        "uri": {
+          "type": "string",
+          "description": "the project's meta URI"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was written"
+        },
+        "files": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "description": "create, update, move or delete"
+              },
+              "path": {
+                "type": "string",
+                "description": "the file, relative to the project root"
+              },
+              "from": {
+                "type": "string",
+                "description": "for a move: the file it replaces"
+              },
+              "added": {
+                "type": "integer",
+                "description": "lines added"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "lines removed"
+              },
+              "diff": {
+                "type": "string",
+                "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none)"
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "added",
+              "removed"
+            ],
+            "additionalProperties": false
+          },
+          "description": "files written, or that would be"
+        }
+      },
+      "required": [
+        "name",
+        "namespace",
+        "schemaorg_version",
+        "uri",
+        "dry_run",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "ModelInfo": {
+      "type": "object",
+      "properties": {
+        "provider": {
+          "type": "string",
+          "description": "embed.provider: openai or none"
+        },
+        "server": {
+          "type": "string",
+          "description": "scheme and host of embed.url (the path and any credentials are not shown); empty means keyword search only"
+        },
+        "check": {
+          "type": "string",
+          "description": "whether the server's vectors match the database: ok, or why semantic search is off"
+        },
+        "similarity": {
+          "type": "number",
+          "description": "cosine similarity of the server's vector for a stored term to the database's; 0.95 or more passes"
+        },
+        "id": {
+          "type": "string",
+          "description": "model the active database needs; empty when no database is installed"
+        },
+        "dims": {
+          "type": "integer",
+          "description": "vector dimensions"
+        },
+        "path": {
+          "type": "string",
+          "description": "where model pull saves the GGUF, for a local server to load"
+        },
+        "installed": {
+          "type": "boolean",
+          "description": "the model file is present and verified"
+        },
+        "bytes": {
+          "type": "integer",
+          "description": "model file size, or download size when not installed"
+        }
+      },
+      "required": [
+        "provider",
+        "server",
+        "check",
+        "similarity",
+        "id",
+        "dims",
+        "path",
+        "installed",
+        "bytes"
+      ],
+      "additionalProperties": false
+    },
+    "ObjectListOut": {
+      "type": "object",
+      "properties": {
+        "objects": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "context": {
+                "type": "string",
+                "description": "the context it belongs to"
+              },
+              "name": {
+                "type": "string",
+                "description": "the object's name"
+              },
+              "kind": {
+                "type": "string",
+                "description": "aggregate, entity, value_object, event or service"
+              },
+              "aggregate": {
+                "type": "string",
+                "description": "entities: the aggregate they belong to"
+              },
+              "schema": {
+                "type": "string",
+                "description": "its schema.org mapping, if any"
+              },
+              "fields": {
+                "type": "integer",
+                "description": "how many fields it has"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "context",
+              "name",
+              "kind",
+              "aggregate",
+              "schema",
+              "fields",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "objects, by context in directory order"
+        }
+      },
+      "required": [
+        "objects"
+      ],
+      "additionalProperties": false
+    },
+    "ObjectShowOut": {
+      "type": "object",
+      "properties": {
+        "context": {
+          "type": "string",
+          "description": "the context it belongs to"
+        },
+        "name": {
+          "type": "string",
+          "description": "the object's name"
+        },
+        "kind": {
+          "type": "string",
+          "description": "aggregate, entity, value_object, event or service"
+        },
+        "aggregate": {
+          "type": "string",
+          "description": "entities: the aggregate they belong to"
+        },
+        "description": {
+          "type": "string",
+          "description": "what it is"
+        },
+        "schema": {
+          "type": "string",
+          "description": "its schema.org type, if mapped"
+        },
+        "requirements": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "requirements it links"
+        },
+        "fields": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the field's name"
+              },
+              "type": {
+                "type": "string",
+                "description": "its type: a primitive, an object name, ref X or list T"
+              },
+              "required": {
+                "type": "boolean",
+                "description": "whether it is required"
+              },
+              "identity": {
+                "type": "boolean",
+                "description": "whether it is the object's identity"
+              },
+              "description": {
+                "type": "string",
+                "description": "what it holds"
+              },
+              "schema": {
+                "type": "string",
+                "description": "its schema.org property, if mapped"
+              },
+              "custom": {
+                "type": "boolean",
+                "description": "deliberately unmapped"
+              },
+              "enum": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "allowed values, if any"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "name",
+              "type",
+              "required",
+              "identity",
+              "description",
+              "schema",
+              "custom",
+              "enum",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "its fields, in order"
+        },
+        "references": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "the referring element, e.g. field Ordering.Order.customer"
+              },
+              "to": {
+                "type": "string",
+                "description": "the element referred to, e.g. object Ordering.Customer"
+              },
+              "text": {
+                "type": "string",
+                "description": "what it writes: a field type, aggregate: name, relation target or requirement ID"
+              },
+              "uri": {
+                "type": "string",
+                "description": "the referring element's meta URI"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "description": "objects it refers to (aggregate, field types)"
+        },
+        "referenced_by": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "the referring element, e.g. field Ordering.Order.customer"
+              },
+              "to": {
+                "type": "string",
+                "description": "the element referred to, e.g. object Ordering.Customer"
+              },
+              "text": {
+                "type": "string",
+                "description": "what it writes: a field type, aggregate: name, relation target or requirement ID"
+              },
+              "uri": {
+                "type": "string",
+                "description": "the referring element's meta URI"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "description": "fields and objects that refer to it"
+        },
+        "uri": {
+          "type": "string",
+          "description": "its meta URI"
+        },
+        "file": {
+          "type": "string",
+          "description": "its file"
+        }
+      },
+      "required": [
+        "context",
+        "name",
+        "kind",
+        "aggregate",
+        "description",
+        "schema",
+        "requirements",
+        "fields",
+        "references",
+        "referenced_by",
+        "uri",
+        "file"
+      ],
+      "additionalProperties": false
+    },
+    "ReqListOut": {
+      "type": "object",
+      "properties": {
+        "requirements": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "its ID: REQ-001"
+              },
+              "title": {
+                "type": "string",
+                "description": "a short title"
+              },
+              "status": {
+                "type": "string",
+                "description": "draft, accepted, done or dropped"
+              },
+              "body": {
+                "type": "string",
+                "description": "the requirement's text"
+              },
+              "acceptance": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "acceptance criteria"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "id",
+              "title",
+              "status",
+              "body",
+              "acceptance",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "requirements, in file order"
+        }
+      },
+      "required": [
+        "requirements"
+      ],
+      "additionalProperties": false
+    },
+    "ReqShowOut": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "its ID: REQ-001"
+        },
+        "title": {
+          "type": "string",
+          "description": "a short title"
+        },
+        "status": {
+          "type": "string",
+          "description": "draft, accepted, done or dropped"
+        },
+        "body": {
+          "type": "string",
+          "description": "the requirement's text"
+        },
+        "acceptance": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "acceptance criteria"
+        },
+        "uri": {
+          "type": "string",
+          "description": "its meta URI"
+        },
+        "linked_by": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "string",
+                "description": "the referring element, e.g. field Ordering.Order.customer"
+              },
+              "to": {
+                "type": "string",
+                "description": "the element referred to, e.g. object Ordering.Customer"
+              },
+              "text": {
+                "type": "string",
+                "description": "what it writes: a field type, aggregate: name, relation target or requirement ID"
+              },
+              "uri": {
+                "type": "string",
+                "description": "the referring element's meta URI"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "text"
+            ],
+            "additionalProperties": false
+          },
+          "description": "objects that link it"
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "status",
+        "body",
+        "acceptance",
+        "uri",
+        "linked_by"
+      ],
+      "additionalProperties": false
+    },
+    "SchemaSearchOut": {
+      "type": "object",
+      "properties": {
+        "mode": {
+          "type": "string",
+          "description": "the search mode actually used"
+        },
+        "for": {
+          "type": "string",
+          "description": "the object or field the search is for, as given"
+        },
+        "results": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "schema.org term, e.g. schema:Order"
+              },
+              "kind": {
+                "type": "string",
+                "description": "type, property or enumeration"
+              },
+              "label": {
+                "type": "string",
+                "description": "human-readable label"
+              },
+              "score": {
+                "type": "number",
+                "description": "fused relevance, 0 to 1: 1 means ranked first by every search that ran"
+              },
+              "signals": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "why it matched: exact (label equals the query), keyword, semantic"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label",
+              "score",
+              "signals"
+            ],
+            "additionalProperties": false
+          },
+          "description": "matches, best first"
+        }
+      },
+      "required": [
+        "mode",
+        "results"
+      ],
+      "additionalProperties": false
+    },
+    "SchemaSuggestOut": {
+      "type": "object",
+      "properties": {
+        "for": {
+          "type": "string",
+          "description": "the object: Context.Object"
+        },
+        "schema": {
+          "type": "string",
+          "description": "the object's current mapping, if any"
+        },
+        "type": {
+          "type": "string",
+          "description": "the type whose properties the fields were scored against; empty when ranking types"
+        },
+        "mode": {
+          "type": "string",
+          "description": "hybrid when embeddings were used, keyword when not"
+        },
+        "types": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "schema.org term, e.g. schema:Order"
+              },
+              "kind": {
+                "type": "string",
+                "description": "type, property or enumeration"
+              },
+              "label": {
+                "type": "string",
+                "description": "human-readable label"
+              },
+              "score": {
+                "type": "number",
+                "description": "fused relevance, 0 to 1: 1 means ranked first by every search that ran"
+              },
+              "signals": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "why it matched: exact (label equals the query), keyword, semantic"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label",
+              "score",
+              "signals"
+            ],
+            "additionalProperties": false
+          },
+          "description": "without a type: schema.org types for the object, best first"
+        },
+        "fields": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "field": {
+                "type": "string",
+                "description": "the field's name"
+              },
+              "type": {
+                "type": "string",
+                "description": "its type"
+              },
+              "schema": {
+                "type": "string",
+                "description": "its current mapping, if any"
+              },
+              "custom": {
+                "type": "boolean",
+                "description": "marked deliberately unmapped"
+              },
+              "identity": {
+                "type": "boolean",
+                "description": "the object's identity field: only identifier properties are candidates"
+              },
+              "candidates": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "the property: schema:orderDate"
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "its label"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "the type that defines it: the type itself or an ancestor"
+                    },
+                    "range": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "types its values take"
+                    },
+                    "score": {
+                      "type": "number",
+                      "description": "confidence, 0 to 1"
+                    },
+                    "name": {
+                      "type": "number",
+                      "description": "the name and description part of the score, 0 to 1"
+                    },
+                    "semantic": {
+                      "type": "number",
+                      "description": "the embedding part of the score, 0 to 1 (0 when mode is keyword)"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "from",
+                    "range",
+                    "score",
+                    "name",
+                    "semantic"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the best properties, best first"
+              }
+            },
+            "required": [
+              "field",
+              "type",
+              "schema",
+              "custom",
+              "identity",
+              "candidates"
+            ],
+            "additionalProperties": false
+          },
+          "description": "with a type: each field's best properties"
+        }
+      },
+      "required": [
+        "for",
+        "schema",
+        "type",
+        "mode",
+        "types",
+        "fields"
+      ],
+      "additionalProperties": false
+    },
+    "SchemaTerm": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string",
+          "description": "schema.org term, e.g. schema:Order"
+        },
+        "kind": {
+          "type": "string",
+          "description": "type, property, enumeration, member or datatype"
+        },
+        "label": {
+          "type": "string",
+          "description": "human-readable label"
+        },
+        "description": {
+          "type": "string",
+          "description": "schema.org's description, as plain text"
+        },
+        "section": {
+          "type": "string",
+          "description": "core, pending, or the extension that defines it"
+        },
+        "superseded_by": {
+          "type": "string",
+          "description": "the term to use instead, if this one is superseded"
+        },
+        "parents": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "schema.org term, e.g. schema:Order"
+              },
+              "kind": {
+                "type": "string",
+                "description": "type, property, enumeration, member or datatype"
+              },
+              "label": {
+                "type": "string",
+                "description": "human-readable label"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "description": "supertypes, superproperties, or a member's enumeration"
+        },
+        "properties": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "schema.org property, e.g. schema:orderedItem"
+              },
+              "label": {
+                "type": "string",
+                "description": "human-readable label"
+              },
+              "range": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "types the property's values may take"
+              }
+            },
+            "required": [
+              "id",
+              "label",
+              "range"
+            ],
+            "additionalProperties": false
+          },
+          "description": "types: properties defined directly on this type"
+        },
+        "inherited": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "object",
+                "properties": {
+                  "id": {
+                    "type": "string",
+                    "description": "schema.org term, e.g. schema:Order"
+                  },
+                  "kind": {
+                    "type": "string",
+                    "description": "type, property, enumeration, member or datatype"
+                  },
+                  "label": {
+                    "type": "string",
+                    "description": "human-readable label"
+                  }
+                },
+                "description": "the ancestor that defines them",
+                "required": [
+                  "id",
+                  "kind",
+                  "label"
+                ],
+                "additionalProperties": false
+              },
+              "properties": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "id": {
+                      "type": "string",
+                      "description": "schema.org property, e.g. schema:orderedItem"
+                    },
+                    "label": {
+                      "type": "string",
+                      "description": "human-readable label"
+                    },
+                    "range": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "types the property's values may take"
+                    }
+                  },
+                  "required": [
+                    "id",
+                    "label",
+                    "range"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "properties defined on that ancestor"
+              }
+            },
+            "required": [
+              "from",
+              "properties"
+            ],
+            "additionalProperties": false
+          },
+          "description": "types: properties inherited from each ancestor, nearest first"
+        },
+        "members": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "schema.org term, e.g. schema:Order"
+              },
+              "kind": {
+                "type": "string",
+                "description": "type, property, enumeration, member or datatype"
+              },
+              "label": {
+                "type": "string",
+                "description": "human-readable label"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "description": "enumerations: the allowed values"
+        },
+        "domain": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "schema.org term, e.g. schema:Order"
+              },
+              "kind": {
+                "type": "string",
+                "description": "type, property, enumeration, member or datatype"
+              },
+              "label": {
+                "type": "string",
+                "description": "human-readable label"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "description": "properties: types that may have this property"
+        },
+        "range": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "schema.org term, e.g. schema:Order"
+              },
+              "kind": {
+                "type": "string",
+                "description": "type, property, enumeration, member or datatype"
+              },
+              "label": {
+                "type": "string",
+                "description": "human-readable label"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label"
+            ],
+            "additionalProperties": false
+          },
+          "description": "properties: types its values may take"
+        }
+      },
+      "required": [
+        "id",
+        "kind",
+        "label",
+        "description",
+        "section",
+        "superseded_by",
+        "parents",
+        "properties",
+        "inherited",
+        "members",
+        "domain",
+        "range"
+      ],
+      "additionalProperties": false
+    },
+    "SchemaTreeOut": {
+      "type": "object",
+      "properties": {
+        "term": {
+          "type": "object",
+          "properties": {
+            "id": {
+              "type": "string",
+              "description": "schema.org term, e.g. schema:Order"
+            },
+            "kind": {
+              "type": "string",
+              "description": "type, property, enumeration, member or datatype"
+            },
+            "label": {
+              "type": "string",
+              "description": "human-readable label"
+            }
+          },
+          "description": "the term asked about",
+          "required": [
+            "id",
+            "kind",
+            "label"
+          ],
+          "additionalProperties": false
+        },
+        "ancestors": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "schema.org term, e.g. schema:Order"
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "type, property, enumeration, member or datatype"
+                },
+                "label": {
+                  "type": "string",
+                  "description": "human-readable label"
+                }
+              },
+              "required": [
+                "id",
+                "kind",
+                "label"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "description": "each path from the root (schema:Thing) down to the term's parent"
+        },
+        "descendants": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "id": {
+                "type": "string",
+                "description": "schema.org term, e.g. schema:Order"
+              },
+              "kind": {
+                "type": "string",
+                "description": "type, property, enumeration, member or datatype"
+              },
+              "label": {
+                "type": "string",
+                "description": "human-readable label"
+              },
+              "parent": {
+                "type": "string",
+                "description": "the term this one is directly under"
+              },
+              "depth": {
+                "type": "integer",
+                "description": "1 for direct children, 2 for grandchildren, and so on"
+              }
+            },
+            "required": [
+              "id",
+              "kind",
+              "label",
+              "parent",
+              "depth"
+            ],
+            "additionalProperties": false
+          },
+          "description": "subtypes, subproperties or members to the requested depth, depth first, each level sorted by label"
+        }
+      },
+      "required": [
+        "term",
+        "ancestors",
+        "descendants"
+      ],
+      "additionalProperties": false
+    },
+    "TermListOut": {
+      "type": "object",
+      "properties": {
+        "terms": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the term"
+              },
+              "definition": {
+                "type": "string",
+                "description": "what it means in this domain"
+              },
+              "synonyms": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "other words for it"
+              },
+              "forbidden": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "words not to use for it; validate flags objects and fields named so"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              }
+            },
+            "required": [
+              "name",
+              "definition",
+              "synonyms",
+              "forbidden",
+              "uri"
+            ],
+            "additionalProperties": false
+          },
+          "description": "every term, in glossary order"
+        }
+      },
+      "required": [
+        "terms"
+      ],
+      "additionalProperties": false
+    },
+    "TermShowOut": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string",
+          "description": "the term"
+        },
+        "definition": {
+          "type": "string",
+          "description": "what it means in this domain"
+        },
+        "synonyms": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "other words for it"
+        },
+        "forbidden": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "words not to use for it; validate flags objects and fields named so"
+        },
+        "uri": {
+          "type": "string",
+          "description": "its meta URI"
+        },
+        "used_by": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "objects and fields named like the term or one of its synonyms (case-insensitive)"
+        },
+        "forbidden_uses": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "objects and fields named like one of its forbidden words"
+        }
+      },
+      "required": [
+        "name",
+        "definition",
+        "synonyms",
+        "forbidden",
+        "uri",
+        "used_by",
+        "forbidden_uses"
+      ],
+      "additionalProperties": false
+    },
+    "ValidateOut": {
+      "type": "object",
+      "properties": {
+        "files": {
+          "type": "integer",
+          "description": "project files checked"
+        },
+        "errors": {
+          "type": "integer",
+          "description": "error-severity problems"
+        },
+        "warnings": {
+          "type": "integer",
+          "description": "warnings"
+        },
+        "info": {
+          "type": "integer",
+          "description": "informational findings"
+        }
+      },
+      "required": [
+        "files",
+        "errors",
+        "warnings",
+        "info"
+      ],
+      "additionalProperties": false
+    }
+  }
+}

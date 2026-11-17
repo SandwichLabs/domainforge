@@ -1,0 +1,40 @@
+name: SchemaDatabase
+kind: aggregate
+description: One schema.org release with its full-text index and stored vectors.
+schema: schema:Dataset
+requirements: [REQ-001, REQ-012]
+fields:
+  - name: sha256
+    type: string
+    identity: true
+    description: the file is named by it
+    custom: true
+  - name: schemaorgVersion
+    type: string
+    required: true
+    schema: schema:version
+  - name: modelId
+    type: string
+    description: the embedding model the vectors were built with
+    custom: true
+  - name: dims
+    type: integer
+    custom: true
+  - name: builtAt
+    type: datetime
+    schema: schema:dateCreated
+  - name: terms
+    type: list SchemaTerm
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/schema/SchemaDatabase#01M7NJCZBBXDJF8N9P7YAGTEZF
+  fields:
+    sha256: df://dev.sandwichlabs.domainforge/schema/SchemaDatabase/sha256#01M7NJCZBBFTENNV07NZNZH0XA
+    schemaorgVersion: df://dev.sandwichlabs.domainforge/schema/SchemaDatabase/schemaorgVersion#01M7NJCZBBZJ6DK1X48S5PGMRN
+    modelId: df://dev.sandwichlabs.domainforge/schema/SchemaDatabase/modelId#01M7NJCZBBRK2BQ6BT723E162B
+    dims: df://dev.sandwichlabs.domainforge/schema/SchemaDatabase/dims#01M7NJCZBBZKZPJYVQX5K9AWZ9
+    builtAt: df://dev.sandwichlabs.domainforge/schema/SchemaDatabase/builtAt#01M7NJCZBB5XJZTYAQ6W0S0JZ0
+    terms: df://dev.sandwichlabs.domainforge/schema/SchemaDatabase/terms#01M7NJCZBBAK70RH32ZR2X5RAX
+  refs:
+    SchemaTerm: df://dev.sandwichlabs.domainforge/schema/SchemaTerm#01M7NJCZBBJV8PS2X5Z542HHBX
+    REQ-001: df://dev.sandwichlabs.domainforge/requirements/REQ-001
+    REQ-012: df://dev.sandwichlabs.domainforge/requirements/REQ-012

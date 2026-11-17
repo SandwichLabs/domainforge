@@ -197,7 +197,7 @@ func mergeProjectFile(v *viper.Viper, path string) error {
 	for _, k := range UserOnlyKeys {
 		if probe.IsSet(k) {
 			return invalid(fmt.Sprintf("%s cannot be set in a project file (%s); set it in your user config or as %s",
-				k, path, EnvPrefix+"_"+strings.ToUpper(strings.ReplaceAll(k, ".", "_"))))
+				k, path, EnvVar(k)))
 		}
 	}
 	v.SetConfigFile(path)
@@ -212,26 +212,40 @@ func mergeProjectFile(v *viper.Viper, path string) error {
 var UserOnlyKeys = []string{"embed.url", "embed.api_key_env"}
 
 func (c Config) validate() error {
-	checks := []struct {
-		key, val string
-		allowed  []string
-	}{
-		{"output", c.Output, []string{OutputText, OutputJSON, OutputYAML}},
-		{"embed.provider", c.Embed.Provider, []string{"openai", "none"}},
-		{"tui.theme", c.TUI.Theme, []string{"auto", "dark", "light", "high-contrast", "mono"}},
-	}
-	for _, ck := range checks {
-		if !slices.Contains(ck.allowed, ck.val) {
-			return invalid(fmt.Sprintf("%s must be one of %s, got %q",
-				ck.key, strings.Join(ck.allowed, ", "), ck.val))
+	for _, kv := range [][2]string{
+		{"output", c.Output}, {"embed.provider", c.Embed.Provider}, {"tui.theme", c.TUI.Theme},
+	} {
+		if err := checkAllowed(kv[0], kv[1]); err != nil {
+			return err
 		}
+	}
+	return nil
+}
+
+// allowed lists the values a key may take; keys not listed take any value
+// of their type.
+func allowed(key string) []string {
+	switch key {
+	case "output":
+		return []string{OutputText, OutputJSON, OutputYAML}
+	case "embed.provider":
+		return []string{"openai", "none"}
+	case "tui.theme":
+		return []string{"auto", "dark", "light", "high-contrast", "mono"}
+	}
+	return nil
+}
+
+func checkAllowed(key, val string) error {
+	if vs := allowed(key); vs != nil && !slices.Contains(vs, val) {
+		return invalid(fmt.Sprintf("%s must be one of %s, got %q", key, strings.Join(vs, ", "), val))
 	}
 	return nil
 }
 
 func invalid(msg string) error {
 	return contract.Fail(contract.ExitUsage, "config.invalid", msg,
-		"check --config or "+ConfigEnv+", "+filepath.Join(ConfigDir(), "config.yaml")+", the project's "+ProjectFile+" and any "+EnvPrefix+"_* variables")
+		"domainforge config path")
 }
 
 // ConfigDir is $XDG_CONFIG_HOME/domainforge, else ~/.config/domainforge, on

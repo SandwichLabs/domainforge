@@ -1,0 +1,36 @@
+name: SchemaTerm
+kind: entity
+aggregate: SchemaDatabase
+description: A schema.org type, property, enumeration, member or data type.
+schema: schema:DefinedTerm
+fields:
+  - name: id
+    type: string
+    identity: true
+    description: a CURIE, e.g. schema:Order
+    schema: schema:termCode
+  - name: kind
+    type: string
+    required: true
+    custom: true
+    enum: [type, property, enumeration, member, datatype]
+  - name: label
+    type: string
+    required: true
+    schema: schema:name
+  - name: description
+    type: text
+    schema: schema:description
+  - name: supersededBy
+    type: string
+    custom: true
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/schema/SchemaTerm#01M7NJCZBBJV8PS2X5Z542HHBX
+  fields:
+    id: df://dev.sandwichlabs.domainforge/schema/SchemaTerm/id#01M7NJCZBBRMBJ3WK79J771TQR
+    kind: df://dev.sandwichlabs.domainforge/schema/SchemaTerm/kind#01M7NJCZBB654HMS564Q07J5SB
+    label: df://dev.sandwichlabs.domainforge/schema/SchemaTerm/label#01M7NJCZBBFB43VYXHNZS0G2NQ
+    description: df://dev.sandwichlabs.domainforge/schema/SchemaTerm/description#01M7NJCZBBVHYJMDB4M0CJVGFK
+    supersededBy: df://dev.sandwichlabs.domainforge/schema/SchemaTerm/supersededBy#01M7NJCZBB423R07G44P46W56M
+  refs:
+    SchemaDatabase: df://dev.sandwichlabs.domainforge/schema/SchemaDatabase#01M7NJCZBBXDJF8N9P7YAGTEZF

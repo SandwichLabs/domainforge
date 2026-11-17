@@ -1,0 +1,22 @@
+name: Mapping
+kind: value_object
+description: The schema.org term an object or field stands for.
+fields:
+  - name: element
+    type: Modelling.MetaURI
+    required: true
+  - name: term
+    type: string
+    required: true
+    description: a CURIE
+  - name: custom
+    type: boolean
+    description: deliberately unmapped
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/schema/Mapping#01M7NJCZBBN2FWFM4X00VGDP8X
+  fields:
+    element: df://dev.sandwichlabs.domainforge/schema/Mapping/element#01M7NJCZBB9DXZE7ZFM99P5GA1
+    term: df://dev.sandwichlabs.domainforge/schema/Mapping/term#01M7NJCZBBR4E0KPPJTSGJEVA6
+    custom: df://dev.sandwichlabs.domainforge/schema/Mapping/custom#01M7NJCZBBGV07WERTWGK58MCT
+  refs:
+    Modelling.MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN

@@ -46,11 +46,13 @@ func Serve(ctx context.Context, d core.Deps, r io.ReadCloser, w io.WriteCloser) 
 // contract.Envelope the CLI prints with --json; a failed operation still
 // returns its envelope, with IsError set.
 func addTool[In, Out any](s *mcp.Server, d core.Deps, op core.Op[In, Out]) {
-	tool := &mcp.Tool{
-		Name:        op.Tool,
-		Description: op.Summary,
-		Annotations: &mcp.ToolAnnotations{ReadOnlyHint: op.ReadOnly},
+	ann := &mcp.ToolAnnotations{ReadOnlyHint: op.ReadOnly}
+	if !op.ReadOnly {
+		// The spec's default for a write is destructive; say which are.
+		destructive := op.Destructive
+		ann.DestructiveHint = &destructive
 	}
+	tool := &mcp.Tool{Name: op.Tool, Description: op.Summary, Annotations: ann}
 	mcp.AddTool(s, tool, func(ctx context.Context, _ *mcp.CallToolRequest, in In) (*mcp.CallToolResult, contract.Envelope[Out], error) {
 		env, err := op.Envelope(ctx, d, in)
 		if err != nil {

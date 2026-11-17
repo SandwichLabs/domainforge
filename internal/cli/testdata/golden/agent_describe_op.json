@@ -1,0 +1,372 @@
+{
+  "ok": true,
+  "data": {
+    "program": "domainforge",
+    "version": "v0.0.0-test",
+    "envelope": "with --json every command prints one envelope to stdout: {ok, data, problems, next}. data is null exactly when ok is false; problems and next are always arrays; a problem has code, severity, message, location and hint (often the command that fixes it). output_type names data's schema",
+    "global_flags": [
+      {
+        "name": "output",
+        "short": "o",
+        "key": "output",
+        "type": "string",
+        "usage": "output format: text, json or yaml"
+      },
+      {
+        "name": "json",
+        "type": "bool",
+        "usage": "alias for --output json"
+      },
+      {
+        "name": "project",
+        "type": "string",
+        "usage": "project directory (default: current directory)"
+      },
+      {
+        "name": "no-input",
+        "key": "no_input",
+        "type": "bool",
+        "usage": "never prompt; on by default without a terminal"
+      },
+      {
+        "name": "offline",
+        "key": "offline",
+        "type": "bool",
+        "usage": "never touch the network"
+      },
+      {
+        "name": "quiet",
+        "short": "q",
+        "type": "bool",
+        "usage": "print only results, no warnings"
+      },
+      {
+        "name": "verbose",
+        "short": "v",
+        "type": "bool",
+        "usage": "write debug logs to stderr"
+      },
+      {
+        "name": "config",
+        "type": "string",
+        "usage": "user config file (default: ~/.config/domainforge/config.yaml)"
+      }
+    ],
+    "exit_codes": [
+      {
+        "code": 0,
+        "meaning": "success"
+      },
+      {
+        "code": 1,
+        "meaning": "the model has validation errors"
+      },
+      {
+        "code": 2,
+        "meaning": "usage error: unknown command, bad flag or argument, invalid config value, removal without --yes"
+      },
+      {
+        "code": 3,
+        "meaning": "not found: project, element or schema term"
+      },
+      {
+        "code": 4,
+        "meaning": "unavailable: the schema database, the embedding server, or storage"
+      },
+      {
+        "code": 5,
+        "meaning": "conflict with existing state"
+      },
+      {
+        "code": 70,
+        "meaning": "internal error: a bug in DomainForge; report it"
+      }
+    ],
+    "operations": [
+      {
+        "name": "object.add",
+        "command": "object add",
+        "usage": "domainforge object add <object> [flags]",
+        "tool": null,
+        "summary": "Add an aggregate, entity, value object, event or service to a context",
+        "read_only": false,
+        "destructive": false,
+        "args": [
+          {
+            "name": "object",
+            "property": "object"
+          }
+        ],
+        "flags": [
+          {
+            "name": "kind",
+            "property": "kind",
+            "type": "string",
+            "usage": "aggregate, entity, value_object, event or service"
+          },
+          {
+            "name": "aggregate",
+            "property": "aggregate",
+            "type": "string",
+            "usage": "entities: the aggregate in the same context they belong to"
+          },
+          {
+            "name": "description",
+            "property": "description",
+            "type": "string",
+            "usage": "what the object is"
+          },
+          {
+            "name": "schema",
+            "property": "schema",
+            "type": "string",
+            "usage": "its schema.org type, e.g. schema:Order"
+          },
+          {
+            "name": "if-not-exists",
+            "property": "if_not_exists",
+            "type": "bool",
+            "usage": "succeed without changes when the object already exists"
+          },
+          {
+            "name": "dry-run",
+            "property": "dry_run",
+            "type": "bool",
+            "usage": "show the changes without writing"
+          }
+        ],
+        "input_schema": {
+          "additionalProperties": false,
+          "properties": {
+            "aggregate": {
+              "description": "entities: the aggregate in the same context they belong to",
+              "type": "string"
+            },
+            "description": {
+              "description": "what the object is",
+              "type": "string"
+            },
+            "dry_run": {
+              "description": "show the changes without writing",
+              "type": "boolean"
+            },
+            "if_not_exists": {
+              "description": "succeed without changes when the object already exists",
+              "type": "boolean"
+            },
+            "kind": {
+              "description": "aggregate, entity, value_object, event or service",
+              "type": "string"
+            },
+            "object": {
+              "description": "the new object as Context.Name: Ordering.Order",
+              "type": "string"
+            },
+            "schema": {
+              "description": "its schema.org type, e.g. schema:Order",
+              "type": "string"
+            }
+          },
+          "required": [
+            "object",
+            "kind"
+          ],
+          "type": "object"
+        },
+        "output_type": "EditOut"
+      }
+    ],
+    "schemas": {
+      "EditOut": {
+        "additionalProperties": false,
+        "properties": {
+          "action": {
+            "description": "created, updated, renamed, moved, removed, or unchanged when the change left the model as it was",
+            "type": "string"
+          },
+          "also": {
+            "description": "other elements the write changed or removed with this one, or whose references to it it rewrote (rename, move) or broke (rm)",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "also_refs": {
+            "description": "also, structured",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "kind": {
+                  "description": "context, object, field, term, requirement, relation or link",
+                  "type": "string"
+                },
+                "label": {
+                  "description": "how it is shown: object Ordering.Order",
+                  "type": "string"
+                },
+                "paths": {
+                  "description": "the project files that hold it",
+                  "items": {
+                    "type": "string"
+                  },
+                  "type": [
+                    "null",
+                    "array"
+                  ]
+                },
+                "uri": {
+                  "description": "its meta URI; empty for a relation or link",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "kind",
+                "label",
+                "uri",
+                "paths"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "dry_run": {
+            "description": "true when nothing was written",
+            "type": "boolean"
+          },
+          "element": {
+            "description": "the element, as it is named now: object Ordering.Order, field Ordering.Order.total, term Order, requirement REQ-001, context Ordering, relation Ordering -> Payments",
+            "type": "string"
+          },
+          "element_ref": {
+            "additionalProperties": false,
+            "description": "the element, structured: kind, label, URI and the files that hold it",
+            "properties": {
+              "kind": {
+                "description": "context, object, field, term, requirement, relation or link",
+                "type": "string"
+              },
+              "label": {
+                "description": "how it is shown: object Ordering.Order",
+                "type": "string"
+              },
+              "paths": {
+                "description": "the project files that hold it",
+                "items": {
+                  "type": "string"
+                },
+                "type": [
+                  "null",
+                  "array"
+                ]
+              },
+              "uri": {
+                "description": "its meta URI; empty for a relation or link",
+                "type": "string"
+              }
+            },
+            "required": [
+              "kind",
+              "label",
+              "uri",
+              "paths"
+            ],
+            "type": "object"
+          },
+          "files": {
+            "description": "files written, or that would be; only the files this change touches",
+            "items": {
+              "additionalProperties": false,
+              "properties": {
+                "added": {
+                  "description": "lines added",
+                  "type": "integer"
+                },
+                "diff": {
+                  "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none)",
+                  "type": "string"
+                },
+                "from": {
+                  "description": "for a move: the file it replaces",
+                  "type": "string"
+                },
+                "op": {
+                  "description": "create, update, move or delete",
+                  "type": "string"
+                },
+                "path": {
+                  "description": "the file, relative to the project root",
+                  "type": "string"
+                },
+                "removed": {
+                  "description": "lines removed",
+                  "type": "integer"
+                }
+              },
+              "required": [
+                "op",
+                "path",
+                "added",
+                "removed"
+              ],
+              "type": "object"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "totals": {
+            "additionalProperties": false,
+            "description": "every problem in the model after the write, by severity (problems lists only those this write introduced)",
+            "properties": {
+              "errors": {
+                "description": "error-severity problems",
+                "type": "integer"
+              },
+              "info": {
+                "description": "informational findings",
+                "type": "integer"
+              },
+              "warnings": {
+                "description": "warnings",
+                "type": "integer"
+              }
+            },
+            "required": [
+              "errors",
+              "warnings",
+              "info"
+            ],
+            "type": "object"
+          },
+          "uri": {
+            "description": "the element's meta URI (empty for a relation; for a removal, the URI it had)",
+            "type": "string"
+          }
+        },
+        "required": [
+          "dry_run",
+          "action",
+          "element",
+          "uri",
+          "element_ref",
+          "also",
+          "also_refs",
+          "files",
+          "totals"
+        ],
+        "type": "object"
+      }
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge object add --help"
+  ]
+}

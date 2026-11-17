@@ -1,0 +1,11 @@
+name: Generation
+description: 'Phase 5, not built yet: OpenAPI 3.1 and JSON Schema generated from the model, traced back to it. Placeholders.'
+relations:
+  - to: Modelling
+    kind: conformist
+    role: downstream
+    note: Generators take the model as it is.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation#01M7NJCZBBF726M7DPVMN30W1X
+  refs:
+    Modelling: df://dev.sandwichlabs.domainforge/modelling#01M7NJCZBBW4HXHSEM7PS5P674

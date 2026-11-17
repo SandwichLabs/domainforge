@@ -55,5 +55,11 @@ func Operations() []Describer {
 		SchemaSuggest(),
 		Rename(),
 		Rm(),
+		AgentDescribe(),
+		AgentInit(),
+		ConfigGet(),
+		ConfigSet(),
+		ConfigList(),
+		ConfigPath(),
 	}
 }

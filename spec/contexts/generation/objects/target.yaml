@@ -1,0 +1,23 @@
+name: Target
+kind: aggregate
+description: A generator output format.
+requirements: [REQ-008]
+fields:
+  - name: name
+    type: string
+    identity: true
+    enum: [openapi, jsonschema]
+  - name: version
+    type: string
+    required: true
+  - name: outputs
+    type: list Output
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/Target#01M7NJCZBBZV64N956JNBGXYZM
+  fields:
+    name: df://dev.sandwichlabs.domainforge/generation/Target/name#01M7NJCZBBYPESAP265FJ2PA75
+    version: df://dev.sandwichlabs.domainforge/generation/Target/version#01M7NJCZBBXG3TTME4GK33E6A0
+    outputs: df://dev.sandwichlabs.domainforge/generation/Target/outputs#01M7NJCZBBZBDC29FQS1EZPK1B
+  refs:
+    Output: df://dev.sandwichlabs.domainforge/generation/Output#01M7NJCZBB4S8AM09VPHXFFH77
+    REQ-008: df://dev.sandwichlabs.domainforge/requirements/REQ-008

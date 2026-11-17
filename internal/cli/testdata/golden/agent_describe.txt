@@ -1,0 +1,57 @@
+COMMAND              MCP TOOL        SUMMARY
+version              version         Print version and build information
+schema search        schema_search   Search schema.org types and properties
+schema show          schema_show     Describe a schema.org type, property or enumeration
+schema tree          schema_tree     Show a schema.org term's ancestors and descendants
+db status            db_status       Show installed schema.org databases
+db pull              db_pull         Download, verify and install the schema.org database
+model status         model_status    Show the embedding model semantic search uses
+model pull           model_pull      Download the embedding model for a local embeddings server
+init                 project_init    Create a DomainForge project in the project directory
+validate             validate        Check the project model and report problems
+export               model_get       Return the whole model as one document, the shape apply reads
+apply                model_apply     Add and update model elements from one YAML or JSON document; never deletes
+fmt                  model_fmt       Rewrite stale names, assign missing identities and write the files in canonical form
+context add          -               Add a bounded context
+context list         -               List the bounded contexts
+context show         -               Show a bounded context, its relations and objects
+context rename       -               Rename a bounded context, moving its directory and rewriting references to it
+context rm           -               Remove a bounded context and its objects; references to them are reported, not rewritten
+context relate       -               Relate one bounded context to another (or update the relation); declare each side on its own context
+context unrelate     -               Remove a relation from one bounded context to another
+object add           -               Add an aggregate, entity, value object, event or service to a context
+object list          -               List objects, optionally of one context or kind
+object show          -               Show an object: fields, mapping, requirements and references
+object edit          -               Change an object's kind, aggregate, description or schema.org type
+object rename        -               Rename an object, moving its file and rewriting references to it
+object mv            -               Move an object to another context, rewriting references to and from it
+object rm            -               Remove an object; references to it are reported, not rewritten
+object field add     -               Add a field to an object
+object field edit    -               Change a field's type or options
+object field rename  -               Rename a field, keeping its identity
+object field mv      -               Reorder a field: put it before or after another field of the same object
+object field rm      -               Remove a field from an object
+term add             -               Add a term to the glossary
+term list            -               List the glossary
+term show            -               Show a glossary term and the objects and fields named like it
+term edit            -               Change a glossary term's definition, synonyms or forbidden words
+term rename          -               Rename a glossary term, keeping its identity
+term rm              -               Remove a glossary term
+req add              -               Add a requirement; it takes the next REQ-nnn ID
+req list             -               List requirements, optionally of one status
+req show             -               Show a requirement and the objects that link it
+req edit             -               Change a requirement's title, body, status or acceptance criteria
+req link             -               Link a requirement to the object that realises it
+req unlink           -               Remove an object's link to a requirement
+req rm               -               Remove a requirement and the objects' links to it
+schema map           schema_map      Map an object to a schema.org type, or a field to a schema.org property
+schema unmap         schema_unmap    Remove an object's or field's schema.org mapping, optionally marking a field custom (deliberately unmapped)
+schema suggest       schema_suggest  Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores
+rename               model_rename    Rename a context, object, field or term (or move an object to another context), keeping its identity and rewriting references
+rm                   model_rm        Remove a context, object, field, term, requirement or relation by reference; needs yes
+agent describe       -               Describe every command for agents: usage, flags, schemas, exit codes
+agent init           -               Write DomainForge guidance for coding agents into AGENTS.md (and a Claude Code skill)
+config get           -               Show a config key's resolved value and where it came from
+config set           -               Set a key in the user config file
+config list          -               List every config key with its resolved value and source
+config path          -               Show the user config file and the project file, and whether each exists
