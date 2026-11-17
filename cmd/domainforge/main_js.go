@@ -17,6 +17,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/cli"
+	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 )
 
@@ -37,9 +38,11 @@ func run(_ js.Value, argv []js.Value) any {
 	var stdout, stderr bytes.Buffer
 	code := cli.Run(context.Background(), args, &stdout, &stderr, cli.Options{
 		Build: buildinfo.Get(),
-		Search: schemadb.Unavailable{
-			Message: "hosted schema search is not connected yet",
-			Hint:    "use the domainforge CLI for schema search",
+		Schema: func(cli.Env) core.SchemaDB {
+			return schemadb.Unavailable{
+				Message: "hosted schema search is not connected yet",
+				Hint:    "use the domainforge CLI for schema search",
+			}
 		},
 		NoConfigFiles: true,
 	})

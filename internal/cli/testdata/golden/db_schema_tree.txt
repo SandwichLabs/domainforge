@@ -1,0 +1,10 @@
+Thing >
+Intangible  (type)
+  Enumeration
+    StatusEnumeration
+      OrderStatus
+  Invoice
+  Offer
+  Order
+  OrderItem
+  PostalAddress

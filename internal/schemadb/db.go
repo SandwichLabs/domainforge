@@ -1,0 +1,391 @@
+//go:build !js
+
+package schemadb
+
+import (
+	"cmp"
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"math"
+	"net/url"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"unicode"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/embed"
+)
+
+// EmbedderFunc builds the query embedder for a database's model. It is
+// called at most once per DB, on the first semantic search. Return a
+// *contract.Error (exit 4) when the model is not installed.
+type EmbedderFunc func(ctx context.Context, want embed.Model) (embed.Embedder, error)
+
+// Options configure Open.
+type Options struct {
+	// Embedder builds the query embedder; nil means keyword-only.
+	Embedder EmbedderFunc
+}
+
+// DB is an open, read-only schema.org database. It implements core.SchemaDB.
+type DB struct {
+	sql  *sql.DB
+	meta map[string]string
+	opts Options
+
+	vecOnce sync.Once
+	vecs    []idVec
+	vecErr  error
+
+	embOnce sync.Once
+	emb     embed.Embedder
+	embErr  error
+}
+
+type idVec struct {
+	id  string
+	vec []float32
+}
+
+var _ core.SchemaDB = (*DB)(nil)
+
+// Open opens a database file read-only and checks its format version.
+func Open(path string, opts Options) (*DB, error) {
+	dsn := "file:" + (&url.URL{Path: path}).EscapedPath() + "?mode=ro&immutable=1"
+	sdb, err := sql.Open("sqlite", dsn)
+	if err != nil {
+		return nil, fmt.Errorf("open %s: %w", path, err)
+	}
+	db := &DB{sql: sdb, opts: opts, meta: map[string]string{}}
+	rows, err := sdb.Query(`SELECT key, value FROM meta`)
+	if err != nil {
+		_ = sdb.Close()
+		return nil, fmt.Errorf("open %s: read meta: %w", path, err)
+	}
+	defer func() { _ = rows.Close() }()
+	for rows.Next() {
+		var k, v string
+		if err := rows.Scan(&k, &v); err != nil {
+			_ = sdb.Close()
+			return nil, fmt.Errorf("open %s: read meta: %w", path, err)
+		}
+		db.meta[k] = v
+	}
+	if err := rows.Err(); err != nil {
+		_ = sdb.Close()
+		return nil, fmt.Errorf("open %s: read meta: %w", path, err)
+	}
+	if got := db.meta[MetaFormat]; got != strconv.Itoa(FormatVersion) {
+		_ = sdb.Close()
+		return nil, fmt.Errorf("open %s: database format %q, this build reads %d", path, got, FormatVersion)
+	}
+	return db, nil
+}
+
+// Meta returns a meta table value.
+func (db *DB) Meta(key string) string { return db.meta[key] }
+
+// Model is the embedding model the database's vectors were built with; Dims
+// is 0 for a keyword-only database.
+func (db *DB) Model() embed.Model {
+	dims, _ := strconv.Atoi(db.meta[MetaDims])
+	return embed.Model{ID: db.meta[MetaModelID], SHA256: db.meta[MetaModelSHA256], Dims: dims}
+}
+
+// Close closes the database and unloads the query embedder, if loaded.
+func (db *DB) Close() error {
+	var errs []error
+	if db.emb != nil {
+		errs = append(errs, db.emb.Close())
+	}
+	errs = append(errs, db.sql.Close())
+	return errors.Join(errs...)
+}
+
+// rrfK is the reciprocal rank fusion constant from Cormack et al. (2009).
+const rrfK = 60
+
+// Search implements core.SchemaDB.
+func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult, error) {
+	pool := max(q.Limit*3, 50)
+	res := core.SearchResult{Mode: q.Mode}
+	lists := map[string][]string{}
+
+	if q.Mode != core.ModeKeyword {
+		ids, err := db.semantic(ctx, q.Text, pool)
+		switch {
+		case err == nil:
+			lists[signalSemantic] = ids
+		case q.Mode == core.ModeSemantic:
+			return res, err
+		default:
+			res.Mode = core.ModeKeyword
+			res.Problems = append(res.Problems, contract.Problem{
+				Code: "search.semantic_disabled", Severity: contract.SeverityWarning,
+				Message: "semantic search is off, showing keyword results: " + problemText(err),
+				Hint:    problemHint(err),
+			})
+		}
+	}
+	if q.Mode != core.ModeSemantic {
+		ids, err := db.keyword(ctx, q.Text, pool)
+		if err != nil {
+			return res, err
+		}
+		lists[signalKeyword] = ids
+	}
+
+	hits, err := db.fuse(ctx, lists, q.Limit)
+	if err != nil {
+		return res, err
+	}
+	res.Hits = hits
+	return res, nil
+}
+
+const (
+	signalKeyword  = "keyword"
+	signalSemantic = "semantic"
+)
+
+// fusionWeight weights each signal in rank fusion. Semantic ranking is much
+// better on natural-language queries ("how the customer pays"); keyword
+// search earns its place on exact names ("billingAddress"), so it counts
+// half. Revisit with the shared test queries.
+var fusionWeight = map[string]float64{signalKeyword: 0.5, signalSemantic: 1}
+
+func (db *DB) keyword(ctx context.Context, text string, limit int) ([]string, error) {
+	match := ftsQuery(text)
+	if match == "" {
+		return nil, nil
+	}
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT f.id FROM terms_fts f JOIN terms t ON t.id = f.id
+		WHERE terms_fts MATCH ? AND t.superseded_by = ''
+		ORDER BY bm25(terms_fts, 0.0, 10.0, 5.0, 1.0) LIMIT ?`, match, limit)
+	if err != nil {
+		return nil, fmt.Errorf("keyword search: %w", err)
+	}
+	return scanIDs(rows)
+}
+
+// ftsQuery ORs the query's words, minus stopwords, each quoted so FTS5
+// syntax in user input is inert.
+func ftsQuery(text string) string {
+	var terms []string
+	for _, w := range strings.FieldsFunc(text, func(r rune) bool { return !unicode.IsLetter(r) && !unicode.IsDigit(r) }) {
+		if !stopwords[strings.ToLower(w)] {
+			terms = append(terms, `"`+w+`"`)
+		}
+	}
+	return strings.Join(terms, " OR ")
+}
+
+// stopwords are dropped from keyword queries: matching "the" or "for" in a
+// description says nothing about relevance.
+var stopwords = func() map[string]bool {
+	m := map[string]bool{}
+	for _, w := range strings.Fields(`a an and are as at be by can do does for from has have how i in into
+		is it its of on or our that the their them they this to us was we what when where which who why will with you your`) {
+		m[w] = true
+	}
+	return m
+}()
+
+func (db *DB) semantic(ctx context.Context, text string, limit int) ([]string, error) {
+	want := db.Model()
+	if want.Dims == 0 {
+		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+			"this database was built without vectors", "domainforge db pull")
+	}
+	emb, err := db.embedder(ctx, want)
+	if err != nil {
+		return nil, err
+	}
+	vecs, err := db.vectors(ctx)
+	if err != nil {
+		return nil, err
+	}
+	qv, err := emb.Embed(ctx, []string{embed.Query(text)})
+	if err != nil {
+		return nil, fmt.Errorf("embed query: %w", err)
+	}
+	if len(qv) != 1 || len(qv[0]) != want.Dims {
+		return nil, fmt.Errorf("embed query: got a vector of the wrong size")
+	}
+	embed.Normalize(qv[0])
+	type scored struct {
+		id    string
+		score float32
+	}
+	all := make([]scored, len(vecs))
+	for i, v := range vecs {
+		all[i] = scored{v.id, embed.Dot(qv[0], v.vec)}
+	}
+	slices.SortFunc(all, func(a, b scored) int {
+		return cmp.Or(cmp.Compare(b.score, a.score), strings.Compare(a.id, b.id))
+	})
+	ids := make([]string, 0, limit)
+	for _, s := range all[:min(limit, len(all))] {
+		ids = append(ids, s.id)
+	}
+	return ids, nil
+}
+
+func (db *DB) embedder(ctx context.Context, want embed.Model) (embed.Embedder, error) {
+	db.embOnce.Do(func() {
+		if db.opts.Embedder == nil {
+			db.embErr = contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+				"no embedding provider is configured (embed.provider is none)", "")
+			return
+		}
+		emb, err := db.opts.Embedder(ctx, want)
+		if err != nil {
+			db.embErr = err
+			return
+		}
+		got := emb.Model()
+		if got.ID != want.ID || got.Dims != want.Dims || (got.SHA256 != "" && want.SHA256 != "" && got.SHA256 != want.SHA256) {
+			_ = emb.Close()
+			db.embErr = contract.Fail(contract.ExitUnavailable, "embed.model_mismatch",
+				fmt.Sprintf("the database was built with %s (%d dimensions) but the local model is %s (%d dimensions)",
+					want.ID, want.Dims, got.ID, got.Dims),
+				"domainforge model pull")
+			return
+		}
+		db.emb = emb
+	})
+	return db.emb, db.embErr
+}
+
+func (db *DB) vectors(ctx context.Context) ([]idVec, error) {
+	db.vecOnce.Do(func() {
+		rows, err := db.sql.QueryContext(ctx,
+			`SELECT id, vector FROM terms WHERE vector IS NOT NULL AND superseded_by = '' ORDER BY id`)
+		if err != nil {
+			db.vecErr = fmt.Errorf("load vectors: %w", err)
+			return
+		}
+		defer func() { _ = rows.Close() }()
+		for rows.Next() {
+			var id string
+			var b []byte
+			if err := rows.Scan(&id, &b); err != nil {
+				db.vecErr = fmt.Errorf("load vectors: %w", err)
+				return
+			}
+			db.vecs = append(db.vecs, idVec{id, decodeVector(b)})
+		}
+		db.vecErr = rows.Err()
+	})
+	return db.vecs, db.vecErr
+}
+
+// fuse merges ranked lists with reciprocal rank fusion and fills in labels.
+// Scores are in (0, 1], rounded to three places.
+func (db *DB) fuse(ctx context.Context, lists map[string][]string, limit int) ([]core.SchemaHit, error) {
+	scores := map[string]float64{}
+	signals := map[string][]string{}
+	// Scale so 1.0 means ranked first by every search that ran.
+	var best float64
+	for signal := range lists {
+		best += fusionWeight[signal] / (rrfK + 1)
+	}
+	for _, signal := range []string{signalKeyword, signalSemantic} {
+		for rank, id := range lists[signal] {
+			scores[id] += fusionWeight[signal] / float64(rrfK+rank+1) / best
+			signals[id] = append(signals[id], signal)
+		}
+	}
+	ids := make([]string, 0, len(scores))
+	for id := range scores {
+		ids = append(ids, id)
+	}
+	slices.SortFunc(ids, func(a, b string) int {
+		return cmp.Or(cmp.Compare(scores[b], scores[a]), strings.Compare(a, b))
+	})
+	ids = ids[:min(limit, len(ids))]
+	hits := make([]core.SchemaHit, 0, len(ids))
+	for _, id := range ids {
+		ref, err := db.ref(ctx, id)
+		if err != nil {
+			return nil, err
+		}
+		hits = append(hits, core.SchemaHit{
+			ID: ref.ID, Kind: ref.Kind, Label: ref.Label,
+			Score:   math.Round(scores[id]*1e3) / 1e3,
+			Signals: signals[id],
+		})
+	}
+	return hits, nil
+}
+
+func (db *DB) ref(ctx context.Context, id string) (core.TermRef, error) {
+	r := core.TermRef{ID: id}
+	err := db.sql.QueryRowContext(ctx, `SELECT kind, label FROM terms WHERE id = ?`, id).Scan(&r.Kind, &r.Label)
+	if errors.Is(err, sql.ErrNoRows) {
+		return r, core.TermNotFound(id)
+	}
+	if err != nil {
+		return r, fmt.Errorf("read %s: %w", id, err)
+	}
+	return r, nil
+}
+
+// refs reads the terms a query returns as (id) rows, sorted by label.
+func (db *DB) refs(ctx context.Context, query string, args ...any) ([]core.TermRef, error) {
+	rows, err := db.sql.QueryContext(ctx, `
+		SELECT t.id, t.kind, t.label FROM terms t WHERE t.id IN (`+query+`)
+		ORDER BY t.label COLLATE NOCASE, t.id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("read terms: %w", err)
+	}
+	defer func() { _ = rows.Close() }()
+	out := []core.TermRef{}
+	for rows.Next() {
+		var r core.TermRef
+		if err := rows.Scan(&r.ID, &r.Kind, &r.Label); err != nil {
+			return nil, fmt.Errorf("read terms: %w", err)
+		}
+		out = append(out, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read terms: %w", err)
+	}
+	return out, nil
+}
+
+func scanIDs(rows *sql.Rows) ([]string, error) {
+	defer func() { _ = rows.Close() }()
+	var ids []string
+	for rows.Next() {
+		var id string
+		if err := rows.Scan(&id); err != nil {
+			return nil, fmt.Errorf("read ids: %w", err)
+		}
+		ids = append(ids, id)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("read ids: %w", err)
+	}
+	return ids, nil
+}
+
+func problemText(err error) string {
+	if ps := contract.ProblemsOf(err); len(ps) > 0 {
+		return ps[0].Message
+	}
+	return err.Error()
+}
+
+func problemHint(err error) string {
+	if ps := contract.ProblemsOf(err); len(ps) > 0 {
+		return ps[0].Hint
+	}
+	return ""
+}

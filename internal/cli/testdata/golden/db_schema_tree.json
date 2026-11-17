@@ -1,0 +1,54 @@
+{
+  "ok": true,
+  "data": {
+    "term": {
+      "id": "schema:OrderStatus",
+      "kind": "enumeration",
+      "label": "OrderStatus"
+    },
+    "ancestors": [
+      [
+        {
+          "id": "schema:Thing",
+          "kind": "type",
+          "label": "Thing"
+        },
+        {
+          "id": "schema:Intangible",
+          "kind": "type",
+          "label": "Intangible"
+        },
+        {
+          "id": "schema:Enumeration",
+          "kind": "type",
+          "label": "Enumeration"
+        },
+        {
+          "id": "schema:StatusEnumeration",
+          "kind": "enumeration",
+          "label": "StatusEnumeration"
+        }
+      ]
+    ],
+    "descendants": [
+      {
+        "id": "schema:OrderCancelled",
+        "kind": "member",
+        "label": "OrderCancelled",
+        "parent": "schema:OrderStatus",
+        "depth": 1
+      },
+      {
+        "id": "schema:OrderDelivered",
+        "kind": "member",
+        "label": "OrderDelivered",
+        "parent": "schema:OrderStatus",
+        "depth": 1
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema show schema:OrderStatus"
+  ]
+}

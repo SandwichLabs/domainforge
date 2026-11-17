@@ -1,0 +1,64 @@
+{
+  "ok": true,
+  "data": {
+    "id": "schema:Order",
+    "kind": "type",
+    "label": "Order",
+    "description": "An order is a confirmation of a transaction (a receipt), which can contain multiple line items, each represented by an Offer that has been accepted by the customer.",
+    "section": "core",
+    "superseded_by": "",
+    "parents": [
+      {
+        "id": "schema:Intangible",
+        "kind": "type",
+        "label": "Intangible"
+      }
+    ],
+    "properties": [
+      {
+        "id": "schema:billingAddress",
+        "label": "billingAddress",
+        "range": [
+          "schema:PostalAddress"
+        ]
+      },
+      {
+        "id": "schema:customer",
+        "label": "customer",
+        "range": [
+          "schema:Person"
+        ]
+      },
+      {
+        "id": "schema:orderedItem",
+        "label": "orderedItem",
+        "range": [
+          "schema:Offer",
+          "schema:OrderItem"
+        ]
+      },
+      {
+        "id": "schema:orderStatus",
+        "label": "orderStatus",
+        "range": [
+          "schema:OrderStatus"
+        ]
+      },
+      {
+        "id": "schema:paymentDueDate",
+        "label": "paymentDueDate",
+        "range": [
+          "schema:Text"
+        ]
+      }
+    ],
+    "inherited": [],
+    "members": [],
+    "domain": [],
+    "range": []
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema tree schema:Order"
+  ]
+}

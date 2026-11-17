@@ -37,7 +37,7 @@ type SchemaSearchIn struct {
 	Mode  string `json:"mode,omitempty" flag:"mode" jsonschema:"hybrid, keyword or semantic (default hybrid)"`
 }
 
-// SearchQuery is what the SchemaSearcher seam receives, already validated.
+// SearchQuery is what the SchemaDB seam receives, already validated.
 type SearchQuery struct {
 	Text  string
 	Limit int
@@ -49,7 +49,7 @@ type SchemaHit struct {
 	ID      string   `json:"id" jsonschema:"schema.org term, e.g. schema:Order"`
 	Kind    string   `json:"kind" jsonschema:"type, property or enumeration"`
 	Label   string   `json:"label" jsonschema:"human-readable label"`
-	Score   float64  `json:"score" jsonschema:"fused relevance score, higher is better"`
+	Score   float64  `json:"score" jsonschema:"fused relevance, 0 to 1: 1 means ranked first by every search that ran"`
 	Signals []string `json:"signals" jsonschema:"which searches matched: keyword, semantic"`
 }
 
@@ -86,10 +86,10 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 	if err != nil {
 		return Result[SchemaSearchOut]{}, err
 	}
-	if d.Search == nil {
-		return Result[SchemaSearchOut]{}, fmt.Errorf("schema.search: no SchemaSearcher in Deps")
+	if d.Schema == nil {
+		return Result[SchemaSearchOut]{}, fmt.Errorf("schema.search: no SchemaDB in Deps")
 	}
-	res, err := d.Search.Search(ctx, q)
+	res, err := d.Schema.Search(ctx, q)
 	if err != nil {
 		return Result[SchemaSearchOut]{}, fmt.Errorf("schema.search: %w", err)
 	}

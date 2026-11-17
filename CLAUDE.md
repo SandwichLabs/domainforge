@@ -29,9 +29,14 @@ internal/
   cli/                Cobra front end; zz_ops_gen.go is generated
   mcp/                MCP server (!js); zz_tools_gen.go is generated
   buildinfo/          version, commit and date from ldflags
-  schemadb/           schema.org database (phase 1); today only the Unavailable searcher
+  schemaorg/          parse a schema.org JSON-LD release into terms; plain Go
+  schemadb/           build, open and search the SQLite database (!js), manifest format, Unavailable
+  embed/              Embedder seam, prompt formats, Fake for tests
+  embed/kronk/        in-process embedding through Kronk (!js)
+  assets/             native core.Assets: download, verify, install db/model; lazy SchemaDB (!js)
   store/              project files (phase 2); today only the os.Root Files seam (!js)
 tools/opgen/          generator: core.Operations to Cobra commands and MCP tools
+tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>.db.zst, manifest.json}
 spikes/kronk/         separate module: in-process embedding spike
 scripts/              wasm-smoke.mjs
 ```
@@ -49,7 +54,8 @@ scripts/              wasm-smoke.mjs
   Every field needs `arg` or `flag`, so the CLI and MCP surfaces cannot drift apart.
 - Defaults and validation live in core, not in tags, so the CLI and MCP agree. Zero means unset; a field whose zero value is meaningful must be a pointer.
 - Platform differences come in through seams in `core.Deps`:
-  - `Search`: the local SQLite database natively, the hosted API in the browser.
+  - `Schema`: the local SQLite database natively, the hosted API in the browser. Opened lazily.
+  - `Assets`: installs the database and model natively; nil in the browser.
   - `Files`: `os.Root` natively, OPFS in the browser. Opened lazily, on first use.
 - `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP and asserts the JSON is identical.
 
@@ -74,9 +80,17 @@ These follow Slaw (`../vibe`) and deli:
 - Releases come from native-matrix builds, with no GoReleaser (phase 3).
 - Secrets (the Cloudflare account ID and token) live in `.env`, which is git-ignored. They are never config keys.
 
+## Schema database
+
+- The prompt formats in `internal/embed` (`QueryFormat`, `DocumentFormat`) are part of the database contract and are stored in its meta table. Workers AI must use the same ones.
+- The model a database needs (ID, SHA-256, URL, dims) lives in the database's meta table, not the manifest.
+- Tests never need the real model: `embed.Fake` plus `internal/schemaorg/testdata/mini.jsonld` build a fixture database.
+- MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
+
 ## Things that are easy to get wrong here
 
 - Editing `zz_*_gen.go` by hand: change `tools/opgen` or the operation table instead.
-- Opening project files in `PersistentPreRunE`: `version` must work outside any project.
+- Opening project files or the database in `PersistentPreRunE`: `version` must work outside any project and without a database.
+- `embed.device: auto` lets Kronk pick a GPU bundle (1.2 GB for ROCm); use `cpu` when testing locally.
 - Treating a nil slice in an envelope as fine: problems and next must be `[]`, and data is `null` only on failure.
 - The plan's `specforge` names: use `domainforge`, `DOMAINFORGE_*` and `domainforge.yaml`.

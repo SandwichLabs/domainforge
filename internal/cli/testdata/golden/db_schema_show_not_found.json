@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "schema.not_found",
+      "severity": "error",
+      "message": "schema:Nope is not in the schema.org database",
+      "hint": "domainforge schema search \"Nope\""
+    }
+  ],
+  "next": []
+}

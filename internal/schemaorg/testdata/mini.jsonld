@@ -1,0 +1,27 @@
+{
+  "@context": {"schema": "https://schema.org/"},
+  "@graph": [
+    {"@id": "schema:Thing", "@type": "rdfs:Class", "rdfs:label": "Thing", "rdfs:comment": "The most generic type of item."},
+    {"@id": "schema:Intangible", "@type": "rdfs:Class", "rdfs:label": "Intangible", "rdfs:comment": "A utility class for intangible things such as quantities and structured values.", "rdfs:subClassOf": {"@id": "schema:Thing"}},
+    {"@id": "schema:Order", "@type": "rdfs:Class", "rdfs:label": "Order", "rdfs:comment": "An order is a confirmation of a transaction (a receipt), which can contain multiple line items, each represented by an [[Offer]] that has been accepted by the customer.", "rdfs:subClassOf": [{"@id": "fibo-fnd-arr-doc:LegalDocument"}, {"@id": "schema:Intangible"}]},
+    {"@id": "schema:OrderItem", "@type": "rdfs:Class", "rdfs:label": "OrderItem", "rdfs:comment": "An order item is a line of an order. It includes the quantity and shipping details of a bought offer.", "rdfs:subClassOf": {"@id": "schema:Intangible"}},
+    {"@id": "schema:Offer", "@type": "rdfs:Class", "rdfs:label": "Offer", "rdfs:comment": "An offer to transfer some rights to an item or to provide a service, for a <a href=\"/price\">price</a>.", "rdfs:subClassOf": {"@id": "schema:Intangible"}},
+    {"@id": "schema:Invoice", "@type": "rdfs:Class", "rdfs:label": "Invoice", "rdfs:comment": "A statement of the money due for goods or services; a bill.", "rdfs:subClassOf": {"@id": "schema:Intangible"}},
+    {"@id": "schema:Person", "@type": "rdfs:Class", "rdfs:label": {"@language": "en", "@value": "Person"}, "rdfs:comment": "A person (alive, dead, undead, or fictional).", "rdfs:subClassOf": {"@id": "schema:Thing"}},
+    {"@id": "schema:PostalAddress", "@type": "rdfs:Class", "rdfs:label": "PostalAddress", "rdfs:comment": "The mailing address.", "rdfs:subClassOf": {"@id": "schema:Intangible"}},
+    {"@id": "schema:Enumeration", "@type": "rdfs:Class", "rdfs:label": "Enumeration", "rdfs:comment": "Lists or enumerations.", "rdfs:subClassOf": {"@id": "schema:Intangible"}},
+    {"@id": "schema:StatusEnumeration", "@type": "rdfs:Class", "rdfs:label": "StatusEnumeration", "rdfs:comment": "Lists or enumerations dealing with status types.", "rdfs:subClassOf": {"@id": "schema:Enumeration"}},
+    {"@id": "schema:OrderStatus", "@type": "rdfs:Class", "rdfs:label": "OrderStatus", "rdfs:comment": "Enumerated status values for Order.", "rdfs:subClassOf": {"@id": "schema:StatusEnumeration"}},
+    {"@id": "schema:OrderDelivered", "@type": "schema:OrderStatus", "rdfs:label": "OrderDelivered", "rdfs:comment": "OrderStatus representing successful delivery of an order."},
+    {"@id": "schema:OrderCancelled", "@type": "schema:OrderStatus", "rdfs:label": "OrderCancelled", "rdfs:comment": "OrderStatus representing cancellation of an order."},
+    {"@id": "schema:Text", "@type": ["rdfs:Class", "schema:DataType"], "rdfs:label": "Text", "rdfs:comment": "Data type: Text."},
+    {"@id": "schema:orderedItem", "@type": "rdf:Property", "rdfs:label": "orderedItem", "rdfs:comment": "The item ordered.", "schema:domainIncludes": [{"@id": "schema:Order"}, {"@id": "schema:OrderItem"}], "schema:rangeIncludes": [{"@id": "schema:OrderItem"}, {"@id": "schema:Offer"}]},
+    {"@id": "schema:orderStatus", "@type": "rdf:Property", "rdfs:label": "orderStatus", "rdfs:comment": "The current status of the order.", "schema:domainIncludes": {"@id": "schema:Order"}, "schema:rangeIncludes": {"@id": "schema:OrderStatus"}},
+    {"@id": "schema:customer", "@type": "rdf:Property", "rdfs:label": "customer", "rdfs:comment": "Party placing the order or paying the invoice.", "schema:domainIncludes": [{"@id": "schema:Order"}, {"@id": "schema:Invoice"}], "schema:rangeIncludes": {"@id": "schema:Person"}},
+    {"@id": "schema:billingAddress", "@type": "rdf:Property", "rdfs:label": "billingAddress", "rdfs:comment": "The billing address for the order.", "schema:domainIncludes": {"@id": "schema:Order"}, "schema:rangeIncludes": {"@id": "schema:PostalAddress"}},
+    {"@id": "schema:streetAddress", "@type": "rdf:Property", "rdfs:label": "streetAddress", "rdfs:comment": "The street address. For example, 1600 Amphitheatre Pkwy.", "schema:domainIncludes": {"@id": "schema:PostalAddress"}, "schema:rangeIncludes": {"@id": "schema:Text"}},
+    {"@id": "schema:paymentDue", "@type": "rdf:Property", "rdfs:label": "paymentDue", "rdfs:comment": "The date that payment is due.", "schema:domainIncludes": [{"@id": "schema:Order"}, {"@id": "schema:Invoice"}], "schema:rangeIncludes": {"@id": "schema:Text"}, "schema:supersededBy": {"@id": "schema:paymentDueDate"}},
+    {"@id": "schema:paymentDueDate", "@type": "rdf:Property", "rdfs:label": "paymentDueDate", "rdfs:comment": "The date that payment is due.", "schema:domainIncludes": [{"@id": "schema:Order"}, {"@id": "schema:Invoice"}], "schema:rangeIncludes": {"@id": "schema:Text"}, "schema:isPartOf": {"@id": "https://pending.schema.org"}},
+    {"@id": "bibo:Issue", "@type": "rdfs:Class"}
+  ]
+}

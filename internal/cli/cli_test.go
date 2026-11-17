@@ -35,8 +35,17 @@ var testBuild = buildinfo.Info{
 	GoVersion: "go1.27.3", Platform: "linux/amd64",
 }
 
-// fixtureSearcher stands in for the phase 1 database.
+// fixtureSearcher is an in-memory SchemaDB for tests that must also build for
+// js; the native tests in db_test.go use a real fixture database.
 type fixtureSearcher struct{}
+
+func (fixtureSearcher) Show(_ context.Context, id string) (core.SchemaTerm, error) {
+	return core.SchemaTerm{}, core.TermNotFound(id)
+}
+
+func (fixtureSearcher) Tree(_ context.Context, q core.TreeQuery) (core.SchemaTreeOut, error) {
+	return core.SchemaTreeOut{}, core.TermNotFound(q.ID)
+}
 
 func (fixtureSearcher) Search(_ context.Context, q core.SearchQuery) (core.SearchResult, error) {
 	hits := []core.SchemaHit{
@@ -69,11 +78,17 @@ func isolate(t *testing.T) {
 	t.Chdir(base)
 }
 
-func run(t *testing.T, search core.SchemaSearcher, args ...string) result {
+func run(t *testing.T, schema core.SchemaDB, args ...string) result {
+	t.Helper()
+	return runWith(t, Options{Schema: func(Env) core.SchemaDB { return schema }}, args...)
+}
+
+func runWith(t *testing.T, opts Options, args ...string) result {
 	t.Helper()
 	isolate(t)
+	opts.Build = testBuild
 	var out, errb bytes.Buffer
-	code := Run(context.Background(), args, &out, &errb, Options{Build: testBuild, Search: search})
+	code := Run(context.Background(), args, &out, &errb, opts)
 	return result{code, out.String(), errb.String()}
 }
 
@@ -92,7 +107,7 @@ func golden(t *testing.T, name, got string) {
 func TestRun_Golden(t *testing.T) {
 	cases := []struct {
 		name     string
-		search   core.SchemaSearcher
+		search   core.SchemaDB
 		args     []string
 		wantCode int
 	}{

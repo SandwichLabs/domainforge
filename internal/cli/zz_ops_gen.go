@@ -39,4 +39,87 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Mode, "mode", "", "hybrid, keyword or semantic (default hybrid)")
 		group(root, "schema").AddCommand(cmd)
 	}
+	{ // schema.show
+		var in core.SchemaShowIn
+		cmd := &cobra.Command{
+			Use:         "show <id>",
+			Short:       "Describe a schema.org type, property or enumeration",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "schema.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.ID = args[0]
+				return runOp(cmd, a, core.SchemaShow(), in)
+			},
+		}
+		group(root, "schema").AddCommand(cmd)
+	}
+	{ // schema.tree
+		var in core.SchemaTreeIn
+		cmd := &cobra.Command{
+			Use:         "tree <id>",
+			Short:       "Show a schema.org term's ancestors and descendants",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "schema.tree", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.ID = args[0]
+				return runOp(cmd, a, core.SchemaTree(), in)
+			},
+		}
+		cmd.Flags().IntVarP(&in.Depth, "depth", "d", 0, "levels of descendants to include (default 1, max 5)")
+		group(root, "schema").AddCommand(cmd)
+	}
+	{ // db.status
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "status",
+			Short:       "Show installed schema.org databases",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "db.status", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.DBStatus(), in)
+			},
+		}
+		group(root, "db").AddCommand(cmd)
+	}
+	{ // db.pull
+		var in core.DBPullIn
+		cmd := &cobra.Command{
+			Use:         "pull",
+			Short:       "Download, verify and install the schema.org database",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "db.pull", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.DBPull(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.From, "from", "", "install from this .db or .db.zst file or URL instead of the manifest")
+		cmd.Flags().StringVar(&in.Version, "version", "", "schema.org version to install (default: the manifest's latest)")
+		group(root, "db").AddCommand(cmd)
+	}
+	{ // model.status
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "status",
+			Short:       "Show the embedding model semantic search uses",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "model.status", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ModelStatus(), in)
+			},
+		}
+		group(root, "model").AddCommand(cmd)
+	}
+	{ // model.pull
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "pull",
+			Short:       "Download the embedding model and llama.cpp libraries",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "model.pull", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ModelPull(), in)
+			},
+		}
+		group(root, "model").AddCommand(cmd)
+	}
 }

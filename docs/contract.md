@@ -50,9 +50,16 @@ problems on stderr; `--quiet` hides warnings but never errors.
 | `location` | Optional: a project file path or object reference |
 | `hint` | Optional: the exact command that fixes the problem |
 
-Codes in use: `usage`, `internal`, `config.invalid`, `project.not_found`,
-`db.unavailable`, `schema.search.empty_query`, `schema.search.bad_limit`,
-`schema.search.bad_mode`.
+Codes in use:
+
+| Area | Codes |
+|---|---|
+| General | `usage`, `internal`, `config.invalid`, `project.not_found`, `offline`, `file.not_found` |
+| Schema | `schema.bad_id`, `schema.not_found`, `schema.search.empty_query`, `schema.search.bad_limit`, `schema.search.bad_mode`, `schema.tree.bad_depth` |
+| Search warnings | `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it |
+| Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found` |
+| Embedding | `embed.unavailable`, `embed.model_mismatch` |
+| Downloads | `download.failed`, `download.checksum` |
 
 ## Exit codes
 
@@ -78,4 +85,20 @@ One gap: when the MCP SDK rejects arguments before DomainForge sees them (a
 missing required argument, an unknown property), the tool result is a
 plain-text error with no envelope.
 
-Tools today: `version`, `schema_search`.
+Tools today: `version`, `schema_search`, `schema_show`, `schema_tree`,
+`db_status`, `db_pull`, `model_status`, `model_pull`.
+
+## Schema search
+
+`schema search` fuses two ranked lists with weighted reciprocal rank fusion
+(k = 60; semantic weight 1, keyword 0.5):
+
+- **keyword:** FTS5 over labels (also split into words), and descriptions;
+- **semantic:** the query embedded locally and compared with every term's
+  stored vector.
+
+`score` is scaled to (0, 1]: 1 means ranked first by every search that ran.
+`signals` lists which searches found the term. `mode` is the mode actually
+used: hybrid falls back to `keyword` with a `search.semantic_disabled`
+warning when the model is missing or does not match the database. Asking
+for `--mode semantic` then fails with exit 4 instead.

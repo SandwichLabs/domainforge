@@ -1,0 +1,225 @@
+//go:build !js
+
+package schemadb
+
+import (
+	"context"
+	"os"
+	"path/filepath"
+	"testing"
+	"time"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/embed"
+	"github.com/SandwichLabs/domainforge/internal/schemaorg"
+)
+
+func miniVocab(t *testing.T) *schemaorg.Vocab {
+	t.Helper()
+	f, err := os.Open("../schemaorg/testdata/mini.jsonld")
+	require.NoError(t, err)
+	defer func() { _ = f.Close() }()
+	v, err := schemaorg.Parse(f)
+	require.NoError(t, err)
+	return v
+}
+
+// buildMini builds the fixture database with the fake embedder (or none).
+func buildMini(t *testing.T, emb embed.Embedder) string {
+	t.Helper()
+	path := filepath.Join(t.TempDir(), "mini.db")
+	require.NoError(t, Build(context.Background(), path, miniVocab(t), emb, BuildInfo{
+		SchemaOrgVersion: "0.test", BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
+	}))
+	return path
+}
+
+func openMini(t *testing.T, opts Options) *DB {
+	t.Helper()
+	db, err := Open(buildMini(t, embed.Fake{}), opts)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = db.Close() })
+	return db
+}
+
+func fakeEmbedder(f embed.Fake) EmbedderFunc {
+	return func(context.Context, embed.Model) (embed.Embedder, error) { return f, nil }
+}
+
+func ids(hits []core.SchemaHit) []string {
+	out := []string{}
+	for _, h := range hits {
+		out = append(out, h.ID)
+	}
+	return out
+}
+
+func TestBuildMeta(t *testing.T) {
+	db := openMini(t, Options{})
+	assert.Equal(t, "0.test", db.Meta(MetaSchemaOrg))
+	assert.Equal(t, "fake", db.Model().ID)
+	assert.Equal(t, 64, db.Model().Dims)
+	assert.Equal(t, embed.DocumentFormat, db.Meta(MetaDocumentFormat))
+	assert.Equal(t, schemaorg.Licence, db.Meta(MetaLicence))
+	assert.Equal(t, "21", db.Meta(MetaTerms))
+}
+
+func TestBuildRefusesExistingFile(t *testing.T) {
+	path := buildMini(t, nil)
+	err := Build(context.Background(), path, miniVocab(t), nil, BuildInfo{})
+	require.ErrorContains(t, err, "file exists")
+}
+
+func TestKeywordSearch(t *testing.T) {
+	db := openMini(t, Options{})
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "billing address", Limit: 3, Mode: core.ModeKeyword})
+	require.NoError(t, err)
+	assert.Equal(t, core.ModeKeyword, res.Mode)
+	require.NotEmpty(t, res.Hits)
+	assert.Equal(t, "schema:billingAddress", res.Hits[0].ID, "camel-case labels match split words")
+	assert.Equal(t, []string{"keyword"}, res.Hits[0].Signals)
+	assert.Equal(t, "property", res.Hits[0].Kind)
+}
+
+func TestKeywordSearchIgnoresFTSSyntaxAndSuperseded(t *testing.T) {
+	db := openMini(t, Options{})
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: `payment" OR due*`, Limit: 10, Mode: core.ModeKeyword})
+	require.NoError(t, err)
+	assert.Contains(t, ids(res.Hits), "schema:paymentDueDate")
+	assert.NotContains(t, ids(res.Hits), "schema:paymentDue", "superseded terms are not search results")
+}
+
+func TestHybridFusesBothSignals(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 5, Mode: core.ModeHybrid})
+	require.NoError(t, err)
+	assert.Equal(t, core.ModeHybrid, res.Mode)
+	assert.Empty(t, res.Problems)
+	require.NotEmpty(t, res.Hits)
+	assert.ElementsMatch(t, []string{"keyword", "semantic"}, res.Hits[0].Signals)
+	for i := 1; i < len(res.Hits); i++ {
+		assert.GreaterOrEqual(t, res.Hits[i-1].Score, res.Hits[i].Score)
+	}
+}
+
+func TestHybridFallsBackToKeyword(t *testing.T) {
+	cases := map[string]struct {
+		opts Options
+		code string
+	}{
+		"no provider":    {Options{}, "search.semantic_disabled"},
+		"model mismatch": {Options{Embedder: fakeEmbedder(embed.Fake{ModelID: "other"})}, "search.semantic_disabled"},
+		"not installed": {Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
+			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", "model not installed", "domainforge model pull")
+		}}, "search.semantic_disabled"},
+	}
+	for name, tc := range cases {
+		t.Run(name, func(t *testing.T) {
+			db := openMini(t, tc.opts)
+			res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 5, Mode: core.ModeHybrid})
+			require.NoError(t, err)
+			assert.Equal(t, core.ModeKeyword, res.Mode)
+			require.Len(t, res.Problems, 1)
+			assert.Equal(t, tc.code, res.Problems[0].Code)
+			assert.Equal(t, contract.SeverityWarning, res.Problems[0].Severity)
+			assert.NotEmpty(t, res.Hits)
+		})
+	}
+}
+
+func TestSemanticModeFailsWithoutModel(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{ModelID: "other"})})
+	_, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 5, Mode: core.ModeSemantic})
+	require.Error(t, err)
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+	assert.Equal(t, "embed.model_mismatch", contract.ProblemsOf(err)[0].Code)
+}
+
+func TestKeywordOnlyDatabase(t *testing.T) {
+	db, err := Open(buildMini(t, nil), Options{Embedder: fakeEmbedder(embed.Fake{})})
+	require.NoError(t, err)
+	defer func() { _ = db.Close() }()
+	assert.Equal(t, 0, db.Model().Dims)
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 5, Mode: core.ModeHybrid})
+	require.NoError(t, err)
+	assert.Equal(t, core.ModeKeyword, res.Mode)
+}
+
+func TestShowType(t *testing.T) {
+	db := openMini(t, Options{})
+	term, err := db.Show(context.Background(), "schema:Order")
+	require.NoError(t, err)
+	assert.Equal(t, "type", term.Kind)
+	assert.Contains(t, term.Description, "represented by an Offer")
+	assert.Equal(t, []core.TermRef{{ID: "schema:Intangible", Kind: "type", Label: "Intangible"}}, term.Parents)
+	var props []string
+	for _, p := range term.Properties {
+		props = append(props, p.ID)
+	}
+	assert.Equal(t, []string{"schema:billingAddress", "schema:customer", "schema:orderedItem", "schema:orderStatus", "schema:paymentDueDate"}, props,
+		"own properties, superseded ones excluded, sorted by label")
+	assert.Equal(t, []string{"schema:Offer", "schema:OrderItem"}, term.Properties[2].Range)
+	assert.Empty(t, term.Inherited, "Intangible and Thing define no properties in the fixture")
+	assert.Empty(t, term.Members)
+}
+
+func TestShowEnumerationAndProperty(t *testing.T) {
+	db := openMini(t, Options{})
+	enum, err := db.Show(context.Background(), "schema:OrderStatus")
+	require.NoError(t, err)
+	assert.Equal(t, "enumeration", enum.Kind)
+	require.Len(t, enum.Members, 2)
+	assert.Equal(t, "schema:OrderCancelled", enum.Members[0].ID)
+
+	prop, err := db.Show(context.Background(), "schema:paymentDue")
+	require.NoError(t, err)
+	assert.Equal(t, "schema:paymentDueDate", prop.SupersededBy)
+	assert.Len(t, prop.Domain, 2)
+	assert.Equal(t, "schema:Text", prop.Range[0].ID)
+}
+
+func TestShowNotFound(t *testing.T) {
+	db := openMini(t, Options{})
+	_, err := db.Show(context.Background(), "schema:Nope")
+	require.Error(t, err)
+	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
+	assert.Equal(t, "schema.not_found", contract.ProblemsOf(err)[0].Code)
+}
+
+func TestTree(t *testing.T) {
+	db := openMini(t, Options{})
+	tree, err := db.Tree(context.Background(), core.TreeQuery{ID: "schema:OrderStatus", Depth: 1})
+	require.NoError(t, err)
+	require.Len(t, tree.Ancestors, 1)
+	var path []string
+	for _, r := range tree.Ancestors[0] {
+		path = append(path, r.ID)
+	}
+	assert.Equal(t, []string{"schema:Thing", "schema:Intangible", "schema:Enumeration", "schema:StatusEnumeration"}, path)
+	require.Len(t, tree.Descendants, 2)
+	assert.Equal(t, core.Descendant{
+		TermRef: core.TermRef{ID: "schema:OrderCancelled", Kind: "member", Label: "OrderCancelled"},
+		Parent:  "schema:OrderStatus", Depth: 1,
+	}, tree.Descendants[0])
+
+	deep, err := db.Tree(context.Background(), core.TreeQuery{ID: "schema:Intangible", Depth: 3})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"schema:Thing"}, []string{deep.Ancestors[0][0].ID})
+	var got []string
+	for _, d := range deep.Descendants {
+		if d.Depth == 3 {
+			got = append(got, d.ID)
+		}
+	}
+	assert.Equal(t, []string{"schema:OrderStatus"}, got, "Intangible > Enumeration > StatusEnumeration > OrderStatus")
+}
+
+func TestSplitWords(t *testing.T) {
+	assert.Equal(t, "ordered Item", SplitWords("orderedItem"))
+	assert.Equal(t, "Geo JSON Shape", SplitWords("GeoJSONShape"))
+	assert.Equal(t, "Order", SplitWords("Order"))
+}

@@ -1,0 +1,119 @@
+//go:build !js
+
+package assets
+
+import (
+	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"io"
+	"net/http"
+	"net/url"
+	"os"
+	"strings"
+
+	"github.com/klauspost/compress/zstd"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// isRemote reports whether src needs the network.
+func isRemote(src string) bool {
+	return strings.HasPrefix(src, "http://") || strings.HasPrefix(src, "https://")
+}
+
+// open returns a reader for a local path, a file:// URL or an http(s) URL,
+// and its size when known (-1 otherwise).
+func (m *Manager) open(ctx context.Context, src string) (io.ReadCloser, int64, error) {
+	if isRemote(src) {
+		if m.cfg.Offline {
+			return nil, 0, contract.Fail(contract.ExitUnavailable, "offline",
+				"cannot download "+src+" with --offline", "run again without --offline")
+		}
+		req, err := http.NewRequestWithContext(ctx, http.MethodGet, src, nil)
+		if err != nil {
+			return nil, 0, fmt.Errorf("request %s: %w", src, err)
+		}
+		req.Header.Set("User-Agent", "domainforge/"+m.build)
+		resp, err := m.client.Do(req)
+		if err != nil {
+			return nil, 0, contract.Fail(contract.ExitUnavailable, "download.failed",
+				"cannot download "+src+": "+err.Error(), "check the network, or use --from with a local file")
+		}
+		if resp.StatusCode != http.StatusOK {
+			_ = resp.Body.Close()
+			return nil, 0, contract.Fail(contract.ExitUnavailable, "download.failed",
+				fmt.Sprintf("cannot download %s: HTTP %d", src, resp.StatusCode), "")
+		}
+		return resp.Body, resp.ContentLength, nil
+	}
+	path := src
+	if u, err := url.Parse(src); err == nil && u.Scheme == "file" {
+		path = u.Path
+	}
+	f, err := os.Open(path)
+	if err != nil {
+		return nil, 0, contract.Fail(contract.ExitNotFound, "file.not_found", "cannot open "+path+": "+err.Error(), "")
+	}
+	size := int64(-1)
+	if st, err := f.Stat(); err == nil {
+		size = st.Size()
+	}
+	return f, size, nil
+}
+
+// fetch copies src to dst, checking its SHA-256 when wantSHA is set and
+// decompressing zstd when src ends in .zst (the checksum is of the
+// compressed bytes, as published). dst is removed on any error.
+func (m *Manager) fetch(ctx context.Context, src, dst, wantSHA, what string) (err error) {
+	r, size, err := m.open(ctx, src)
+	if err != nil {
+		return err
+	}
+	defer func() { _ = r.Close() }()
+	if size > 0 {
+		m.progress("downloading %s (%.1f MB) from %s", what, float64(size)/1e6, src)
+	} else {
+		m.progress("downloading %s from %s", what, src)
+	}
+
+	out, err := os.OpenFile(dst, os.O_WRONLY|os.O_CREATE|os.O_TRUNC, 0o644)
+	if err != nil {
+		return fmt.Errorf("create %s: %w", dst, err)
+	}
+	defer func() {
+		if cerr := out.Close(); err == nil && cerr != nil {
+			err = fmt.Errorf("write %s: %w", dst, cerr)
+		}
+		if err != nil {
+			_ = os.Remove(dst)
+		}
+	}()
+
+	h := sha256.New()
+	body := io.TeeReader(r, h)
+	if strings.HasSuffix(src, ".zst") {
+		zr, zerr := zstd.NewReader(body)
+		if zerr != nil {
+			return fmt.Errorf("decompress %s: %w", src, zerr)
+		}
+		defer zr.Close()
+		if _, err := io.Copy(out, zr); err != nil {
+			return fmt.Errorf("decompress %s: %w", src, err)
+		}
+		// Drain anything after the zstd frame so the checksum covers it all.
+		if _, err := io.Copy(io.Discard, body); err != nil {
+			return fmt.Errorf("read %s: %w", src, err)
+		}
+	} else if _, err := io.Copy(out, body); err != nil {
+		return fmt.Errorf("download %s: %w", src, err)
+	}
+
+	if got := hex.EncodeToString(h.Sum(nil)); wantSHA != "" && !strings.EqualFold(got, wantSHA) {
+		return contract.Fail(contract.ExitUnavailable, "download.checksum",
+			fmt.Sprintf("%s failed its checksum (got %s, want %s); the file was deleted", what, got, wantSHA),
+			"try again; if it keeps failing, report it")
+	}
+	return nil
+}

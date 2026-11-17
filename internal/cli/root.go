@@ -9,6 +9,7 @@ package cli
 
 import (
 	"context"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -26,8 +27,13 @@ import (
 // Options is the platform wiring the entry point (native or wasm) supplies.
 type Options struct {
 	Build buildinfo.Info
-	// Search is the schema search seam.
-	Search core.SchemaSearcher
+	// Schema builds the schema.org seam once configuration is loaded. It
+	// must not touch the disk itself; the SchemaDB it returns opens lazily.
+	// If the SchemaDB is an io.Closer, Run closes it before returning.
+	Schema func(Env) core.SchemaDB
+	// Assets builds the install seam (db and model commands); nil where
+	// nothing can be installed.
+	Assets func(Env) core.Assets
 	// OpenFiles opens the project-file seam for a directory. Nil means the
 	// platform has no project storage yet (the wasm build, for now).
 	OpenFiles func(dir string) (core.Files, error)
@@ -37,6 +43,15 @@ type Options struct {
 	NoConfigFiles bool
 	// Stdin is the MCP server's input.
 	Stdin io.Reader
+}
+
+// Env is what the seam factories in Options receive.
+type Env struct {
+	Config config.Config
+	Log    *slog.Logger
+	// Progress writes a human-readable progress line to stderr, unless
+	// --quiet is set.
+	Progress func(format string, args ...any)
 }
 
 // app is the state one command tree shares. It is built per Run.
@@ -71,10 +86,21 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts Opti
 	root.SetErr(stderr)
 
 	err := root.ExecuteContext(ctx)
+	if c, ok := a.deps.Schema.(io.Closer); ok {
+		if cerr := c.Close(); cerr != nil && a.deps.Log != nil {
+			a.deps.Log.Warn("closing the schema database", "err", cerr)
+		}
+	}
 	if err != nil && !a.rendered {
 		a.renderError(err)
 	}
 	return contract.ExitCode(err)
+}
+
+func (a *app) progress(format string, args ...any) {
+	if !a.quiet {
+		_, _ = fmt.Fprintf(a.stderr, format+"\n", args...)
+	}
 }
 
 func newApp(opts Options, stdout, stderr io.Writer) *app {
@@ -142,7 +168,14 @@ func (a *app) setup(cmd *cobra.Command) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
-	a.deps = core.Deps{Build: a.opts.Build, Search: a.opts.Search, Log: log}
+	a.deps = core.Deps{Build: a.opts.Build, Log: log}
+	env := Env{Config: cfg, Log: log, Progress: a.progress}
+	if a.opts.Schema != nil {
+		a.deps.Schema = a.opts.Schema(env)
+	}
+	if a.opts.Assets != nil {
+		a.deps.Assets = a.opts.Assets(env)
+	}
 	if a.opts.OpenFiles != nil {
 		a.deps.Files = sync.OnceValues(func() (core.Files, error) {
 			files, err := a.opts.OpenFiles(dir)
@@ -197,4 +230,6 @@ func group(root *cobra.Command, path ...string) *cobra.Command {
 // groupSummaries are the Short help for noun groups.
 var groupSummaries = map[string]string{
 	"schema": "Search schema.org and map fields to it",
+	"db":     "Install and inspect the schema.org database",
+	"model":  "Install and inspect the embedding model",
 }

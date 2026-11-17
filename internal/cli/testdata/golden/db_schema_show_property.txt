@@ -1,0 +1,7 @@
+schema:paymentDue  (property, core)
+superseded by schema:paymentDueDate
+
+The date that payment is due.
+
+Used on: Invoice, Order
+Values:  Text

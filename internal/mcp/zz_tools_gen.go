@@ -15,4 +15,10 @@ import (
 func addGeneratedTools(s *mcp.Server, d core.Deps) {
 	addTool(s, d, core.Version())
 	addTool(s, d, core.SchemaSearch())
+	addTool(s, d, core.SchemaShow())
+	addTool(s, d, core.SchemaTree())
+	addTool(s, d, core.DBStatus())
+	addTool(s, d, core.DBPull())
+	addTool(s, d, core.ModelStatus())
+	addTool(s, d, core.ModelPull())
 }

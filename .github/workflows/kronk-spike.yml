@@ -46,7 +46,9 @@ jobs:
     steps:
       - name: container prerequisites
         if: matrix.container != ''
-        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git
+        # libgomp1: the llama.cpp CPU bundle links the OpenMP runtime, which
+        # minimal images lack (desktop installs usually have it).
+        run: apt-get update && apt-get install -y --no-install-recommends ca-certificates curl git libgomp1
 
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 

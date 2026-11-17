@@ -141,17 +141,17 @@ func kindOf(t reflect.Type) (string, error) {
 // ObjectFieldAdd, the name of the Op constructor in internal/core.
 func goName(name string) string {
 	var b strings.Builder
-	upper := true
-	for _, r := range name {
-		if r == '.' || r == '-' || r == '_' {
-			upper = true
+	for _, part := range strings.FieldsFunc(name, func(r rune) bool { return r == '.' || r == '-' || r == '_' }) {
+		if up, ok := initialisms[part]; ok {
+			b.WriteString(up)
 			continue
 		}
-		if upper {
-			r = unicode.ToUpper(r)
-			upper = false
-		}
-		b.WriteRune(r)
+		r := []rune(part)
+		r[0] = unicode.ToUpper(r[0])
+		b.WriteString(string(r))
 	}
 	return b.String()
 }
+
+// initialisms keep Go's casing convention: db.status is DBStatus, not DbStatus.
+var initialisms = map[string]string{"db": "DB", "id": "ID", "mcp": "MCP", "api": "API", "url": "URL"}

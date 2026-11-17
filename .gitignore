@@ -13,6 +13,7 @@
 
 # Kronk spike: downloaded models, native libraries, results scratch
 /spikes/kronk/.cache/
+/.cache/
 *.gguf
 
 # Test and coverage artefacts

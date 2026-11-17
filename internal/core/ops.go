@@ -7,5 +7,11 @@ func Operations() []Describer {
 	return []Describer{
 		Version(),
 		SchemaSearch(),
+		SchemaShow(),
+		SchemaTree(),
+		DBStatus(),
+		DBPull(),
+		ModelStatus(),
+		ModelPull(),
 	}
 }

@@ -1,0 +1,88 @@
+//go:build !js
+
+package assets
+
+import (
+	"context"
+	"errors"
+	"sync"
+
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/schemadb"
+)
+
+// SchemaDB returns the active database as a core.SchemaDB that opens on
+// first use. With db.auto_pull and a db.url it installs the latest database
+// first; otherwise a missing database is exit 4 with the db pull hint.
+func (m *Manager) SchemaDB() core.SchemaDB { return &lazyDB{m: m} }
+
+type lazyDB struct {
+	m    *Manager
+	once sync.Once
+	db   *schemadb.DB
+	err  error
+}
+
+func (l *lazyDB) get(ctx context.Context) (*schemadb.DB, error) {
+	l.once.Do(func() { l.db, l.err = l.open(ctx) })
+	return l.db, l.err
+}
+
+func (l *lazyDB) open(ctx context.Context) (*schemadb.DB, error) {
+	inst, err := l.m.installed()
+	if err != nil {
+		return nil, err
+	}
+	if len(inst) == 0 {
+		cfg := l.m.cfg
+		if !cfg.DB.AutoPull || cfg.DB.URL == "" || cfg.Offline {
+			return nil, schemadb.NotInstalled().Err()
+		}
+		if _, err := l.m.DBPull(ctx, core.DBPullQuery{}); err != nil {
+			return nil, err
+		}
+		if inst, err = l.m.installed(); err != nil {
+			return nil, err
+		}
+		if len(inst) == 0 {
+			return nil, errors.New("database pull reported success but installed nothing")
+		}
+	}
+	opts := schemadb.Options{}
+	if l.m.cfg.Embed.Provider != "none" {
+		opts.Embedder = l.m.embedder
+	}
+	return schemadb.Open(inst[0].Path, opts)
+}
+
+func (l *lazyDB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult, error) {
+	db, err := l.get(ctx)
+	if err != nil {
+		return core.SearchResult{}, err
+	}
+	return db.Search(ctx, q)
+}
+
+func (l *lazyDB) Show(ctx context.Context, id string) (core.SchemaTerm, error) {
+	db, err := l.get(ctx)
+	if err != nil {
+		return core.SchemaTerm{}, err
+	}
+	return db.Show(ctx, id)
+}
+
+func (l *lazyDB) Tree(ctx context.Context, q core.TreeQuery) (core.SchemaTreeOut, error) {
+	db, err := l.get(ctx)
+	if err != nil {
+		return core.SchemaTreeOut{}, err
+	}
+	return db.Tree(ctx, q)
+}
+
+// Close closes the database and unloads the model, if they were opened.
+func (l *lazyDB) Close() error {
+	if l.db == nil {
+		return nil
+	}
+	return l.db.Close()
+}

@@ -12,9 +12,10 @@ It is one Go core behind four front ends:
 - a Bubble Tea TUI (phase 6);
 - a browser playground that runs the same core as WebAssembly.
 
-> **Status: phase 0 (skeleton and spikes).** Only `version` and
-> `schema search` exist, and schema search reports the database as not
-> installed until phase 1.
+> **Status: phase 1 (schema database and search).** `schema search`, `show`
+> and `tree`, and the `db` and `model` commands work against a locally built
+> database. There is no public download location yet, so `db.url` is unset
+> and you install a database with `db pull --from` (see below).
 
 ## Build
 
@@ -28,11 +29,25 @@ task check                 # everything CI runs
 
 ## Try it
 
+Build a database, install it, then search. Building with vectors needs the
+EmbeddingGemma 2 GGUF; `-keyword-only` skips it.
+
 ```sh
-./dist/domainforge version --json
-./dist/domainforge schema search "customer purchase with line items" --json   # exit 4 until phase 1
-./dist/domainforge mcp     # MCP server on stdio: tools version, schema_search
+task db:build MODEL=path/to/embeddinggemma-2-Q8_0.gguf   # dist/db/v1/
+./dist/domainforge db pull --from dist/db/v1/schemaorg-30.1.db.zst
+./dist/domainforge model pull     # 310 MB model + llama.cpp libraries
+./dist/domainforge schema search "customer purchase with line items"
+./dist/domainforge schema show Order
+./dist/domainforge schema tree OrderStatus
+./dist/domainforge mcp            # the same operations as MCP tools on stdio
 ```
+
+Or point `DOMAINFORGE_DB_URL=file://$PWD/dist/db` at the build output, and
+the first schema command downloads the database and model by itself.
+After that, `--offline` works.
+
+Semantic search loads the model on each CLI call (about 0.7 s on CPU); the
+MCP server keeps it loaded. `--mode keyword` skips the model.
 
 The JSON envelope, problem codes and exit codes are specified in
 [docs/contract.md](docs/contract.md).
@@ -50,3 +65,10 @@ Settings resolve in this order, first match wins:
 ## Layout
 
 See [CLAUDE.md](CLAUDE.md) for the architecture and conventions.
+
+## Licences
+
+The code is yours to license (no LICENSE file yet). The schema.org
+vocabulary in the database is CC BY-SA 3.0; each database records the
+attribution in its `meta` table, and anything that publishes the database
+file must carry it.

@@ -26,8 +26,13 @@ import (
 // Deps are the platform seams and services an operation may use. Each front
 // end builds one Deps and passes it to every operation.
 type Deps struct {
-	Build  buildinfo.Info
-	Search SchemaSearcher
+	Build buildinfo.Info
+	// Schema is the schema.org database. It opens lazily, so commands that
+	// never search work without one installed.
+	Schema SchemaDB
+	// Assets installs and reports the database and the embedding model.
+	// It is nil where nothing can be installed (the browser).
+	Assets Assets
 	// Files opens the project directory on first use, so operations that
 	// never touch a project (version, schema search) work anywhere. It is
 	// nil where the platform has no project storage yet.
@@ -44,10 +49,13 @@ type Files interface {
 	Remove(name string) error
 }
 
-// SchemaSearcher is the schema.org search seam: the local SQLite database
-// natively, the hosted search API in the playground.
-type SchemaSearcher interface {
+// SchemaDB is the schema.org seam: the local SQLite database natively, the
+// hosted search API in the playground. Unknown terms are a *contract.Error
+// with exit code 3; a missing database is exit code 4.
+type SchemaDB interface {
 	Search(ctx context.Context, q SearchQuery) (SearchResult, error)
+	Show(ctx context.Context, id string) (SchemaTerm, error)
+	Tree(ctx context.Context, q TreeQuery) (SchemaTreeOut, error)
 }
 
 // Meta describes an operation for the generators and for agent describe.

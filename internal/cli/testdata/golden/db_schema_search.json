@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "data": {
+    "mode": "hybrid",
+    "results": [
+      {
+        "id": "schema:OrderStatus",
+        "kind": "enumeration",
+        "label": "OrderStatus",
+        "score": 1,
+        "signals": [
+          "keyword",
+          "semantic"
+        ]
+      },
+      {
+        "id": "schema:orderStatus",
+        "kind": "property",
+        "label": "orderStatus",
+        "score": 0.984,
+        "signals": [
+          "keyword",
+          "semantic"
+        ]
+      },
+      {
+        "id": "schema:OrderCancelled",
+        "kind": "member",
+        "label": "OrderCancelled",
+        "score": 0.934,
+        "signals": [
+          "keyword",
+          "semantic"
+        ]
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema show schema:OrderStatus"
+  ]
+}

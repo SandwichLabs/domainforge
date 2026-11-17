@@ -11,18 +11,23 @@ import (
 
 	"golang.org/x/term"
 
+	"github.com/SandwichLabs/domainforge/internal/assets"
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/cli"
 	"github.com/SandwichLabs/domainforge/internal/core"
-	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	build := buildinfo.Get()
+	manager := func(env cli.Env) *assets.Manager {
+		return assets.New(env.Config, env.Log, assets.Options{Version: build.Version, Progress: env.Progress})
+	}
 	code := cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Options{
-		Build:       buildinfo.Get(),
-		Search:      schemadb.NotInstalled(),
+		Build:       build,
+		Schema:      func(env cli.Env) core.SchemaDB { return manager(env).SchemaDB() },
+		Assets:      func(env cli.Env) core.Assets { return manager(env) },
 		OpenFiles:   func(dir string) (core.Files, error) { return store.Open(dir) },
 		Interactive: term.IsTerminal(int(os.Stdin.Fd())),
 		Stdin:       os.Stdin,

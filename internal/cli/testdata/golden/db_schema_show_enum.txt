@@ -1,0 +1,7 @@
+schema:OrderStatus  (enumeration, core)
+
+Enumerated status values for Order.
+
+Parents: StatusEnumeration
+
+Members: OrderCancelled, OrderDelivered

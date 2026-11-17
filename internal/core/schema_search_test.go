@@ -10,7 +10,10 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
-type recordingSearcher struct{ got SearchQuery }
+type recordingSearcher struct {
+	SchemaDB // unused methods panic
+	got      SearchQuery
+}
 
 func (r *recordingSearcher) Search(_ context.Context, q SearchQuery) (SearchResult, error) {
 	r.got = q
@@ -19,7 +22,7 @@ func (r *recordingSearcher) Search(_ context.Context, q SearchQuery) (SearchResu
 
 func TestSchemaSearch_AppliesDefaults(t *testing.T) {
 	s := &recordingSearcher{}
-	res, err := SchemaSearch().Run(context.Background(), Deps{Search: s}, SchemaSearchIn{Query: "  order  "})
+	res, err := SchemaSearch().Run(context.Background(), Deps{Schema: s}, SchemaSearchIn{Query: "  order  "})
 	require.NoError(t, err)
 	assert.Equal(t, SearchQuery{Text: "order", Limit: 10, Mode: ModeHybrid}, s.got)
 	assert.Equal(t, []string{"domainforge schema show schema:Order"}, res.Next)
@@ -38,7 +41,7 @@ func TestSchemaSearch_RejectsBadInput(t *testing.T) {
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			_, err := SchemaSearch().Run(context.Background(), Deps{Search: &recordingSearcher{}}, tc.in)
+			_, err := SchemaSearch().Run(context.Background(), Deps{Schema: &recordingSearcher{}}, tc.in)
 			require.Error(t, err)
 			assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 			assert.Equal(t, tc.code, contract.ProblemsOf(err)[0].Code)
@@ -47,11 +50,11 @@ func TestSchemaSearch_RejectsBadInput(t *testing.T) {
 }
 
 func TestSchemaSearch_KeepsTheSeamsExitCode(t *testing.T) {
-	_, err := SchemaSearch().Run(context.Background(), Deps{Search: failingSearcher{}}, SchemaSearchIn{Query: "x"})
+	_, err := SchemaSearch().Run(context.Background(), Deps{Schema: failingSearcher{}}, SchemaSearchIn{Query: "x"})
 	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
 }
 
-type failingSearcher struct{}
+type failingSearcher struct{ SchemaDB }
 
 func (failingSearcher) Search(context.Context, SearchQuery) (SearchResult, error) {
 	return SearchResult{}, contract.Fail(contract.ExitUnavailable, "db.unavailable", "no db", "")

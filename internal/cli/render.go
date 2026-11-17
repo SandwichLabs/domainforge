@@ -90,9 +90,13 @@ func renderText(w io.Writer, data any) error {
 		tw := tabwriter.NewWriter(w, 0, 4, 2, ' ', 0)
 		_, _ = fmt.Fprintf(tw, "ID\tKIND\tSCORE\tSIGNALS\n")
 		for _, h := range d.Results {
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%.2f\t%s\n", h.ID, h.Kind, h.Score, strings.Join(h.Signals, ","))
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%.3f\t%s\n", h.ID, h.Kind, h.Score, strings.Join(h.Signals, ","))
 		}
 		return tw.Flush()
+	case core.SchemaTerm:
+		return renderTerm(w, d)
+	case core.SchemaTreeOut:
+		return renderTree(w, d)
 	default:
 		return yamlEncode(w, data)
 	}
@@ -114,4 +118,74 @@ func yamlEncode(w io.Writer, v any) error {
 		return err
 	}
 	return enc.Close()
+}
+
+func renderTerm(w io.Writer, t core.SchemaTerm) error {
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s  (%s, %s)\n", t.ID, t.Kind, t.Section)
+	if t.SupersededBy != "" {
+		fmt.Fprintf(&b, "superseded by %s\n", t.SupersededBy)
+	}
+	if t.Description != "" {
+		fmt.Fprintf(&b, "\n%s\n", t.Description)
+	}
+	if len(t.Parents) > 0 {
+		fmt.Fprintf(&b, "\nParents: %s\n", joinRefs(t.Parents))
+	}
+	writeProps := func(title string, props []core.PropertyRef) {
+		fmt.Fprintf(&b, "\n%s\n", title)
+		tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+		for _, p := range props {
+			_, _ = fmt.Fprintf(tw, "  %s\t%s\n", p.Label, strings.Join(trimSchema(p.Range), ", "))
+		}
+		_ = tw.Flush()
+	}
+	if len(t.Properties) > 0 {
+		writeProps("Properties:", t.Properties)
+	}
+	for _, in := range t.Inherited {
+		writeProps("From "+in.From.Label+":", in.Properties)
+	}
+	if len(t.Members) > 0 {
+		fmt.Fprintf(&b, "\nMembers: %s\n", joinRefs(t.Members))
+	}
+	if len(t.Domain) > 0 {
+		fmt.Fprintf(&b, "\nUsed on: %s\n", joinRefs(t.Domain))
+	}
+	if len(t.Range) > 0 {
+		fmt.Fprintf(&b, "Values:  %s\n", joinRefs(t.Range))
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func renderTree(w io.Writer, t core.SchemaTreeOut) error {
+	var b strings.Builder
+	for _, path := range t.Ancestors {
+		fmt.Fprintf(&b, "%s >\n", joinRefsWith(path, " > "))
+	}
+	fmt.Fprintf(&b, "%s  (%s)\n", t.Term.Label, t.Term.Kind)
+	for _, d := range t.Descendants {
+		fmt.Fprintf(&b, "%s%s\n", strings.Repeat("  ", d.Depth), d.Label)
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func joinRefs(refs []core.TermRef) string { return joinRefsWith(refs, ", ") }
+
+func joinRefsWith(refs []core.TermRef, sep string) string {
+	labels := make([]string, len(refs))
+	for i, r := range refs {
+		labels[i] = r.Label
+	}
+	return strings.Join(labels, sep)
+}
+
+func trimSchema(ids []string) []string {
+	out := make([]string, len(ids))
+	for i, id := range ids {
+		out[i] = strings.TrimPrefix(id, "schema:")
+	}
+	return out
 }
