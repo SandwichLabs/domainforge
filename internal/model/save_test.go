@@ -404,3 +404,108 @@ func TestValidate_ReservedAndCrossContextRules(t *testing.T) {
 		assert.Equal(t, ok, IsNamespace(ns), ns)
 	}
 }
+
+// A file created inside a case-aliased directory is recorded under the
+// disk's spelling, so later saves with no edits change nothing.
+func TestSave_CreateInsideACaseAliasedDirectoryIsStable(t *testing.T) {
+	_, tree := loadExample(t)
+	moved := map[string]string{}
+	for k, v := range tree {
+		moved[strings.Replace(k, "contexts/ordering/", "contexts/Ordering/", 1)] = v
+	}
+	fsys := newMemFS(moved)
+	fsys.caseless = true
+	p, err := Load(fsys)
+	require.NoError(t, err)
+	p.Contexts[0].Objects = append(p.Contexts[0].Objects, &Object{Name: "Coupon", Kind: KindValueObject})
+	ch, err := Save(p, fsys, testIDs())
+	require.NoError(t, err)
+	assert.Equal(t, []string{"create contexts/Ordering/objects/coupon.yaml"}, ops(ch))
+	for range 2 {
+		ch, err = Save(p, fsys, testIDs())
+		require.NoError(t, err)
+		assert.True(t, ch.Empty(), "%v", ops(ch))
+		assert.Contains(t, fsys.paths(), "contexts/Ordering/objects/coupon.yaml")
+	}
+	again, err := Load(fsys)
+	require.NoError(t, err)
+	ch, err = Save(again, fsys, testIDs())
+	require.NoError(t, err)
+	assert.True(t, ch.Empty(), "%v", ops(ch))
+}
+
+// A save that fails partway (disk full after three writes) can be retried
+// with the same project once space is freed.
+func TestSave_RetriesAfterAFailurePartway(t *testing.T) {
+	p, tree := loadExample(t)
+	fsys := newMemFS(tree)
+	require.NoError(t, RenameObject(p, findObject(p, "Ordering", "Order"), "Purchase"))
+	p.Glossary[0].Definition = "Changed."
+	p.Requirements[0].Title = "Changed."
+	p.Contexts[1].Description = "Changed."
+	written := 0
+	fsys.failWrite = func(name string) error {
+		if !strings.HasSuffix(name, ".tmp") {
+			return nil
+		}
+		if written == 3 {
+			return errors.New("disk full")
+		}
+		written++
+		return nil
+	}
+	plan, err := Plan(p, fsys)
+	require.NoError(t, err)
+	require.GreaterOrEqual(t, len(plan.Files), 6)
+
+	done, err := Save(p, fsys, testIDs())
+	assert.Equal(t, CodeWriteFailed, problemCode(t, err))
+	assert.Len(t, done.Files, 3)
+
+	fsys.failWrite = nil
+	ch, err := Save(p, fsys, testIDs())
+	require.NoError(t, err, "retry")
+	assert.NotEmpty(t, ch.Files)
+	assert.NotContains(t, fsys.paths(), "contexts/ordering/objects/order.yaml")
+
+	again, err := Load(fsys)
+	require.NoError(t, err)
+	ch, err = Save(again, fsys, testIDs())
+	require.NoError(t, err)
+	assert.True(t, ch.Empty(), "%v", ops(ch))
+	assert.False(t, HasErrors(Validate(t.Context(), again, Options{})))
+}
+
+// Plan as a dry run, then Commit that same plan.
+func TestCommit_AppliesAPlanAndUpdatesTheProject(t *testing.T) {
+	p, tree := loadExample(t)
+	fsys := newMemFS(tree)
+	p.Contexts[0].Objects = append(p.Contexts[0].Objects, &Object{Name: "Coupon", Kind: KindValueObject})
+	require.NoError(t, AssignIDs(p, testIDs()))
+	plan, err := Plan(p, fsys)
+	require.NoError(t, err)
+	assert.Equal(t, tree, readTree(t, fsys), "a plan writes nothing")
+
+	other, _ := loadExample(t)
+	_, err = Commit(other, fsys, plan)
+	assert.Equal(t, CodeMissingID, problemCode(t, err))
+
+	done, err := Commit(p, fsys, plan)
+	require.NoError(t, err)
+	assert.Equal(t, ops(plan), ops(done))
+	coupon := findObject(p, "Ordering", "Coupon")
+	assert.Equal(t, Pos{File: "contexts/ordering/objects/coupon.yaml", Line: 1}, coupon.Pos)
+	ch, err := Save(p, fsys, testIDs())
+	require.NoError(t, err)
+	assert.True(t, ch.Empty(), "%v", ops(ch))
+}
+
+func TestLoad_AcceptsABareTrailingDocumentMarker(t *testing.T) {
+	_, err := Load(withProject(map[string]string{
+		ProjectFile:               minimalProject + "---\n",
+		"contexts/a/context.yaml": "name: A\n---\n# nothing more\n",
+	}))
+	require.NoError(t, err)
+	probs := loadProblems(t, withProject(map[string]string{"contexts/a/context.yaml": "name: A\n---\n---\nname: B\n"}))
+	assert.Contains(t, probs[0].Message, "more than one YAML document")
+}

@@ -122,3 +122,49 @@ func TestOSFiles_RenameReplacesItsTarget(t *testing.T) {
 	require.NoError(t, f.Remove("a/x.yaml"))
 	require.NoError(t, f.Remove("a"))
 }
+
+// Saving through a symlinked domainforge.yaml writes through the link, and
+// a replaced file keeps its permissions.
+func TestOSFiles_SaveKeepsSymlinksAndModes(t *testing.T) {
+	src, err := Open("../../examples/checkout")
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = src.Close() })
+	dir := t.TempDir()
+	require.NoError(t, fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
+		if err != nil || name == "model.yaml" {
+			return err
+		}
+		if d.IsDir() {
+			return os.MkdirAll(filepath.Join(dir, name), 0o755)
+		}
+		data, err := src.ReadFile(name)
+		require.NoError(t, err)
+		return os.WriteFile(filepath.Join(dir, name), data, 0o600)
+	}))
+	// os.Root refuses links that leave the project, so the shared file is
+	// inside it.
+	require.NoError(t, os.Mkdir(filepath.Join(dir, "config"), 0o755))
+	shared := filepath.Join(dir, "config", "shared.yaml")
+	require.NoError(t, os.Rename(filepath.Join(dir, model.ProjectFile), shared))
+	require.NoError(t, os.Symlink("config/shared.yaml", filepath.Join(dir, model.ProjectFile)))
+
+	f, err := Open(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	p, err := model.Load(f)
+	require.NoError(t, err)
+	p.Name = "Checkout Two"
+	p.Glossary[0].Definition = "Changed."
+	_, err = model.Save(p, f, model.SystemULIDs())
+	require.NoError(t, err)
+
+	info, err := os.Lstat(filepath.Join(dir, model.ProjectFile))
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&fs.ModeSymlink, "still a symlink")
+	data, err := os.ReadFile(shared)
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "name: Checkout Two")
+	info, err = os.Stat(filepath.Join(dir, model.GlossaryFile))
+	require.NoError(t, err)
+	assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm())
+}

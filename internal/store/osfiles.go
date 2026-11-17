@@ -21,6 +21,7 @@ type OSFiles struct {
 }
 
 var _ core.Files = (*OSFiles)(nil)
+var _ fs.ReadLinkFS = (*OSFiles)(nil)
 
 // Open roots an OSFiles at dir, which must exist.
 func Open(dir string) (*OSFiles, error) {
@@ -58,6 +59,18 @@ func (f *OSFiles) Rename(oldname, newname string) error {
 	}
 	return nil
 }
+
+// Lstat implements fs.ReadLinkFS: it describes name without following a
+// symbolic link, so model writes through a linked file instead of
+// replacing the link.
+func (f *OSFiles) Lstat(name string) (fs.FileInfo, error) { return f.root.Lstat(name) }
+
+// ReadLink implements fs.ReadLinkFS.
+func (f *OSFiles) ReadLink(name string) (string, error) { return f.root.Readlink(name) }
+
+// Chmod sets name's permissions; model uses it to keep a file's mode when
+// it replaces the file.
+func (f *OSFiles) Chmod(name string, mode fs.FileMode) error { return f.root.Chmod(name, mode) }
 
 // Remove deletes name, a file or an empty directory.
 func (f *OSFiles) Remove(name string) error { return f.root.Remove(name) }

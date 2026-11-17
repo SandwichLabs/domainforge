@@ -60,6 +60,7 @@ type Change struct {
 type Changes struct {
 	Files []Change `json:"files"`
 
+	source   *Project          // the project the plan was made from
 	next     *Project          // the planned model, URIs and positions settled
 	baseline map[string]string // the load baseline once applied
 }
@@ -80,13 +81,52 @@ func Save(p *Project, fsys FS, ids IDs) (*Changes, error) {
 	if err != nil {
 		return nil, err
 	}
+	return Commit(p, fsys, ch)
+}
+
+// Commit applies a plan made from p (Apply) and brings p up to date with
+// what was written, so a caller can show a Plan as a dry run and then
+// commit that same plan. On success p's URIs, refs and positions describe
+// the written files and its load baseline is the new files. On a failure
+// partway, the baseline takes in the changes that were applied (so the
+// same project saves again once the cause is fixed) and the error is
+// returned with them. A plan made from another project is refused.
+func Commit(p *Project, fsys FS, ch *Changes) (*Changes, error) {
+	if ch.source != p {
+		return nil, &contract.Error{Exit: contract.ExitInternal, Problems: []contract.Problem{{
+			Code: CodeMissingID, Severity: contract.SeverityError,
+			Message: "Commit was given a plan made from a different project; call Plan on this project first",
+		}}}
+	}
 	done, err := Apply(fsys, ch)
 	if err != nil {
+		p.loaded = foldApplied(p.loaded, done)
 		return done, err
 	}
 	adopt(p, ch.next)
 	p.loaded = ch.baseline
 	return done, nil
+}
+
+// foldApplied returns the baseline after the changes in done: written files
+// at the hash of their new bytes, removed ones gone.
+func foldApplied(base map[string]string, done *Changes) map[string]string {
+	out := maps.Clone(base)
+	if out == nil {
+		out = map[string]string{}
+	}
+	for _, c := range done.Files {
+		switch c.Op {
+		case OpDelete:
+			delete(out, c.Path)
+		case OpMove:
+			delete(out, c.From)
+			out[c.Path] = hashOf(c.Data)
+		default:
+			out[c.Path] = hashOf(c.Data)
+		}
+	}
+	return out
 }
 
 // Plan computes the files that represent p and compares them with fsys. It
@@ -138,7 +178,7 @@ func Plan(p *Project, fsys fs.FS) (*Changes, error) {
 	if err != nil {
 		return nil, err
 	}
-	ch.next = next
+	ch.source, ch.next = p, next
 	return ch, nil
 }
 
@@ -315,7 +355,18 @@ func verifyProject(p *Project) func([]byte) string {
 // diff turns the rendered files into changes, checking each against the
 // load baseline (path -> hash).
 func diff(fsys fs.FS, baseline map[string]string, files []rendered) (*Changes, error) {
-	pl := &planner{fsys: fsys, baseline: baseline, targets: map[string]bool{}, next: map[string]string{}}
+	pl := &planner{fsys: fsys, baseline: baseline, targets: map[string]bool{}, next: map[string]string{}, onDisk: map[string]string{}}
+	// Where each loaded file is now, in the disk's spelling: a file loaded
+	// or created as contexts/ordering/… may live in contexts/Ordering/….
+	for name, h := range baseline {
+		loc, exists, err := locate(fsys, name)
+		if err != nil {
+			return nil, err
+		}
+		if exists {
+			pl.onDisk[loc] = h
+		}
+	}
 	ch := &Changes{Files: []Change{}}
 	for _, f := range files {
 		c, err := pl.file(f)
@@ -349,6 +400,7 @@ type planner struct {
 	targets   map[string]bool   // on-disk paths the model maps to
 	next      map[string]string // the baseline after the write
 	moved     map[string]bool   // move sources
+	onDisk    map[string]string // baseline by on-disk spelling
 	conflicts []contract.Problem
 }
 
@@ -359,19 +411,14 @@ func (pl *planner) conflict(file, why string) {
 	})
 }
 
-// loaded returns the baseline hash of a file, matching case-insensitively
-// when there is no exact entry (a file created as contexts/ordering/… on a
-// case-insensitive disk lives in contexts/Ordering/…).
+// loaded returns the baseline hash of a file, by its baseline name or by
+// where that file is on disk now.
 func (pl *planner) loaded(name string) (string, bool) {
 	if h, ok := pl.baseline[name]; ok {
 		return h, true
 	}
-	for k, h := range pl.baseline {
-		if strings.EqualFold(k, name) {
-			return h, true
-		}
-	}
-	return "", false
+	h, ok := pl.onDisk[name]
+	return h, ok
 }
 
 // file plans one rendered file.
@@ -450,6 +497,15 @@ func (pl *planner) deletes(ch *Changes) error {
 		if pl.targets[name] || pl.moved[name] {
 			continue
 		}
+		// The same file under another spelling (a case-insensitive disk)
+		// is a target, not an orphan.
+		loc, _, err := locate(pl.fsys, name)
+		if err != nil {
+			return err
+		}
+		if pl.targets[loc] || pl.moved[loc] {
+			continue
+		}
 		cur, err := readOptional(pl.fsys, name)
 		if err != nil {
 			return err
@@ -515,40 +571,46 @@ func isModelFile(name string, e fs.DirEntry) bool {
 	return false
 }
 
-// locate finds where a wanted path is on disk. A path that exists is
-// returned with its directory listing's case (a case-insensitive disk finds
-// contexts/ordering/… in contexts/Ordering/…), so the file is written in
-// place rather than created again and removed.
+// locate finds where a wanted path is on disk, in the disk's spelling.
+// Each leading part that exists is spelled as its directory lists it, so on
+// a case-insensitive disk contexts/ordering/… is found as contexts/Ordering/…
+// whether or not the file itself exists yet; the file is then written in
+// place rather than created again and removed. On a case-sensitive disk a
+// differently spelled directory does not exist, and the wanted spelling is
+// kept.
 func locate(fsys fs.FS, want string) (string, bool, error) {
-	_, err := fs.Stat(fsys, want)
-	if errors.Is(err, fs.ErrNotExist) {
-		return want, false, nil
-	}
-	if err != nil {
-		return "", false, unreadable(want, err)
-	}
+	segs := strings.Split(want, "/")
 	actual := "."
-	for _, seg := range strings.Split(want, "/") {
-		entries, err := fs.ReadDir(fsys, actual)
+	for i, seg := range segs {
+		_, err := fs.Stat(fsys, strings.Join(segs[:i+1], "/"))
+		if errors.Is(err, fs.ErrNotExist) {
+			return path.Join(append([]string{actual}, segs[i:]...)...), false, nil
+		}
 		if err != nil {
-			return want, true, nil //nolint:nilerr // a disk that will not list: use the wanted spelling
+			return "", false, unreadable(want, err)
 		}
-		match := ""
-		for _, e := range entries {
-			if e.Name() == seg {
-				match = seg
-				break
-			}
-			if match == "" && strings.EqualFold(e.Name(), seg) {
-				match = e.Name()
-			}
-		}
-		if match == "" {
-			return want, true, nil
-		}
-		actual = path.Join(actual, match)
+		actual = path.Join(actual, listedName(fsys, actual, seg))
 	}
 	return actual, true, nil
+}
+
+// listedName is seg as dir's listing spells it: exactly when it can, else
+// the entry equal to it ignoring case, else seg.
+func listedName(fsys fs.FS, dir, seg string) string {
+	entries, err := fs.ReadDir(fsys, dir)
+	if err != nil {
+		return seg
+	}
+	match := seg
+	for _, e := range entries {
+		if e.Name() == seg {
+			return seg
+		}
+		if match == seg && strings.EqualFold(e.Name(), seg) {
+			match = e.Name()
+		}
+	}
+	return match
 }
 
 func hasProjectKey(data []byte) bool {
@@ -616,10 +678,32 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 	return done, nil
 }
 
+// writeAtomic writes data to a temporary file beside name and renames it
+// over name. Where the FS can tell (fs.ReadLinkFS), a symbolic link is
+// written through in place instead, so it stays a link; where it can also
+// change modes (Chmod), the replacement keeps the old file's permissions.
 func writeAtomic(fsys FS, name string, data []byte) error {
+	var mode fs.FileMode
+	if lfs, ok := fsys.(fs.ReadLinkFS); ok {
+		if info, err := lfs.Lstat(name); err == nil {
+			if info.Mode()&fs.ModeSymlink != 0 {
+				return fsys.WriteFile(name, data)
+			}
+			mode = info.Mode().Perm()
+		}
+	}
 	tmp := path.Join(path.Dir(name), "."+path.Base(name)+".tmp")
 	if err := fsys.WriteFile(tmp, data); err != nil {
+		_ = fsys.Remove(tmp)
 		return err
+	}
+	if ch, ok := fsys.(interface {
+		Chmod(name string, mode fs.FileMode) error
+	}); ok && mode != 0 {
+		if err := ch.Chmod(tmp, mode); err != nil {
+			_ = fsys.Remove(tmp)
+			return err
+		}
 	}
 	if err := fsys.Rename(tmp, name); err != nil {
 		_ = fsys.Remove(tmp)

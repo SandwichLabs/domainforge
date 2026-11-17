@@ -59,17 +59,23 @@ func (d decoder) parse(data []byte) *yaml.Node {
 		}
 		return nil
 	}
-	var extra yaml.Node
-	switch err := dec.Decode(&extra); {
-	case errors.Is(err, io.EOF):
-	case err != nil:
-		d.yamlError(err)
-	default:
-		at := &extra
-		if len(extra.Content) > 0 {
-			at = extra.Content[0]
+	// Further documents are refused, except an empty one: a bare trailing
+	// --- ends the file without adding anything.
+	for {
+		var extra yaml.Node
+		err := dec.Decode(&extra)
+		if errors.Is(err, io.EOF) {
+			break
 		}
-		d.fail(at, "holds more than one YAML document; a project file has exactly one")
+		if err != nil {
+			d.yamlError(err)
+			break
+		}
+		if len(extra.Content) == 0 || (isNull(extra.Content[0]) && extra.Content[0].Value == "") {
+			continue
+		}
+		d.fail(extra.Content[0], "holds more than one YAML document; a project file has exactly one")
+		break
 	}
 	if doc.Kind != yaml.DocumentNode || len(doc.Content) == 0 {
 		return nil

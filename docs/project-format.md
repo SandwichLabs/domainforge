@@ -292,7 +292,11 @@ A write changes only what it must, and never loses work:
 - **Only changed files are written**, each to a temporary file in the same
   directory (`.order.yaml.tmp`) that is then renamed over the real one, so a
   crash leaves the old file or the new one. All writes happen before any
-  removal.
+  removal The replacement keeps the old file's permissions, and a symbolic link
+  (a `domainforge.yaml` shared between projects) is written through in
+  place, so it stays a link.
+- **A failed write can be retried.** Files written before the failure count
+  as loaded, so running the same command again finishes the job.
 - **A renamed context or object moves**: its new file is written, then its
   old file is removed, then any directory that leaves empty.
 - **Only files the project was loaded from are removed.** A write compares
@@ -304,8 +308,8 @@ A write changes only what it must, and never loses work:
   create files but not overwrite them. `domainforge.yaml` is merged into
   rather than overwritten, unless it already holds another `project:`.
 - **Case-insensitive disks** (macOS): when `contexts/ordering/…` is found as
-  `contexts/Ordering/…`, the file is updated in place; the directory keeps
-  its case and is never removed and re-created.
+  `contexts/Ordering/…`, files there are updated and created in place; the
+  directory keeps its case and is never removed and re-created.
 
 - **Comments in model files are not kept.** `context.yaml`, object files,
   `glossary.yaml` and `requirements.yaml` are rewritten from the model, so
@@ -314,7 +318,8 @@ A write changes only what it must, and never loses work:
   `domainforge.yaml` is the exception (above).
 - **Reading is strict.** An unknown key (a typo such as `requried:`), a
   repeated key, a value of the wrong shape, invalid UTF-8, or a second YAML
-  document in the file (`---`) is a `model.parse_error` with a `file:line`
+  document in the file (`---` followed by content; a bare trailing `---`
+  is fine) is a `model.parse_error` with a `file:line`
   location, because a write would otherwise drop it silently. Every broken
   file is reported at once, and nothing is written until all of them read.
   A file that exists but cannot be read is `project.unreadable` (exit 4).
