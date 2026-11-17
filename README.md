@@ -14,9 +14,9 @@ It is one Go core behind four front ends:
 
 > **Status: phase 1 (schema database and search).** `schema search`, `show`
 > and `tree`, and the `db` and `model` commands work against a locally built
-> database. `db.url` defaults to `https://domainforge.sandwichlabs.dev/data`
-> (`deploy/data`), which is not live yet; until it is, install a database with
-> `db pull --from` (see below).
+> database. There is no public download location yet (`deploy/data` is ready
+> for the distribution pass), so set `db.url` to an internal mirror or install
+> a database with `db pull --from` (see below).
 
 ## Build
 

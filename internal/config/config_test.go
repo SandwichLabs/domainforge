@@ -58,7 +58,7 @@ func TestLoad_Defaults(t *testing.T) {
 	assert.False(t, cfg.NoInput)
 	assert.Equal(t, "kronk", cfg.Embed.Provider)
 	assert.True(t, cfg.DB.AutoPull)
-	assert.Equal(t, DefaultDBURL, cfg.DB.URL)
+	assert.Empty(t, cfg.DB.URL, "no default until the public bucket is live")
 	assert.Equal(t, "cpu", cfg.Embed.Device)
 }
 
