@@ -1,5 +1,6 @@
 # The checkout example as one apply document (docs/project-format.md).
-# IDs are omitted: apply generates them, and export writes them back.
+# meta: sections are omitted: apply generates the URIs, and export writes
+# them back.
 project:
   name: Checkout
   namespace: com.example.checkout
