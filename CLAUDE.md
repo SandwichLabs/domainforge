@@ -169,6 +169,28 @@ These follow Slaw (`../vibe`) and deli:
 
 `spec/` models DomainForge itself. Keep it valid (`TestSpec_IsValidAndCanonical` and CI's `validate --project spec` fail otherwise), change it with the CLI (`--project spec`), and when a slice lands, update its requirement's status (`domainforge req edit REQ-nnn --status done --project spec`) and add the next slice's.
 
+## Before handing back a change
+
+Reviews of phases 2–5 and the TUI kept finding the same five kinds of bug, late. Check each one that applies, with a test, before calling a change done:
+
+- **Timing.** Anything async (TUI ops, reads vs writes, quit, reloads) gets a hold/release test: hold the operation, press keys, then deliver the result. A result may only touch the form, dialog or selection it started from.
+- **Stale state and the wrong target.** An action acts on what was shown: anchor selections by identity (URI fragment), not index; a verb on a result waits for the result of the current query; a write refuses a stale dry run; a label and its CLI form name the element the action really hits.
+- **Hostile and oversized input.** Every input that reaches core from a document, MCP, a payload, a project file or a manifest has a size, depth and count cap and fails fast (`*.too_large`, parse errors), never by exhausting memory or time. Add a fuzz or bomb case.
+- **Filesystem reality.** Symlinks (at the target, a parent and a temp name), case-insensitive disks, a project in a subdirectory of the git repo, hand renames and hand-added or copied files, files that changed since Load. Never write through a link; never remove what was not loaded.
+- **Round trips.** Dry run equals the real run; a second run changes nothing; export → apply is a no-op; CLI and MCP agree (parity case). A new element kind or op goes through the generic tests, not just its own.
+
+For the TUI, also run the real binary: `task tui:smoke` drives it in a pseudo-terminal through a journey with fast key bursts at 120×36 and 80×24.
+
+Settle the rules a change depends on (what null means, what blocks a write, which element keeps an identity, defaults) in the spec or this file before building on them, not in review.
+
+## Working in this repo (agents)
+
+- Run long commands in the foreground with a timeout. Never poll with a loop like `until ! pgrep -f X`: `pgrep -f` matches the loop's own command line and it never exits.
+- Don't use `git stash` (it takes staged work with it), and don't switch branches you were not asked to switch.
+- Delete only files you created, anywhere, including shared scratch and temp directories.
+- Assert counts and structure, not wall-clock time: CI runners and `-race` are slow and noisy.
+- Editor diagnostics can be stale; `task check` is the truth.
+
 ## Things that are easy to get wrong here
 
 - Editing `zz_*_gen.go` by hand: change `tools/opgen` or the operation table instead.
