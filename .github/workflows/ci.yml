@@ -53,7 +53,7 @@ jobs:
       - name: test
         env:
           CGO_ENABLED: "1" # the race detector needs cgo; the shipped binary does not
-        run: task test
+        run: task test -- -skip 'TestProperty_' # the property tests run in full in the next step
 
       - name: property tests (full)
         env:

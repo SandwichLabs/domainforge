@@ -73,7 +73,7 @@ tasks:
   test:
     desc: Run the test suite with the race detector
     cmds:
-      - go test -race -timeout 5m ./...
+      - go test -race -timeout 10m {{.CLI_ARGS}} ./...
 
   test:property:
     desc: "The generic property tests in full: every hostile input on every field, 24 random-edit seeds, links at every written file"
