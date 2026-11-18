@@ -169,11 +169,15 @@ type form struct {
 	cur          int
 	row          bool // drawn as a table row (new field) or one cell (cell edit)
 	rowIdx       int  // the edited row, for a cell edit; -1 for a new row
-	col          int  // the edited column, for a cell edit
-	err          string
-	busy         bool
-	hint         string
-	submit       func(m *Model, vals []string) tea.Cmd
+	// sentence draws the form on one line (label value label value), in
+	// place of the row at names (Lifecycle's add rows).
+	sentence bool
+	at       string
+	col      int // the edited column, for a cell edit
+	err      string
+	busy     bool
+	hint     string
+	submit   func(m *Model, vals []string) tea.Cmd
 }
 
 func (f *form) field() *formField { return f.fields[f.cur] }

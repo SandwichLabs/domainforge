@@ -1,0 +1,10 @@
+ DomainForge · Checkout · mai… ⚠ 0  ✖ 0 
+   Proj   Doma   Sche   Flow   Rule   G…
+╭──────────────────────────────────────╮
+│ Order  ◆ AR  ⇄ schema:Order          │
+│ … Fields …                           │
+│──────────────────────────────────────│
+│ Field  Type   Req Card schema  Rules │
+│ ──────────────────────────────────── │
+╰──────────────────────────────────────╯
+  NORMAL   n add field           ? help 

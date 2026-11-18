@@ -68,6 +68,11 @@ type harness struct {
 
 type opt func(*Options)
 
+// withShownDir sets the directory the TUI shows (Options.Dir only names
+// it: files go through Deps.Files), so frames do not carry a temporary
+// path.
+func withShownDir(dir string) opt { return func(o *Options) { o.Dir = dir } }
+
 func withTheme(theme, glyphs string) opt {
 	return func(o *Options) { o.Theme, o.Glyphs = theme, glyphs }
 }

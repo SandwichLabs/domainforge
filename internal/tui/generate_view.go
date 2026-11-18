@@ -27,7 +27,9 @@ func (m *Model) generateBody(w, h, y int) []string {
 	}
 	gw := &m.gw
 	m.rects = [5]rect{}
+	defer m.generateHits()
 	if m.single() || m.screen == screenFull {
+		m.rects[gw.focus] = rect{0, y, w, h}
 		if gw.focus == focusMain {
 			return m.genMain(w, h)
 		}
@@ -43,8 +45,10 @@ func (m *Model) generateBody(w, h, y int) []string {
 	hs[gOutputs] = max(h-hs[gTargets]-hs[gHistory], 3)
 	var left []string
 	for p := range hs {
+		m.rects[p] = rect{0, y + len(left), lw, max(min(hs[p], h-len(left)), 0)}
 		left = append(left, m.genPanel(p, lw, hs[p])...)
 	}
+	m.rects[focusMain] = rect{lw, y, w - lw, h}
 	return hjoin(left[:min(len(left), h)], m.genMain(w-lw, h))
 }
 
@@ -327,6 +331,7 @@ func (m *Model) genTabRow(iw int) string {
 		}
 	}
 	row := strings.Join(tabs, " ")
+	m.tabSpans = spans(0, tabs, 1)
 	if m.gw.tab == tabDiff && m.w >= 140 {
 		mode := "unified " + m.g.dot + " s side by side"
 		if m.sideBySide() {

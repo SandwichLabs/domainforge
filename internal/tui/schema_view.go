@@ -24,7 +24,9 @@ func (m *Model) dbText(s string) string { return m.g.text(oneLine(s)) }
 func (m *Model) schemaBody(w, h, y int) []string {
 	s := &m.sch
 	m.rects = [5]rect{}
+	defer m.schemaHits()
 	if m.single() || m.screen == screenFull {
+		m.rects[s.focus] = rect{0, y, w, h}
 		if s.focus == focusMain {
 			return m.schemaMain(w, h)
 		}
@@ -34,12 +36,13 @@ func (m *Model) schemaBody(w, h, y int) []string {
 	if w >= 120 && m.screen == screenNormal {
 		lw = min(max(w*40/100, 40), 56)
 	}
-	return hjoin(m.schemaStack(lw, h), m.schemaMain(w-lw, h))
+	m.rects[focusMain] = rect{lw, y, w - lw, h}
+	return hjoin(m.schemaStack(lw, h, y), m.schemaMain(w-lw, h))
 }
 
 // schemaStack stacks Search, Hierarchy and In this project; Search gets
 // what the others leave.
-func (m *Model) schemaStack(w, h int) []string {
+func (m *Model) schemaStack(w, h, y int) []string {
 	s := &m.sch
 	fit3 := func(n, most int) int { return min(max(n+2, 3), max(most, 3)) }
 	hh := fit3(len(m.hierLines(w-2)), h*3/10)
@@ -58,6 +61,9 @@ func (m *Model) schemaStack(w, h int) []string {
 		}
 	}
 	sh := max(h-hh-ph, 0)
+	m.rects[sSearch] = rect{0, y, w, sh}
+	m.rects[sHier] = rect{0, y + sh, w, hh}
+	m.rects[sProject] = rect{0, y + sh + hh, w, max(min(ph, h-sh-hh), 0)}
 	out := m.schemaPanel(sSearch, w, sh)
 	out = append(out, m.schemaPanel(sHier, w, hh)...)
 	out = append(out, m.schemaPanel(sProject, w, ph)...)
@@ -589,6 +595,7 @@ func (m *Model) schemaTabRow(iw int) string {
 			parts = append(parts, st.muted.Render(" "+t+" "))
 		}
 	}
+	m.tabSpans = spans(0, parts, 1)
 	return " " + fitStyled(strings.Join(parts, " "), iw-1, g.ellipsis)
 }
 

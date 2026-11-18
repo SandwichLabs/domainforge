@@ -81,7 +81,42 @@ func goldenCases() []goldenCase {
 			h.selectObject("Ordering", "Order")
 			h.press("s")
 		}},
-		{"flows_note_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("}", "}", "}") }},
+		{"rules_note_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("}", "}", "}") }},
+		{"rules_note_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("g", "r") }},
+		{"rules_note_70x20", "checkout", 70, 20, nil, func(h *harness) { h.press("g", "r") }},
+		{"flows_note_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("g", "f") }},
+		{"flows_note_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("g", "f") }},
+		{"flows_note_70x20", "checkout", 70, 20, nil, func(h *harness) { h.press("g", "f") }},
+		{"projects_120x36", "checkout", 120, 36, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
+		{"projects_80x24", "checkout", 80, 24, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
+		{"projects_70x20", "checkout", 70, 20, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
+		{"empty_project_70x20", "", 70, 20, nil, func(*harness) {}},
+		{"too_small_39x10", "checkout", 39, 10, nil, func(*harness) {}},
+		{"too_small_60x9", "checkout", 60, 9, nil, func(*harness) {}},
+		{"minimum_40x10", "checkout", 40, 10, nil, orderFields},
+		{"lifecycle_edit_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			orderFields(h)
+			h.press("f", ">", "n", "tab", "tab")
+			h.typ("OrderRe")
+		}},
+		{"lifecycle_state_form_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			orderFields(h)
+			h.press("f", "n")
+			h.typ("OnHold")
+			h.press("tab")
+		}},
+		{"lifecycle_guard_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			// The transition already exists: the form stays, with the reason.
+			orderFields(h)
+			h.press("f", ">", "n", "tab", "tab")
+			h.typ("OrderPlaced")
+			h.press("tab")
+			h.typ("total.amount > 0")
+			h.press("enter")
+		}},
+		{"rules_120x36", "checkout", 120, 36, nil, func(h *harness) { orderFields(h); h.press("f", "]") }},
+		{"rules_80x24", "checkout", 80, 24, nil, func(h *harness) { orderFields(h); h.press("f", "]") }},
+		{"rules_70x20", "checkout", 70, 20, nil, func(h *harness) { orderFields(h); h.press("f", "]") }},
 		{"which_key_120x36", "checkout", 120, 36, nil, func(h *harness) {
 			h.press("g")
 			h.send(whichMsg{seq: h.m.gSeq})
@@ -133,7 +168,7 @@ func goldenCases() []goldenCase {
 		{"generate_mono_ascii_120x36", "checkout", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, genDiff},
 		{"palette_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press(":"); h.typ("order") }},
 		{"palette_empty_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press(":") }},
-		{"domain_trace_120x36", "checkout", 120, 36, nil, func(h *harness) { orderFields(h); h.press("]", "]", "]", "j") }},
+		{"domain_trace_120x36", "checkout", 120, 36, nil, func(h *harness) { orderFields(h); h.press("]", "]", "]", "]", "j") }},
 		{"problems_filter_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("g", "o", "!", "f", "f", "f") }},
 	}
 }

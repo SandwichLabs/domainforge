@@ -28,7 +28,7 @@ const (
 // tabsFor lists the main-pane tabs of an item kind.
 var tabsFor = map[string][]string{
 	kindContext: {"Overview", "Context map"},
-	kindObject:  {"Overview", "Fields", "Relations", "Lifecycle", "Trace", "Source"},
+	kindObject:  {"Overview", "Fields", "Relations", "Lifecycle", "Rules", "Trace", "Source"},
 	kindTerm:    {"Definition", "Usage"},
 	kindReq:     {"Body", "Links", "Coverage"},
 }
@@ -307,6 +307,7 @@ func (m *Model) restoreSelection() {
 		m.fieldRow = i
 	}
 	m.syncField()
+	m.restoreBehaviour()
 }
 
 // selectionChanged records the selection and loads its detail.
@@ -325,6 +326,7 @@ func (m *Model) selectionChanged() tea.Cmd {
 		}
 	}
 	m.syncField()
+	m.syncBehaviour()
 	return m.detailCmd(m.selKey())
 }
 
@@ -339,7 +341,7 @@ func (m *Model) moveCursor(d int) tea.Cmd {
 	}
 	ls.cursor = min(max(ls.cursor+d, 0), n-1)
 	m.lastList = m.focus
-	m.scroll, m.fieldRow = 0, 0
+	m.scroll, m.fieldRow, m.lcRow, m.ruleRow = 0, 0, 0, 0
 	return m.selectionChanged()
 }
 
@@ -442,7 +444,12 @@ func (m *Model) domainKey(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, km.Duplicate):
 		return m.say("Duplicate arrives in a later slice")
 	case key.Matches(k, km.Lifecycle):
-		return m.say("Lifecycles are read-only in the Lifecycle tab; the Flows workspace is CLI only in v1 (domainforge machine)")
+		if m.selKind() != kindObject {
+			return m.say("Select an object to edit its lifecycle")
+		}
+		m.tabs[kindObject] = slices.Index(tabsFor[kindObject], "Lifecycle")
+		m.focus, m.scroll = focusMain, 0
+		return nil
 	case key.Matches(k, km.Trace):
 		if m.selKind() != kindObject {
 			return m.say("Select an object to see the spec lines it generates")
@@ -460,9 +467,20 @@ func (m *Model) domainKey(k tea.KeyPressMsg) tea.Cmd {
 // it leaves to the workspace.
 func (m *Model) mainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	km := m.keys
-	if m.selKind() == kindObject && m.curTabName() == "Trace" {
-		if cmd, ok := m.traceKey(k); ok {
-			return cmd, true
+	if m.selKind() == kindObject {
+		switch m.curTabName() {
+		case "Trace":
+			if cmd, ok := m.traceKey(k); ok {
+				return cmd, true
+			}
+		case "Lifecycle":
+			if cmd, ok := m.lifecycleKey(k); ok {
+				return cmd, true
+			}
+		case "Rules":
+			if cmd, ok := m.rulesKey(k); ok {
+				return cmd, true
+			}
 		}
 	}
 	if m.inFields() {

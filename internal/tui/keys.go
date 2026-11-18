@@ -67,7 +67,7 @@ func newKeymap(g glyphs) keymap {
 		Quit:          b("q", "quit", "q", "ctrl+c"),
 		Reload:        b("R", "reload", "R"),
 		Suspend:       b("ctrl+z", "suspend", "ctrl+z"),
-		Lifecycle:     b("f", "lifecycle in Flows", "f"),
+		Lifecycle:     b("f", "lifecycle tab", "f"),
 		Trace:         b("t", "trace", "t"),
 	}
 }
@@ -85,12 +85,12 @@ func (k keymap) globalHelp() []key.Binding {
 func (k keymap) domainHelp() []key.Binding {
 	return []key.Binding{
 		k.New, k.Edit, k.Editor, k.Delete, k.Rename, k.Copy, k.Move, k.Link, k.Schema,
-		k.Custom, k.Toggle, k.Trace,
+		k.Custom, k.Toggle, k.Lifecycle, k.Trace,
 	}
 }
 
 // laterHelp are keys of the brief that arrive in later slices; pressing
 // one says so.
 func (k keymap) laterHelp() []key.Binding {
-	return []key.Binding{k.Duplicate, k.Lifecycle}
+	return []key.Binding{k.Duplicate}
 }

@@ -231,7 +231,7 @@ func TestGenerate_KeysWaitForTheDryRun(t *testing.T) {
 func TestDomainTraceTab(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("]", "]", "]")
+	h.press("]", "]", "]", "]")
 	require.Equal(t, "Trace", h.m.curTabName())
 	out := h.m.traceShown()
 	require.NotNil(t, out)

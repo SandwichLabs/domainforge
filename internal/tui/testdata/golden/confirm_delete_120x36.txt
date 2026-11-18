@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                           10 ││ Money  ○ Value object  ⇄ schema:MonetaryAmount                             │
-│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Trace   Source                │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] Objects · Ordering ───────── 2/10 ╮│ Field            Type             Req  Card  schema.org              Rules │
 │  ◆ Customer                      ⇄  AR ││ ────────────────────────────────────────────────────────────────────────── │
