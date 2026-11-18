@@ -1,6 +1,7 @@
 package model
 
 import (
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -75,4 +76,21 @@ func TestRenderProjectFile_CreatesAndUpdates(t *testing.T) {
 	got, err = renderProjectFile([]byte("project:\n  name: Shop\n  namespace: com.example.shop\n  schemaorg_version: \"30.1\"\nmeta:\n  uri: df://com.example.shop#01M7N59SS6VRP4VDZM64HVR4P1\n"), p)
 	require.NoError(t, err)
 	assert.Equal(t, "project:\n  name: Shop\n  namespace: org.example.shop\nmeta:\n  uri: df://org.example.shop#01M7N59SS6VRP4VDZM64HVR4P1\n", string(got))
+}
+
+// gen.<target>.enabled is the one gen: value the model writes: set where
+// the model says, comments kept; nil leaves the file alone.
+func TestRenderProjectFile_GenEnabled(t *testing.T) {
+	on, off := true, false
+	const cur = "project:\n  name: Shop\n  namespace: com.example.shop\nmeta:\n  uri: df://com.example.shop#01M7N59SS6VRP4VDZM64HVR4P1\ngen:\n  openapi:\n    enabled: true # for now\n    output: gen/api.yaml\n"
+	p := &Project{Name: "Shop", Namespace: "com.example.shop", ID: "01M7N59SS6VRP4VDZM64HVR4P1",
+		Gen: []*GenTarget{{Name: "openapi", Enabled: &on, Output: "gen/api.yaml"}, {Name: "jsonschema"}}}
+	got, err := renderProjectFile([]byte(cur), p)
+	require.NoError(t, err)
+	assert.Equal(t, cur, string(got), "unchanged: byte for byte")
+
+	p.Gen[0].Enabled, p.Gen[1].Enabled = &off, &off
+	got, err = renderProjectFile([]byte(cur), p)
+	require.NoError(t, err)
+	assert.Equal(t, strings.Replace(cur, "true # for now", "false # for now", 1)+"  jsonschema:\n    enabled: false\n", string(got))
 }

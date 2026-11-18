@@ -204,6 +204,26 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing them")
 		group(root).AddCommand(cmd)
 	}
+	{ // project.restore
+		var in core.RestoreIn
+		var pathDocument string
+		cmd := &cobra.Command{
+			Use:         "restore",
+			Short:       "Put model files back to recorded bytes, if each holds what the record says (the TUI's undo and redo)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "project.restore", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				if err := readFileFlag(cmd, "file", pathDocument, &in.Document); err != nil {
+					return err
+				}
+				return runOp(cmd, a, core.ProjectRestore(), in)
+			},
+		}
+		cmd.Flags().StringVarP(&pathDocument, "file", "f", "", "read the restore, JSON: {\"files\": [{\"path\": \"glossary.yaml\", \"sha256\": \"<what the file holds now; empty: it must not exist>\", \"content\": \"<what it gets; null removes it>\"}]} from this file (- for stdin)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
+		cmd.Flags().BoolVar(&in.Yes, "yes", false, "confirm: the files are replaced or removed")
+		group(root, "project").AddCommand(cmd)
+	}
 	{ // context.add
 		var in core.ContextAddIn
 		cmd := &cobra.Command{
@@ -1539,6 +1559,50 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Annotations: map[string]string{"operation": "gen.targets", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return runOp(cmd, a, core.GenTargets(), in)
+			},
+		}
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.enable
+		var in core.GenToggleIn
+		cmd := &cobra.Command{
+			Use:         "enable <target>",
+			Short:       "Make gen all run a target (gen.<target>.enabled: true in domainforge.yaml)",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "gen.enable", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Target = args[0]
+				return runOp(cmd, a, core.GenEnable(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the change to domainforge.yaml without writing it")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.disable
+		var in core.GenToggleIn
+		cmd := &cobra.Command{
+			Use:         "disable <target>",
+			Short:       "Make gen all skip a target (gen.<target>.enabled: false in domainforge.yaml)",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "gen.disable", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Target = args[0]
+				return runOp(cmd, a, core.GenDisable(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the change to domainforge.yaml without writing it")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.locate
+		var in core.GenLocateIn
+		cmd := &cobra.Command{
+			Use:         "locate <element>",
+			Short:       "List the generated lines an element is the source of (gen trace the other way round)",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "gen.locate", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Element = args[0]
+				return runOp(cmd, a, core.GenLocate(), in)
 			},
 		}
 		group(root, "gen").AddCommand(cmd)

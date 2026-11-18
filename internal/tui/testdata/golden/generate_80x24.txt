@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Targets ─ 2 of 2 on ╮╭──────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 ·… stale ││ ~ gen/openapi.yaml  openapi  +8 −0               │
+│ [x] JSON Schema 2… stale ││  Diff   Preview   Trace   Lint   Settings        │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] Outputs · dr…─ 1/13 ╮│ @@ -801,6 +801,8 @@  field Ordering.Order.notes  │
+│ ~ gen/openapi.yaml    +8 ││   801             type: string                   │
+│ = gen/schemas/Customer.… ││   802             format: date-time              │
+│ = gen/schemas/Money.json ││   803             x-schema-org: "https://schema… │
+│ ~ gen/schemas/Order.… +3 ││   804 +         notes:                           │
+│ = gen/schemas/OrderCanc… ││   805 +           type: string                   │
+│ = gen/schemas/OrderDeli… ││   806         required:                          │
+│ = gen/schemas/OrderLine… ││   807           - id                             │
+│ = gen/schemas/OrderPlac… ││   808           - customer                       │
+│ = gen/schemas/OrderRefu… ││ @@ -964,6 +966,8 @@  field Ordering.Order.notes  │
+│ = gen/schemas/OrderShip… ││   966             type: string                   │
+│ = gen/schemas/Payment.j… ││   967             format: date-time              │
+│ ~ changed + new = unchan…││   968             x-schema-org: "https://schema… │
+╰──────────────────────────╯│   969 +         notes:                           │
+╭─ [3] History ────────────╮│──────────────────────────────────────────────────│
+│ git is not available here││ trace  field Ordering.Order.notes  … t traces it │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files  c off: git is not available here    ? help 

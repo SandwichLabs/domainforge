@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 · gen/openap… ⚠ edited ││ ~ gen/openapi.yaml  openapi  +0 −1  ⚠ edited by hand                       │
+│ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│ @@ -1148,4 +1148,3 @@  project Checkout                                    │
+│ ~⚠gen/openapi.yaml                  −1 ││  1148           application/problem+json:                                  │
+│ = gen/schemas/Customer.json            ││  1149             schema:                                                  │
+│ = gen/schemas/Money.json               ││  1150               $ref: "#/components/schemas/Problem"                   │
+│ = gen/schemas/Order.json               ││  1151 − # my note                                                          │
+│ = gen/schemas/OrderCancelled.json      ││                                                                            │
+│ = gen/schemas/OrderDeliver╭─ Overwrite hand edits? ──────────────────────────────────────╮                           │
+│ = gen/schemas/OrderLine.js│                                                              │                           │
+│ = gen/schemas/OrderPlaced.│ 1 generated file changed by hand since the last run:         │                           │
+│ = gen/schemas/OrderRefunde│   ⚠ gen/openapi.yaml                                         │                           │
+│ = gen/schemas/OrderShipped│ Writing replaces the hand edits with what the model          │                           │
+│ = gen/schemas/Payment.json│ generates.                                                   │                           │
+│ = gen/schemas/PaymentRecei│                                                              │                           │
+│ = gen/.manifest           │ [ Cancel ]  [ Overwrite ]                                    │                           │
+│                           │ tab switch · enter choose · esc cancel                       │                           │
+│                           │                                                              │                           │
+│                           ╰──────────────────────────────────────────────────────────────╯                           │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│ ~ changed + new = unchanged − removed  ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] History ──────────────────────────╮│────────────────────────────────────────────────────────────────────────────│
+│ git is not available here              ││ trace  project Checkout  domainforge.yaml:2                    t traces it │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge gen all --dry-run                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  CONFIRM   tab switch  enter choose  esc cancel                                                                 ? help 

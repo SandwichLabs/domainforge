@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
@@ -42,6 +43,11 @@ type GenFile struct {
 	// FullDiff is the whole diff, new files included, for the CLI's text
 	// output; it is not part of the JSON.
 	FullDiff string `json:"-"`
+	// Hunks are FullDiff's hunks, and Data the file as generated (nil when
+	// removed), for front ends in process (the TUI's diff viewer and
+	// preview); dry runs only. Neither is part of the JSON.
+	Hunks []diff.Hunk `json:"-"`
+	Data  []byte      `json:"-"`
 }
 
 // MaxGenDiff caps each file's diff in a generation's result (JSON, MCP),
@@ -278,6 +284,9 @@ func genFile(f gen.Planned, withDiff bool) GenFile {
 		newName = "/dev/null"
 	}
 	out := GenFile{Path: f.Path, Target: f.Target, Status: f.Status, Edited: f.Edited && f.Status != gen.StatusUnchanged}
+	if withDiff {
+		out.Data = f.New
+	}
 	if f.Status == gen.StatusUnchanged {
 		return out
 	}
@@ -287,6 +296,7 @@ func genFile(f gen.Planned, withDiff bool) GenFile {
 		return out
 	}
 	out.FullDiff = df.Unified()
+	out.Hunks = df.Hunks
 	if f.Status == gen.StatusNew {
 		return out
 	}
@@ -324,6 +334,8 @@ type GenTargetInfo struct {
 // GenTargetsOut lists the targets.
 type GenTargetsOut struct {
 	Targets []GenTargetInfo `json:"targets" jsonschema:"every target, in the order gen all runs them"`
+	// Generated is what a commit of the generated files covers.
+	Generated []string `json:"generated" jsonschema:"every file gen/.manifest lists, and the manifest itself when it exists, in path order"`
 }
 
 // GenTargets reports every target's settings and whether its files are up
@@ -346,7 +358,7 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 				return Result[GenTargetsOut]{}, err
 			}
 			man := gen.ReadManifest(files)
-			res := GenTargetsOut{Targets: []GenTargetInfo{}}
+			res := GenTargetsOut{Targets: []GenTargetInfo{}, Generated: generatedFiles(files, man)}
 			var probs []contract.Problem
 			for _, c := range cfgs {
 				pl, err := gen.PlanRun(files, p, out, []string{c.Target.Name})
@@ -540,4 +552,19 @@ func showCommand(s TraceSource) string {
 		return "rule show " + quote(name)
 	}
 	return "export"
+}
+
+// generatedFiles are the files the manifest lists, and the manifest.
+func generatedFiles(files Files, man *gen.Manifest) []string {
+	out := []string{}
+	if man != nil {
+		for _, e := range man.Files {
+			out = append(out, e.Path)
+		}
+	}
+	if _, err := fs.Stat(files, gen.ManifestFile); err == nil {
+		out = append(out, gen.ManifestFile)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

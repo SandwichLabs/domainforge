@@ -21,4 +21,4 @@
 ╭─ [4] Requirements ── 1/2 ╮│     schema: schema:customer                      │
 │▸ REQ-001 Place an ord… ~ ││   - name: lines                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  NORMAL   [ ] tabs  j/k scroll  E $EDITOR  esc back  g go-to            ? help 
+  NORMAL   [ ] tabs  j/k scroll  E $EDITOR  esc back  u undo  : palette  ? help 

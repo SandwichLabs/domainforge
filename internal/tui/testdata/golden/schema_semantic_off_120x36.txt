@@ -1,6 +1,6 @@
  DomainForge · Checkout · main ●                                               schema.org 30.1 · semantic off  ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Sea╭─ Keys ───────────────────────────────────────────────────────────────────────────────────── 1/65 ╮─────────╮
+╭─ [1] Sea╭─ Keys ───────────────────────────────────────────────────────────────────────────────────── 1/79 ╮─────────╮
 │ ❯ purcha│ Everywhere                                                                                       │         │
 │ keyword │   j/↓        down                                                                                │         │
 │▸ Payment│   k/↑        up                                                                                  │         │
@@ -17,20 +17,20 @@
 │  .orderI│   }          next workspace                                                                      │         │
 │ 20 of 24│   g          go-to                                                                               │         │
 ╰─────────│   /          filter                                                                              │         │
-╭─ [2] Hie│   !          problems                                                                            │         │
-│  Thing  │   @          command log                                                                         │         │
-│  └ Intan│   +          screen mode                                                                         │         │
-│    └ Pay│   R          reload                                                                              │         │
-╰─────────│   ctrl+z     suspend                                                                             │         │
-╭─ [3] In │   ?          help                                                                                │         │
+╭─ [2] Hie│   :          palette                                                                             │         │
+│  Thing  │   !          problems                                                                            │         │
+│  └ Intan│   u          undo                                                                                │         │
+│    └ Pay│   ctrl+r     redo                                                                                │         │
+╰─────────│   @          command log                                                                         │         │
+╭─ [3] In │   +          screen mode                                                                         │         │
+│  schema:│   R          reload                                                                              │         │
+│  schema:│   ctrl+z     suspend                                                                             │         │
+│  schema:│   ?          help                                                                                │         │
 │  schema:│   q          quit                                                                                │         │
 │  schema:│                                                                                                  │         │
-│  schema:│ Domain                                                                                           │         │
-│  schema:│   n          new                                                                                 │         │
-│  schema:│   e          edit                                                                                │         │
-╰─────────│   E          $EDITOR                                                                             │─────────╯
-╭─ Command│   d          delete                                                                              │─────────╮
-│ $ domain│   r          rename                                                                              │         │
+╰─────────│ Domain                                                                                           │─────────╯
+╭─ Command│   n          new                                                                                 │─────────╮
+│ $ domain│   e          edit                                                                                │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NORMAL   j/k scroll  esc close                                                                                 ? help 

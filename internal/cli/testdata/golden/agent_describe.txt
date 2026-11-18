@@ -12,6 +12,7 @@ validate                 validate          Check the project model and report pr
 export                   model_get         Return the whole model as one document, the shape apply reads
 apply                    model_apply       Add and update model elements from one YAML or JSON document; never deletes
 fmt                      model_fmt         Rewrite stale names, assign missing identities and write the files in canonical form
+project restore          -                 Put model files back to recorded bytes, if each holds what the record says (the TUI's undo and redo)
 context add              -                 Add a bounded context
 context list             -                 List the bounded contexts
 context show             -                 Show a bounded context, its relations and objects
@@ -79,6 +80,9 @@ gen all                  -                 Generate every enabled target (openap
 gen diff                 generate          Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false
 gen trace                trace             Trace a line of a generated file back to the model element it comes from
 gen targets              -                 List the generators' targets: enabled, output, settings, and whether their files are up to date
+gen enable               -                 Make gen all run a target (gen.<target>.enabled: true in domainforge.yaml)
+gen disable              -                 Make gen all skip a target (gen.<target>.enabled: false in domainforge.yaml)
+gen locate               -                 List the generated lines an element is the source of (gen trace the other way round)
 rename                   model_rename      Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references
 rm                       model_rm          Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes
 agent describe           -                 Describe every command for agents: usage, flags, schemas, exit codes

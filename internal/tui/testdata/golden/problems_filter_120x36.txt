@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ Problems  ⚠ 0  ✖ 0 ────────────────────────────────────────────────────────────────────────────── 1/3  filter: info ╮
+│ generate  the last dry run's findings · enter opens Lint                                                             │
+│▸ i gen.rule_extension  contexts/…er.yaml:80 (R-001) rule R-001 is a CEL expression: the schemas carry it as x-domain…│
+│  i gen.rule_extension  contexts/…r.yaml:101 (R-002) rule R-002 is a CEL expression: the schemas carry it as x-domain…│
+│  i gen.rule_extension  contexts/…mentReceived:Paid) the guard of Placed:PaymentReceived:Paid is a CEL expression: it…│
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────│
+│  rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore;   │
+│  only aware tools enforce it                                                                                         │
+│  df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   j/k select  enter go to source  . quick fix  f filter: info  esc close                                ? help 

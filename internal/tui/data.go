@@ -196,6 +196,9 @@ type opDoneMsg struct {
 	then     func(m *Model) tea.Cmd // on success
 	fail     func(m *Model, ps []contract.Problem) (bool, tea.Cmd)
 	quiet    bool // a probe (rm without yes): not logged
+	// undo is what the write changed, for the undo stack: the bytes of
+	// every file before and after (an EditOut's files).
+	undo *undoEntry
 }
 
 // opSpec is how one write is run and what follows it.
@@ -203,12 +206,20 @@ type opSpec[Out any] struct {
 	then  func(m *Model, out Out) tea.Cmd
 	fail  func(m *Model, ps []contract.Problem) (bool, tea.Cmd)
 	quiet bool
+	// line, when set, is logged instead of the operation's command line
+	// (undo and redo: the restore's document is not a command line).
+	line string
+	// noUndo keeps the write off the undo stack (undo and redo themselves).
+	noUndo bool
 }
 
 // runOp runs a core operation off the Update loop and reports it as an
 // opDoneMsg carrying its command line (internal/cliform).
 func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) tea.Cmd {
 	line := m.cliLine(op.Name, in)
+	if spec.line != "" {
+		line = spec.line
+	}
 	formID := 0
 	if m.form != nil {
 		formID = m.form.id
@@ -235,6 +246,9 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 		out := res.Data
 		if e, ok := any(out).(core.EditOut); ok {
 			msg.totals = &e.Totals
+			if !e.DryRun && !spec.noUndo && !spec.quiet {
+				msg.undo = undoOf(line, e.Files)
+			}
 		}
 		if spec.then != nil {
 			msg.then = func(m *Model) tea.Cmd { return spec.then(m, out) }
@@ -260,8 +274,14 @@ func readOp[In, Out any](m *Model, ctx context.Context, op core.Op[In, Out], in 
 	if readsProject(op.Name, in) {
 		lane = ex.read
 	}
+	// Quitting cancels every read at once (cancelReads): only writes are
+	// waited for.
+	ctx, stop := context.WithCancel(ctx)
+	unhook := context.AfterFunc(m.rctx, stop)
 	m.reading++
 	return tea.Batch(func() tea.Msg {
+		defer stop()
+		defer unhook()
 		var res core.Result[Out]
 		var err error
 		lane(func() {
@@ -357,14 +377,40 @@ func fingerprint(d core.Deps) (string, map[string]string) {
 type stampMsg struct {
 	stamp string
 	files map[string]string
+	gen   string // the generated files' stamp (genStamp)
+}
+
+// genStamp fingerprints the generated files (sizes and modification
+// times), so a hand edit of one makes the dry run stale, as a model edit
+// does. Missing files count too.
+func genStamp(d core.Deps, paths []string) string {
+	if d.Files == nil {
+		return ""
+	}
+	files, err := d.Files()
+	if err != nil {
+		return ""
+	}
+	h := fnv.New64a()
+	for _, p := range paths {
+		if info, err := fs.Stat(files, p); err == nil {
+			_, _ = fmt.Fprintf(h, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
+		} else {
+			_, _ = fmt.Fprintf(h, "%s -\n", p)
+		}
+	}
+	return fmt.Sprintf("%016x", h.Sum64())
 }
 
 // pollCmd fingerprints the project off the Update loop.
 func (m *Model) pollCmd() tea.Cmd {
-	d, ex := m.o.Deps, m.exec
+	d, ex, paths := m.o.Deps, m.exec, m.gw.runPaths
 	return func() tea.Msg {
 		var msg stampMsg
-		ex.read(func() { msg.stamp, msg.files = fingerprint(d) })
+		ex.read(func() {
+			msg.stamp, msg.files = fingerprint(d)
+			msg.gen = genStamp(d, paths)
+		})
 		return msg
 	}
 }

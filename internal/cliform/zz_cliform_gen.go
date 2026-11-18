@@ -91,6 +91,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.FmtIn, not %T", op, in)
 		}
 		return argsFmt(v), nil
+	case "project.restore":
+		v, ok := in.(core.RestoreIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.RestoreIn, not %T", op, in)
+		}
+		return argsProjectRestore(v), nil
 	case "context.add":
 		v, ok := in.(core.ContextAddIn)
 		if !ok {
@@ -493,6 +499,24 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
 		}
 		return argsGenTargets(v), nil
+	case "gen.enable":
+		v, ok := in.(core.GenToggleIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.GenToggleIn, not %T", op, in)
+		}
+		return argsGenEnable(v), nil
+	case "gen.disable":
+		v, ok := in.(core.GenToggleIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.GenToggleIn, not %T", op, in)
+		}
+		return argsGenDisable(v), nil
+	case "gen.locate":
+		v, ok := in.(core.GenLocateIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.GenLocateIn, not %T", op, in)
+		}
+		return argsGenLocate(v), nil
 	case "rename":
 		v, ok := in.(core.RenameIn)
 		if !ok {
@@ -641,6 +665,15 @@ func argsApply(in core.ApplyIn) []string {
 func argsFmt(in core.FmtIn) []string {
 	b := builder{path: []string{"fmt"}}
 	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsProjectRestore renders a project.restore input.
+func argsProjectRestore(in core.RestoreIn) []string {
+	b := builder{path: []string{"project", "restore"}}
+	b.file("file", in.Document)
+	b.boolean("dry-run", in.DryRun)
+	b.boolean("yes", in.Yes)
 	return b.done()
 }
 
@@ -1413,6 +1446,29 @@ func argsGenTrace(in core.TraceIn) []string {
 // argsGenTargets renders a gen.targets input.
 func argsGenTargets(in core.EmptyIn) []string {
 	b := builder{path: []string{"gen", "targets"}}
+	return b.done()
+}
+
+// argsGenEnable renders a gen.enable input.
+func argsGenEnable(in core.GenToggleIn) []string {
+	b := builder{path: []string{"gen", "enable"}}
+	b.arg(in.Target)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsGenDisable renders a gen.disable input.
+func argsGenDisable(in core.GenToggleIn) []string {
+	b := builder{path: []string{"gen", "disable"}}
+	b.arg(in.Target)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsGenLocate renders a gen.locate input.
+func argsGenLocate(in core.GenLocateIn) []string {
+	b := builder{path: []string{"gen", "locate"}}
+	b.arg(in.Element)
 	return b.done()
 }
 

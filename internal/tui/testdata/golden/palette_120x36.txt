@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                           10 ││ Ordering  bounded context · 10 objects                                     │
+│  Payments ╭─ Command palette ────────────────────────────────────────────────────────────────────────────╮           │
+│           │ ❯ order                                                                                      │───────────│
+│           │                                                                                              │           │
+│           │ Commands                                                                                     │           │
+│           │▸ Edit context Ordering                          e  domainforge context edit Ordering --desc… │           │
+╰───────────│  Copy Ordering                                                                             y │           │
+╭─ [2] Objec│  Rename context Ordering                              r  domainforge rename Ordering '<new>' │           │
+│▸ ◆ Custome│  Delete context Ordering                                    d  domainforge rm Ordering --yes │           │
+│  ○ Money  │ Objects                                                                                      │           │
+│  ↯ OrderCa│  Order                                                                                  term │           │
+│  ↯ OrderDe│  Ordering.Order                                                               Aggregate root │           │
+│  ● OrderLi│  Ordering                                                                            context │           │
+│  ↯ OrderPl│  Ordering.Customer                                                            Aggregate root │           │
+│  ↯ OrderRe│  Ordering.Money                                                                 Value object │           │
+│  ↯ OrderSh│  Ordering.OrderLine                                                                   Entity │           │
+│  ◆ Order  │  Ordering.OrderPlaced                                                           Domain event │           │
+│  ↯ Payment│  Ordering.OrderRefunded                                                         Domain event │           │
+╰───────────│  Ordering.OrderShipped                                                          Domain event │           │
+╭─ [3] Langu│  Ordering.OrderCancelled                                                        Domain event │           │
+│▸ Order    │  Ordering.OrderDelivered                                                        Domain event │           │
+│  Customer │  Ordering.Order.id                                                                     field │           │
+│  Payment  │                                                                                              │           │
+╰───────────│ enter run or go · tab preview · ↑↓ move · esc close                                          │           │
+╭─ [4] Requi╰──────────────────────────────────────────────────────────────────────────────────────────────╯           │
+│▸ REQ-001 Place an order              ~ ││                                                                            │
+│  REQ-002 Pay for an order            · ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  PALETTE   type search  enter run or go  tab preview  ↑↓ move  esc close                                        ? help 

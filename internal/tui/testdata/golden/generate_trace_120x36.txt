@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
+│ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│ gen/openapi.yaml:803  x-schema-org: "https://schema.org/orderDate"         │
+│▸~ gen/openapi.yaml                  +8 ││ #/components/schemas/Order/properties/placedAt/x-schema-org                │
+│ = gen/schemas/Customer.json            ││ ⚠ not written yet: this is the line as the model generates it now          │
+│ = gen/schemas/Money.json               ││                                                                            │
+│ ~ gen/schemas/Order.json            +3 ││ comes from (enter goes to it in Domain):                                   │
+│ = gen/schemas/OrderCancelled.json      ││ ▸ field Ordering.Order.placedAt   contexts/ordering/objects/order.yaml:25  │
+│ = gen/schemas/OrderDelivered.json      ││     object Ordering.Order          contexts/ordering/objects/order.yaml:1  │
+│ = gen/schemas/OrderLine.json           ││       context Ordering                   contexts/ordering/context.yaml:1  │
+│ = gen/schemas/OrderPlaced.json         ││         project Checkout                               domainforge.yaml:2  │
+│ = gen/schemas/OrderRefunded.json       ││                                                                            │
+│ = gen/schemas/OrderShipped.json        ││                                                                            │
+│ = gen/schemas/Payment.json             ││                                                                            │
+│ = gen/schemas/PaymentReceived.json     ││                                                                            │
+│ ~ gen/.manifest                  +2 −2 ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│ ~ changed + new = unchanged − removed  ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] History ──────────────────────────╮│                                                                            │
+│ git is not available here              ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge gen all --dry-run                                                                                      │
+│ $ domainforge gen trace gen/openapi.yaml:803                                                                         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files  c off: git is not available here  t trace  enter go to source               ? help 

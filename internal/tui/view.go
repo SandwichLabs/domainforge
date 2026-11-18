@@ -39,6 +39,10 @@ func (m *Model) Render() string {
 		return ""
 	}
 	c := *m
+	if m.pal != nil {
+		p := *m.pal // the layout pass writes its cursor and scroll
+		c.pal = &p
+	}
 	return strings.Join(c.frame(), "\n")
 }
 
@@ -150,6 +154,8 @@ func (m *Model) body(w, h, y int) []string {
 		return m.projectsBody(w, h)
 	case wsSchema:
 		return m.schemaBody(w, h, y)
+	case wsGenerate:
+		return m.generateBody(w, h, y)
 	}
 	return m.placeholder(w, h)
 }
@@ -525,9 +531,6 @@ func (m *Model) placeholder(w, h int) []string {
 	name := workspaceNames[m.ws]
 	var lines []string
 	switch m.ws {
-	case wsGenerate:
-		lines = []string{" " + st.bold.Render("The Generate workspace arrives in a later slice."), "",
-			" " + st.muted.Render("Meanwhile: domainforge gen all --dry-run, gen diff, gen trace.")}
 	case wsFlows:
 		lines = []string{" " + st.bold.Render("CLI and MCP only in v1: domainforge machine "+g.ellipsis+" and domainforge flow "+g.ellipsis), "",
 			" " + st.muted.Render("Machines: domainforge machine list, machine show, machine analyze, machine simulate."),
@@ -723,8 +726,7 @@ func (m *Model) tabContent(kind string, iw, ih int) []string {
 	case "object/Lifecycle":
 		lines = m.lifecycle()
 	case "object/Trace":
-		lines = []string{" " + m.st.muted.Render("Trace (requirements "+m.g.arrow+" object "+m.g.arrow+" spec lines) arrives with the Generate workspace."),
-			" " + m.st.muted.Render("Meanwhile: domainforge gen trace gen/openapi.yaml:<line>")}
+		return m.objectTrace(iw, ih)
 	case "object/Source":
 		lines = m.source()
 	case "context/Overview":
@@ -1303,6 +1305,8 @@ func (m *Model) hints() [][2]string {
 	switch {
 	case m.confirm != nil:
 		return [][2]string{{"tab", "switch"}, {"enter", "choose"}, {"esc", "cancel"}}
+	case m.pal != nil:
+		return [][2]string{{"type", "search"}, {"enter", "run or go"}, {"tab", "preview"}, {m.g.updown, "move"}, {"esc", "close"}}
 	case m.form != nil:
 		return [][2]string{{"enter", "commit"}, {"tab", "next"}, {"esc", "cancel"}}
 	case m.sch.editingInput(m.ws) != nil && m.sch.editing:
@@ -1310,13 +1314,17 @@ func (m *Model) hints() [][2]string {
 	case m.filtering, m.sch.editingInput(m.ws) != nil:
 		return [][2]string{{"type", "filter"}, {"enter", "keep"}, {"esc", "clear"}}
 	case m.overlay == overlayProblems:
-		return [][2]string{{"j/k", "select"}, {"enter", "go to"}, {".", "quick fix"}, {"esc", "close"}}
+		return [][2]string{{"j/k", "select"}, {"enter", "go to source"}, {".", "quick fix"}, {"f", "filter: " + probFilters[m.probF].name}, {"esc", "close"}}
 	case m.overlay != overlayNone:
 		return [][2]string{{"j/k", "scroll"}, {"esc", "close"}}
 	}
 	switch m.ws {
 	case wsSchema:
 		return m.schemaHints()
+	case wsGenerate:
+		if m.snap.state == stateReady {
+			return m.genHints()
+		}
 	case wsProjects:
 		if m.snap.state == stateNoProject {
 			return [][2]string{{"n", "new project"}, {"}", "next workspace"}, {"q", "quit"}}
@@ -1328,16 +1336,29 @@ func (m *Model) hints() [][2]string {
 		if m.snap.state != stateReady {
 			break
 		}
+		if m.inFields() && m.backWS >= 0 {
+			return [][2]string{{"esc", "back to " + workspaceNames[m.backWS]}, {"n", "add field"}, {"e", "edit cell"}, {"r", "rename"}}
+		}
 		if m.inFields() {
 			return [][2]string{{"n", "add field"}, {"e", "edit cell"}, {"tab", "next cell"}, {"space", "toggle req"},
 				{".", "mark custom"}, {"d", "delete"}, {"r", "rename"}, {"E", "description"}, {"esc", "back"}}
 		}
+		back := "back"
+		if m.backWS >= 0 {
+			back = "back to " + workspaceNames[m.backWS]
+		}
 		if m.focus == focusMain {
 			h := [][2]string{{"[ ]", "tabs"}, {"j/k", "scroll"}}
-			if m.curTabName() == "Source" {
+			switch m.curTabName() {
+			case "Source":
 				h = append(h, [2]string{"E", "$EDITOR"})
+			case "Trace":
+				h = [][2]string{{"[ ]", "tabs"}, {"j/k", "select"}, {"enter", "open in Generate"}}
 			}
-			return append(h, [2]string{"esc", "back"}, [2]string{"g", "go-to"})
+			return append(h, [2]string{"esc", back}, [2]string{"u", "undo"}, [2]string{":", "palette"})
+		}
+		if m.backWS >= 0 {
+			return [][2]string{{"esc", back}, {"enter", "open"}, {"j/k", "move"}, {":", "palette"}}
 		}
 		h := [][2]string{{"n", "new"}, {"e", "edit"}, {"d", "delete"}, {"r", "rename"}}
 		if m.focus == pObjects {
@@ -1405,24 +1426,13 @@ func (m *Model) overlays(lines []string, w, h int) []string {
 	case m.overlay == overlayHelp:
 		lines = m.centered(lines, w, h, "Keys", m.helpLines())
 	case m.overlay == overlayProblems:
-		bw := min(w-4, 100)
-		rows, starts := m.problemLines(bw - 2)
-		if m.ovCursor < len(starts) {
-			// Keep the selected problem in view.
-			vis := min(h-4, len(rows)+2) - 2
-			at := starts[m.ovCursor]
-			if at < m.ovScroll {
-				m.ovScroll = at
-			}
-			end := len(rows)
-			if m.ovCursor+1 < len(starts) {
-				end = starts[m.ovCursor+1]
-			}
-			if vis > 0 && end > m.ovScroll+vis {
-				m.ovScroll = min(end-vis, at)
-			}
-		}
-		lines = m.centered(lines, w, h, m.problemsTitle(), rows)
+		// The panel covers the body, between the tabs and the footer.
+		lines = overlay(lines, m.problemsPanel(w, max(h-3, 3)), 0, 2)
+	}
+	if m.pal != nil && m.confirm == nil {
+		pw, ph := min(w-4, 96), min(h-4, 24)
+		box := panel{title: " Command palette ", lines: m.paletteLines(pw-2, ph-2), focused: true}.render(st, g, pw, ph)
+		lines = overlay(lines, box, (w-pw)/2, max((h-ph)/3, 1))
 	}
 	return lines
 }
@@ -1458,71 +1468,15 @@ func (m *Model) helpLines() []string {
 		"   "+st.text.Render("n adds a row, e or enter edits a cell, tab moves between cells, space toggles Req,"),
 		"   "+st.text.Render(". marks a field custom, E edits its description, d deletes, r renames"), "")
 	lines = append(lines, m.schemaHelp()...)
+	lines = append(lines, m.genHelp()...)
+	lines = append(lines, " "+st.bold.Render("Palette, problems, undo"),
+		"   "+st.key.Render(fit(": ctrl+p", 11, ""))+st.text.Render("command palette: commands (key and CLI form), elements, schema.org types, recent"),
+		"   "+st.key.Render(fit("!", 11, ""))+st.text.Render("problems: enter goes to the source, . quick fix, f filters by severity"),
+		"   "+st.key.Render(fit("u ctrl+r", 11, ""))+st.text.Render("undo / redo model edits this session (not gen writes; cleared by a change on disk)"), "")
 	lines = append(lines, section("Later slices", m.keys.laterHelp(), "  (arrives later)")...)
 	lines = append(lines, " "+st.muted.Render("Every change is written at once and shows its CLI command in the log (@)."),
 		" "+st.muted.Render("Mouse: click to focus, wheel to scroll; shift+drag selects text in most terminals."))
 	return lines
-}
-
-func (m *Model) problemsTitle() string {
-	return fmt.Sprintf("Problems  %s %d  %s %d", m.g.warn, m.snap.warnings, m.g.errG, m.snap.errors)
-}
-
-// problemLines lists the problems in w cells, wrapped, each with its
-// first row's index (starts); the selected one carries the cursor.
-func (m *Model) problemLines(w int) ([]string, []int) {
-	st, g := m.st, m.g
-	var lines []string
-	var starts []int
-	i := 0
-	line := func(p contract.Problem) {
-		gl, s := g.warn, st.warning
-		switch p.Severity {
-		case contract.SeverityError:
-			gl, s = g.errG, st.er
-		case contract.SeverityInfo:
-			gl, s = "i", st.muted
-		}
-		loc := p.Location
-		if loc == "" {
-			loc = p.URI
-		}
-		mark := "  "
-		if i == m.ovCursor {
-			mark = st.accent.Render(g.cursor) + " "
-		}
-		starts = append(starts, len(lines))
-		i++
-		lines = append(lines, mark+s.Render(gl+" "+oneLine(p.Code))+"  "+st.muted.Render(truncMiddle(oneLine(loc), max(w-width(p.Code)-8, 8), g.ellipsis)))
-		for _, l := range wrap(p.Message, w-6) {
-			lines = append(lines, "     "+st.text.Render(l))
-		}
-		if p.Hint != "" {
-			for j, l := range wrap("fix: "+p.Hint, w-6) {
-				if j > 0 {
-					l = "     " + l
-				}
-				lines = append(lines, "     "+st.muted.Render(l))
-			}
-		}
-	}
-	if m.opFailed && len(m.opProbs) > 0 {
-		lines = append(lines, " "+st.bold.Render("The last command failed"))
-		for _, p := range m.opProbs {
-			line(p)
-		}
-		lines = append(lines, "")
-	}
-	if m.snap.state == stateReady {
-		lines = append(lines, " "+st.bold.Render("validate")+st.muted.Render("  enter goes to the element "+g.dot+" . applies a quick fix"))
-	}
-	if len(m.snap.problems) == 0 {
-		lines = append(lines, "   "+st.success.Render(g.check+" no problems"))
-	}
-	for _, p := range m.snap.problems {
-		line(p)
-	}
-	return lines, starts
 }
 
 // onClick focuses the panel or tab under the pointer.

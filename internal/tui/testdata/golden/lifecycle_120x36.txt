@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   [ ] tabs  j/k scroll  esc back  g go-to                                                               ? help 
+  NORMAL   [ ] tabs  j/k scroll  esc back  u undo  : palette                                                     ? help 

@@ -293,6 +293,7 @@ var groupSummaries = map[string]string{
 	"rule":       "Add, show, change and test business rules",
 	"case":       "Add, change and remove a rule's test cases",
 	"gen":        "Generate OpenAPI and JSON Schema from the model, and trace them back to it",
+	"project":    "Restore project files to recorded bytes (the TUI's undo)",
 	"agent":      "Describe the commands for agents and write agent guidance",
 	"config":     "Show and change configuration",
 }

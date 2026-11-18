@@ -184,8 +184,10 @@ config layer (`config.Load` already reads this file). Changing
 
 DomainForge edits this file in place, through its YAML node tree. It
 changes only the values under `project:` and `meta:` (inserting `meta:`
-right after `project:` when it is missing) and keeps every other key
-(`gen:` included) and comment, including comments on the values it changes. When neither has
+right after `project:` when it is missing) and a `gen:` target's `enabled`
+(`gen enable`, `gen disable`: adding `gen:` and the target's entry when
+missing), and keeps every other key and comment, including comments on the
+values it changes. When neither has
 changed, the file is not written at all; when one has, the rest of the file
 is re-encoded, so blank lines and odd indentation are normalised. Unknown
 keys under `project:`, `meta:` or a `gen:` target are a
@@ -1175,9 +1177,12 @@ gen/
 
 `domainforge.yaml` may configure each target under `gen:`, keyed by its
 name. It is model data, read strictly (an unknown key or a value of the
-wrong shape is a `model.parse_error`), and DomainForge never rewrites it:
-edits keep it as written (the file is edited in place, `project:` and
-`meta:` only), and it is not part of the `export` document.
+wrong shape is a `model.parse_error`), and DomainForge rewrites only one
+value of it: `gen enable <target>` and `gen disable <target>` set
+`enabled` (the file is edited in place; everything else is kept as
+written). It is not part of the `export` document. There is no
+post-generate hook setting yet: running a code generator after `gen` is up
+to you.
 
 ```yaml
 gen:

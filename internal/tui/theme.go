@@ -122,7 +122,7 @@ func newStyles(r roles) styles {
 	st.border = s.Foreground(r.border)
 	st.focusBorder = s.Foreground(r.accent)
 	st.link = s.Foreground(r.accent).Underline(true)
-	chips := map[string]color.Color{modeNormal: r.success, modeInsert: r.accent, modeFilter: r.warning, modeConfirm: r.err}
+	chips := map[string]color.Color{modeNormal: r.success, modeInsert: r.accent, modeFilter: r.warning, modeConfirm: r.err, modePalette: r.accent}
 	for m, c := range chips {
 		st.chip[m] = s.Background(c).Foreground(r.ground).Bold(true)
 	}

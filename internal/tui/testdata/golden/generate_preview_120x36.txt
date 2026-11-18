@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
+│ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│  799           x-schema-org: "https://schema.org/orderStatus"              │
+│▸~ gen/openapi.yaml                  +8 ││  800         placedAt:                                                     │
+│ = gen/schemas/Customer.json            ││  801           type: string                                                │
+│ = gen/schemas/Money.json               ││  802           format: date-time                                           │
+│ ~ gen/schemas/Order.json            +3 ││  803           x-schema-org: "https://schema.org/orderDate"                │
+│ = gen/schemas/OrderCancelled.json      ││  804         notes:                                                        │
+│ = gen/schemas/OrderDelivered.json      ││  805           type: string                                                │
+│ = gen/schemas/OrderLine.json           ││  806       required:                                                       │
+│ = gen/schemas/OrderPlaced.json         ││  807         - id                                                          │
+│ = gen/schemas/OrderRefunded.json       ││  808         - customer                                                    │
+│ = gen/schemas/OrderShipped.json        ││  809         - lines                                                       │
+│ = gen/schemas/Payment.json             ││  810         - status                                                      │
+│ = gen/schemas/PaymentReceived.json     ││  811       x-domainforge-rules:                                            │
+│ ~ gen/.manifest                  +2 −2 ││  812         - id: R-001                                                   │
+│                                        ││  813           severity: error                                             │
+│                                        ││  814           expression: "total.amount == lines.map(l, l.price.amount *… │
+│                                        ││  815           message: The order total equals the sum of its lines.       │
+│                                        ││  816           requirements:                                               │
+│                                        ││  817             - REQ-001                                                 │
+│                                        ││  818         - id: R-002                                                   │
+│ ~ changed + new = unchanged − removed  ││  819           severity: warning                                           │
+╰────────────────────────────────────────╯│  820           expression: "lines.all(l, l.price.currency == total.curren… │
+╭─ [3] History ──────────────────────────╮│────────────────────────────────────────────────────────────────────────────│
+│ git is not available here              ││ trace  field Ordering.Order.placedAt  contexts/ordering/objec… t traces it │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge object field add Ordering.Order notes text                                                             │
+│ $ domainforge gen all --dry-run                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files  c off: git is not available here  t trace  X dry run all  [ ] tabs          ? help 

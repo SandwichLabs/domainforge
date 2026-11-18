@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 2 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +0 −6                                         │
+│ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│ ✖ Writing is off: 2 errors — press ! to view                               │
+│ ~ gen/openapi.yaml                  −6 ││ @@ -714,9 +714,6 @@  field Ordering.Money.amount                           │
+│ = gen/schemas/Customer.json            ││   714         x-schema-org: "https://schema.org/MonetaryAmount"            │
+│ ~ gen/schemas/Money.json            −3 ││   715         properties:                                                  │
+│ = gen/schemas/Order.json               ││   716           amount:                                                    │
+│ = gen/schemas/OrderCancelled.json      ││   717 −           type: string                                             │
+│ = gen/schemas/OrderDelivered.json      ││   718 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"               │
+│ = gen/schemas/OrderLine.json           ││   719 −           x-domainforge-decimal: true                              │
+│ = gen/schemas/OrderPlaced.json         ││   717             x-schema-org: "https://schema.org/value"                 │
+│ = gen/schemas/OrderRefunded.json       ││   718           currency:                                                  │
+│ = gen/schemas/OrderShipped.json        ││   719             type: string                                             │
+│ = gen/schemas/Payment.json             ││ @@ -1054,9 +1051,6 @@  field Ordering.Money.amount                         │
+│ = gen/schemas/PaymentReceived.json     ││  1051         type: object                                                 │
+│ ~ gen/.manifest                  +2 −2 ││  1052         properties:                                                  │
+│                                        ││  1053           amount:                                                    │
+│                                        ││  1057 −           type: string                                             │
+│                                        ││  1058 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"               │
+│                                        ││  1059 −           x-domainforge-decimal: true                              │
+│                                        ││  1054             x-schema-org: "https://schema.org/value"                 │
+│                                        ││  1055           currency:                                                  │
+│ ~ changed + new = unchanged − removed  ││  1056             type: string                                             │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] History ──────────────────────────╮│────────────────────────────────────────────────────────────────────────────│
+│ git is not available here              ││ trace  field Ordering.Money.amount  contexts/ordering/objects… t traces it │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge gen all --dry-run                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   x dry run  w off: 2 errors — press ! to view  c off: git is not available here  t trace               ? help 
