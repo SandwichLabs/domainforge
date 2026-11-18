@@ -37,17 +37,22 @@ func (m *Model) selFile() string {
 func (m *Model) guardOverwrite(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	f := m.form
 	submit := k.String() == "enter" && (f.row || f.cur == len(f.fields)-1)
-	if !submit || f.busy || f.overwriteOK || f.watch == "" {
+	if !submit || f.busy || f.overwriteOK || f.create {
 		return nil, false
 	}
-	now, ok := m.disk[f.watch]
-	if !ok || now == f.watchStamp {
+	if f.watch == "" {
+		// The element's file is not known yet: any change to the project
+		// since the form opened counts.
+		if m.diskStamp == "" || m.diskStamp == f.projectStamp {
+			return nil, false
+		}
+	} else if now, ok := m.disk[f.watch]; !ok || now == f.watchStamp {
 		return nil, false
 	}
 	m.confirm = &confirmBox{
 		title:  "It changed on disk",
 		action: "Overwrite",
-		lines: []string{oneLine(f.watch) + " changed on disk since this form opened.",
+		lines: []string{changedWhat(f.watch) + " changed on disk since this form opened.",
 			"Save the form over it? Cancel keeps the form; ctrl+l reloads and drops it."},
 		run: func(m *Model) tea.Cmd {
 			if m.form != f {
@@ -249,4 +254,17 @@ func (m *Model) quickFixFor(p contract.Problem) tea.Cmd {
 		return m.say("No quick fix here; on the command line: " + oneLine(p.Hint))
 	}
 	return m.say("No quick fix for this problem")
+}
+
+func changedWhat(file string) string {
+	if file == "" {
+		return "The project"
+	}
+	return oneLine(file)
+}
+
+// suspendable is canSuspend's decision: our process group is a job of its
+// own (not the session leader's) and SIGTSTP is not ignored.
+func suspendable(pgrp, sid int, tstpIgnored bool) bool {
+	return !tstpIgnored && pgrp > 0 && pgrp != sid
 }

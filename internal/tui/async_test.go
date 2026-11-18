@@ -24,32 +24,85 @@ func onPlacedAt(h *harness) {
 	require.Equal(h.t, "placedAt", h.m.selField().Name)
 }
 
-// The blocker: a write in flight, then n and typing. The form must not
-// open (busy rule), the typing must not turn into a delete, and the
-// result must not close anything.
+// The blocker: a write in flight, then n and typing. Nothing is dropped:
+// the keys wait and replay in order once the write and its reload land,
+// so n opens the new-field row and the typing goes into it, never a rename.
 func TestBusy_KeysWaitForAWriteInFlight(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		split int // release the write after this many keys of "n delivery enter"
+	}{{"all held", 99}, {"released after n", 1}, {"released mid-word", 3}} {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, "checkout", 120, 36)
+			onPlacedAt(h)
+			h.hold()
+			h.press(".")
+			require.Equal(t, 1, h.m.busy)
+			keys := append([]string{"n"}, strings.Split("delivery", "")...)
+			for i, k := range keys {
+				if i == tc.split {
+					h.release()
+				}
+				h.press(k)
+			}
+			h.release()
+			assert.Empty(t, h.m.keybuf, "everything replayed")
+			require.NotNil(t, h.m.form, "n opened the new-field row")
+			assert.Equal(t, -1, h.m.form.rowIdx)
+			assert.Equal(t, "delivery", h.m.form.fields[0].in.String())
+			for _, e := range h.m.log {
+				assert.NotContains(t, e.line, "rename")
+			}
+			h.press("tab")
+			h.typ("text")
+			h.press("enter")
+			assert.Contains(t, h.read("contexts/ordering/objects/order.yaml"), "  - name: delivery\n    type: text\n")
+			assert.Equal(t, "domainforge object field add Ordering.Order delivery text", h.lastLog())
+		})
+	}
+}
+
+// A burst behind a write does the right single thing: . toggles, d opens
+// the dialog after its dry run, and the rest lands in the dialog, whose
+// enter is Cancel.
+func TestBusy_ABurstReplaysInOrder(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	onPlacedAt(h)
 	h.hold()
-	h.press(".") // mark placedAt custom
-	require.Equal(t, 1, h.m.busy)
-	h.press("n")
-	assert.Nil(t, h.m.form, "no form opens while a write is in flight")
-	assert.Contains(t, h.m.toast, "Busy")
-	h.typ("sol")
-	h.press("d", "y")
-	assert.Nil(t, h.m.confirm, "no delete starts either")
+	h.press(".", "d", "j", "j", "d", "y", "enter")
 	h.release()
+	assert.Nil(t, h.m.confirm, "enter chose Cancel")
+	require.Len(t, h.m.log, 1, "only the toggle ran")
+	assert.Contains(t, h.read("contexts/ordering/objects/order.yaml"), "name: placedAt")
+	assert.Empty(t, h.m.keybuf)
+}
 
-	assert.Zero(t, h.m.busy)
-	assert.Nil(t, h.m.form)
-	assert.Nil(t, h.m.confirm)
-	assert.Equal(t, modeNormal, h.m.mode())
-	src := h.read("contexts/ordering/objects/order.yaml")
-	assert.Contains(t, src, "  - name: placedAt\n    type: datetime\n    custom: true\n", "the toggle landed once")
-	assert.Contains(t, src, "name: total", "no field was deleted")
-	require.Len(t, h.m.log, 1, "one command ran")
-	assert.Equal(t, "domainforge object field edit Ordering.Order.placedAt --custom", h.lastLog())
+// Held navigation replays in order.
+func TestBusy_NavigationReplaysInOrder(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	orderFields(h)
+	h.hold()
+	h.press(".", "j", "j", "k", "j")
+	assert.Equal(t, 0, h.m.fieldRow, "held, not run")
+	assert.Contains(t, h.frame(), "busy", "the header says input is waiting")
+	h.release()
+	assert.Equal(t, 2, h.m.fieldRow)
+	assert.Equal(t, "lines", h.m.selField().Name)
+}
+
+// Past the cap the whole queue goes, with a toast.
+func TestBusy_OverflowDropsTheQueue(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	orderFields(h)
+	h.hold()
+	h.press(".")
+	for range maxHeld + 1 {
+		h.press("j")
+	}
+	assert.Empty(t, h.m.keybuf)
+	assert.Equal(t, "Input dropped while busy", h.m.toast)
+	h.release()
+	assert.Equal(t, 0, h.m.fieldRow)
 }
 
 // A result closes or annotates only the form it was started from.
@@ -92,22 +145,21 @@ func TestBusy_AResultLeavesALaterFormAlone(t *testing.T) {
 }
 
 // The delete dialog arrives after its dry run; it names the element
-// selected when d was pressed, whatever the cursor did meanwhile, and only
-// tab + enter confirms it.
+// selected when d was pressed, keys pressed meanwhile replay into it, and
+// only tab + enter confirms it.
 func TestBusy_ALateDeleteDialogKeepsItsElement(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	h.selectObject("Ordering", "Money")
 	h.hold()
 	h.press("d")
 	assert.Nil(t, h.m.confirm)
-	h.press("j") // navigation stays live
-	h.press("y") // copy ref of the next object; not a confirm
+	h.press("j", "y") // held, then replayed into the dialog: neither confirms
 	h.release()
 	require.NotNil(t, h.m.confirm)
 	assert.Equal(t, "Delete object Ordering.Money?", h.m.confirm.title)
 	h.press("enter") // Cancel is the default
 	assert.True(t, h.exists("contexts/ordering/objects/money.yaml"))
-	h.press("k", "d", "tab", "enter")
+	h.press("d", "tab", "enter")
 	assert.False(t, h.exists("contexts/ordering/objects/money.yaml"))
 	assert.True(t, h.exists("contexts/ordering/objects/order-cancelled.yaml"))
 }
@@ -170,18 +222,58 @@ func TestBusy_ADryRunDoesNotSwallowOutsideChanges(t *testing.T) {
 	assert.Contains(t, h.m.names(pTerms), "Basket")
 }
 
-// Two toggles in a row: the second waits, so it cannot fire from the
-// stale snapshot.
+// Two toggles in a row: the second waits for the first and its reload,
+// so it toggles back instead of firing from the stale snapshot.
 func TestBusy_ToggleDoesNotDoubleFire(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	onPlacedAt(h)
 	h.hold()
 	h.press(".", ".")
 	h.release()
-	require.Len(t, h.m.log, 1)
-	h.press(".")
 	require.Len(t, h.m.log, 2)
-	assert.Equal(t, "domainforge object field edit Ordering.Order.placedAt --custom=false", h.lastLog())
+	assert.Equal(t, "domainforge object field edit Ordering.Order.placedAt --custom", h.m.log[0].line)
+	assert.Equal(t, "domainforge object field edit Ordering.Order.placedAt --custom=false", h.m.log[1].line)
+}
+
+// An edit form opened before its element's detail loaded still guards
+// against overwriting: the file is filled in when the detail arrives.
+func TestChangedOnDisk_GuardWithoutTheDetailYet(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.press("2")
+	h.hold() // the detail load for the next object stays in flight
+	h.press("j", "e")
+	require.NotNil(t, h.m.form)
+	assert.Empty(t, h.m.form.watch, "not known yet")
+	assert.NotEmpty(t, h.m.form.projectStamp)
+	h.release()
+	assert.Equal(t, "contexts/ordering/objects/money.yaml", h.m.form.watch)
+
+	path := filepath.Join(h.dir, "contexts/ordering/objects/money.yaml")
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, append(b, '\n'), 0o644))
+	h.send(pollTickMsg{})
+	h.press("tab", "tab", "enter")
+	require.NotNil(t, h.m.confirm, "it asks")
+
+	// And with no file at all, any change to the project counts.
+	h.press("esc", "esc")
+	h.m.form = &form{title: "x", key: "object:nope", projectStamp: h.m.snap.stamp, fields: []*formField{textField("A", "")},
+		submit: func(*Model, []string) tea.Cmd { return nil }}
+	h.m.adopt()
+	h.m.form.watch = ""
+	h.m.form.projectStamp = "old"
+	h.press("enter")
+	assert.NotNil(t, h.m.confirm)
+}
+
+func TestSuspendDecision(t *testing.T) {
+	assert.True(t, suspendable(200, 100, false), "a job of an interactive shell")
+	assert.False(t, suspendable(100, 100, false), "the session leader's group: sh -c, docker, script")
+	assert.False(t, suspendable(200, 100, true), "SIGTSTP ignored")
+	h := newHarness(t, "checkout", 120, 36, func(o *Options) { o.CanSuspend = func() bool { return false } })
+	h.press("ctrl+z")
+	assert.Contains(t, h.m.toast, "Suspend isn't available here")
 }
 
 // The Fields cursor follows its field's identity when another field is

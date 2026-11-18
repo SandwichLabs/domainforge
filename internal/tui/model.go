@@ -96,6 +96,9 @@ type Options struct {
 	Getenv func(string) string
 	// Context bounds every operation; nil is context.Background.
 	Context context.Context
+	// CanSuspend reports whether ctrl+z can stop the process (a job-control
+	// shell started it); nil checks the process (canSuspend).
+	CanSuspend func() bool
 	// ProjectFlag, when set, is appended to every logged command as
 	// --project: the TUI was opened on a directory other than the current
 	// one.
@@ -170,14 +173,17 @@ type Model struct {
 	toast    string
 	toastSeq int
 
-	busy     int  // writes and dry runs in flight
-	quitting bool // q was pressed while busy: quit when they finish
-	nextID   int  // ids for forms and dialogs
-	owned    bool // while a result's callbacks run: the form is the one it was for
-	disk     map[string]string
-	banner   bool
-	opProbs  []contract.Problem // the last write's problems
-	opFailed bool
+	busy      int       // writes and dry runs in flight
+	reloadW   bool      // the reload after a write is still on its way
+	keybuf    []tea.Msg // input held while busy, replayed in order after
+	quitting  bool      // q was pressed while busy: quit when they finish
+	nextID    int       // ids for forms and dialogs
+	owned     bool      // while a result's callbacks run: the form is the one it was for
+	disk      map[string]string
+	diskStamp string
+	banner    bool
+	opProbs   []contract.Problem // the last write's problems
+	opFailed  bool
 
 	spinning  bool
 	spinFrame int
@@ -210,6 +216,9 @@ const (
 func New(o Options) *Model {
 	if o.Getenv == nil {
 		o.Getenv = os.Getenv
+	}
+	if o.CanSuspend == nil {
+		o.CanSuspend = canSuspend
 	}
 	if o.Tick == nil {
 		o.Tick = func(d time.Duration, msg tea.Msg) tea.Cmd {
@@ -325,8 +334,13 @@ func (m *Model) adopt() {
 		m.nextID++
 		f.id = m.nextID
 		if !f.create {
+			// The form's values come from the snapshot, so the baseline is
+			// the snapshot's stamp of that file. Without the detail yet the
+			// file is filled in when it arrives (detailMsg).
+			f.key = m.selKey()
 			f.watch = m.selFile()
-			f.watchStamp = m.disk[f.watch]
+			f.watchStamp = m.snap.files[f.watch]
+			f.projectStamp = m.snap.stamp
 		}
 	}
 	if c := m.confirm; c != nil && c.id == 0 {
@@ -358,6 +372,10 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		delete(m.pending, msg.key)
 		if msg.gen == m.snap.gen {
 			m.details[msg.key] = msg.d
+			if f := m.form; f != nil && !f.create && f.watch == "" && f.key == msg.key {
+				f.watch = m.selFile()
+				f.watchStamp = m.snap.files[f.watch]
+			}
 		}
 		return m, nil
 	case opDoneMsg:
@@ -368,7 +386,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pollTickMsg:
 		return m, tea.Batch(m.pollCmd(), m.o.Tick(pollEvery, pollTickMsg{}))
 	case stampMsg:
-		m.disk = msg.files
+		m.disk, m.diskStamp = msg.files, msg.stamp
 		return m, m.onStamp(msg.stamp)
 	case quitMsg:
 		return m, m.quit()
@@ -401,6 +419,20 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, msg.then(m)
 		}
 		return m, m.loadCmd()
+	case tea.PasteMsg, tea.MouseClickMsg, tea.KeyPressMsg:
+		if m.gated() && !m.immediate(msg) {
+			return m, m.hold(msg)
+		}
+		return m, m.dispatch(msg)
+	case tea.MouseWheelMsg:
+		return m, m.onWheel(msg.Mouse())
+	}
+	return m, nil
+}
+
+// dispatch handles one input event: a key, a paste or a click.
+func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
 	case tea.PasteMsg:
 		if m.form != nil {
 			m.form.paste(msg.Content)
@@ -408,17 +440,64 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			ls := &m.lists[m.focus]
 			ls.filter += oneLine(msg.Content)
 			ls.cursor, ls.offset = 0, 0
-			return m, m.selectionChanged()
+			return m.selectionChanged()
 		}
-		return m, nil
+		return nil
 	case tea.MouseClickMsg:
-		return m, m.onClick(msg.Mouse())
-	case tea.MouseWheelMsg:
-		return m, m.onWheel(msg.Mouse())
+		return m.onClick(msg.Mouse())
 	case tea.KeyPressMsg:
-		return m, m.onKey(msg)
+		return m.onKey(msg)
 	}
-	return m, nil
+	return nil
+}
+
+// maxHeld caps the input held while busy.
+const maxHeld = 256
+
+// gated reports whether input waits: a write or dry run is in flight, or
+// the reload after a write has not arrived (keys must see its result).
+func (m *Model) gated() bool { return m.busy > 0 || m.reloadW }
+
+// immediate are the events never held: quitting (which itself waits for
+// the writes). q only when it cannot be text: no form, dialog or filter,
+// and nothing held before it.
+func (m *Model) immediate(msg tea.Msg) bool {
+	k, ok := msg.(tea.KeyPressMsg)
+	if !ok {
+		return false
+	}
+	switch k.String() {
+	case "ctrl+c":
+		return true
+	case "q":
+		return m.form == nil && m.confirm == nil && !m.filtering && m.overlay == overlayNone && len(m.keybuf) == 0
+	}
+	return false
+}
+
+// hold queues an input event while busy. Past maxHeld the whole queue is
+// dropped: replaying part of it could do something else entirely.
+func (m *Model) hold(msg tea.Msg) tea.Cmd {
+	if len(m.keybuf) >= maxHeld {
+		m.keybuf = nil
+		return m.say("Input dropped while busy")
+	}
+	m.keybuf = append(m.keybuf, msg)
+	return nil
+}
+
+// replay runs the held input in order, through the normal handlers, until
+// it is used up or one of the events starts another operation (the rest
+// waits behind it).
+func (m *Model) replay() tea.Cmd {
+	var cmds []tea.Cmd
+	for !m.gated() && len(m.keybuf) > 0 && !m.quitting {
+		msg := m.keybuf[0]
+		m.keybuf = m.keybuf[1:]
+		cmds = append(cmds, m.dispatch(msg))
+		m.adopt() // a form opened by one event has its id before the next submits it
+	}
+	return tea.Batch(cmds...)
 }
 
 // onSnapshot installs a fresh read of the project.
@@ -427,8 +506,9 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 		return nil // a newer load is on its way
 	}
 	m.loading = false
+	m.reloadW = false
 	m.snap = s
-	m.disk = s.files
+	m.disk, m.diskStamp = s.files, s.stamp
 	m.details = map[string]detail{}
 	m.pending = map[string]bool{}
 	m.banner = false
@@ -439,7 +519,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 		}
 	}
 	m.restoreSelection()
-	return m.detailCmd(m.selKey())
+	return tea.Batch(m.detailCmd(m.selKey()), m.replay())
 }
 
 // onStamp reloads when the files changed on disk: silently, unless an
@@ -479,7 +559,7 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 	if msg.failed {
 		if msg.fail != nil {
 			if handled, cmd := msg.fail(m, msg.problems); handled {
-				return tea.Batch(cmd, m.stampCheck(msg.stamp))
+				return tea.Batch(cmd, m.stampCheck(msg.stamp), m.replay())
 			}
 		}
 		if m.owned {
@@ -487,7 +567,7 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 			m.form.err = msg.problems[0].Message
 		}
 		m.fail(msg.problems)
-		return m.stampCheck(msg.stamp)
+		return tea.Batch(m.stampCheck(msg.stamp), m.replay())
 	}
 	m.opProbs, m.opFailed = msg.problems, false
 	if msg.totals != nil && !msg.quiet {
@@ -498,9 +578,12 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 		then = msg.then(m)
 	}
 	if msg.quiet {
-		return tea.Batch(then, m.stampCheck(msg.stamp)) // a dry run: nothing changed
+		// A dry run: nothing changed, so held input can go now.
+		return tea.Batch(then, m.stampCheck(msg.stamp), m.replay())
 	}
-	return tea.Batch(then, m.loadCmd(), m.gitCmd())
+	load := m.loadCmd()
+	m.reloadW = true
+	return tea.Batch(then, load, m.gitCmd())
 }
 
 // stampCheck compares the stamp an operation saw with the snapshot's: a
@@ -526,29 +609,6 @@ func (m *Model) quit() tea.Cmd {
 	}
 	m.quitting = true
 	return nil
-}
-
-// mutating reports whether k would start a write or open a form or a
-// dialog: while one is in flight such keys wait (busy rule).
-func (m *Model) mutating(k tea.KeyPressMsg) bool {
-	s := k.String()
-	switch {
-	case m.confirm != nil:
-		return s == "enter"
-	case m.form != nil:
-		return s == "enter" && (m.form.row || m.form.cur == len(m.form.fields)-1)
-	case m.overlay == overlayProblems:
-		return s == "."
-	case m.overlay != overlayNone || m.filtering || m.pendingG:
-		return false
-	}
-	switch s {
-	case "n", "e", "E", "d", "r", "m", "L", ".", "space":
-		return true
-	case "enter":
-		return m.inFields()
-	}
-	return false
 }
 
 // fail shows a failed command's problems; they stay until the next
@@ -585,13 +645,13 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	case "ctrl+c":
 		return m.quit()
 	case "ctrl+z":
-		return tea.Suspend
+		if m.o.CanSuspend() {
+			return tea.Suspend
+		}
+		return m.say("Suspend isn't available here: no job-control shell started DomainForge")
 	}
 	if m.quitting {
 		return nil // only another ctrl+c or q
-	}
-	if m.busy > 0 && m.mutating(k) {
-		return m.say("Busy " + m.g.dash + " finishing" + m.g.ellipsis)
 	}
 	if m.banner && m.form != nil && s == "ctrl+l" {
 		m.form = nil // the user chose the disk's version over the form

@@ -105,6 +105,8 @@ func (m *Model) header(w int) string {
 	}
 	if m.quitting {
 		left += "  " + st.warning.Render("finishing write"+g.ellipsis)
+	} else if len(m.keybuf) > 0 {
+		left += "  " + st.muted.Render("busy")
 	}
 	warn := st.muted.Render(g.warn + " " + strconv.Itoa(m.snap.warnings))
 	if m.snap.warnings > 0 {

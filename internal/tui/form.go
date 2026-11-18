@@ -159,19 +159,21 @@ type form struct {
 	create bool // it adds an element (no file to watch, "enter create")
 	// watch is the file the form edits and watchStamp its stamp when the
 	// form opened: submitting after it changed on disk asks first.
-	watch       string
-	watchStamp  string
-	overwriteOK bool
-	title       string
-	fields      []*formField
-	cur         int
-	row         bool // drawn as a table row (new field) or one cell (cell edit)
-	rowIdx      int  // the edited row, for a cell edit; -1 for a new row
-	col         int  // the edited column, for a cell edit
-	err         string
-	busy        bool
-	hint        string
-	submit      func(m *Model, vals []string) tea.Cmd
+	watch        string
+	watchStamp   string
+	key          string // the element's detail key, to fill watch when it loads
+	projectStamp string // the snapshot's whole-project stamp, when watch is unknown
+	overwriteOK  bool
+	title        string
+	fields       []*formField
+	cur          int
+	row          bool // drawn as a table row (new field) or one cell (cell edit)
+	rowIdx       int  // the edited row, for a cell edit; -1 for a new row
+	col          int  // the edited column, for a cell edit
+	err          string
+	busy         bool
+	hint         string
+	submit       func(m *Model, vals []string) tea.Cmd
 }
 
 func (f *form) field() *formField { return f.fields[f.cur] }
