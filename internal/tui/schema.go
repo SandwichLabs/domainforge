@@ -339,8 +339,11 @@ func (s *schemaWS) stale() bool { return s.debouncing || s.ranKey != s.queryKey(
 // behind them) until the current query's results land, so m never maps the
 // previous query's hit.
 func (m *Model) waitResults(msg tea.Msg) bool {
-	if m.ws == wsGenerate {
+	switch m.ws {
+	case wsGenerate:
 		return m.genWait(msg)
+	case wsFlows:
+		return m.flowsWait(msg)
 	}
 	s := &m.sch
 	if c, ok := msg.(tea.MouseClickMsg); ok {
@@ -379,6 +382,7 @@ func (m *Model) leftSchema() {
 // with writes, when a write starts: the write never waits for one; their
 // callers load again after it.
 func (m *Model) cancelProjectReads() {
+	m.cancelExprChecks()
 	s := &m.sch
 	for _, c := range []*context.CancelFunc{&s.mapCancel, &s.cellCancel} {
 		if *c != nil {

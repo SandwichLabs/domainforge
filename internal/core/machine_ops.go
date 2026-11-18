@@ -367,7 +367,7 @@ func clearInitial(p *model.Project, el element) []ElementRef {
 			out = append(out, element{kind: KindState, ctx: el.ctx, obj: el.obj, mach: el.mach, state: s}.ref(p))
 		}
 	}
-	return out
+	return relate(RelChanged, out...)
 }
 
 // MachineStateEditIn changes a state.
@@ -431,6 +431,9 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 		Meta: Meta{Name: "machine.transition.add", Path: []string{"machine", "transition", "add"},
 			Summary: "Add a transition between two states, fired by an event (created when new), with an optional guard"},
 		Run: func(ctx context.Context, d Deps, in MachineTransitionAddIn) (Result[EditOut], error) {
+			if err := exprTooLarge("a guard", in.Guard); err != nil {
+				return Result[EditOut]{}, err
+			}
 			ev := strings.TrimSpace(in.Event)
 			if ev == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a transition needs the event that fires it",
@@ -456,7 +459,7 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 				el.tr = t
 				el.mach.Transitions = append(el.mach.Transitions, t)
 				if created := ensureEvent(p, el.ctx, el.obj, ev); created != nil {
-					also = append(also, objEl(el.ctx, created).ref(p))
+					also = append(also, relate(RelCreated, objEl(el.ctx, created).ref(p))...)
 				}
 				return nil
 			})
@@ -503,6 +506,11 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 			if in.Event != nil && strings.TrimSpace(*in.Event) == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a transition needs the event that fires it", "")
 			}
+			if in.Guard != nil {
+				if err := exprTooLarge("a guard", *in.Guard); err != nil {
+					return Result[EditOut]{}, err
+				}
+			}
 			var el element
 			var also []ElementRef
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -513,7 +521,7 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 				if in.Event != nil {
 					el.tr.Event = model.CanonicalEvent(el.ctx, strings.TrimSpace(*in.Event))
 					if created := ensureEvent(p, el.ctx, el.obj, el.tr.Event); created != nil {
-						also = append(also, objEl(el.ctx, created).ref(p))
+						also = append(also, relate(RelCreated, objEl(el.ctx, created).ref(p))...)
 					}
 				}
 				setPtr(&el.tr.Command, in.Command)

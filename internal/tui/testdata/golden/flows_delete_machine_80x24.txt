@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
+╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
+╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
+│▸ ▸ Draft         initial ││ ┏━━━━━━━━━┓                     ╭─────────────╮  │
+│    Pla╭─ Delete machine Ordering.Order#lifecycle? ───────────────────╮    ├─λ│
+│    Pai│                                                              │    ├─O│
+│    Shi│ Removes 7 states and 7 transitions with it.                  │────╯  │
+│  ◉ Del│ Nothing else refers to it.                                   │       │
+╰───────│                                                              │────╮  │
+╭─ [3] T│ [ Cancel ]  [ Delete ]                                       │led │◀─│
+│▸   Dra│ tab switch · enter choose · esc cancel                       │────╯  │
+│    Pla│                                                              │       │
+│    Pai╰──────────────────────────────────────────────────────────────╯       │
+│    Shipped → Delivered…  ││                                                  │
+│    Draft → Cancelled ↯…  ││                                                  │
+│    Placed → Cancelled …  ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  CONFIRM   tab switch  enter choose  esc cancel                         ? help 

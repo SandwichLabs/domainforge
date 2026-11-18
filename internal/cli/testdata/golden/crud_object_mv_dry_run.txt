@@ -1,9 +1,9 @@
 Would move object Payments.Money.
-  also field Ordering.OrderLine.price
-  also field Ordering.OrderPlaced.total
-  also field Ordering.Order.total
-  also field Ordering.PaymentReceived.amount
-  also field Payments.Payment.amount
+  also field Ordering.OrderLine.price (rewritten)
+  also field Ordering.OrderPlaced.total (rewritten)
+  also field Ordering.Order.total (rewritten)
+  also field Ordering.PaymentReceived.amount (rewritten)
+  also field Payments.Payment.amount (rewritten)
 Would write 6 files:
   update  contexts/ordering/objects/order-line.yaml                                         +2 -2
   update  contexts/ordering/objects/order-placed.yaml                                       +2 -2

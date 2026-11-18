@@ -94,7 +94,8 @@
       "severity": "warning",
       "message": "step PlaceOrder of PlaceOrder: the aggregate Order is an aggregat, not aggregate or entity",
       "location": "contexts/ordering/flows/place-order.yaml:5 (PlaceOrder/PlaceOrder)",
-      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9"
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
+      "field": "aggregate"
     },
     {
       "code": "model.schema_unchecked",

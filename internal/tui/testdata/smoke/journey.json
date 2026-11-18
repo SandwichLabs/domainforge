@@ -8,6 +8,10 @@
           "name": "OrderPaid"
         },
         {
+          "kind": "event",
+          "name": "OrderSettled"
+        },
+        {
           "fields": [
             {
               "name": "orderNumber",
@@ -42,6 +46,11 @@
               "transitions": [
                 {
                   "event": "OrderPaid",
+                  "from": "Placed",
+                  "to": "Paid"
+                },
+                {
+                  "event": "OrderSettled",
                   "from": "Placed",
                   "to": "Paid"
                 }

@@ -38,6 +38,13 @@ func (d decoder) at(line int) string {
 }
 
 func (d decoder) fail(n *yaml.Node, format string, args ...any) {
+	if len(*d.probs) >= MaxProblems {
+		// Past the cap only the count is reported (capProblems): keep a
+		// placeholder, without formatting a message no one reads (a
+		// document with 200k unknown keys would format 200k).
+		*d.probs = append(*d.probs, contract.Problem{Code: CodeParseError, Severity: contract.SeverityError})
+		return
+	}
 	line := 0
 	if n != nil {
 		line = n.Line

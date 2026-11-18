@@ -60,6 +60,27 @@ type ElementRef struct {
 	Label string   `json:"label" jsonschema:"how it is shown: object Ordering.Order"`
 	URI   string   `json:"uri" jsonschema:"its meta URI; empty for a relation or link"`
 	Paths []string `json:"paths" jsonschema:"the project files that hold it"`
+	// Relation is set on also_refs only: what the write did to it.
+	Relation string `json:"relation,omitempty" jsonschema:"in also_refs only, what the write did to it: removed (it went with the element: a machine's states and transitions, a flow's steps, a context's objects and flows, a requirement's links), broken (kept, but now pointing at a missing element: rm), rewritten (its reference renamed with the element: rename, object mv), created (made for it: a transition's new event), changed (adjusted to fit: another state no longer initial), linked or unlinked (the requirement req link and unlink tie the object to or untie it from)"`
+}
+
+// What a write did to an element it lists in also_refs (ElementRef.Relation).
+const (
+	RelRemoved   = "removed"
+	RelBroken    = "broken"
+	RelRewritten = "rewritten"
+	RelCreated   = "created"
+	RelChanged   = "changed"
+	RelLinked    = "linked"
+	RelUnlinked  = "unlinked"
+)
+
+// relate marks refs with what the write did to them.
+func relate(rel string, refs ...ElementRef) []ElementRef {
+	for i := range refs {
+		refs[i].Relation = rel
+	}
+	return refs
 }
 
 // Totals counts problems by severity.

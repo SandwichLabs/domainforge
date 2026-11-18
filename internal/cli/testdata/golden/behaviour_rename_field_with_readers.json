@@ -25,7 +25,8 @@
         "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "rewritten"
       },
       {
         "kind": "rule",
@@ -33,7 +34,8 @@
         "uri": "df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "rewritten"
       },
       {
         "kind": "transition",
@@ -41,7 +43,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "rewritten"
       }
     ],
     "files": [

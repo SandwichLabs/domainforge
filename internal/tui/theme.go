@@ -186,7 +186,8 @@ func (g glyphs) text(s string) string {
 		return s
 	}
 	return strings.NewReplacer("·", g.dot, "↑↓", g.updown, "×", g.times, "—", g.dash, "…", g.ellipsis,
-		"→", g.arrow, "✓", g.check, "⚠", g.warn, "✖", g.errG, "⇄", g.mapped, "←→", "left/right", "›", g.crumb).Replace(s)
+		"→", g.arrow, "✓", g.check, "⚠", g.warn, "✖", g.errG, "⇄", g.mapped, "←→", "left/right", "›", g.crumb,
+		"λ", g.guard, "↯", g.event, "←", "<-", "↺", "@").Replace(s)
 }
 
 // monoFocus gives the focused panel a doubled border in mono, where its

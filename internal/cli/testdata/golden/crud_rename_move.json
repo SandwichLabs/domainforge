@@ -27,7 +27,8 @@
         "uri": "df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE",
         "paths": [
           "contexts/ordering/objects/order-line.yaml"
-        ]
+        ],
+        "relation": "rewritten"
       },
       {
         "kind": "field",
@@ -35,7 +36,8 @@
         "uri": "df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29",
         "paths": [
           "contexts/ordering/objects/order-placed.yaml"
-        ]
+        ],
+        "relation": "rewritten"
       },
       {
         "kind": "field",
@@ -43,7 +45,8 @@
         "uri": "df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "rewritten"
       },
       {
         "kind": "field",
@@ -51,7 +54,8 @@
         "uri": "df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH",
         "paths": [
           "contexts/ordering/objects/payment-received.yaml"
-        ]
+        ],
+        "relation": "rewritten"
       },
       {
         "kind": "field",
@@ -59,7 +63,8 @@
         "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG",
         "paths": [
           "contexts/payments/objects/payment.yaml"
-        ]
+        ],
+        "relation": "rewritten"
       }
     ],
     "files": [

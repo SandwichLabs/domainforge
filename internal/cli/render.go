@@ -548,8 +548,12 @@ func renderEdit(w io.Writer, d core.EditOut, problems int) error {
 			problems, plural(problems, "error", "errors"))
 	}
 	var b strings.Builder
-	for _, e := range d.Also {
-		fmt.Fprintf(&b, "  also %s\n", printable(e))
+	for i, e := range d.Also {
+		rel := ""
+		if i < len(d.AlsoRefs) && d.AlsoRefs[i].Relation != "" {
+			rel = " (" + d.AlsoRefs[i].Relation + ")"
+		}
+		fmt.Fprintf(&b, "  also %s%s\n", printable(e), rel)
 	}
 	if d.Action == core.ActionUnchanged {
 		_, err := io.WriteString(w, head+b.String())

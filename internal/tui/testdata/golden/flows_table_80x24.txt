@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
+╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
+╭─ [2] States · Orde…─ 2/7 ╮│──────────────────────────────────────────────────│
+│  ▸ Draft         initial ││ State        OrderPlaced  PaymentReceived  OrderS│
+│▸   Placed                ││ ─────────────────────────────────────────────────│
+│    Paid                  ││ ▸ Draft      → Placed                            │
+│    Shipped               ││ ▸ Placed                  λ→ Paid                │
+│  ◉ Delivered    terminal ││   Paid                                     → Ship│
+│  ◉ Cancelled    terminal ││   Shipped                                        │
+│  ◉ Refunded     terminal ││ ◉ Delivered                                      │
+╰──────────────────────────╯│ ◉ Cancelled                                      │
+╭─ [3] Transitions ·…─ 2/7 ╮│ ◉ Refunded                                       │
+│    Draft → Pl…  1 action ││                                                  │
+│▸   Placed → Paid ↯ Pa… λ ││ blank: not allowed (no transition takes the      │
+│    Paid → Shipped ↯ Or…  ││ event there) · → To: fires · λ→ To: fires when   │
+│    Shipped → Delivered…  ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   n new state  a add transition  x simulate                     ? help 

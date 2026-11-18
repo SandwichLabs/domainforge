@@ -80,6 +80,7 @@ func Operations() []Describer {
 		RuleCaseEdit(),
 		RuleCaseRm(),
 		RuleTest(),
+		RuleCheck(),
 		GenOpenapi(),
 		GenJsonschema(),
 		GenAll(),

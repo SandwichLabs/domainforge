@@ -55,15 +55,20 @@ func (in *input) handle(k tea.KeyPressMsg) bool {
 		in.val, in.pos = append([]rune{}, in.val[in.pos:]...), 0
 	case "ctrl+k":
 		in.val = in.val[:in.pos]
-	case "ctrl+w":
-		i := in.pos
-		for i > 0 && in.val[i-1] == ' ' {
-			i--
-		}
-		for i > 0 && in.val[i-1] != ' ' {
-			i--
-		}
+	case "ctrl+w", "alt+backspace":
+		i := in.wordBack()
 		in.val = append(in.val[:i], in.val[in.pos:]...)
+		in.pos = i
+	case "alt+left", "alt+b":
+		in.pos = in.wordBack()
+	case "alt+right", "alt+f":
+		i := in.pos
+		for i < len(in.val) && in.val[i] == ' ' {
+			i++
+		}
+		for i < len(in.val) && in.val[i] != ' ' {
+			i++
+		}
 		in.pos = i
 	case "space":
 		in.insert(" ")
@@ -74,6 +79,18 @@ func (in *input) handle(k tea.KeyPressMsg) bool {
 		in.insert(k.Text)
 	}
 	return true
+}
+
+// wordBack is where the word before the cursor starts.
+func (in *input) wordBack() int {
+	i := in.pos
+	for i > 0 && in.val[i-1] == ' ' {
+		i--
+	}
+	for i > 0 && in.val[i-1] != ' ' {
+		i--
+	}
+	return i
 }
 
 // view draws the input in w cells; a focused one shows its cursor as a
@@ -128,6 +145,11 @@ type formField struct {
 	// toggle is a yes/no field: space flips it.
 	toggle bool
 	on     bool
+	// check type-checks the text as an expression as it is typed
+	// (exprcheck.go); its result shows under the form.
+	check *exprCheck
+	// optional lets a choice field be left empty (nothing chosen is "").
+	optional bool
 }
 
 func (f *formField) filtered() []string {
@@ -222,6 +244,9 @@ func (f *formField) value() string {
 		}
 		fl := f.filtered()
 		if f.choice >= 0 && f.choice < len(fl) {
+			if f.optional && fl[f.choice] == noneChoice {
+				return ""
+			}
 			return fl[f.choice]
 		}
 		return ""
@@ -242,11 +267,15 @@ type form struct {
 	key          string // the element's detail key, to fill watch when it loads
 	projectStamp string // the snapshot's whole-project stamp, when watch is unknown
 	overwriteOK  bool
-	title        string
-	fields       []*formField
-	cur          int
-	row          bool // drawn as a table row (new field) or one cell (cell edit)
-	rowIdx       int  // the edited row, for a cell edit; -1 for a new row
+	// anyChange: the form edits an element of another workspace than
+	// Domain (Flows), whose file the Domain selection does not name: any
+	// change to the project since it opened counts as a change on disk.
+	anyChange bool
+	title     string
+	fields    []*formField
+	cur       int
+	row       bool // drawn as a table row (new field) or one cell (cell edit)
+	rowIdx    int  // the edited row, for a cell edit; -1 for a new row
 	// sentence draws the form on one line (label value label value), in
 	// place of the row at names (Lifecycle's add rows).
 	sentence bool
@@ -284,7 +313,7 @@ func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 		f.move(-1)
 		return nil, false
 	case "enter":
-		if fl := f.field(); fl.choices != nil && fl.value() == "" {
+		if fl := f.field(); fl.choices != nil && !fl.optional && fl.value() == "" {
 			f.err = fl.missing(m.g)
 			return nil, false
 		}
@@ -293,7 +322,7 @@ func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return nil, false
 		}
 		for i, fl := range f.fields {
-			if fl.choices != nil && fl.value() == "" {
+			if fl.choices != nil && !fl.optional && fl.value() == "" {
 				f.cur, f.err = i, fl.label+": "+fl.missing(m.g)
 				return nil, false
 			}
@@ -301,11 +330,15 @@ func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 		f.err, f.busy = "", true
 		return f.submit(m, f.values()), false
 	case "up", "down":
+		was := f.field().value()
 		f.pick(k.String() == "up")
-		return nil, false
+		return f.recheck(m, was), false
 	}
-	f.edit(k)
-	return nil, false
+	was := f.field().value()
+	if f.edit(k) && f.field().check != nil {
+		return m.exprChanged(f, f.field()), false
+	}
+	return f.recheck(m, was), false
 }
 
 // pick moves through a choice field's values or a text field's
@@ -329,8 +362,9 @@ func (f *form) pick(up bool) {
 	}
 }
 
-// edit changes the focused field's value.
-func (f *form) edit(k tea.KeyPressMsg) {
+// edit changes the focused field's value; it reports whether the text
+// changed.
+func (f *form) edit(k tea.KeyPressMsg) bool {
 	fl := f.field()
 	s := k.String()
 	switch {
@@ -343,15 +377,16 @@ func (f *form) edit(k tea.KeyPressMsg) {
 		case k.Text == "n" || k.Text == "N":
 			fl.on = false
 		}
-		return
+		return false
 	case fl.choices != nil && fl.in.String() == "" && (s == "left" || s == "right"):
 		d := 1
 		if s == "left" {
 			d = -1
 		}
 		fl.choice = step(fl.choice, d, len(fl.choices))
-		return
+		return false
 	}
+	was := fl.in.String()
 	if fl.in.handle(k) {
 		if fl.choices != nil {
 			fl.resetChoice()
@@ -360,6 +395,7 @@ func (f *form) edit(k tea.KeyPressMsg) {
 			fl.sugg, fl.suggIdx = fl.complete(fl.in.String()), 0
 		}
 	}
+	return fl.in.String() != was
 }
 
 // step moves a choice by d over n options, wrapping; from nothing chosen
@@ -380,9 +416,11 @@ func (f *form) move(d int) {
 	f.cur = (f.cur + d + len(f.fields)) % len(f.fields)
 }
 
-// paste inserts pasted text into the focused field.
-func (f *form) paste(s string) {
-	if fl := f.field(); !fl.toggle {
+// paste inserts pasted text into the focused field; a checked field's
+// check follows.
+func (f *form) paste(m *Model, s string) tea.Cmd {
+	fl := f.field()
+	if !fl.toggle {
 		fl.in.insert(s)
 		if fl.choices != nil {
 			fl.resetChoice()
@@ -390,7 +428,37 @@ func (f *form) paste(s string) {
 		if fl.complete != nil {
 			fl.sugg, fl.suggIdx = fl.complete(fl.in.String()), 0
 		}
+		if fl.check != nil {
+			return m.exprChanged(f, fl)
+		}
 	}
+	return nil
+}
+
+// recheck re-runs the form's checks after another field's value changed
+// (a guard's event): the result shown was for the old one.
+func (f *form) recheck(m *Model, was string) tea.Cmd {
+	if f.field().check != nil || f.field().value() == was {
+		return nil
+	}
+	var cmds []tea.Cmd
+	for _, fl := range f.fields {
+		if fl.check != nil {
+			cmds = append(cmds, m.exprChanged(f, fl))
+		}
+	}
+	return tea.Batch(cmds...)
+}
+
+// checkLines are the lines of the form's checked fields' results.
+func (f *form) checkLines(st styles, g glyphs, indent string, w int) []string {
+	var out []string
+	for _, fl := range f.fields {
+		if l := fl.checkLine(st, g); l != "" {
+			out = append(out, indent+fitStyled(l, w, g.ellipsis))
+		}
+	}
+	return out
 }
 
 // render draws a stacked form in w cells.
@@ -411,6 +479,7 @@ func (f *form) render(st styles, g glyphs, w int) []string {
 			lines = append(lines, fl.extra(st, g, lw+2, w)...)
 		}
 	}
+	lines = append(lines, f.checkLines(st, g, pad(lw+2), w-lw-2)...)
 	lines = append(lines, "")
 	if f.err != "" {
 		for i, l := range wrap(f.err, w-2) {

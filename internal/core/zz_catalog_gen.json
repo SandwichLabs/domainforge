@@ -4563,6 +4563,69 @@
       "output_type": "RuleTestOut"
     },
     {
+      "name": "rule.check",
+      "command": "rule check",
+      "usage": "domainforge rule check [flags]",
+      "tool": null,
+      "summary": "Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "object",
+          "property": "object",
+          "type": "string",
+          "usage": "the object whose fields the expression reads (and self): Context.Object"
+        },
+        {
+          "name": "expr",
+          "property": "expr",
+          "type": "string",
+          "usage": "the CEL expression to type-check as a condition: total.amount > 0"
+        },
+        {
+          "name": "event",
+          "property": "event",
+          "type": "string",
+          "usage": "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"
+        },
+        {
+          "name": "new-event",
+          "property": "new_event",
+          "type": "bool",
+          "usage": "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "object": {
+            "type": "string",
+            "description": "the object whose fields the expression reads (and self): Context.Object"
+          },
+          "expr": {
+            "type": "string",
+            "description": "the CEL expression to type-check as a condition: total.amount \u003e 0"
+          },
+          "event": {
+            "type": "string",
+            "description": "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"
+          },
+          "new_event": {
+            "type": "boolean",
+            "description": "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)"
+          }
+        },
+        "required": [
+          "object",
+          "expr"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "RuleCheckOut"
+    },
+    {
       "name": "gen.openapi",
       "command": "gen openapi",
       "usage": "domainforge gen openapi [flags]",
@@ -6983,6 +7046,10 @@
                 "type": "string"
               },
               "description": "the project files that hold it"
+            },
+            "relation": {
+              "type": "string",
+              "description": "in also_refs only, what the write did to it: removed (it went with the element: a machine's states and transitions, a flow's steps, a context's objects and flows, a requirement's links), broken (kept, but now pointing at a missing element: rm), rewritten (its reference renamed with the element: rename, object mv), created (made for it: a transition's new event), changed (adjusted to fit: another state no longer initial), linked or unlinked (the requirement req link and unlink tie the object to or untie it from)"
             }
           },
           "description": "the element, structured: kind, label, URI and the files that hold it",
@@ -7033,6 +7100,10 @@
                   "type": "string"
                 },
                 "description": "the project files that hold it"
+              },
+              "relation": {
+                "type": "string",
+                "description": "in also_refs only, what the write did to it: removed (it went with the element: a machine's states and transitions, a flow's steps, a context's objects and flows, a requirement's links), broken (kept, but now pointing at a missing element: rm), rewritten (its reference renamed with the element: rename, object mv), created (made for it: a transition's new event), changed (adjusted to fit: another state no longer initial), linked or unlinked (the requirement req link and unlink tie the object to or untie it from)"
               }
             },
             "required": [
@@ -7385,6 +7456,10 @@
                 "type": "string"
               },
               "description": "the project files that hold it"
+            },
+            "relation": {
+              "type": "string",
+              "description": "in also_refs only, what the write did to it: removed (it went with the element: a machine's states and transitions, a flow's steps, a context's objects and flows, a requirement's links), broken (kept, but now pointing at a missing element: rm), rewritten (its reference renamed with the element: rename, object mv), created (made for it: a transition's new event), changed (adjusted to fit: another state no longer initial), linked or unlinked (the requirement req link and unlink tie the object to or untie it from)"
             }
           },
           "description": "the element asked for",
@@ -8650,6 +8725,76 @@
         "acceptance",
         "uri",
         "linked_by"
+      ],
+      "additionalProperties": false
+    },
+    "RuleCheckOut": {
+      "type": "object",
+      "properties": {
+        "object": {
+          "type": "string",
+          "description": "the object whose scope it was checked in"
+        },
+        "event": {
+          "type": "string",
+          "description": "the event read as event, if any"
+        },
+        "expression": {
+          "type": "string",
+          "description": "the expression checked"
+        },
+        "valid": {
+          "type": "boolean",
+          "description": "it parses and type-checks as a boolean condition"
+        },
+        "issues": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "message": {
+                "type": "string",
+                "description": "what is wrong"
+              },
+              "line": {
+                "type": "integer",
+                "description": "1-based line within the expression"
+              },
+              "column": {
+                "type": "integer",
+                "description": "1-based column within the line"
+              }
+            },
+            "required": [
+              "message",
+              "line",
+              "column"
+            ],
+            "additionalProperties": false
+          },
+          "description": "why it does not, with positions; empty when valid"
+        },
+        "reads": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "when valid: the variables it reads (a field read through self counts as the field)"
+        }
+      },
+      "required": [
+        "object",
+        "event",
+        "expression",
+        "valid",
+        "issues",
+        "reads"
       ],
       "additionalProperties": false
     },

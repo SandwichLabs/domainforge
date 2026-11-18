@@ -23,7 +23,8 @@
         "uri": "df://com.example.checkout/ordering/StockShort",
         "paths": [
           "contexts/ordering/objects/stock-short.yaml"
-        ]
+        ],
+        "relation": "created"
       }
     ],
     "files": [

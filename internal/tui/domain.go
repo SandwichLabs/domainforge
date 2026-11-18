@@ -444,12 +444,7 @@ func (m *Model) domainKey(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, km.Duplicate):
 		return m.say("Duplicate arrives in a later slice")
 	case key.Matches(k, km.Lifecycle):
-		if m.selKind() != kindObject {
-			return m.say("Select an object to edit its lifecycle")
-		}
-		m.tabs[kindObject] = slices.Index(tabsFor[kindObject], "Lifecycle")
-		m.focus, m.scroll = focusMain, 0
-		return nil
+		return m.lifecycleToFlows()
 	case key.Matches(k, km.Trace):
 		if m.selKind() != kindObject {
 			return m.say("Select an object to see the spec lines it generates")
@@ -972,11 +967,19 @@ func (m *Model) deleteField() tea.Cmd {
 
 // confirmRemove dry-runs a removal, then opens the confirm dialog with
 // what it would take along (also) and the problems it would leave.
-func confirmRemove[In any](m *Model, label string, op core.Op[In, core.EditOut], dry, yes In) tea.Cmd {
+//
+// with are more things the removal takes with it that core does not list
+// as elements (a step's failure paths), counted by the caller: "1 failure
+// path".
+func confirmRemove[In any](m *Model, label string, op core.Op[In, core.EditOut], dry, yes In, with ...string) tea.Cmd {
 	return runOp(m, op, dry, opSpec[core.EditOut]{quiet: true, then: func(m *Model, out core.EditOut) tea.Cmd {
 		var lines []string
-		if n := len(out.Also); n > 0 {
-			also := out.Also
+		removes, rest := removedWith(out, with)
+		if removes != "" {
+			lines = append(lines, removes)
+		}
+		if n := len(rest); n > 0 {
+			also := rest
 			if n > 4 {
 				also = append(slices.Clone(also[:3]), fmt.Sprintf("and %d more", n-3))
 			}
@@ -1004,6 +1007,8 @@ func confirmRemove[In any](m *Model, label string, op core.Op[In, core.EditOut],
 		}
 		if len(lines) == 0 {
 			lines = []string{"Nothing else refers to it."}
+		} else if len(rest) == 0 && len(probs) == 0 {
+			lines = append(lines, "Nothing else refers to it.")
 		}
 		m.confirm = &confirmBox{title: "Delete " + label + "?", lines: lines, action: "Delete",
 			run: func(m *Model) tea.Cmd {
@@ -1011,4 +1016,47 @@ func confirmRemove[In any](m *Model, label string, op core.Op[In, core.EditOut],
 			}}
 		return nil
 	}})
+}
+
+// removedWith splits a removal's also: what goes with the element (core's
+// relation removed: a machine's states and transitions, a flow's steps, a
+// context's objects; and the caller's with), counted by kind into one
+// sentence, and the rest (what it breaks or changes).
+func removedWith(out core.EditOut, with []string) (string, []string) {
+	var inside []string
+	counts := map[string]int{}
+	var rest []string
+	for i, a := range out.AlsoRefs {
+		if a.Relation == core.RelRemoved {
+			if counts[a.Kind] == 0 {
+				inside = append(inside, a.Kind)
+			}
+			counts[a.Kind]++
+		} else if i < len(out.Also) {
+			rest = append(rest, out.Also[i])
+		}
+	}
+	var parts []string
+	for _, k := range inside {
+		if n := counts[k]; n > 0 {
+			parts = append(parts, plainCount(n, k))
+		}
+	}
+	for _, w := range with {
+		if !strings.HasPrefix(w, "0 ") {
+			parts = append(parts, w)
+		}
+	}
+	if len(parts) == 0 {
+		return "", rest
+	}
+	return "Removes " + andList(parts) + " with it.", rest
+}
+
+// andList joins phrases: "a", "a and b", "a, b and c".
+func andList(xs []string) string {
+	if len(xs) < 2 {
+		return strings.Join(xs, "")
+	}
+	return strings.Join(xs[:len(xs)-1], ", ") + " and " + xs[len(xs)-1]
 }

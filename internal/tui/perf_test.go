@@ -36,6 +36,7 @@ func bigProject(t testing.TB, contexts, objects, terms int) core.Deps {
 	b.WriteString("requirements: []\ncontexts:\n")
 	for c := range contexts {
 		fmt.Fprintf(&b, "  - name: Ctx%d\n    objects:\n", c)
+		fmt.Fprintf(&b, "      - name: Happened\n        kind: event\n        fields:\n          - name: at\n            type: string\n")
 		for o := range objects / contexts {
 			kind := "value_object"
 			if o%5 == 0 {
@@ -45,15 +46,51 @@ func bigProject(t testing.TB, contexts, objects, terms int) core.Deps {
 			for f := range 5 {
 				fmt.Fprintf(&b, "          - name: field%d\n            type: string\n", f)
 			}
+			if kind == "aggregate" {
+				writeLifecycle(&b)
+			}
 		}
+		writeFlows(&b)
 	}
 	_, err = core.Apply().Run(ctx, d, core.ApplyIn{Document: b.String()})
 	require.NoError(t, err)
 	return d
 }
 
+// writeLifecycle writes an aggregate's lifecycle of five states, each step
+// guarded, fired by the context's Happened event.
+func writeLifecycle(b *strings.Builder) {
+	b.WriteString("        machines:\n          - name: lifecycle\n            field: field0\n            states:\n")
+	for s := range 5 {
+		fmt.Fprintf(b, "              - name: S%d\n", s)
+		switch s {
+		case 0:
+			b.WriteString("                initial: true\n")
+		case 4:
+			b.WriteString("                terminal: true\n")
+		}
+	}
+	b.WriteString("            transitions:\n")
+	for s := range 4 {
+		fmt.Fprintf(b, "              - from: S%d\n                to: S%d\n                event: Happened\n                command: step%d\n                guard: size(field1) > %d\n", s, s+1, s, s)
+	}
+}
+
+// writeFlows writes a context's three flows of three steps.
+func writeFlows(b *strings.Builder) {
+	b.WriteString("    flows:\n")
+	for f := range 3 {
+		fmt.Fprintf(b, "      - name: Flow%d\n        steps:\n", f)
+		for st := range 3 {
+			fmt.Fprintf(b, "          - command: Do%d\n            actor: User\n            aggregate: Obj%d\n            event: Happened\n", st, st*5)
+		}
+	}
+}
+
 // A snapshot is three loads (export, validate, term list --usage),
-// whatever the project's size: under 300 ms for 500 objects and 50 terms.
+// whatever the project's size: under 300 ms for 500 objects and 50 terms,
+// 100 machines with guarded transitions and 30 flows (Flows reads them all
+// from it).
 func TestSnapshot_500ObjectsIsFast(t *testing.T) {
 	if raceEnabled || testing.Short() {
 		t.Skip("timing is meaningless under -race; BenchmarkSnapshot500 measures it")
@@ -67,6 +104,15 @@ func TestSnapshot_500ObjectsIsFast(t *testing.T) {
 		best = min(best, time.Since(start))
 		require.Equal(t, stateReady, s.state)
 		require.Len(t, s.terms, 50)
+		machines, flows := 0, 0
+		for _, c := range s.doc.Contexts {
+			flows += len(c.Flows)
+			for _, o := range c.Objects {
+				machines += len(o.Machines)
+			}
+		}
+		require.Equal(t, 100, machines, "the snapshot carries every machine: Flows needs no read per machine")
+		require.Equal(t, 30, flows)
 	}
 	t.Logf("snapshot of 500 objects: %v", best)
 	assert.Less(t, best, 300*time.Millisecond)

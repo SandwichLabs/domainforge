@@ -50,6 +50,7 @@ problems on stderr; `--quiet` hides warnings but never errors.
 | `location` | Optional: a project file path, with `:line` when known, then the element in parentheses: `contexts/ordering/objects/order.yaml:10 (Order.customer)` |
 | `hint` | Optional: the exact command that fixes the problem |
 | `uri` | Optional: the meta URI of the model element the problem is about (`df://com.example.checkout/ordering/Order#01JD…`); its fragment finds the element whatever its file and line are now |
+| `field` | Optional: which part of the element the problem is about, as a `/`-separated path within it, where one element can have the problem in more than one place. Today only a flow step's object references set it: `aggregate`, `event`, or `failures/<i>/event` (the failure's 0-based position in the step) on `flow.unknown_object` and `flow.wrong_kind` |
 
 Codes in use:
 
@@ -62,7 +63,7 @@ Codes in use:
 | Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
 | Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*`, `machine.*`, `rule.*`, `flow.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
-| Machines, rules, flows | `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping), `model.too_large` (exit 2: a payload over 64 KiB, 1024 items in a list or mapping, or 32 levels; a simulation of more than 1000 events or ten seconds), `model.unknown_payload_key` (a warning: a payload key the object does not declare), `model.exists` (exit 5 from `rule add`, exit 1 from `apply`: a rule ID another object has), `rule.type_error` and `rule.test_failed` (exit 1 from `rule test`: the expression does not type-check or uses `replace`, `join`, `format` or `lists.range`; or a case is not what it expects, or a payload cannot be evaluated; data is null, the problems say which), `machine.event_rejected`, `machine.event_unknown` and `machine.event_blocked` (info from `machine simulate`: an event no transition takes from the state; one that is no event object and fires nothing; one whose guards all fail or one of which cannot be evaluated). From `validate`: `machine.*`, `rule.*` and `flow.*`, listed in [project-format.md](project-format.md#validate); `rule.unchecked` (a warning) also counts the rule cases a validation did not run because its 30-second budget ran out, instead of failing them |
+| Machines, rules, flows | `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping), `model.too_large` (exit 2: a payload over 64 KiB, 1024 items in a list or mapping, or 32 levels; a simulation of more than 1000 events or ten seconds), `model.unknown_payload_key` (a warning: a payload key the object does not declare), `model.exists` (exit 5 from `rule add`, exit 1 from `apply`: a rule ID another object has), `rule.type_error` and `rule.test_failed` (exit 1 from `rule test`: the expression does not type-check or uses `replace`, `join`, `format` or `lists.range`; or a case is not what it expects, or a payload cannot be evaluated; data is null, the problems say which), `rule.type_error` from `rule check` (exit 0: a check reports, it does not fail; `data.valid` is false and `data.issues` lists each problem with its 1-based line and column, one error problem per issue; an expression over 4 KiB is `model.too_large`, exit 2, as is a guard over 4 KiB given to `machine transition add` or `edit`), `machine.event_rejected`, `machine.event_unknown` and `machine.event_blocked` (info from `machine simulate`: an event no transition takes from the state; one that is no event object and fires nothing; one whose guards all fail or one of which cannot be evaluated). From `validate`: `machine.*`, `rule.*` and `flow.*`, listed in [project-format.md](project-format.md#validate); `rule.unchecked` (a warning) also counts the rule cases a validation did not run because its 30-second budget ran out, instead of failing them |
 | init | `project.exists` (exit 5), `init.bad_name`, `init.bad_template`, `init.bad_namespace`, `init.bad_version` (exit 2), `init.default_namespace` (info) |
 | apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
 | project restore | `project.bad_restore` (exit 2: the document does not read), `model.invalid` (exit 2: a path that is not a model file, or one named twice), `model.conflict` (exit 5: a file does not hold the bytes the document says it holds now, or the restored files would not load or would gain a structural problem; nothing is written), `confirm.required` (exit 2: without `--yes`) |
@@ -271,8 +272,14 @@ behave alike:
   `renamed`, `moved`, `removed`, `unchanged`), the `element` as it is named
   now and its `uri`, with `element_ref` (`kind`, `label`, `uri`, `paths`:
   the files that hold it) for programs; `also` and `also_refs`: elements
-  removed with it (a context's objects, a requirement's links) and
-  references it broke (`rm`) or rewrote (`rename`, `object mv`); `files`;
+  removed with it (a context's objects and flows, a machine's states and
+  transitions, a flow's steps, a requirement's links) and
+  references it broke (`rm`) or rewrote (`rename`, `object mv`); each
+  `also_refs` entry says which in `relation`: `removed`, `broken` (kept,
+  now pointing at a missing element), `rewritten`, `created` (a
+  transition's new event), `changed` (another state no longer initial),
+  `linked` or `unlinked` (`req link`, `req unlink`); text output prints it
+  after the element, `also object Payments.Payment (removed)`; `files`;
   and `totals` (`errors`, `warnings`, `info`): every problem in the model
   after the write, so a front end can update its summary without
   validating again. They count the model as written plus the pending
@@ -326,6 +333,18 @@ commit gets the terminal (hooks, a signing pinentry), and is never pushed.
 Outside a repository it is off. A write refuses when the model or the
 generated files changed since the dry run shown, and the dry run runs
 again for review.
+The Flows workspace reads state machines and flows from the snapshot
+(`export`); its Analysis tab runs `machine analyze`, its Source tab
+`object show --source`, and its simulator `machine simulate` with the
+whole history each step (one log line per simulation, replaced as it
+grows); none of them writes. Its guard editor type-checks the expression
+on each pause in typing with `rule check --object Context.Object --expr
+EXPR [--event Event] [--new-event]` (CLI only, read-only, not logged),
+the guard's variables as validate has them: the object's fields, `self`
+and, with an event, its payload as `event`. An event that names nothing
+reads as `dyn`, except with `--new-event` (the new-transition form passes
+it): then it is the event `machine transition add` would create, with no
+fields, so the check agrees with `validate` after the add.
 Undo and redo (`u`, `ctrl+r`) restore the bytes a model write replaced
 through `project restore`, logged as `(undo: restore N files: …)`; they
 cover model files only, not generated ones.

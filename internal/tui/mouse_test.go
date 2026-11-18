@@ -187,7 +187,9 @@ func TestTabs_RememberedPerItemKind(t *testing.T) {
 	o, _ := withDB(t, dbKeyword)
 	h := newHarness(t, "checkout", 120, 36, o)
 	h.selectObject("Ordering", "Order")
-	h.press("enter", "f", "]") // Rules
+	h.press("enter")
+	toLifecycle(h)
+	h.press("]") // Rules
 	require.Equal(t, "Rules", h.m.curTabName())
 	h.press("1", "enter", "]") // a context: its own tabs
 	require.Equal(t, "Context map", h.m.curTabName())
@@ -217,7 +219,7 @@ func TestTabs_RememberedPerItemKind(t *testing.T) {
 func TestMouse_WheelWaitsBehindAWrite(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f")
+	toLifecycle(h)
 	require.Equal(t, "s:lifecycle/Draft", h.m.lcSel)
 	h.press("n")
 	h.typ("OnHold")
@@ -235,7 +237,8 @@ func TestMouse_WheelWaitsBehindAWrite(t *testing.T) {
 func TestPalette_LifecycleAndRulesVerbs(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f", "j") // Placed
+	toLifecycle(h)
+	h.press("j") // Placed
 	labels := func() []string {
 		var out []string
 		for _, c := range h.m.domainCommands() {
@@ -265,7 +268,7 @@ func TestPalette_LifecycleAndRulesVerbs(t *testing.T) {
 func TestMouse_WheelFloodKeepsKeys(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f")
+	toLifecycle(h)
 	h.press("n")
 	h.typ("OnHold")
 	h.hold()

@@ -74,6 +74,7 @@ rule case add            -                 Add a test case to a rule: a sample p
 rule case edit           -                 Change a rule's test case: its payload, expectation or name
 rule case rm             -                 Remove a test case from a rule
 rule test                rule_test         Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload
+rule check               -                 Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it
 gen openapi              -                 Generate OpenAPI 3.1: schemas, and paths for every aggregate root (default gen/openapi.yaml)
 gen jsonschema           -                 Generate JSON Schema 2020-12: one file per object (default gen/schemas)
 gen all                  -                 Generate every enabled target (openapi, jsonschema) into gen/

@@ -258,6 +258,7 @@ var fixtures = map[string][]fixture{
 	"rule.case.edit": {{in: map[string]any{"rule": "R-001", "case": "lines add up", "name": "sums match"}}},
 	"rule.case.rm":   {{in: map[string]any{"rule": "R-002", "case": "one currency", "yes": true}}},
 	"rule.test":      {{in: map[string]any{"rule": "R-001"}}},
+	"rule.check":     {{in: map[string]any{"object": "Ordering.Order", "expr": "event.amount == total", "event": "PaymentReceived"}}},
 	"gen.openapi":    {{prep: modelChanged, in: map[string]any{}}},
 	"gen.jsonschema": {{prep: modelChanged, in: map[string]any{}}},
 	"gen.all":        {{prep: modelChanged, in: map[string]any{}}},

@@ -177,13 +177,15 @@ func (m *Model) lifecycleKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			if o == nil {
 				return nil, true
 			}
-			return m.newTransition(c, objRef(c, o), r), true
+			return m.newTransition(c, o, r), true
 		case k.String() == "enter" && r.kind == lcTransition:
 			return nil, true
 		}
 		return m.lcNew(r), true
 	case "I", "T":
 		return m.lcMark(r, k.String() == "I"), true
+	case "c":
+		return m.lcGuard(r), true
 	case "d":
 		return m.lcRemove(r), true
 	case "y":
@@ -243,115 +245,32 @@ func (m *Model) lcNew(r lcRow) tea.Cmd {
 				})
 			}}
 	case lcState, lcAddState:
-		mref := ref + "#" + r.mach.Name
-		initial := !slices.ContainsFunc(r.mach.States, func(s *model.DocState) bool { return deref(s.Initial) })
-		mach := r.mach.Name
-		m.form = &form{create: true, row: true, sentence: true, at: lcRow{kind: lcAddState, mach: r.mach}.key(), title: "New state of " + mref,
-			fields: []*formField{{label: "State"}, {label: "initial", toggle: true, on: initial}, {label: "terminal", toggle: true}},
-			hint:   "tab next " + m.g.dot + " space toggles " + m.g.dot + " enter add " + m.g.dot + " esc cancel",
-			submit: func(m *Model, v []string) tea.Cmd {
-				in := core.MachineStateAddIn{Machine: mref, Name: v[0], Initial: v[1] == "true", Terminal: v[2] == "true"}
-				return runOp(m, core.MachineStateAdd(), in, opSpec[core.EditOut]{
-					then: m.edited("Added state "+v[0], func(m *Model) { m.lcSel = "s:" + mach + "/" + v[0] }),
-					fail: formFail,
-				})
-			}}
+		return m.stateForm(machTarget{c, o, r.mach}, lcRow{kind: lcAddState, mach: r.mach}.key(), m.lcSelect(r.mach))
 	case lcTransition, lcAddTransition:
-		return m.newTransition(c, ref, r)
+		return m.newTransition(c, o, r)
 	}
 	return nil
 }
 
-// newTransition opens the transition form of r's machine. Its defaults
-// never depend on which transition row the cursor is on, so the same keys
-// always add the same transition: From is the state under the cursor (enter
-// on a state row), else the machine's initial state; To is empty until
-// chosen; on is a picker over the context's events.
-func (m *Model) newTransition(c *model.DocContext, ref string, r lcRow) tea.Cmd {
-	if len(r.mach.States) == 0 {
-		return m.say("Add the lifecycle's states first: n on the add-a-state row")
+// lcSelect puts the Lifecycle tab's cursor on a state or transition of
+// mach after a write.
+func (m *Model) lcSelect(mach *model.DocMachine) lcSelect {
+	name := mach.Name
+	return lcSelect{
+		state:      func(m *Model, s string) { m.lcSel = "s:" + name + "/" + s },
+		transition: func(m *Model, k string) { m.lcSel = "t:" + name + "/" + k },
 	}
-	mref := ref + "#" + r.mach.Name
-	var states []string
+}
+
+// newTransition opens the transition form of r's machine (the shared
+// sentence form, lifecycle_edit.go): From is the state under the cursor
+// (enter on a state row), else the machine's initial state.
+func (m *Model) newTransition(c *model.DocContext, o *model.DocObject, r lcRow) tea.Cmd {
 	from := ""
-	for _, s := range r.mach.States {
-		states = append(states, s.Name)
-		if from == "" && deref(s.Initial) {
-			from = s.Name
-		}
-	}
 	if r.kind == lcState {
 		from = r.state.Name
 	}
-	if from == "" {
-		from = states[0]
-	}
-	to := choiceField(m.g.arrow+" To", states, "")
-	to.choice, to.unset = -1, true
-	on := &formField{label: "on", choices: m.eventChoices(c, r.mach), choice: -1, create: "event"}
-	mach := r.mach.Name
-	m.form = &form{create: true, row: true, sentence: true, at: lcRow{kind: lcAddTransition, mach: r.mach}.key(), title: "New transition of " + mref,
-		fields: []*formField{choiceField("From", states, from), to, on, {label: "if"}},
-		hint:   "on: an event of " + c.Name + " (" + m.g.updown + " picks; + create new makes one) " + m.g.dot + " if: an optional CEL guard " + m.g.dot + " enter add " + m.g.dot + " esc cancel",
-		submit: func(m *Model, v []string) tea.Cmd {
-			in := core.MachineTransitionAddIn{Machine: mref, From: v[0], To: v[1], Event: v[2], Guard: v[3]}
-			return runOp(m, core.MachineTransitionAdd(), in, opSpec[core.EditOut]{
-				then: func(m *Model, out core.EditOut) tea.Cmd {
-					// The transition as core named it (an own-context
-					// Context.Event is stored bare).
-					key := v[0] + ":" + v[2] + ":" + v[1]
-					if i := strings.LastIndexByte(out.Element, '/'); i >= 0 {
-						key = out.Element[i+1:]
-					}
-					ev := v[2]
-					if p := strings.SplitN(key, ":", 3); len(p) == 3 {
-						ev = p[1]
-					}
-					m.recentEvents = append([]string{ev}, slices.DeleteFunc(m.recentEvents, func(e string) bool { return e == ev })...)
-					if len(m.recentEvents) > 8 {
-						m.recentEvents = m.recentEvents[:8]
-					}
-					return m.edited("Added "+v[0]+" "+m.g.arrow+" "+v[1]+" on "+ev, func(m *Model) {
-						m.lcSel = "t:" + mach + "/" + key
-					})(m, out)
-				},
-				fail: formFail,
-			})
-		}}
-	return nil
-}
-
-// eventChoices are the events a transition of mc can name: those picked
-// this session first, then the machine's own (latest first), then the
-// context's other event objects.
-func (m *Model) eventChoices(c *model.DocContext, mc *model.DocMachine) []string {
-	known := map[string]bool{}
-	for _, o := range c.Objects {
-		if deref(o.Kind) == model.KindEvent {
-			known[o.Name] = true
-		}
-	}
-	for _, t := range mc.Transitions {
-		known[t.Event] = true
-	}
-	out := []string{}
-	add := func(e string) {
-		if e != "" && known[e] && !slices.Contains(out, e) {
-			out = append(out, e)
-		}
-	}
-	for _, e := range m.recentEvents {
-		add(e)
-	}
-	for i := len(mc.Transitions) - 1; i >= 0; i-- {
-		add(mc.Transitions[i].Event)
-	}
-	for _, o := range c.Objects {
-		if deref(o.Kind) == model.KindEvent {
-			add(o.Name)
-		}
-	}
-	return out
+	return m.transitionForm(machTarget{c, o, r.mach}, from, lcRow{kind: lcAddTransition, mach: r.mach}.key(), m.lcSelect(r.mach), false)
 }
 
 // lcMark flips a state's initial (I) or terminal (T) mark.
@@ -359,37 +278,29 @@ func (m *Model) lcMark(r lcRow, initial bool) tea.Cmd {
 	if r.kind != lcState {
 		return m.say("Select a state: I marks it initial, T terminal")
 	}
-	ref := m.lcRef(r)
-	in := core.MachineStateEditIn{State: ref}
-	var msg string
-	if initial {
-		on := !deref(r.state.Initial)
-		in.Initial = boolPtr(on)
-		msg = r.state.Name + " is initial"
-		if !on {
-			msg = r.state.Name + " is no longer initial"
-		}
-	} else {
-		on := !deref(r.state.Terminal)
-		in.Terminal = boolPtr(on)
-		msg = r.state.Name + " is terminal"
-		if !on {
-			msg = r.state.Name + " is no longer terminal"
-		}
-	}
-	return runOp(m, core.MachineStateEdit(), in, opSpec[core.EditOut]{then: m.edited(msg, nil)})
+	c, o := m.selObject()
+	return m.markState(machTarget{c, o, r.mach}, r.state, initial)
 }
 
 // lcRemove asks to remove the state or transition under the cursor.
 func (m *Model) lcRemove(r lcRow) tea.Cmd {
-	ref := m.lcRef(r)
+	c, o := m.selObject()
 	switch r.kind {
 	case lcState:
-		return confirmRemove(m, "state "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "state", DryRun: true}, core.RmIn{Ref: ref, Kind: "state", Yes: true})
+		return m.removeState(machTarget{c, o, r.mach}, r.state)
 	case lcTransition:
-		return confirmRemove(m, "transition "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "transition", DryRun: true}, core.RmIn{Ref: ref, Kind: "transition", Yes: true})
+		return m.removeTransition(machTarget{c, o, r.mach}, r.tr)
 	}
 	return m.say("Select a state or a transition to remove it")
+}
+
+// lcGuard opens the guard editor of the transition under the cursor.
+func (m *Model) lcGuard(r lcRow) tea.Cmd {
+	if r.kind != lcTransition {
+		return m.say("Select a transition: c edits its guard")
+	}
+	c, o := m.selObject()
+	return m.guardForm(machTarget{c, o, r.mach}, r.tr, r.key(), m.lcSelect(r.mach))
 }
 
 // lifecycleTab draws the Lifecycle tab: each machine's states and
@@ -426,7 +337,7 @@ func (m *Model) lifecycleTab(iw, ih int) []string {
 			cursorAt = len(lines)
 		}
 		if f := m.form; f != nil && f.at == r.key() && f.sentence {
-			lines = append(lines, f.sentenceLines(st, g, iw-3, "   ")...)
+			lines = append(lines, m.lcFormLines(r, f, iw)...)
 			cursorAt = len(lines) - 2 // the form's last line stays in view
 			continue
 		}
@@ -438,7 +349,7 @@ func (m *Model) lifecycleTab(iw, ih int) []string {
 	}
 	hint := "enter focuses the lifecycle: n adds, I/T mark initial/terminal, d removes"
 	if focused {
-		hint = "n add " + g.dot + " enter transition from state " + g.dot + " I/T marks " + g.dot + " d remove " + g.dot + " y copy"
+		hint = "n add " + g.dot + " enter transition from state " + g.dot + " c guard " + g.dot + " I/T marks " + g.dot + " d remove " + g.dot + " f Flows"
 	}
 	if m.form == nil {
 		lines = append(lines, "", " "+st.muted.Render(g.text(hint)))
@@ -689,6 +600,17 @@ func (m *Model) rulesTab(iw, ih int) []string {
 	return keepInView(lines, cursorAt, ih)
 }
 
+// lcFormLines are a sentence form drawn in place of row r. An edit of a
+// transition (its guard) keeps the row above it, so the form says which
+// transition it edits.
+func (m *Model) lcFormLines(r lcRow, f *form, iw int) []string {
+	var lines []string
+	if r.kind == lcTransition {
+		lines = append(lines, " "+m.row(m.lcRowText(r, false), "", iw-2, false))
+	}
+	return append(lines, f.sentenceLines(m.st, m.g, iw-3, "   ")...)
+}
+
 // enforcementGlyph is how far generated specs enforce a rule: native,
 // extension or docs only.
 func (m *Model) enforcementGlyph(enf string, cur bool) string {
@@ -781,7 +703,12 @@ func (f *form) sentenceLines(st styles, g glyphs, w int, indent string) []string
 			label = st.accent.Render(fl.label)
 		}
 		vw := 0
-		if !fl.toggle && fl.choices == nil {
+		switch {
+		case fl.check != nil:
+			// An expression gets the line: the pane's width, on a line of
+			// its own when other fields come first.
+			vw = max(w-width(fl.label)-2, 12)
+		case !fl.toggle && fl.choices == nil:
 			vw = min(max(len(fl.in.val)+1, 12), 28)
 		}
 		parts = append(parts, label+" "+fl.view(st, g, focused, vw))
@@ -803,6 +730,7 @@ func (f *form) sentenceLines(st styles, g glyphs, w int, indent string) []string
 	}
 	lines = append(lines, indent+fitStyled(line, w, g.ellipsis))
 	lines = append(lines, f.field().extra(st, g, len(indent)+2, w+len(indent))...)
+	lines = append(lines, f.checkLines(st, g, indent, w)...)
 	if f.err != "" {
 		for i, l := range wrap(f.err, w-2) {
 			lead := g.errG + " "

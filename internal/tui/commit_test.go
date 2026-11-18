@@ -171,7 +171,7 @@ func TestGenerate_CommitOffOutsideARepository(t *testing.T) {
 	assert.Contains(t, h.m.toast, "Commit is off: not a git repository")
 	h.press(":")
 	for _, it := range h.m.paletteItems() {
-		assert.NotEqual(t, "c", it.key, "the palette leaves it out")
+		assert.NotContains(t, it.label, "Commit", "the palette leaves it out")
 	}
 }
 

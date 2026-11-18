@@ -305,6 +305,8 @@ func (s *screen) exit() int {
 // full and the narrow layout: create a project, a context and an
 // aggregate with fields; find and map its schema.org type and accept a
 // field suggestion; give it a lifecycle and a rule with a passing test;
+// open the lifecycle in Flows, add a transition and simulate it, open the
+// state in Domain and come back;
 // dry run and write the generated files; trace a generated line back to
 // its element; quit. Two steps send their keys in one burst, as fast
 // typing does, while writes are in flight.
@@ -475,6 +477,26 @@ func journey(t *testing.T, s *screen) {
 	s.press("ctrl+r")
 	s.waitText("R-001", "1 case")
 
+	// Flows: f opens the lifecycle there; a adds a transition from the
+	// focused state (a new event, through the picker's create row) in one
+	// burst; x simulates from it, enter fires the first event allowed.
+	s.press("f")
+	s.waitText("[1] Machines", "Diagram")
+	s.press("2", "a", "Paid", "tab", "OrderSettled", "down", "enter") // burst
+	s.waitFor("the second transition, focused", lineWith("[3] Transitions", "2/2"))
+	s.press("x")
+	s.waitText("Next event in Placed")
+	s.press("enter")
+	s.waitText("now Paid", "OrderPaid  Placed → Paid")
+	// esc leaves the main pane for [2]; o opens the state in Domain's
+	// Lifecycle tab, and esc there comes back to Flows.
+	s.press("esc") // alone
+	s.waitText("esc back to Domain")
+	s.press("o")
+	s.waitText("[1] Contexts", "+ add a state")
+	s.press("esc") // alone
+	s.waitText("[1] Machines", "[2] States")
+
 	// Generate: the dry run on entering, then w writes.
 	s.press("g", "o")
 	s.waitText("[1] Targets", "+ gen/openapi.yaml", "dry run", "never")
@@ -533,11 +555,11 @@ func checkJourneyFiles(t *testing.T, e *smokeEnv, dir string) {
 	require.NoError(t, err)
 	for _, want := range []string{
 		"schema: schema:Order\n", "schema: schema:orderNumber", "name: orderDate", "name: status",
-		"machines:", "name: Placed", "event: OrderPaid", "id: R-001", "expression: size(orderNumber) > 0",
+		"machines:", "name: Placed", "event: OrderPaid", "event: OrderSettled", "id: R-001", "expression: size(orderNumber) > 0",
 	} {
 		require.Contains(t, string(order), want)
 	}
-	for _, f := range []string{"gen/openapi.yaml", "gen/.manifest", "contexts/ordering/objects/order-paid.yaml"} {
+	for _, f := range []string{"gen/openapi.yaml", "gen/.manifest", "contexts/ordering/objects/order-paid.yaml", "contexts/ordering/objects/order-settled.yaml"} {
 		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f)))
 		require.NoError(t, err, f)
 	}

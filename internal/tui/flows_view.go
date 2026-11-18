@@ -1,0 +1,1185 @@
+//go:build !js
+
+package tui
+
+import (
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"charm.land/lipgloss/v2"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// flowsBody draws Flows: Machines, States, Transitions and Flows on the
+// left, the focused machine (or flow) on the right.
+func (m *Model) flowsBody(w, h, y int) []string {
+	if m.snap.state != stateReady {
+		return m.stateBody(w, h)
+	}
+	fw := &m.fw
+	m.rects = [5]rect{}
+	defer m.flowsHits()
+	if m.single() || m.screen == screenFull {
+		if fw.focus == focusMain || m.form != nil {
+			// A form is drawn in the main pane: it shows while open.
+			m.rects[focusMain] = rect{0, y, w, h}
+			return m.fwMain(w, h)
+		}
+		m.rects[fw.focus] = rect{0, y, w, h}
+		return m.fwPanel(fw.focus, w, h)
+	}
+	lw := m.leftWidth(w)
+	want := make([]int, numFlowPanels)
+	for p := range want {
+		want[p] = max(len(m.fwRows(p, lw-2)), 1) + 2
+	}
+	grow := fw.focus
+	if grow == focusMain {
+		grow = fw.last
+	}
+	hs := stackHeights(want, grow, h)
+	var left []string
+	for p := range hs {
+		m.rects[p] = rect{0, y + len(left), lw, hs[p]}
+		left = append(left, m.fwPanel(p, lw, hs[p])...)
+	}
+	m.rects[focusMain] = rect{lw, y, w - lw, h}
+	return hjoin(left[:min(len(left), h)], m.fwMain(w-lw, h))
+}
+
+// fwPanel draws one numbered list panel of Flows.
+func (m *Model) fwPanel(p, w, h int) []string {
+	st, g := m.st, m.g
+	fw := &m.fw
+	title := "[" + strconv.Itoa(p+1) + "] " + flowPanelTitles[p]
+	switch p {
+	case fStates, fTransitions:
+		if e := m.fwMachine(); e != nil {
+			title += " " + g.dot + " " + e.o.Name
+		}
+	case fFlows:
+		if e := m.fwMachine(); e != nil {
+			title += " " + g.dot + " " + e.c.Name
+		}
+	}
+	if m.loading {
+		title = m.spinGlyph() + " " + title
+	}
+	rows := m.fwRows(p, w-2)
+	n := len(m.fwItems(p))
+	right := "0"
+	if n > 0 {
+		right = strconv.Itoa(fw.cur[p]+1) + "/" + strconv.Itoa(n)
+	}
+	if n > 0 {
+		rows = rows[window(fw.cur[p], 0, len(rows), h-2):]
+	}
+	return panel{title: " " + title + " ", right: right, lines: rows, focused: fw.focus == p}.render(st, g, w, h)
+}
+
+// fwRows are a Flows panel's rows: one per item, the cursor row marked.
+func (m *Model) fwRows(p, w int) []string {
+	rk := flowRows{m: m, p: p, w: w}
+	switch p {
+	case fMachines:
+		return rk.machines()
+	case fStates:
+		return rk.states()
+	case fTransitions:
+		return rk.transitions()
+	}
+	return rk.flows()
+}
+
+// flowRows draws one Flows list's rows.
+type flowRows struct {
+	m    *Model
+	p, w int
+}
+
+func (r flowRows) empty(msg string) []string {
+	var out []string
+	for _, l := range wrap(r.m.g.text(msg), r.w-2) {
+		out = append(out, " "+r.m.st.muted.Render(l))
+	}
+	return out
+}
+
+// mark is a row's cursor mark, and whether it is the focused cursor row.
+func (r flowRows) mark(i int) (string, bool) {
+	st, fw := r.m.st, &r.m.fw
+	cur := fw.focus == r.p && i == fw.cur[r.p]
+	if i == fw.cur[r.p] {
+		return st.on(st.accent, cur).Render(fit(r.m.g.cursor, 2, "")), cur
+	}
+	return st.on(st.text, cur).Render("  "), cur
+}
+
+func (r flowRows) name(s string, i int, cur bool) string {
+	st := r.m.st
+	if i == r.m.fw.cur[r.p] {
+		return st.on(st.bold, cur).Render(oneLine(s))
+	}
+	return st.on(st.text, cur).Render(oneLine(s))
+}
+
+// line lays out a row, the problems' mark at the right.
+func (r flowRows) line(left, right string, ps []contract.Problem, cur bool) string {
+	st := r.m.st
+	if len(ps) > 0 {
+		right += st.on(st.text, cur).Render(" ") + r.m.probMark(ps, cur)
+	}
+	return r.m.row(left, right+st.on(st.text, cur).Render(" "), r.w, cur)
+}
+
+func (r flowRows) machines() []string {
+	m, st, g := r.m, r.m.st, r.m.g
+	ms := m.fwMachines()
+	if len(ms) == 0 {
+		return r.empty("No lifecycles yet " + g.dash + " in Domain, f on an aggregate with a status field, then n.")
+	}
+	multi := len(m.snap.doc.Contexts) > 1
+	var out []string
+	for i, e := range ms {
+		mk, cur := r.mark(i)
+		gl, _ := g.kind(deref(e.o.Kind))
+		label := e.o.Name
+		if multi {
+			label = objRef(e.c, e.o)
+		}
+		if e.mach.Name != "lifecycle" {
+			label += "#" + e.mach.Name
+		}
+		left := mk + st.on(st.accent, cur).Render(gl+" ") + r.name(label, i, cur)
+		right := st.on(st.muted, cur).Render(oneLine(deref(e.mach.Field)) + " " + g.dot + " " + strconv.Itoa(len(e.mach.States)))
+		out = append(out, r.line(left, right, m.fwProblems(e), cur))
+	}
+	return out
+}
+
+func (r flowRows) states() []string {
+	m, st, g := r.m, r.m.st, r.m.g
+	e := m.fwMachine()
+	switch {
+	case e == nil:
+		return r.empty("Select a machine in [1].")
+	case len(e.mach.States) == 0:
+		return r.empty("No states yet " + g.dash + " press n to add one.")
+	}
+	var out []string
+	for i, s := range e.mach.States {
+		mk, cur := r.mark(i)
+		gl, word := st.on(st.text, cur).Render("  "), ""
+		switch {
+		case deref(s.Initial) && deref(s.Terminal):
+			gl, word = st.on(st.accent, cur).Render(g.initial)+st.on(st.success, cur).Render(g.terminal+" "), "initial, terminal"
+		case deref(s.Initial):
+			gl, word = st.on(st.accent, cur).Render(g.initial+" "), "initial"
+		case deref(s.Terminal):
+			gl, word = st.on(st.success, cur).Render(g.terminal+" "), "terminal"
+		}
+		out = append(out, r.line(mk+gl+r.name(s.Name, i, cur), st.on(st.muted, cur).Render(word), m.stateProblems(*e, s), cur))
+	}
+	return out
+}
+
+func (r flowRows) transitions() []string {
+	m, st, g := r.m, r.m.st, r.m.g
+	e := m.fwMachine()
+	switch {
+	case e == nil:
+		return r.empty("Select a machine in [1].")
+	case len(e.mach.Transitions) == 0:
+		return r.empty("No transitions yet " + g.dash + " a adds one from the focused state.")
+	}
+	var out []string
+	for i, t := range e.mach.Transitions {
+		mk, cur := r.mark(i)
+		lead := st.on(st.text, cur).Render(" ")
+		if ps := m.elemProblems(t.Meta); len(ps) > 0 {
+			lead = m.probMark(ps, cur)
+		}
+		left := mk + lead + st.on(st.text, cur).Render(" ") + r.name(t.From+" "+g.arrow+" "+t.To, i, cur) +
+			st.on(st.muted, cur).Render(" ") + st.on(st.warning, cur).Render(g.event+" "+oneLine(t.Event))
+		right := ""
+		if deref(t.Guard) != "" {
+			right = st.on(st.accent, cur).Render(g.guard)
+		}
+		if n := len(t.Actions); n > 0 {
+			right += st.on(st.muted, cur).Render(" " + strconv.Itoa(n) + " action" + plural(n))
+		}
+		out = append(out, r.line(left, right, nil, cur))
+	}
+	return out
+}
+
+func (r flowRows) flows() []string {
+	m, st, g := r.m, r.m.st, r.m.g
+	fs := m.fwFlows()
+	if len(fs) == 0 {
+		where := "this project"
+		if e := m.fwMachine(); e != nil {
+			where = e.c.Name
+		}
+		return r.empty("No flows in " + where + " " + g.dash + " domainforge flow add <Context.Name> adds one.")
+	}
+	all := m.fwMachine() == nil
+	var out []string
+	for i, f := range fs {
+		mk, cur := r.mark(i)
+		label := f.f.Name
+		if all {
+			label = f.ref()
+		}
+		out = append(out, r.line(mk+r.name(label, i, cur), st.on(st.muted, cur).Render(plainCount(len(f.f.Steps), "step")), m.flowProblems(f), cur))
+	}
+	return out
+}
+
+// stateProblems are validate's problems about one state (by URI, else by
+// its location's element).
+func (m *Model) stateProblems(e machEntry, s *model.DocState) []contract.Problem {
+	if ps := m.elemProblems(s.Meta); len(ps) > 0 {
+		return ps
+	}
+	label := "(" + e.o.Name + "#" + e.mach.Name + "/" + s.Name + ")"
+	var out []contract.Problem
+	for _, p := range m.snap.problems {
+		if p.URI == "" && strings.HasSuffix(p.Location, label) && p.Severity != contract.SeverityInfo {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// flowProblems are validate's problems about a flow and its steps.
+func (m *Model) flowProblems(f flowEntry) []contract.Problem {
+	ps := m.elemProblems(f.f.Meta)
+	for _, s := range f.f.Steps {
+		ps = append(ps, m.elemProblems(s.Meta)...)
+	}
+	slices.SortStableFunc(ps, func(a, b contract.Problem) int {
+		if a.Severity == b.Severity {
+			return 0
+		}
+		if a.Severity == contract.SeverityError {
+			return -1
+		}
+		return 1
+	})
+	return ps
+}
+
+// fwMain is the main pane: the focused machine's header, tabs and tab, or
+// the focused flow's swimlane; an inline form above it.
+func (m *Model) fwMain(w, h int) []string {
+	st, g := m.st, m.g
+	fw := &m.fw
+	iw, ih := w-2, h-2
+	focused := fw.focus == focusMain
+	if m.form != nil && !m.form.row {
+		var lines []string
+		for _, l := range m.form.render(st, g, iw-2) {
+			lines = append(lines, " "+l)
+		}
+		return panel{lines: lines, focused: true}.render(st, g, w, h)
+	}
+	var lines []string
+	var body func(avail int) []string
+	if fw.flowShown {
+		f := m.fwFlow()
+		if f == nil {
+			return panel{lines: []string{" " + st.muted.Render("No flow selected.")}, focused: focused}.render(st, g, w, h)
+		}
+		head := st.bold.Render(oneLine(f.f.Name)) + "  " + st.muted.Render("flow of "+oneLine(f.c.Name)+" "+g.dot+" "+plainCount(len(f.f.Steps), "step"))
+		if len(f.f.Requirements) > 0 {
+			head += st.muted.Render(" " + g.dot + " " + oneLine(strings.Join(f.f.Requirements, " ")))
+		}
+		desc := st.muted.Render(oneLine(deref(f.f.Description)))
+		lines = []string{" " + fitStyled(head, iw-1, g.ellipsis), " " + fitStyled(desc, iw-1, g.ellipsis), st.border.Render(strings.Repeat(g.h, iw))}
+		m.tabSpans = nil
+		body = func(avail int) []string { return m.swimlane(*f, iw, avail) }
+	} else {
+		e := m.fwMachine()
+		if e == nil {
+			msg := []string{" " + st.muted.Render(g.text("No state machine yet "+g.dash+" in Domain, select an aggregate with a status field, f (its Lifecycle tab), then n."))}
+			if fs := m.fwFlows(); len(fs) > 0 {
+				msg = append(msg, "", " "+st.muted.Render("4 focuses the flows; enter shows one."))
+			}
+			return panel{lines: msg, focused: focused}.render(st, g, w, h)
+		}
+		gl, _ := g.kind(deref(e.o.Kind))
+		head := st.accent.Render(gl) + " " + st.bold.Render(oneLine(e.ref())) + "  " +
+			st.muted.Render("field "+oneLine(deref(e.mach.Field))+" "+g.dot+" "+plainCount(len(e.mach.States), "state")+" "+g.dot+" "+plainCount(len(e.mach.Transitions), "transition"))
+		if ps := m.fwProblems(*e); len(ps) > 0 {
+			errs, warns := count(ps)
+			if errs > 0 {
+				head += "  " + st.er.Render(g.errG+" "+strconv.Itoa(errs))
+			}
+			if warns > 0 {
+				head += "  " + st.warning.Render(g.warn+" "+strconv.Itoa(warns))
+			}
+		}
+		lines = []string{" " + fitStyled(head, iw-1, g.ellipsis), " " + m.fwTabRow(iw), st.border.Render(strings.Repeat(g.h, iw))}
+		body = func(avail int) []string { return m.machineTab(*e, iw, avail) }
+	}
+	if f := m.form; f != nil && f.row {
+		lines = append(lines, " "+st.bold.Render(fitStyled(oneLine(f.title), iw-2, g.ellipsis)))
+		lines = append(lines, f.sentenceLines(st, g, iw-3, "  ")...)
+		lines = append(lines, st.border.Render(strings.Repeat(g.h, iw)))
+	}
+	strip := m.fwStrip(iw)
+	avail := max(ih-len(lines)-len(strip), 0)
+	if len(strip) > 0 {
+		avail = max(avail-1, 0)
+	}
+	b := body(avail)
+	if len(b) > avail {
+		b = b[:avail]
+	}
+	lines = append(lines, b...)
+	if len(strip) > 0 {
+		for len(lines) < ih-len(strip)-1 {
+			lines = append(lines, "")
+		}
+		lines = append(lines, st.border.Render(strings.Repeat(g.h, iw)))
+		lines = append(lines, strip...)
+	}
+	return panel{lines: lines, focused: focused}.render(st, g, w, h)
+}
+
+// fwTabRow is a machine's tab row: full labels, else the active one only.
+func (m *Model) fwTabRow(iw int) string {
+	st, g := m.st, m.g
+	var tabs []string
+	for i, t := range machineTabs {
+		if i == m.fw.tab {
+			tabs = append(tabs, st.activeTab.Render(" "+t+" "))
+		} else {
+			tabs = append(tabs, st.muted.Render(" "+t+" "))
+		}
+	}
+	row := strings.Join(tabs, " ")
+	m.tabSpans = spans(0, tabs, 1)
+	if width(row)+2 > iw {
+		row = strings.Join(tabs, "")
+		m.tabSpans = spans(0, tabs, 0)
+	}
+	if width(row)+2 > iw {
+		row = st.muted.Render(g.ellipsis) + tabs[m.fw.tab] + st.muted.Render(g.ellipsis)
+		m.tabSpans = make([][2]int, len(tabs))
+		e := width(g.ellipsis)
+		m.tabSpans[m.fw.tab] = [2]int{e, e + width(tabs[m.fw.tab])}
+	}
+	return fitStyled(row, iw-1, g.ellipsis)
+}
+
+// fwStrip is the bottom strip: the focused state's or transition's
+// problems (the first first), then the last command's.
+func (m *Model) fwStrip(iw int) []string {
+	st, g := m.st, m.g
+	var ps []contract.Problem
+	if e := m.fwMachine(); e != nil && !m.fw.flowShown {
+		switch m.fwList() {
+		case fStates:
+			if s := m.fwState(); s != nil {
+				ps = append(ps, m.stateProblems(*e, s)...)
+			}
+		case fTransitions:
+			if t := m.fwTransition(); t != nil {
+				ps = append(ps, m.elemProblems(t.Meta)...)
+			}
+		}
+	}
+	if m.fw.flowShown {
+		if r := m.stepRowAt(); r != nil && r.step != nil {
+			ps = append(ps, m.elemProblems(r.step.Meta)...)
+		}
+	}
+	ps = append(ps, m.opProbs...)
+	var out []string
+	seen := map[string]bool{}
+	for _, p := range ps {
+		k := p.Code + "\x00" + p.Message
+		if seen[k] || p.Severity == contract.SeverityInfo {
+			continue
+		}
+		seen[k] = true
+		gl, s := m.sevGlyph(p.Severity)
+		fix := ""
+		if p.Hint != "" {
+			fix = "   " + p.Hint
+			if width(fix) > iw/2 {
+				fix = fitStyled(fix, iw/2, g.ellipsis)
+			}
+		}
+		room := iw - 1 - width(fix)
+		out = append(out, fitStyled(" "+fitStyled(s.Render(oneLine(gl+" "+p.Message)), room, g.ellipsis)+st.muted.Render(oneLine(fix)), iw, g.ellipsis))
+		if len(out) == 2 {
+			break
+		}
+	}
+	return out
+}
+
+// diagramStyle maps a canvas role to its style.
+func (m *Model) diagramStyle(role uint8) lipgloss.Style {
+	st := m.st
+	switch role {
+	case roleBox:
+		return st.border
+	case roleName:
+		return st.text
+	case roleEdge, roleMuted:
+		return st.muted
+	case roleLabel:
+		return st.warning
+	case roleGuard, roleInitial:
+		return st.accent
+	case roleFocus:
+		return st.accent.Bold(true)
+	case roleTerminal:
+		return st.success
+	case roleError:
+		return st.er
+	}
+	return st.text
+}
+
+// machineTab draws the shown tab of a machine.
+func (m *Model) machineTab(e machEntry, iw, ih int) []string {
+	switch m.fw.tab {
+	case mtDiagram:
+		return m.diagramView(e, iw, ih)
+	case mtTable:
+		return m.tableView(e, iw, ih)
+	case mtSimulate:
+		return m.simView(e, iw, ih)
+	case mtAnalysis:
+		return m.analysisView(e, iw, ih)
+	}
+	return m.sourceView(e, iw, ih)
+}
+
+// focusTransition is the transition the diagram and table highlight: the
+// one under [3]'s cursor while [3] is the list the pane follows.
+func (m *Model) focusTransition() string {
+	if m.fwList() == fTransitions {
+		if t := m.fwTransition(); t != nil {
+			return trKey(t)
+		}
+	}
+	return ""
+}
+
+// diagramView draws the machine as a graph, scrolled to keep the focused
+// state (or transition) in view; the transitions it cannot draw are
+// listed under it.
+func (m *Model) diagramView(e machEntry, iw, ih int) []string {
+	st, g := m.st, m.g
+	fw := &m.fw
+	if len(e.mach.States) == 0 {
+		return []string{" " + st.muted.Render("No states yet "+g.dash+" n adds one; a adds a transition from the focused state.")}
+	}
+	focusState := ""
+	if s := m.fwState(); s != nil {
+		focusState = s.Name
+	}
+	ftr := m.focusTransition()
+	d := layoutDiagram(e.mach, g, focusState, ftr)
+	under := m.notDrawn(d, ftr, iw)
+	vis := max(ih-len(under)-1, 3)
+	if len(under) > 0 && ih-len(under)-1 < 3 {
+		under, vis = nil, ih-1
+	}
+	cw, chh := d.cv.width(), len(d.cv.rows)
+	view := iw - 1
+	if fw.follow {
+		if r, ok := m.diagramFocus(d, focusState, ftr); ok {
+			fw.hoff, fw.voff = follow(r, fw.hoff, fw.voff, view, vis)
+		}
+		fw.follow = false
+	}
+	fw.hoff = min(max(fw.hoff, 0), max(cw-view, 0))
+	fw.voff = min(max(fw.voff, 0), max(chh-vis, 0))
+	out := []string{}
+	for _, l := range d.cv.render(m.diagramStyle, fw.hoff, view, fw.voff, vis) {
+		out = append(out, " "+l)
+	}
+	for len(out) < min(chh-fw.voff, vis) {
+		out = append(out, "")
+	}
+	if cw > view {
+		scroll := fmt.Sprintf("columns %d-%d of %d %s %s scroll", fw.hoff+1, min(fw.hoff+view, cw), cw, g.dot, g.text("←→"))
+		out = append(out, " "+st.muted.Render(fitStyled(scroll, iw-2, g.ellipsis)))
+	}
+	return append(out, under...)
+}
+
+// diagramFocus is the region to keep in view: the focused transition's
+// source box and label, else the focused state's box.
+func (m *Model) diagramFocus(d diagram, focusState, ftr string) (rect, bool) {
+	if t := m.fwTransition(); ftr != "" && t != nil {
+		y, hasRow := d.edgeRow[ftr]
+		b, hasBox := d.boxes[t.From]
+		if hasRow && hasBox {
+			return rect{b.x, y, d.edgeX[ftr] + maxLabel + 4 - b.x, 1}, true
+		}
+	}
+	r, ok := d.boxes[focusState]
+	return r, ok
+}
+
+// follow scrolls a view of w×h at (x, y) so r is in it; a scroll of two
+// columns or less is none (the first column whole).
+func follow(r rect, x, y, w, h int) (int, int) {
+	if r.x+r.w > x+w {
+		x = r.x + r.w - w
+	}
+	if r.x < x {
+		x = r.x
+	}
+	if x <= 2 {
+		x = 0
+	}
+	if r.y+r.h > y+h {
+		y = r.y + r.h - h
+	}
+	if r.y < y {
+		y = r.y
+	}
+	return x, y
+}
+
+// notDrawn lists the transitions the graph does not draw.
+func (m *Model) notDrawn(d diagram, ftr string, iw int) []string {
+	st, g := m.st, m.g
+	var under []string
+	for _, x := range d.other {
+		t := x.tr
+		lead := g.arrow
+		switch x.kind {
+		case "loop":
+			lead = g.text("↺")
+		case "back":
+			lead = g.text("←")
+		}
+		line := st.muted.Render(lead+" ") + st.text.Render(oneLine(t.From+" "+g.arrow+" "+t.To)) + st.muted.Render(" on ") + st.warning.Render(oneLine(t.Event))
+		if deref(t.Guard) != "" {
+			line += " " + st.accent.Render(g.guard)
+		}
+		mark := "  "
+		if trKey(t) == ftr {
+			mark = st.accent.Bold(true).Render(g.cursor + " ")
+		}
+		under = append(under, " "+fitStyled(mark+line+st.muted.Render("  ("+x.kind+")"), iw-2, g.ellipsis))
+	}
+	if len(under) > 0 {
+		under = append([]string{" " + st.muted.Render("Not drawn:")}, under...)
+	}
+	return under
+}
+
+// tableView draws the state × event matrix: blank is not allowed, → To
+// fires, λ→ To fires when its guard holds.
+func (m *Model) tableView(e machEntry, iw, ih int) []string {
+	st, g := m.st, m.g
+	fw := &m.fw
+	if len(e.mach.States) == 0 {
+		return []string{" " + st.muted.Render("No states yet "+g.dash+" n adds one.")}
+	}
+	if len(e.mach.Transitions) == 0 {
+		return []string{" " + st.muted.Render("No transitions yet "+g.dash+" a adds one from the focused state.")}
+	}
+	focusState := ""
+	if s := m.fwState(); s != nil {
+		focusState = s.Name
+	}
+	cv, focusRow, nameW := stateTable(e.mach, g, focusState, m.focusTransition())
+	legend := "blank: not allowed (no transition takes the event there) " + g.dot + " " + g.arrow + " To: fires " + g.dot + " " +
+		g.guard + g.arrow + " To: fires when its guard holds"
+	view, cw := iw-1, cv.width()
+	if cw > view {
+		legend += " " + g.dot + " " + g.text("←→") + " scroll"
+	}
+	legendLines := wrap(g.text(legend), iw-2)
+	if len(legendLines) > 2 {
+		legendLines = legendLines[:2]
+	}
+	vis := max(ih-1-len(legendLines), 3)
+	// The State column stays while the events scroll sideways under it.
+	nameW = min(nameW, view)
+	ew := view - nameW
+	if fw.follow {
+		if focusRow >= 0 {
+			_, fw.voff = follow(rect{0, focusRow, 1, 1}, 0, fw.voff, view, vis-2)
+		}
+		fw.follow = false
+	}
+	fw.hoff = min(max(fw.hoff, 0), max(cw-view, 0))
+	fw.voff = min(max(fw.voff, 0), max(len(cv.rows)-vis, 0))
+	rows := func(y0, h int) []string {
+		var out []string
+		names := cv.render(m.diagramStyle, 0, nameW, y0, h)
+		events := cv.render(m.diagramStyle, nameW+fw.hoff, ew, y0, h)
+		for i := range names {
+			out = append(out, " "+names[i]+events[i])
+		}
+		return out
+	}
+	// The header stays; the rows scroll under it.
+	out := append(rows(0, 2), rows(2+fw.voff, vis-2)...)
+	out = append(out, "")
+	for _, l := range legendLines {
+		out = append(out, " "+st.muted.Render(l))
+	}
+	return out
+}
+
+// stateTable draws the matrix on a canvas (two header rows, then a row
+// per state) and returns the focused state's row index among the states,
+// and the State column's width.
+func stateTable(mach *model.DocMachine, g glyphs, focusState, ftr string) (canvas, int, int) {
+	var events []string
+	for _, t := range mach.Transitions {
+		if !slices.Contains(events, t.Event) {
+			events = append(events, t.Event)
+		}
+	}
+	cell := func(state, ev string) ([]*model.DocTransition, string) {
+		var ts []*model.DocTransition
+		var parts []string
+		for _, t := range mach.Transitions {
+			if t.From == state && t.Event == ev {
+				ts = append(ts, t)
+				p := g.arrow + " " + oneLine(t.To)
+				if deref(t.Guard) != "" {
+					p = g.guard + p
+				}
+				parts = append(parts, p)
+			}
+		}
+		return ts, strings.Join(parts, ", ")
+	}
+	nameW := 5
+	for _, s := range mach.States {
+		nameW = max(nameW, width(oneLine(s.Name))+4)
+	}
+	nameW = min(nameW, maxBoxName+4)
+	colW := make([]int, len(events))
+	for j, ev := range events {
+		colW[j] = min(width(oneLine(ev)), maxLabel)
+		for _, s := range mach.States {
+			_, txt := cell(s.Name, ev)
+			colW[j] = max(colW[j], width(txt))
+		}
+		colW[j] = min(colW[j], maxLabel+4) + 2
+	}
+	var cv canvas
+	cv.put(0, 0, truncRight("State", nameW, g.ellipsis), roleMuted)
+	x := nameW
+	for j, ev := range events {
+		cv.put(x, 0, truncRight(oneLine(ev), colW[j]-2, g.ellipsis), roleLabel)
+		x += colW[j]
+	}
+	cv.put(0, 1, strings.Repeat(newDiagramGlyphs(g).eh, x), roleEdge)
+	focusRow := -1
+	for i, s := range mach.States {
+		lead, role := stateLead(g, s), uint8(roleName)
+		if s.Name == focusState {
+			focusRow, role = i, roleFocus
+			if lead == "  " {
+				lead = g.cursor + " "
+			}
+		}
+		cv.put(0, i+2, truncRight(lead+oneLine(s.Name), nameW-1, g.ellipsis), role)
+		x := nameW
+		for j, ev := range events {
+			ts, txt := cell(s.Name, ev)
+			cv.put(x, i+2, truncRight(txt, colW[j]-2, g.ellipsis), cellRole(ts, ftr))
+			x += colW[j]
+		}
+	}
+	return cv, focusRow, nameW
+}
+
+// stateLead is a state's mark: ▸ initial, ◉ terminal (both, when it is
+// both).
+func stateLead(g glyphs, s *model.DocState) string {
+	switch {
+	case deref(s.Initial) && deref(s.Terminal):
+		return g.initial + g.terminal + " "
+	case deref(s.Initial):
+		return g.initial + " "
+	case deref(s.Terminal):
+		return g.terminal + " "
+	}
+	return "  "
+}
+
+// cellRole is a table cell's role: the focus, guarded, or plain.
+func cellRole(ts []*model.DocTransition, ftr string) uint8 {
+	for _, t := range ts {
+		if trKey(t) == ftr {
+			return roleFocus
+		}
+	}
+	if len(ts) > 0 && deref(ts[0].Guard) != "" {
+		return roleGuard
+	}
+	return roleName
+}
+
+// simView draws the Simulate tab: where the simulation started, where it
+// is, and each event's outcome with its guards.
+func (m *Model) simView(e machEntry, iw, ih int) []string {
+	st, g := m.st, m.g
+	sim := &m.fw.sim
+	if sim.mach != e.ref() {
+		return []string{" " + st.muted.Render("x on a state ([2], or the focused one) simulates from it: pick the events allowed,"),
+			" " + st.muted.Render("give each a payload, see every guard pass or fail. Nothing is written.")}
+	}
+	out := m.simHead(e, iw)
+	now := sim.now()
+	if len(sim.events) == 0 {
+		return append(out, " "+st.muted.Render(g.text("No events yet "+g.dash+" enter picks one allowed in "+oneLine(now)+".")))
+	}
+	var rows []string
+	cursorAt := 0
+	for i, ev := range sim.events {
+		cur := m.fw.focus == focusMain && i == sim.row
+		if cur {
+			cursorAt = len(rows)
+		}
+		var step *model.SimStep
+		if sim.out != nil && i < len(sim.out.Steps) {
+			step = &sim.out.Steps[i]
+		}
+		rows = append(rows, m.simStepRows(i, ev, step, cur, iw)...)
+	}
+	rows = keepInView(rows, cursorAt, max(ih-len(out)-2, 2))
+	out = append(out, rows...)
+	return append(out, "", " "+st.muted.Render(fitStyled(g.text("enter next event "+g.dot+" backspace takes one back "+g.dot+" E object payload "+g.dot+" x restarts from the focused state"), iw-2, g.ellipsis)))
+}
+
+// simHead is the Simulate tab's head: start, now, the object's payload,
+// a stale note and the last run's error.
+func (m *Model) simHead(e machEntry, iw int) []string {
+	st, g := m.st, m.g
+	sim := &m.fw.sim
+	now := sim.now()
+	nowG := ""
+	for _, s := range e.mach.States {
+		if s.Name == now && deref(s.Terminal) {
+			nowG = " " + g.terminal + " terminal"
+		}
+	}
+	head := st.muted.Render("from ") + st.text.Render(oneLine(sim.from)) + st.muted.Render(" "+g.dot+" now ") + st.bold.Render(oneLine(now)) + st.success.Render(nowG)
+	if sim.busy {
+		head += "  " + st.accent.Render(m.spinGlyph()+" running")
+	}
+	obj := "{}"
+	if sim.object != "" {
+		obj = oneLine(sim.object)
+	}
+	out := []string{" " + fitStyled(head, iw-2, g.ellipsis),
+		" " + fitStyled(st.muted.Render("object ")+st.text.Render(obj)+st.muted.Render("  (E edits it in $EDITOR)"), iw-2, g.ellipsis)}
+	if sim.out != nil && sim.stamp != m.snap.stamp {
+		out = append(out, " "+st.warning.Render(fitStyled(g.warn+" the model changed since this ran: x starts again", iw-2, g.ellipsis)))
+	}
+	for _, p := range sim.err {
+		for _, l := range wrap(g.errG+" "+oneLine(p.Message), iw-3) {
+			out = append(out, " "+st.er.Render(g.text(l)))
+		}
+	}
+	return append(out, "")
+}
+
+// simStepRows are one event's rows: its outcome, then each guard tried
+// (pass, fail or the error) and the note.
+func (m *Model) simStepRows(i int, ev simEv, step *model.SimStep, cur bool, iw int) []string {
+	st, g := m.st, m.g
+	num := st.on(st.muted, cur).Render(fmt.Sprintf("%2d ", i+1))
+	name := st.on(st.warning, cur).Render(g.event + " " + oneLine(ev.name))
+	pl := ""
+	if p := strings.TrimSpace(ev.payload); p != "" && p != "{}" {
+		pl = st.on(st.muted, cur).Render("  " + oneLine(p))
+	}
+	if step == nil {
+		return []string{" " + m.row(num+st.on(st.muted, cur).Render(m.spinGlyph()+" ")+name+pl, "", iw-2, cur)}
+	}
+	mark := st.on(st.success, cur).Render(g.check + " ")
+	what := st.on(st.text, cur).Render("  " + oneLine(step.From+" "+g.arrow+" "+step.To))
+	if step.Outcome != model.SimFired {
+		mark = st.on(st.er, cur).Render(g.errG + " ")
+		what = st.on(st.er, cur).Render("  " + step.Outcome + " in " + oneLine(step.From))
+	}
+	rows := []string{" " + m.row(num+mark+name+what+pl, "", iw-2, cur)}
+	for _, c := range step.Candidates {
+		if c.Guard == "" && c.Result == "pass" && step.Outcome == model.SimFired {
+			continue
+		}
+		res := st.success.Render("pass")
+		switch c.Result {
+		case "fail":
+			res = st.er.Render("fail")
+		case "error":
+			res = st.er.Render("error")
+		}
+		guard := st.muted.Render("no guard")
+		if c.Guard != "" {
+			guard = st.accent.Render(g.guard) + " " + st.text.Render(oneLine(c.Guard))
+		}
+		// The result stays in view: the transition and guard give way.
+		room := iw - 7
+		left := fitStyled(st.muted.Render(oneLine(c.Transition)+"  ")+guard, max(room-width(res)-2, 1), g.ellipsis)
+		rows = append(rows, "      "+left+"  "+res)
+		if c.Result == "error" && c.Error != "" {
+			// The engine's message, whole: it says why the guard could
+			// not be evaluated.
+			for _, l := range wrap(oneLine(c.Error), max(room-2, 8)) {
+				rows = append(rows, "        "+st.er.Render(l))
+			}
+		}
+	}
+	if step.Note != "" {
+		for _, l := range wrap(oneLine(step.Note), max(iw-7, 8)) {
+			rows = append(rows, "      "+st.muted.Render(l))
+		}
+	}
+	return rows
+}
+
+// analysisView draws machine analyze's findings; enter goes to the state
+// or transition.
+func (m *Model) analysisView(e machEntry, iw, ih int) []string {
+	st, g := m.st, m.g
+	an := m.analysisShown()
+	if an == nil {
+		return []string{" " + st.accent.Render(m.spinGlyph()) + " " + st.muted.Render("Analysing "+oneLine(e.ref())+g.ellipsis)}
+	}
+	var out []string
+	if len(an.err) > 0 {
+		for _, l := range wrap(g.errG+" "+oneLine(an.err[0].Message), iw-3) {
+			out = append(out, " "+st.er.Render(g.text(l)))
+		}
+		return out
+	}
+	o := an.out
+	sum := fmt.Sprintf("%s %s %d unreachable %s %d dead end%s", plainCount(len(o.States), "state"), g.dot, len(o.Unreachable), g.dot, len(o.DeadEnds), plural(len(o.DeadEnds)))
+	if an.busy || an.snap != m.snap.gen {
+		sum += "  " + m.spinGlyph()
+	}
+	out = append(out, " "+st.muted.Render(fitStyled(sum, iw-2, g.ellipsis)), "")
+	if len(an.probs) == 0 {
+		return append(out, " "+st.success.Render(fitStyled(g.check+" No findings: every state is reachable, every non-terminal state has a way out, no guards overlap.", iw-2, g.ellipsis)))
+	}
+	var rows []string
+	for i, p := range an.probs {
+		cur := m.fw.focus == focusMain && i == an.row
+		gl, s := m.sevGlyph(p.Severity)
+		left := st.on(s, cur).Render(gl+" "+oneLine(p.Code)) + st.on(st.text, cur).Render("  "+oneLine(p.Message))
+		rows = append(rows, " "+m.row(left, "", iw-2, cur))
+		if p.Hint != "" {
+			rows = append(rows, "     "+st.muted.Render(fitStyled("fix: "+oneLine(p.Hint), iw-6, g.ellipsis)))
+		} else {
+			rows = append(rows, "")
+		}
+	}
+	vis := max(ih-len(out)-2, 2)
+	start := window(an.row*2, 0, len(rows), vis)
+	start -= start % 2
+	out = append(out, rows[start:]...)
+	if len(out) > ih-2 {
+		out = out[:max(ih-2, 0)]
+	}
+	return append(out, "", " "+st.muted.Render("enter goes to the state or transition"))
+}
+
+// sourceView is the machine's section of its object's file (object show
+// --source), read-only; E opens the file.
+func (m *Model) sourceView(e machEntry, iw, ih int) []string {
+	st, g := m.st, m.g
+	d, ok := m.details[kindObject+":"+objRef(e.c, e.o)]
+	switch {
+	case !ok:
+		return []string{" " + st.accent.Render(m.spinGlyph()) + " " + st.muted.Render("Reading "+oneLine(objRef(e.c, e.o))+g.ellipsis)}
+	case len(d.err) > 0:
+		return []string{" " + st.er.Render(fitStyled(g.errG+" "+oneLine(d.err[0].Message), iw-2, g.ellipsis))}
+	case d.object == nil:
+		return nil
+	}
+	src := machineSection(d.object.Source, e.mach.Name)
+	lines := []string{" " + st.muted.Render(fitStyled(oneLine(d.object.File)+"  (read-only here: E opens it in $EDITOR)", iw-2, g.ellipsis))}
+	body := strings.Split(strings.TrimRight(src, "\n"), "\n")
+	vis := max(ih-1, 1)
+	fw := &m.fw
+	fw.voff = min(max(fw.voff, 0), max(len(body)-vis, 0))
+	for _, l := range body[fw.voff:] {
+		lines = append(lines, " "+st.text.Render(fitStyled(oneLine(l), iw-2, g.ellipsis)))
+	}
+	return lines
+}
+
+// machineSection is the part of an object file that holds the machine
+// named name: the list item under machines: (the whole file when it is
+// not found, a hand-formatted file say).
+func machineSection(src, name string) string {
+	lines := strings.Split(src, "\n")
+	in, start, end := false, -1, len(lines)
+	indent := -1
+	for i, l := range lines {
+		trim := strings.TrimLeft(l, " ")
+		ind := len(l) - len(trim)
+		switch {
+		case !in && l == "machines:":
+			in = true
+		case in && start < 0 && strings.HasPrefix(trim, "- name: ") && strings.TrimSpace(strings.TrimPrefix(trim, "- name: ")) == name:
+			start, indent = i, ind
+		case in && start >= 0 && trim != "" && (ind < indent || (ind == indent && strings.HasPrefix(trim, "- "))):
+			end = i
+		case in && start < 0 && trim != "" && ind == 0:
+			in = false
+		}
+		if start >= 0 && end < len(lines) {
+			break
+		}
+	}
+	if start < 0 {
+		return src
+	}
+	return "machines:\n" + strings.Join(lines[start:end], "\n")
+}
+
+// swimlane draws a flow's steps: actor | command | aggregate | event |
+// policy, the failures indented under their step, broken references
+// marked ✖ in their cell.
+func (m *Model) swimlane(f flowEntry, iw, ih int) []string {
+	st, g := m.st, m.g
+	fw := &m.fw
+	ln := lane{m: m, iw: iw, cw: laneWidths(f, iw)}
+	head := pad(4)
+	for i, c := range []string{"Actor", "Command", "Aggregate", "Event"} {
+		head += fit(c, ln.cw[i], "")
+	}
+	out := []string{" " + st.muted.Render(fitStyled(head+"Policy", iw-2, g.ellipsis))}
+	var lines []string
+	cursorAt := 0
+	for i, r := range m.stepRows() {
+		cur := fw.focus == focusMain && i == fw.stepRow
+		if i == fw.stepRow {
+			cursorAt = len(lines)
+		}
+		mk := st.on(st.text, cur).Render("  ")
+		if i == fw.stepRow {
+			mk = st.on(st.accent, cur).Render(fit(g.cursor, 2, ""))
+		}
+		switch {
+		case r.step == nil:
+			lines = append(lines, " "+m.row(mk+st.on(st.muted, cur).Render(" + add a step (n)"), "", iw-2, cur))
+		case r.fail >= 0:
+			lines = append(lines, ln.failure(mk, r.step, r.fail, cur))
+		default:
+			lines = append(lines, ln.step(mk, r.step, cur))
+		}
+	}
+	lines = keepInView(lines, cursorAt, max(ih-3, 2))
+	out = append(out, lines...)
+	hint := "enter shows the steps: n adds one, e edits, F adds a failure, d deletes"
+	if fw.focus == focusMain {
+		hint = "n add step " + g.dot + " e edit " + g.dot + " F add failure " + g.dot + " r rename " + g.dot + " d delete " + g.dot + " y copy"
+	}
+	return append(out, "", " "+st.muted.Render(fitStyled(g.text(hint), iw-2, g.ellipsis)))
+}
+
+// laneWidths are the swimlane's column widths (actor, command, aggregate,
+// event), from the steps, capped for the pane.
+func laneWidths(f flowEntry, iw int) []int {
+	cw := []int{5, 7, 9, 5}
+	for _, s := range f.f.Steps {
+		cw[0] = max(cw[0], width(oneLine(deref(s.Actor))))
+		cw[1] = max(cw[1], width(oneLine(s.Command)))
+		cw[2] = max(cw[2], width(oneLine(deref(s.Aggregate)))+2)
+		cw[3] = max(cw[3], width(oneLine(deref(s.Event)))+2)
+	}
+	limits := []int{14, 20, 20, 20}
+	if iw < 90 {
+		limits = []int{10, 14, 14, 14}
+	}
+	for i := range cw {
+		cw[i] = min(cw[i], limits[i]) + 2
+	}
+	return cw
+}
+
+// lane draws the swimlane's rows.
+type lane struct {
+	m  *Model
+	iw int
+	cw []int
+}
+
+// refMark is validate's verdict on one object reference of a step, by the
+// problem's code and its field (aggregate, event, failures/<i>/event):
+// error for flow.unknown_object (it names no object), warning for
+// flow.wrong_kind (an object of another kind), "" when it is fine.
+func (ln lane) refMark(s *model.DocStep, field string) contract.Severity {
+	var sev contract.Severity
+	for _, p := range ln.m.elemProblems(s.Meta) {
+		if p.Field != field {
+			continue
+		}
+		switch p.Code {
+		case model.CodeFlowUnknownObject:
+			return contract.SeverityError
+		case model.CodeFlowWrongKind:
+			sev = contract.SeverityWarning
+		}
+	}
+	return sev
+}
+
+// marked is a reference's text with its mark: ✖ (red) when it names no
+// object, ⚠ when it names one of the wrong kind.
+func (ln lane) marked(text string, sty lipgloss.Style, sev contract.Severity) (string, lipgloss.Style) {
+	st, g := ln.m.st, ln.m.g
+	switch sev {
+	case contract.SeverityError:
+		return g.errG + " " + text, st.er
+	case contract.SeverityWarning:
+		return g.warn + " " + text, st.warning
+	}
+	return text, sty
+}
+
+// cell is one column's cell: the value (or a dash), marked when validate
+// says the reference is broken.
+func (ln lane) cell(i int, text string, sty lipgloss.Style, sev contract.Severity, cur bool) string {
+	st, g := ln.m.st, ln.m.g
+	v := oneLine(text)
+	switch {
+	case v == "":
+		v, sty = g.dash, st.muted
+	default:
+		v, sty = ln.marked(v, sty, sev)
+	}
+	return st.on(sty, cur).Render(fit(v, ln.cw[i]-1, g.ellipsis)) + st.on(st.text, cur).Render(" ")
+}
+
+func (ln lane) step(mk string, s *model.DocStep, cur bool) string {
+	m, st, g := ln.m, ln.m.st, ln.m.g
+	agg, ev := deref(s.Aggregate), deref(s.Event)
+	aggSev, evSev := ln.refMark(s, "aggregate"), ln.refMark(s, "event")
+	lead := st.on(st.text, cur).Render("  ")
+	// The lead marks the step's problems that no cell of this row shows
+	// (a failure's event is marked on its own row).
+	var others []contract.Problem
+	for _, p := range m.elemProblems(s.Meta) {
+		if p.Field == "" {
+			others = append(others, p)
+		}
+	}
+	if len(others) > 0 {
+		lead = m.probMark(others, cur) + st.on(st.text, cur).Render(" ")
+	}
+	evText := ev
+	if ev != "" {
+		evText = g.event + " " + ev
+	}
+	line := mk + lead + ln.cell(0, deref(s.Actor), st.text, "", cur) + ln.cell(1, s.Command, st.bold, "", cur) +
+		ln.cell(2, agg, st.accent, aggSev, cur) + ln.cell(3, evText, st.warning, evSev, cur) + st.on(st.muted, cur).Render(oneLine(deref(s.Policy)))
+	return " " + m.row(line, "", ln.iw-2, cur)
+}
+
+func (ln lane) failure(mk string, s *model.DocStep, i int, cur bool) string {
+	m, st, g := ln.m, ln.m.st, ln.m.g
+	fl := s.Failures[i]
+	on := func(s lipgloss.Style) lipgloss.Style { return st.on(s, cur) }
+	text := on(st.er).Render(g.branch) + on(st.text).Render(oneLine(fl.When))
+	if fl.Event != "" {
+		ev, sty := ln.marked(g.event+" "+oneLine(fl.Event), st.warning, ln.refMark(s, "failures/"+strconv.Itoa(i)+"/event"))
+		text += on(st.muted).Render("  raises ") + on(sty).Render(ev)
+	}
+	if fl.Compensation != "" {
+		text += on(st.muted).Render("  "+g.arrow+" ") + on(st.text).Render(oneLine(fl.Compensation))
+	}
+	return " " + m.row(mk+on(st.text).Render(pad(ln.cw[0]+2))+text, "", ln.iw-2, cur)
+}
+
+// flowsHints are Flows' footer keys.
+func (m *Model) flowsHints() [][2]string {
+	fw := &m.fw
+	back := [][2]string{}
+	if m.backWS >= 0 && fw.focus != focusMain {
+		back = [][2]string{{"esc", "back to " + workspaceNames[m.backWS]}}
+	}
+	if fw.flowShown {
+		h := [][2]string{{"n", "add step"}, {"e", "edit"}, {"F", "add failure"}, {"d", "delete"}, {"r", "rename"}}
+		if fw.focus != focusMain {
+			h = append([][2]string{{"enter", "steps"}}, h...)
+		}
+		return append(append(back, h...), [2]string{"y", "copy ref"}, [2]string{":", "palette"})
+	}
+	if fw.focus == focusMain {
+		switch fw.tab {
+		case mtSimulate:
+			return [][2]string{{"enter", "next event"}, {"backspace", "undo event"}, {"E", "object payload"}, {"x", "restart"}, {"[ ]", "tabs"}, {"esc", "back"}}
+		case mtAnalysis:
+			return [][2]string{{"j/k", "select"}, {"enter", "go to it"}, {"[ ]", "tabs"}, {"esc", "back"}}
+		case mtSource:
+			return [][2]string{{"j/k", "scroll"}, {"E", "$EDITOR"}, {"[ ]", "tabs"}, {"esc", "back"}}
+		}
+		if m.fwList() == fTransitions {
+			return [][2]string{{"j/k", "state"}, {"c", "edit guard"}, {"d", "delete transition"}, {"o", "in Domain"}, {g2(m.g, "←→", "left/right"), "scroll"}, {"[ ]", "tabs"}, {"esc", "back"}}
+		}
+		return [][2]string{{"j/k", "state"}, {"a", "add from state"}, {"x", "simulate"}, {"I/T", "initial/terminal"}, {"r", "rename"}, {"d", "delete state"}, {"o", "in Domain"}, {g2(m.g, "←→", "left/right"), "scroll"}, {"[ ]", "tabs"}, {"esc", "back"}}
+	}
+	var h [][2]string
+	switch fw.focus {
+	case fStates:
+		h = [][2]string{{"n", "new state"}, {"a", "add transition"}, {"x", "simulate"}, {"I/T", "initial/terminal"}, {"r", "rename"}, {"d", "delete"}, {"enter", "diagram"}, {"o", "in Domain"}}
+	case fTransitions:
+		h = [][2]string{{"n", "new transition"}, {"c", "edit guard"}, {"d", "delete"}, {"enter", "diagram"}, {"o", "in Domain"}}
+	case fFlows:
+		h = [][2]string{{"enter", "steps"}, {"n", "add step"}, {"d", "delete flow"}}
+	default:
+		h = [][2]string{{"n", "new state"}, {"d", "delete machine"}, {"enter", "diagram"}, {"o", "in Domain"}}
+	}
+	return append(append(back, h...), [2]string{"[ ]", "tabs"}, [2]string{"y", "copy ref"}, [2]string{":", "palette"})
+}
+
+// g2 is a hint key in Unicode or its ASCII spelling.
+func g2(g glyphs, uni, ascii string) string {
+	if g.ascii {
+		return ascii
+	}
+	return uni
+}
+
+// flowsHelp is the help overlay's Flows section.
+func (m *Model) flowsHelp() []string {
+	st := m.st
+	rows := [][2]string{
+		{"1-4", "Machines, States, Transitions, Flows; enter, l or tab the main pane, [ ] its tabs"},
+		{"n", "new state ([1], [2]) or transition ([3]); in a flow, a new step"},
+		{"a", "add a transition from the focused state (From → To on Event if guard)"},
+		{"c", "edit the focused transition's guard ([3]), type-checked as you type"},
+		{"x", "simulate from the focused state: pick events, see the guards (writes nothing)"},
+		{"I / T", "mark the focused state initial / terminal"},
+		{"r", "rename the focused state (transitions follow), or a flow's step"},
+		{"d", "delete what is focused (in Diagram and Table, the highlighted state), after a confirm"},
+		{"e / F", "in a flow: edit the step / add a failure to it"},
+		{"enter / l", "drill in: the main pane (a flow's steps); esc, h or left come out"},
+		{"o", "open the machine, state or transition in Domain (esc comes back)"},
+		{"E", "Source tab: the object's file in $EDITOR"},
+	}
+	out := []string{" " + st.bold.Render("Flows") + st.muted.Render("  (g f, or f on an object in Domain)")}
+	for _, r := range rows {
+		out = append(out, "   "+st.key.Render(fit(r[0], 11, ""))+st.text.Render(m.g.text(r[1])))
+	}
+	return append(out, "")
+}

@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -217,6 +218,7 @@ type Model struct {
 	reading int      // reads in flight (searches, shows, suggestions): never gated
 	sch     schemaWS // the Schema workspace
 	gw      genWS    // the Generate workspace
+	fw      flowWS   // the Flows workspace
 	genDisk string   // the generated files' stamp at the last poll
 	pal     *palette // the command palette, while open
 	recent  []string // the palette's recent picks, newest first
@@ -294,7 +296,7 @@ func New(o Options) *Model {
 		o: o, ctx: ctx, exec: &executor{}, disk: map[string]string{},
 		themeName: o.Theme, dark: true,
 		tabs: map[string]int{kindObject: 1}, details: map[string]detail{}, pending: map[string]bool{},
-		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(), gw: newGenWS(), backWS: -1,
+		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(), gw: newGenWS(), fw: newFlowWS(), backWS: -1,
 	}
 	m.rctx, m.cancelReads = context.WithCancel(ctx)
 	if o.Workspace != "" {
@@ -404,7 +406,11 @@ func (m *Model) adopt() {
 	if f := m.form; f != nil && f.id == 0 {
 		m.nextID++
 		f.id = m.nextID
-		if !f.create {
+		if !f.create && f.anyChange {
+			// Not Domain's selection: the whole project's stamp is the
+			// baseline (guardOverwrite with no file).
+			f.projectStamp = m.snap.stamp
+		} else if !f.create {
 			// The form's values come from the snapshot, so the baseline is
 			// the snapshot's stamp of that file. Without the detail yet the
 			// file is filled in when it arrives (detailMsg).
@@ -455,6 +461,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.commitMsg(msg)
 	case readMsg, searchTickMsg:
 		return m, m.schemaMsg(msg)
+	case exprTickMsg:
+		return m, m.onExprTick(msg)
 	case gitMsg:
 		m.git, m.gitOK = msg.info, msg.ok
 		return m, nil
@@ -495,12 +503,72 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.loadCmd()
 	case tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.KeyPressMsg:
-		if m.mustHold(msg) {
-			return m, m.hold(msg)
-		}
-		return m, m.dispatch(msg)
+		return m, m.onInput(msg)
 	}
 	return m, nil
+}
+
+// onInput takes a key, paste or click: held while the TUI is busy, else
+// handled.
+func (m *Model) onInput(msg tea.Msg) tea.Cmd {
+	if m.mustHold(msg) {
+		return m.hold(msg)
+	}
+	return m.dispatch(msg)
+}
+
+// formKey is an esc or an alt+key typed while a form was open and held
+// (its write in flight): it was aimed at that form. When it replays with
+// no form open (the write closed it) it is dropped, so it never acts on
+// the workspace behind (esc leaving Flows, alt+d deleting).
+type formKey struct{ k tea.KeyPressMsg }
+
+// aimedAtForm reports whether a key typed now is aimed at the open form
+// whatever happens before it replays.
+func (m *Model) aimedAtForm(msg tea.Msg) (tea.KeyPressMsg, bool) {
+	k, ok := msg.(tea.KeyPressMsg)
+	if !ok || m.form == nil || m.confirm != nil || m.pal != nil {
+		return k, false
+	}
+	return k, k.Code == tea.KeyEscape || k.Mod.Contains(tea.ModAlt)
+}
+
+// altKey handles a key with alt. In NORMAL mode it is esc then the key (a
+// terminal sends esc followed at once by a key as alt+key, and nothing is
+// bound with alt); with a form, dialog, palette, filter or query capturing
+// input it goes there as it is (alt+backspace and alt+left/right edit by
+// word; any other alt+key is ignored), never cancelling it.
+func (m *Model) altKey(k tea.KeyPressMsg) tea.Cmd {
+	key, split := unAlt(k)
+	if !split || m.mode() != modeNormal || m.overlay != overlayNone || m.pendingG {
+		return m.onKey(k)
+	}
+	first := m.onKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.adopt()
+	if m.gated() || m.waitResults(key) {
+		// esc started something: the key waits first in line.
+		m.keybuf = append([]tea.Msg{key}, m.keybuf...)
+		return first
+	}
+	return tea.Batch(first, m.onKey(key))
+}
+
+// unAlt splits an alt-modified key into esc and the key: the terminal
+// sends esc followed at once by a key as one alt+key sequence, and no key
+// here is bound with alt, so alt+2 is esc then 2 (Bubble Tea has no
+// setting for the wait that tells them apart).
+func unAlt(k tea.KeyPressMsg) (tea.KeyPressMsg, bool) {
+	if !k.Mod.Contains(tea.ModAlt) || k.Code == tea.KeyEscape {
+		return k, false
+	}
+	k.Mod &^= tea.ModAlt
+	switch {
+	case k.Mod == 0 && unicode.IsPrint(k.Code):
+		k.Text = string(k.Code)
+	case k.Mod == tea.ModShift && k.ShiftedCode != 0 && unicode.IsPrint(k.ShiftedCode):
+		k.Text = string(k.ShiftedCode)
+	}
+	return k, true
 }
 
 // dispatch handles one input event: a key, a paste or a click.
@@ -518,7 +586,7 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return m.palettePaste(msg.Content)
 		}
 		if m.form != nil {
-			m.form.paste(msg.Content)
+			return m.form.paste(m, msg.Content)
 		} else if q := m.sch.editingInput(m.ws); q != nil {
 			q.insert(msg.Content)
 			return m.queryChanged()
@@ -533,8 +601,13 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		return m.onClick(msg.Mouse())
 	case tea.MouseWheelMsg:
 		return m.onWheel(msg.Mouse())
+	case formKey:
+		if m.form == nil {
+			return nil // its form closed while it waited
+		}
+		return m.altKey(msg.k)
 	case tea.KeyPressMsg:
-		return m.onKey(msg)
+		return m.altKey(msg)
 	}
 	return nil
 }
@@ -595,6 +668,9 @@ func (m *Model) hold(msg tea.Msg) tea.Cmd {
 		m.keybuf = nil
 		return m.say("Input dropped while busy")
 	}
+	if k, ok := m.aimedAtForm(msg); ok {
+		msg = formKey{k: k}
+	}
 	m.keybuf = append(m.keybuf, msg)
 	return nil
 }
@@ -641,6 +717,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 		}
 	}
 	m.restoreSelection()
+	m.restoreFlows()
 	m.reanchor()
 	return tea.Batch(m.detailCmd(m.selKey()), m.replay(), toast)
 }
@@ -856,6 +933,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.schemaKey(k)
 	case wsGenerate:
 		return m.generateKey(k)
+	case wsFlows:
+		return m.flowsKey(k)
 	case wsProjects:
 		return m.projectsKey(k)
 	}

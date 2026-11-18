@@ -258,5 +258,9 @@ func reqLink(ctx context.Context, d Deps, in ReqLinkIn, link bool) (Result[EditO
 	if err != nil {
 		return Result[EditOut]{}, err
 	}
-	return e.result(in.DryRun, ActionUpdated, objEl(c, o).ref(e.p), []ElementRef{reqEl(q).ref(e.p)}, []string{"domainforge req show " + q.ID}), nil
+	rel := RelUnlinked
+	if link {
+		rel = RelLinked
+	}
+	return e.result(in.DryRun, ActionUpdated, objEl(c, o).ref(e.p), relate(rel, reqEl(q).ref(e.p)), []string{"domainforge req show " + q.ID}), nil
 }

@@ -103,7 +103,7 @@ func TestLifecycle_BuildFromNothing(t *testing.T) {
 func TestLifecycle_RowsAreAnchoredByIdentity(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f")
+	toLifecycle(h)
 	h.press("j", "j") // Draft, Placed, Paid
 	require.Equal(t, "s:lifecycle/Paid", h.m.lcSel)
 	// Someone adds a state before it on disk: the cursor stays on Paid.
@@ -120,7 +120,8 @@ func TestLifecycle_RowsAreAnchoredByIdentity(t *testing.T) {
 func TestLifecycle_HoldReleaseState(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f", "<") // Draft
+	toLifecycle(h)
+	h.press("<") // Draft
 	h.press("n")
 	h.typ("OnHold")
 	h.hold()
@@ -181,7 +182,9 @@ func TestRules_AddCaseAndTest(t *testing.T) {
 func TestRules_HoldReleaseTest(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	h.selectObject("Ordering", "Order")
-	h.press("enter", "f", "]")
+	h.press("enter")
+	toLifecycle(h)
+	h.press("]")
 	require.True(t, h.m.inTab("Rules"))
 	rows := h.m.ruleRows()
 	require.GreaterOrEqual(t, len(rows), 2)
@@ -239,7 +242,8 @@ func TestRules_ErroredRunIsNotAPass(t *testing.T) {
 func TestLifecycle_SentenceFormWrapsAndStaysInView(t *testing.T) {
 	h := newHarness(t, "checkout", 80, 24)
 	orderFields(h)
-	h.press("f", "<", "n") // the first state: the form opens far below it
+	toLifecycle(h)
+	h.press("<", "n") // the first state: the form opens far below it
 	require.NotNil(t, h.m.form)
 	h.press("esc", ">", "n", "tab", "tab", "tab")
 	h.typ("total.amount > 0")
@@ -254,7 +258,8 @@ func TestLifecycle_SentenceFormWrapsAndStaysInView(t *testing.T) {
 func TestLifecycle_EventPicker(t *testing.T) {
 	h := newHarness(t, "checkout", 80, 24)
 	orderFields(h)
-	h.press("f", ">", "n")
+	toLifecycle(h)
+	h.press(">", "n")
 	require.NotNil(t, h.m.form)
 	vals := h.m.form.values()
 	assert.Equal(t, "Draft", vals[0], "From: the initial state")
@@ -312,7 +317,8 @@ func TestLifecycle_EventPicker(t *testing.T) {
 func TestLifecycle_TransitionFromState(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f", "<", "j") // Placed
+	toLifecycle(h)
+	h.press("<", "j") // Placed
 	require.Equal(t, "s:lifecycle/Placed", h.m.lcSel)
 	h.press("enter")
 	require.NotNil(t, h.m.form)
@@ -326,7 +332,8 @@ func TestLifecycle_TransitionFromState(t *testing.T) {
 func TestLifecycle_HoldReleaseTransition(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f", ">", "n", "tab")
+	toLifecycle(h)
+	h.press(">", "n", "tab")
 	h.typ("Refunded")
 	h.press("tab")
 	h.typ("OrderRefunded")
@@ -347,7 +354,8 @@ func TestLifecycle_HoldReleaseTransition(t *testing.T) {
 func TestLifecycle_BadGuardIsMarkedInline(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f", ">", "n", "tab")
+	toLifecycle(h)
+	h.press(">", "n", "tab")
 	h.typ("Refunded")
 	h.press("tab")
 	h.typ("OrderRefunded")
@@ -378,7 +386,8 @@ func TestLifecycle_BadGuardIsMarkedInline(t *testing.T) {
 func TestLifecycle_DeleteStateNamesDanglingTransitions(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
-	h.press("f", "<", "j", "j") // Paid
+	toLifecycle(h)
+	h.press("<", "j", "j") // Paid
 	require.Equal(t, "s:lifecycle/Paid", h.m.lcSel)
 	h.press("d")
 	require.NotNil(t, h.m.confirm)
