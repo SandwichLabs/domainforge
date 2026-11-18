@@ -197,8 +197,12 @@ func (v *validator) add(code string, sev contract.Severity, loc, hint, format st
 
 // location formats where an element is: file:line (Element.field). A
 // problem's location names both the file to open and the element in it.
+//
+// Each part is clipped at maxLocPart bytes, which no valid name reaches,
+// so an overlong name (model.invalid_name) does not fill every problem
+// about it with copies of itself.
 func location(pos Pos, elem string) string {
-	loc := pos.File
+	loc, elem := clipAt(pos.File, maxLocPart), clipAt(elem, maxLocPart)
 	if pos.Line > 0 {
 		loc += ":" + strconv.Itoa(pos.Line)
 	}
@@ -250,6 +254,7 @@ func blockingProblems(p *Project) []contract.Problem {
 		b.text(loc, "context "+c.Name, c.Name, c.Description)
 		to := map[string]bool{}
 		for _, r := range c.Relations {
+			b.long(loc, "a relation of "+Clip(c.Name), r.To)
 			b.text(loc, "a relation of "+c.Name, r.To, r.Kind, r.Role, r.Note)
 			if r.To != "" && to[r.To] {
 				b.add(CodeDuplicateRelation, location(orFile(r.Pos, ContextFile(c)), c.Name+" -> "+r.To),
@@ -271,6 +276,8 @@ func blockingProblems(p *Project) []contract.Problem {
 		switch {
 		case strings.TrimSpace(t.Name) == "":
 			b.add(CodeInvalidName, loc, "a glossary term has no name")
+		case len(t.Name) > MaxNameLen:
+			b.add(CodeInvalidName, loc, "the glossary term %s is %d bytes long; a name has at most %d", Clip(t.Name), len(t.Name), MaxNameLen)
 		case terms[t.Name]:
 			b.dup(loc, "the glossary has two terms named %s", t.Name)
 		}
@@ -280,7 +287,10 @@ func blockingProblems(p *Project) []contract.Problem {
 	reqs := map[string]bool{}
 	for _, q := range p.Requirements {
 		loc := location(orFile(q.Pos, RequirementsFile), q.ID)
-		if reqs[q.ID] {
+		switch {
+		case len(q.ID) > MaxNameLen:
+			b.add(CodeInvalidName, loc, "the requirement ID %s is %d bytes long; an ID has at most %d", Clip(q.ID), len(q.ID), MaxNameLen)
+		case reqs[q.ID]:
 			b.dup(loc, "two requirements have the ID %s", q.ID)
 		}
 		reqs[q.ID] = true
@@ -302,17 +312,33 @@ func (b *blocker) dup(loc, format string, args ...any) {
 	b.add(CodeDuplicateName, loc, format, args...)
 }
 
-// name reports an empty or non-identifier name and whether it did.
+// name reports an empty, overlong or non-identifier name and whether it
+// did.
 func (b *blocker) name(loc, what, name string) bool {
 	switch {
 	case name == "":
 		b.add(CodeInvalidName, loc, "%s has no name", what)
+	case len(name) > MaxNameLen:
+		b.add(CodeInvalidName, loc, "%s name %s is %d bytes long; a name has at most %d", what, Clip(name), len(name), MaxNameLen)
 	case !IsIdentifier(name):
 		b.add(CodeInvalidName, loc, "%s name %q is not an identifier: start with an ASCII letter and use only ASCII letters, digits and underscores", what, name)
 	default:
 		return false
 	}
 	return true
+}
+
+// long reports names that are longer than MaxNameLen (glossary terms,
+// requirement IDs) and references whose dot-separated parts are (state
+// names, events, contexts), and whether it did.
+func (b *blocker) long(loc, what string, vals ...string) bool {
+	for _, v := range vals {
+		if RefTooLong(v) {
+			b.add(CodeInvalidName, loc, "%s names %s, %d bytes long; a name has at most %d", what, Clip(v), len(v), MaxNameLen)
+			return true
+		}
+	}
+	return false
 }
 
 // text reports strings that are not valid UTF-8.
@@ -336,6 +362,7 @@ func (b *blocker) object(c *Context, o *Object, files map[string]string) {
 	default:
 		files[k] = o.Name
 	}
+	b.long(loc, "the aggregate of object "+Clip(o.Name), o.Aggregate)
 	b.text(loc, "object "+o.Name, append([]string{o.Name, o.Kind, o.Aggregate, o.Description, o.Schema}, o.Requirements...)...)
 	seen := map[string]bool{}
 	for _, f := range o.Fields {
@@ -346,7 +373,13 @@ func (b *blocker) object(c *Context, o *Object, files map[string]string) {
 			b.dup(floc, "%s has two fields named %s", o.Name, f.Name)
 		}
 		seen[f.Name] = true
-		b.text(floc, "field "+o.Name+"."+f.Name, append([]string{f.Name, f.Type, f.Description, f.Schema}, f.Enum...)...)
+		b.text(floc, "field "+o.Name+"."+f.Name, append([]string{f.Name, f.Type, f.Description, f.Schema, f.Pattern, f.Format}, f.Enum...)...)
+		if len(f.Pattern) > MaxPatternLen {
+			b.add(CodeInvalid, floc, "the pattern of %s.%s is %d bytes long; a pattern has at most %d", o.Name, f.Name, len(f.Pattern), MaxPatternLen)
+		}
+		if len(f.Format) > MaxNameLen {
+			b.add(CodeInvalid, floc, "the format of %s.%s is %d bytes long; a format has at most %d", o.Name, f.Name, len(f.Format), MaxNameLen)
+		}
 	}
 }
 
@@ -670,4 +703,91 @@ func (v *validator) checkSchema(ctx context.Context, db SchemaLookup) {
 				"%s is not a term in the pinned schema.org release", m.id)
 		}
 	}
+}
+
+// Oversized reports whether any name, ID or reference in p is longer than
+// MaxNameLen, or a field's pattern longer than MaxPatternLen. It is cheap,
+// so a write can refuse such a model (see BlockingProblems) before the
+// work that grows with the names: identities, URIs, resolution, plans.
+func Oversized(p *Project) bool {
+	for _, t := range p.Glossary {
+		if tooLong(t.Name) {
+			return true
+		}
+	}
+	for _, q := range p.Requirements {
+		if tooLong(q.ID) {
+			return true
+		}
+	}
+	return slices.ContainsFunc(p.Contexts, oversizedContext)
+}
+
+func tooLong(names ...string) bool {
+	return slices.ContainsFunc(names, func(n string) bool { return len(n) > MaxNameLen })
+}
+
+func refsTooLong(refs ...string) bool { return slices.ContainsFunc(refs, RefTooLong) }
+
+func oversizedContext(c *Context) bool {
+	if tooLong(c.Name) || slices.ContainsFunc(c.Relations, func(r *Relation) bool { return RefTooLong(r.To) }) {
+		return true
+	}
+	return slices.ContainsFunc(c.Objects, oversizedObject) || slices.ContainsFunc(c.Flows, oversizedFlow)
+}
+
+func oversizedFlow(f *Flow) bool {
+	if tooLong(f.Name) {
+		return true
+	}
+	for _, s := range f.Steps {
+		if tooLong(s.Command) || refsTooLong(s.Aggregate, s.Event) {
+			return true
+		}
+		for _, fl := range s.Failures {
+			if RefTooLong(fl.Event) {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+func oversizedObject(o *Object) bool {
+	if tooLong(o.Name) || refsTooLong(o.Aggregate) {
+		return true
+	}
+	for _, f := range o.Fields {
+		if tooLong(f.Name, f.Format) || len(f.Pattern) > MaxPatternLen {
+			return true
+		}
+	}
+	for _, m := range o.Machines {
+		if tooLong(m.Name) {
+			return true
+		}
+		for _, s := range m.States {
+			if tooLong(s.Name) {
+				return true
+			}
+		}
+		for _, t := range m.Transitions {
+			if refsTooLong(t.From, t.To, t.Event, t.Command) {
+				return true
+			}
+		}
+	}
+	for _, r := range o.Rules {
+		if tooLong(r.ID) {
+			return true
+		}
+	}
+	return false
+}
+
+// BlockingProblems returns the structural problems Validate starts with:
+// names, files and meta keys, and text that is not UTF-8. It does not
+// resolve references or run expressions.
+func BlockingProblems(p *Project) []contract.Problem {
+	return AnnotateURIs(p, blockingProblems(p))
 }

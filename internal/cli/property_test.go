@@ -368,11 +368,7 @@ func restoreGlossary(t *testing.T, dir string) map[string]any {
 // knownBugs are property failures found and minimised, by subtest key; each
 // is skipped with its one-line description until it is fixed (the report
 // of the s10b property pass has the repros).
-var knownBugs = map[string]string{
-	"order agent.init": "agent init --dry-run lists its files in another order than the real run (plan order vs model.Apply's)",
-	"case conflict": "on a case-insensitive disk with a model directory spelled in another case (contexts/ordering/Objects), " +
-		"removals and renames are refused with model.conflict: the safety net's simulated load compares paths case-sensitively",
-}
+var knownBugs = map[string]string{}
 
 // knownBug skips a subtest whose property is a known, minimised bug.
 func knownBug(t *testing.T, key string) {

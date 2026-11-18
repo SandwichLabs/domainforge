@@ -114,7 +114,9 @@ type edited struct {
 //
 //  1. load the project and normalise it in memory (identities for elements
 //     without one, meta URIs refreshed): the "before" state, validated;
-//  2. run change on it; an error stops here and writes nothing;
+//  2. run change on it; an error stops here and writes nothing, and so
+//     does a name or pattern over the model's limits (model.Oversized:
+//     exit 1, before the work that grows with them);
 //  3. refresh meta URIs (so a rename is not a hand rename) and give new
 //     elements identities (placeholders on a dry run);
 //  4. validate again: a structural error refuses the write (exit 1, every
@@ -162,6 +164,16 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 	}
 	if err := change(p); err != nil {
 		return nil, err
+	}
+	// An overlong name or pattern is refused before the work that grows
+	// with it (identities, URIs, resolution, plans), with the problems
+	// validation would report.
+	if model.Oversized(p) {
+		probs := model.BlockingProblems(p)
+		if opts.extra != nil {
+			probs = append(opts.extra(), probs...)
+		}
+		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
 	}
 	model.RefreshURIs(p)
 	if err := model.AssignIDs(p, idSource(d)); err != nil {

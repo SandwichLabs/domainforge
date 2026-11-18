@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
@@ -103,13 +104,17 @@ func (b *blocker) behaviour(c *Context, o *Object) {
 				b.dup(tloc, "%s has two transitions from %s to %s on %s; keep one (join their guards with ||)", MachineRef(o, m), t.From, t.To, t.Event)
 			}
 			keys[t.Key()] = true
+			b.long(tloc, "transition "+Clip(t.Key()), t.From, t.To, t.Event, t.Command)
 			b.text(tloc, "transition "+t.Key(), append([]string{t.From, t.To, t.Event, t.Command, t.Guard, t.Description}, t.Actions...)...)
 		}
 	}
 	for _, r := range o.Rules {
 		rloc := ruleLoc(c, o, r)
-		if r.ID == "" {
+		switch {
+		case r.ID == "":
 			b.add(CodeInvalidName, rloc, "a rule of %s has no id (R-001)", o.Name)
+		case len(r.ID) > MaxNameLen:
+			b.add(CodeInvalidName, rloc, "the rule ID %s is %d bytes long; an ID has at most %d", Clip(r.ID), len(r.ID), MaxNameLen)
 		}
 		b.text(rloc, "rule "+r.ID, append([]string{r.ID, r.Severity, r.Expression, r.Message}, r.Requirements...)...)
 		for _, t := range r.Tests {
@@ -141,9 +146,12 @@ func (b *blocker) flows(c *Context) {
 			}
 			cmds[s.Command] = true
 			vals := []string{s.Command, s.Actor, s.Aggregate, s.Event, s.Policy}
+			refs := []string{s.Aggregate, s.Event}
 			for _, fl := range s.Failures {
 				vals = append(vals, fl.When, fl.Event, fl.Compensation)
+				refs = append(refs, fl.Event)
 			}
+			b.long(sloc, "step "+Clip(s.Command), refs...)
 			b.text(sloc, "step "+s.Command, vals...)
 		}
 	}
@@ -326,12 +334,14 @@ func (v *validator) checkFieldConstraints(c *Context, o *Object, f *Field, t Fie
 	if f.MinLength != nil && f.MaxLength != nil && *f.MinLength > *f.MaxLength {
 		bad("min-length", "%s.%s: min_length %d is greater than max_length %d", o.Name, f.Name, *f.MinLength, *f.MaxLength)
 	}
-	switch _, err := regexp.Compile(f.Pattern); {
-	case f.Pattern == "":
+	switch {
+	case f.Pattern == "", len(f.Pattern) > MaxPatternLen, !utf8.ValidString(f.Pattern): // model.invalid says so
 	case !text:
 		bad("pattern", "%s.%s is %s: a pattern applies to text", o.Name, f.Name, aType(f.Type))
-	case err != nil:
-		bad("pattern", "%s.%s: the pattern %q is not a regular expression: %v", o.Name, f.Name, f.Pattern, err)
+	default:
+		if _, err := regexp.Compile(f.Pattern); err != nil {
+			bad("pattern", "%s.%s: the pattern %q is not a regular expression: %v", o.Name, f.Name, f.Pattern, err)
+		}
 	}
 	switch {
 	case f.Format == "":

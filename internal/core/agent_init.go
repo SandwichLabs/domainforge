@@ -6,6 +6,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode/utf8"
@@ -113,8 +114,11 @@ func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOu
 	return Result[AgentInitOut]{Data: out, Next: next}, nil
 }
 
-// applyChanges shows plain file changes (dry run) or makes them.
+// applyChanges shows plain file changes (dry run) or makes them. Both list
+// the files in path order, as Plan and model.Apply do, so a dry run lists
+// what the real run does in the same order.
 func applyChanges(files Files, ch *model.Changes, dryRun bool) ([]FileChange, error) {
+	slices.SortFunc(ch.Files, func(a, b model.Change) int { return strings.Compare(a.Path, b.Path) })
 	if dryRun || len(ch.Files) == 0 {
 		return fileChanges(ch, true), nil
 	}

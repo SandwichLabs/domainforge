@@ -62,6 +62,14 @@ spec/                          the project root (any directory)
   A write refuses any other name (`model.invalid_name`). Objects may not be
   named after a primitive type, `ref` or `list` (`model.reserved_name`).
   Term names are free text.
+- **Names are at most 128 bytes**: every context, object, field, machine,
+  state, flow and step name, glossary term, rule and requirement ID, and
+  each dot-separated part of a name that refers to one (a transition's
+  states, event and command, a relation, an aggregate, a step's aggregate
+  and events). Names give file names, kebab-cased (up to 5/3 as
+  long) with `.yaml` and a temporary write's suffix, and file systems cap a
+  file name at 255 bytes. A longer name is `model.invalid_name`; a write
+  refuses it before any other work.
 - **What people write is names only.** Types, references, relations and
   aggregates name things (`ref Customer`). Identity is kept out of the way, in
   the reserved `meta:` section at the end of each file (see
@@ -402,7 +410,9 @@ rules:
   JSON Schema format: `email`, `uri`, `date-time`, `uuid`, …) apply to text.
   A constraint on the wrong type, a `min` above `max`, or a pattern that
   does not compile is `rule.bad_constraint` (error); an unknown format is a
-  warning. Constraints cannot be cleared through `apply` (a number has no
+  warning. A pattern over 4 KiB or a format over 128 bytes is
+  `model.invalid` (structural: a write refuses it, before compiling it).
+  Constraints cannot be cleared through `apply` (a number has no
   empty value); use `object field edit … --min ''`.
 
 **CEL.** Rules and guards are [CEL](https://cel.dev) expressions
@@ -933,7 +943,7 @@ is in [contract.md](contract.md#edits): `--dry-run`, `--if-not-exists`,
 | `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW` |
 | `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--event] [--policy]`, `failure add FLOW/COMMAND --when T [--event] [--compensation]`, `failure rm FLOW/COMMAND WHEN` (its text or number) |
 | `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `test R [--payload] [--expect] [--expression]` |
-| `rule case` | `add R --payload P --expect pass\|fail [--name]`, `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
+| `rule case` | `add R [--payload P] --expect pass\|fail [--name]` (no payload: `{}`), `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
 | `object field` (constraints) | `add`/`edit … [--min N] [--max N] [--min-length N] [--max-length N] [--pattern RE] [--format F]` (on edit, `''` clears) |
 | (root) | `rm REF [--kind K]`, `rename REF NEW [--kind K]` |
 
@@ -1077,9 +1087,9 @@ fragment whatever its line is now. The checks (phase 2, and phase 4 for machines
 |---|---|---|---|
 | `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms, requirement IDs, machines of one object, states of one machine, transitions of one machine (`From:Event:To`), rules of one object, flows of one context or steps of one flow share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
-| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow or step (command) name is empty or not an identifier, or a rule has no ID |
+| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow or step (command) name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
-| `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 |
+| `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes |
 | `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
 | `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |

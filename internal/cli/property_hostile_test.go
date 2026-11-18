@@ -118,15 +118,7 @@ var hostileBugs = []struct {
 	props []string // the input properties it shows on; empty: any
 	what  string   // a substring of the violation
 	why   string
-}{
-	{[]string{"pattern", "format"}, "cannot marshal invalid UTF-8",
-		"object field add/edit with invalid UTF-8 in --pattern or --format exits 70: the value is not validated and the YAML encoder fails"},
-	{[]string{"pattern"}, "allocated",
-		"--pattern has no size cap: a 1 MiB pattern is accepted and allocates about 500 MiB (regexp compile)"},
-	{[]string{"name", "new_name", "event", "from", "to"}, "allocated",
-		"names have no length cap: a 1 MiB element name (new name, state, event) allocates 300+ MiB; " +
-			"one over 255 bytes that names a file fails late as project.unreadable (file name too long, exit 4)"},
-}
+}{}
 
 func hostileKnownBug(op, prop string, bad []string) string {
 	if len(bad) == 0 {
@@ -269,15 +261,23 @@ func TestProperty_HostileInput(t *testing.T) {
 						if alloc > budget {
 							s, r, alloc = run(true)
 						}
-						outside := tree{"keep.txt": "outside\n"} // as newSandbox leaves it
-						bad := envelopeProblems(r.stdout, r.code)
-						if alloc > budget {
-							bad = append(bad, fmt.Sprintf("allocated %d MiB for a %d KiB input (baseline %d KiB, budget %d MiB)",
-								alloc>>20, len(h.val)>>10, baseline>>10, budget>>20))
-						}
-						if d := describe(outside.diff(snapshot(t, s.root+"/outside"))); len(d) > 0 {
-							bad = append(bad, "a file outside the project changed: "+strings.Join(d, ", "))
-						}
+						// The checks allocate too (a large envelope decoded), so
+						// they hold the measure like a run: an exclusive
+						// measure elsewhere waits for them.
+						bad := func() []string {
+							measuring.RLock()
+							defer measuring.RUnlock()
+							outside := tree{"keep.txt": "outside\n"} // as newSandbox leaves it
+							bad := envelopeProblems(r.stdout, r.code)
+							if alloc > budget {
+								bad = append(bad, fmt.Sprintf("allocated %d MiB for a %d KiB input (baseline %d KiB, budget %d MiB)",
+									alloc>>20, len(h.val)>>10, baseline>>10, budget>>20))
+							}
+							if d := describe(outside.diff(snapshot(t, s.root+"/outside"))); len(d) > 0 {
+								bad = append(bad, "a file outside the project changed: "+strings.Join(d, ", "))
+							}
+							return bad
+						}()
 						if why := hostileKnownBug(op.Name, p, bad); why != "" {
 							t.Skip("BUG: " + why + " — see report")
 						}
