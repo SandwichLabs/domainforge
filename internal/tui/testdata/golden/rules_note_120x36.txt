@@ -1,36 +1,36 @@
- DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 2 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ Rules ──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ The Rules workspace is CLI and MCP only in v1: domainforge rule …                                                    │
-│                                                                                                                      │
-│ An object's rules are edited in Domain → the object → Rules:                                                         │
-│ n adds a rule, c a test case, t runs the rule's tests, d removes.                                                    │
-│                                                                                                                      │
-│ domainforge rule list, rule show, rule add, rule case add, rule test.                                                │
-│                                                                                                                      │
-│ { } or g + letter switches workspace; g d returns to Domain.                                                         │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ [1] Rule sets ─────────────────── 1/5 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                          5 ✖ ││ ~ R-002  rule of Ordering.Order · warning  ✖ 1                             │
+│    ○ Money                         1 ✖ ││ ~ extension: only x-domainforge aware generators enforce it                │
+│    ● OrderLine                       1 ││  Editor   Tests   Output   Links                                           │
+│    ◆ Order                         3 ✖ ││────────────────────────────────────────────────────────────────────────────│
+│  Payments                            0 ││ Expression                                                                 │
+╰────────────────────────────────────────╯│   lines.all(l, l.price.currency == total.currency)                         │
+╭─ [2] Rules · Ordering ──────────── 4/5 ╮│   ✓ type-checks                                                            │
+│  ~ R-003 Money amount… error 0 cases ✖ ││                                                                            │
+│  ✓ OrderLine.quantity qua… error field ││ Message    Every line is priced in the order's currency.                   │
+│  ~ R-001 Order total.am… error 2 cases ││ Severity   warning                                                         │
+│▸ ~ R-002 Order line… warning 2 cases ✖ ││ Satisfies  (none: L links one)                                             │
+│  ~ Placed:PaymentReceived:Paid Order…  ││ Cases      2 cases                                                         │
+│                                        ││                                                                            │
+│                                        ││ e edits (the expression is checked as you type; ↑↓ completes a field)      │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Problems ──────────────────── 1/2 ╮│                                                                            │
+│▸ ✖ R-003 rule R-003 does not type-chec…││────────────────────────────────────────────────────────────────────────────│
+│  ✖ R-002 rule R-002: test 2 (mixed cur…││ ✖ rule R-002: test 2 (mixed currencies) expe…   domainforge rule test R-002│
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   { } workspace  g go-to  q quit                                                                        ? help 
+  NORMAL   n new rule  e edit  t test  T all tests  S scaffold  d delete  o in Domain  enter open  [ ] tabs      ? help 

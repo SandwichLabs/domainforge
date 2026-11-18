@@ -89,7 +89,13 @@ func (m *Model) transitionForm(t machTarget, from, at string, sel lcSelect, toFi
 	to := choiceField(m.g.arrow+" To", states, "")
 	to.choice, to.unset = -1, true
 	on := &formField{label: "on", choices: m.eventChoices(t.c, t.mach), choice: -1, create: "event"}
-	guard := &formField{label: "if", check: &exprCheck{object: t.obj(), event: func(f *form) string { return f.fields[2].value() }, newEvent: true}}
+	guard := &formField{label: "if", tokens: true, check: &exprCheck{object: t.obj(), event: func(f *form) string { return f.fields[2].value() }, newEvent: true}}
+	guard.complete = func(text string) []string {
+		if m.form == nil {
+			return nil
+		}
+		return m.guardScope(t, m.form.fields[2].value()).complete(text)
+	}
 	m.form = &form{create: true, row: true, sentence: true, at: at, title: "New transition of " + mref,
 		fields: []*formField{choiceField("From", states, from), to, on, guard},
 		hint:   "on: an event of " + t.c.Name + " (" + m.g.updown + " picks; + create new makes one) " + m.g.dot + " if: an optional CEL guard " + m.g.dot + " enter add " + m.g.dot + " esc cancel",
@@ -129,7 +135,8 @@ func (m *Model) transitionForm(t machTarget, from, at string, sel lcSelect, toFi
 func (m *Model) guardForm(t machTarget, tr *model.DocTransition, at string, sel lcSelect) tea.Cmd {
 	ref, key, was := t.trRef(tr), trKey(tr), deref(tr.Guard)
 	ev := tr.Event
-	f := &formField{label: m.g.guard + " if", in: newInput(was), check: &exprCheck{object: t.obj(), event: func(*form) string { return ev }}}
+	f := &formField{label: m.g.guard + " if", in: newInput(was), tokens: true, check: &exprCheck{object: t.obj(), event: func(*form) string { return ev }}}
+	f.complete = func(text string) []string { return m.guardScope(t, ev).complete(text) }
 	m.form = &form{row: true, sentence: true, anyChange: true, at: at, title: "Guard of " + ref, fields: []*formField{f},
 		hint: "a CEL condition over the fields, self and event (the " + oneLine(ev) + " payload); empty clears " + m.g.dot + " enter save " + m.g.dot + " esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
@@ -151,6 +158,19 @@ func (m *Model) guardForm(t machTarget, tr *model.DocTransition, at string, sel 
 	// typing.
 	f.check.seq++
 	return m.startExprCheck(m.form, f)
+}
+
+// guardScope is the expression scope of a guard of t's machine on event
+// ev: the object's fields, self and the event's payload as event.
+func (m *Model) guardScope(t machTarget, ev string) exprScope {
+	sc := m.ruleScope(t.c, t.o)
+	sc.guard = true
+	ctx, name, ok := strings.Cut(ev, ".")
+	if !ok {
+		ctx, name = "", ev
+	}
+	sc.event, _ = docObject(&m.snap.doc, t.c, ctx, name)
+	return sc
 }
 
 // renameStateForm opens the rename of a state (rename --kind state):

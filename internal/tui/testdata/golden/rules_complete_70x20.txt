@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ~ R-002  rule of Ordering.Order · warning                          │
+│ ~ extension: only x-domainforge aware generators enforce it        │
+│  Editor   Tests   Output   Links                                   │
+│────────────────────────────────────────────────────────────────────│
+│ Edit rule R-002 of Ordering.Order                                  │
+│                                                                    │
+│ Expression  lines.all(l, true) && total.                           │
+│             total.amount · total.currency                          │
+│ Message     Every line is priced in the order's currency.          │
+│ Severity    warning                                                │
+│                                                                    │
+│ the expression is checked as you type · ↑↓ completes a field · emp…│
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                  ? help 

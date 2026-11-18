@@ -263,6 +263,9 @@ func (m *Model) jumpTo(p contract.Problem) bool {
 // operation: an entity's only possible aggregate, marking an unknown
 // mapping's field custom; others open the form that fixes them.
 func (m *Model) quickFixFor(p contract.Problem) tea.Cmd {
+	if cmd, ok := m.ruleQuickFix(p); ok {
+		return cmd
+	}
 	t, ok := m.locate(p)
 	switch {
 	case !ok:

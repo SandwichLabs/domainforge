@@ -306,7 +306,8 @@ func (s *screen) exit() int {
 // aggregate with fields; find and map its schema.org type and accept a
 // field suggestion; give it a lifecycle and a rule with a passing test;
 // open the lifecycle in Flows, add a transition and simulate it, open the
-// state in Domain and come back;
+// state in Domain and come back; add a rule in Rules, scaffold its cases
+// and run every rule's tests;
 // dry run and write the generated files; trace a generated line back to
 // its element; quit. Two steps send their keys in one burst, as fast
 // typing does, while writes are in flight.
@@ -497,6 +498,27 @@ func journey(t *testing.T, s *screen) {
 	s.press("esc") // alone
 	s.waitText("[1] Machines", "[2] States")
 
+	// Rules: n adds a rule (its object picked, the expression checked as
+	// it is typed); S scaffolds a valid and an invalid sample and a
+	// accepts them (one burst: a waits for the proposal); T runs every
+	// rule's tests.
+	s.press("g", "r")
+	s.waitText("[1] Rule sets", "[3] Problems")
+	s.press("n")
+	s.waitText("New rule", "Ordering.Order")
+	s.press("enter")
+	s.typ("size(status) > 0")
+	s.waitText("type-checks")
+	s.press("enter")
+	s.typ("An order has a status")
+	s.press("enter", "enter")
+	s.waitFor("the new rule, selected", lineWith("R-002", "rule of Ordering.Order"))
+	s.waitFor("its editor", lineWith("Cases", "0 cases"))
+	s.press("S", "a", "enter", "enter", "enter", "enter") // burst
+	s.waitFor("the scaffolded cases", lineWith("2 cases", "t runs"))
+	s.press("T")
+	s.waitText("3 cases passed")
+
 	// Generate: the dry run on entering, then w writes.
 	s.press("g", "o")
 	s.waitText("[1] Targets", "+ gen/openapi.yaml", "dry run", "never")
@@ -556,6 +578,7 @@ func checkJourneyFiles(t *testing.T, e *smokeEnv, dir string) {
 	for _, want := range []string{
 		"schema: schema:Order\n", "schema: schema:orderNumber", "name: orderDate", "name: status",
 		"machines:", "name: Placed", "event: OrderPaid", "event: OrderSettled", "id: R-001", "expression: size(orderNumber) > 0",
+		"id: R-002", "expression: size(status) > 0", "name: valid sample",
 	} {
 		require.Contains(t, string(order), want)
 	}

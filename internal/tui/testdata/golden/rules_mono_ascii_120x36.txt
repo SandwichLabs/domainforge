@@ -1,0 +1,36 @@
+ DomainForge - Checkout - main *                                                                               ! 0  x 2 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
++- [1] Rule sets ------------------- 1/5 ++----------------------------------------------------------------------------+
+|> Ordering                          5 x || ~ R-002  rule of Ordering.Order - warning  x 1                             |
+|    V Money                         1 x || ~ extension: only x-domainforge aware generators enforce it                |
+|    E OrderLine                       1 ||  Editor   Tests   Output   Links                                           |
+|    A Order                         3 x ||----------------------------------------------------------------------------|
+|  Payments                            0 || Expression                                                                 |
++----------------------------------------+|   lines.all(l, l.price.currency == total.currency)                         |
++= [2] Rules - Ordering ============ 4/5 +|   + type-checks                                                            |
+|  ~ R-003 Money amou... error 0 cases x ||                                                                            |
+|  + OrderLine.quantity q... error field || Message    Every line is priced in the order's currency.                   |
+|  ~ R-001 Order total.... error 2 cases || Severity   warning                                                         |
+|> ~ R-002 Order li... warning 2 cases x || Satisfies  (none: L links one)                                             |
+|  ~ Placed:PaymentReceived:Paid Ord...  || Cases      2 cases                                                         |
+|                                        ||                                                                            |
+|                                        || e edits (the expression is checked as you type; up/down completes a field) |
+|                                        ||                                                                            |
+|                                        ||                                                                            |
+|                                        ||                                                                            |
+|                                        ||                                                                            |
+|                                        ||                                                                            |
+|                                        ||                                                                            |
+|                                        ||                                                                            |
+|                                        ||                                                                            |
+|                                        ||                                                                            |
++========================================+|                                                                            |
++- [3] Problems -------------------- 1/2 +|                                                                            |
+|> x R-003 rule R-003 does not type-ch...||----------------------------------------------------------------------------|
+|  x R-002 rule R-002: test 2 (mixed c...|| x rule R-002: test 2 (mixed currencies) ex...   domainforge rule test R-002|
++----------------------------------------++----------------------------------------------------------------------------+
++- Command log --------------------------------------------------------------------------------------------------------+
+| Every change shows its CLI command here.                                                                             |
+|                                                                                                                      |
++----------------------------------------------------------------------------------------------------------------------+
+  NORMAL   n new rule  e edit  t test  T all tests  S scaffold  d delete  o in Domain  enter open  [ ] tabs      ? help 

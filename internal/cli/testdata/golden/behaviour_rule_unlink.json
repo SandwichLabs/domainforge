@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "rule R-001",
+    "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA",
+    "element_ref": {
+      "kind": "rule",
+      "label": "rule R-001",
+      "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [
+      "requirement REQ-001"
+    ],
+    "also_refs": [
+      {
+        "kind": "requirement",
+        "label": "requirement REQ-001",
+        "uri": "df://com.example.checkout/requirements/REQ-001",
+        "paths": [
+          "requirements.yaml"
+        ],
+        "relation": "unlinked"
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 0,
+        "removed": 1
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule show R-001"
+  ]
+}

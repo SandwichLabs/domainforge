@@ -127,3 +127,13 @@ requirements:
       - n, a, c, I, T, r and d edit states and transitions through the same core operations as the Lifecycle tab; the guard editor shows the type error of what is typed after each pause, from one rule check per pause.
       - 'x simulates from the focused state without writing: each event allowed now, its payload, and every guard''s pass or fail with its message.'
       - task tui:smoke opens Flows from Domain, adds a transition and simulates it.
+  - id: REQ-024
+    title: TUI Rules workspace
+    status: done
+    body: 'Part of REQ-022, slice S12: the Rules workspace - rule sets by context and object, every rule with its enforcement glyph first (native, extension, docs), field constraints read-only and guards with the shared guard editor, and validate''s rule problems project-wide; a rule''s Editor (expression highlighted by role, field paths completed, type-checked as it is typed by rule check), Tests (cases added, edited and removed, run with each result through rule report), Output (gen locate in each generated file) and Links (rule link and unlink); S scaffolds a valid and an invalid sample (rule scaffold) to accept as cases; the rule editor shared with the Domain object''s Rules tab.'
+    acceptance:
+      - g r, or o on a rule in Domain's Rules tab, opens Rules on it; o on a rule, field constraint or guard opens it in Domain, and esc comes back.
+      - Every rule row and the Editor's header lead with the enforcement glyph, and the header says what it means.
+      - n adds a rule (object picked, expression checked once per pause), e edits it, the Tests tab's n, e and d edit its cases, t and T run one rule's or every rule's cases with each result and its CEL error, without running on a reload.
+      - S proposes a valid and an invalid sample from the object's types and constraints with the rule's outcome on each; a adds them as cases with those expectations.
+      - task tui:smoke adds a rule in Rules, scaffolds and accepts its cases and runs every rule's tests.

@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Rule sets ─────────────────── 1/4 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                            4 ││ ~ R-002  rule of Ordering.Order · warning                                  │
+│    ● OrderLine                       1 ││ ~ extension: only x-domainforge aware generators enforce it                │
+│    ◆ Order                           3 ││  Editor   Tests   Output   Links                                           │
+│  Payments                            0 ││────────────────────────────────────────────────────────────────────────────│
+╰────────────────────────────────────────╯│ Edit rule R-002 of Ordering.Order                                          │
+╭─ [2] Rules · Ordering ──────────── 3/4 ╮│                                                                            │
+│  ✓ OrderLine.quantity qua… error field ││ Expression  lines.all(l, true) && total.                                   │
+│  ~ R-001 Order total.am… error 2 cases ││             total.amount · total.currency                                  │
+│▸ ~ R-002 Order lines.… warning 2 cases ││ Message     Every line is priced in the order's currency.                  │
+│  ~ Placed:PaymentReceived:Paid Order…  ││ Severity    warning                                                        │
+│                                        ││                                                                            │
+│                                        ││ the expression is checked as you type · ↑↓ completes a field · empty makes…│
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Problems ────────────────────── 0 ╮│                                                                            │
+│ ✓ no rule problems                     ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                                                                    ? help 

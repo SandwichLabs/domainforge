@@ -219,6 +219,7 @@ type Model struct {
 	sch     schemaWS // the Schema workspace
 	gw      genWS    // the Generate workspace
 	fw      flowWS   // the Flows workspace
+	rw      rulesWS  // the Rules workspace
 	genDisk string   // the generated files' stamp at the last poll
 	pal     *palette // the command palette, while open
 	recent  []string // the palette's recent picks, newest first
@@ -718,6 +719,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 	}
 	m.restoreSelection()
 	m.restoreFlows()
+	m.restoreRules()
 	m.reanchor()
 	return tea.Batch(m.detailCmd(m.selKey()), m.replay(), toast)
 }
@@ -935,6 +937,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.generateKey(k)
 	case wsFlows:
 		return m.flowsKey(k)
+	case wsRules:
+		return m.rulesWSKey(k)
 	case wsProjects:
 		return m.projectsKey(k)
 	}

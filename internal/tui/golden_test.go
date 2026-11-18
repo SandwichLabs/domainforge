@@ -56,6 +56,57 @@ func guardTyped(h *harness) {
 	h.send(exprTickMsg{f: h.m.form, fl: fl, seq: fl.check.seq})
 }
 
+// rulesPanels shows the Rules workspace with a rule that does not
+// type-check and a failing case: [1] marks their sets, [3] lists them.
+func rulesPanels(h *harness) {
+	h.press("g", "r")
+	rulesBroken(h)
+	h.press("2", "j", "j")
+}
+
+// rulesEditor opens R-001's editor and types a field that does not exist;
+// the pause's check lands.
+func rulesEditor(h *harness) {
+	toRules(h, "R-001")
+	h.press("e", "ctrl+e")
+	h.typ(" && total.amont > 0.0")
+	fl := h.m.form.fields[0]
+	h.send(exprTickMsg{f: h.m.form, fl: fl, seq: fl.check.seq})
+}
+
+// rulesComplete types a path in the editor: the completion is open.
+func rulesComplete(h *harness) {
+	toRules(h, "R-002")
+	h.press("e", "ctrl+u")
+	h.typ("lines.all(l, true) && total.")
+}
+
+// rulesTests runs R-002's tests with one failing case.
+func rulesTests(h *harness) {
+	h.press("g", "r")
+	rulesBroken(h)
+	toRules(h, "R-002")
+	h.press("enter", "]", "t", "j")
+}
+
+// rulesOutput shows where R-001 lands in the generated files.
+func rulesOutput(h *harness) {
+	toRules(h, "R-001")
+	h.press("enter", "]", "]", "j")
+}
+
+// rulesLinks shows R-001's requirement links.
+func rulesLinks(h *harness) {
+	toRules(h, "R-001")
+	h.press("enter", "[")
+}
+
+// rulesScaffold proposes samples for R-001 and opens the accept form.
+func rulesScaffold(h *harness) {
+	toRules(h, "R-001")
+	h.press("S", "a")
+}
+
 type goldenCase struct {
 	name    string
 	project string
@@ -115,9 +166,34 @@ func goldenCases() []goldenCase {
 			h.selectObject("Ordering", "Order")
 			h.press("s")
 		}},
-		{"rules_note_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("}", "}", "}") }},
-		{"rules_note_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("g", "r") }},
-		{"rules_note_70x20", "checkout", 70, 20, nil, func(h *harness) { h.press("g", "r") }},
+		// The Rules workspace: sets, rules and problems (named before it
+		// existed, when it was a note).
+		{"rules_note_80x24", "checkout", 80, 24, nil, rulesPanels},
+		{"rules_note_120x36", "checkout", 120, 36, nil, rulesPanels},
+		{"rules_note_70x20", "checkout", 70, 20, nil, rulesPanels},
+		{"rules_editor_120x36", "checkout", 120, 36, nil, rulesEditor},
+		{"rules_editor_80x24", "checkout", 80, 24, nil, rulesEditor},
+		{"rules_editor_70x20", "checkout", 70, 20, nil, rulesEditor},
+		{"rules_complete_120x36", "checkout", 120, 36, nil, rulesComplete},
+		{"rules_complete_80x24", "checkout", 80, 24, nil, rulesComplete},
+		{"rules_complete_70x20", "checkout", 70, 20, nil, rulesComplete},
+		{"rules_tests_120x36", "checkout", 120, 36, nil, rulesTests},
+		{"rules_tests_80x24", "checkout", 80, 24, nil, rulesTests},
+		{"rules_tests_70x20", "checkout", 70, 20, nil, rulesTests},
+		{"rules_output_120x36", "checkout", 120, 36, nil, rulesOutput},
+		{"rules_output_80x24", "checkout", 80, 24, nil, rulesOutput},
+		{"rules_output_70x20", "checkout", 70, 20, nil, rulesOutput},
+		{"rules_links_120x36", "checkout", 120, 36, nil, rulesLinks},
+		{"rules_links_80x24", "checkout", 80, 24, nil, rulesLinks},
+		{"rules_links_70x20", "checkout", 70, 20, nil, rulesLinks},
+		{"rules_scaffold_120x36", "checkout", 120, 36, nil, rulesScaffold},
+		{"rules_scaffold_80x24", "checkout", 80, 24, nil, rulesScaffold},
+		{"rules_scaffold_70x20", "checkout", 70, 20, nil, rulesScaffold},
+		{"rules_guard_80x24", "checkout", 80, 24, nil, func(h *harness) { toRules(h, "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"); h.press("enter") }},
+		{"rules_field_80x24", "checkout", 80, 24, nil, func(h *harness) { toRules(h, "Ordering.OrderLine.quantity"); h.press("enter") }},
+		{"rules_mono_ascii_120x36", "checkout", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, rulesPanels},
+		{"rules_mono_ascii_tests_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, rulesTests},
+		{"rules_mono_ascii_editor_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, rulesEditor},
 		{"flows_note_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("g", "f") }},
 		{"flows_note_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("g", "f") }},
 		{"flows_note_70x20", "checkout", 70, 20, nil, func(h *harness) { h.press("g", "f") }},

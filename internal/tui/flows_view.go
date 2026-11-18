@@ -381,7 +381,6 @@ func (m *Model) fwTabRow(iw int) string {
 // fwStrip is the bottom strip: the focused state's or transition's
 // problems (the first first), then the last command's.
 func (m *Model) fwStrip(iw int) []string {
-	st, g := m.st, m.g
 	var ps []contract.Problem
 	if e := m.fwMachine(); e != nil && !m.fw.flowShown {
 		switch m.fwList() {
@@ -400,7 +399,13 @@ func (m *Model) fwStrip(iw int) []string {
 			ps = append(ps, m.elemProblems(r.step.Meta)...)
 		}
 	}
-	ps = append(ps, m.opProbs...)
+	return m.problemStrip(append(ps, m.opProbs...), iw)
+}
+
+// problemStrip is a main pane's bottom strip: the first two of ps (no
+// repeats, no info), each with its fix.
+func (m *Model) problemStrip(ps []contract.Problem, iw int) []string {
+	st, g := m.st, m.g
 	var out []string
 	seen := map[string]bool{}
 	for _, p := range ps {

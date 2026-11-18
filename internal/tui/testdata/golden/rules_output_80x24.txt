@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Rule sets ───── 1/4 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering              4 ││ ~ R-001  rule of Ordering.Order · error          │
+│    ● OrderLine         1 ││ ~ extension: only x-domainforge aware generators…│
+│    ◆ Order             3 ││  Editor   Tests   Output   Links                 │
+│  Payments              0 ││──────────────────────────────────────────────────│
+╰──────────────────────────╯│ Where R-001 appears in the generated files · en… │
+╭─ [2] Rules · Order…─ 2/4 ╮│ gen/openapi.yaml  openapi                        │
+│  ✓ OrderLine.quantity …  ││   810-815   x-domainforge-rules entry  - id: R-… │
+│▸ ~ R-001 Order to… error ││ gen/schemas/Order.json  jsonschema               │
+│  ~ R-002 Order … warning ││ ▸ 57-65     x-domainforge-rules entry  {         │
+│  ~ Placed:PaymentRecei…  ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [3] Problems ──────── 0 ╮│                                                  │
+│ ✓ no rule problems       ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   j/k select  enter open in Generate  [ ] tabs  esc back        ? help 

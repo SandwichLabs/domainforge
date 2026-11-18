@@ -289,12 +289,16 @@ func (m *Model) paletteCommands() []palItem {
 		palCmd{"Go to Domain", "g d", wsDomain, ""},
 		palCmd{"Go to Schema", "g s", wsSchema, ""},
 		palCmd{"Go to Flows", "g f", wsFlows, ""},
+		palCmd{"Go to Rules", "g r", wsRules, ""},
 		palCmd{"Go to Generate", "g o", wsGenerate, ""})
 	list = append(list, m.domainCommands()...)
 	if m.ws == wsFlows {
 		// Flows' verbs name what its cursors are on: listed where those
 		// show.
 		list = append(list, m.flowsCommands()...)
+	}
+	if m.ws == wsRules {
+		list = append(list, m.rulesWSCommands()...)
 	}
 	list = append(list,
 		palCmd{"Search schema.org", "/", wsSchema, cli("schema.search", core.SchemaSearchIn{Query: "<words>"})},
@@ -541,7 +545,8 @@ func (m *Model) rulesCommands() []palCmd {
 		id := rows[m.ruleRow].ID
 		out = append(out,
 			palCmd{"Add a test case to " + id, "c", wsDomain, cli("rule.case.add", core.RuleCaseAddIn{Rule: id, Payload: "{…}", Expect: "pass"})},
-			palCmd{"Run " + id + "'s tests", "t", wsDomain, cli("rule.test", core.RuleTestIn{Rule: id})},
+			palCmd{"Run " + id + "'s tests", "t", wsDomain, cli("rule.report", core.RuleReportIn{Rule: id})},
+			palCmd{"Open " + id + " in the Rules workspace", "o", wsDomain, ""},
 			palCmd{"Delete rule " + id, "d", wsDomain, cli("rm", core.RmIn{Ref: id, Kind: "rule", Yes: true})},
 			palCmd{"Copy " + id, "y", wsDomain, ""})
 	}
@@ -672,4 +677,71 @@ func (m *Model) selectTarget(t target) {
 	m.restoreSelection()
 	m.focus = focusMain
 	m.scroll = 0
+}
+
+// rulesWSCommands are the Rules workspace's verbs for what each key acts
+// on there: the rule under [2]'s cursor (rwRule), and in the main pane's
+// Tests and Links tabs the case or link under theirs.
+func (m *Model) rulesWSCommands() []palCmd {
+	rw, cli := &m.rw, m.cliLine
+	var out []palCmd
+	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsRules, c}) }
+	r := m.rwRule()
+	inTab := func(t int) bool { return rw.focus == focusMain && rw.tab == t }
+	switch {
+	case inTab(rtTests) && r != nil && r.kind == rkRule:
+		add("Add a test case to "+r.rule.ID, "n", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Payload: "{…}", Expect: "pass"}))
+		if rw.caseRow < len(r.rule.Tests) {
+			ref := caseRef(r.rule.Tests[rw.caseRow], rw.caseRow)
+			add("Edit case "+ref+" of "+r.rule.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.rule.ID, Case: ref, Payload: strPtr("{…}")}))
+			add("Remove case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
+		}
+		if sc := m.scaffoldShown(); sc != nil && sc.out != nil {
+			add("Add the scaffolded cases to "+r.rule.ID, "a", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Payload: "{…}", Expect: "pass", Name: sc.out.Valid.Name}))
+		}
+	case inTab(rtLinks) && r != nil && r.kind == rkRule:
+		add("Link "+r.rule.ID+" to a requirement", "L", cli("rule.link", core.RuleLinkIn{Rule: r.rule.ID, ID: "REQ-nnn"}))
+		if rw.linkRow < len(r.rule.Requirements) {
+			req := r.rule.Requirements[rw.linkRow]
+			add("Unlink "+r.rule.ID+" from "+req, "d", cli("rule.unlink", core.RuleLinkIn{Rule: r.rule.ID, ID: req}))
+		}
+	default:
+		obj := "<Context.Object>"
+		if s := m.rwSet(); s != nil && s.o != nil {
+			obj = s.ref()
+		}
+		add("Add a rule", "n", cli("rule.add", core.RuleAddIn{Object: obj, Expression: "<CEL>"}))
+	}
+	add("Run every rule's tests", "T", cli("rule.report", core.RuleReportIn{}))
+	if rw.focus == rProblems {
+		if ps := m.rwProblems(); rw.cur[rProblems] < len(ps) {
+			add("Go to the rule of the problem", "enter", "")
+			add("Quick fix the problem", ".", "")
+		}
+	}
+	if r == nil {
+		return out
+	}
+	ref := r.ref()
+	switch r.kind {
+	case rkRule:
+		id := r.rule.ID
+		add("Edit rule "+id, "e", cli("rule.edit", core.RuleEditIn{Rule: id, Expression: strPtr("<CEL>")}))
+		add("Run "+id+"'s tests", "t", cli("rule.report", core.RuleReportIn{Rule: id}))
+		add("Scaffold test cases for "+id, "S", cli("rule.scaffold", core.RuleScaffoldIn{Rule: id}))
+		if !inTab(rtLinks) {
+			add("Link "+id+" to a requirement", "L", cli("rule.link", core.RuleLinkIn{Rule: id, ID: "REQ-nnn"}))
+		}
+		if !inTab(rtTests) && !inTab(rtLinks) {
+			add("Delete rule "+id, "d", cli("rm", core.RmIn{Ref: id, Kind: "rule", Yes: true}))
+		}
+		add("Show "+id+" in Domain", "o", "")
+	case rkGuard:
+		add("Edit the guard of "+ref, "e", cli("machine.transition.edit", core.MachineTransitionEditIn{Transition: ref, Guard: strPtr("<CEL>")}))
+		add("Show "+ref+" in Domain", "o", "")
+	case rkField:
+		add("Edit the constraints of "+ref+" in Domain", "o", cli("object.field.edit", core.FieldEditIn{Field: ref, Min: strPtr("<n>")}))
+	}
+	add("Copy "+ref, "y", "")
+	return out
 }

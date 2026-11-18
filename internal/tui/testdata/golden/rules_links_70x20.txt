@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ~ R-001  rule of Ordering.Order · error                            │
+│ ~ extension: only x-domainforge aware generators enforce it        │
+│  Editor   Tests   Output   Links                                   │
+│────────────────────────────────────────────────────────────────────│
+│ Requirements R-001 satisfies · L links one · d unlinks             │
+│ ▸ REQ-001  Place an order                                accepted  │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   L link req  d unlink  j/k select  [ ] tabs          ? help 

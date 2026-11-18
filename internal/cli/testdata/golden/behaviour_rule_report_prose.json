@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "rule R-003 is a rule in prose only: it has no expression to test",
+      "hint": "domainforge rule edit R-003 --expression '…'"
+    }
+  ],
+  "next": []
+}

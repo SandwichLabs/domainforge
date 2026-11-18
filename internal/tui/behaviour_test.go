@@ -217,7 +217,7 @@ func TestCycleWorkspaces(t *testing.T) {
 	assert.Contains(t, h.frame(), "[1] Search")
 	h.press("}", "}")
 	assert.Equal(t, wsRules, h.m.ws)
-	assert.Contains(t, h.frame(), "CLI and MCP only in v1: domainforge rule")
+	assert.Contains(t, h.frame(), "[1] Rule sets")
 	h.press("}", "}", "}")
 	assert.Equal(t, wsDomain, h.m.ws)
 	h.press("{")

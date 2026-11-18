@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Rule sets ───── 1/4 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering              4 ││ ~ Placed:PaymentReceived:Paid  guard of Ordering…│
+│    ● OrderLine         1 ││ ~ extension: only x-domainforge aware generators…│
+│    ◆ Order             3 ││  Editor   Tests   Output   Links                 │
+│  Payments              0 ││──────────────────────────────────────────────────│
+╰──────────────────────────╯│ Guard of Ordering.Order#lifecycle/Placed:Payment…│
+╭─ [2] Rules · Order…─ 4/4 ╮│   event.amount == total                          │
+│  ✓ OrderLine.quantity …  ││   ✓ type-checks                                  │
+│  ~ R-001 Order to… error ││                                                  │
+│  ~ R-002 Order … warning ││ Event      PaymentReceived (its payload is even… │
+│▸ ~ Placed:PaymentRecei…  ││ Reads      the fields, self and event            │
+│                          ││                                                  │
+│                          ││ e edits it (the guard editor Flows and the Lifec…│
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [3] Problems ──────── 0 ╮│                                                  │
+│ ✓ no rule problems       ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   e edit  t test  S scaffold  o in Domain  [ ] tabs  esc back   ? help 

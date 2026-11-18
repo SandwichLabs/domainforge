@@ -26,7 +26,10 @@ import (
 // exprCheck is a field's live type-check.
 type exprCheck struct {
 	object string               // the object whose scope it checks in: Context.Object
-	event  func(f *form) string // the event read as event ("" for none), from the form
+	event  func(f *form) string // the event read as event ("" for none), from the form; nil for a rule
+	// objectOf, when set, reads the object from the form instead (a new
+	// rule's object picker).
+	objectOf func(f *form) string
 	// newEvent: the form adds a transition, which creates an event that
 	// names nothing yet (with no fields): the check reads it so
 	// (rule check --new-event), as validate will after the add.
@@ -85,7 +88,17 @@ func (m *Model) startExprCheck(f *form, fl *formField) tea.Cmd {
 	ctx, cancel := context.WithCancel(m.ctx)
 	c.cancel, c.busy = cancel, true
 	c.runs++
-	in := core.RuleCheckIn{Object: c.object, Expr: text, Event: strings.TrimSpace(c.event(f)), NewEvent: c.newEvent}
+	in := core.RuleCheckIn{Object: c.object, Expr: text, NewEvent: c.newEvent}
+	if c.objectOf != nil {
+		in.Object = c.objectOf(f)
+	}
+	if c.event != nil {
+		in.Event = strings.TrimSpace(c.event(f))
+	}
+	if in.Object == "" {
+		c.ranSeq, c.busy, c.valid, c.issues, c.failed = seq, false, false, nil, "choose the object first"
+		return nil
+	}
 	run := c.runs
 	return readOp(m, ctx, core.RuleCheck(), in, func(m *Model, res core.Result[core.RuleCheckOut], err error, _ string) tea.Cmd {
 		cancel()

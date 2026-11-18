@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ~ R-001  rule of Ordering.Order · error                            │
+│ ~ extension: only x-domainforge aware generators enforce it        │
+│  Editor   Tests   Output   Links                                   │
+│────────────────────────────────────────────────────────────────────│
+│ Where R-001 appears in the generated files · enter opens one in G… │
+│ gen/openapi.yaml  openapi                                          │
+│   810-815   x-domainforge-rules entry  - id: R-001                 │
+│ gen/schemas/Order.json  jsonschema                                 │
+│ ▸ 57-65     x-domainforge-rules entry  {                           │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   j/k select  enter open in Generate  [ ] tabs        ? help 

@@ -194,6 +194,8 @@ func (m *Model) body(w, h, y int) []string {
 		return m.generateBody(w, h, y)
 	case wsFlows:
 		return m.flowsBody(w, h, y)
+	case wsRules:
+		return m.rulesBody(w, h, y)
 	}
 	return m.placeholder(w, h)
 }
@@ -580,14 +582,6 @@ func (m *Model) placeholder(w, h int) []string {
 	st, g := m.st, m.g
 	name := workspaceNames[m.ws]
 	var lines []string
-	switch m.ws {
-	case wsRules:
-		lines = []string{" " + st.bold.Render("The Rules workspace is CLI and MCP only in v1: domainforge rule "+g.ellipsis), "",
-			" " + st.text.Render("An object's rules are edited in Domain "+g.arrow+" the object "+g.arrow+" Rules:"),
-			" " + st.muted.Render("n adds a rule, c a test case, t runs the rule's tests, d removes."),
-			"",
-			" " + st.muted.Render("domainforge rule list, rule show, rule add, rule case add, rule test.")}
-	}
 	lines = append(lines, "", " "+st.muted.Render("{ } or g + letter switches workspace; g d returns to Domain."))
 	return panel{title: " " + name + " ", lines: lines, focused: true}.render(st, g, w, h)
 }
@@ -1335,6 +1329,10 @@ func (m *Model) hints() [][2]string {
 		if m.snap.state == stateReady {
 			return m.flowsHints()
 		}
+	case wsRules:
+		if m.snap.state == stateReady {
+			return m.rulesHints()
+		}
 	case wsProjects:
 		if m.snap.state == stateNoProject {
 			return [][2]string{{"n", "new project"}, {"}", "next workspace"}, {"q", "quit"}}
@@ -1386,7 +1384,7 @@ func (m *Model) mainTabHints() [][2]string {
 	case "Lifecycle":
 		return [][2]string{{"n", "add"}, {"enter", "transition"}, {"c", "guard"}, {"I/T", "initial/terminal"}, {"d", "remove"}, {"f", "in Flows"}, {"j/k", "select"}, {"[ ]", "tabs"}}
 	case "Rules":
-		return [][2]string{{"n", "add rule"}, {"c", "test case"}, {"t", "run tests"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
+		return [][2]string{{"n", "add rule"}, {"c", "test case"}, {"t", "run tests"}, {"d", "remove"}, {"o", "in Rules"}, {"j/k", "select"}, {"[ ]", "tabs"}}
 	}
 	return [][2]string{{"[ ]", "tabs"}, {"j/k", "scroll"}}
 }
@@ -1492,10 +1490,11 @@ func (m *Model) helpLines() []string {
 		"   "+st.text.Render("context (recent first); a new one needs its + create new row, then it becomes an"),
 		"   "+st.text.Render("event object. c edits a transition's guard (type-checked as you type), I/T mark a state"),
 		"   "+st.text.Render("initial/terminal, d removes, y copies the reference"), "",
-		" "+st.bold.Render("Rules tab")+st.muted.Render("  (the tab after Lifecycle)"),
+		" "+st.bold.Render("Rules tab")+st.muted.Render("  (the tab after Lifecycle; o opens the rule in the Rules workspace)"),
 		"   "+st.text.Render("n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,"),
 		"   "+st.text.Render("d removes, y copies its ID"), "")
 	lines = append(lines, m.flowsHelp()...)
+	lines = append(lines, m.rulesHelp()...)
 	lines = append(lines, m.schemaHelp()...)
 	lines = append(lines, m.genHelp()...)
 	lines = append(lines, " "+st.bold.Render("Palette, problems, undo"),

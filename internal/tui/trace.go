@@ -47,15 +47,18 @@ func (m *Model) traceWants() tea.Cmd {
 	if m.selKind() != kindObject || m.curTabName() != "Trace" {
 		return nil
 	}
-	ref := m.selRef()
-	tr := &m.trace
+	return m.locateElem(&m.trace, m.selRef())
+}
+
+// locateElem loads gen locate of the element ref into tr, once per snapshot:
+// Domain's Trace tab and the Rules workspace's Output tab.
+func (m *Model) locateElem(tr *domainTrace, ref string) tea.Cmd {
 	if tr.busy || (tr.ref == ref && tr.snap == m.snap.gen) {
 		return nil
 	}
 	tr.busy = true
 	snap := m.snap.gen
 	return readOp(m, m.ctx, core.GenLocate(), core.GenLocateIn{Element: ref}, func(m *Model, res core.Result[core.GenLocateOut], err error, _ string) tea.Cmd {
-		tr := &m.trace
 		tr.busy = false
 		if tr.ref != ref {
 			tr.row = 0

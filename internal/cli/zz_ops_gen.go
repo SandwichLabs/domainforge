@@ -1484,6 +1484,68 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVar(&in.NewEvent, "new-event", false, "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)")
 		group(root, "rule").AddCommand(cmd)
 	}
+	{ // rule.report
+		var in core.RuleReportIn
+		cmd := &cobra.Command{
+			Use:         "report",
+			Short:       "Run the test cases of one rule or every rule and report each result as data (exit 0; rule test fails instead)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "rule.report", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.RuleReport(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Rule, "rule", "", "only this rule: R-001 (also when it has no cases)")
+		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's rules: Context.Object")
+		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's rules")
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.scaffold
+		var in core.RuleScaffoldIn
+		cmd := &cobra.Command{
+			Use:         "scaffold <rule>",
+			Short:       "Propose test cases for a rule: a sample payload valid for the object's types and constraints, an invalid variant, and what the rule makes of each",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "rule.scaffold", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				return runOp(cmd, a, core.RuleScaffold(), in)
+			},
+		}
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.link
+		var in core.RuleLinkIn
+		cmd := &cobra.Command{
+			Use:         "link <rule> <id>",
+			Short:       "Link a rule to a requirement it satisfies",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "rule.link", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				in.ID = args[1]
+				return runOp(cmd, a, core.RuleLink(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.unlink
+		var in core.RuleLinkIn
+		cmd := &cobra.Command{
+			Use:         "unlink <rule> <id>",
+			Short:       "Remove a rule's link to a requirement",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "rule.unlink", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				in.ID = args[1]
+				return runOp(cmd, a, core.RuleUnlink(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "rule").AddCommand(cmd)
+	}
 	{ // gen.openapi
 		var in core.GenTargetIn
 		cmd := &cobra.Command{

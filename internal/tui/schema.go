@@ -344,6 +344,8 @@ func (m *Model) waitResults(msg tea.Msg) bool {
 		return m.genWait(msg)
 	case wsFlows:
 		return m.flowsWait(msg)
+	case wsRules:
+		return m.rulesWait(msg)
 	}
 	s := &m.sch
 	if c, ok := msg.(tea.MouseClickMsg); ok {

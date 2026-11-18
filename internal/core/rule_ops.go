@@ -631,3 +631,64 @@ func RuleCaseEdit() Op[RuleCaseEditIn, EditOut] {
 		},
 	}
 }
+
+// RuleLinkIn names a rule and a requirement.
+type RuleLinkIn struct {
+	Rule   string `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
+	ID     string `json:"id" arg:"id" jsonschema:"the requirement it satisfies: REQ-001"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// RuleLink links a rule to a requirement it satisfies (the rule's
+// requirements:). Linking twice changes nothing. Unlike rule edit
+// --requirement, it adds one link and leaves the others as they are.
+func RuleLink() Op[RuleLinkIn, EditOut] {
+	return Op[RuleLinkIn, EditOut]{
+		Meta: Meta{Name: "rule.link", Path: []string{"rule", "link"}, Summary: "Link a rule to a requirement it satisfies"},
+		Run: func(ctx context.Context, d Deps, in RuleLinkIn) (Result[EditOut], error) {
+			return ruleLink(ctx, d, in, true)
+		},
+	}
+}
+
+// RuleUnlink removes a rule's link to a requirement.
+func RuleUnlink() Op[RuleLinkIn, EditOut] {
+	return Op[RuleLinkIn, EditOut]{
+		Meta: Meta{Name: "rule.unlink", Path: []string{"rule", "unlink"}, Summary: "Remove a rule's link to a requirement"},
+		Run: func(ctx context.Context, d Deps, in RuleLinkIn) (Result[EditOut], error) {
+			return ruleLink(ctx, d, in, false)
+		},
+	}
+}
+
+func ruleLink(ctx context.Context, d Deps, in RuleLinkIn, link bool) (Result[EditOut], error) {
+	var el element
+	var q *model.Requirement
+	e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+		var err error
+		if el, err = findRule(p, in.Rule); err != nil {
+			return err
+		}
+		if q, err = findRequirement(p, in.ID); err != nil {
+			return err
+		}
+		has := slices.Contains(el.rule.Requirements, q.ID)
+		switch {
+		case link && !has:
+			el.rule.Requirements = append(el.rule.Requirements, q.ID)
+		case !link && has:
+			el.rule.Requirements = slices.DeleteFunc(el.rule.Requirements, func(id string) bool { return id == q.ID })
+		case !link:
+			return notFound("a link from "+el.label()+" to "+q.ID, "domainforge rule show "+el.rule.ID)
+		}
+		return nil
+	})
+	if err != nil {
+		return Result[EditOut]{}, err
+	}
+	rel := RelUnlinked
+	if link {
+		rel = RelLinked
+	}
+	return e.result(in.DryRun, ActionUpdated, el.ref(e.p), relate(rel, reqEl(q).ref(e.p)), []string{"domainforge rule show " + el.rule.ID}), nil
+}

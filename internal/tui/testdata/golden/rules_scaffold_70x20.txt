@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ~ R-001  rule of Ordering.Order · error                            │
+│ ~ extension: only x-domainforge aware generators enforce it        │
+│  Editor   Tests   Output   Links                                   │
+│────────────────────────────────────────────────────────────────────│
+│     {"customer":"customer-1","id":"00000000-0000-4000-8000-00000…  │
+│                                                                    │
+│ Scaffolded cases of R-001                                          │
+│                                                                    │
+│ Add valid sample                                   [✓]  space togg…│
+│ expects                                            pass            │
+│ Add invalid: lines[0].quantity is below its min 1  [✓]             │
+│ expects                                            fail            │
+│                                                                    │
+│ space ticks · ←→ expectation · enter adds the ticked ones · esc ca…│
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                  ? help 
