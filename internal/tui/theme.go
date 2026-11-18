@@ -50,11 +50,13 @@ var (
 		ground: lipgloss.Color("#FFFFFF"),
 	}
 	// High contrast keeps every role at full strength on black, with the
-	// signal yellow of the web theme as the accent.
+	// signal yellow of the web theme as the accent: text and muted reach
+	// 7:1 (WCAG AAA) and the signal colors 4.5:1, on the ground and on the
+	// cursor row (TestThemes_Contrast).
 	highContrastRoles = roles{
-		name: ThemeHighContrast, text: lipgloss.Color("#FFFFFF"), muted: lipgloss.Color("#C8C8C8"),
+		name: ThemeHighContrast, text: lipgloss.Color("#FFFFFF"), muted: lipgloss.Color("#D0D0D0"),
 		accent: lipgloss.Color("#FFD700"), success: lipgloss.Color("#5CFF7A"), warning: lipgloss.Color("#FFB000"),
-		err: lipgloss.Color("#FF5C5C"), cursor: lipgloss.Color("#3A3A3A"), border: lipgloss.Color("#9A9A9A"),
+		err: lipgloss.Color("#FF7070"), cursor: lipgloss.Color("#303030"), border: lipgloss.Color("#9A9A9A"),
 		ground: lipgloss.Color("#000000"),
 	}
 	// Mono uses no color at all: bold, faint and reverse carry the roles,

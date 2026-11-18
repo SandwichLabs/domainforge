@@ -343,7 +343,17 @@ func (m *Model) domainCommands() []palCmd {
 	fields := m.inFields() && m.selField() != nil
 	var out []palCmd
 	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsDomain, c}) }
-	if fields {
+	lifecycle, rules := m.inTab("Lifecycle"), m.inTab("Rules")
+	switch {
+	case lifecycle:
+		out = append(out, m.lifecycleCommands()...)
+	case rules:
+		out = append(out, m.rulesCommands()...)
+	}
+	if lifecycle || rules {
+		add("Edit object "+ref, "e", cli("object.edit", core.ObjectEditIn{Object: ref, Description: strPtr("<text>")}))
+		add("Rename object "+ref, "r", cli("rename", core.RenameIn{Ref: ref, NewName: "<new>"}))
+	} else if fields {
 		f := m.fieldRef()
 		add("Add a field to "+ref, "n", cli("object.field.add", core.FieldAddIn{Object: ref, Name: "<name>", Type: "<type>"}))
 		add("Edit field "+f, "e", cli("object.field.edit", core.FieldEditIn{Field: f, Type: strPtr("<type>")}))
@@ -395,12 +405,67 @@ func (m *Model) domainCommands() []palCmd {
 		add("Move "+ref+" to another context", "m", cli("object.mv", core.ObjectMvIn{Object: ref, Context: "<Context>"}))
 		add("Link a requirement to "+ref, "L", cli("req.link", core.ReqLinkIn{ID: "REQ-<nnn>", Object: ref}))
 		add("Find a schema.org type for "+ref, "s", cli("schema.search", core.SchemaSearchIn{Query: "<words>", For: ref}))
-		add("Show "+ref+"'s spec lines (Trace)", "t", cli("gen.locate", core.GenLocateIn{Element: ref}))
+		if !rules { // t runs the rule's tests there
+			add("Show "+ref+"'s spec lines (Trace)", "t", cli("gen.locate", core.GenLocateIn{Element: ref}))
+		}
 	}
 	return out
 }
 
 func strPtr(s string) *string { return &s }
+
+// lifecycleCommands are the Lifecycle tab's verbs for the row under its
+// cursor.
+func (m *Model) lifecycleCommands() []palCmd {
+	rows := m.lcRows()
+	if m.lcRow >= len(rows) {
+		return nil
+	}
+	r, cli := rows[m.lcRow], m.cliLine
+	var out []palCmd
+	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsDomain, c}) }
+	ref := m.lcRef(r)
+	switch r.kind {
+	case lcAddMachine:
+		add("Add a lifecycle to "+ref, "n", cli("machine.add", core.MachineAddIn{Machine: ref + "#lifecycle", Field: "<field>"}))
+		return out
+	case lcState, lcAddState:
+		mref := lcRow{kind: lcAddState, mach: r.mach}
+		add("Add a state to "+m.lcRef(mref), "n", cli("machine.state.add", core.MachineStateAddIn{Machine: m.lcRef(mref), Name: "<State>"}))
+	case lcTransition, lcAddTransition:
+		mref := m.lcRef(lcRow{kind: lcAddTransition, mach: r.mach})
+		add("Add a transition to "+mref, "n", cli("machine.transition.add", core.MachineTransitionAddIn{Machine: mref, From: "<From>", To: "<To>", Event: "<Event>"}))
+	}
+	switch r.kind {
+	case lcState:
+		mref := m.lcRef(lcRow{kind: lcAddTransition, mach: r.mach})
+		add("Add a transition from "+ref, "enter", cli("machine.transition.add", core.MachineTransitionAddIn{Machine: mref, From: r.state.Name, To: "<To>", Event: "<Event>"}))
+		add("Toggle initial on "+ref, "I", cli("machine.state.edit", core.MachineStateEditIn{State: ref, Initial: boolPtr(!deref(r.state.Initial))}))
+		add("Toggle terminal on "+ref, "T", cli("machine.state.edit", core.MachineStateEditIn{State: ref, Terminal: boolPtr(!deref(r.state.Terminal))}))
+		add("Delete state "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "state", Yes: true}))
+		add("Copy "+ref, "y", "")
+	case lcTransition:
+		add("Delete transition "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "transition", Yes: true}))
+		add("Copy "+ref, "y", "")
+	}
+	return out
+}
+
+// rulesCommands are the Rules tab's verbs for the rule under its cursor.
+func (m *Model) rulesCommands() []palCmd {
+	rows := m.ruleRows()
+	ref, cli := m.selRef(), m.cliLine
+	out := []palCmd{{"Add a rule to " + ref, "n", wsDomain, cli("rule.add", core.RuleAddIn{Object: ref, Expression: "<CEL>", Message: "<text>"})}}
+	if m.ruleRow < len(rows) && rows[m.ruleRow] != nil {
+		id := rows[m.ruleRow].ID
+		out = append(out,
+			palCmd{"Add a test case to " + id, "c", wsDomain, cli("rule.case.add", core.RuleCaseAddIn{Rule: id, Payload: "{…}", Expect: "pass"})},
+			palCmd{"Run " + id + "'s tests", "t", wsDomain, cli("rule.test", core.RuleTestIn{Rule: id})},
+			palCmd{"Delete rule " + id, "d", wsDomain, cli("rm", core.RmIn{Ref: id, Kind: "rule", Yes: true})},
+			palCmd{"Copy " + id, "y", wsDomain, ""})
+	}
+	return out
+}
 
 // paletteElements are the model's elements, each a jump to Domain.
 func (m *Model) paletteElements() []palItem {

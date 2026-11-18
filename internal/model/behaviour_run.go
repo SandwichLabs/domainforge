@@ -36,6 +36,17 @@ const (
 	EnforceDocs = "docs"
 )
 
+// ObjectRuleEnforcement is how far generated artefacts enforce an
+// object's rule with this expression: an x- extension when it has one,
+// documentation only when it has none. (Only field constraints are
+// native.)
+func ObjectRuleEnforcement(expression string) string {
+	if expression == "" {
+		return EnforceDocs
+	}
+	return EnforceExtension
+}
+
 // Enforcements lists the enforcement classes.
 func Enforcements() []string { return []string{EnforceNative, EnforceExtension, EnforceDocs} }
 
@@ -163,16 +174,13 @@ func ruleInfo(p *Project, r *Resolution, sc *Scope, c *Context, o *Object, rl *R
 	info := RuleInfo{
 		ID: rl.ID, Target: "object " + c.Name + "." + o.Name, Severity: rl.Severity, Expression: rl.Expression,
 		Message: rl.Message, Requirements: slices.Clone(rl.Requirements), Tests: len(rl.Tests),
-		URI: RuleURI(p, c, o, rl), File: ObjectFile(c, o), Enforcement: EnforceExtension,
+		URI: RuleURI(p, c, o, rl), File: ObjectFile(c, o), Enforcement: ObjectRuleEnforcement(rl.Expression),
 	}
 	if info.Severity == "" {
 		info.Severity = "error"
 	}
 	if info.Requirements == nil {
 		info.Requirements = []string{}
-	}
-	if rl.Expression == "" {
-		info.Enforcement = EnforceDocs
 	}
 	info.Kind = RuleKindCrossField
 	if o.Kind == KindAggregate {

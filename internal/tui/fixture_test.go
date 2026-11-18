@@ -66,10 +66,16 @@ const (
 // is read-only, so every test opens the same file); TestMain removes it.
 var fixtureDir string
 
+// tempDirs are other directories built once per test binary (the smoke
+// test's binary); TestMain removes them too.
+var tempDirs []string
+
 func TestMain(m *testing.M) {
 	code := m.Run()
-	if fixtureDir != "" {
-		_ = os.RemoveAll(fixtureDir)
+	for _, d := range append(tempDirs, fixtureDir) {
+		if d != "" {
+			_ = os.RemoveAll(d)
+		}
 	}
 	os.Exit(code)
 }

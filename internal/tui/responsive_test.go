@@ -1,0 +1,107 @@
+//go:build !js
+
+package tui
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// Every workspace, with its overlays and inline forms, draws exactly
+// w×h at every size from the minimum up: the frame never breaks. Below
+// the minimum the screen asks for more room, and input does nothing but
+// quit.
+func TestResponsive_EveryWorkspaceFitsEverySize(t *testing.T) {
+	o, _ := withDB(t, dbKeyword)
+	states := []struct {
+		name    string
+		project string
+		opts    []opt
+		drive   func(h *harness)
+	}{
+		{"projects-empty", "", nil, func(*harness) {}},
+		{"init-form", "", nil, func(h *harness) { h.press("n"); h.typ("Shop") }},
+		{"domain", "checkout", nil, func(*harness) {}},
+		{"fields", "checkout", nil, orderFields},
+		{"lifecycle-form", "checkout", nil, func(h *harness) { orderFields(h); h.press("f", ">", "n") }},
+		{"rules", "checkout", nil, func(h *harness) { orderFields(h); h.press("f", "]") }},
+		{"rule-form", "checkout", nil, func(h *harness) { orderFields(h); h.press("f", "]", "n") }},
+		{"schema", "checkout", []opt{o}, func(h *harness) { h.selectObject("Ordering", "Order"); h.press("s") }},
+		{"flows", "checkout", nil, func(h *harness) { h.press("g", "f") }},
+		{"rules-ws", "checkout", nil, func(h *harness) { h.press("g", "r") }},
+		{"projects", "checkout", nil, func(h *harness) { h.press("g", "p") }},
+		{"generate", "checkout", nil, genDiff},
+		{"help", "checkout", nil, func(h *harness) { h.press("?") }},
+		{"palette", "checkout", nil, func(h *harness) { h.press(":") }},
+		{"problems", "checkout", nil, func(h *harness) { h.press("!") }},
+		{"confirm", "checkout", nil, func(h *harness) { h.selectObject("Ordering", "Money"); h.press("d") }},
+	}
+	sizes := [][2]int{{40, 10}, {44, 12}, {52, 16}, {60, 18}, {70, 20}, {79, 23}, {79, 30}, {80, 23}, {80, 24}, {100, 30}, {119, 35}, {120, 29}, {120, 36}, {160, 48}, {200, 60}}
+	for _, s := range states {
+		t.Run(s.name, func(t *testing.T) {
+			h := newHarness(t, s.project, 120, 36, s.opts...)
+			s.drive(h)
+			for _, sz := range sizes {
+				h.send(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+				f := h.frame() // checks w×h
+				assert.NotContains(t, f, "Enlarge the terminal", "%d×%d", sz[0], sz[1])
+			}
+			for _, sz := range [][2]int{{39, 10}, {40, 9}, {20, 5}, {1, 1}} {
+				h.send(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+				f := h.frame()
+				if sz[0] >= 20 {
+					assert.Contains(t, strings.ReplaceAll(f, "\n", " "), "Enlarge the terminal", "%d×%d", sz[0], sz[1])
+				}
+			}
+		})
+	}
+}
+
+func TestResponsive_TooSmallIgnoresInputButQuit(t *testing.T) {
+	h := newHarness(t, "checkout", 39, 10)
+	assert.Contains(t, h.frame(), "Enlarge the terminal (40×10 minimum)")
+	h.press("2", "n", "d", "}")
+	assert.Nil(t, h.m.form)
+	assert.Nil(t, h.m.confirm)
+	assert.Equal(t, wsDomain, h.m.ws)
+	h.press("q")
+	assert.True(t, h.quit)
+}
+
+// The layout bands of the brief: full from 120 columns (command log
+// shown from 30 rows), narrow at 80–119 (left stack 28, short tab
+// labels, log hidden), single pane under 80×24.
+func TestResponsive_Bands(t *testing.T) {
+	for _, tc := range []struct {
+		w, h          int
+		single, log   bool
+		left          int
+		shortTabLabel bool
+	}{
+		{120, 36, false, true, 42, false},
+		{150, 40, false, true, 48, false},
+		{120, 29, false, false, 42, false},
+		{119, 36, false, false, 28, true},
+		{80, 24, false, false, 28, true},
+		{79, 24, true, false, 0, true},
+		{100, 23, true, false, 0, true},
+	} {
+		t.Run(fmt.Sprintf("%dx%d", tc.w, tc.h), func(t *testing.T) {
+			h := newHarness(t, "checkout", tc.w, tc.h)
+			orderFields(h)
+			require.Equal(t, tc.single, h.m.single())
+			assert.Equal(t, tc.log, h.m.logShown() && !h.m.single())
+			f := h.frame()
+			assert.Equal(t, tc.log, strings.Contains(f, "Command log"))
+			if !tc.single {
+				assert.Equal(t, tc.left, h.m.leftWidth(tc.w))
+			}
+			assert.Equal(t, tc.shortTabLabel, strings.Contains(f, " Info "), f)
+		})
+	}
+}

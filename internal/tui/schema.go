@@ -343,6 +343,11 @@ func (m *Model) waitResults(msg tea.Msg) bool {
 		return m.genWait(msg)
 	}
 	s := &m.sch
+	if c, ok := msg.(tea.MouseClickMsg); ok {
+		// A click on a result picks it: it waits for the current query's.
+		ms := c.Mouse()
+		return m.ws == wsSchema && s.stale() && m.mouseOK() && m.rects[sSearch].has(ms.X, ms.Y)
+	}
 	k, ok := msg.(tea.KeyPressMsg)
 	if !ok || m.ws != wsSchema || m.form != nil || m.confirm != nil || m.overlay != overlayNone || s.editing || s.propEd || !s.stale() {
 		return false

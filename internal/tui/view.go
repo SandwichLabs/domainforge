@@ -50,12 +50,13 @@ const logHeight = 4
 
 func (m *Model) frame() []string {
 	w, h := m.w, m.h
-	if w < 30 || h < 8 {
-		lines := blank(w, h)
-		lines[0] = fit(m.st.warning.Render(m.g.text(m.g.warn+" The terminal is too small: DomainForge needs 80×24")), w, m.g.ellipsis)
-		return lines
+	m.hits, m.tabSpans, m.wsSpans, m.countsX = nil, nil, nil, 0
+	m.rects = [5]rect{}
+	if m.tooSmall() {
+		return m.enlarge(w, h)
 	}
 	lines := []string{m.header(w), m.wsTabs(w)}
+	m.frameHits()
 	logH := 0
 	if m.logShown() && !m.single() {
 		logH = logHeight
@@ -79,6 +80,31 @@ func (m *Model) frame() []string {
 	lines = m.overlays(lines, w, h)
 	if len(lines) > h {
 		lines = lines[:h]
+	}
+	return lines
+}
+
+// Below the minimum size the frame cannot be drawn without breaking:
+// the screen asks for more room instead.
+const minW, minH = 40, 10
+
+func (m *Model) tooSmall() bool { return m.w < minW || m.h < minH }
+
+// enlarge is the too-small screen: the request, centered.
+func (m *Model) enlarge(w, h int) []string {
+	lines := blank(w, h)
+	msg := []string{"Enlarge the terminal", fmt.Sprintf("(%d%s%d minimum)", minW, m.g.times, minH)}
+	if w >= 38 {
+		msg = []string{fmt.Sprintf("Enlarge the terminal (%d%s%d minimum)", minW, m.g.times, minH)}
+	}
+	top := max((h-len(msg))/2, 0)
+	for i, l := range msg {
+		if top+i >= h {
+			break
+		}
+		l = fit(l, w, m.g.ellipsis)
+		left := max((w-width(strings.TrimRight(l, " ")))/2, 0)
+		lines[top+i] = fit(pad(left)+m.st.warning.Render(strings.TrimRight(l, " ")), w, "")
 	}
 	return lines
 }
@@ -121,6 +147,9 @@ func (m *Model) header(w int) string {
 		errs = st.er.Render(g.errG + " " + strconv.Itoa(m.snap.errors))
 	}
 	right := warn + "  " + errs + " "
+	if width(left)+width(right) < w {
+		m.countsX = w - width(right)
+	}
 	if m.ws == wsSchema {
 		if chip := m.schemaChip(); chip != "" {
 			right = chip + "  " + right
@@ -132,15 +161,22 @@ func (m *Model) header(w int) string {
 // wsTabs is the workspace tab row.
 func (m *Model) wsTabs(w int) string {
 	parts := []string{" "}
+	var labels []string
 	for i, n := range workspaceNames {
 		if m.single() && w < 64 {
 			n = n[:min(4, len(n))]
 		}
 		label := " " + n + " "
+		labels = append(labels, label)
 		if i == m.ws {
 			parts = append(parts, m.st.activeTab.Render(label))
 		} else {
 			parts = append(parts, m.st.muted.Render(label))
+		}
+	}
+	for _, sp := range spans(2, labels, 1) {
+		if sp[1] <= w {
+			m.wsSpans = append(m.wsSpans, sp)
 		}
 	}
 	return fit(strings.Join(parts, " "), w, m.g.ellipsis)
@@ -177,6 +213,7 @@ func (m *Model) domainBody(w, h, y int) []string {
 		return m.stateBody(w, h)
 	}
 	m.rects = [5]rect{}
+	defer m.domainHits()
 	full := m.single() || m.screen == screenFull
 	if full {
 		if m.focus == focusMain {
@@ -532,13 +569,18 @@ func (m *Model) placeholder(w, h int) []string {
 	var lines []string
 	switch m.ws {
 	case wsFlows:
-		lines = []string{" " + st.bold.Render("CLI and MCP only in v1: domainforge machine "+g.ellipsis+" and domainforge flow "+g.ellipsis), "",
+		lines = []string{" " + st.bold.Render("The Flows workspace is CLI and MCP only in v1: domainforge machine "+g.ellipsis+", domainforge flow "+g.ellipsis), "",
+			" " + st.text.Render("An object's lifecycle is edited in Domain "+g.arrow+" the object "+g.arrow+" Lifecycle (f):"),
+			" " + st.muted.Render("n adds a lifecycle, a state or a transition; I and T mark initial and terminal; d removes."),
+			"",
 			" " + st.muted.Render("Machines: domainforge machine list, machine show, machine analyze, machine simulate."),
-			" " + st.muted.Render("Flows: domainforge flow list, flow show, flow step add."),
-			" " + st.muted.Render("An object's lifecycle is shown read-only in Domain "+g.arrow+" Lifecycle.")}
+			" " + st.muted.Render("Flows: domainforge flow list, flow show, flow step add.")}
 	case wsRules:
-		lines = []string{" " + st.bold.Render("CLI and MCP only in v1: domainforge rule "+g.ellipsis), "",
-			" " + st.muted.Render("domainforge rule list, rule show, rule add, rule test.")}
+		lines = []string{" " + st.bold.Render("The Rules workspace is CLI and MCP only in v1: domainforge rule "+g.ellipsis), "",
+			" " + st.text.Render("An object's rules are edited in Domain "+g.arrow+" the object "+g.arrow+" Rules:"),
+			" " + st.muted.Render("n adds a rule, c a test case, t runs the rule's tests, d removes."),
+			"",
+			" " + st.muted.Render("domainforge rule list, rule show, rule add, rule case add, rule test.")}
 	}
 	lines = append(lines, "", " "+st.muted.Render("{ } or g + letter switches workspace; g d returns to Domain."))
 	return panel{title: " " + name + " ", lines: lines, focused: true}.render(st, g, w, h)
@@ -629,13 +671,19 @@ func (m *Model) mainHeader(kind string, iw int) (string, string) {
 	}
 	tabs := render(m.w < 120)
 	row := strings.Join(tabs, " ")
+	m.tabSpans = spans(0, tabs, 1)
 	if width(row)+2 > iw {
+		// Short labels, side by side: each already has a space either side.
 		tabs = render(true)
-		row = strings.Join(tabs, " ")
+		row = strings.Join(tabs, "")
+		m.tabSpans = spans(0, tabs, 0)
 	}
 	if width(row)+2 > iw {
 		// Overflow tabs collapse: keep the active one.
 		row = st.muted.Render(g.ellipsis) + tabs[m.curTab()] + st.muted.Render(g.ellipsis)
+		m.tabSpans = make([][2]int, len(tabs))
+		e := width(g.ellipsis)
+		m.tabSpans[m.curTab()] = [2]int{e, e + width(tabs[m.curTab()])}
 	}
 	return " " + fitStyled(left, iw-1, g.ellipsis), " " + row
 }
@@ -654,6 +702,7 @@ func (m *Model) strip(kind string, iw int) []string {
 			}
 		}
 	}
+	add(m.focusedBehaviourProblems()) // the row under the cursor first
 	add(m.opProbs)
 	if d, ok := m.details[m.selKey()]; ok {
 		add(d.problems)
@@ -724,7 +773,9 @@ func (m *Model) tabContent(kind string, iw, ih int) []string {
 	case "object/Relations":
 		lines = m.objectRelations()
 	case "object/Lifecycle":
-		lines = m.lifecycle()
+		return m.lifecycleTab(iw, ih)
+	case "object/Rules":
+		return m.rulesTab(iw, ih)
 	case "object/Trace":
 		return m.objectTrace(iw, ih)
 	case "object/Source":
@@ -828,57 +879,6 @@ func (m *Model) objectRelations() []string {
 		lines = append(lines, "   "+st.muted.Render(g.arrow)+" "+st.link.Render(oneLine(r.From))+st.muted.Render("  "+oneLine(r.Text)))
 	}
 	return lines
-}
-
-// lifecycle lists the object's machines read-only: initial ▸, terminal
-// ◉, guarded λ.
-func (m *Model) lifecycle() []string {
-	st, g := m.st, m.g
-	_, o := m.selObject()
-	if len(o.Machines) == 0 {
-		return []string{" " + st.muted.Render("No lifecycle. Add one on the command line: domainforge machine add "+m.selRef()+" lifecycle --field status")}
-	}
-	var lines []string
-	for _, mc := range o.Machines {
-		head := " " + st.bold.Render(oneLine(mc.Name))
-		if f := deref(mc.Field); f != "" {
-			head += st.muted.Render("  field " + f)
-		}
-		if d := deref(mc.Description); d != "" {
-			head += st.muted.Render("  " + g.dot + " " + d)
-		}
-		lines = append(lines, head, " "+st.muted.Render("States"))
-		for _, s := range mc.States {
-			mark := "  "
-			switch {
-			case deref(s.Initial):
-				mark = st.accent.Render(g.initial) + " "
-			case deref(s.Terminal):
-				mark = st.success.Render(g.terminal) + " "
-			}
-			line := "   " + mark + st.text.Render(oneLine(s.Name))
-			if deref(s.Initial) {
-				line += st.muted.Render("  initial")
-			}
-			if deref(s.Terminal) {
-				line += st.muted.Render("  terminal")
-			}
-			lines = append(lines, line)
-		}
-		lines = append(lines, " "+st.muted.Render("Transitions"))
-		for _, t := range mc.Transitions {
-			line := "   " + st.text.Render(oneLine(t.From+" "+g.arrow+" "+t.To)) + st.muted.Render("  on ") + st.warning.Render(oneLine(t.Event))
-			if c := deref(t.Command); c != "" {
-				line += st.muted.Render("  (" + oneLine(c) + ")")
-			}
-			if gd := deref(t.Guard); gd != "" {
-				line += "  " + st.accent.Render(g.guard) + " " + st.text.Render(oneLine(gd))
-			}
-			lines = append(lines, line)
-		}
-		lines = append(lines, "")
-	}
-	return append(lines, " "+st.muted.Render("Read-only here: the Flows workspace is CLI only in v1 (domainforge machine "+g.ellipsis+")."))
 }
 
 func (m *Model) source() []string {
@@ -1354,6 +1354,10 @@ func (m *Model) hints() [][2]string {
 				h = append(h, [2]string{"E", "$EDITOR"})
 			case "Trace":
 				h = [][2]string{{"[ ]", "tabs"}, {"j/k", "select"}, {"enter", "open in Generate"}}
+			case "Lifecycle":
+				h = [][2]string{{"n", "add"}, {"enter", "transition"}, {"I/T", "initial/terminal"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
+			case "Rules":
+				h = [][2]string{{"n", "add rule"}, {"c", "test case"}, {"t", "run tests"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
 			}
 			return append(h, [2]string{"esc", back}, [2]string{"u", "undo"}, [2]string{":", "palette"})
 		}
@@ -1466,7 +1470,16 @@ func (m *Model) helpLines() []string {
 	lines = append(lines, section("Domain", m.keys.domainHelp(), "")...)
 	lines = append(lines, " "+st.bold.Render("Fields table")+st.muted.Render("  (enter on an object, Fields tab)"),
 		"   "+st.text.Render("n adds a row, e or enter edits a cell, tab moves between cells, space toggles Req,"),
-		"   "+st.text.Render(". marks a field custom, E edits its description, d deletes, r renames"), "")
+		"   "+st.text.Render(". marks a field custom, E edits its description, d deletes, r renames"), "",
+		" "+st.bold.Render("Lifecycle tab")+st.muted.Render("  (f on an object)"),
+		"   "+st.text.Render("n adds a lifecycle, a state (on a state row) or a transition (on a transition row:"),
+		"   "+st.text.Render(m.g.text("From → To on Event if guard). enter on a state adds a transition from it. From is")),
+		"   "+st.text.Render("that state, else the initial one; To is empty until chosen. on picks an event of the"),
+		"   "+st.text.Render("context (recent first); a new one needs its + create new row, then it becomes an"),
+		"   "+st.text.Render("event object. I/T mark a state initial/terminal, d removes, y copies the reference"), "",
+		" "+st.bold.Render("Rules tab")+st.muted.Render("  (the tab after Lifecycle)"),
+		"   "+st.text.Render("n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,"),
+		"   "+st.text.Render("d removes, y copies its ID"), "")
 	lines = append(lines, m.schemaHelp()...)
 	lines = append(lines, m.genHelp()...)
 	lines = append(lines, " "+st.bold.Render("Palette, problems, undo"),
@@ -1477,78 +1490,4 @@ func (m *Model) helpLines() []string {
 	lines = append(lines, " "+st.muted.Render("Every change is written at once and shows its CLI command in the log (@)."),
 		" "+st.muted.Render("Mouse: click to focus, wheel to scroll; shift+drag selects text in most terminals."))
 	return lines
-}
-
-// onClick focuses the panel or tab under the pointer.
-func (m *Model) onClick(ms tea.Mouse) tea.Cmd {
-	if ms.Button != tea.MouseLeft || !m.mouseOK() {
-		return nil
-	}
-	if ms.Y == 0 && ms.X >= m.w-16 {
-		// The header's counts open the problems.
-		m.overlay, m.ovScroll, m.ovCursor = overlayProblems, 0, 0
-		return nil
-	}
-	if ms.Y == 1 {
-		x := 1
-		for i, n := range workspaceNames {
-			w := len(n) + 2
-			if ms.X >= x && ms.X < x+w {
-				m.ws = i
-				return nil
-			}
-			x += w + 1
-		}
-		return nil
-	}
-	if m.ws != wsDomain || m.snap.state != stateReady {
-		return nil
-	}
-	for p, r := range m.rects {
-		if r.w == 0 || !r.has(ms.X, ms.Y) {
-			continue
-		}
-		if p != focusMain {
-			row := ms.Y - r.y - 1
-			if row >= 0 && row < r.h-2 && m.lists[p].offset+row < len(m.names(p)) {
-				m.lists[p].cursor = m.lists[p].offset + row
-			}
-		}
-		return m.focusPanel(p)
-	}
-	return nil
-}
-
-// mouseOK reports whether the mouse may move focus: only in NORMAL mode
-// with no overlay or pending prefix.
-func (m *Model) mouseOK() bool {
-	return m.mode() == modeNormal && m.overlay == overlayNone && !m.pendingG
-}
-
-// onWheel scrolls the list or pane under the pointer.
-func (m *Model) onWheel(ms tea.Mouse) tea.Cmd {
-	if !m.mouseOK() || m.ws != wsDomain || m.snap.state != stateReady {
-		return nil
-	}
-	d := 1
-	if ms.Button == tea.MouseWheelUp {
-		d = -1
-	}
-	for p, r := range m.rects {
-		if r.w == 0 || !r.has(ms.X, ms.Y) {
-			continue
-		}
-		if p == focusMain {
-			if m.inFields() {
-				_, o := m.selObject()
-				m.fieldRow = min(max(m.fieldRow+d, 0), max(len(o.Fields)-1, 0))
-			} else {
-				m.scroll = max(m.scroll+d, 0)
-			}
-			return nil
-		}
-		m.focus = p
-		return m.moveCursor(d)
-	}
-	return nil
 }

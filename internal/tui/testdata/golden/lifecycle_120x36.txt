@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
-│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Trace   Source                │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] Objects · Ordering ───────── 9/10 ╮│ lifecycle  field status  · An order from checkout to delivery.             │
 │  ◆ Customer                      ⇄  AR ││ States                                                                     │
@@ -13,18 +13,18 @@
 │  ↯ OrderPlaced                      EV ││   ◉ Delivered  terminal                                                    │
 │  ↯ OrderRefunded                    EV ││   ◉ Cancelled  terminal                                                    │
 │  ↯ OrderShipped                     EV ││   ◉ Refunded  terminal                                                     │
-│▸ ◆ Order                         ⇄  AR ││ Transitions                                                                │
-│  ↯ PaymentReceived                  EV ││   Draft → Placed  on OrderPlaced  (place)                                  │
+│▸ ◆ Order                         ⇄  AR ││   + add a state (n)                                                        │
+│  ↯ PaymentReceived                  EV ││ Transitions                                                                │
+│                                        ││   Draft → Placed  on OrderPlaced  (place)                                  │
 │                                        ││   Placed → Paid  on PaymentReceived  (pay)  λ event.amount == total        │
 │                                        ││   Paid → Shipped  on OrderShipped  (ship)                                  │
 │                                        ││   Shipped → Delivered  on OrderDelivered  (deliver)                        │
-│                                        ││   Draft → Cancelled  on OrderCancelled  (cancel)                           │
-╰────────────────────────────────────────╯│   Placed → Cancelled  on OrderCancelled  (cancel)                          │
-╭─ [3] Language ──────────────────── 1/3 ╮│   Paid → Refunded  on OrderRefunded  (refund)                              │
-│▸ Order                         used 1× ││                                                                            │
-│  Customer                      used 2× ││ Read-only here: the Flows workspace is CLI only in v1 (domainforge machine…│
+╰────────────────────────────────────────╯│   Draft → Cancelled  on OrderCancelled  (cancel)                           │
+╭─ [3] Language ──────────────────── 1/3 ╮│   Placed → Cancelled  on OrderCancelled  (cancel)                          │
+│▸ Order                         used 1× ││   Paid → Refunded  on OrderRefunded  (refund)                              │
+│  Customer                      used 2× ││   + add a transition (n)                                                   │
 │  Payment                       used 1× ││                                                                            │
-╰────────────────────────────────────────╯│                                                                            │
+╰────────────────────────────────────────╯│ n add · enter transition from state · I/T marks · d remove · y copy        │
 ╭─ [4] Requirements ──────────────── 1/2 ╮│                                                                            │
 │▸ REQ-001 Place an order              ~ ││                                                                            │
 │  REQ-002 Pay for an order            · ││                                                                            │
@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   [ ] tabs  j/k scroll  esc back  u undo  : palette                                                     ? help 
+  NORMAL   n add  enter transition  I/T initial/terminal  d remove  j/k select  [ ] tabs  esc back  u undo       ? help 

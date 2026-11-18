@@ -163,6 +163,14 @@ type Model struct {
 	fieldRow int
 	fieldCol int
 	fieldSel selection // the field under the cursor, kept across reloads
+	// The Lifecycle and Rules tabs' cursors, and the rows they are on by
+	// identity (lcRow.key, ruleKey), kept across reloads.
+	lcRow, ruleRow int
+	lcSel, ruleSel string
+	ruleRuns       map[string]ruleRun // the last test run of each rule
+	// recentEvents are the events transitions were added with this
+	// session, latest first: the event picker lists them first.
+	recentEvents []string
 
 	screen  int
 	logPref int // 0 by size, 1 shown, 2 hidden
@@ -222,6 +230,13 @@ type Model struct {
 	jumping bool
 	started bool
 	rects   [5]rect
+	// The clickable boxes of the frame (mouse.go), recorded as it is laid
+	// out: hits, the main pane's tab spans, the workspace tabs' spans and
+	// where the header's counts start.
+	hits     []hit
+	tabSpans [][2]int
+	wsSpans  [][2]int
+	countsX  int
 }
 
 type rect struct{ x, y, w, h int }
@@ -479,19 +494,24 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			return m, msg.then(m)
 		}
 		return m, m.loadCmd()
-	case tea.PasteMsg, tea.MouseClickMsg, tea.KeyPressMsg:
+	case tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.KeyPressMsg:
 		if m.mustHold(msg) {
 			return m, m.hold(msg)
 		}
 		return m, m.dispatch(msg)
-	case tea.MouseWheelMsg:
-		return m, m.onWheel(msg.Mouse())
 	}
 	return m, nil
 }
 
 // dispatch handles one input event: a key, a paste or a click.
 func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
+	if m.w > 0 && m.tooSmall() {
+		// Nothing is shown to act on: only quitting works.
+		if k, ok := msg.(tea.KeyPressMsg); ok && (k.String() == "ctrl+c" || (k.String() == "q" && m.immediate(k))) {
+			return m.quit()
+		}
+		return nil
+	}
 	switch msg := msg.(type) {
 	case tea.PasteMsg:
 		if m.pal != nil {
@@ -511,6 +531,8 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		return nil
 	case tea.MouseClickMsg:
 		return m.onClick(msg.Mouse())
+	case tea.MouseWheelMsg:
+		return m.onWheel(msg.Mouse())
 	case tea.KeyPressMsg:
 		return m.onKey(msg)
 	}
@@ -524,8 +546,12 @@ func (m *Model) mustHold(msg tea.Msg) bool {
 	return (m.gated() || len(m.keybuf) > 0 || m.waitResults(msg)) && !m.immediate(msg)
 }
 
-// maxHeld caps the input held while busy.
-const maxHeld = 256
+// maxHeld caps the input held while busy; maxWheelHeld the wheel notches
+// among it.
+const (
+	maxHeld      = 256
+	maxWheelHeld = 16
+)
 
 // gated reports whether input waits: a write or dry run is in flight, or
 // the reload after a write has not arrived (keys must see its result).
@@ -552,6 +578,19 @@ func (m *Model) immediate(msg tea.Msg) bool {
 // hold queues an input event while busy. Past maxHeld the whole queue is
 // dropped: replaying part of it could do something else entirely.
 func (m *Model) hold(msg tea.Msg) tea.Cmd {
+	if _, ok := msg.(tea.MouseWheelMsg); ok {
+		// A wheel flood never pushes typed keys out: past maxWheelHeld
+		// notches (or a full buffer) the wheel alone is dropped.
+		wheels := 0
+		for _, h := range m.keybuf {
+			if _, ok := h.(tea.MouseWheelMsg); ok {
+				wheels++
+			}
+		}
+		if wheels >= maxWheelHeld || len(m.keybuf) >= maxHeld {
+			return nil
+		}
+	}
 	if len(m.keybuf) >= maxHeld {
 		m.keybuf = nil
 		return m.say("Input dropped while busy")

@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Objects · Ordering ───────── 9/10 ╮│ lifecycle  field status  · An order from checkout to delivery.             │
+│  ◆ Customer                      ⇄  AR ││ States                                                                     │
+│  ○ Money                         ⇄  VO ││   ▸ Draft  initial                                                         │
+│  ↯ OrderCancelled                   EV ││     Placed                                                                 │
+│  ↯ OrderDelivered                   EV ││     Paid                                                                   │
+│  ● OrderLine                     ⇄   E ││     Shipped                                                                │
+│  ↯ OrderPlaced                      EV ││   ◉ Delivered  terminal                                                    │
+│  ↯ OrderRefunded                    EV ││   ◉ Cancelled  terminal                                                    │
+│  ↯ OrderShipped                     EV ││   ◉ Refunded  terminal                                                     │
+│▸ ◆ Order                         ⇄  AR ││   State OnHold        initial [ ]  space toggles  terminal [ ]             │
+│  ↯ PaymentReceived                  EV ││   tab next · space toggles · enter add · esc cancel                        │
+│                                        ││ Transitions                                                                │
+│                                        ││   Draft → Placed  on OrderPlaced  (place)                                  │
+│                                        ││   Placed → Paid  on PaymentReceived  (pay)  λ event.amount == total        │
+│                                        ││   Paid → Shipped  on OrderShipped  (ship)                                  │
+╰────────────────────────────────────────╯│   Shipped → Delivered  on OrderDelivered  (deliver)                        │
+╭─ [3] Language ──────────────────── 1/3 ╮│   Draft → Cancelled  on OrderCancelled  (cancel)                           │
+│▸ Order                         used 1× ││   Placed → Cancelled  on OrderCancelled  (cancel)                          │
+│  Customer                      used 2× ││   Paid → Refunded  on OrderRefunded  (refund)                              │
+│  Payment                       used 1× ││   + add a transition (n)                                                   │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Requirements ──────────────── 1/2 ╮│                                                                            │
+│▸ REQ-001 Place an order              ~ ││                                                                            │
+│  REQ-002 Pay for an order            · ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                                                                    ? help 

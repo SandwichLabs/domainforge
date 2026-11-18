@@ -35,9 +35,11 @@ It is one Go core behind four front ends:
 > trace` maps any generated line back to the model element it came from.
 > `examples/checkout/gen/` is the example's output.
 >
-> Phase 6 (the TUI) is under way: the frame and the Domain, Schema and
-> Generate workspaces, the command palette, the problems panel and undo
-> are built (below); responsive polish and a pty journey test come next.
+> Phase 6 (the TUI) is built: the Domain, Schema and Generate workspaces
+> (an object's lifecycle and rules editable in its tabs), the command
+> palette, the problems panel, undo, responsive layouts, four themes and
+> the mouse (below). Its exit test, `task tui:smoke`, drives the real
+> binary in a pseudo-terminal through the core journey.
 
 ## Build
 
@@ -46,6 +48,7 @@ You need Go 1.27.4+ and [Task](https://taskfile.dev). Linux and macOS only.
 ```sh
 task build                 # dist/domainforge (cgo-free)
 task wasm:smoke            # dist/domainforge.wasm, run as a browser would
+task tui:smoke             # the TUI journey, keyboard only, in a pseudo-terminal
 task check                 # everything CI runs
 ```
 
@@ -200,10 +203,13 @@ bottom.
 The Domain workspace lists `[1]` Contexts, `[2]` Objects of the selected
 context (◆ aggregate, ● entity, ○ value object, ↯ event, ⚙ service; ⇄ when
 mapped to schema.org), `[3]` Language and `[4]` Requirements. An object's
-tabs are Overview, Fields (an editable table), Relations, Lifecycle
-(read-only), Trace (the requirements it realises, the object, and every
-generated line that comes from it; `enter` opens one in Generate's
-Preview) and Source (its YAML). Every change goes through
+tabs are Overview, Fields (an editable table), Relations, Lifecycle (its
+state machine: states and transitions, editable), Rules (its rules and
+their test cases, editable; `t` runs the tests), Trace (the requirements
+it realises, the object, and every generated line that comes from it;
+`enter` opens one in Generate's Preview) and Source (its YAML). The tab
+last used for each kind of item is kept for the session, in every
+workspace. Every change goes through
 the same core operation the CLI runs, is written at once (quitting never
 loses work), and the command log (`@`) shows its command line, such as
 `domainforge object field add Ordering.Order placedAt datetime` (with
@@ -212,8 +218,30 @@ is in flight, keys wait (the header says "busy") and replay in order when
 it lands, so typing ahead is safe. A file changed on disk
 reloads by itself; with a form open a banner offers `ctrl+l` (reload,
 dropping the form), and saving over the changed file asks first. Outside a
-project it opens on Projects, where `n` creates one. Projects, Flows and
-Rules are CLI and MCP only in v1.
+project it opens on Projects, where `n` creates one. The Projects, Flows
+and Rules workspaces are CLI and MCP only in v1 (they say which commands
+to use); an object's lifecycle and rules are edited in its tabs.
+
+The core journey, keyboard only (what `task tui:smoke` runs):
+
+1. In an empty directory: `n`, a name, `enter` `enter` creates the project.
+2. `n` in `[1]` adds a context; `2` `n` an aggregate (`Order`); `enter`
+   opens its Fields table, where `n`, a name, `tab`, a type, `enter` adds
+   each field.
+3. `s` opens Schema searching for its type; `/` edits the query; `m` on
+   `Order` maps the object and opens the mapping view, where `space`
+   accepts a field's suggested property; `esc` goes back.
+4. `f` opens the Lifecycle tab: `n` on each add row adds the lifecycle
+   (on the status field), a state (`tab`, `space` marks it terminal) or a
+   transition, written `From ‹Placed› → To ‹Paid› on OrderPaid if …` (a
+   new event becomes an event object).
+5. `]` to Rules: `n` adds a rule (a CEL expression and a message), `c` a
+   test case (a payload and pass or fail), `t` runs its tests.
+6. `g o`: Generate runs a dry run; `w` writes the files.
+7. Back in Domain (`g d`, `esc` to the list), `t` lists the object's
+   generated lines; `enter` opens one in Generate, `t` traces it, `enter`
+   goes back to its element.
+8. `q` quits.
 
 | Key | Action |
 |---|---|
@@ -226,6 +254,8 @@ Rules are CLI and MCP only in v1.
 | `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
 | `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
+| `f`, Lifecycle tab | open an object's lifecycle; `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `I`/`T` mark a state initial or terminal, `d` removes, `y` copies the reference |
+| Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` removes |
 | `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; `enter` runs or goes, `tab` previews |
 | `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
 | `!`, `@`, `+`, `R` | problems panel (`enter` goes to the source, `.` applies a quick fix, `f` filters by severity), command log, screen mode (normal, half, full), reload |
@@ -257,14 +287,23 @@ downloads a database: without one it shows `domainforge db pull`.
 description; the Fields table's schema.org cell then suggests the mapped
 type's properties for the field.
 
-At 120×36 and up the full frame shows; from 80 columns the left stack
-narrows and the command log hides (`@` shows it); under 80×24 one pane
-fills the screen (`enter` swaps to the detail, `esc` back). `tui.theme`
-picks `dark`, `light`, `high-contrast` or `mono` (`auto` follows the
-terminal's background; `NO_COLOR` is mono), `tui.glyphs` `unicode` or
-`ascii` (`auto`: ASCII when the locale is not UTF-8 or `TERM` is `linux`
-or `dumb`), and `tui.mouse` turns off mouse capture (hold shift to select
-text with it on). Duplicate arrives later.
+At 120×36 and up the full frame shows (the command log from 30 rows); at
+80–119 columns the left stack is 28 columns, tab labels are short and the
+command log hides (`@` shows it); under 80 columns or 24 rows one pane
+fills the screen (`enter` swaps to the detail, `esc` back). Below 40×10
+the screen asks to be enlarged, and only `q` works. `tui.theme` picks
+`dark`, `light`, `high-contrast` or `mono` (`auto` follows the terminal's
+background; `NO_COLOR` is mono): every color reads on its ground and on
+the cursor row (text 4.5:1, signal colors 3:1 with a glyph beside them;
+high contrast 7:1 and 4.5:1). `tui.glyphs` is `unicode` or `ascii`
+(`auto`: ASCII when the locale is not UTF-8 or `TERM` is `linux` or
+`dumb`). With `tui.mouse` on (the default), a click focuses a panel, a row
+or a main-pane tab, the wheel scrolls what is under it, and the workspace
+tabs and the header's counts are clickable, in every workspace; hold
+shift and drag to select text (most terminals), or turn `tui.mouse` off.
+Inputs are the TUI's own, drawn without a blink timer, not `huh` forms:
+they edit a cell in place and keep the golden frames deterministic.
+Duplicate arrives later.
 
 The Generate workspace (`g o`) runs a dry run as soon as it opens (and
 again after any change): `[1]` Targets (enabled, output, up to date,
@@ -274,7 +313,8 @@ changed, `=` unchanged, `−` removed, with line counts) and `[3]` History
 output's Diff (unified; side by side from 140 columns), Preview (the whole
 file, numbered and highlighted), Trace (the model elements the line under
 the cursor comes from), Lint (the generators' findings) and Settings (the
-target's resolved settings, read-only here). A strip under the diff names
+target's resolved settings, read-only in v1: edit `gen:` in
+`domainforge.yaml` or use `gen enable`/`gen disable`). A strip under the diff names
 the source of the line under the cursor.
 
 | Generate key | Action |

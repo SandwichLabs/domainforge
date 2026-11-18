@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭─ Flows ────────────────────────────────────────────────────────────╮
+│ The Flows workspace is CLI and MCP only in v1: domainforge machine…│
+│                                                                    │
+│ An object's lifecycle is edited in Domain → the object → Lifecycle…│
+│ n adds a lifecycle, a state or a transition; I and T mark initial …│
+│                                                                    │
+│ Machines: domainforge machine list, machine show, machine analyze,…│
+│ Flows: domainforge flow list, flow show, flow step add.            │
+│                                                                    │
+│ { } or g + letter switches workspace; g d returns to Domain.       │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   { } workspace  g go-to  q quit                      ? help 

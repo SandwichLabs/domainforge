@@ -43,3 +43,6 @@ coverage.html
 .DS_Store
 tmp/
 /deploy/data/.wrangler/
+
+# Agent worktrees (Claude Code)
+/.claude/worktrees/

@@ -47,7 +47,7 @@ requirements:
       - 'Native field constraints are enforced: a JSON Schema validator and rule test agree on values around each bound; create, patch and response payloads validate as the API means them.'
   - id: REQ-009
     title: Terminal UI
-    status: accepted
+    status: done
     body: 'Phase 6, slices S7 to S10: a Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal: the Domain, Schema and Generate workspaces (outputs, diffs, trace and problems from the gen commands), a palette and help, responsive from 80x24, mono and ASCII modes.'
   - id: REQ-010
     title: Browser playground
@@ -104,9 +104,17 @@ requirements:
       - The command palette lists each command's key and CLI form, and u undoes the TUI's last write.
   - id: REQ-021
     title: TUI responsive layout, pty journey test and polish
-    status: accepted
-    body: 'Phase 6, slice S10: the responsive rules of the brief checked at every size (80-119 columns, single pane, + screen modes) across Domain, Schema and Generate, a journey test that drives the real binary in a pseudo-terminal, mouse support in Schema and Generate, Generate settings editing, and the polish S9 left open.'
+    status: done
+    body: 'Phase 6, slice S10: the responsive rules of the brief (full from 120 columns, narrow at 80-119, single pane under 80x24, an enlarge screen under 40x10) checked at every size across every workspace, four themes with WCAG contrast checked, the mouse in every workspace, an object lifecycle and rules editable in its tabs, and a journey test that drives the real binary in a pseudo-terminal (task tui:smoke). Generate settings editing moved to post-v1 work.'
     acceptance:
-      - 'A pty test runs domainforge tui on the checkout example: edit, generate, write, undo, quit, with the terminal restored.'
-      - Every workspace draws a full frame at 80x24, 120x36 and 200x60 and in single-pane mode, with no line wider than the terminal.
-      - Clicks focus panels and rows in Schema and Generate as they do in Domain.
+      - 'task tui:smoke runs the real binary in a pseudo-terminal, keyboard only, at 120x36 and 80x24: from an empty directory it creates a project, a context and an aggregate with fields, maps its schema.org type and accepts a suggestion, adds a lifecycle and a rule with a passing test, undoes and redoes, dry runs and writes the generated files, traces a line back to its element, and quits with the terminal restored; the files validate.'
+      - Every workspace draws a full frame at every size from 40x10 to 200x60, in single-pane mode and with overlays and inline forms open, with no line wider than the terminal; below 40x10 it asks to be enlarged.
+      - Clicks focus panels, rows and main tabs, and the wheel scrolls, in Domain, Schema and Generate; the workspace tabs and the header counts are clickable.
+      - Every theme role meets its WCAG contrast ratio on the ground and on the cursor row (TestThemes_Contrast).
+  - id: REQ-022
+    title: 'TUI after v1: Flows, Rules and Projects workspaces, settings editing'
+    status: draft
+    body: 'Post-v1 TUI work: a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open and create), editing Generate settings in place, a post-generate hook once gen has a hook setting, and Duplicate (D).'
+    acceptance:
+      - Each workspace edits through the same core operations as the CLI, with the command log, undo and the busy rule as in Domain.
+      - task tui:smoke covers each new workspace.

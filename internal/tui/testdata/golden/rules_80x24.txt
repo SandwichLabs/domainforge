@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
+╰──────────────────────────╯│  Info  Fields  Rels  Life  Rules  Trace  Src     │
+╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
+│  ◆ Customer        ⇄  AR ││   ~ R-001 total.amount == lines… error  2 cases  │
+│  ○ Money           ⇄  VO ││        The order total equals the sum of its li… │
+│  ↯ OrderCancelled     EV ││   ~ R-002 lines.all(l, l.pric… warning  2 cases  │
+│  ↯ OrderDelivered     EV ││        Every line is priced in the order's curr… │
+│  ● OrderLine       ⇄   E ││  + add a rule (n)                                │
+│  ↯ OrderPlaced        EV ││                                                  │
+│  ↯ OrderRefunded      EV ││ n add · c add test case · t run tests · d remove…│
+│  ↯ OrderShipped       EV ││                                                  │
+│▸ ◆ Order           ⇄  AR ││                                                  │
+│  ↯ PaymentReceived    EV ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [3] Language ────── 1/3 ╮│                                                  │
+│▸ Order           used 1× ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [4] Requirements ── 1/2 ╮│                                                  │
+│▸ REQ-001 Place an ord… ~ ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   n add rule  c test case  t run tests  d remove  j/k select    ? help 

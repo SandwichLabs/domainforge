@@ -1,0 +1,79 @@
+{
+  "contexts": [
+    {
+      "name": "Ordering",
+      "objects": [
+        {
+          "kind": "event",
+          "name": "OrderPaid"
+        },
+        {
+          "fields": [
+            {
+              "name": "orderNumber",
+              "required": true,
+              "schema": "schema:orderNumber",
+              "type": "string"
+            },
+            {
+              "name": "orderDate",
+              "type": "datetime"
+            },
+            {
+              "name": "status",
+              "type": "string"
+            }
+          ],
+          "kind": "aggregate",
+          "machines": [
+            {
+              "field": "status",
+              "name": "lifecycle",
+              "states": [
+                {
+                  "initial": true,
+                  "name": "Placed"
+                },
+                {
+                  "name": "Paid",
+                  "terminal": true
+                }
+              ],
+              "transitions": [
+                {
+                  "event": "OrderPaid",
+                  "from": "Placed",
+                  "to": "Paid"
+                }
+              ]
+            }
+          ],
+          "name": "Order",
+          "rules": [
+            {
+              "expression": "size(orderNumber) > 0",
+              "id": "R-001",
+              "message": "An order has a number",
+              "tests": [
+                {
+                  "expect": "pass",
+                  "payload": {
+                    "orderNumber": "A-1"
+                  }
+                }
+              ]
+            }
+          ],
+          "schema": "schema:Order"
+        }
+      ]
+    }
+  ],
+  "glossary": [],
+  "project": {
+    "name": "Shop",
+    "namespace": "com.example.shop",
+    "schemaorg_version": "30.1"
+  },
+  "requirements": []
+}

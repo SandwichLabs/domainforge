@@ -82,6 +82,11 @@ tasks:
     cmds:
       - go test -race -timeout 40m -run 'TestProperty_' ./internal/cli
 
+  tui:smoke:
+    desc: "Phase 6 exit test: the real binary in a pseudo-terminal, driven keyboard-only through the TUI journey at 120x36 and 80x24"
+    cmds:
+      - go test -tags smoke -run '^TestSmoke' -count=1 -timeout 5m ./internal/tui/ {{.CLI_ARGS}}
+
   example:
     desc: "Phase 2 exit check: build examples/checkout from scratch with CRUD commands only (needs jq)"
     deps: [build]
@@ -96,11 +101,12 @@ tasks:
   fmt:
     desc: Fail if any file needs gofmt
     cmds:
-      - test -z "$(gofmt -l .)" || (gofmt -l . && exit 1)
+      - test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)" || (git ls-files -z '*.go' | xargs -0 gofmt -l && exit 1)
 
   vet:
     cmds:
       - go vet ./...
+      - go vet -tags smoke ./internal/tui/ # the TUI smoke test compiles even when it does not run
       - GOOS=js GOARCH=wasm go vet ./...
 
   lint:
