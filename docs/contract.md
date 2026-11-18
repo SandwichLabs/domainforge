@@ -57,7 +57,7 @@ Codes in use:
 |---|---|
 | General | `usage`, `internal`, `config.invalid` (exit 2; hint `domainforge config path`), `project.not_found`, `project.unavailable` (no project storage on this platform), `offline`, `file.not_found` (exit 3), `file.unreadable` (exit 4): a file named by `-f` |
 | Schema | `schema.bad_id`, `schema.not_found`, `schema.search.empty_query`, `schema.search.bad_limit`, `schema.search.bad_mode`, `schema.search.bad_scope`, `schema.search.conflict` (a query prefix and an option disagree), `schema.tree.bad_depth` |
-| Search warnings | `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it. `search.pending_hidden` (info): a pending term's label is the query, but pending terms are left out; `hint` adds `--pending` |
+| Search warnings | `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it. `search.pending_hidden` (info): pending terms were left out that would rank in the top results (or whose label is the query); the message gives the count (and the ids, up to three), `hint` adds `--pending` |
 | Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found` |
 | Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
@@ -310,6 +310,8 @@ other than the current one. Quitting (q, ctrl+c, SIGINT, SIGTERM, SIGHUP)
 waits for a write in flight; a second request does not. Reads it starts
 for you are logged too: a search (refined as you type, it replaces the
 previous search line), and `schema suggest` when the mapping view opens.
+Its searches never pass `--for`, so they read the database only and a
+write never waits for one.
 The Schema workspace runs `db status` before any search, show, tree or
 suggest and, with no database installed, shows `domainforge db pull`
 instead of searching: it never downloads one (even with `db.auto_pull`).
@@ -341,10 +343,12 @@ its subtypes (and an enumeration's members) and the properties defined on
 any of them (`schema.not_found` when the type is not in the database).
 Every filter applies inside both searches, before the pool and the limit.
 
-The query text takes the same as prefixes, a word of their own or the
-start of one: `k:` (keyword), `s:` (semantic), `type:`, `prop:`, `sub:Type`
-(or `sub: Type`) and `p:` (pending); `k: prop:date sub:Order` is
-`date --mode keyword --scope property --sub schema:Order`. A prefix and an
+The query text takes the same as prefixes, only at its start: its leading
+words, each a prefix or the start of one: `k:` (keyword), `s:` (semantic),
+`type:`, `prop:`, `sub:Type` (or `sub: Type`) and `p:` (pending). The first
+word that is not a prefix starts the text, so `k: sub:Order prop:date` is
+`date --mode keyword --scope property --sub schema:Order`, while `contact
+type: phone` searches those three words. A prefix and an
 option that disagree are `schema.search.conflict` (exit 2). The TUI's
 query line parses prefixes into options (`core.ParseSearchQuery`), so its
 command log shows the options.
@@ -356,7 +360,7 @@ Each result carries, besides `id`, `kind`, `label`, `score` and `signals`:
 | `parent` | label of the first supertype (types) or of the first type the property is defined on; empty for `schema:Thing` |
 | `section` | `core`, `pending` or the extension's name |
 | `keyword_rank`, `semantic_rank` | the term's rank in each search, from 1; 0 when that search did not find it or did not run (the TUI's `K` and `S`) |
-| `matched_terms` | the words of the label and description the keyword query matched, as FTS5 stemmed them (`items` matches `item`), lower case, in order; `[]` when none |
+| `matched_terms` | the words of the label and description the keyword query matched, as FTS5 stemmed them (`items` matches `item`), lower case, in order; `[]` exactly when `keyword_rank` is 0 (an `exact` hit has a keyword rank unless the mode is semantic) |
 | `closest_sentence` | the description sentence closest to the query: with `--why`, the one whose embedding is nearest the query's (one more embedding call; falls back silently); otherwise the one with the most matched words, or the first |
 
 The output also has `schemaorg_version` (the database's release) and

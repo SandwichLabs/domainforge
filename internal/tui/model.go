@@ -332,9 +332,15 @@ func (m *Model) working() bool {
 // Update handles one message, then lays the frame out (panel rectangles,
 // scroll offsets), so View only draws.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	prev := m.ws
 	_, cmd := m.update(msg)
-	if m.ws == wsSchema && !m.sch.entered {
+	switch {
+	case m.ws == wsSchema && !m.sch.entered:
 		cmd = tea.Batch(cmd, m.enterSchema())
+	case prev == wsSchema && m.ws != wsSchema:
+		m.leftSchema()
+	case prev != wsSchema && m.ws == wsSchema && m.sch.resume:
+		cmd = tea.Batch(cmd, m.startSearch())
 	}
 	m.adopt()
 	if m.w > 0 && m.h > 0 {
@@ -439,7 +445,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.loadCmd()
 	case tea.PasteMsg, tea.MouseClickMsg, tea.KeyPressMsg:
-		if m.gated() && !m.immediate(msg) {
+		if m.mustHold(msg) {
 			return m, m.hold(msg)
 		}
 		return m, m.dispatch(msg)
@@ -471,6 +477,13 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		return m.onKey(msg)
 	}
 	return nil
+}
+
+// mustHold reports whether an input event waits in the buffer: while
+// gated, behind input already waiting, or when it acts on Schema results
+// that are not the current query's.
+func (m *Model) mustHold(msg tea.Msg) bool {
+	return (m.gated() || len(m.keybuf) > 0 || m.waitResults(msg)) && !m.immediate(msg)
 }
 
 // maxHeld caps the input held while busy.
@@ -514,7 +527,7 @@ func (m *Model) hold(msg tea.Msg) tea.Cmd {
 // waits behind it).
 func (m *Model) replay() tea.Cmd {
 	var cmds []tea.Cmd
-	for !m.gated() && len(m.keybuf) > 0 && !m.quitting {
+	for !m.gated() && len(m.keybuf) > 0 && !m.quitting && !m.waitResults(m.keybuf[0]) {
 		msg := m.keybuf[0]
 		m.keybuf = m.keybuf[1:]
 		cmds = append(cmds, m.dispatch(msg))
@@ -542,6 +555,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 		}
 	}
 	m.restoreSelection()
+	m.reanchor()
 	return tea.Batch(m.detailCmd(m.selKey()), m.replay())
 }
 

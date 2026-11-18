@@ -30,7 +30,7 @@
 │  schema:Person                    ⇄ Customer ││                                                                      │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ $ domainforge schema search 'order placed' --limit 20 --for Ordering.OrderPlaced --scope type --why                  │
+│ $ domainforge schema search 'order placed' --limit 20 --scope type --why                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NORMAL   / query  enter open  m map  w why matched  c create object  p pending  o schema.org                   ? help 

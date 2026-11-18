@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Search ─────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────╮
 │ ❯ type: order A customer's purchase of one o…││ No database: domainforge db pull installs it.                        │
-│ hybrid · for: Ordering.Order · types         ││                                                                      │
+│ no database                                  ││                                                                      │
 │ ✖ No schema.org database is installed.       ││                                                                      │
 │                                              ││                                                                      │
 │ Install it on the command line, then press   ││                                                                      │

@@ -11,7 +11,7 @@
 │  StructuredValue        Intangible █████ K S ││ [ ] lines     list O…  orderedItem  OrderItem …   0.35               │
 │  PaymentMethod          Intangible █████ K S ││ [-] total     Money    custom                                        │
 │  Action                      Thing ████░ · S ││ [ ] status    string   orderStatus  OrderStatus   0.59               │
-│  Boolean                           ████░ · S ││ [✓] placedAt  dateti…  orderDate    Date | Dat…   0.24               │
+│  Boolean                           ████░ · S ││▸[✓] placedAt  dateti…  orderDate    Date | Dat…   0.24               │
 │  Date                              ████░ · S ││                                                                      │
 │  DateTime                          ████░ · S ││                                                                      │
 │  Enumeration            Intangible ████░ · S ││                                                                      │

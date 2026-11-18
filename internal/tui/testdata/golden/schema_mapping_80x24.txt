@@ -11,7 +11,7 @@
 │  StructuredVa… █████ K S ││ [ ] lines             orderedItem            0.35│
 │ 20 of 26 · 0 ms          ││ [-] total             custom                     │
 ╰──────────────────────────╯│ [ ] status            orderStatus            0.59│
-╭─ [2] Hierarchy ─── 0 sub ╮│ [✓] placedAt          orderDate              0.24│
+╭─ [2] Hierarchy ─── 0 sub ╮│▸[✓] placedAt          orderDate              0.24│
 │  Thing                   ││                                                  │
 │  └ Intangible            ││                                                  │
 │    └ Order               ││                                                  │

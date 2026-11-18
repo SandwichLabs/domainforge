@@ -10,6 +10,7 @@ import (
 	"runtime"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"time"
 
@@ -49,6 +50,9 @@ const (
 	// searchLog is the prefix of a search's command line: a refined search
 	// replaces the previous one in the log.
 	searchLog = "domainforge schema search "
+	// searchTimeout bounds a search that embeds the query: past it the
+	// keyword results stand and semantic counts as off for that search.
+	searchTimeout = 3 * time.Second
 )
 
 // Database states: whether Schema may search (it never pulls a database
@@ -95,8 +99,15 @@ type schemaWS struct {
 	wantSearch bool // search once the database is known to be there
 	started    time.Time
 	elapsed    time.Duration
-	ran        string // the query line the results are for
-	suggested  bool   // the results are suggested types (empty query, for: set)
+	ran        string             // the query line the results are for
+	ranKey     string             // the query line and pending setting they are for
+	debouncing bool               // an edit's search has not started yet
+	resume     bool               // a search was cancelled by leaving Schema
+	forID      string             // the for: object's identity (URI fragment): forRef follows renames and moves
+	prefilled  string             // the query s pre-filled, while untouched
+	mapCancel  context.CancelFunc // the mapping view's suggest read
+	cellCancel context.CancelFunc // the Fields cell's suggest read
+	suggested  bool               // the results are suggested types (empty query, for: set)
 	res        []core.SchemaHit
 	total      int
 	mode       string
@@ -104,8 +115,7 @@ type schemaWS struct {
 	probs      []contract.Problem
 
 	cursor, offset   int
-	moved            bool   // the cursor moved since the query's first results
-	sel              string // the focused hit, kept across a result merge
+	sel              string // the focused hit by id, kept across a result merge; "" when it left
 	hierFor          string // the term the hierarchy is drawn around
 	hCursor, hOffset int
 	pCursor, pOffset int
@@ -167,25 +177,15 @@ func (s *schemaWS) editingInput(ws int) *input {
 	return nil
 }
 
-// objectQuery is the search an object starts with: its name in words and
-// its description.
-func objectQuery(o *model.DocObject) string {
-	q := strings.ToLower(strings.ReplaceAll(model.Kebab(o.Name), "-", " "))
-	if d := strings.Join(strings.Fields(deref(o.Description)), " "); d != "" {
-		q += " " + d
-	}
-	if r := []rune(q); len(r) > 120 {
-		q = string(r[:120])
-	}
-	return oneLine(q)
-}
-
 // schemaFor opens Schema for an object with a query.
 func (m *Model) schemaFor(ref, query string) tea.Cmd {
 	s := &m.sch
 	m.ws = wsSchema
-	s.forRef = ref
-	s.query = newInput(query)
+	s.forRef, s.forID = ref, ""
+	if _, o := m.objectByRef(ref); o != nil {
+		s.forID = fragment(o.Meta)
+	}
+	s.query, s.prefilled = newInput(query), query
 	s.editing, s.why, s.focus, s.last = false, false, sSearch, sSearch
 	s.mapv.on = false
 	s.res, s.ran, s.err, s.cursor, s.offset, s.sel = nil, "", nil, 0, 0, ""
@@ -220,29 +220,93 @@ func (m *Model) enterSchema() tea.Cmd {
 		default:
 			s.status, s.version = dbReady, res.Data.Active
 		}
-		if s.wantSearch || strings.TrimSpace(s.query.String()) != "" {
-			// The search sets the chip; model status would queue its server
-			// check in front of it on the executor.
-			return m.startSearch()
+		if s.prefilled != "" && s.query.String() == s.prefilled {
+			// The pre-filled query depends on semantic search being on:
+			// ask first, then search (model status is bounded).
+			return m.modelStatus(func(m *Model) tea.Cmd {
+				m.reprefill()
+				return m.startSearch()
+			})
 		}
-		return tea.Batch(m.modelStatus(), m.startSearch())
+		return tea.Batch(m.modelStatus(nil), m.startSearch())
 	})
 }
 
-// modelStatus fills the semantic chip from model status.
-func (m *Model) modelStatus() tea.Cmd {
-	return readOp(m, m.ctx, core.ModelStatus(), core.EmptyIn{}, func(m *Model, res core.Result[core.ModelInfo], err error, _ string) tea.Cmd {
+// modelStatus fills the semantic chip from model status, then runs next.
+// Its server check is bounded by searchTimeout.
+func (m *Model) modelStatus(next func(m *Model) tea.Cmd) tea.Cmd {
+	ctx, cancel := context.WithTimeout(m.ctx, searchTimeout)
+	return readOp(m, ctx, core.ModelStatus(), core.EmptyIn{}, func(m *Model, res core.Result[core.ModelInfo], err error, _ string) tea.Cmd {
+		cancel()
 		s := &m.sch
-		if err != nil || s.sem != semUnknown {
-			return nil // a search got there first
-		}
-		if res.Data.Check == "ok" {
+		switch {
+		case err != nil || s.sem != semUnknown: // a search got there first
+		case res.Data.Check == "ok":
 			s.sem = semOn
-		} else {
+		default:
 			s.sem, s.semMsg, s.semHint = semOff, res.Data.Check, "check embed.url; domainforge model status"
+		}
+		if next != nil {
+			return next(m)
 		}
 		return nil
 	})
+}
+
+// prefill is the query s starts with: types only, the object's name in
+// words and, when semantic search can use it, its description; keyword
+// search instead gets the glossary's synonyms of the name, which a
+// description would only dilute.
+func (m *Model) prefill(o *model.DocObject) string {
+	q := "type: " + strings.ToLower(strings.ReplaceAll(model.Kebab(o.Name), "-", " "))
+	if m.sch.sem == semOff {
+		for _, t := range m.snap.doc.Glossary {
+			if strings.EqualFold(t.Name, o.Name) {
+				for _, syn := range t.Synonyms {
+					q += " " + strings.ToLower(syn)
+				}
+			}
+		}
+		return oneLine(q)
+	}
+	if d := strings.Join(strings.Fields(deref(o.Description)), " "); d != "" {
+		q += " " + d
+	}
+	if r := []rune(q); len(r) > 120 {
+		q = string(r[:120])
+	}
+	return oneLine(q)
+}
+
+// reprefill redoes an untouched pre-filled query once the semantic state
+// is known.
+func (m *Model) reprefill() {
+	s := &m.sch
+	if _, o := m.objectByRef(s.forRef); o != nil && s.query.String() == s.prefilled {
+		q := m.prefill(o)
+		s.query, s.prefilled = newInput(q), q
+	}
+}
+
+// reanchor keeps for: and the mapping view on their object, by identity,
+// across a reload (a rename or move in Domain, or on disk).
+func (m *Model) reanchor() {
+	s := &m.sch
+	if s.forID == "" {
+		return
+	}
+	for _, c := range m.snap.doc.Contexts {
+		for _, o := range c.Objects {
+			if fragment(o.Meta) == s.forID {
+				ref := objRef(c, o)
+				if s.mapv.obj == s.forRef {
+					s.mapv.obj = ref
+				}
+				s.forRef = ref
+				return
+			}
+		}
+	}
 }
 
 // schemaMsg handles a read's result and the search debounce's tick.
@@ -253,10 +317,67 @@ func (m *Model) schemaMsg(msg tea.Msg) tea.Cmd {
 		return msg.apply(m)
 	case searchTickMsg:
 		if msg.seq == m.sch.seq {
-			return m.startSearch()
+			return tea.Batch(m.startSearch(), m.replay())
 		}
 	}
 	return nil
+}
+
+// queryKey is what results are for: the query line and the pending
+// setting.
+func (s *schemaWS) queryKey() string {
+	return s.query.String() + "\x00" + strconv.FormatBool(s.pending)
+}
+
+// stale reports whether the results shown are not (yet) the current
+// query's: an edit's search has not started, or its results have not
+// landed.
+func (s *schemaWS) stale() bool { return s.debouncing || s.ranKey != s.queryKey() }
+
+// waitResults reports whether an input event acts on a result while the
+// results shown are stale: such keys wait in the input buffer (and the rest
+// behind them) until the current query's results land, so m never maps the
+// previous query's hit.
+func (m *Model) waitResults(msg tea.Msg) bool {
+	s := &m.sch
+	k, ok := msg.(tea.KeyPressMsg)
+	if !ok || m.ws != wsSchema || m.form != nil || m.confirm != nil || m.overlay != overlayNone || s.editing || s.propEd || !s.stale() {
+		return false
+	}
+	if s.focus != sSearch && (s.focus != focusMain || s.last != sSearch || s.mapv.on) {
+		return false
+	}
+	switch k.String() {
+	case "m", "c", "o", "y", "enter", "space":
+		return true
+	}
+	return false
+}
+
+// leftSchema cancels a search in flight when Schema is left, to run it
+// again on return.
+func (m *Model) leftSchema() {
+	s := &m.sch
+	if s.cancel != nil {
+		s.cancel()
+		s.cancel = nil
+	}
+	if s.searching || s.debouncing {
+		s.searching, s.semantic, s.debouncing, s.resume = false, false, false, true
+	}
+}
+
+// cancelProjectReads cancels the suggest reads that share the executor
+// with writes, when a write starts: the write never waits for one; their
+// callers load again after it.
+func (m *Model) cancelProjectReads() {
+	s := &m.sch
+	for _, c := range []*context.CancelFunc{&s.mapCancel, &s.cellCancel} {
+		if *c != nil {
+			(*c)()
+			*c = nil
+		}
+	}
 }
 
 // queryChanged debounces a search after an edit of the query line.
@@ -266,6 +387,7 @@ func (m *Model) queryChanged() tea.Cmd {
 		return nil
 	}
 	s.seq++
+	s.debouncing = true
 	return m.o.Tick(debounce, searchTickMsg{seq: s.seq})
 }
 
@@ -279,26 +401,27 @@ func (m *Model) startSearch() tea.Cmd {
 	}
 	s.gen++
 	s.seq++
-	s.wantSearch = false
-	line := s.query.String()
+	s.wantSearch, s.debouncing, s.resume = false, false, false
+	line, key := s.query.String(), s.queryKey()
 	in := core.ParseSearchQuery(line)
 	if strings.TrimSpace(in.Query) == "" {
 		s.searching, s.semantic, s.err, s.probs = false, false, nil, nil
-		s.res, s.ran, s.suggested = nil, "", false
-		if s.forRef != "" && s.status == dbReady {
-			return m.suggestTypes()
+		s.res, s.ran, s.suggested, s.sel = nil, "", false, ""
+		if cmd := m.suggestTypes(key); cmd != nil {
+			return cmd
 		}
+		s.ranKey = key
 		return nil
 	}
 	if s.status != dbReady {
 		s.wantSearch = s.status != dbMissing
+		s.res, s.sel, s.ranKey = nil, "", key // nothing to wait for
 		return nil
 	}
 	in.Limit = searchLimit
 	in.Pending = in.Pending || s.pending
-	if _, o := m.objectByRef(s.forRef); o != nil {
-		in.For = s.forRef
-	}
+	// No --for: it loads the project, which would make the search share the
+	// executor with writes; the TUI knows the object already.
 	ctx, cancel := context.WithCancel(m.ctx)
 	s.cancel = cancel
 	gen := s.gen
@@ -309,11 +432,22 @@ func (m *Model) startSearch() tea.Cmd {
 			return nil
 		}
 		cancel()
-		return m.searchDone(line, res, err, l)
+		return tea.Batch(m.searchDone(line, key, res, err, l), m.replay())
 	}
-	if in.Mode != "" {
+	// A search that embeds the query is bounded, so a slow embeddings
+	// server costs at most searchTimeout.
+	bounded := func() context.Context {
+		c, stop := context.WithTimeout(ctx, searchTimeout)
+		go func() { <-ctx.Done(); stop() }()
+		return c
+	}
+	switch in.Mode {
+	case core.ModeKeyword:
 		s.semantic = false
 		return readOp(m, ctx, core.SchemaSearch(), in, final)
+	case core.ModeSemantic:
+		s.semantic = false
+		return readOp(m, bounded(), core.SchemaSearch(), in, final)
 	}
 	kin := in
 	kin.Mode = core.ModeKeyword
@@ -324,37 +458,45 @@ func (m *Model) startSearch() tea.Cmd {
 		}
 		if err != nil {
 			cancel()
-			return m.searchDone(line, res, err, l)
+			return tea.Batch(m.searchDone(line, key, res, err, l), m.replay())
 		}
 		// Keyword results paint now; the hybrid pass merges into them.
-		m.installResults(line, res.Data)
+		m.installResults(line, key, res.Data)
+		m.sch.probs = res.Problems
 		hin := in
 		hin.Why = true
-		return tea.Batch(m.termCmd(m.focusTerm()), readOp(m, ctx, core.SchemaSearch(), hin, final))
+		return tea.Batch(m.termCmd(m.focusTerm()), readOp(m, bounded(), core.SchemaSearch(), hin, final), m.replay())
 	})
 }
 
 // searchDone installs a search's final result, or its failure.
-func (m *Model) searchDone(line string, res core.Result[core.SchemaSearchOut], err error, logLine string) tea.Cmd {
+func (m *Model) searchDone(line, key string, res core.Result[core.SchemaSearchOut], err error, logLine string) tea.Cmd {
 	s := &m.sch
 	s.searching, s.semantic, s.cancel = false, false, nil
 	if err != nil {
 		if errors.Is(err, context.Canceled) {
 			return nil
 		}
+		m.logLine(logLine, true, searchLog)
+		if errors.Is(err, context.DeadlineExceeded) && s.ranKey == key {
+			// The hybrid pass timed out: the keyword results stand.
+			s.sem, s.semMsg = semOff, fmt.Sprintf("semantic search took over %s; showing keyword results", searchTimeout)
+			s.semHint = "check the embeddings server (domainforge model status)"
+			return nil
+		}
 		ps := contract.ProblemsOf(err)
 		if len(ps) == 0 {
 			ps = []contract.Problem{{Code: "internal", Severity: contract.SeverityError, Message: err.Error()}}
 		}
-		m.logLine(logLine, true, searchLog)
+		s.res, s.sel, s.ranKey = nil, "", key
 		if hasCode(ps, "db.unavailable") {
-			s.status, s.res, s.ran = dbMissing, nil, ""
+			s.status, s.ran = dbMissing, ""
 			return nil
 		}
 		s.err = ps
 		return nil
 	}
-	m.installResults(line, res.Data)
+	m.installResults(line, key, res.Data)
 	s.probs = res.Problems
 	s.elapsed = m.o.Now().Sub(s.started)
 	if res.Data.Version != "" {
@@ -374,26 +516,33 @@ func (m *Model) searchDone(line string, res core.Result[core.SchemaSearchOut], e
 	return m.termCmd(m.focusTerm())
 }
 
-// installResults shows a search's hits. When the results are for the same
-// query (the hybrid pass merging into the keyword one) the cursor stays on
-// the term the user moved it to; otherwise it starts at the top.
-func (m *Model) installResults(line string, out core.SchemaSearchOut) {
+// installResults shows a search's hits. Results for a new query start at
+// the top. A merge (the hybrid pass into the keyword one) never changes
+// which term is selected: the cursor follows it by id, and when it is gone
+// nothing is selected until the cursor moves.
+func (m *Model) installResults(line, key string, out core.SchemaSearchOut) {
 	s := &m.sch
-	same := s.ran == line && !s.suggested
-	s.res, s.total, s.mode, s.ran, s.suggested = out.Results, out.Total, out.Mode, line, false
-	s.cursor = 0
-	if i := slices.IndexFunc(s.res, func(h core.SchemaHit) bool { return h.ID == s.sel }); same && s.moved && i >= 0 {
+	merge := s.ranKey == key && !s.suggested && len(s.res) > 0
+	s.res, s.total, s.mode, s.ran, s.ranKey, s.suggested = out.Results, out.Total, out.Mode, line, key, false
+	if !merge {
+		s.cursor, s.offset = 0, 0
+		m.hitChanged()
+		return
+	}
+	if s.sel == "" {
+		return
+	}
+	if i := slices.IndexFunc(s.res, func(h core.SchemaHit) bool { return h.ID == s.sel }); i >= 0 {
 		s.cursor = i
+		return
 	}
-	if !same {
-		s.offset, s.moved = 0, false
-	}
-	m.hitChanged()
+	s.sel = ""
+	s.cursor = min(s.cursor, max(len(s.res)-1, 0))
 }
 
 // suggestTypes fills the results with schema suggest's types for the
 // for: object, the empty query's state.
-func (m *Model) suggestTypes() tea.Cmd {
+func (m *Model) suggestTypes(key string) tea.Cmd {
 	s := &m.sch
 	if _, o := m.objectByRef(s.forRef); o == nil || deref(o.Schema) != "" || s.status != dbReady {
 		return nil // suggest ranks types only for an unmapped object
@@ -405,19 +554,19 @@ func (m *Model) suggestTypes() tea.Cmd {
 		if gen != s.gen {
 			return nil
 		}
-		s.searching = false
+		s.searching, s.ranKey = false, key
 		if err != nil {
 			s.err = contract.ProblemsOf(err)
 			if hasCode(s.err, "db.unavailable") {
 				s.status, s.err = dbMissing, nil
 			}
-			return nil
+			return m.replay()
 		}
 		m.logLine(l, false, "")
 		s.res, s.total, s.mode, s.ran, s.suggested = res.Data.Types, len(res.Data.Types), res.Data.Mode, "", true
 		s.cursor, s.offset = 0, 0
 		m.hitChanged()
-		return m.termCmd(m.focusTerm())
+		return tea.Batch(m.termCmd(m.focusTerm()), m.replay())
 	})
 }
 
@@ -767,8 +916,12 @@ func (m *Model) schemaMove(d int) tea.Cmd {
 		s.scroll = max(min(s.scroll+d, 1<<20), 0)
 		return nil
 	case sSearch:
-		s.cursor = clamp(s.cursor, len(s.res))
-		s.last, s.moved = sSearch, true
+		if s.sel != "" || d == 0 {
+			s.cursor = clamp(s.cursor, len(s.res))
+		} else {
+			s.cursor = min(max(s.cursor, 0), max(len(s.res)-1, 0)) // the first move selects the row under the cursor
+		}
+		s.last = sSearch
 		m.hitChanged()
 	case sHier:
 		s.hCursor = clamp(s.hCursor, len(m.hierRows()))
@@ -934,12 +1087,21 @@ func (m *Model) loadMapping(log bool) tea.Cmd {
 	}
 	v.gen++
 	gen, obj, typ := v.gen, v.obj, v.typ
-	return readOp(m, m.ctx, core.SchemaSuggest(), core.SchemaSuggestIn{Object: obj, Type: typ}, func(m *Model, res core.Result[core.SchemaSuggestOut], err error, l string) tea.Cmd {
+	if m.sch.mapCancel != nil {
+		m.sch.mapCancel()
+	}
+	ctx, cancel := context.WithCancel(m.ctx)
+	m.sch.mapCancel = cancel
+	return readOp(m, ctx, core.SchemaSuggest(), core.SchemaSuggestIn{Object: obj, Type: typ}, func(m *Model, res core.Result[core.SchemaSuggestOut], err error, l string) tea.Cmd {
+		cancel()
 		v := &m.sch.mapv
 		if gen != v.gen || !v.on {
 			return m.replay()
 		}
 		v.loading = false
+		if errors.Is(err, context.Canceled) {
+			return m.replay() // a write started; it loads again after
+		}
 		if err != nil {
 			v.err = contract.ProblemsOf(err)
 			return m.replay()
@@ -975,18 +1137,18 @@ func (v *mappingView) candidate(f *core.FieldSuggestion) *core.PropertySuggestio
 	if len(f.Candidates) == 0 {
 		return nil
 	}
+	if i, chose := v.choice[f.Field]; chose {
+		return &f.Candidates[min(i, len(f.Candidates)-1)] // the user's pick
+	}
 	if f.Schema != "" {
 		for i := range f.Candidates {
 			if f.Candidates[i].ID == f.Schema {
 				return &f.Candidates[i]
 			}
 		}
-		if _, chose := v.choice[f.Field]; !chose {
-			return nil
-		}
+		return nil
 	}
-	i := min(v.choice[f.Field], len(f.Candidates)-1)
-	return &f.Candidates[i]
+	return &f.Candidates[0]
 }
 
 // local finds a field of the mapping view by name, for a write's result.
@@ -1054,23 +1216,36 @@ func (m *Model) acceptField() tea.Cmd {
 	}
 	obj, typ, name := v.obj, v.typ, f.Field
 	ref := obj + "." + name
-	if f.Schema != "" {
-		if _, chose := v.choice[name]; !chose || v.candidate(f) == nil || v.candidate(f).ID == f.Schema {
-			return runOp(m, core.SchemaUnmap(), core.SchemaUnmapIn{Target: ref}, opSpec[core.EditOut]{
-				then: func(m *Model, _ core.EditOut) tea.Cmd {
-					if lf := m.local(obj, typ, name); lf != nil {
-						lf.Schema = ""
-					}
-					return tea.Batch(m.say("Unmapped "+ref), m.loadMapping(false))
-				},
-			})
-		}
-	}
 	c := v.candidate(f)
+	if f.Schema != "" && (c == nil || c.ID == f.Schema) {
+		// The shown property is the mapping: space takes it back.
+		return runOp(m, core.SchemaUnmap(), core.SchemaUnmapIn{Target: ref}, opSpec[core.EditOut]{
+			then: func(m *Model, _ core.EditOut) tea.Cmd {
+				if lf := m.local(obj, typ, name); lf != nil {
+					lf.Schema = ""
+				}
+				return tea.Batch(m.say("Unmapped "+ref), m.loadMapping(false))
+			},
+		})
+	}
+	if f.Schema != "" {
+		// Another candidate chosen with left/right: remap, asking first as
+		// for an object mapped to another type.
+		cur, term := f.Schema, c.ID
+		m.confirm = &confirmBox{title: "Map " + ref + " to " + term + "?", action: "Map",
+			lines: []string{ref + " is mapped to " + cur + ". Map it to " + term + " instead?"},
+			run:   func(m *Model) tea.Cmd { return m.mapFieldTo(obj, typ, name, term) }}
+		return nil
+	}
 	if c == nil {
 		return m.say("No property suggested for " + name + "; x marks it custom")
 	}
-	term := c.ID
+	return m.mapFieldTo(obj, typ, name, c.ID)
+}
+
+// mapFieldTo maps one field of the mapping view to a property.
+func (m *Model) mapFieldTo(obj, typ, name, term string) tea.Cmd {
+	ref := obj + "." + name
 	return runOp(m, core.SchemaMap(), core.SchemaMapIn{Target: ref, Term: term}, opSpec[core.EditOut]{
 		then: func(m *Model, _ core.EditOut) tea.Cmd {
 			if lf := m.local(obj, typ, name); lf != nil {
@@ -1300,10 +1475,14 @@ func (m *Model) createFromType() tea.Cmd {
 			return runOp(m, core.ObjectAdd(), core.ObjectAddIn{Object: ref, Kind: v[2]}, opSpec[core.EditOut]{
 				then: func(m *Model, _ core.EditOut) tea.Cmd {
 					m.closeForm()
+					m.sch.forRef, m.sch.forID = ref, "" // m maps it now (and retries a failed map)
 					return runOp(m, core.SchemaMap(), core.SchemaMapIn{Target: ref, Term: id}, opSpec[core.EditOut]{
 						then: func(m *Model, _ core.EditOut) tea.Cmd {
-							m.sch.forRef = ref
 							return m.say(m.g.check + " Created " + ref + " " + m.g.mapped + " " + id)
+						},
+						fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
+							m.fail(ps)
+							return true, tea.Batch(m.loadCmd(), m.say("Created "+ref+", but mapping it failed (! lists why); m retries"))
 						},
 					})
 				},
@@ -1383,7 +1562,10 @@ func (m *Model) propertySuggestions(ref, field, initial string) (func(string) []
 	}
 	return complete, m.withDB(func(m *Model) tea.Cmd {
 		gen := m.snap.gen
-		return readOp(m, m.ctx, core.SchemaSuggest(), core.SchemaSuggestIn{Object: ref, Limit: 5}, func(m *Model, res core.Result[core.SchemaSuggestOut], err error, _ string) tea.Cmd {
+		ctx, cancel := context.WithCancel(m.ctx)
+		m.sch.cellCancel = cancel
+		return readOp(m, ctx, core.SchemaSuggest(), core.SchemaSuggestIn{Object: ref, Limit: 5}, func(m *Model, res core.Result[core.SchemaSuggestOut], err error, _ string) tea.Cmd {
+			cancel()
 			if err != nil || gen != m.snap.gen {
 				return nil
 			}

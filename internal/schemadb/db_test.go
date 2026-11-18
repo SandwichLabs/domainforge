@@ -105,6 +105,8 @@ func TestSearchLeavesOutPendingTerms(t *testing.T) {
 		assert.NotContains(t, ids(res.Hits), "schema:paymentDueDate", mode)
 		require.Len(t, res.Problems, 1, mode)
 		assert.Equal(t, "search.pending_hidden", res.Problems[0].Code)
+		assert.Contains(t, res.Problems[0].Message, "1 pending term ", mode)
+		assert.Contains(t, res.Problems[0].Hint, "--pending")
 		res, err = db.Search(context.Background(), core.SearchQuery{Text: "payment due date", Limit: 20, Mode: mode, Pending: true})
 		require.NoError(t, err, mode)
 		require.NotEmpty(t, res.Hits, mode)
@@ -150,6 +152,7 @@ func TestSearchExplainsHits(t *testing.T) {
 	assert.GreaterOrEqual(t, res.Total, len(res.Hits))
 	assert.Equal(t, "0.test", res.Version)
 	for _, h := range res.Hits {
+		assert.Equal(t, h.KeywordRank > 0, len(h.MatchedTerms) > 0, h.ID)
 		assert.Equal(t, slices.Contains(h.Signals, "keyword"), h.KeywordRank > 0, h.ID)
 		assert.Equal(t, slices.Contains(h.Signals, "semantic"), h.SemanticRank > 0, h.ID)
 		assert.NotNil(t, h.MatchedTerms, h.ID)
@@ -478,4 +481,18 @@ func TestMatchProperties(t *testing.T) {
 	set, err := db.Lookup(ctx, []string{"schema:Order", "schema:orderStatus", "schema:Nope"})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"schema:Order": "type", "schema:orderStatus": "property"}, set.Kinds)
+}
+
+// A pending term that would rank in the top results but is left out is
+// counted, also when the query is not its exact label.
+func TestSearchCountsHiddenPendingTerms(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "when payment is due", Limit: 10, Mode: core.ModeHybrid})
+	require.NoError(t, err)
+	require.Len(t, res.Problems, 1)
+	assert.Equal(t, "search.pending_hidden", res.Problems[0].Code)
+	assert.Equal(t, contract.SeverityInfo, res.Problems[0].Severity)
+	res, err = db.Search(context.Background(), core.SearchQuery{Text: "billing address", Limit: 3, Mode: core.ModeKeyword})
+	require.NoError(t, err)
+	assert.Empty(t, res.Problems, "nothing pending ranks for it")
 }

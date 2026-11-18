@@ -70,10 +70,10 @@ type SchemaHit struct {
 	Score   float64  `json:"score" jsonschema:"fused relevance, 0 to 1: 1 means ranked first by every search that ran"`
 	Signals []string `json:"signals" jsonschema:"why it matched: exact (label equals the query), keyword, semantic"`
 	// Each search's own rank, so a front end can show which one found it.
-	KeywordRank  int `json:"keyword_rank" jsonschema:"rank in the keyword search, from 1; 0 when it did not find the term or did not run"`
+	KeywordRank  int `json:"keyword_rank" jsonschema:"rank in the keyword search, from 1; 0 when it did not find the term or did not run (an exact hit has a rank unless the mode is semantic)"`
 	SemanticRank int `json:"semantic_rank" jsonschema:"rank in the semantic search, from 1; 0 when it did not find the term or did not run"`
 	// Why it matched.
-	MatchedTerms    []string `json:"matched_terms" jsonschema:"the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order"`
+	MatchedTerms    []string `json:"matched_terms" jsonschema:"the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order; empty exactly when keyword_rank is 0"`
 	ClosestSentence string   `json:"closest_sentence" jsonschema:"the sentence of its description closest to the query: by embedding similarity with why, else the one with the most matched words (the first when none matched)"`
 }
 
@@ -244,21 +244,21 @@ func agree(name, flag, prefix string) (string, error) {
 //	sub:<Type>  that type's branch only (sub)
 //	p:          include pending terms
 //
-// A prefix is a word of its own or the start of one ("type:order" scopes to
-// types and searches "order"; "sub: Intangible" takes the next word);
-// prefixes are not case-sensitive, and the
-// last one of a kind wins. Everything else is the query text, its spacing
-// normalised. Unknown words with a colon are text.
+// Prefixes count only at the start of the line: the leading words, each a
+// prefix of its own or the start of one ("type:order" scopes to types and
+// starts the text with "order"; "sub: Intangible" takes the next word).
+// The first word that is not a prefix starts the text, so "contact type:
+// phone" searches those three words. Prefixes are not case-sensitive and
+// the last one of a kind wins; the text's spacing is normalised.
 func ParseSearchQuery(line string) SchemaSearchIn {
 	var in SchemaSearchIn
-	var text []string
 	words := strings.Fields(line)
-	for i := 0; i < len(words); i++ {
-		w := words[i]
-		head, rest, ok := strings.Cut(w, ":")
+	i := 0
+prefixes:
+	for ; i < len(words); i++ {
+		head, rest, ok := strings.Cut(words[i], ":")
 		if !ok {
-			text = append(text, w)
-			continue
+			break
 		}
 		switch strings.ToLower(head) {
 		case "k":
@@ -278,13 +278,14 @@ func ParseSearchQuery(line string) SchemaSearchIn {
 			}
 			in.Sub, rest = rest, ""
 		default:
-			text = append(text, w)
-			continue
+			break prefixes
 		}
 		if rest != "" {
-			text = append(text, rest)
+			// type:order: the prefix ends, its tail starts the text.
+			words[i] = rest
+			break
 		}
 	}
-	in.Query = strings.Join(text, " ")
+	in.Query = strings.Join(words[i:], " ")
 	return in
 }

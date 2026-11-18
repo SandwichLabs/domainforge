@@ -123,13 +123,14 @@ func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult
 		return res, err
 	}
 	lists := map[string][]string{}
+	wide := map[string][]string{} // the same searches with pending terms kept
 
 	var query *queryVec
 	if q.Mode != core.ModeKeyword {
-		ids, qv, err := db.semantic(ctx, q.Text, pool, f)
+		ids, all, qv, err := db.semantic(ctx, q.Text, pool, f)
 		switch {
 		case err == nil:
-			lists[signalSemantic], query = ids, qv
+			lists[signalSemantic], wide[signalSemantic], query = ids, all, qv
 		case q.Mode == core.ModeSemantic:
 			return res, err
 		default:
@@ -146,15 +147,28 @@ func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult
 		if err != nil {
 			return res, err
 		}
-		lists[signalKeyword] = ids
+		lists[signalKeyword], wide[signalKeyword] = ids, ids
+		if !f.pending {
+			wf := f
+			wf.pending = true
+			if wide[signalKeyword], err = db.keyword(ctx, q.Text, pool, wf); err != nil {
+				return res, err
+			}
+		}
 	}
 
 	hits, total := fuse(lists, q.Limit)
-	hits, total, probs, err := db.pinExact(ctx, q, f, hits, total)
+	hits, total, err = db.pinExact(ctx, q, f, hits, total)
 	if err != nil {
 		return res, err
 	}
-	res.Problems = append(res.Problems, probs...)
+	if !f.pending {
+		p, err := db.pendingHidden(ctx, q, f, wide)
+		if err != nil {
+			return res, err
+		}
+		res.Problems = append(res.Problems, p...)
+	}
 	if err := db.explain(ctx, q, hits, query); err != nil {
 		return res, err
 	}
@@ -162,33 +176,62 @@ func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult
 	return res, nil
 }
 
+// pendingHidden counts the pending terms the filter took out of the top
+// results: those the same searches, pending terms kept, put in the first
+// limit, and an exact pending label.
+func (db *DB) pendingHidden(ctx context.Context, q core.SearchQuery, f filter, wide map[string][]string) ([]contract.Problem, error) {
+	wf := f
+	wf.pending = true
+	top, _ := fuse(wide, q.Limit)
+	ids := make([]string, 0, len(top)+1)
+	for _, h := range top {
+		ids = append(ids, h.ID)
+	}
+	exact, err := db.exact(ctx, strings.ToLower(strings.Join(strings.Fields(q.Text), "")), wf)
+	if err != nil {
+		return nil, err
+	}
+	for _, id := range exact {
+		if !slices.Contains(ids, id) {
+			ids = append(ids, id)
+		}
+	}
+	if len(ids) == 0 {
+		return nil, nil
+	}
+	args := make([]any, len(ids))
+	marks := make([]string, len(ids))
+	for i, id := range ids {
+		args[i], marks[i] = id, "?"
+	}
+	rows, err := db.sql.QueryContext(ctx, `SELECT id FROM terms WHERE section = 'pending' AND id IN (`+strings.Join(marks, ",")+`) ORDER BY id`, args...)
+	if err != nil {
+		return nil, fmt.Errorf("count pending terms: %w", err)
+	}
+	hidden, err := scanIDs(rows)
+	if err != nil || len(hidden) == 0 {
+		return nil, err
+	}
+	msg := fmt.Sprintf("%d pending term%s (proposals not yet in schema.org's core) would rank here but are left out", len(hidden), map[bool]string{true: "", false: "s"}[len(hidden) == 1])
+	if len(hidden) <= 3 {
+		msg += ": " + strings.Join(hidden, ", ")
+	}
+	return []contract.Problem{{
+		Code: "search.pending_hidden", Severity: contract.SeverityInfo, Message: msg,
+		Hint: "domainforge schema search " + strconv.Quote(q.Text) + " --pending",
+	}}, nil
+}
+
 // pinExact puts a term whose label is the query (ignoring case and spaces:
 // "postal address" is PostalAddress) first, with score 1 and signal exact.
-// A pending term left out by the filter is named in an info problem.
-func (db *DB) pinExact(ctx context.Context, q core.SearchQuery, f filter, hits []core.SchemaHit, total int) ([]core.SchemaHit, int, []contract.Problem, error) {
+func (db *DB) pinExact(ctx context.Context, q core.SearchQuery, f filter, hits []core.SchemaHit, total int) ([]core.SchemaHit, int, error) {
 	key := strings.ToLower(strings.Join(strings.Fields(q.Text), ""))
 	exact, err := db.exact(ctx, key, f)
 	if err != nil {
-		return nil, 0, nil, err
+		return nil, 0, err
 	}
 	if len(exact) == 0 {
-		var probs []contract.Problem
-		if !f.pending {
-			wide := f
-			wide.pending = true
-			hidden, err := db.exact(ctx, key, wide)
-			if err != nil {
-				return nil, 0, nil, err
-			}
-			for _, id := range hidden {
-				probs = append(probs, contract.Problem{
-					Code: "search.pending_hidden", Severity: contract.SeverityInfo,
-					Message: id + " is pending (a proposal not yet in schema.org's core), so it is left out",
-					Hint:    "domainforge schema search " + strconv.Quote(q.Text) + " --pending",
-				})
-			}
-		}
-		return hits, total, probs, nil
+		return hits, total, nil
 	}
 	out := make([]core.SchemaHit, 0, q.Limit)
 	for _, id := range exact {
@@ -206,7 +249,7 @@ func (db *DB) pinExact(ctx context.Context, q core.SearchQuery, f filter, hits [
 			out = append(out, h)
 		}
 	}
-	return out[:min(q.Limit, len(out))], total, nil, nil
+	return out[:min(q.Limit, len(out))], total, nil
 }
 
 func (db *DB) exact(ctx context.Context, key string, f filter) ([]string, error) {
@@ -278,49 +321,63 @@ type queryVec struct {
 	vec []float32
 }
 
-func (db *DB) semantic(ctx context.Context, text string, limit int, f filter) ([]string, *queryVec, error) {
+// semantic ranks the stored vectors against the query: the filter's top
+// limit, and the top limit with pending terms kept (for pendingHidden).
+func (db *DB) semantic(ctx context.Context, text string, limit int, f filter) ([]string, []string, *queryVec, error) {
 	want := db.Model()
 	if want.Dims == 0 {
-		return nil, nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return nil, nil, nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
 			"this database was built without vectors", "domainforge db pull")
 	}
 	emb, err := db.embedder(ctx, want)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	vecs, err := db.vectors(ctx)
 	if err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 	qv, err := emb.Embed(ctx, []string{embed.Query(text)})
 	if err != nil {
 		// The server may have restarted with another model: drop it, so the
 		// next search runs the parity check again.
 		db.dropEmbedder(emb)
-		return nil, nil, embedFailed(ctx, err)
+		return nil, nil, nil, embedFailed(ctx, err)
 	}
 	if len(qv) != 1 || len(qv[0]) != want.Dims {
-		return nil, nil, fmt.Errorf("embed query: got a vector of the wrong size")
+		return nil, nil, nil, fmt.Errorf("embed query: got a vector of the wrong size")
 	}
 	embed.Normalize(qv[0])
 	type scored struct {
 		id    string
 		score float32
 	}
+	wf := f
+	wf.pending = true
 	all := make([]scored, 0, len(vecs))
+	pending := map[string]bool{}
 	for _, v := range vecs {
-		if f.allows(v) {
+		if wf.allows(v) {
 			all = append(all, scored{v.id, embed.Dot(qv[0], v.vec)})
+			pending[v.id] = v.section == "pending"
 		}
 	}
 	slices.SortFunc(all, func(a, b scored) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), strings.Compare(a.id, b.id))
 	})
-	ids := make([]string, 0, limit)
-	for _, s := range all[:min(limit, len(all))] {
-		ids = append(ids, s.id)
+	ids, wide := make([]string, 0, limit), make([]string, 0, limit)
+	for _, s := range all {
+		if len(wide) < limit {
+			wide = append(wide, s.id)
+		}
+		if len(ids) < limit && (f.pending || !pending[s.id]) {
+			ids = append(ids, s.id)
+		}
+		if len(ids) == limit && len(wide) == limit {
+			break
+		}
 	}
-	return ids, &queryVec{emb: emb, vec: qv[0]}, nil
+	return ids, wide, &queryVec{emb: emb, vec: qv[0]}, nil
 }
 
 // failureTTL is how long a failure to load the embedder is reused, so a

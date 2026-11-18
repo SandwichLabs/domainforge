@@ -566,7 +566,7 @@ func (m *Model) findSchema() tea.Cmd {
 		return m.say("Select an object to find its schema.org type")
 	}
 	_, o := m.selObject()
-	return m.schemaFor(m.selRef(), "type: "+objectQuery(o))
+	return m.schemaFor(m.selRef(), m.prefill(o))
 }
 
 // edited is what a successful write does next: say so, and keep the

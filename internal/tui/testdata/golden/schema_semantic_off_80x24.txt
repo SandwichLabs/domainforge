@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●       schema.org 30.1 · semantic off  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Search ─────── 1/20 ╮╭──────────────────────────────────────────────────╮
+│ ❯ purchase order         ││ PaymentMethod  type                              │
+│ keyword (semantic off)   ││ Thing › Intangible › PaymentMethod               │
+│▸ PaymentMethod █████ K · ││  Definition   Properties   Examples   Used by    │
+│  .orderedItem  █████ K · ││──────────────────────────────────────────────────│
+│  .orderDate    █████ K · ││ A payment method is a standardized procedure for │
+│  Order         █████ K · ││ transferring the monetary amount for a purchase. │
+│  OrderStatus   █████ K · ││ Payment methods are characterized by the legal   │
+│  OrderCancell… █████ K · ││ and technica...                                  │
+│ 20 of 24 · 0 ms          ││                                                  │
+╰──────────────────────────╯│ Parents      Intangible                          │
+╭─ [2] Hierarchy ─── 0 sub ╮│ Subtypes     0                                   │
+│  Thing                   ││ Section      core                                │
+│  └ Intangible            ││ Properties   0 own, 13 inherited ([ ] Properties)│
+│    └ PaymentMethod       ││ schema.org   https://schema.org/PaymentMethod  o…│
+╰──────────────────────────╯│                                                  │
+╭─ [3] In this …─ 5 mapped ╮│                                                  │
+│  schema:Monetar… ⇄ Money ││                                                  │
+│  schema:Order    ⇄ Order ││                                                  │
+│  schema:Ord… ⇄ OrderLine ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   / query  enter open  m map  w why matched  c create object    ? help 

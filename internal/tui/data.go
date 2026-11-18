@@ -20,16 +20,42 @@ import (
 
 // The TUI reads and writes the project only through core operations, the
 // same table the CLI and MCP server are generated from. Operations run in
-// tea.Cmds, off the Update loop, one at a time: the executor serialises
-// them, so a read never sees a write half committed and two writes never
-// race each other into model.conflict.
+// tea.Cmds, off the Update loop. The executor is a readers-writer lock over
+// the project files: writes take it alone, one at a time (two writes never
+// race into model.conflict), and reads of the project share it, so a read
+// never sees a write half committed. Reads of the schema.org database alone
+// (search, show, tree, db and model status) take no lock: a slow search
+// never delays a write.
 
-type executor struct{ mu sync.Mutex }
+type executor struct{ mu sync.RWMutex }
 
+// do runs a write.
 func (x *executor) do(f func()) {
 	x.mu.Lock()
 	defer x.mu.Unlock()
 	f()
+}
+
+// read runs a read of the project files.
+func (x *executor) read(f func()) {
+	x.mu.RLock()
+	defer x.mu.RUnlock()
+	f()
+}
+
+// readsProject reports whether a read-only operation loads the project
+// (and so shares the executor); the others read only the database.
+func readsProject(op string, in any) bool {
+	switch op {
+	case "schema.suggest":
+		return true
+	case "schema.search":
+		s, _ := in.(core.SchemaSearchIn)
+		return s.For != ""
+	case "schema.show", "schema.tree", "db.status", "model.status":
+		return false
+	}
+	return true
 }
 
 // Snapshot states.
@@ -187,6 +213,7 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 	if m.form != nil {
 		formID = m.form.id
 	}
+	m.cancelProjectReads() // a write never waits behind a suggestion
 	ctx, d, ex := m.ctx, m.o.Deps, m.exec
 	m.busy++
 	return func() tea.Msg {
@@ -220,8 +247,8 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 // decides, by the generation it captured, whether the result still counts.
 type readMsg struct{ apply func(m *Model) tea.Cmd }
 
-// readOp runs a read-only core operation off the Update loop, through the
-// executor like every operation, but outside the busy rule: a read never
+// readOp runs a read-only core operation off the Update loop, outside the
+// busy rule (sharing the executor only when it loads the project): a read never
 // holds input, never reloads the snapshot, and is not logged unless done
 // logs it (line is its command line). A read whose ctx was cancelled before
 // its turn (a superseded search) does not run; done still gets the error.
@@ -229,11 +256,15 @@ func readOp[In, Out any](m *Model, ctx context.Context, op core.Op[In, Out], in 
 	done func(m *Model, res core.Result[Out], err error, line string) tea.Cmd) tea.Cmd {
 	line := m.cliLine(op.Name, in)
 	d, ex := m.o.Deps, m.exec
+	lane := func(f func()) { f() }
+	if readsProject(op.Name, in) {
+		lane = ex.read
+	}
 	m.reading++
 	return tea.Batch(func() tea.Msg {
 		var res core.Result[Out]
 		var err error
-		ex.do(func() {
+		lane(func() {
 			if err = ctx.Err(); err == nil {
 				res, err = safeRun(ctx, d, op, in)
 			}
@@ -333,7 +364,7 @@ func (m *Model) pollCmd() tea.Cmd {
 	d, ex := m.o.Deps, m.exec
 	return func() tea.Msg {
 		var msg stampMsg
-		ex.do(func() { msg.stamp, msg.files = fingerprint(d) })
+		ex.read(func() { msg.stamp, msg.files = fingerprint(d) })
 		return msg
 	}
 }
@@ -345,7 +376,7 @@ func (m *Model) loadCmd() tea.Cmd {
 	ctx, d, ex, gen := m.ctx, m.o.Deps, m.exec, m.gen
 	return tea.Batch(func() tea.Msg {
 		var s snapshot
-		ex.do(func() { s = loadSnapshot(ctx, d, gen) })
+		ex.read(func() { s = loadSnapshot(ctx, d, gen) })
 		return snapshotMsg{snap: s}
 	}, m.spin())
 }
@@ -366,7 +397,7 @@ func (m *Model) detailCmd(key string) tea.Cmd {
 	ctx, d, ex, gen := m.ctx, m.o.Deps, m.exec, m.snap.gen
 	return tea.Batch(func() tea.Msg {
 		var out detail
-		ex.do(func() { out = loadDetail(ctx, d, key) })
+		ex.read(func() { out = loadDetail(ctx, d, key) })
 		return detailMsg{gen: gen, key: key, d: out}
 	}, m.spin())
 }

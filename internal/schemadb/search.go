@@ -144,8 +144,10 @@ func (db *DB) describe(ctx context.Context, h *core.SchemaHit, marked map[string
 	}
 	h.MatchedTerms = []string{}
 	m, ok := marked[h.ID]
-	if !ok {
-		// Not a keyword match: the first sentence is the definition.
+	if !ok || h.KeywordRank == 0 {
+		// Matched words are the keyword search's: none when it did not
+		// rank the term (or did not run).
+		// The first sentence is the definition.
 		ss := sentences(comment)
 		if len(ss) > 0 {
 			h.ClosestSentence = ss[0]

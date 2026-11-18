@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●        schema.org 30.1 · semantic on  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Search ─────── 1/20 ╮╭──────────────────────────────────────────────────╮
+│ ❯ order                  ││ Order  type                                      │
+│ hybrid                   ││ Thing › Intangible › Order                       │
+│▸ Order         █████ K S ││  Definition   Properties   Examples   Used by    │
+│  OrderCancell… █████ K S ││──────────────────────────────────────────────────│
+│  OrderDeliver… █████ K S ││ Property           Expected type                 │
+│  .orderDelive… █████ K S ││ Own                                              │
+│  OrderItem     █████ K S ││ acceptedOffer      Offer                         │
+│  OrderProcess… █████ K S ││ billingAddress                                   │
+│ 20 of 61 · 0 ms          ││ broker             Organization | Person         │
+╰──────────────────────────╯│ confirmationNumb…  Text                          │
+╭─ [2] Hierarchy ─── 0 sub ╮│ customer           Organization | Person         │
+│  Thing                   ││ discount           Number | Text                 │
+│  └ Intangible            ││ discountCode       Text                          │
+│    └ Order               ││ discountCurrency   Text                          │
+╰──────────────────────────╯│ isGift             Boolean                       │
+╭─ [3] In this …─ 5 mapped ╮│ orderDate          Date | DateTime               │
+│  schema:Monetar… ⇄ Money ││ orderDelivery                                    │
+│  schema:Order    ⇄ Order ││ orderedItem        OrderItem | Product           │
+│  schema:Ord… ⇄ OrderLine ││ orderNumber        Text                          │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   [ ] tabs  j/k scroll  m map  c create object  o schema.org    ? help 

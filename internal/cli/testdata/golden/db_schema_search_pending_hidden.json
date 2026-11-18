@@ -41,7 +41,7 @@
     {
       "code": "search.pending_hidden",
       "severity": "info",
-      "message": "schema:paymentDueDate is pending (a proposal not yet in schema.org's core), so it is left out",
+      "message": "1 pending term (proposals not yet in schema.org's core) would rank here but are left out: schema:paymentDueDate",
       "hint": "domainforge schema search \"payment due date\" --pending"
     }
   ],

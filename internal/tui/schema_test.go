@@ -4,13 +4,16 @@ package tui
 
 import (
 	"context"
+	"runtime"
 	"strings"
 	"testing"
+	"time"
 
 	tea "charm.land/bubbletea/v2"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 )
 
@@ -107,6 +110,23 @@ func schemaGoldenCases() []schemaCase {
 			focusHit(h, "schema:Intangible")
 			h.press("2", "j")
 		}},
+		{"schema_hierarchy_80x24", 80, 24, dbHybrid, nil, func(h *harness) {
+			searchFor(h, "type: intangible")
+			focusHit(h, "schema:Intangible")
+			h.press("2", "j")
+		}},
+		{"schema_properties_80x24", 80, 24, dbHybrid, nil, func(h *harness) {
+			searchFor(h, "order")
+			focusHit(h, "schema:Order")
+			h.press("enter", "]")
+		}},
+		{"schema_no_db_80x24", 80, 24, dbAbsent, nil, func(h *harness) {
+			h.selectObject("Ordering", "Order")
+			h.press("s")
+		}},
+		{"schema_semantic_off_80x24", 80, 24, dbKeyword, nil, func(h *harness) {
+			searchFor(h, "purchase order")
+		}},
 		{"schema_properties_120x36", 120, 36, dbHybrid, nil, func(h *harness) {
 			searchFor(h, "order")
 			focusHit(h, "schema:Order")
@@ -187,7 +207,8 @@ func TestSchema_MappingJourney(t *testing.T) {
 	assert.True(t, strings.HasPrefix(h.m.sch.query.String(), "type: order "), h.m.sch.query.String())
 	assert.Contains(t, h.frame(), "for: Ordering.Or")
 	assert.Contains(t, h.lastLog(), "domainforge schema search ")
-	assert.Contains(t, h.lastLog(), "--for Ordering.Order --scope type")
+	assert.Contains(t, h.lastLog(), "--scope type")
+	assert.NotContains(t, h.lastLog(), "--for", "the TUI searches the database only")
 
 	focusHit(h, "schema:Order")
 	h.press("m")
@@ -572,4 +593,170 @@ func TestSchema_SuggestedTypesForAnEmptyQuery(t *testing.T) {
 	require.NotEmpty(t, h.m.sch.res)
 	assert.Contains(t, h.frame(), "suggested types")
 	assert.Equal(t, "domainforge schema suggest Ordering.OrderPlaced", h.lastLog())
+}
+
+// The blocker: m right after submitting a new query waits for that query's
+// results; it never maps the previous query's top hit.
+func TestSchema_MapWaitsForTheNewQuerysResults(t *testing.T) {
+	o, _ := withDB(t, dbHybrid)
+	h := newHarness(t, "checkout", 120, 36, o)
+	h.selectObject("Ordering", "OrderCancelled")
+	h.press("s")
+	before := h.m.sch.sel
+	require.NotEqual(t, "schema:Invoice", before)
+	h.hold() // reads deferred like writes: nothing lands until release
+	h.press("/", "ctrl+u")
+	h.typ("type: invoice")
+	h.press("enter", "m")
+	assert.NotEmpty(t, h.m.keybuf, "m waits for the results")
+	h.release()
+	assert.Empty(t, h.m.keybuf)
+	assert.Contains(t, h.read("contexts/ordering/objects/order-cancelled.yaml"), "schema: schema:Invoice\n")
+	assert.Contains(t, logLines(h), "domainforge schema map Ordering.OrderCancelled schema:Invoice")
+}
+
+// p then m maps a hit of the search with pending terms included.
+func TestSchema_PendingThenMapWaits(t *testing.T) {
+	o, _ := withDB(t, dbHybrid)
+	h := newHarness(t, "checkout", 120, 36, o)
+	h.selectObject("Ordering", "OrderCancelled")
+	h.press("s")
+	h.hold()
+	h.press("p", "m")
+	h.release()
+	logs := logLines(h)
+	search := -1
+	for i, l := range logs {
+		if strings.HasPrefix(l, searchLog) && strings.Contains(l, "--pending") {
+			search = i
+		}
+	}
+	require.GreaterOrEqual(t, search, 0)
+	assert.True(t, strings.HasPrefix(logs[len(logs)-2], "domainforge schema map Ordering.OrderCancelled ") ||
+		strings.HasPrefix(logs[len(logs)-1], "domainforge schema suggest Ordering.OrderCancelled"), logs)
+	assert.Greater(t, len(logs)-1, search, "the map came after the search it acts on")
+}
+
+// left/right then space on a mapped field remaps it (after asking); it
+// unmaps only when the shown property is the mapping.
+func TestSchema_RemapWithAnotherCandidate(t *testing.T) {
+	o, _ := withDB(t, dbKeyword)
+	h := newHarness(t, "checkout", 120, 36, o)
+	mappedOrder(h)
+	field := ""
+	for _, f := range h.m.sch.mapv.fields {
+		if len(f.Candidates) > 1 && !f.Custom {
+			field = f.Field
+			break
+		}
+	}
+	require.NotEmpty(t, field, "a field with two candidates")
+	mapRow(h, field)
+	h.press("space")
+	f := h.m.sch.mapv.field()
+	require.NotEmpty(t, f.Schema)
+	first := f.Schema
+	h.press("right")
+	other := h.m.sch.mapv.candidate(h.m.sch.mapv.field()).ID
+	require.NotEqual(t, first, other)
+	h.press("space")
+	require.NotNil(t, h.m.confirm, "remapping asks")
+	h.press("tab", "enter")
+	assert.Equal(t, "domainforge schema map Ordering.Order."+field+" "+other, h.lastLog())
+	assert.Contains(t, h.read("contexts/ordering/objects/order.yaml"), "schema: "+other+"\n")
+	mapRow(h, field)
+	h.press("space")
+	assert.Equal(t, "domainforge schema unmap Ordering.Order."+field, h.lastLog())
+}
+
+// A write never waits behind a slow search: searches read only the
+// database and take no lock.
+func TestSchema_WriteNotDelayedBySlowSearch(t *testing.T) {
+	o, db := withDB(t, dbHybrid)
+	h := newHarness(t, "checkout", 120, 36, o)
+	h.press("g", "s", "/")
+	h.typ("order")
+	h.press("esc")
+	db.gate = make(chan struct{})
+	h.hold()
+	h.send(searchTickMsg{seq: h.m.sch.seq})
+	held := h.held
+	h.held, h.holding = nil, false
+	searching := make(chan struct{})
+	go func() { // the search, stuck on its embeddings server
+		var run func(tea.Cmd)
+		run = func(c tea.Cmd) {
+			if c == nil {
+				return
+			}
+			if b, ok := c().(tea.BatchMsg); ok {
+				for _, x := range b {
+					run(x)
+				}
+			}
+		}
+		for _, c := range held {
+			run(c)
+		}
+		close(searching)
+	}()
+	for db.searches.Load() == 0 {
+		runtime.Gosched()
+	}
+	wrote := make(chan struct{})
+	go func() {
+		defer close(wrote)
+		h.press("g", "d")
+		h.selectObject("Ordering", "Order")
+		h.press("enter", ">", ".") // Fields: placedAt custom
+	}()
+	select {
+	case <-wrote:
+	case <-time.After(10 * time.Second):
+		t.Fatal("the write waited for the search")
+	}
+	assert.Contains(t, h.read("contexts/ordering/objects/order.yaml"), "custom: true")
+	close(db.gate)
+	<-searching
+}
+
+// The pre-filled query: with semantic search on, the name and the
+// description; keyword-only, the name and the glossary's synonyms.
+func TestSchema_Prefill(t *testing.T) {
+	for _, tc := range []struct {
+		db   int
+		want string
+	}{
+		{dbHybrid, "type: order A customer's purchase of one or more products."},
+		{dbKeyword, "type: order purchase"},
+	} {
+		o, _ := withDB(t, tc.db)
+		h := newHarness(t, "checkout", 120, 36, o)
+		h.selectObject("Ordering", "Order")
+		h.press("s")
+		assert.Equal(t, tc.want, h.m.sch.query.String())
+	}
+}
+
+// for: follows its object by identity: a rename in Domain keeps Schema on
+// it.
+func TestSchema_ForFollowsARename(t *testing.T) {
+	o, _ := withDB(t, dbHybrid)
+	h := newHarness(t, "checkout", 120, 36, o)
+	h.selectObject("Ordering", "OrderCancelled")
+	h.press("s", "g", "d")
+	_, err := core.ObjectRename().Run(context.Background(), h.m.o.Deps, core.ObjectRenameIn{Object: "Ordering.OrderCancelled", NewName: "OrderVoided"})
+	require.NoError(t, err)
+	h.press("R")
+	assert.Equal(t, "Ordering.OrderVoided", h.m.sch.forRef)
+}
+
+// The search says how many pending terms it left out.
+func TestSchema_PendingHiddenInFooter(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.press("g", "s")
+	h.m.sch.res = []core.SchemaHit{{ID: "schema:Order", Label: "Order", Kind: "type"}}
+	h.m.sch.probs = []contract.Problem{{Code: "search.pending_hidden", Message: "2 pending terms (proposals) would rank here but are left out"}}
+	assert.Equal(t, 2, h.m.pendingHidden())
+	assert.Contains(t, h.frame(), "2 pending hidden (p)")
 }

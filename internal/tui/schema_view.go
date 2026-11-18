@@ -132,6 +132,9 @@ func (m *Model) searchPanel(w, h int) []string {
 			if s.semantic {
 				foot += " " + g.dot + " semantic" + g.ellipsis
 			}
+			if n := m.pendingHidden(); n > 0 {
+				foot += fmt.Sprintf(" %s %d pending hidden (p)", g.dot, n)
+			}
 		}
 	}
 	lines = append(lines, body...)
@@ -150,6 +153,9 @@ func (m *Model) searchSubtitle(w int) string {
 	st, g := m.st, m.g
 	s := &m.sch
 	in := core.ParseSearchQuery(s.query.String())
+	if s.status == dbMissing {
+		return st.muted.Render(fit("no database", w, g.ellipsis))
+	}
 	mode := in.Mode
 	if mode == "" {
 		mode = core.ModeHybrid
@@ -234,7 +240,7 @@ func (m *Model) resultLines(iw, vh int) []string {
 	s := &m.sch
 	focused := s.focus == sSearch
 	var why []string
-	if s.why && s.cursor < len(s.res) {
+	if s.why && s.cursor < len(s.res) && s.sel != "" {
 		why = m.whyLines(s.res[s.cursor], iw)
 	}
 	if s.cursor < s.offset {
@@ -246,10 +252,10 @@ func (m *Model) resultLines(iw, vh int) []string {
 	var out []string
 	for i := s.offset; i < len(s.res) && len(out) < vh; i++ {
 		h := s.res[i]
-		cur := focused && i == s.cursor
+		cur := focused && i == s.cursor && s.sel != ""
 		mk := st.on(st.text, cur).Render("  ")
 		name := st.on(st.text, cur).Render(m.dbText(h.Label))
-		if i == s.cursor {
+		if i == s.cursor && s.sel != "" {
 			mk = st.on(st.accent, cur).Render(fit(g.cursor, 2, ""))
 			name = st.on(st.bold, cur).Render(m.dbText(h.Label))
 		}
@@ -931,7 +937,11 @@ func (m *Model) mapRow(f *core.FieldSuggestion, i int, cw [4]int, wide, focused 
 		score = sc.Render(fmt.Sprintf("%5.2f", c.Score))
 	}
 	sp := on(st.text).Render("  ")
-	line := on(st.text).Render(" ") + check + name + sp
+	lead := on(st.text).Render(" ")
+	if focused && i == v.row {
+		lead = on(st.accent).Render(fit(g.cursor, 1, "")) // visible without color too
+	}
+	line := lead + check + name + sp
 	if wide {
 		typ := oneLine(f.Type)
 		if f.Identity {
@@ -1088,4 +1098,18 @@ func (m *Model) schemaHelp() []string {
 		}
 	}
 	return append(lines, "")
+}
+
+// pendingHidden is how many pending terms the last search left out.
+func (m *Model) pendingHidden() int {
+	for _, p := range m.sch.probs {
+		if p.Code == "search.pending_hidden" {
+			var n int
+			if _, err := fmt.Sscanf(p.Message, "%d", &n); err == nil {
+				return n
+			}
+			return 1
+		}
+	}
+	return 0
 }

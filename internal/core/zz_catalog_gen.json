@@ -8687,7 +8687,7 @@
               },
               "keyword_rank": {
                 "type": "integer",
-                "description": "rank in the keyword search, from 1; 0 when it did not find the term or did not run"
+                "description": "rank in the keyword search, from 1; 0 when it did not find the term or did not run (an exact hit has a rank unless the mode is semantic)"
               },
               "semantic_rank": {
                 "type": "integer",
@@ -8701,7 +8701,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order"
+                "description": "the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order; empty exactly when keyword_rank is 0"
               },
               "closest_sentence": {
                 "type": "string",
@@ -8797,7 +8797,7 @@
               },
               "keyword_rank": {
                 "type": "integer",
-                "description": "rank in the keyword search, from 1; 0 when it did not find the term or did not run"
+                "description": "rank in the keyword search, from 1; 0 when it did not find the term or did not run (an exact hit has a rank unless the mode is semantic)"
               },
               "semantic_rank": {
                 "type": "integer",
@@ -8811,7 +8811,7 @@
                 "items": {
                   "type": "string"
                 },
-                "description": "the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order"
+                "description": "the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order; empty exactly when keyword_rank is 0"
               },
               "closest_sentence": {
                 "type": "string",

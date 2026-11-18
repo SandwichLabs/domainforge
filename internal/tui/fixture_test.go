@@ -27,7 +27,8 @@ import (
 type countingDB struct {
 	*schemadb.DB
 	searches atomic.Int32
-	reads    atomic.Int32 // show, tree and property matches
+	reads    atomic.Int32  // show, tree and property matches
+	gate     chan struct{} // when set, Search waits for it: a slow embeddings server
 }
 
 func (c *countingDB) MatchProperties(ctx context.Context, q core.PropertyQuery) (core.PropertyMatches, error) {
@@ -47,6 +48,9 @@ func (c *countingDB) Tree(ctx context.Context, q core.TreeQuery) (core.SchemaTre
 
 func (c *countingDB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult, error) {
 	c.searches.Add(1)
+	if c.gate != nil {
+		<-c.gate
+	}
 	return c.DB.Search(ctx, q)
 }
 
