@@ -62,6 +62,7 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 			also = append(also, referenceRefs(p, model.ReferencesToContext(p, el.ctx))...)
 			return model.RemoveContext(p, el.ctx)
 		case KindMachine:
+			also = contained(p, el)
 			return model.RemoveMachine(el.obj, el.mach)
 		case KindState:
 			for _, t := range model.TransitionsWith(el.mach, el.state) {
@@ -73,6 +74,7 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 		case KindRule:
 			return model.RemoveRule(el.obj, el.rule)
 		case KindFlow:
+			also = contained(p, el)
 			return model.RemoveFlow(el.ctx, el.flow)
 		case KindStep:
 			return model.RemoveStep(el.flow, el.step)
@@ -113,6 +115,26 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 		next = []string{rmCommand(in, verb, needsYes)}
 	}
 	return e.result(in.DryRun, ActionRemoved, target, also, next), nil
+}
+
+// contained lists the elements that go with a removed machine (its states
+// and transitions) or flow (its steps, and with them their failure paths).
+func contained(p *model.Project, el element) []ElementRef {
+	var out []ElementRef
+	switch el.kind {
+	case KindMachine:
+		for _, st := range el.mach.States {
+			out = append(out, element{kind: KindState, ctx: el.ctx, obj: el.obj, mach: el.mach, state: st}.ref(p))
+		}
+		for _, t := range el.mach.Transitions {
+			out = append(out, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))
+		}
+	case KindFlow:
+		for _, st := range el.flow.Steps {
+			out = append(out, element{kind: KindStep, ctx: el.ctx, flow: el.flow, step: st}.ref(p))
+		}
+	}
+	return out
 }
 
 // rmCommand is the CLI command for a removal, confirmed or not.

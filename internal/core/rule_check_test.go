@@ -92,3 +92,77 @@ func TestRuleCheck_Limits(t *testing.T) {
 	_, err = RuleCheck().Run(ctx, d, RuleCheckIn{Object: "Ordering.Order", Expr: "  "})
 	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 }
+
+// A guard for a transition not added yet, on an event that does not exist:
+// with new_event the check reads the event the add will create (no
+// fields), so it agrees with validate after the add. Without it the event
+// reads as dyn and anything goes.
+func TestRuleCheck_NewEventAgreesWithValidateAfterTheAdd(t *testing.T) {
+	ctx := context.Background()
+	for _, tc := range []struct {
+		guard string
+		valid bool
+	}{
+		{"event.amount > 0", false},  // the new event has no fields
+		{"total.amount > 0.0", true}, // reads only the object
+	} {
+		t.Run(tc.guard, func(t *testing.T) {
+			dir := copyTree(t)
+			d := storeDeps(t, dir)
+			in := RuleCheckIn{Object: "Ordering.Order", Event: "OrderHeld", Expr: tc.guard}
+			loose, err := RuleCheck().Run(ctx, d, in)
+			require.NoError(t, err)
+			assert.True(t, loose.Data.Valid, "an unknown event reads as dyn")
+			in.NewEvent = true
+			res, err := RuleCheck().Run(ctx, d, in)
+			require.NoError(t, err)
+			assert.Equal(t, tc.valid, res.Data.Valid, "%v", res.Data.Issues)
+			in.NewEvent = false
+			loose, err = RuleCheck().Run(ctx, d, in)
+			require.NoError(t, err)
+			assert.True(t, loose.Data.Valid, "the check wrote no event")
+			in.NewEvent = true
+
+			_, err = MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Placed", To: "Paid", Event: "OrderHeld", Guard: tc.guard})
+			require.NoError(t, err)
+			val, err := Validate().Run(ctx, d, EmptyIn{})
+			probs := val.Problems
+			if err != nil {
+				probs = contract.ProblemsOf(err)
+			}
+			var typeErrs []contract.Problem
+			for _, p := range probs {
+				if p.Code == model.CodeRuleTypeError && strings.Contains(p.Location, "Placed:OrderHeld:Paid") {
+					typeErrs = append(typeErrs, p)
+				}
+			}
+			assert.Equal(t, res.Data.Valid, len(typeErrs) == 0, "check %v, validate %v", res.Data.Issues, typeErrs)
+
+			// The check wrote nothing; an event that exists now reads as
+			// itself with or without the flag.
+			again, err := RuleCheck().Run(ctx, d, in)
+			require.NoError(t, err)
+			assert.Equal(t, res.Data.Valid, again.Data.Valid)
+		})
+	}
+}
+
+// A guard over the cap is refused by transition add and edit before
+// anything is loaded or written.
+func TestTransitionGuard_Capped(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	big := "total.amount > 0.0 && " + strings.Repeat("true && ", MaxCheckExpr/8) + "true"
+	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Placed", To: "Paid", Event: "OrderHeld", Guard: big})
+	require.Error(t, err)
+	assert.Equal(t, model.CodeTooLarge, contract.ProblemsOf(err)[0].Code)
+	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
+	_, err = MachineTransitionEdit().Run(ctx, d, MachineTransitionEditIn{Transition: "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", Guard: &big})
+	require.Error(t, err)
+	assert.Equal(t, model.CodeTooLarge, contract.ProblemsOf(err)[0].Code)
+	b, err := os.ReadFile(filepath.Join(dir, "contexts", "ordering", "objects", "order.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(b), "guard: event.amount == total", "nothing written")
+	assert.NoFileExists(t, filepath.Join(dir, "contexts", "ordering", "objects", "order-held.yaml"))
+}

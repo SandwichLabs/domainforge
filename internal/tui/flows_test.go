@@ -360,8 +360,9 @@ func TestFlows_BrokenStepReferenceIsMarkedInline(t *testing.T) {
 	assert.Contains(t, f, "2 steps ✖", "the Flows list marks it too")
 }
 
-// Domain's f opens the object's machine in Flows; esc comes back. enter on
-// a state in Flows goes to it in Domain's Lifecycle tab; esc comes back.
+// Domain's f opens the object's machine in Flows; esc comes back (h and
+// left do not leave Flows). o on a transition in Flows goes to it in
+// Domain's Lifecycle tab; esc comes back.
 func TestFlows_DomainJumpAndBack(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	h.selectObject("Ordering", "Order")
@@ -371,6 +372,9 @@ func TestFlows_DomainJumpAndBack(t *testing.T) {
 	assert.Equal(t, fMachines, h.m.fw.focus)
 	assert.Equal(t, wsDomain, h.m.backWS)
 	assert.Contains(t, h.frame(), "esc back to Domain")
+	h.press("h", "left")
+	require.Equal(t, wsFlows, h.m.ws, "only esc leaves Flows")
+	assert.Equal(t, wsDomain, h.m.backWS)
 	h.press("esc")
 	require.Equal(t, wsDomain, h.m.ws)
 	assert.Equal(t, -1, h.m.backWS)
@@ -385,10 +389,13 @@ func TestFlows_DomainJumpAndBack(t *testing.T) {
 	assert.Equal(t, fStates, h.m.fw.focus)
 	assert.Equal(t, "Placed", h.m.fw.sel[fStates].name)
 
-	// enter on a transition: Domain, the Lifecycle tab, on it.
+	// o on a transition: Domain, the Lifecycle tab, on it.
 	h.press("3", "j", "j") // Paid:OrderShipped:Shipped
 	require.Equal(t, "Paid:OrderShipped:Shipped", h.m.fw.sel[fTransitions].name)
 	h.press("enter")
+	require.Equal(t, wsFlows, h.m.ws, "enter drills into the main pane")
+	require.Equal(t, focusMain, h.m.fw.focus)
+	h.press("o")
 	require.Equal(t, wsDomain, h.m.ws)
 	assert.Equal(t, "Lifecycle", h.m.curTabName())
 	assert.Equal(t, "t:lifecycle/Paid:OrderShipped:Shipped", h.m.lcSel)

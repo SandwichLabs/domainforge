@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
 │ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions│
-│  Diagram   Table   Simulate   Check   Source                       │
+│  Diagram   Table   Simulate   Analysis   Source                    │
 │────────────────────────────────────────────────────────────────────│
 │ State        OrderPlaced  PaymentReceived  OrderShipped  OrderDeliv│
 │ ───────────────────────────────────────────────────────────────────│
@@ -14,7 +14,7 @@
 │ ◉ Cancelled                                                        │
 │ ◉ Refunded                                                         │
 │                                                                    │
-│ blank: not allowed · → To: fires · λ→ To: fires when its guard ho… │
-│                                                                    │
+│ blank: not allowed (no transition takes the event there) · → To:   │
+│ fires · λ→ To: fires when its guard holds · ←→ scroll              │
 ╰────────────────────────────────────────────────────────────────────╯
-  NORMAL   j/k state  ←→ scroll  n new  a add from state       ? help 
+  NORMAL   j/k state  a add from state  x simulate             ? help 

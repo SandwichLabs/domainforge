@@ -431,6 +431,9 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 		Meta: Meta{Name: "machine.transition.add", Path: []string{"machine", "transition", "add"},
 			Summary: "Add a transition between two states, fired by an event (created when new), with an optional guard"},
 		Run: func(ctx context.Context, d Deps, in MachineTransitionAddIn) (Result[EditOut], error) {
+			if err := exprTooLarge("a guard", in.Guard); err != nil {
+				return Result[EditOut]{}, err
+			}
 			ev := strings.TrimSpace(in.Event)
 			if ev == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a transition needs the event that fires it",
@@ -502,6 +505,11 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 			}
 			if in.Event != nil && strings.TrimSpace(*in.Event) == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a transition needs the event that fires it", "")
+			}
+			if in.Guard != nil {
+				if err := exprTooLarge("a guard", *in.Guard); err != nil {
+					return Result[EditOut]{}, err
+				}
 			}
 			var el element
 			var also []ElementRef

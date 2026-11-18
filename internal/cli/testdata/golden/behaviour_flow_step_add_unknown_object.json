@@ -36,7 +36,8 @@
       "message": "step ShipOrder of PlaceOrder: the aggregate Shipping.Parcel is not an object in Shipping",
       "location": "contexts/ordering/flows/place-order.yaml (PlaceOrder/ShipOrder)",
       "hint": "domainforge object add Shipping.Parcel --kind aggregate",
-      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/ShipOrder#01M3250V001S1D9JQ8GS4GHR5R"
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/ShipOrder#01M3250V001S1D9JQ8GS4GHR5R",
+      "field": "aggregate"
     }
   ],
   "next": [

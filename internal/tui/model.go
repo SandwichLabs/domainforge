@@ -8,6 +8,7 @@ import (
 	"os/exec"
 	"strings"
 	"time"
+	"unicode"
 
 	"charm.land/bubbles/v2/key"
 	tea "charm.land/bubbletea/v2"
@@ -502,12 +503,49 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.loadCmd()
 	case tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.KeyPressMsg:
-		if m.mustHold(msg) {
-			return m, m.hold(msg)
-		}
-		return m, m.dispatch(msg)
+		return m, m.onInput(msg)
 	}
 	return m, nil
+}
+
+// onInput takes a key, paste or click. esc then a key typed at once reads
+// as alt+key: it is the two keys, in order, each held or run as if typed
+// apart.
+func (m *Model) onInput(msg tea.Msg) tea.Cmd {
+	if k, ok := msg.(tea.KeyPressMsg); ok {
+		if key, split := unAlt(k); split {
+			first := m.input(tea.KeyPressMsg{Code: tea.KeyEscape})
+			m.adopt()
+			return tea.Batch(first, m.input(key))
+		}
+	}
+	return m.input(msg)
+}
+
+// input holds an input event while the TUI is busy, else handles it.
+func (m *Model) input(msg tea.Msg) tea.Cmd {
+	if m.mustHold(msg) {
+		return m.hold(msg)
+	}
+	return m.dispatch(msg)
+}
+
+// unAlt splits an alt-modified key into esc and the key: the terminal
+// sends esc followed at once by a key as one alt+key sequence, and no key
+// here is bound with alt, so alt+2 is esc then 2 (Bubble Tea has no
+// setting for the wait that tells them apart).
+func unAlt(k tea.KeyPressMsg) (tea.KeyPressMsg, bool) {
+	if !k.Mod.Contains(tea.ModAlt) || k.Code == tea.KeyEscape {
+		return k, false
+	}
+	k.Mod &^= tea.ModAlt
+	switch {
+	case k.Mod == 0 && unicode.IsPrint(k.Code):
+		k.Text = string(k.Code)
+	case k.Mod == tea.ModShift && k.ShiftedCode != 0 && unicode.IsPrint(k.ShiftedCode):
+		k.Text = string(k.ShiftedCode)
+	}
+	return k, true
 }
 
 // dispatch handles one input event: a key, a paste or a click.

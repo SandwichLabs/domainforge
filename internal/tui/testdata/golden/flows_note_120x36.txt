@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n new state  enter in Domain  l diagram  [ ] tabs  y copy ref  : palette                              ? help 
+  NORMAL   n new state  d delete machine  enter diagram  o in Domain  [ ] tabs  y copy ref  : palette            ? help 

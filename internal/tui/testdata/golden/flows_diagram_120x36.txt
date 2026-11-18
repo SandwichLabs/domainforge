@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n new transition  c edit guard  d delete  enter in Domain  l diagram  [ ] tabs  y copy ref  : palette ? help 
+  NORMAL   n new transition  c edit guard  d delete  enter diagram  o in Domain  [ ] tabs  y copy ref  : palette ? help 

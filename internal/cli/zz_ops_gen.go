@@ -1481,6 +1481,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Object, "object", "", "the object whose fields the expression reads (and self): Context.Object")
 		cmd.Flags().StringVar(&in.Expr, "expr", "", "the CEL expression to type-check as a condition: total.amount > 0")
 		cmd.Flags().StringVar(&in.Event, "event", "", "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)")
+		cmd.Flags().BoolVar(&in.NewEvent, "new-event", false, "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)")
 		group(root, "rule").AddCommand(cmd)
 	}
 	{ // gen.openapi

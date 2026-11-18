@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
 │ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions│
-│  Diagram   Table   Simulate   Check   Source                       │
+│  Diagram   Table   Simulate   Analysis   Source                    │
 │────────────────────────────────────────────────────────────────────│
 │ from Placed · now Cancelled ◉ terminal                             │
 │ object {"total": {"amount": 10, "currency": "EUR"}}  (E edits it … │

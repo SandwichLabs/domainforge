@@ -4589,6 +4589,12 @@
           "property": "event",
           "type": "string",
           "usage": "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"
+        },
+        {
+          "name": "new-event",
+          "property": "new_event",
+          "type": "bool",
+          "usage": "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)"
         }
       ],
       "input_schema": {
@@ -4605,6 +4611,10 @@
           "event": {
             "type": "string",
             "description": "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"
+          },
+          "new_event": {
+            "type": "boolean",
+            "description": "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)"
           }
         },
         "required": [

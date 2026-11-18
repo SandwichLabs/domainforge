@@ -234,5 +234,6 @@ func (m *Model) deleteStepRow() tea.Cmd {
 		return confirmRemove(m, "failure \""+oneLine(when)+"\" of "+ref, core.FlowFailureRm(),
 			core.FlowFailureRmIn{Step: ref, Failure: when, DryRun: true}, core.FlowFailureRmIn{Step: ref, Failure: when, Yes: true})
 	}
-	return confirmRemove(m, "step "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "step", DryRun: true}, core.RmIn{Ref: ref, Kind: "step", Yes: true})
+	return confirmRemove(m, "step "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "step", DryRun: true}, core.RmIn{Ref: ref, Kind: "step", Yes: true},
+		plainCount(len(r.step.Failures), "failure path"))
 }

@@ -40,6 +40,7 @@ type Problem struct {
 	Location string   `json:"location,omitempty" jsonschema:"where the problem is, e.g. a file path or object reference"`
 	Hint     string   `json:"hint,omitempty" jsonschema:"the exact command that fixes the problem"`
 	URI      string   `json:"uri,omitempty" jsonschema:"the model element's meta URI, when the problem is about one; its fragment finds the element whatever its file and line are now"`
+	Field    string   `json:"field,omitempty" jsonschema:"which part of the element the problem is about, as a path within it, when that matters: aggregate, event or failures/0/event (a flow step's)"`
 }
 
 // Envelope is the one JSON shape written to stdout for --json output and

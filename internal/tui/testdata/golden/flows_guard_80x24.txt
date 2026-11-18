@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
 │▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
-╰──────────────────────────╯│  Diagram   Table   Simulate   Check   Source     │
+╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
 ╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
 │▸ ▸ Draft         initial ││ Guard of Ordering.Order#lifecycle/Placed:Paymen… │
 │    Placed                ││  λ if event.amont == total                       │

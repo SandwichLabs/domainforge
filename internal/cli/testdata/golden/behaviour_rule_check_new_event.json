@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "event": "OrderHeld",
+    "expression": "event.amount > 0",
+    "valid": false,
+    "issues": [
+      {
+        "message": "undefined field 'amount'",
+        "line": 1,
+        "column": 6
+      }
+    ],
+    "reads": []
+  },
+  "problems": [
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "undefined field 'amount' (line 1, column 6)",
+      "location": "Ordering.Order"
+    }
+  ],
+  "next": []
+}

@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
 │▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
-╰──────────────────────────╯│  Diagram   Table   Simulate   Check   Source     │
+╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
 ╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
 │▸ ▸ Draft         initial ││ ┏━━━━━━━━━┓                     ╭─────────────╮  │
 │    Placed                ││ ┃ ▸ Draft ┃─OrderPlaced────────▶│ Placed      ├─λ│
@@ -21,4 +21,4 @@
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
 │▸ PlaceOrder      2 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  NORMAL   n new state  enter in Domain  l diagram  [ ] tabs  y copy ref ? help 
+  NORMAL   n new state  d delete machine  enter diagram  o in Domain     ? help 

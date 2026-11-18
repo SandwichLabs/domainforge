@@ -9,8 +9,10 @@ package tui
 // tab shows each step's outcome and every guard's pass or fail with the
 // CEL message. E edits the object's sample payload in $EDITOR, backspace
 // takes the last event back. While a step is in flight, the keys that
-// pick the next event wait (flowsWait): the events allowed depend on the
-// state it reaches.
+// pick the next event (and E) wait (flowsWait): the events allowed depend
+// on the state it reaches. A run that fails (a payload that does not read)
+// undoes only what its caller changed: the event just added, or the
+// object's payload just edited; the error shows in the tab.
 
 import (
 	"strings"
@@ -28,6 +30,7 @@ type simRun struct {
 	mach   string // the machine it runs on
 	from   string // the state it starts in
 	object string // the object's sample payload (JSON or YAML); "" none
+	draft  string // a payload E gave that did not read: E opens it again to fix
 	events []simEv
 	out    *model.SimOutput
 	probs  []contract.Problem
@@ -106,7 +109,7 @@ func (m *Model) simNext() tea.Cmd {
 			m.closeFormNow()
 			sim := &m.fw.sim
 			sim.events = append(sim.events, simEv{name: v[0], payload: v[1]})
-			return m.simRunCmd()
+			return m.simRunCmd(func(sim *simRun) { sim.events = sim.events[:max(len(sim.events)-1, 0)] }, "")
 		}}
 	return nil
 }
@@ -123,17 +126,22 @@ func (m *Model) simBack() tea.Cmd {
 		sim.seq++
 		return nil
 	}
-	return m.simRunCmd()
+	return m.simRunCmd(nil, "")
 }
 
 // simObjectPayload edits the object's sample payload in $EDITOR, then
-// runs the events again on it.
+// runs the events again on it (with none yet, the run only reads the
+// payload). One that does not read leaves the payload as it was and the
+// events in place.
 func (m *Model) simObjectPayload() tea.Cmd {
 	sim := &m.fw.sim
 	if sim.mach == "" {
 		return m.say("x starts a simulation first")
 	}
 	text := sim.object
+	if sim.draft != "" {
+		text = sim.draft
+	}
 	if strings.TrimSpace(text) == "" {
 		text = "{}\n"
 	}
@@ -143,17 +151,21 @@ func (m *Model) simObjectPayload() tea.Cmd {
 		if sim.mach != mach {
 			return nil
 		}
-		sim.object = strings.TrimSpace(s)
+		was, bad := sim.object, strings.TrimSpace(s)
+		sim.object, sim.draft = bad, ""
+		ok := ""
 		if len(sim.events) == 0 {
-			return m.say("The object's payload is set: x or enter picks an event")
+			ok = "The object's payload is set: x or enter picks an event"
 		}
-		return m.simRunCmd()
+		return m.simRunCmd(func(sim *simRun) { sim.object, sim.draft = was, bad }, ok)
 	})
 }
 
 // simRunCmd runs machine simulate over the whole history. A run that does
-// not read (a payload that is not JSON, say) takes its last event back.
-func (m *Model) simRunCmd() tea.Cmd {
+// not read (a payload that is not JSON, say) calls undo, which takes back
+// what the caller changed, and keeps the last good result; toast is said
+// when it runs.
+func (m *Model) simRunCmd(undo func(sim *simRun), toast string) tea.Cmd {
 	sim := &m.fw.sim
 	sim.seq++
 	sim.busy = true
@@ -178,12 +190,17 @@ func (m *Model) simRunCmd() tea.Cmd {
 			if len(sim.err) == 0 {
 				sim.err = []contract.Problem{{Code: "internal", Severity: contract.SeverityError, Message: err.Error()}}
 			}
-			sim.events = sim.events[:max(len(sim.events)-1, 0)]
+			if undo != nil {
+				undo(sim)
+			}
 		} else {
 			out := res.Data
 			sim.out, sim.probs, sim.err, sim.stamp = &out, res.Problems, nil, stamp
 		}
 		sim.row = max(len(sim.events)-1, 0)
+		if err == nil && toast != "" {
+			return tea.Batch(m.say(toast), m.replay())
+		}
 		return m.replay()
 	})
 }

@@ -77,6 +77,7 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"rule_check.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expr", "size(lines) > 0 && total.amount > 0.0", "--json"}, contract.ExitOK},
 		{"rule_check_guard_error.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--event", "PaymentReceived", "--expr", "event.amount.amont == total.amount", "--json"}, contract.ExitOK},
 		{"rule_check_too_large.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expr", strings.Repeat("x", core.MaxCheckExpr+1), "--json"}, contract.ExitUsage},
+		{"rule_check_new_event.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--event", "OrderHeld", "--new-event", "--expr", "event.amount > 0", "--json"}, contract.ExitOK},
 		{"rule_check_no_object.json", example, []string{"rule", "check", "--object", "Ordering.Nope", "--expr", "true", "--json"}, contract.ExitNotFound},
 		{"rule_test_not_a_rule.json", example, []string{"rule", "test", "Ordering.Customer", "--json"}, contract.ExitUsage},
 		// constraints, and the generic rm and rename on the new kinds
@@ -84,6 +85,7 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"field_edit_bad_constraint.json", example, []string{"object", "field", "edit", "Ordering.Customer.email", "--min", "1", "--json"}, contract.ExitOK},
 		{"field_edit_not_a_number.json", example, []string{"object", "field", "edit", "Ordering.OrderLine.quantity", "--max", "lots", "--json"}, contract.ExitUsage},
 		{"rm_state_needs_yes.json", example, []string{"rm", machine + "/Shipped", "--json"}, contract.ExitUsage},
+		{"rm_machine_dry_run.json", example, []string{"rm", "Ordering.Order#lifecycle", "--kind", "machine", "--dry-run", "--json"}, contract.ExitOK},
 		{"rm_flow.json", example, []string{"rm", "flow:Ordering.PlaceOrder", "--yes", "--json"}, contract.ExitOK},
 		{"rename_state.json", example, []string{"rename", machine + "/Placed", "Submitted", "--json"}, contract.ExitOK},
 		{"rename_field_with_readers.json", example, []string{"rename", "Ordering.Order.total", "amount", "--json"}, contract.ExitOK},

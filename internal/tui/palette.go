@@ -514,7 +514,7 @@ func (m *Model) flowsCommands() []palCmd {
 		add("Toggle initial on "+sref, "I", cli("machine.state.edit", core.MachineStateEditIn{State: sref, Initial: boolPtr(!deref(s.Initial))}))
 		add("Toggle terminal on "+sref, "T", cli("machine.state.edit", core.MachineStateEditIn{State: sref, Terminal: boolPtr(!deref(s.Terminal))}))
 	}
-	if tr != nil {
+	if list == fTransitions && tr != nil {
 		add("Edit the guard of "+t.trRef(tr), "c", cli("machine.transition.edit", core.MachineTransitionEditIn{Transition: t.trRef(tr), Guard: strPtr("<CEL>")}))
 	}
 	switch {
@@ -527,9 +527,7 @@ func (m *Model) flowsCommands() []palCmd {
 	case list == fMachines:
 		add("Delete machine "+mref, "d", cli("rm", core.RmIn{Ref: mref, Kind: "machine", Yes: true}))
 	}
-	if fw.focus != focusMain {
-		add("Show "+m.fwRef()+" in Domain", "enter", "")
-	}
+	add("Show "+m.fwRef()+" in Domain", "o", "")
 	add("Copy "+m.fwRef(), "y", "")
 	return out
 }

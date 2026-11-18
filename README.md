@@ -266,32 +266,42 @@ The core journey, keyboard only (what `task tui:smoke` runs):
 | `?`, `q`, `ctrl+z` | help, quit (it waits for a write in flight), suspend (from a job-control shell) |
 
 The Flows workspace (`g f`, or `f` on an object with a lifecycle in
-Domain; `esc` goes back) shows state machines and flows: `[1]` Machines
+Domain; `esc` in a panel goes back, `h`/`left` never leave Flows) shows
+state machines and flows: `[1]` Machines
 (each object's machine: its status field, state count and ⚠/✖ for what
 validation finds), `[2]` States of the focused machine (▸ initial, ◉
-terminal), `[3]` its Transitions (from → to, ↯ event, λ when guarded,
+terminal, both when it is both), `[3]` its Transitions (from → to, ↯ event, λ when guarded,
 actions) and `[4]` Flows (the use cases of its context; every flow when
 there is no machine). A machine's tabs are Diagram (the machine laid out
 as a graph, left to right in layers from the initial state, each edge
 labelled with its event; the focused state or transition is drawn heavy;
-`←`/`→` scroll a wide one; transitions the graph cannot draw, such as
-back to an earlier state, are listed under it), Table (the state × event
-matrix: blank is not allowed, `→ To` fires, `λ→ To` fires when its guard
-holds), Simulate, Analysis (`machine analyze`'s findings; `enter` goes to
+a long state name is cut in the middle; `←`/`→` scroll a wide one;
+transitions the graph cannot draw, such as back to an earlier state, are
+listed under it), Table (the state × event matrix, the State column kept
+while the events scroll sideways, a legend under it: blank is not allowed,
+since no transition takes the event there (the model has no explicit
+rejection, so there is no ✗), `→ To` fires, `λ→ To` fires when its guard
+holds), Simulate (a guard that cannot be evaluated shows the engine's
+message whole), Analysis (`machine analyze`'s findings; `enter` goes to
 the state or transition) and Source (the machine's YAML, read-only; `E`
 opens the file). A flow shows as a swimlane: one row per step (actor,
 command, aggregate, event, policy), each failure and its compensation
-indented under it, a broken reference marked ✖ in its cell. `enter` on a
-machine, state or transition goes to it in Domain's Lifecycle tab (`esc`
-comes back); on a flow it shows the steps.
+indented under it, a reference to no object marked ✖ in its cell (a
+failure's event on the failure's row), one to an object of the wrong kind
+⚠. `enter` (or `l`) drills into the main pane, on a flow its steps; `o`
+opens the machine, state or transition in Domain's Lifecycle tab (`esc`
+comes back). In the main pane's Diagram and Table, `j`/`k` move the
+highlighted state and the verbs act on it; arriving from `[3]`, its
+transition stays highlighted (and `c`, `d` act on it) until `j`/`k`.
 
 | Flows key | Action |
 |---|---|
 | `n` | a new state (`[1]`, `[2]`) or transition (`[3]`); in a flow, a new step (its aggregate and event are picked from the model's objects) |
 | `a` | a transition from the focused state |
-| `c` | edit the focused transition's guard: it is type-checked against the object and the event's payload as you type (`rule check`), its problem shown under it |
+| `c` | edit the highlighted transition's guard: it is type-checked against the object and the event's payload as you type (`rule check`; for a new transition on a new event, against the event the add creates, which has no fields), its problem shown under it |
 | `x` | simulate from the focused state: pick an event allowed now and its payload (inline JSON); each step shows its outcome and every guard's pass or fail; `enter` the next event, `backspace` takes one back, `E` edits the object's payload in `$EDITOR`; nothing is written |
-| `I`, `T`, `r`, `d` | mark the focused state initial or terminal, rename it (transitions follow), delete the state, transition, machine or flow (asks first) |
+| `I`, `T`, `r`, `d` | mark the focused state initial or terminal, rename it (transitions follow), delete the state, transition, machine or flow (asks first, saying what goes with it: a machine's states and transitions, a flow's steps and failure paths) |
+| `o` | open the machine, state or transition in Domain (`esc` comes back) |
 | `e`, `F`, `d`, `r` | in a flow: edit the step, add a failure to it, delete the step or the failure, rename the step |
 
 The Schema workspace (`g s`, or `s` on an object in Domain) searches
@@ -323,7 +333,7 @@ type's properties for the field.
 At 120×36 and up the full frame shows (the command log from 30 rows); at
 80–119 columns the left stack is 28 columns, tab labels are short and the
 command log hides (`@` shows it); under 80 columns or 24 rows one pane
-fills the screen (`enter` swaps to the detail, `esc` back; in Flows `l`, since `enter` on a machine, state or transition goes to Domain). Below 40×10
+fills the screen (`enter` swaps to the detail, `esc` back). Below 40×10
 the screen asks to be enlarged, and only `q` works. `tui.theme` picks
 `dark`, `light`, `high-contrast` or `mono` (`auto` follows the terminal's
 background; `NO_COLOR` is mono): every color reads on its ground and on

@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
 │ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions│
-│  Diagram   Table   Simulate   Check   Source                       │
+│  Diagram   Table   Simulate   Analysis   Source                    │
 │────────────────────────────────────────────────────────────────────│
 │ Guard of Ordering.Order#lifecycle/Placed:PaymentReceived:Paid      │
 │  λ if event.amont == total                                         │

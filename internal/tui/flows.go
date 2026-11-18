@@ -14,8 +14,9 @@ package tui
 // Transitions, [4] Flows of its context (every flow when there is no
 // machine). Every cursor is anchored by identity (the element's URI
 // fragment, then its name), so it survives reloads, renames and other
-// elements appearing. enter on a machine, state or transition goes to it
-// in Domain (its object's Lifecycle tab); esc there comes back.
+// elements appearing. enter (or l) drills into the main pane; o opens the
+// machine, state or transition in Domain (its object's Lifecycle tab),
+// and esc there comes back.
 
 import (
 	"path/filepath"
@@ -87,8 +88,12 @@ type flowWS struct {
 	// ("f:Command\x00when") or the add row ("+s"), by identity.
 	stepRow int
 	stepSel string
-	an      analysisRun
-	sim     simRun
+	// onTr: the main pane's Diagram or Table highlights [3]'s transition
+	// (it was focused from [3]) rather than the state under [2]'s cursor;
+	// j/k there move the state and clear it.
+	onTr bool
+	an   analysisRun
+	sim  simRun
 }
 
 // analysisRun is the Analysis tab's machine analyze, for one machine and
@@ -267,6 +272,9 @@ func (m *Model) fwMachineChanged() {
 // fwFocus focuses a panel (or the main pane).
 func (m *Model) fwFocus(p int) {
 	fw := &m.fw
+	if p == focusMain && fw.focus != focusMain {
+		fw.onTr = fw.focus == fTransitions
+	}
 	fw.focus = p
 	if p != focusMain {
 		fw.last = p
@@ -293,12 +301,7 @@ func (m *Model) fwMove(d int) {
 		m.fwMachineChanged()
 	}
 	if p == fStates {
-		// The transitions follow: the first one out of the state.
-		if s := m.fwState(); s != nil {
-			if i := slices.IndexFunc(m.fwTransitions(), func(t *model.DocTransition) bool { return t.From == s.Name }); i >= 0 {
-				fw.cur[fTransitions] = i
-			}
-		}
+		m.fwTransitionsFollow()
 	}
 	if p == fFlows {
 		fw.stepRow = 0
@@ -307,8 +310,19 @@ func (m *Model) fwMove(d int) {
 	m.syncFlows()
 }
 
+// fwTransitionsFollow puts [3]'s cursor on the first transition out of the
+// focused state.
+func (m *Model) fwTransitionsFollow() {
+	if s := m.fwState(); s != nil {
+		if i := slices.IndexFunc(m.fwTransitions(), func(t *model.DocTransition) bool { return t.From == s.Name }); i >= 0 {
+			m.fw.cur[fTransitions] = i
+		}
+	}
+}
+
 // fwMainMove moves within the main pane: the swimlane's rows, the focused
-// state (Diagram, Table), the history, the findings or the text.
+// state (Diagram, Table: [3] follows it, as from [2]), the history, the
+// findings or the text.
 func (m *Model) fwMainMove(d int) {
 	fw := &m.fw
 	if fw.flowShown {
@@ -319,7 +333,8 @@ func (m *Model) fwMainMove(d int) {
 	switch fw.tab {
 	case mtDiagram, mtTable:
 		fw.cur[fStates] = moveRow(fw.cur[fStates], d, len(m.fwStates()))
-		fw.follow = true
+		fw.onTr, fw.follow = false, true
+		m.fwTransitionsFollow()
 		m.syncFlows()
 	case mtSimulate:
 		fw.sim.row = moveRow(fw.sim.row, d, len(fw.sim.events))
@@ -380,22 +395,21 @@ func (m *Model) flowsKey(k tea.KeyPressMsg) tea.Cmd {
 			fw.voff, fw.follow = 0, true
 		}
 	case "esc", "h", "left":
+		// Out of the main pane to its list; only esc leaves Flows, back
+		// where a jump (Domain's f) came from.
 		switch {
 		case fw.focus == focusMain:
 			fw.focus = fw.last
-		case m.backWS >= 0:
+		case s == "esc" && m.backWS >= 0:
 			m.ws, m.backWS = m.backWS, -1
 		}
-	case "enter":
-		if fw.focus == fFlows {
-			if m.fwFlow() != nil {
-				m.fwFocus(focusMain)
-			}
-			return nil
+	case "enter", "l", "right":
+		// Drill in: the main pane shows the panel's element.
+		if fw.focus != focusMain && (fw.focus != fFlows || m.fwFlow() != nil) {
+			m.fwFocus(focusMain)
 		}
+	case "o":
 		return m.fwToDomain()
-	case "l", "right":
-		m.fwFocus(focusMain)
 	case "n":
 		return m.fwNew()
 	case "a":
@@ -500,13 +514,23 @@ func (m *Model) fwRef() string {
 	return t.ref()
 }
 
-// fwList is the list the main pane follows: the focused one, else the
-// last focused.
+// fwList is the list whose element the verbs act on, and that the main
+// pane highlights: the focused panel; in the main pane's Diagram and Table,
+// the state under its cursor (or, until j/k moves it, [3]'s transition
+// when it was focused from [3]); in the other tabs, the last panel
+// focused.
 func (m *Model) fwList() int {
-	if m.fw.focus == focusMain {
-		return m.fw.last
+	fw := &m.fw
+	switch {
+	case fw.focus != focusMain:
+		return fw.focus
+	case !fw.flowShown && (fw.tab == mtDiagram || fw.tab == mtTable):
+		if fw.onTr {
+			return fTransitions
+		}
+		return fStates
 	}
-	return m.fw.focus
+	return fw.last
 }
 
 // fwNew is n: a state or a transition of the focused machine (by the
@@ -539,7 +563,7 @@ func (m *Model) fwAddFrom() tea.Cmd {
 func (m *Model) fwGuard() tea.Cmd {
 	t, ok := m.fwTarget()
 	tr := m.fwTransition()
-	if !ok || tr == nil || m.fw.flowShown {
+	if !ok || tr == nil || m.fw.flowShown || m.fwList() != fTransitions {
 		return m.say("Select a transition ([3]): c edits its guard")
 	}
 	return m.guardForm(t, tr, "flows", m.fwSelect())
@@ -555,8 +579,10 @@ func (m *Model) fwMark(initial bool) tea.Cmd {
 	return m.markState(t, s, initial)
 }
 
-// fwDelete is d: the focused state, transition or flow (or, in the
-// swimlane, the step or failure under the cursor), after the confirm.
+// fwDelete is d: the element fwList names (the focused state, transition,
+// machine or flow; in the main pane's Diagram and Table the highlighted
+// state, or in the swimlane the step or failure under the cursor), after
+// the confirm.
 func (m *Model) fwDelete() tea.Cmd {
 	t, ok := m.fwTarget()
 	switch m.fwList() {
@@ -570,8 +596,12 @@ func (m *Model) fwDelete() tea.Cmd {
 		}
 	case fFlows:
 		if f := m.fwFlow(); f != nil {
-			ref := f.ref()
-			return confirmRemove(m, "flow "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "flow", DryRun: true}, core.RmIn{Ref: ref, Kind: "flow", Yes: true})
+			ref, n := f.ref(), 0
+			for _, s := range f.f.Steps {
+				n += len(s.Failures)
+			}
+			return confirmRemove(m, "flow "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "flow", DryRun: true}, core.RmIn{Ref: ref, Kind: "flow", Yes: true},
+				plainCount(n, "failure path"))
 		}
 	case fMachines:
 		if ok {
@@ -609,15 +639,18 @@ func (m *Model) fwEditor() tea.Cmd {
 	return m.runEditor(m.o.EditFile(filepath.Join(m.o.Dir, filepath.FromSlash(d.object.File)), 0), nil, nil)
 }
 
-// fwToDomain is enter on a machine, state or transition: its object in
+// fwToDomain is o on a machine, state or transition: its object in
 // Domain, on the Lifecycle tab's row; esc there comes back.
 func (m *Model) fwToDomain() tea.Cmd {
 	e := m.fwMachine()
+	if m.fw.flowShown || m.fw.focus == fFlows {
+		return m.say("A flow has no page in Domain: enter shows its steps here")
+	}
 	if e == nil {
 		return m.say("No machine to go to")
 	}
 	m.lcRow, m.lcSel = 0, ""
-	switch m.fw.focus {
+	switch m.fwList() {
 	case fStates:
 		if s := m.fwState(); s != nil {
 			m.lcSel = "s:" + e.mach.Name + "/" + s.Name
@@ -634,7 +667,7 @@ func (m *Model) fwToDomain() tea.Cmd {
 
 // openFlows is Domain's f on an object with a lifecycle: Flows, with that
 // machine focused (and the state or transition under the Lifecycle
-// cursor); esc comes back.
+// cursor); esc in a panel comes back (h and left do not leave Flows).
 func (m *Model) openFlows(c *model.DocContext, o *model.DocObject, mach *model.DocMachine, state, tr string) {
 	fw := &m.fw
 	m.backWS, m.ws, m.jumping = wsDomain, wsFlows, true
@@ -820,7 +853,7 @@ func (m *Model) flowsWait(msg tea.Msg) bool {
 		return false
 	}
 	switch k.String() {
-	case "x", "n", "enter", "backspace":
+	case "x", "n", "enter", "backspace", "E":
 		return true
 	}
 	return false

@@ -13,8 +13,28 @@
         "contexts/ordering/flows/place-order.yaml"
       ]
     },
-    "also": [],
-    "also_refs": [],
+    "also": [
+      "step Ordering.PlaceOrder/PlaceOrder",
+      "step Ordering.PlaceOrder/CapturePayment"
+    ],
+    "also_refs": [
+      {
+        "kind": "step",
+        "label": "step Ordering.PlaceOrder/PlaceOrder",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
+        ]
+      },
+      {
+        "kind": "step",
+        "label": "step Ordering.PlaceOrder/CapturePayment",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
+        ]
+      }
+    ],
     "files": [
       {
         "op": "delete",

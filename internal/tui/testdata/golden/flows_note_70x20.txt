@@ -17,4 +17,4 @@
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯
-  NORMAL   n new state  enter in Domain  l diagram  [ ] tabs   ? help 
+  NORMAL   n new state  d delete machine  enter diagram        ? help 

@@ -140,6 +140,11 @@ func goldenCases() []goldenCase {
 		{"flows_guard_80x24", "checkout", 80, 24, nil, guardTyped},
 		{"flows_guard_70x20", "checkout", 70, 20, nil, guardTyped},
 		{"flows_mono_ascii_120x36", "checkout", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toFlows(h, fTransitions, "Placed:PaymentReceived:Paid") }},
+		{"flows_mono_ascii_analysis_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, flowsAnalysis},
+		// The State column stays while the events scroll sideways.
+		{"flows_table_scrolled_70x20", "checkout", 70, 20, nil, func(h *harness) { toFlows(h, fStates, "Placed"); h.press("]", "l", "right", "right") }},
+		// Deleting a machine says what goes with it.
+		{"flows_delete_machine_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("g", "f", "1", "d") }},
 		{"flows_mono_ascii_swimlane_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
 		{"projects_120x36", "checkout", 120, 36, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
 		{"projects_80x24", "checkout", 80, 24, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},

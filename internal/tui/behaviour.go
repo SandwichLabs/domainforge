@@ -337,7 +337,7 @@ func (m *Model) lifecycleTab(iw, ih int) []string {
 			cursorAt = len(lines)
 		}
 		if f := m.form; f != nil && f.at == r.key() && f.sentence {
-			lines = append(lines, f.sentenceLines(st, g, iw-3, "   ")...)
+			lines = append(lines, m.lcFormLines(r, f, iw)...)
 			cursorAt = len(lines) - 2 // the form's last line stays in view
 			continue
 		}
@@ -600,6 +600,17 @@ func (m *Model) rulesTab(iw, ih int) []string {
 	return keepInView(lines, cursorAt, ih)
 }
 
+// lcFormLines are a sentence form drawn in place of row r. An edit of a
+// transition (its guard) keeps the row above it, so the form says which
+// transition it edits.
+func (m *Model) lcFormLines(r lcRow, f *form, iw int) []string {
+	var lines []string
+	if r.kind == lcTransition {
+		lines = append(lines, " "+m.row(m.lcRowText(r, false), "", iw-2, false))
+	}
+	return append(lines, f.sentenceLines(m.st, m.g, iw-3, "   ")...)
+}
+
 // enforcementGlyph is how far generated specs enforce a rule: native,
 // extension or docs only.
 func (m *Model) enforcementGlyph(enf string, cur bool) string {
@@ -692,7 +703,12 @@ func (f *form) sentenceLines(st styles, g glyphs, w int, indent string) []string
 			label = st.accent.Render(fl.label)
 		}
 		vw := 0
-		if !fl.toggle && fl.choices == nil {
+		switch {
+		case fl.check != nil:
+			// An expression gets the line: the pane's width, on a line of
+			// its own when other fields come first.
+			vw = max(w-width(fl.label)-2, 12)
+		case !fl.toggle && fl.choices == nil:
 			vw = min(max(len(fl.in.val)+1, 12), 28)
 		}
 		parts = append(parts, label+" "+fl.view(st, g, focused, vw))

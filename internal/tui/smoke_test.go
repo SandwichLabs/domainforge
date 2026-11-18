@@ -305,7 +305,8 @@ func (s *screen) exit() int {
 // full and the narrow layout: create a project, a context and an
 // aggregate with fields; find and map its schema.org type and accept a
 // field suggestion; give it a lifecycle and a rule with a passing test;
-// open the lifecycle in Flows, add a transition and simulate it;
+// open the lifecycle in Flows, add a transition and simulate it, open the
+// state in Domain and come back;
 // dry run and write the generated files; trace a generated line back to
 // its element; quit. Two steps send their keys in one burst, as fast
 // typing does, while writes are in flight.
@@ -487,6 +488,14 @@ func journey(t *testing.T, s *screen) {
 	s.waitText("Next event in Placed")
 	s.press("enter")
 	s.waitText("now Paid", "OrderPaid  Placed → Paid")
+	// esc leaves the main pane for [2]; o opens the state in Domain's
+	// Lifecycle tab, and esc there comes back to Flows.
+	s.press("esc") // alone
+	s.waitText("esc back to Domain")
+	s.press("o")
+	s.waitText("[1] Contexts", "+ add a state")
+	s.press("esc") // alone
+	s.waitText("[1] Machines", "[2] States")
 
 	// Generate: the dry run on entering, then w writes.
 	s.press("g", "o")

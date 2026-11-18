@@ -1409,6 +1409,7 @@ func argsRuleCheck(in core.RuleCheckIn) []string {
 	b.str("object", in.Object)
 	b.str("expr", in.Expr)
 	b.str("event", in.Event)
+	b.boolean("new-event", in.NewEvent)
 	return b.done()
 }
 

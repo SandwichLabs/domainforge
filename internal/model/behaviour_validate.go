@@ -676,10 +676,17 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 	}
 	for _, s := range f.Steps {
 		sloc := stepLoc(c, f, s)
-		check := func(what, name string, kinds ...string) {
+		check := func(field, what, name string, kinds ...string) {
 			if name == "" {
 				return
 			}
+			// field tells a front end which cell of the step it is about:
+			// the step's event and a failure's are both events.
+			defer func(n int) {
+				for i := n; i < len(v.probs); i++ {
+					v.probs[i].Field = field
+				}
+			}(len(v.probs))
 			t := v.r.FlowObject(f, name)
 			if t == nil {
 				home, obj, qualified := cutQualified(name)
@@ -695,10 +702,10 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 					"step %s of %s: the %s %s is %s, not %s", s.Command, f.Name, what, name, aType(t.Kind), strings.Join(kinds, " or "))
 			}
 		}
-		check("aggregate", s.Aggregate, KindAggregate, KindEntity)
-		check("event", s.Event, KindEvent)
-		for _, fl := range s.Failures {
-			check("failure event", fl.Event, KindEvent)
+		check("aggregate", "aggregate", s.Aggregate, KindAggregate, KindEntity)
+		check("event", "event", s.Event, KindEvent)
+		for i, fl := range s.Failures {
+			check("failures/"+strconv.Itoa(i)+"/event", "failure event", fl.Event, KindEvent)
 		}
 	}
 }

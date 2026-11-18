@@ -2,13 +2,13 @@
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
 │▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
-╰──────────────────────────╯│  Diagram   Table   Simulate   Check   Source     │
+╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
 ╭─ [2] States · Orde…─ 2/7 ╮│──────────────────────────────────────────────────│
 │  ▸ Draft         initial ││ from Placed · now Cancelled ◉ terminal           │
 │▸   Placed                ││ object {"total": {"amount": 10, "currency": "EU… │
 │    Paid                  ││                                                  │
 │    Shipped               ││  1 ✖ ↯ PaymentReceived  blocked in Placed  {"am… │
-│  ◉ Delivered    terminal ││      Placed:PaymentReceived:Paid  λ event.amoun… │
+│  ◉ Delivered    terminal ││      Placed:PaymentReceived:Paid  λ event…  fail │
 │  ◉ Cancelled    terminal ││      no guard passed                             │
 │  ◉ Refunded     terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled        │
 ╰──────────────────────────╯│      Cancelled is terminal                       │

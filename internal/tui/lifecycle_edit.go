@@ -89,7 +89,7 @@ func (m *Model) transitionForm(t machTarget, from, at string, sel lcSelect, toFi
 	to := choiceField(m.g.arrow+" To", states, "")
 	to.choice, to.unset = -1, true
 	on := &formField{label: "on", choices: m.eventChoices(t.c, t.mach), choice: -1, create: "event"}
-	guard := &formField{label: "if", check: &exprCheck{object: t.obj(), event: func(f *form) string { return f.fields[2].value() }}}
+	guard := &formField{label: "if", check: &exprCheck{object: t.obj(), event: func(f *form) string { return f.fields[2].value() }, newEvent: true}}
 	m.form = &form{create: true, row: true, sentence: true, at: at, title: "New transition of " + mref,
 		fields: []*formField{choiceField("From", states, from), to, on, guard},
 		hint:   "on: an event of " + t.c.Name + " (" + m.g.updown + " picks; + create new makes one) " + m.g.dot + " if: an optional CEL guard " + m.g.dot + " enter add " + m.g.dot + " esc cancel",

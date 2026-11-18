@@ -9,15 +9,26 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// MaxCheckExpr caps the expression rule check type-checks: a guard or a
-// rule is a line of CEL, not a document.
+// MaxCheckExpr caps the expression rule check type-checks, and a guard
+// machine transition add and edit take: a guard is a line of CEL, not a
+// document. It is refused before anything is loaded.
 const MaxCheckExpr = 4 << 10
+
+// exprTooLarge refuses an expression over MaxCheckExpr (model.too_large,
+// exit 2); what names it.
+func exprTooLarge(what, expr string) error {
+	if len(expr) <= MaxCheckExpr {
+		return nil
+	}
+	return usage(model.CodeTooLarge, fmt.Sprintf("%s is at most %d bytes; this one has %d", what, MaxCheckExpr, len(expr)), "")
+}
 
 // RuleCheckIn is an expression to type-check against an object's scope.
 type RuleCheckIn struct {
-	Object string `json:"object" flag:"object" jsonschema:"the object whose fields the expression reads (and self): Context.Object"`
-	Expr   string `json:"expr" flag:"expr" jsonschema:"the CEL expression to type-check as a condition: total.amount > 0"`
-	Event  string `json:"event,omitempty" flag:"event" jsonschema:"for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"`
+	Object   string `json:"object" flag:"object" jsonschema:"the object whose fields the expression reads (and self): Context.Object"`
+	Expr     string `json:"expr" flag:"expr" jsonschema:"the CEL expression to type-check as a condition: total.amount > 0"`
+	Event    string `json:"event,omitempty" flag:"event" jsonschema:"for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"`
+	NewEvent bool   `json:"new_event,omitempty" flag:"new-event" jsonschema:"for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)"`
 }
 
 // ExprIssueView is one reason an expression does not type-check.
@@ -46,9 +57,8 @@ func RuleCheck() Op[RuleCheckIn, RuleCheckOut] {
 			Summary: "Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it"},
 		Run: func(_ context.Context, d Deps, in RuleCheckIn) (Result[RuleCheckOut], error) {
 			src := strings.TrimSpace(in.Expr)
-			if len(in.Expr) > MaxCheckExpr {
-				return Result[RuleCheckOut]{}, usage(model.CodeTooLarge,
-					fmt.Sprintf("an expression to check is at most %d bytes; this one has %d", MaxCheckExpr, len(in.Expr)), "")
+			if err := exprTooLarge("an expression to check", in.Expr); err != nil {
+				return Result[RuleCheckOut]{}, err
 			}
 			if src == "" {
 				return Result[RuleCheckOut]{}, usage(CodeBadValue, "give the expression to check", "domainforge rule check --object "+quote(in.Object)+" --expr '…'")
@@ -61,12 +71,17 @@ func RuleCheck() Op[RuleCheckIn, RuleCheckOut] {
 			if err != nil {
 				return Result[RuleCheckOut]{}, err
 			}
+			ev := strings.TrimSpace(in.Event)
+			if in.NewEvent && ev != "" {
+				// What the add will do: the event, created with no fields
+				// (in memory only; nothing is written).
+				ensureEvent(p, c, o, model.CanonicalEvent(c, ev))
+			}
 			sc, err := newScope(d, p)
 			if err != nil {
 				return Result[RuleCheckOut]{}, err
 			}
 			r := model.Resolve(p)
-			ev := strings.TrimSpace(in.Event)
 			vars := model.RuleVars(r, c, o)
 			if ev != "" {
 				vars = model.GuardVars(r, c, o, &model.Transition{Event: model.CanonicalEvent(c, ev)})
