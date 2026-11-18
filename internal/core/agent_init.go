@@ -264,7 +264,7 @@ const agentGuide = "## DomainForge\n\n" +
 	"bounded contexts, aggregates, entities, value objects and events, a glossary and requirements, " +
 	"state machines (an aggregate's lifecycle), business rules in CEL with sample payloads, and flows (use cases as steps), " +
 	"kept as YAML under the directory holding `domainforge.yaml`. Objects and fields can be mapped to " +
-	"schema.org terms. Generating OpenAPI and JSON Schema from the model is planned, not built yet. " +
+	"schema.org terms, and OpenAPI 3.1 and JSON Schema 2020-12 are generated from the model into `gen/`. " +
 	"Change the model through `domainforge`, not by editing its YAML by hand.\n\n" +
 	"### Start with these commands\n\n" +
 	"- `domainforge agent describe --json`: every command, its flags, input and output JSON Schemas, and the exit codes (`--op 'object add'` for one).\n" +
@@ -297,7 +297,7 @@ const agentGuide = "## DomainForge\n\n" +
 	"- A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.\n\n" +
 	"### Lifecycles, rules and flows\n\n" +
 	"- A machine lives in its object (`machines:`), bound to a status field; one state is `initial`, end states are `terminal`. " +
-	"Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard`.\n" +
+	"Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard` and `command` (the verb that asks for it, `cancel`: it names the generated `POST /orders/{id}/cancel`).\n" +
 	"- Rules live in their object (`rules:`): an `id` (R-nnn), a CEL `expression` over the object's fields by name (and `self`), " +
 	"a `message`, and `tests`: sample payloads that should `pass` or `fail`. A guard also sees `event`, the event's payload.\n" +
 	"- Field constraints (`min`, `max`, `min_length`, `max_length`, `pattern`, `format`) sit on the field.\n" +
@@ -305,6 +305,11 @@ const agentGuide = "## DomainForge\n\n" +
 	"`domainforge machine simulate Ctx.Object --event Name --event 'Name={…}' --json` steps a lifecycle (MCP: `machine_simulate`). " +
 	"`validate` reports unreachable states, dead ends, ill-typed expressions and failing cases.\n" +
 	"- Flows are a context's use cases (`flows:`): steps with `command`, `actor`, `aggregate`, `event` and `policy`, and `failures` per step.\n\n" +
+	"### Generated output\n\n" +
+	"- `gen/` is generated and read-only: `domainforge gen all` writes `gen/openapi.yaml` and `gen/schemas/<Object>.json`; never edit them, change the model and generate again.\n" +
+	"- `domainforge gen diff --json` shows what generating would change (MCP: `generate`, a dry run unless `dry_run` is false). A model with validation errors is not generated (`gen.blocked`, exit 1); a file edited by hand is replaced only with `--yes`.\n" +
+	"- Problems `gen.rule_extension` and `gen.rule_docs` name rules the schemas cannot enforce: write a rule as a field constraint to make it a JSON Schema keyword.\n" +
+	"- `domainforge gen trace gen/openapi.yaml:42 --json` names the model element a generated line comes from, with its file and line (MCP: `trace`).\n\n" +
 	"### Context relations\n\n" +
 	"`domainforge context relate From To --kind K --role R`: the role is From's side. In `customer_supplier` the downstream side is the customer. " +
 	"Declaring the other side on To is optional; if both sides declare the relation, the kinds must agree and the roles be one upstream and one downstream (`model.relation_mismatch` otherwise).\n\n" +
@@ -318,7 +323,7 @@ const agentGuide = "## DomainForge\n\n" +
 	"- Removals need `--yes`; without it nothing is removed and the error lists what would break.\n" +
 	"- Every write except the downloads (`db pull`, `model pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.\n" +
 	"- Adds take `--if-not-exists`, so retries are safe.\n" +
-	"- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate` and more.\n"
+	"- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate`, `generate`, `trace` and more.\n"
 
 // AgentExample is the apply document the guidance shows. A test applies it
 // to a new project, so it stays valid.

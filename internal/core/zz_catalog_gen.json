@@ -3025,6 +3025,12 @@
           "usage": "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"
         },
         {
+          "name": "command",
+          "property": "command",
+          "type": "string",
+          "usage": "the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's"
+        },
+        {
           "name": "guard",
           "property": "guard",
           "type": "string",
@@ -3075,6 +3081,10 @@
             "type": "string",
             "description": "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"
           },
+          "command": {
+            "type": "string",
+            "description": "the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's"
+          },
           "guard": {
             "type": "string",
             "description": "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"
@@ -3117,7 +3127,7 @@
       "command": "machine transition edit",
       "usage": "domainforge machine transition edit <transition> [flags]",
       "tool": null,
-      "summary": "Change a transition's event, guard, actions or description",
+      "summary": "Change a transition's event, command, guard, actions or description",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -3132,6 +3142,12 @@
           "property": "event",
           "type": "string",
           "usage": "the event that fires it (created when it does not exist yet)"
+        },
+        {
+          "name": "command",
+          "property": "command",
+          "type": "string",
+          "usage": "the verb that asks for it (cancel), naming its generated operation; empty clears"
         },
         {
           "name": "guard",
@@ -3172,6 +3188,13 @@
               "string"
             ],
             "description": "the event that fires it (created when it does not exist yet)"
+          },
+          "command": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the verb that asks for it (cancel), naming its generated operation; empty clears"
           },
           "guard": {
             "type": [
@@ -4369,6 +4392,282 @@
       "output_type": "RuleTestOut"
     },
     {
+      "name": "gen.openapi",
+      "command": "gen openapi",
+      "usage": "domainforge gen openapi [flags]",
+      "tool": null,
+      "summary": "Generate OpenAPI 3.1: schemas, and paths for every aggregate root (default gen/openapi.yaml)",
+      "read_only": false,
+      "destructive": true,
+      "args": [],
+      "flags": [
+        {
+          "name": "output",
+          "property": "output",
+          "type": "string",
+          "usage": "write here instead (a path in the project; a directory for jsonschema)"
+        },
+        {
+          "name": "set",
+          "property": "set",
+          "type": "strings",
+          "usage": "a setting for this run, KEY=VALUE (repeat; see gen targets)",
+          "repeatable": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show each file's diff without writing"
+        },
+        {
+          "name": "yes",
+          "property": "yes",
+          "type": "bool",
+          "usage": "replace or remove generated files edited by hand since"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "write here instead (a path in the project; a directory for jsonschema)"
+          },
+          "set": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a setting for this run, KEY=VALUE (repeat; see gen targets)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show each file's diff without writing"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "replace or remove generated files edited by hand since"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "GenOut"
+    },
+    {
+      "name": "gen.jsonschema",
+      "command": "gen jsonschema",
+      "usage": "domainforge gen jsonschema [flags]",
+      "tool": null,
+      "summary": "Generate JSON Schema 2020-12: one file per object (default gen/schemas)",
+      "read_only": false,
+      "destructive": true,
+      "args": [],
+      "flags": [
+        {
+          "name": "output",
+          "property": "output",
+          "type": "string",
+          "usage": "write here instead (a path in the project; a directory for jsonschema)"
+        },
+        {
+          "name": "set",
+          "property": "set",
+          "type": "strings",
+          "usage": "a setting for this run, KEY=VALUE (repeat; see gen targets)",
+          "repeatable": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show each file's diff without writing"
+        },
+        {
+          "name": "yes",
+          "property": "yes",
+          "type": "bool",
+          "usage": "replace or remove generated files edited by hand since"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "write here instead (a path in the project; a directory for jsonschema)"
+          },
+          "set": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a setting for this run, KEY=VALUE (repeat; see gen targets)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show each file's diff without writing"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "replace or remove generated files edited by hand since"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "GenOut"
+    },
+    {
+      "name": "gen.all",
+      "command": "gen all",
+      "usage": "domainforge gen all [flags]",
+      "tool": null,
+      "summary": "Generate every enabled target (openapi, jsonschema) into gen/",
+      "read_only": false,
+      "destructive": true,
+      "args": [],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show each file's diff without writing"
+        },
+        {
+          "name": "yes",
+          "property": "yes",
+          "type": "bool",
+          "usage": "replace or remove generated files edited by hand since"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dry_run": {
+            "type": "boolean",
+            "description": "show each file's diff without writing"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "replace or remove generated files edited by hand since"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "GenOut"
+    },
+    {
+      "name": "gen.diff",
+      "command": "gen diff",
+      "usage": "domainforge gen diff [flags]",
+      "tool": "generate",
+      "summary": "Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false",
+      "read_only": false,
+      "destructive": true,
+      "args": [],
+      "flags": [
+        {
+          "name": "target",
+          "property": "targets",
+          "type": "strings",
+          "usage": "the targets to run (default: every enabled one): openapi, jsonschema",
+          "comma_separated": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "report each file's diff without writing (the default); false writes"
+        },
+        {
+          "name": "yes",
+          "property": "yes",
+          "type": "bool",
+          "usage": "when writing, replace or remove generated files edited by hand since"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "targets": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "the targets to run (default: every enabled one): openapi, jsonschema"
+          },
+          "dry_run": {
+            "type": [
+              "null",
+              "boolean"
+            ],
+            "description": "report each file's diff without writing (the default); false writes"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "when writing, replace or remove generated files edited by hand since"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "GenOut"
+    },
+    {
+      "name": "gen.trace",
+      "command": "gen trace",
+      "usage": "domainforge gen trace <location>",
+      "tool": "trace",
+      "summary": "Trace a line of a generated file back to the model element it comes from",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "location",
+          "property": "location"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "location": {
+            "type": "string",
+            "description": "a generated file, with :LINE (gen/openapi.yaml:42) or #POINTER (gen/schemas/Order.json#/properties/total); the file alone lists every line's source"
+          }
+        },
+        "required": [
+          "location"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "TraceOut"
+    },
+    {
+      "name": "gen.targets",
+      "command": "gen targets",
+      "usage": "domainforge gen targets",
+      "tool": null,
+      "summary": "List the generators' targets: enabled, output, settings, and whether their files are up to date",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "GenTargetsOut"
+    },
+    {
       "name": "rename",
       "command": "rename",
       "usage": "domainforge rename <ref> <new-name> [flags]",
@@ -4977,7 +5276,7 @@
               },
               "destructive": {
                 "type": "boolean",
-                "description": "true when it removes model elements; it needs --yes (yes over MCP)"
+                "description": "true when it removes model elements, or generated files (gen); a removal, or replacing a file edited by hand, needs --yes (yes over MCP)"
               },
               "args": {
                 "type": [
@@ -6012,6 +6311,12 @@
                                 "event": {
                                   "type": "string"
                                 },
+                                "command": {
+                                  "type": [
+                                    "null",
+                                    "string"
+                                  ]
+                                },
                                 "guard": {
                                   "type": [
                                     "null",
@@ -6770,6 +7075,265 @@
       ],
       "additionalProperties": false
     },
+    "GenOut": {
+      "type": "object",
+      "properties": {
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was written"
+        },
+        "targets": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the target: openapi or jsonschema"
+              },
+              "output": {
+                "type": "string",
+                "description": "where it writes: a file (openapi) or a directory (jsonschema)"
+              },
+              "settings": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "description": "the setting"
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "its value for this run"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "where it came from: default, project (domainforge.yaml gen:) or flag (this run)"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "value",
+                    "source"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "its settings for this run, each with where it came from"
+              }
+            },
+            "required": [
+              "name",
+              "output",
+              "settings"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the targets that ran"
+        },
+        "files": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "the file, relative to the project root"
+              },
+              "target": {
+                "type": "string",
+                "description": "the target that generates it; empty for the manifest (gen/.manifest)"
+              },
+              "status": {
+                "type": "string",
+                "description": "new (+), changed (~), unchanged (=) or removed (-: the model no longer generates it)"
+              },
+              "edited": {
+                "type": "boolean",
+                "description": "true when replacing or removing it loses bytes the generators did not write (a hand edit, or a file that is not theirs); a write then needs yes"
+              },
+              "added": {
+                "type": "integer",
+                "description": "lines added"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "lines removed"
+              },
+              "diff": {
+                "type": "string",
+                "description": "dry runs: the unified diff (a/ old, b/ new), at most 8 KiB (see truncated); empty when unchanged and for a new file (added counts its lines)"
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "true when diff was cut at 8 KiB; gen trace or the file itself has the rest"
+              }
+            },
+            "required": [
+              "path",
+              "target",
+              "status",
+              "edited",
+              "added",
+              "removed"
+            ],
+            "additionalProperties": false
+          },
+          "description": "every file of those targets, and the manifest, in path order"
+        },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "new": {
+              "type": "integer",
+              "description": "files created"
+            },
+            "changed": {
+              "type": "integer",
+              "description": "files replaced"
+            },
+            "unchanged": {
+              "type": "integer",
+              "description": "files already up to date"
+            },
+            "removed": {
+              "type": "integer",
+              "description": "files removed"
+            }
+          },
+          "description": "files by status",
+          "required": [
+            "new",
+            "changed",
+            "unchanged",
+            "removed"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "dry_run",
+        "targets",
+        "files",
+        "totals"
+      ],
+      "additionalProperties": false
+    },
+    "GenTargetsOut": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the target"
+              },
+              "summary": {
+                "type": "string",
+                "description": "what it generates"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "whether gen all runs it (gen.\u003cname\u003e.enabled in domainforge.yaml)"
+              },
+              "output": {
+                "type": "string",
+                "description": "where it writes"
+              },
+              "output_source": {
+                "type": "string",
+                "description": "default or project (domainforge.yaml)"
+              },
+              "dir": {
+                "type": "boolean",
+                "description": "true when the output is a directory of files"
+              },
+              "settings": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "description": "the setting"
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "its value for this run"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "where it came from: default, project (domainforge.yaml gen:) or flag (this run)"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "value",
+                    "source"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "its settings, each with its value and where it came from"
+              },
+              "state": {
+                "type": "string",
+                "description": "up_to_date, stale (generating would change files), edited (a generated file was edited by hand) or never (nothing generated yet)"
+              },
+              "files": {
+                "type": "integer",
+                "description": "how many files it generates now"
+              },
+              "changes": {
+                "type": "integer",
+                "description": "how many of them generating would create, replace or remove"
+              },
+              "hash": {
+                "type": "string",
+                "description": "a fingerprint of the files it last wrote, from gen/.manifest; empty when never"
+              }
+            },
+            "required": [
+              "name",
+              "summary",
+              "enabled",
+              "output",
+              "output_source",
+              "dir",
+              "settings",
+              "state",
+              "files",
+              "changes",
+              "hash"
+            ],
+            "additionalProperties": false
+          },
+          "description": "every target, in the order gen all runs them"
+        }
+      },
+      "required": [
+        "targets"
+      ],
+      "additionalProperties": false
+    },
     "Info": {
       "type": "object",
       "properties": {
@@ -7118,6 +7682,10 @@
                 "type": "string",
                 "description": "the domain event that fires it"
               },
+              "command": {
+                "type": "string",
+                "description": "the verb that asks for it (cancel), naming its generated operation; empty when it has none"
+              },
               "guard": {
                 "type": "string",
                 "description": "a CEL condition that must hold, if any"
@@ -7146,6 +7714,7 @@
               "from",
               "to",
               "event",
+              "command",
               "guard",
               "actions",
               "description",
@@ -8800,6 +9369,136 @@
         "uri",
         "used_by",
         "forbidden_uses"
+      ],
+      "additionalProperties": false
+    },
+    "TraceOut": {
+      "type": "object",
+      "properties": {
+        "file": {
+          "type": "string",
+          "description": "the generated file"
+        },
+        "target": {
+          "type": "string",
+          "description": "the target that generates it"
+        },
+        "line": {
+          "type": "integer",
+          "description": "the line asked about (for a pointer, the line it starts on); 0 for the whole file"
+        },
+        "pointer": {
+          "type": "string",
+          "description": "the JSON pointer of the value on that line"
+        },
+        "text": {
+          "type": "string",
+          "description": "the line as the model generates it now"
+        },
+        "sources": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "kind": {
+                "type": "string",
+                "description": "project, context, object, field, machine, state, transition or rule"
+              },
+              "label": {
+                "type": "string",
+                "description": "how the commands name it: object Ordering.Order"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI; its fragment finds it whatever its name"
+              },
+              "file": {
+                "type": "string",
+                "description": "the project file that holds it"
+              },
+              "line": {
+                "type": "integer",
+                "description": "its line in that file; 0 when not known"
+              }
+            },
+            "required": [
+              "kind",
+              "label",
+              "uri",
+              "file",
+              "line"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the element it comes from, then each enclosing one out to the project"
+        },
+        "ranges": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "from": {
+                "type": "integer",
+                "description": "first line"
+              },
+              "to": {
+                "type": "integer",
+                "description": "last line"
+              },
+              "kind": {
+                "type": "string",
+                "description": "the element's kind"
+              },
+              "label": {
+                "type": "string",
+                "description": "the element"
+              },
+              "uri": {
+                "type": "string",
+                "description": "its meta URI"
+              },
+              "file": {
+                "type": "string",
+                "description": "the project file that holds it"
+              },
+              "line": {
+                "type": "integer",
+                "description": "its line there"
+              }
+            },
+            "required": [
+              "from",
+              "to",
+              "kind",
+              "label",
+              "uri",
+              "file",
+              "line"
+            ],
+            "additionalProperties": false
+          },
+          "description": "for the whole file: each run of lines and the element it comes from"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "true when the file on disk is not what the model generates now, so its lines may not match"
+        }
+      },
+      "required": [
+        "file",
+        "target",
+        "line",
+        "pointer",
+        "text",
+        "sources",
+        "ranges",
+        "stale"
       ],
       "additionalProperties": false
     },

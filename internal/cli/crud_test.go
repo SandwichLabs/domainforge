@@ -282,6 +282,8 @@ func TestCheckoutScript_BuildsTheExample(t *testing.T) {
 	r := p.run("validate", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	assert.Equal(t, exportWithoutMeta(t, exampleDir), exportWithoutMeta(t, p.dir))
+	// gen all, in the script, wrote the example's gen/ byte for byte.
+	assert.Equal(t, readDir(t, filepath.Join(exampleDir, "gen")), readDir(t, filepath.Join(p.dir, "gen")))
 
 	text := p.run("export")
 	require.Equal(t, contract.ExitOK, text.code)

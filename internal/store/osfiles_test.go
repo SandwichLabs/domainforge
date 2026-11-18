@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -68,7 +69,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 	assert.Len(t, ch.Files, 17)
 
 	require.NoError(t, fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || name == "model.yaml" {
+		if err != nil || d.IsDir() || name == "model.yaml" || strings.HasPrefix(name, "gen/") {
 			return err
 		}
 		want, err := src.ReadFile(name)
@@ -167,4 +168,63 @@ func TestOSFiles_SaveKeepsSymlinksAndModes(t *testing.T) {
 	info, err = os.Stat(filepath.Join(dir, model.GlossaryFile))
 	require.NoError(t, err)
 	assert.Equal(t, fs.FileMode(0o600), info.Mode().Perm())
+}
+
+// WriteNew never writes through what is already at its name: a file, a
+// symbolic link, or a dangling one.
+func TestOSFiles_WriteNewIsExclusive(t *testing.T) {
+	dir := t.TempDir()
+	f, err := Open(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "target.yaml"), []byte("keep\n"), 0o644))
+	require.NoError(t, os.Symlink("target.yaml", filepath.Join(dir, "link.tmp")))
+	require.NoError(t, os.Symlink("missing.yaml", filepath.Join(dir, "dangling.tmp")))
+	for _, name := range []string{"target.yaml", "link.tmp", "dangling.tmp"} {
+		assert.ErrorIs(t, f.WriteNew(name, []byte("evil")), fs.ErrExist, name)
+	}
+	got, err := os.ReadFile(filepath.Join(dir, "target.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, "keep\n", string(got))
+	_, err = os.Lstat(filepath.Join(dir, "missing.yaml"))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	require.NoError(t, f.WriteNew("a/b/new.yaml", []byte("x")))
+}
+
+// A symbolic link planted at the old, predictable temporary name
+// (.customer.yaml.tmp) cannot redirect a model write: temporary files are
+// random and created exclusively.
+func TestOSFiles_SaveIgnoresAPlantedTempLink(t *testing.T) {
+	src := os.DirFS("../../examples/checkout")
+	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, src))
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("outside\n"), 0o644))
+	objs := filepath.Join(dir, "contexts", "ordering", "objects")
+	require.NoError(t, os.Symlink("order.yaml", filepath.Join(objs, ".customer.yaml.tmp")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(objs, ".money.yaml.tmp")))
+	order, err := os.ReadFile(filepath.Join(objs, "order.yaml"))
+	require.NoError(t, err)
+
+	f, err := Open(dir)
+	require.NoError(t, err)
+	t.Cleanup(func() { _ = f.Close() })
+	p, err := model.Load(f)
+	require.NoError(t, err)
+	for _, o := range p.Contexts[0].Objects {
+		if o.Name == "Customer" || o.Name == "Money" {
+			o.Description = "Changed."
+		}
+	}
+	_, err = model.Save(p, f, model.SystemULIDs())
+	require.NoError(t, err)
+	after, err := os.ReadFile(filepath.Join(objs, "order.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, string(order), string(after))
+	got, err := os.ReadFile(outside)
+	require.NoError(t, err)
+	assert.Equal(t, "outside\n", string(got))
+	cust, err := os.ReadFile(filepath.Join(objs, "customer.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(cust), "description: Changed.")
 }

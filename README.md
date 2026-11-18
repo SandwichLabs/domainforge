@@ -28,8 +28,12 @@ It is one Go core behind four front ends:
 >
 > Phase 4 (lifecycles, rules and flows) is built: state machines with
 > analysis and simulation, CEL rules with sample payloads, field
-> constraints and flows, each rule classified by how generators will
-> enforce it (phase 5).
+> constraints and flows, each rule classified by how generators enforce it.
+>
+> Phase 5 (generation) is built: `gen all` writes OpenAPI 3.1 and one JSON
+> Schema 2020-12 file per object into `gen/`, deterministically, and `gen
+> trace` maps any generated line back to the model element it came from.
+> `examples/checkout/gen/` is the example's output.
 
 ## Build
 
@@ -104,6 +108,20 @@ domainforge export > model.yaml       # the whole model as one document, with id
 domainforge apply -f model.yaml       # adds and updates; never deletes
 domainforge fmt                       # after hand edits: fix stale names, canonical form
 ```
+
+Then generate the API and schemas from it:
+
+```sh
+domainforge gen diff                        # what would change, as diffs (MCP: generate)
+domainforge gen all                         # gen/openapi.yaml and gen/schemas/<Object>.json
+domainforge gen trace gen/openapi.yaml:120  # which model element that line comes from (MCP: trace)
+domainforge gen targets                     # each target's settings and whether it is up to date
+```
+
+Generation refuses while `validate` reports errors, and never overwrites a
+generated file edited by hand without `--yes`; settings (path style,
+pagination, how lifecycle transitions are exposed, …) go under `gen:` in
+`domainforge.yaml` ([docs/project-format.md](docs/project-format.md#generation)).
 
 `apply` matches elements by identity (the `meta:` URIs `export` writes),
 else by name, and warns about elements the document leaves out instead of

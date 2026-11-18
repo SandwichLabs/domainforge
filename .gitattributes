@@ -1,0 +1,5 @@
+# Generated output is compared byte for byte with its gen/.manifest hashes:
+# keep LF line endings on every checkout, or a CRLF checkout (Windows,
+# core.autocrlf) would look edited by hand.
+gen/** text eol=lf
+examples/**/gen/** text eol=lf

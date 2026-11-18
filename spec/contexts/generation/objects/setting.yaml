@@ -1,0 +1,21 @@
+name: Setting
+kind: value_object
+description: 'One target setting for a run, e.g. pagination: cursor.'
+fields:
+  - name: key
+    type: string
+    required: true
+  - name: value
+    type: string
+    required: true
+  - name: source
+    type: string
+    required: true
+    description: 'flag (this run) over gen: in domainforge.yaml over the default'
+    enum: [default, project, flag]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/Setting#01M7P0DK65P9FKEPT6050GX7H2
+  fields:
+    key: df://dev.sandwichlabs.domainforge/generation/Setting/key#01M7P0DK650PPP62QQ8AGZY5BJ
+    value: df://dev.sandwichlabs.domainforge/generation/Setting/value#01M7P0DK65S01Q3RJ4EA59ZGDC
+    source: df://dev.sandwichlabs.domainforge/generation/Setting/source#01M7P0DK65CQTFPH2JVW8WKEA2

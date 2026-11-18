@@ -51,6 +51,32 @@ func (f *OSFiles) WriteFile(name string, data []byte) error {
 	return nil
 }
 
+// WriteNew creates name exclusively (O_CREATE|O_EXCL, which never follows
+// a symbolic link at name), creating its parent directories.
+func (f *OSFiles) WriteNew(name string, data []byte) error {
+	if dir := path.Dir(name); dir != "." {
+		if err := f.root.MkdirAll(dir, 0o755); err != nil {
+			return fmt.Errorf("create directory %s: %w", dir, err)
+		}
+	}
+	if _, err := f.root.Lstat(name); err == nil {
+		return fmt.Errorf("write %s: %w", name, fs.ErrExist)
+	}
+	fh, err := f.root.OpenFile(name, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return fmt.Errorf("write %s: %w", name, err)
+	}
+	_, werr := fh.Write(data)
+	if cerr := fh.Close(); werr == nil {
+		werr = cerr
+	}
+	if werr != nil {
+		_ = f.root.Remove(name)
+		return fmt.Errorf("write %s: %w", name, werr)
+	}
+	return nil
+}
+
 // Rename moves oldname to newname, replacing newname if it exists. On one
 // filesystem the replacement is atomic.
 func (f *OSFiles) Rename(oldname, newname string) error {

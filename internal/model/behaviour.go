@@ -43,11 +43,15 @@ type State struct {
 // happens and its guard (a CEL expression, optional) holds. Actions name
 // what the system does as it fires.
 type Transition struct {
-	ID          string   `json:"id,omitempty"`
-	URI         string   `json:"uri,omitempty"`
-	From        string   `json:"from"`
-	To          string   `json:"to"`
-	Event       string   `json:"event,omitempty"` // an event object: Name or Context.Name
+	ID    string `json:"id,omitempty"`
+	URI   string `json:"uri,omitempty"`
+	From  string `json:"from"`
+	To    string `json:"to"`
+	Event string `json:"event,omitempty"` // an event object: Name or Context.Name
+	// Command is the verb that asks for the transition (cancel, pay): it
+	// names the generated action operation. Optional; transitions with one
+	// command fire one event.
+	Command     string   `json:"command,omitempty"`
 	Guard       string   `json:"guard,omitempty"`
 	Actions     []string `json:"actions,omitempty"`
 	Description string   `json:"description,omitempty"`

@@ -30,7 +30,7 @@ Would write 2 files:
      required: true
      schema: schema:customer
    - name: lines
-@@ -142,7 +142,7 @@
+@@ -149,7 +149,7 @@
      R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
      R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
    refs:

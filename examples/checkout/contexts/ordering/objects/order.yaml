@@ -46,27 +46,34 @@ machines:
       - from: Draft
         to: Placed
         event: OrderPlaced
+        command: place
         actions:
           - Request payment
       - from: Placed
         to: Paid
         event: PaymentReceived
+        command: pay
         guard: event.amount == total
       - from: Paid
         to: Shipped
         event: OrderShipped
+        command: ship
       - from: Shipped
         to: Delivered
         event: OrderDelivered
+        command: deliver
       - from: Draft
         to: Cancelled
         event: OrderCancelled
+        command: cancel
       - from: Placed
         to: Cancelled
         event: OrderCancelled
+        command: cancel
       - from: Paid
         to: Refunded
         event: OrderRefunded
+        command: refund
         actions:
           - Refund the payment
 rules:

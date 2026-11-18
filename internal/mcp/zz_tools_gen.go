@@ -31,6 +31,8 @@ func addGeneratedTools(s *mcp.Server, d core.Deps) {
 	addTool(s, d, core.SchemaSuggest())
 	addTool(s, d, core.MachineSimulate())
 	addTool(s, d, core.RuleTest())
+	addTool(s, d, core.GenDiff())
+	addTool(s, d, core.GenTrace())
 	addTool(s, d, core.Rename())
 	addTool(s, d, core.Rm())
 }

@@ -1,0 +1,5 @@
+name: ModelChanged
+kind: event
+description: The model changed what the target generates.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/ModelChanged#01M7P0DK65TS8HKE53KV2NNT6E

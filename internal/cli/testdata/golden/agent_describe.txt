@@ -54,7 +54,7 @@ machine edit             -                 Change a state machine's status field
 machine state add        -                 Add a state to a state machine
 machine state edit       -                 Mark a state initial or terminal, or change its description
 machine transition add   -                 Add a transition between two states, fired by an event (created when new), with an optional guard
-machine transition edit  -                 Change a transition's event, guard, actions or description
+machine transition edit  -                 Change a transition's event, command, guard, actions or description
 machine analyze          -                 Analyse a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards
 machine simulate         machine_simulate  Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail
 flow add                 -                 Add a flow (a use case of ordered steps) to a context
@@ -72,6 +72,12 @@ rule case add            -                 Add a test case to a rule: a sample p
 rule case edit           -                 Change a rule's test case: its payload, expectation or name
 rule case rm             -                 Remove a test case from a rule
 rule test                rule_test         Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload
+gen openapi              -                 Generate OpenAPI 3.1: schemas, and paths for every aggregate root (default gen/openapi.yaml)
+gen jsonschema           -                 Generate JSON Schema 2020-12: one file per object (default gen/schemas)
+gen all                  -                 Generate every enabled target (openapi, jsonschema) into gen/
+gen diff                 generate          Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false
+gen trace                trace             Trace a line of a generated file back to the model element it comes from
+gen targets              -                 List the generators' targets: enabled, output, settings, and whether their files are up to date
 rename                   model_rename      Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references
 rm                       model_rm          Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes
 agent describe           -                 Describe every command for agents: usage, flags, schemas, exit codes

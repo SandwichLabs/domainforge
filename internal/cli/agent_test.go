@@ -139,7 +139,9 @@ func TestAgentDescribe_MatchesMCP(t *testing.T) {
 		assert.JSONEq(t, jsonOf(t, c.Schemas[op.OutputType]), jsonOf(t, stripNull(data)), *op.Tool)
 	}
 	assert.Equal(t, len(tools.Tools), n, "every tool is in the catalog")
-	assert.Equal(t, []string{"model_rm"}, hinted, "only removals carry destructiveHint")
+	// Removals, and generate: a write removes the generated files the model
+	// no longer makes and, with yes, replaces files edited by hand.
+	assert.Equal(t, []string{"generate", "model_rm"}, hinted, "only removals carry destructiveHint")
 }
 
 // stripNull undoes what the envelope adds to data: ["null", "object"] and
@@ -265,7 +267,12 @@ func TestAgentGuide_ClaimsMatchTheCatalog(t *testing.T) {
 			assert.True(t, props["yes"], op.Command)
 		}
 	}
-	assert.Contains(t, string(guide), "is planned, not built yet", "generation must not be claimed")
+	// Generation is built: the guide names its commands, and the checks
+	// above hold them to the catalog.
+	for _, cmd := range []string{"domainforge gen all", "domainforge gen diff", "domainforge gen trace"} {
+		assert.Contains(t, string(guide), cmd)
+	}
+	assert.NotContains(t, string(guide), "planned, not built")
 }
 
 // field add and field edit explain every primitive type.

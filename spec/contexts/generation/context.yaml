@@ -1,5 +1,5 @@
 name: Generation
-description: 'Phase 5, not built yet: OpenAPI 3.1 and JSON Schema generated from the model, traced back to it. Placeholders.'
+description: 'Phase 5, slice S6: OpenAPI 3.1 and JSON Schema 2020-12 generated from the model into gen/, deterministically, with a trace from every generated line back to the element it came from.'
 relations:
   - to: Modelling
     kind: conformist

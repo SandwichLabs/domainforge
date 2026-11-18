@@ -40,6 +40,7 @@ type DocTransition struct {
 	From        string   `json:"from"`
 	To          string   `json:"to"`
 	Event       string   `json:"event,omitempty"`
+	Command     *string  `json:"command,omitempty"`
 	Guard       *string  `json:"guard,omitempty"`
 	Actions     []string `json:"actions,omitempty"`
 	Description *string  `json:"description,omitempty"`
@@ -106,7 +107,7 @@ func exportMachines(p *Project, c *Context, o *Object) []*DocMachine {
 				Description: opt(s.Description), Meta: docMeta(s.ID, StateURI(p, c, o, m, s))})
 		}
 		for _, t := range m.Transitions {
-			dm.Transitions = append(dm.Transitions, &DocTransition{From: t.From, To: t.To, Event: t.Event, Guard: opt(t.Guard),
+			dm.Transitions = append(dm.Transitions, &DocTransition{From: t.From, To: t.To, Event: t.Event, Command: opt(t.Command), Guard: opt(t.Guard),
 				Actions: optList(t.Actions), Description: opt(t.Description), Meta: docMeta(t.ID, TransitionURI(p, c, o, m, t))})
 		}
 		out = append(out, dm)
@@ -178,6 +179,7 @@ func encodeDocMachines(m *yaml.Node, ms []*DocMachine) {
 				putStr(tn, "from", dt.From)
 				putStr(tn, "to", dt.To)
 				putStr(tn, "event", dt.Event)
+				putOpt(tn, "command", dt.Command)
 				putOpt(tn, "guard", dt.Guard)
 				putList(tn, "actions", dt.Actions, false)
 				putOpt(tn, "description", dt.Description)
@@ -287,9 +289,9 @@ func (d decoder) docMachines(n *yaml.Node) []*DocMachine {
 		if tn := v["transitions"]; tn != nil {
 			dm.Transitions = []*DocTransition{}
 			for _, t := range d.seq(tn, "transitions") {
-				tv := d.docMapping(t, "a transition", "from", "to", "event", "guard", "actions", "description", "meta")
+				tv := d.docMapping(t, "a transition", "from", "to", "event", "command", "guard", "actions", "description", "meta")
 				dm.Transitions = append(dm.Transitions, &DocTransition{From: d.str(tv["from"], "from"), To: d.str(tv["to"], "to"),
-					Event: d.str(tv["event"], "event"), Guard: d.optStr(tv["guard"], "guard"), Actions: d.optStrs(tv["actions"], "actions"),
+					Event: d.str(tv["event"], "event"), Command: d.optStr(tv["command"], "command"), Guard: d.optStr(tv["guard"], "guard"), Actions: d.optStrs(tv["actions"], "actions"),
 					Description: d.optStr(tv["description"], "description"), Meta: d.docMeta(tv["meta"]), line: t.Line})
 			}
 		}
@@ -542,6 +544,7 @@ func (a *applier) transitions(c *Context, o *Object, m *Machine, dm *DocMachine)
 		}
 		seen[t] = true
 		t.From, t.To, t.Event = from, to, on
+		setStr(&t.Command, dt.Command)
 		setStr(&t.Guard, dt.Guard)
 		setList(&t.Actions, dt.Actions)
 		setStr(&t.Description, dt.Description)

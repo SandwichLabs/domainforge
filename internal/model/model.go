@@ -62,7 +62,12 @@ type Project struct {
 	Contexts         []*Context     `json:"contexts"`
 	Glossary         []*Term        `json:"glossary"`
 	Requirements     []*Requirement `json:"requirements"`
-	Pos              Pos            `json:"-"`
+	// Gen is domainforge.yaml's gen: section, the generators' settings,
+	// sorted by target name. DomainForge reads it and never rewrites it
+	// (the file is edited in place, project: and meta: only); it is not
+	// part of the export document.
+	Gen []*GenTarget `json:"-"`
+	Pos Pos          `json:"-"`
 
 	// loaded maps each file Load read to the SHA-256 of its bytes: the
 	// baseline Plan checks so it never removes a file it did not load or
@@ -72,6 +77,17 @@ type Project struct {
 	// notes are findings from Load that are not errors (ignored files);
 	// Validate reports them.
 	notes []contract.Problem
+}
+
+// GenTarget is one target's entry in domainforge.yaml's gen: section. The
+// model reads its shape strictly; internal/gen checks the name, the output
+// path and the settings.
+type GenTarget struct {
+	Name     string            // openapi, jsonschema
+	Enabled  *bool             // nil: enabled
+	Output   string            // a path relative to the project root; empty: the target's default
+	Settings map[string]string // the target's settings, as written
+	Pos      Pos
 }
 
 // Context is a bounded context.

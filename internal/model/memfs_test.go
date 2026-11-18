@@ -89,6 +89,13 @@ func (m *memFS) WriteFile(name string, data []byte) error {
 	return nil
 }
 
+func (m *memFS) WriteNew(name string, data []byte) error {
+	if _, ok := m.files[m.resolve(name)]; ok || m.dirs[m.resolve(name)] {
+		return &fs.PathError{Op: "write", Path: name, Err: fs.ErrExist}
+	}
+	return m.WriteFile(name, data)
+}
+
 func (m *memFS) Rename(oldname, newname string) error {
 	if m.failWrite != nil {
 		if err := m.failWrite(newname); err != nil {

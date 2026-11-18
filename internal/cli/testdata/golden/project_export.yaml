@@ -217,6 +217,7 @@ contexts:
               - from: Draft
                 to: Placed
                 event: OrderPlaced
+                command: place
                 actions:
                   - Request payment
                 meta:
@@ -224,32 +225,38 @@ contexts:
               - from: Placed
                 to: Paid
                 event: PaymentReceived
+                command: pay
                 guard: event.amount == total
                 meta:
                   uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0
               - from: Paid
                 to: Shipped
                 event: OrderShipped
+                command: ship
                 meta:
                   uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB
               - from: Shipped
                 to: Delivered
                 event: OrderDelivered
+                command: deliver
                 meta:
                   uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270
               - from: Draft
                 to: Cancelled
                 event: OrderCancelled
+                command: cancel
                 meta:
                   uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
               - from: Placed
                 to: Cancelled
                 event: OrderCancelled
+                command: cancel
                 meta:
                   uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
               - from: Paid
                 to: Refunded
                 event: OrderRefunded
+                command: refund
                 actions:
                   - Refund the payment
                 meta:

@@ -18,7 +18,7 @@ requirements:
   - id: REQ-005
     title: Agents can drive DomainForge unaided
     status: done
-    body: 'Phase 2, slice S4: agent describe returns a catalog generated from the operation table; agent init writes AGENTS.md guidance; config get, set, list and path; this spec is a DomainForge project kept valid in CI.'
+    body: 'Phase 3, slice S4: agent describe returns a catalog generated from the operation table; agent init writes AGENTS.md guidance; config get, set, list and path; this spec is a DomainForge project kept valid in CI.'
     acceptance:
       - agent describe lists every operation with its input and output JSON Schemas, the same ones MCP serves.
       - A second agent init changes nothing.
@@ -37,12 +37,18 @@ requirements:
       - export then apply changes nothing.
   - id: REQ-008
     title: Generate OpenAPI and JSON Schema
-    status: accepted
-    body: 'Phase 5: generate OpenAPI 3.1 and JSON Schema from the model into gen/, with a trace from every output back to the element it came from.'
+    status: done
+    body: 'Phase 5, slice S6: gen openapi, gen jsonschema and gen all write OpenAPI 3.1 and one JSON Schema 2020-12 file per object into gen/, deterministically; gen diff (MCP generate) shows each file''s diff, bounded; gen trace (MCP trace) maps any generated line back to the element it came from; gen targets reports each target''s state. Roots get read, write and merge-patch schemas; transitions become action operations named by their command.'
+    acceptance:
+      - Generating twice changes nothing, byte for byte; examples/checkout/gen is the committed output.
+      - A model with validation errors is not generated; a file edited by hand is replaced only with yes; a planted link or a hostile manifest cannot make a run write or remove anything outside its outputs.
+      - Every line of the checkout example's generated files traces to a model element, and specific lines to the right one.
+      - The generated OpenAPI passes a third-party linter (Redocly) in every setting variant, and every JSON Schema validates against the 2020-12 metaschema.
+      - 'Native field constraints are enforced: a JSON Schema validator and rule test agree on values around each bound; create, patch and response payloads validate as the API means them.'
   - id: REQ-009
     title: Terminal UI
-    status: draft
-    body: 'Phase 6: a Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal.'
+    status: accepted
+    body: 'Phase 6, slices S7 to S10: a Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal: the Domain, Schema and Generate workspaces (outputs, diffs, trace and problems from the gen commands), a palette and help, responsive from 80x24, mono and ASCII modes.'
   - id: REQ-010
     title: Browser playground
     status: draft
@@ -75,3 +81,9 @@ requirements:
     title: A static binary
     status: done
     body: The binary builds with CGO_ENABLED=0 and links no model runtime; embedding goes to an external server.
+  - id: REQ-018
+    title: TUI frame and the Domain workspace
+    status: accepted
+    body: 'Phase 6, slice S7: the TUI''s frame (Bubble Tea v2), theme and glyphs, and the Domain workspace over contexts, objects, fields, machines and rules.'
+    acceptance:
+      - domainforge with no subcommand in a terminal opens the TUI; elsewhere it prints help.

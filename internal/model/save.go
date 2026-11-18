@@ -2,6 +2,8 @@ package model
 
 import (
 	"bytes"
+	"crypto/rand"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -31,11 +33,14 @@ const reloadHint = "reload the project and run the command again"
 
 // FS is a writable project directory, the same shape as core.Files: names
 // are slash-separated and relative to the project root, Open lists
-// directories, WriteFile creates parent directories, Rename replaces its
-// target, and Remove deletes a file or an empty directory.
+// directories, WriteFile creates parent directories, WriteNew creates a
+// file that must not exist yet (fs.ErrExist for anything there, a symbolic
+// link included: it never follows one), Rename replaces its target, and
+// Remove deletes a file or an empty directory.
 type FS interface {
 	fs.ReadFileFS
 	WriteFile(name string, data []byte) error
+	WriteNew(name string, data []byte) error
 	Rename(oldname, newname string) error
 	Remove(name string) error
 }
@@ -774,9 +779,8 @@ func writeAtomic(fsys FS, name string, data []byte) error {
 			mode = info.Mode().Perm()
 		}
 	}
-	tmp := path.Join(path.Dir(name), "."+path.Base(name)+".tmp")
-	if err := fsys.WriteFile(tmp, data); err != nil {
-		_ = fsys.Remove(tmp)
+	tmp, err := WriteTemp(fsys, name, data)
+	if err != nil {
 		return err
 	}
 	if ch, ok := fsys.(interface {
@@ -792,6 +796,31 @@ func writeAtomic(fsys FS, name string, data []byte) error {
 		return err
 	}
 	return nil
+}
+
+// WriteTemp writes data to a new temporary file beside name, with a random
+// name (.order.yaml.3f9a…tmp), created exclusively: a file or a symbolic
+// link already at that name (planted to redirect the write) is never
+// written through; another random name is tried. It returns the temporary
+// file's name, for the caller to rename over name.
+func WriteTemp(fsys FS, name string, data []byte) (string, error) {
+	var last error
+	for range 8 {
+		var b [8]byte
+		if _, err := rand.Read(b[:]); err != nil {
+			return "", err
+		}
+		tmp := path.Join(path.Dir(name), "."+path.Base(name)+"."+hex.EncodeToString(b[:])+".tmp")
+		err := fsys.WriteNew(tmp, data)
+		if err == nil {
+			return tmp, nil
+		}
+		if !errors.Is(err, fs.ErrExist) {
+			return "", err
+		}
+		last = err
+	}
+	return "", last
 }
 
 func writeFailed(name string, err error) *contract.Error {
@@ -1070,6 +1099,7 @@ func renderMachine(m *Machine) *yaml.Node {
 			putStr(tn, "from", t.From)
 			putStr(tn, "to", t.To)
 			putStr(tn, "event", t.Event)
+			putStr(tn, "command", t.Command)
 			putStr(tn, "guard", t.Guard)
 			putStrs(tn, "actions", t.Actions, false)
 			putStr(tn, "description", t.Description)

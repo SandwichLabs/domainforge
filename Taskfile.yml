@@ -101,6 +101,12 @@ tasks:
     cmds:
       - golangci-lint run ./...
 
+  lint:openapi:
+    desc: "Lint the checkout example's generated OpenAPI, and each setting variant, with Redocly, a third-party linter (needs node and the network; not in check)"
+    deps: [build]
+    cmds:
+      - scripts/lint-openapi.sh dist/domainforge
+
   tidy:
     desc: Fail if go.mod/go.sum are not tidy
     cmds:

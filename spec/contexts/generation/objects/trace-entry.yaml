@@ -1,0 +1,34 @@
+name: TraceEntry
+kind: value_object
+description: 'Where a line of an output comes from: what gen trace returns, recomputed by generating again, never stored.'
+fields:
+  - name: pointer
+    type: string
+    required: true
+    description: the JSON pointer of the most specific value on the line
+  - name: element
+    type: Modelling.MetaURI
+    required: true
+    description: the element it comes from; the enclosing ones follow
+  - name: file
+    type: string
+    required: true
+    description: the generated file, relative to the project root
+  - name: line
+    type: integer
+    required: true
+    min: 1
+  - name: kind
+    type: string
+    required: true
+    enum: [project, context, object, field, machine, state, transition, rule]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/TraceEntry#01M7NJCZBB2VM7SPK5KZKEX0V5
+  fields:
+    pointer: df://dev.sandwichlabs.domainforge/generation/TraceEntry/pointer#01M7NJCZBBP6E088FVH2KYX0RM
+    element: df://dev.sandwichlabs.domainforge/generation/TraceEntry/element#01M7NJCZBBVWK9TDHQBM745G1A
+    file: df://dev.sandwichlabs.domainforge/generation/TraceEntry/file#01M7P0DK65VN8C6GPJETGCEKA8
+    line: df://dev.sandwichlabs.domainforge/generation/TraceEntry/line#01M7P0DK651RDC4SCSX46CNG17
+    kind: df://dev.sandwichlabs.domainforge/generation/TraceEntry/kind#01M7P0DK65GEBJWXVXJP535GQQ
+  refs:
+    Modelling.MetaURI: df://dev.sandwichlabs.domainforge/modelling/MetaURI#01M7NJCZBB2V72Z0M3VE24AGXN

@@ -1,13 +1,16 @@
 #!/bin/sh
-# Phase 2 and 4 exit check: build examples/checkout (its model, then its
+# Phase 2, 4 and 5 exit check: build examples/checkout (its model, then its
 # lifecycle, rules and flow) from an empty directory with the CRUD commands
-# only (no apply), then check that
+# only (no apply), generate its OpenAPI and JSON Schemas, then check that
 #   - validate reports no errors (no database needed: mappings are then
 #     unchecked, a warning), so the machine has no unreachable states or
 #     dead ends and every rule's cases pass;
 #   - applying examples/checkout/model.yaml would change nothing: the
 #     project is the example, identities aside;
-#   - export | apply is a no-op.
+#   - export | apply is a no-op;
+#   - gen all wrote examples/checkout/gen byte for byte (generated output
+#     carries no identities or timestamps), and running it again changes
+#     nothing.
 #
 # Usage: scripts/checkout.sh [path/to/domainforge]   (default dist/domainforge)
 # Needs jq. `task example` builds the binary and runs this.
@@ -96,15 +99,15 @@ df machine state add Ordering.Order#lifecycle Shipped
 df machine state add Ordering.Order#lifecycle Delivered --terminal
 df machine state add Ordering.Order#lifecycle Cancelled --terminal
 df machine state add Ordering.Order#lifecycle Refunded --terminal
-df machine transition add Ordering.Order#lifecycle Draft Placed --event OrderPlaced --action "Request payment"
-df machine transition add Ordering.Order#lifecycle Placed Paid --event PaymentReceived --guard "event.amount == total"
+df machine transition add Ordering.Order#lifecycle Draft Placed --event OrderPlaced --command place --action "Request payment"
+df machine transition add Ordering.Order#lifecycle Placed Paid --event PaymentReceived --command pay --guard "event.amount == total"
 df object field add Ordering.PaymentReceived orderId "ref Order" --required
 df object field add Ordering.PaymentReceived amount Money --required
-df machine transition add Ordering.Order#lifecycle Paid Shipped --event OrderShipped
-df machine transition add Ordering.Order#lifecycle Shipped Delivered --event OrderDelivered
-df machine transition add Ordering.Order#lifecycle Draft Cancelled --event OrderCancelled
-df machine transition add Ordering.Order#lifecycle Placed Cancelled --event OrderCancelled
-df machine transition add Ordering.Order#lifecycle Paid Refunded --event OrderRefunded --action "Refund the payment"
+df machine transition add Ordering.Order#lifecycle Paid Shipped --event OrderShipped --command ship
+df machine transition add Ordering.Order#lifecycle Shipped Delivered --event OrderDelivered --command deliver
+df machine transition add Ordering.Order#lifecycle Draft Cancelled --event OrderCancelled --command cancel
+df machine transition add Ordering.Order#lifecycle Placed Cancelled --event OrderCancelled --command cancel
+df machine transition add Ordering.Order#lifecycle Paid Refunded --event OrderRefunded --command refund --action "Refund the payment"
 df rule add Ordering.Order --expression "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()" --message "The order total equals the sum of its lines." --requirement REQ-001
 df rule case add R-001 --name "lines add up" --expect pass --payload '{"total": {"amount": 25.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.0, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 5.0, "currency": "EUR"}}]}'
 df rule case add R-001 --name "total too low" --expect fail --payload '{"total": {"amount": 20.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.5, "currency": "EUR"}}]}'
@@ -116,6 +119,8 @@ df flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggregate Ord
 df flow failure add Ordering.PlaceOrder/PlaceOrder --when "The order has no lines" --compensation "Keep the order in Draft"
 df flow step add Ordering.PlaceOrder CapturePayment --actor Payments --aggregate Payments.Payment --event PaymentReceived --policy "When the payment is received, the order is paid."
 df flow failure add Ordering.PlaceOrder/CapturePayment --when "The card is declined" --event OrderCancelled --compensation "Cancel the order"
+# Phase 5: generate OpenAPI and JSON Schema into gen/.
+df gen all
 # --- end ---
 
 fail() { echo "checkout: $*" >&2; exit 1; }
@@ -133,4 +138,9 @@ jq -e '.ok and (.data.created | length) == 0 and (.data.updated | length) == 0 a
 jq -e '.ok and (.data.files | length) == 0 and (.data.created | length) == 0 and (.data.updated | length) == 0' "$WORK/roundtrip.json" >/dev/null ||
 	fail "export | apply changed something: $(cat "$WORK/roundtrip.json")"
 
-echo "checkout: built examples/checkout with CRUD commands; validate, apply and export agree"
+diff -r "$ROOT/examples/checkout/gen" "$DIR/gen" >"$WORK/gen.diff" || fail "gen all differs from examples/checkout/gen: $(cat "$WORK/gen.diff")"
+"$BIN" --project "$DIR" gen all --json >"$WORK/gen.json" || fail "gen all failed: $(cat "$WORK/gen.json")"
+jq -e '.ok and .data.totals.new == 0 and .data.totals.changed == 0 and .data.totals.removed == 0' "$WORK/gen.json" >/dev/null ||
+	fail "a second gen all changed something: $(cat "$WORK/gen.json")"
+
+echo "checkout: built examples/checkout with CRUD commands; validate, apply, export and gen agree"

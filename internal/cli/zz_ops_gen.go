@@ -1033,6 +1033,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.Event, "event", "", "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event")
+		cmd.Flags().StringVar(&in.Command, "command", "", "the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's")
 		cmd.Flags().StringVar(&in.Guard, "guard", "", "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total")
 		cmd.Flags().StringArrayVar(&in.Action, "action", nil, "what the system does as it fires (repeat the flag for more)")
 		cmd.Flags().StringVar(&in.Description, "description", "", "what it means")
@@ -1043,18 +1044,22 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	{ // machine.transition.edit
 		var in core.MachineTransitionEditIn
 		var flagEvent string
+		var flagCommand string
 		var flagGuard string
 		var flagAction []string
 		var flagDescription string
 		cmd := &cobra.Command{
 			Use:         "edit <transition>",
-			Short:       "Change a transition's event, guard, actions or description",
+			Short:       "Change a transition's event, command, guard, actions or description",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "machine.transition.edit", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Transition = args[0]
 				if cmd.Flags().Changed("event") {
 					in.Event = &flagEvent
+				}
+				if cmd.Flags().Changed("command") {
+					in.Command = &flagCommand
 				}
 				if cmd.Flags().Changed("guard") {
 					in.Guard = &flagGuard
@@ -1069,6 +1074,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&flagEvent, "event", "", "the event that fires it (created when it does not exist yet)")
+		cmd.Flags().StringVar(&flagCommand, "command", "", "the verb that asks for it (cancel), naming its generated operation; empty clears")
 		cmd.Flags().StringVar(&flagGuard, "guard", "", "a CEL condition that must hold; empty clears")
 		cmd.Flags().StringArrayVar(&flagAction, "action", nil, "what the system does as it fires (repeat; replaces the list; empty clears)")
 		cmd.Flags().StringVar(&flagDescription, "description", "", "what it means; empty clears")
@@ -1414,6 +1420,102 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Expect, "expect", "", "with payload: pass or fail; a different result is a failure")
 		cmd.Flags().StringVar(&in.Expression, "expression", "", "an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's")
 		group(root, "rule").AddCommand(cmd)
+	}
+	{ // gen.openapi
+		var in core.GenTargetIn
+		cmd := &cobra.Command{
+			Use:         "openapi",
+			Short:       "Generate OpenAPI 3.1: schemas, and paths for every aggregate root (default gen/openapi.yaml)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.openapi", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenOpenapi(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Output, "output", "", "write here instead (a path in the project; a directory for jsonschema)")
+		cmd.Flags().StringArrayVar(&in.Set, "set", nil, "a setting for this run, KEY=VALUE (repeat; see gen targets)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
+		cmd.Flags().BoolVar(&in.Yes, "yes", false, "replace or remove generated files edited by hand since")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.jsonschema
+		var in core.GenTargetIn
+		cmd := &cobra.Command{
+			Use:         "jsonschema",
+			Short:       "Generate JSON Schema 2020-12: one file per object (default gen/schemas)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.jsonschema", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenJsonschema(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Output, "output", "", "write here instead (a path in the project; a directory for jsonschema)")
+		cmd.Flags().StringArrayVar(&in.Set, "set", nil, "a setting for this run, KEY=VALUE (repeat; see gen targets)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
+		cmd.Flags().BoolVar(&in.Yes, "yes", false, "replace or remove generated files edited by hand since")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.all
+		var in core.GenAllIn
+		cmd := &cobra.Command{
+			Use:         "all",
+			Short:       "Generate every enabled target (openapi, jsonschema) into gen/",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.all", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenAll(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
+		cmd.Flags().BoolVar(&in.Yes, "yes", false, "replace or remove generated files edited by hand since")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.diff
+		var in core.GenerateIn
+		var flagDryRun bool
+		cmd := &cobra.Command{
+			Use:         "diff",
+			Short:       "Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.diff", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				if cmd.Flags().Changed("dry-run") {
+					in.DryRun = &flagDryRun
+				}
+				return runOp(cmd, a, core.GenDiff(), in)
+			},
+		}
+		cmd.Flags().StringSliceVar(&in.Targets, "target", nil, "the targets to run (default: every enabled one): openapi, jsonschema")
+		cmd.Flags().BoolVar(&flagDryRun, "dry-run", false, "report each file's diff without writing (the default); false writes")
+		cmd.Flags().BoolVar(&in.Yes, "yes", false, "when writing, replace or remove generated files edited by hand since")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.trace
+		var in core.TraceIn
+		cmd := &cobra.Command{
+			Use:         "trace <location>",
+			Short:       "Trace a line of a generated file back to the model element it comes from",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "gen.trace", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Location = args[0]
+				return runOp(cmd, a, core.GenTrace(), in)
+			},
+		}
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.targets
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "targets",
+			Short:       "List the generators' targets: enabled, output, settings, and whether their files are up to date",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.targets", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenTargets(), in)
+			},
+		}
+		group(root, "gen").AddCommand(cmd)
 	}
 	{ // rename
 		var in core.RenameIn

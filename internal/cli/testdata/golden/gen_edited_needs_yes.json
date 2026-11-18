@@ -1,0 +1,19 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "confirm.required",
+      "severity": "error",
+      "message": "replacing or removing 1 file edited by hand needs confirmation: confirm the overwrite to go ahead; the files are listed after this one",
+      "hint": "domainforge gen jsonschema --yes"
+    },
+    {
+      "code": "gen.overwrites_edit",
+      "severity": "warning",
+      "message": "gen/schemas/Money.json was edited by hand since it was generated; replacing it loses those edits. Put the change in the model instead",
+      "location": "gen/schemas/Money.json"
+    }
+  ],
+  "next": []
+}

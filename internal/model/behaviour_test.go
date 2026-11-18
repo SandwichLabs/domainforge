@@ -56,7 +56,7 @@ func TestBehaviour_SavesAndLoadsBack(t *testing.T) {
 	orderFile := string(fsys.files["contexts/ordering/objects/order.yaml"])
 	for _, want := range []string{
 		"machines:\n  - name: lifecycle\n    field: status\n",
-		"      - from: Placed\n        to: Paid\n        event: PaymentReceived\n        guard: event.amount == total\n",
+		"      - from: Placed\n        to: Paid\n        event: PaymentReceived\n        command: pay\n        guard: event.amount == total\n",
 		"  machines:\n    lifecycle:\n      uri: df://com.example.checkout/ordering/Order/machine:lifecycle#",
 		"        Draft: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#",
 		"        Draft:OrderPlaced:Placed: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#",
@@ -231,7 +231,7 @@ func TestBehaviour_RemovalLeavesReferences(t *testing.T) {
 	order := findObject(p, "Ordering", "Order")
 	assert.Equal(t, "OrderCancelled", order.Machines[0].Transitions[4].Event)
 	probs := validateNoCEL(p)
-	assert.Contains(t, codesAt(probs), CodeUnknownEvent+" contexts/ordering/objects/order.yaml:61 (Order#lifecycle/Draft:OrderCancelled:Cancelled)")
+	assert.Contains(t, codesAt(probs), CodeUnknownEvent+" contexts/ordering/objects/order.yaml:65 (Order#lifecycle/Draft:OrderCancelled:Cancelled)")
 	assert.True(t, slices.ContainsFunc(probs, func(pr contract.Problem) bool {
 		return pr.Code == CodeFlowUnknownObject && strings.Contains(pr.Message, "failure event OrderCancelled")
 	}))
