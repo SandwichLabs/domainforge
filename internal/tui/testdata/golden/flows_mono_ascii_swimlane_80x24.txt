@@ -1,0 +1,24 @@
+ DomainForge - Checkout - main *                                       ! 0  x 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
++- [1] Machines ------ 1/1 ++==================================================+
+|> A Orderin... status - 7 || PlaceOrder  flow of Ordering - 2 steps - REQ-0...|
++--------------------------+| A customer checks out and pays for the order.    |
++- [2] States - Or...- 1/7 +|--------------------------------------------------|
+|> > Draft         initial ||     Actor     Command         Aggregate      ... |
+|    Placed                ||     Customer  PlaceOrder      Order          ... |
+|    Paid                  || >             `-The order has no lines  -> Ke... |
+|    Shipped               ||     Payments  CapturePayment  Payments.Pay...... |
+|  @ Delivered    terminal ||               `-The card is declined  raises ... |
++--------------------------+|    + add a step (n)                              |
++- [3] Transitions...- 1/7 +|                                                  |
+|>   Draft ->...  1 action || n add step - e edit - F add failure - r renam... |
+|    Placed -> Paid !... ? ||                                                  |
+|    Paid -> Shipped !...  ||                                                  |
+|    Shipped -> Delive...  ||                                                  |
+|    Draft -> Cancelle...  ||                                                  |
+|    Placed -> Cancell...  ||                                                  |
++--------------------------+|                                                  |
++- [4] Flows - Ord...- 1/1 +|                                                  |
+|> PlaceOrder      2 steps ||                                                  |
++--------------------------++==================================================+
+  NORMAL   n add step  e edit  F add failure  d delete  r rename         ? help 

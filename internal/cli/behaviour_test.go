@@ -74,6 +74,10 @@ func TestBehaviour_Golden(t *testing.T) {
 			`{"total": {"amount": 5, "currency": "EUR"}, "event": {"amount": {"amount": 5, "currency": "EUR"}}}`, "--expect", "pass", "--json"}, contract.ExitOK},
 		{"rule_test_adhoc.json", example, []string{"rule", "test", "Ordering.Order", "--expression", "size(lines) > 0", "--payload", `{"lines": []}`, "--json"}, contract.ExitOK},
 		{"rule_test_type_error.json", example, []string{"rule", "test", "Ordering.Order", "--expression", "lines > 0", "--payload", `{}`, "--json"}, contract.ExitInvalid},
+		{"rule_check.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expr", "size(lines) > 0 && total.amount > 0.0", "--json"}, contract.ExitOK},
+		{"rule_check_guard_error.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--event", "PaymentReceived", "--expr", "event.amount.amont == total.amount", "--json"}, contract.ExitOK},
+		{"rule_check_too_large.json", example, []string{"rule", "check", "--object", "Ordering.Order", "--expr", strings.Repeat("x", core.MaxCheckExpr+1), "--json"}, contract.ExitUsage},
+		{"rule_check_no_object.json", example, []string{"rule", "check", "--object", "Ordering.Nope", "--expr", "true", "--json"}, contract.ExitNotFound},
 		{"rule_test_not_a_rule.json", example, []string{"rule", "test", "Ordering.Customer", "--json"}, contract.ExitUsage},
 		// constraints, and the generic rm and rename on the new kinds
 		{"field_add_constraints.json", example, []string{"object", "field", "add", "Ordering.Order", "discount", "decimal", "--min", "0", "--max", "100", "--json"}, contract.ExitOK},

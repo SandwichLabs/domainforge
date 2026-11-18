@@ -1,36 +1,36 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ Flows ──────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ The Flows workspace is CLI and MCP only in v1: domainforge machine …, domainforge flow …                             │
-│                                                                                                                      │
-│ An object's lifecycle is edited in Domain → the object → Lifecycle (f):                                              │
-│ n adds a lifecycle, a state or a transition; I and T mark initial and terminal; d removes.                           │
-│                                                                                                                      │
-│ Machines: domainforge machine list, machine show, machine analyze, machine simulate.                                 │
-│ Flows: domainforge flow list, flow show, flow step add.                                                              │
-│                                                                                                                      │
-│ { } or g + letter switches workspace; g d returns to Domain.                                                         │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ [1] Machines ──────────────────── 1/1 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions        │
+│                                        ││  Diagram   Table   Simulate   Analysis   Source                            │
+│                                        ││────────────────────────────────────────────────────────────────────────────│
+│                                        ││ ┏━━━━━━━━━┓                     ╭─────────────╮                        ╭───│
+│                                        ││ ┃ ▸ Draft ┃─OrderPlaced────────▶│ Placed      ├─λ PaymentReceived─────▶│ Pa│
+│                                        ││ ┃         ┃─OrderCancelled───┐  │             ├─OrderCancelled──────┐  │   │
+╰────────────────────────────────────────╯│ ┗━━━━━━━━━┛                  │  ╰─────────────╯                     │  ╰───│
+╭─ [2] States · Order ────────────── 1/7 ╮│                              │                                      │      │
+│▸ ▸ Draft                       initial ││                              │  ╭─────────────╮                     │      │
+│    Placed                              ││                              └─▶│ ◉ Cancelled │◀────────────────────┘      │
+│    Paid                                ││                                 ╰─────────────╯                            │
+│    Shipped                             ││ columns 1-75 of 148 · ←→ scroll                                            │
+│  ◉ Delivered                  terminal ││                                                                            │
+│  ◉ Cancelled                  terminal ││                                                                            │
+│  ◉ Refunded                   terminal ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Transitions · Order ───────── 1/7 ╮│                                                                            │
+│▸   Draft → Placed ↯ OrderPl…  1 action ││                                                                            │
+│    Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
+│    Paid → Shipped ↯ OrderShipped       ││                                                                            │
+│    Shipped → Delivered ↯ OrderDelive…  ││                                                                            │
+│    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
+│    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
+│    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                                                                            │
+│▸ PlaceOrder                    2 steps ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   { } workspace  g go-to  q quit                                                                        ? help 
+  NORMAL   n new state  enter in Domain  l diagram  [ ] tabs  y copy ref  : palette                              ? help 

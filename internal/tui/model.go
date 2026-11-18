@@ -217,6 +217,7 @@ type Model struct {
 	reading int      // reads in flight (searches, shows, suggestions): never gated
 	sch     schemaWS // the Schema workspace
 	gw      genWS    // the Generate workspace
+	fw      flowWS   // the Flows workspace
 	genDisk string   // the generated files' stamp at the last poll
 	pal     *palette // the command palette, while open
 	recent  []string // the palette's recent picks, newest first
@@ -294,7 +295,7 @@ func New(o Options) *Model {
 		o: o, ctx: ctx, exec: &executor{}, disk: map[string]string{},
 		themeName: o.Theme, dark: true,
 		tabs: map[string]int{kindObject: 1}, details: map[string]detail{}, pending: map[string]bool{},
-		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(), gw: newGenWS(), backWS: -1,
+		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(), gw: newGenWS(), fw: newFlowWS(), backWS: -1,
 	}
 	m.rctx, m.cancelReads = context.WithCancel(ctx)
 	if o.Workspace != "" {
@@ -404,7 +405,11 @@ func (m *Model) adopt() {
 	if f := m.form; f != nil && f.id == 0 {
 		m.nextID++
 		f.id = m.nextID
-		if !f.create {
+		if !f.create && f.anyChange {
+			// Not Domain's selection: the whole project's stamp is the
+			// baseline (guardOverwrite with no file).
+			f.projectStamp = m.snap.stamp
+		} else if !f.create {
 			// The form's values come from the snapshot, so the baseline is
 			// the snapshot's stamp of that file. Without the detail yet the
 			// file is filled in when it arrives (detailMsg).
@@ -455,6 +460,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, m.commitMsg(msg)
 	case readMsg, searchTickMsg:
 		return m, m.schemaMsg(msg)
+	case exprTickMsg:
+		return m, m.onExprTick(msg)
 	case gitMsg:
 		m.git, m.gitOK = msg.info, msg.ok
 		return m, nil
@@ -518,7 +525,7 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return m.palettePaste(msg.Content)
 		}
 		if m.form != nil {
-			m.form.paste(msg.Content)
+			return m.form.paste(m, msg.Content)
 		} else if q := m.sch.editingInput(m.ws); q != nil {
 			q.insert(msg.Content)
 			return m.queryChanged()
@@ -641,6 +648,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 		}
 	}
 	m.restoreSelection()
+	m.restoreFlows()
 	m.reanchor()
 	return tea.Batch(m.detailCmd(m.selKey()), m.replay(), toast)
 }
@@ -856,6 +864,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.schemaKey(k)
 	case wsGenerate:
 		return m.generateKey(k)
+	case wsFlows:
+		return m.flowsKey(k)
 	case wsProjects:
 		return m.projectsKey(k)
 	}

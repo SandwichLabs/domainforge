@@ -1,0 +1,249 @@
+//go:build !js
+
+package tui
+
+// The lifecycle editor: the verbs on a state machine that the Domain
+// object's Lifecycle tab and the Flows workspace share. Each takes the
+// machine it acts on (machTarget), the row an inline sentence form is drawn
+// in place of, and where to put the cursor after the write (lcSelect), so
+// both views run the same forms, the same core operations and log the same
+// command lines: one implementation, two places to reach it.
+
+import (
+	"slices"
+	"strings"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// machTarget is the machine an editing verb acts on: its context, object
+// and machine, from the snapshot.
+type machTarget struct {
+	c    *model.DocContext
+	o    *model.DocObject
+	mach *model.DocMachine
+}
+
+func (t machTarget) obj() string                          { return objRef(t.c, t.o) }
+func (t machTarget) ref() string                          { return t.obj() + "#" + t.mach.Name }
+func (t machTarget) stateRef(name string) string          { return t.ref() + "/" + name }
+func (t machTarget) trRef(tr *model.DocTransition) string { return t.ref() + "/" + trKey(tr) }
+
+// lcSelect puts the cursor of the view a verb came from on the state or
+// transition the write made or changed, by name, through the reload.
+type lcSelect struct {
+	state      func(m *Model, name string)
+	transition func(m *Model, key string)
+}
+
+// stateForm opens the inline form that adds a state to t's machine. The
+// first state is initial by default.
+func (m *Model) stateForm(t machTarget, at string, sel lcSelect) tea.Cmd {
+	mref := t.ref()
+	initial := !slices.ContainsFunc(t.mach.States, func(s *model.DocState) bool { return deref(s.Initial) })
+	m.form = &form{create: true, row: true, sentence: true, at: at, title: "New state of " + mref,
+		fields: []*formField{{label: "State"}, {label: "initial", toggle: true, on: initial}, {label: "terminal", toggle: true}},
+		hint:   "tab next " + m.g.dot + " space toggles " + m.g.dot + " enter add " + m.g.dot + " esc cancel",
+		submit: func(m *Model, v []string) tea.Cmd {
+			in := core.MachineStateAddIn{Machine: mref, Name: v[0], Initial: v[1] == "true", Terminal: v[2] == "true"}
+			return runOp(m, core.MachineStateAdd(), in, opSpec[core.EditOut]{
+				then: m.edited("Added state "+v[0], func(m *Model) { sel.state(m, v[0]) }),
+				fail: formFail,
+			})
+		}}
+	return nil
+}
+
+// transitionForm opens the transition form of t's machine, the brief's
+// sentence: From [state] → To [state] on [event] if [guard]. Its defaults
+// never depend on which transition the cursor is on, so the same keys
+// always add the same transition: From is from (the focused state), else
+// the machine's initial state; To is empty until chosen; on is a picker
+// over the context's events whose "+ create new event" row must be chosen
+// explicitly; if is a CEL guard, type-checked as it is typed.
+//
+// From a's "add a transition from the focused state" (toFirst), the form
+// starts on To, since From is chosen.
+func (m *Model) transitionForm(t machTarget, from, at string, sel lcSelect, toFirst bool) tea.Cmd {
+	if len(t.mach.States) == 0 {
+		return m.say("Add the lifecycle's states first: n on the add-a-state row")
+	}
+	mref := t.ref()
+	var states []string
+	initial := ""
+	for _, s := range t.mach.States {
+		states = append(states, s.Name)
+		if initial == "" && deref(s.Initial) {
+			initial = s.Name
+		}
+	}
+	if from == "" || !slices.Contains(states, from) {
+		from = initial
+	}
+	if from == "" {
+		from = states[0]
+	}
+	to := choiceField(m.g.arrow+" To", states, "")
+	to.choice, to.unset = -1, true
+	on := &formField{label: "on", choices: m.eventChoices(t.c, t.mach), choice: -1, create: "event"}
+	guard := &formField{label: "if", check: &exprCheck{object: t.obj(), event: func(f *form) string { return f.fields[2].value() }}}
+	m.form = &form{create: true, row: true, sentence: true, at: at, title: "New transition of " + mref,
+		fields: []*formField{choiceField("From", states, from), to, on, guard},
+		hint:   "on: an event of " + t.c.Name + " (" + m.g.updown + " picks; + create new makes one) " + m.g.dot + " if: an optional CEL guard " + m.g.dot + " enter add " + m.g.dot + " esc cancel",
+		submit: func(m *Model, v []string) tea.Cmd {
+			in := core.MachineTransitionAddIn{Machine: mref, From: v[0], To: v[1], Event: v[2], Guard: v[3]}
+			return runOp(m, core.MachineTransitionAdd(), in, opSpec[core.EditOut]{
+				then: func(m *Model, out core.EditOut) tea.Cmd {
+					// The transition as core named it (an own-context
+					// Context.Event is stored bare).
+					key := v[0] + ":" + v[2] + ":" + v[1]
+					if i := strings.LastIndexByte(out.Element, '/'); i >= 0 {
+						key = out.Element[i+1:]
+					}
+					ev := v[2]
+					if p := strings.SplitN(key, ":", 3); len(p) == 3 {
+						ev = p[1]
+					}
+					m.recentEvents = append([]string{ev}, slices.DeleteFunc(m.recentEvents, func(e string) bool { return e == ev })...)
+					if len(m.recentEvents) > 8 {
+						m.recentEvents = m.recentEvents[:8]
+					}
+					return m.edited("Added "+v[0]+" "+m.g.arrow+" "+v[1]+" on "+ev, func(m *Model) { sel.transition(m, key) })(m, out)
+				},
+				fail: formFail,
+			})
+		}}
+	if toFirst {
+		m.form.cur = 1
+	}
+	return nil
+}
+
+// guardForm opens the guard editor of a transition: one CEL expression,
+// type-checked against the object and the event's payload on each pause
+// in typing (rule check), its problem shown under it as it is typed.
+// Saving is machine transition edit --guard; an empty guard clears it.
+func (m *Model) guardForm(t machTarget, tr *model.DocTransition, at string, sel lcSelect) tea.Cmd {
+	ref, key, was := t.trRef(tr), trKey(tr), deref(tr.Guard)
+	ev := tr.Event
+	f := &formField{label: m.g.guard + " if", in: newInput(was), check: &exprCheck{object: t.obj(), event: func(*form) string { return ev }}}
+	m.form = &form{row: true, sentence: true, anyChange: true, at: at, title: "Guard of " + ref, fields: []*formField{f},
+		hint: "a CEL condition over the fields, self and event (the " + oneLine(ev) + " payload); empty clears " + m.g.dot + " enter save " + m.g.dot + " esc cancel",
+		submit: func(m *Model, v []string) tea.Cmd {
+			if v[0] == was {
+				m.closeFormNow()
+				return m.say("The guard is unchanged")
+			}
+			in := core.MachineTransitionEditIn{Transition: ref, Guard: &v[0]}
+			msg := "Guard of " + key + " saved"
+			if v[0] == "" {
+				msg = "Guard of " + key + " cleared"
+			}
+			return runOp(m, core.MachineTransitionEdit(), in, opSpec[core.EditOut]{
+				then: m.edited(msg, func(m *Model) { sel.transition(m, key) }),
+				fail: formFail,
+			})
+		}}
+	// The current guard is checked at once: its problem shows before any
+	// typing.
+	f.check.seq++
+	return m.startExprCheck(m.form, f)
+}
+
+// renameStateForm opens the rename of a state (rename --kind state):
+// transitions that name it follow.
+func (m *Model) renameStateForm(t machTarget, s *model.DocState, at string, sel lcSelect) tea.Cmd {
+	ref := t.stateRef(s.Name)
+	m.form = &form{row: true, sentence: true, anyChange: true, at: at, title: "Rename state " + ref,
+		fields: []*formField{textField("Rename "+s.Name+" to", s.Name)},
+		hint:   "transitions that name it follow " + m.g.dot + " enter rename " + m.g.dot + " esc cancel",
+		submit: func(m *Model, v []string) tea.Cmd {
+			if v[0] == s.Name {
+				m.closeFormNow()
+				return nil
+			}
+			return runOp(m, core.Rename(), core.RenameIn{Ref: ref, NewName: v[0], Kind: "state"}, opSpec[core.EditOut]{
+				then: m.edited("Renamed state "+s.Name+" to "+v[0], func(m *Model) { sel.state(m, v[0]) }),
+				fail: formFail,
+			})
+		}}
+	return nil
+}
+
+// closeFormNow closes the open form from its own submit (nothing to run).
+func (m *Model) closeFormNow() {
+	if m.form != nil {
+		m.form.busy = false
+	}
+	m.form = nil
+}
+
+// eventChoices are the events a transition of mc can name: those picked
+// this session first, then the machine's own (latest first), then the
+// context's other event objects.
+func (m *Model) eventChoices(c *model.DocContext, mc *model.DocMachine) []string {
+	known := map[string]bool{}
+	for _, o := range c.Objects {
+		if deref(o.Kind) == model.KindEvent {
+			known[o.Name] = true
+		}
+	}
+	for _, t := range mc.Transitions {
+		known[t.Event] = true
+	}
+	out := []string{}
+	add := func(e string) {
+		if e != "" && known[e] && !slices.Contains(out, e) {
+			out = append(out, e)
+		}
+	}
+	for _, e := range m.recentEvents {
+		add(e)
+	}
+	for i := len(mc.Transitions) - 1; i >= 0; i-- {
+		add(mc.Transitions[i].Event)
+	}
+	for _, o := range c.Objects {
+		if deref(o.Kind) == model.KindEvent {
+			add(o.Name)
+		}
+	}
+	return out
+}
+
+// markState flips a state's initial (I) or terminal (T) mark.
+func (m *Model) markState(t machTarget, s *model.DocState, initial bool) tea.Cmd {
+	in := core.MachineStateEditIn{State: t.stateRef(s.Name)}
+	var msg string
+	if initial {
+		on := !deref(s.Initial)
+		in.Initial = boolPtr(on)
+		msg = s.Name + " is initial"
+		if !on {
+			msg = s.Name + " is no longer initial"
+		}
+	} else {
+		on := !deref(s.Terminal)
+		in.Terminal = boolPtr(on)
+		msg = s.Name + " is terminal"
+		if !on {
+			msg = s.Name + " is no longer terminal"
+		}
+	}
+	return runOp(m, core.MachineStateEdit(), in, opSpec[core.EditOut]{then: m.edited(msg, nil)})
+}
+
+// removeState and removeTransition ask to remove one, after the dry run
+// that lists what it would break.
+func (m *Model) removeState(t machTarget, s *model.DocState) tea.Cmd {
+	ref := t.stateRef(s.Name)
+	return confirmRemove(m, "state "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "state", DryRun: true}, core.RmIn{Ref: ref, Kind: "state", Yes: true})
+}
+
+func (m *Model) removeTransition(t machTarget, tr *model.DocTransition) tea.Cmd {
+	ref := t.trRef(tr)
+	return confirmRemove(m, "transition "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "transition", DryRun: true}, core.RmIn{Ref: ref, Kind: "transition", Yes: true})
+}

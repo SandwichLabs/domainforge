@@ -67,7 +67,7 @@ func newKeymap(g glyphs) keymap {
 		Quit:          b("q", "quit", "q", "ctrl+c"),
 		Reload:        b("R", "reload", "R"),
 		Suspend:       b("ctrl+z", "suspend", "ctrl+z"),
-		Lifecycle:     b("f", "lifecycle tab", "f"),
+		Lifecycle:     b("f", "lifecycle in Flows (none yet: its Lifecycle tab)", "f"),
 		Trace:         b("t", "trace", "t"),
 	}
 }

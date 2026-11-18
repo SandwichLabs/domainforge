@@ -9,7 +9,7 @@ It is one Go core behind four front ends:
 
 - a Cobra CLI;
 - an MCP server for agents;
-- a Bubble Tea TUI (`domainforge tui`; the Domain, Schema and Generate workspaces are built);
+- a Bubble Tea TUI (`domainforge tui`; the Domain, Schema, Flows and Generate workspaces are built);
 - a browser playground that runs the same core as WebAssembly.
 
 > **Status: phase 1 (schema database and search).** `schema search`, `show`
@@ -39,7 +39,9 @@ It is one Go core behind four front ends:
 > (an object's lifecycle and rules editable in its tabs), the command
 > palette, the problems panel, undo, responsive layouts, four themes and
 > the mouse (below). Its exit test, `task tui:smoke`, drives the real
-> binary in a pseudo-terminal through the core journey.
+> binary in a pseudo-terminal through the core journey. Since then the
+> Flows workspace (state machines as a diagram, a table and a simulator;
+> flows as swimlanes) is built too.
 
 ## Build
 
@@ -218,9 +220,9 @@ is in flight, keys wait (the header says "busy") and replay in order when
 it lands, so typing ahead is safe. A file changed on disk
 reloads by itself; with a form open a banner offers `ctrl+l` (reload,
 dropping the form), and saving over the changed file asks first. Outside a
-project it opens on Projects, where `n` creates one. The Projects, Flows
-and Rules workspaces are CLI and MCP only in v1 (they say which commands
-to use); an object's lifecycle and rules are edited in its tabs.
+project it opens on Projects, where `n` creates one. The Projects and
+Rules workspaces are CLI and MCP only in v1 (they say which commands to
+use); an object's rules are edited in its Rules tab.
 
 The core journey, keyboard only (what `task tui:smoke` runs):
 
@@ -231,12 +233,14 @@ The core journey, keyboard only (what `task tui:smoke` runs):
 3. `s` opens Schema searching for its type; `/` edits the query; `m` on
    `Order` maps the object and opens the mapping view, where `space`
    accepts a field's suggested property; `esc` goes back.
-4. `f` opens the Lifecycle tab: `n` on each add row adds the lifecycle
-   (on the status field), a state (`tab`, `space` marks it terminal) or a
-   transition, written `From ‹Placed› → To ‹Paid› on OrderPaid if …` (a
-   new event becomes an event object).
+4. `f` opens the Lifecycle tab (the object has no lifecycle yet): `n` on
+   each add row adds the lifecycle (on the status field), a state (`tab`,
+   `space` marks it terminal) or a transition, written `From ‹Placed› → To
+   ‹Paid› on OrderPaid if …` (a new event becomes an event object).
 5. `]` to Rules: `n` adds a rule (a CEL expression and a message), `c` a
    test case (a payload and pass or fail), `t` runs its tests.
+   `f` then opens the lifecycle in Flows: `2` `a` adds a transition from
+   the focused state, `x` simulates from it and `enter` fires an event.
 6. `g o`: Generate runs a dry run; `w` writes the files.
 7. Back in Domain (`g d`, `esc` to the list), `t` lists the object's
    generated lines; `enter` opens one in Generate, `t` traces it, `enter`
@@ -254,12 +258,41 @@ The core journey, keyboard only (what `task tui:smoke` runs):
 | `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
 | `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
-| `f`, Lifecycle tab | open an object's lifecycle; `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `I`/`T` mark a state initial or terminal, `d` removes, `y` copies the reference |
+| `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `I`/`T` mark a state initial or terminal, `d` removes, `y` copies the reference |
 | Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` removes |
 | `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; `enter` runs or goes, `tab` previews |
 | `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
 | `!`, `@`, `+`, `R` | problems panel (`enter` goes to the source, `.` applies a quick fix, `f` filters by severity), command log, screen mode (normal, half, full), reload |
 | `?`, `q`, `ctrl+z` | help, quit (it waits for a write in flight), suspend (from a job-control shell) |
+
+The Flows workspace (`g f`, or `f` on an object with a lifecycle in
+Domain; `esc` goes back) shows state machines and flows: `[1]` Machines
+(each object's machine: its status field, state count and ⚠/✖ for what
+validation finds), `[2]` States of the focused machine (▸ initial, ◉
+terminal), `[3]` its Transitions (from → to, ↯ event, λ when guarded,
+actions) and `[4]` Flows (the use cases of its context; every flow when
+there is no machine). A machine's tabs are Diagram (the machine laid out
+as a graph, left to right in layers from the initial state, each edge
+labelled with its event; the focused state or transition is drawn heavy;
+`←`/`→` scroll a wide one; transitions the graph cannot draw, such as
+back to an earlier state, are listed under it), Table (the state × event
+matrix: blank is not allowed, `→ To` fires, `λ→ To` fires when its guard
+holds), Simulate, Analysis (`machine analyze`'s findings; `enter` goes to
+the state or transition) and Source (the machine's YAML, read-only; `E`
+opens the file). A flow shows as a swimlane: one row per step (actor,
+command, aggregate, event, policy), each failure and its compensation
+indented under it, a broken reference marked ✖ in its cell. `enter` on a
+machine, state or transition goes to it in Domain's Lifecycle tab (`esc`
+comes back); on a flow it shows the steps.
+
+| Flows key | Action |
+|---|---|
+| `n` | a new state (`[1]`, `[2]`) or transition (`[3]`); in a flow, a new step (its aggregate and event are picked from the model's objects) |
+| `a` | a transition from the focused state |
+| `c` | edit the focused transition's guard: it is type-checked against the object and the event's payload as you type (`rule check`), its problem shown under it |
+| `x` | simulate from the focused state: pick an event allowed now and its payload (inline JSON); each step shows its outcome and every guard's pass or fail; `enter` the next event, `backspace` takes one back, `E` edits the object's payload in `$EDITOR`; nothing is written |
+| `I`, `T`, `r`, `d` | mark the focused state initial or terminal, rename it (transitions follow), delete the state, transition, machine or flow (asks first) |
+| `e`, `F`, `d`, `r` | in a flow: edit the step, add a failure to it, delete the step or the failure, rename the step |
 
 The Schema workspace (`g s`, or `s` on an object in Domain) searches
 schema.org as you type: `[1]` Search (the query line, then each hit's
@@ -290,7 +323,7 @@ type's properties for the field.
 At 120×36 and up the full frame shows (the command log from 30 rows); at
 80–119 columns the left stack is 28 columns, tab labels are short and the
 command log hides (`@` shows it); under 80 columns or 24 rows one pane
-fills the screen (`enter` swaps to the detail, `esc` back). Below 40×10
+fills the screen (`enter` swaps to the detail, `esc` back; in Flows `l`, since `enter` on a machine, state or transition goes to Domain). Below 40×10
 the screen asks to be enlarged, and only `q` works. `tui.theme` picks
 `dark`, `light`, `high-contrast` or `mono` (`auto` follows the terminal's
 background; `NO_COLOR` is mono): every color reads on its ground and on

@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Machines ──────────────────── 1/1 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions        │
+╰────────────────────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source                            │
+╭─ [2] States · Order ────────────── 1/7 ╮│────────────────────────────────────────────────────────────────────────────│
+│▸ ▸ Draft                       initial ││ ┏━━━━━━━━━┓                     ╭─────────────╮                        ╭───│
+│    Placed                              ││ ┃ ▸ Draft ┃─OrderPlaced────────▶│ Placed      ┣━λ PaymentReceived━━━━━▶│ Pa│
+│    Paid                                ││ ┃         ┃─OrderCancelled───┐  │             ├─OrderCancelled──────┐  │   │
+│    Shipped                             ││ ┗━━━━━━━━━┛                  │  ╰─────────────╯                     │  ╰───│
+│  ◉ Delivered                  terminal ││                              │                                      │      │
+│  ◉ Cancelled                  terminal ││                              │  ╭─────────────╮                     │      │
+│  ◉ Refunded                   terminal ││                              └─▶│ ◉ Cancelled │◀────────────────────┘      │
+╰────────────────────────────────────────╯│                                 ╰─────────────╯                            │
+╭─ [3] Transitions · Order ───────── 2/7 ╮│ columns 1-75 of 148 · ←→ scroll                                            │
+│    Draft → Placed ↯ OrderPl…  1 action ││                                                                            │
+│▸   Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
+│    Paid → Shipped ↯ OrderShipped       ││                                                                            │
+│    Shipped → Delivered ↯ OrderDelive…  ││                                                                            │
+│    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
+│    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
+│    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                                                                            │
+│▸ PlaceOrder                    2 steps ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n new transition  c edit guard  d delete  enter in Domain  l diagram  [ ] tabs  y copy ref  : palette ? help 

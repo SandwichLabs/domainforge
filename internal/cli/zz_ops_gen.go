@@ -1467,6 +1467,22 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Expression, "expression", "", "an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's")
 		group(root, "rule").AddCommand(cmd)
 	}
+	{ // rule.check
+		var in core.RuleCheckIn
+		cmd := &cobra.Command{
+			Use:         "check",
+			Short:       "Type-check a CEL expression against an object's fields (and an event's payload, for a guard) without saving it",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "rule.check", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.RuleCheck(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Object, "object", "", "the object whose fields the expression reads (and self): Context.Object")
+		cmd.Flags().StringVar(&in.Expr, "expr", "", "the CEL expression to type-check as a condition: total.amount > 0")
+		cmd.Flags().StringVar(&in.Event, "event", "", "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)")
+		group(root, "rule").AddCommand(cmd)
+	}
 	{ // gen.openapi
 		var in core.GenTargetIn
 		cmd := &cobra.Command{

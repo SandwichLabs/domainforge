@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions│
+│  Diagram   Table   Simulate   Check   Source                       │
+│────────────────────────────────────────────────────────────────────│
+│ from Placed · now Cancelled ◉ terminal                             │
+│ object {"total": {"amount": 10, "currency": "EUR"}}  (E edits it … │
+│                                                                    │
+│  1 ✖ ↯ PaymentReceived  blocked in Placed  {"amount": {"amount": … │
+│      Placed:PaymentReceived:Paid  λ event.amount == total  fail    │
+│      no guard passed                                               │
+│  2 ✓ ↯ OrderCancelled  Placed → Cancelled                          │
+│      Cancelled is terminal                                         │
+│                                                                    │
+│ enter next event · backspace takes one back · E object payload · … │
+│          ╭────────────────────────────────────────────────────────╮│
+│          │ The object's payload is set: x or enter picks an event ││
+╰──────────╰────────────────────────────────────────────────────────╯╯
+  NORMAL   enter next event  backspace undo event              ? help 

@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions│
+│  Diagram   Table   Simulate   Check   Source                       │
+│────────────────────────────────────────────────────────────────────│
+│ State        OrderPlaced  PaymentReceived  OrderShipped  OrderDeliv│
+│ ───────────────────────────────────────────────────────────────────│
+│ ▸ Draft      → Placed                                              │
+│ ▸ Placed                  λ→ Paid                                  │
+│   Paid                                     → Shipped               │
+│   Shipped                                                → Delivere│
+│ ◉ Delivered                                                        │
+│ ◉ Cancelled                                                        │
+│ ◉ Refunded                                                         │
+│                                                                    │
+│ blank: not allowed · → To: fires · λ→ To: fires when its guard ho… │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   j/k state  ←→ scroll  n new  a add from state       ? help 

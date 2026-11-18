@@ -1,0 +1,26 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "event": "PaymentReceived",
+    "expression": "event.amount.amont == total.amount",
+    "valid": false,
+    "issues": [
+      {
+        "message": "undefined field 'amont'",
+        "line": 1,
+        "column": 13
+      }
+    ],
+    "reads": []
+  },
+  "problems": [
+    {
+      "code": "rule.type_error",
+      "severity": "error",
+      "message": "undefined field 'amont' (line 1, column 13)",
+      "location": "Ordering.Order"
+    }
+  ],
+  "next": []
+}

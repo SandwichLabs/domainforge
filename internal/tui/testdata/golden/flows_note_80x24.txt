@@ -1,24 +1,24 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ Flows ──────────────────────────────────────────────────────────────────────╮
-│ The Flows workspace is CLI and MCP only in v1: domainforge machine …, domain…│
-│                                                                              │
-│ An object's lifecycle is edited in Domain → the object → Lifecycle (f):      │
-│ n adds a lifecycle, a state or a transition; I and T mark initial and termin…│
-│                                                                              │
-│ Machines: domainforge machine list, machine show, machine analyze, machine s…│
-│ Flows: domainforge flow list, flow show, flow step add.                      │
-│                                                                              │
-│ { } or g + letter switches workspace; g d returns to Domain.                 │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   { } workspace  g go-to  q quit                                ? help 
+╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
+╰──────────────────────────╯│  Diagram   Table   Simulate   Check   Source     │
+╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
+│▸ ▸ Draft         initial ││ ┏━━━━━━━━━┓                     ╭─────────────╮  │
+│    Placed                ││ ┃ ▸ Draft ┃─OrderPlaced────────▶│ Placed      ├─λ│
+│    Paid                  ││ ┃         ┃─OrderCancelled───┐  │             ├─O│
+│    Shipped               ││ ┗━━━━━━━━━┛                  │  ╰─────────────╯  │
+│  ◉ Delivered    terminal ││                              │                   │
+╰──────────────────────────╯│                              │  ╭─────────────╮  │
+╭─ [3] Transitions ·…─ 1/7 ╮│                              └─▶│ ◉ Cancelled │◀─│
+│▸   Draft → Pl…  1 action ││                                 ╰─────────────╯  │
+│    Placed → Paid ↯ Pa… λ ││ columns 1-49 of 148 · ←→ scroll                  │
+│    Paid → Shipped ↯ Or…  ││                                                  │
+│    Shipped → Delivered…  ││                                                  │
+│    Draft → Cancelled ↯…  ││                                                  │
+│    Placed → Cancelled …  ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   n new state  enter in Domain  l diagram  [ ] tabs  y copy ref ? help 

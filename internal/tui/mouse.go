@@ -337,6 +337,50 @@ func (m *Model) generateHits() {
 	}
 }
 
+// flowsHits records Flows' boxes: the four lists (their rows), and the
+// main pane with a machine's tabs.
+func (m *Model) flowsHits() {
+	fw := &m.fw
+	for p := range numFlowPanels {
+		r := m.rects[p]
+		p := p
+		m.addHit(hit{r: r,
+			click: func(m *Model, _, y int) tea.Cmd {
+				fw := &m.fw
+				n := len(m.fwItems(p))
+				if i, ok := listRow(r, y, window(fw.cur[p], 0, n, r.h-2), n); ok && i != fw.cur[p] {
+					m.fwFocus(p)
+					m.fwMove(i - fw.cur[p])
+				}
+				m.fwFocus(p)
+				return nil
+			},
+			wheel: func(m *Model, d int) tea.Cmd {
+				m.fwFocus(p)
+				m.fwMove(d)
+				return nil
+			}})
+	}
+	r := m.rects[focusMain]
+	m.addHit(hit{r: r,
+		click: func(m *Model, _, _ int) tea.Cmd {
+			m.fwFocus(focusMain)
+			return nil
+		},
+		wheel: func(m *Model, d int) tea.Cmd {
+			m.fwFocus(focusMain)
+			m.fwMove(d)
+			return nil
+		}})
+	if !fw.flowShown && m.fwMachine() != nil && (m.form == nil || m.form.row) {
+		m.addTabHits(r.x+2, r.y+2, m.tabSpans, r, func(m *Model, i int) tea.Cmd {
+			m.fw.tab, m.fw.voff, m.fw.follow = i, 0, true
+			m.fwFocus(focusMain)
+			return nil
+		})
+	}
+}
+
 // onClick runs the click of the topmost box under the pointer.
 func (m *Model) onClick(ms tea.Mouse) tea.Cmd {
 	if ms.Button != tea.MouseLeft || !m.mouseOK() {

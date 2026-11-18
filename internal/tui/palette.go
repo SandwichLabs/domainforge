@@ -288,8 +288,14 @@ func (m *Model) paletteCommands() []palItem {
 		palCmd{"Help", "?", -1, ""},
 		palCmd{"Go to Domain", "g d", wsDomain, ""},
 		palCmd{"Go to Schema", "g s", wsSchema, ""},
+		palCmd{"Go to Flows", "g f", wsFlows, ""},
 		palCmd{"Go to Generate", "g o", wsGenerate, ""})
 	list = append(list, m.domainCommands()...)
+	if m.ws == wsFlows {
+		// Flows' verbs name what its cursors are on: listed where those
+		// show.
+		list = append(list, m.flowsCommands()...)
+	}
 	list = append(list,
 		palCmd{"Search schema.org", "/", wsSchema, cli("schema.search", core.SchemaSearchIn{Query: "<words>"})},
 		palCmd{"Dry run every target", "X", wsGenerate, cli("gen.all", core.GenAllIn{DryRun: true})},
@@ -448,6 +454,83 @@ func (m *Model) lifecycleCommands() []palCmd {
 		add("Delete transition "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "transition", Yes: true}))
 		add("Copy "+ref, "y", "")
 	}
+	return out
+}
+
+// flowsCommands are Flows' verbs for what each key would act on there,
+// from its focus: the state, transition, machine, flow or step under the
+// cursors.
+func (m *Model) flowsCommands() []palCmd {
+	fw, cli := &m.fw, m.cliLine
+	var out []palCmd
+	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsFlows, c}) }
+	if fw.flowShown {
+		f := m.fwFlow()
+		if f == nil {
+			return nil
+		}
+		ref := f.ref()
+		add("Add a step to "+ref, "n", cli("flow.step.add", core.FlowStepAddIn{Flow: ref, Command: "<Command>", Aggregate: "<Object>", Event: "<Event>"}))
+		if fw.focus != focusMain {
+			add("Show the steps of "+ref, "enter", cli("flow.show", core.FlowShowIn{Flow: ref}))
+			add("Delete flow "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "flow", Yes: true}))
+			add("Copy "+ref, "y", "")
+			return out
+		}
+		r := m.stepRowAt()
+		if r == nil || r.step == nil {
+			return out
+		}
+		sref := ref + "/" + r.step.Command
+		add("Edit step "+sref, "e", cli("flow.step.edit", core.FlowStepEditIn{Step: sref, Policy: strPtr("<text>")}))
+		add("Add a failure to "+sref, "F", cli("flow.failure.add", core.FlowFailureAddIn{Step: sref, When: "<what goes wrong>"}))
+		if r.fail >= 0 {
+			when := r.step.Failures[r.fail].When
+			add("Delete failure \""+oneLine(when)+"\" of "+sref, "d", cli("flow.failure.rm", core.FlowFailureRmIn{Step: sref, Failure: when, Yes: true}))
+		} else {
+			add("Rename step "+sref, "r", cli("rename", core.RenameIn{Ref: sref, NewName: "<New>", Kind: "step"}))
+			add("Delete step "+sref, "d", cli("rm", core.RmIn{Ref: sref, Kind: "step", Yes: true}))
+		}
+		add("Copy "+sref, "y", "")
+		return out
+	}
+	e := m.fwMachine()
+	if e == nil {
+		return nil
+	}
+	t := e.target()
+	mref := t.ref()
+	list := m.fwList()
+	s, tr := m.fwState(), m.fwTransition()
+	if list == fTransitions {
+		add("Add a transition to "+mref, "n", cli("machine.transition.add", core.MachineTransitionAddIn{Machine: mref, From: "<From>", To: "<To>", Event: "<Event>"}))
+	} else {
+		add("Add a state to "+mref, "n", cli("machine.state.add", core.MachineStateAddIn{Machine: mref, Name: "<State>"}))
+	}
+	if s != nil {
+		sref := t.stateRef(s.Name)
+		add("Add a transition from "+sref, "a", cli("machine.transition.add", core.MachineTransitionAddIn{Machine: mref, From: s.Name, To: "<To>", Event: "<Event>"}))
+		add("Simulate from "+sref, "x", cli("machine.simulate", core.MachineSimulateIn{Machine: mref, From: s.Name, Event: []string{"<Event>"}}))
+		add("Toggle initial on "+sref, "I", cli("machine.state.edit", core.MachineStateEditIn{State: sref, Initial: boolPtr(!deref(s.Initial))}))
+		add("Toggle terminal on "+sref, "T", cli("machine.state.edit", core.MachineStateEditIn{State: sref, Terminal: boolPtr(!deref(s.Terminal))}))
+	}
+	if tr != nil {
+		add("Edit the guard of "+t.trRef(tr), "c", cli("machine.transition.edit", core.MachineTransitionEditIn{Transition: t.trRef(tr), Guard: strPtr("<CEL>")}))
+	}
+	switch {
+	case list == fStates && s != nil:
+		sref := t.stateRef(s.Name)
+		add("Rename state "+sref, "r", cli("rename", core.RenameIn{Ref: sref, NewName: "<New>", Kind: "state"}))
+		add("Delete state "+sref, "d", cli("rm", core.RmIn{Ref: sref, Kind: "state", Yes: true}))
+	case list == fTransitions && tr != nil:
+		add("Delete transition "+t.trRef(tr), "d", cli("rm", core.RmIn{Ref: t.trRef(tr), Kind: "transition", Yes: true}))
+	case list == fMachines:
+		add("Delete machine "+mref, "d", cli("rm", core.RmIn{Ref: mref, Kind: "machine", Yes: true}))
+	}
+	if fw.focus != focusMain {
+		add("Show "+m.fwRef()+" in Domain", "enter", "")
+	}
+	add("Copy "+m.fwRef(), "y", "")
 	return out
 }
 

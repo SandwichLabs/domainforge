@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
+╰──────────────────────────╯│  Diagram   Table   Simulate   Check   Source     │
+╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
+│▸ ▸ Draft         initial ││ Guard of Ordering.Order#lifecycle/Placed:Paymen… │
+│    Placed                ││  λ if event.amont == total                       │
+│    Paid                  ││  ✖ undefined field 'amont' · col 6               │
+│    Shipped               ││  a CEL condition over the fields, self and event…│
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [3] Transitions ·…─ 2/7 ╮│            ╭─────────────╮                       │
+│    Draft → Pl…  1 action ││ ed────────▶│ Placed      ┣━λ PaymentReceived━━━━━│
+│▸   Placed → Paid ↯ Pa… λ ││ elled───┐  │             ├─OrderCancelled──────┐ │
+│    Paid → Shipped ↯ Or…  ││         │  ╰─────────────╯                     │ │
+│    Shipped → Delivered…  ││         │                                      │ │
+│    Draft → Cancelled ↯…  ││         │  ╭─────────────╮                     │ │
+│    Placed → Cancelled …  ││         └─▶│ ◉ Cancelled │◀────────────────────┘ │
+│    Paid → Ref…  1 action ││            ╰─────────────╯                       │
+╰──────────────────────────╯│ columns 22-70 of 148 · ←→ scroll                 │
+╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                            ? help 

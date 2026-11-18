@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 3  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Orderin… status · 8 ⚠ ││ ◆ Ordering.Order#lifecycle  field status · 8 sta…│
+╰──────────────────────────╯│  Diagram   Table   Simulate   Check   Source     │
+╭─ [2] States · Orde…─ 8/8 ╮│──────────────────────────────────────────────────│
+│  ▸ Draft         initial ││ 8 states · 1 unreachable · 1 dead end            │
+│    Placed                ││                                                  │
+│    Paid                  ││ ⚠ machine.state_mismatch  Order.status holds th… │
+│    Shipped               ││     fix: domainforge object field edit Ordering… │
+│  ◉ Delivered    terminal ││ ⚠ machine.unreachable_state  Order#lifecycle/On… │
+│  ◉ Cancelled    terminal ││     fix: domainforge machine transition add 'Or… │
+│  ◉ Refunded     terminal ││ ⚠ machine.dead_end  Order#lifecycle/OnHold has … │
+│▸   OnHold              ⚠ ││     fix: domainforge machine state edit 'Orderi… │
+╰──────────────────────────╯│                                                  │
+╭─ [3] Transitions ·…─ 3/7 ╮│ enter goes to the state or transition            │
+│    Draft → Pl…  1 action ││                                                  │
+│    Placed → Paid ↯ Pa… λ ││                                                  │
+│▸   Paid → Shipped ↯ Or…  ││                                                  │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [4] Flows · Order…─ 1/1 ╮│ ⚠ Order#lifecycle/OnHol… ╭──────────────────────╮│
+│▸ PlaceOrder      2 steps ││ ⚠ Order#lifecycle/OnHol… │ ✓ Added state OnHold ││
+╰──────────────────────────╯╰──────────────────────────╰──────────────────────╯╯
+  NORMAL   j/k select  enter go to it  [ ] tabs  esc back                ? help 

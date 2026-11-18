@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Machines ──────────────────── 1/1 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions        │
+╰────────────────────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source                            │
+╭─ [2] States · Order ────────────── 2/7 ╮│────────────────────────────────────────────────────────────────────────────│
+│  ▸ Draft                       initial ││ State        OrderPlaced  PaymentReceived  OrderShipped  OrderDelivered  Or│
+│▸   Placed                              ││ ───────────────────────────────────────────────────────────────────────────│
+│    Paid                                ││ ▸ Draft      → Placed                                                    → │
+│    Shipped                             ││ ▸ Placed                  λ→ Paid                                        → │
+│  ◉ Delivered                  terminal ││   Paid                                     → Shipped                       │
+│  ◉ Cancelled                  terminal ││   Shipped                                                → Delivered       │
+│  ◉ Refunded                   terminal ││ ◉ Delivered                                                                │
+│                                        ││ ◉ Cancelled                                                                │
+│                                        ││ ◉ Refunded                                                                 │
+│                                        ││                                                                            │
+│                                        ││ blank: not allowed · → To: fires · λ→ To: fires when its guard holds · ←→… │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Transitions · Order ───────── 2/7 ╮│                                                                            │
+│    Draft → Placed ↯ OrderPl…  1 action ││                                                                            │
+│▸   Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
+│    Paid → Shipped ↯ OrderShipped       ││                                                                            │
+│    Shipped → Delivered ↯ OrderDelive…  ││                                                                            │
+│    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
+│    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
+│    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                                                                            │
+│▸ PlaceOrder                    2 steps ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n new state  a add transition  x simulate  I/T initial/terminal  r rename  d delete  enter in Domain  ? help 

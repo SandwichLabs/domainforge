@@ -113,8 +113,17 @@ requirements:
       - Every theme role meets its WCAG contrast ratio on the ground and on the cursor row (TestThemes_Contrast).
   - id: REQ-022
     title: 'TUI after v1: Flows, Rules and Projects workspaces, settings editing'
-    status: draft
+    status: accepted
     body: 'Post-v1 TUI work: a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open and create), editing Generate settings in place, a post-generate hook once gen has a hook setting, and Duplicate (D).'
     acceptance:
       - Each workspace edits through the same core operations as the CLI, with the command log, undo and the busy rule as in Domain.
       - task tui:smoke covers each new workspace.
+  - id: REQ-023
+    title: TUI Flows workspace
+    status: done
+    body: 'Part of REQ-022, slice S11: the Flows workspace - machines, their states and transitions, and the context''s flows; a machine as an auto-laid-out diagram, a state x event table, a simulator (machine simulate, guards pass or fail) and its analysis and source; a flow as a swimlane of steps with their failures; the lifecycle editor shared with the Domain object''s Lifecycle tab, a guard editor type-checked as it is typed (rule check), and f and enter jumping between Domain and Flows.'
+    acceptance:
+      - g f, or f on an object with a lifecycle in Domain, opens Flows on its machine; enter on a machine, state or transition goes to it in Domain, and esc comes back.
+      - n, a, c, I, T, r and d edit states and transitions through the same core operations as the Lifecycle tab; the guard editor shows the type error of what is typed after each pause, from one rule check per pause.
+      - 'x simulates from the focused state without writing: each event allowed now, its payload, and every guard''s pass or fail with its message.'
+      - task tui:smoke opens Flows from Domain, adds a transition and simulates it.

@@ -463,6 +463,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.RuleTestIn, not %T", op, in)
 		}
 		return argsRuleTest(v), nil
+	case "rule.check":
+		v, ok := in.(core.RuleCheckIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.RuleCheckIn, not %T", op, in)
+		}
+		return argsRuleCheck(v), nil
 	case "gen.openapi":
 		v, ok := in.(core.GenTargetIn)
 		if !ok {
@@ -1394,6 +1400,15 @@ func argsRuleTest(in core.RuleTestIn) []string {
 	b.str("payload", in.Payload)
 	b.str("expect", in.Expect)
 	b.str("expression", in.Expression)
+	return b.done()
+}
+
+// argsRuleCheck renders a rule.check input.
+func argsRuleCheck(in core.RuleCheckIn) []string {
+	b := builder{path: []string{"rule", "check"}}
+	b.str("object", in.Object)
+	b.str("expr", in.Expr)
+	b.str("event", in.Event)
 	return b.done()
 }
 

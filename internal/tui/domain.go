@@ -444,12 +444,7 @@ func (m *Model) domainKey(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, km.Duplicate):
 		return m.say("Duplicate arrives in a later slice")
 	case key.Matches(k, km.Lifecycle):
-		if m.selKind() != kindObject {
-			return m.say("Select an object to edit its lifecycle")
-		}
-		m.tabs[kindObject] = slices.Index(tabsFor[kindObject], "Lifecycle")
-		m.focus, m.scroll = focusMain, 0
-		return nil
+		return m.lifecycleToFlows()
 	case key.Matches(k, km.Trace):
 		if m.selKind() != kindObject {
 			return m.say("Select an object to see the spec lines it generates")

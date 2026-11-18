@@ -22,6 +22,40 @@ func orderFields(h *harness) {
 	require.Equal(h.t, "Fields", h.m.curTabName())
 }
 
+// toLifecycle shows the selected object's Lifecycle tab, focused, by its
+// tab keys (f opens a lifecycle in Flows).
+func toLifecycle(h *harness) {
+	h.t.Helper()
+	if h.m.focus != focusMain {
+		h.press("enter")
+	}
+	for range len(tabsFor[kindObject]) {
+		if h.m.curTabName() == "Lifecycle" {
+			return
+		}
+		h.press("]")
+	}
+	require.Equal(h.t, "Lifecycle", h.m.curTabName())
+}
+
+// flowsAnalysis adds an unreachable state and shows the Analysis tab.
+func flowsAnalysis(h *harness) {
+	toFlows(h, fStates, "Paid")
+	h.press("n")
+	h.typ("OnHold")
+	h.press("enter", "]", "]", "]", "l", "j")
+}
+
+// guardTyped opens the guard editor and types a guard that does not
+// type-check, then lets the pause's check land.
+func guardTyped(h *harness) {
+	toFlows(h, fTransitions, "Placed:PaymentReceived:Paid")
+	h.press("c", "ctrl+u")
+	h.typ("event.amont == total")
+	fl := h.m.form.fields[0]
+	h.send(exprTickMsg{f: h.m.form, fl: fl, seq: fl.check.seq})
+}
+
 type goldenCase struct {
 	name    string
 	project string
@@ -87,6 +121,26 @@ func goldenCases() []goldenCase {
 		{"flows_note_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("g", "f") }},
 		{"flows_note_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("g", "f") }},
 		{"flows_note_70x20", "checkout", 70, 20, nil, func(h *harness) { h.press("g", "f") }},
+		{"flows_diagram_120x36", "checkout", 120, 36, nil, func(h *harness) { toFlows(h, fTransitions, "Placed:PaymentReceived:Paid") }},
+		{"flows_diagram_80x24", "checkout", 80, 24, nil, func(h *harness) { toFlows(h, fTransitions, "Placed:PaymentReceived:Paid") }},
+		{"flows_diagram_70x20", "checkout", 70, 20, nil, func(h *harness) { toFlows(h, fTransitions, "Placed:PaymentReceived:Paid"); h.press("l") }},
+		{"flows_table_120x36", "checkout", 120, 36, nil, func(h *harness) { toFlows(h, fStates, "Placed"); h.press("]") }},
+		{"flows_table_80x24", "checkout", 80, 24, nil, func(h *harness) { toFlows(h, fStates, "Placed"); h.press("]") }},
+		{"flows_table_70x20", "checkout", 70, 20, nil, func(h *harness) { toFlows(h, fStates, "Placed"); h.press("]", "l") }},
+		{"flows_simulate_120x36", "checkout", 120, 36, nil, simulateToCancelled},
+		{"flows_simulate_80x24", "checkout", 80, 24, nil, simulateToCancelled},
+		{"flows_simulate_70x20", "checkout", 70, 20, nil, simulateToCancelled},
+		{"flows_analysis_120x36", "checkout", 120, 36, nil, flowsAnalysis},
+		{"flows_analysis_80x24", "checkout", 80, 24, nil, flowsAnalysis},
+		{"flows_analysis_70x20", "checkout", 70, 20, nil, flowsAnalysis},
+		{"flows_swimlane_120x36", "checkout", 120, 36, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
+		{"flows_swimlane_80x24", "checkout", 80, 24, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
+		{"flows_swimlane_70x20", "checkout", 70, 20, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
+		{"flows_guard_120x36", "checkout", 120, 36, nil, guardTyped},
+		{"flows_guard_80x24", "checkout", 80, 24, nil, guardTyped},
+		{"flows_guard_70x20", "checkout", 70, 20, nil, guardTyped},
+		{"flows_mono_ascii_120x36", "checkout", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toFlows(h, fTransitions, "Placed:PaymentReceived:Paid") }},
+		{"flows_mono_ascii_swimlane_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
 		{"projects_120x36", "checkout", 120, 36, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
 		{"projects_80x24", "checkout", 80, 24, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
 		{"projects_70x20", "checkout", 70, 20, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
@@ -96,19 +150,22 @@ func goldenCases() []goldenCase {
 		{"minimum_40x10", "checkout", 40, 10, nil, orderFields},
 		{"lifecycle_edit_80x24", "checkout", 80, 24, nil, func(h *harness) {
 			orderFields(h)
-			h.press("f", ">", "n", "tab", "tab")
+			toLifecycle(h)
+			h.press(">", "n", "tab", "tab")
 			h.typ("OrderRe")
 		}},
 		{"lifecycle_state_form_120x36", "checkout", 120, 36, nil, func(h *harness) {
 			orderFields(h)
-			h.press("f", "n")
+			toLifecycle(h)
+			h.press("n")
 			h.typ("OnHold")
 			h.press("tab")
 		}},
 		{"lifecycle_guard_80x24", "checkout", 80, 24, nil, func(h *harness) {
 			// The transition already exists: the form stays, with the reason.
 			orderFields(h)
-			h.press("f", ">", "n", "tab")
+			toLifecycle(h)
+			h.press(">", "n", "tab")
 			h.typ("Placed")
 			h.press("tab")
 			h.typ("OrderPlaced")
@@ -116,9 +173,9 @@ func goldenCases() []goldenCase {
 			h.typ("total.amount > 0")
 			h.press("enter")
 		}},
-		{"rules_120x36", "checkout", 120, 36, nil, func(h *harness) { orderFields(h); h.press("f", "]") }},
-		{"rules_80x24", "checkout", 80, 24, nil, func(h *harness) { orderFields(h); h.press("f", "]") }},
-		{"rules_70x20", "checkout", 70, 20, nil, func(h *harness) { orderFields(h); h.press("f", "]") }},
+		{"rules_120x36", "checkout", 120, 36, nil, func(h *harness) { orderFields(h); toLifecycle(h); h.press("]") }},
+		{"rules_80x24", "checkout", 80, 24, nil, func(h *harness) { orderFields(h); toLifecycle(h); h.press("]") }},
+		{"rules_70x20", "checkout", 70, 20, nil, func(h *harness) { orderFields(h); toLifecycle(h); h.press("]") }},
 		{"which_key_120x36", "checkout", 120, 36, nil, func(h *harness) {
 			h.press("g")
 			h.send(whichMsg{seq: h.m.gSeq})

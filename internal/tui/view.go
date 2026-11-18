@@ -192,6 +192,8 @@ func (m *Model) body(w, h, y int) []string {
 		return m.schemaBody(w, h, y)
 	case wsGenerate:
 		return m.generateBody(w, h, y)
+	case wsFlows:
+		return m.flowsBody(w, h, y)
 	}
 	return m.placeholder(w, h)
 }
@@ -232,15 +234,31 @@ func (m *Model) domainBody(w, h, y int) []string {
 // leftStack stacks the four list panels; the focused one gets the room
 // left over, and the others shrink to a title and one row first.
 func (m *Model) leftStack(w, h, y int) []string {
-	var hs [4]int
-	sum := 0
-	for p := range hs {
-		hs[p] = max(len(m.rows(p, w-2)), 1) + 2
-		sum += hs[p]
+	want := make([]int, 4)
+	for p := range want {
+		want[p] = max(len(m.rows(p, w-2)), 1) + 2
 	}
 	grow := m.focus
 	if grow == focusMain {
 		grow = m.lastList
+	}
+	hs := stackHeights(want, grow, h)
+	var out []string
+	for p := range hs {
+		m.rects[p] = rect{0, y + len(out), w, hs[p]}
+		out = append(out, m.listPanel(p, w, hs[p])...)
+	}
+	return out[:min(len(out), h)]
+}
+
+// stackHeights shares h rows among stacked panels that want hs rows each:
+// the panel grow gets the room left over, and the others shrink to a title
+// and one row first.
+func stackHeights(hs []int, grow, h int) []int {
+	hs = slices.Clone(hs)
+	sum := 0
+	for _, x := range hs {
+		sum += x
 	}
 	for sum > h {
 		big := -1
@@ -267,12 +285,7 @@ func (m *Model) leftStack(w, h, y int) []string {
 		sum--
 	}
 	hs[grow] += h - sum
-	var out []string
-	for p := range hs {
-		m.rects[p] = rect{0, y + len(out), w, hs[p]}
-		out = append(out, m.listPanel(p, w, hs[p])...)
-	}
-	return out[:min(len(out), h)]
+	return hs
 }
 
 var panelTitles = [4]string{"Contexts", "Objects", "Language", "Requirements"}
@@ -568,13 +581,6 @@ func (m *Model) placeholder(w, h int) []string {
 	name := workspaceNames[m.ws]
 	var lines []string
 	switch m.ws {
-	case wsFlows:
-		lines = []string{" " + st.bold.Render("The Flows workspace is CLI and MCP only in v1: domainforge machine "+g.ellipsis+", domainforge flow "+g.ellipsis), "",
-			" " + st.text.Render("An object's lifecycle is edited in Domain "+g.arrow+" the object "+g.arrow+" Lifecycle (f):"),
-			" " + st.muted.Render("n adds a lifecycle, a state or a transition; I and T mark initial and terminal; d removes."),
-			"",
-			" " + st.muted.Render("Machines: domainforge machine list, machine show, machine analyze, machine simulate."),
-			" " + st.muted.Render("Flows: domainforge flow list, flow show, flow step add.")}
 	case wsRules:
 		lines = []string{" " + st.bold.Render("The Rules workspace is CLI and MCP only in v1: domainforge rule "+g.ellipsis), "",
 			" " + st.text.Render("An object's rules are edited in Domain "+g.arrow+" the object "+g.arrow+" Rules:"),
@@ -1325,6 +1331,10 @@ func (m *Model) hints() [][2]string {
 		if m.snap.state == stateReady {
 			return m.genHints()
 		}
+	case wsFlows:
+		if m.snap.state == stateReady {
+			return m.flowsHints()
+		}
 	case wsProjects:
 		if m.snap.state == stateNoProject {
 			return [][2]string{{"n", "new project"}, {"}", "next workspace"}, {"q", "quit"}}
@@ -1348,18 +1358,7 @@ func (m *Model) hints() [][2]string {
 			back = "back to " + workspaceNames[m.backWS]
 		}
 		if m.focus == focusMain {
-			h := [][2]string{{"[ ]", "tabs"}, {"j/k", "scroll"}}
-			switch m.curTabName() {
-			case "Source":
-				h = append(h, [2]string{"E", "$EDITOR"})
-			case "Trace":
-				h = [][2]string{{"[ ]", "tabs"}, {"j/k", "select"}, {"enter", "open in Generate"}}
-			case "Lifecycle":
-				h = [][2]string{{"n", "add"}, {"enter", "transition"}, {"I/T", "initial/terminal"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
-			case "Rules":
-				h = [][2]string{{"n", "add rule"}, {"c", "test case"}, {"t", "run tests"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
-			}
-			return append(h, [2]string{"esc", back}, [2]string{"u", "undo"}, [2]string{":", "palette"})
+			return append(m.mainTabHints(), [2]string{"esc", back}, [2]string{"u", "undo"}, [2]string{":", "palette"})
 		}
 		if m.backWS >= 0 {
 			return [][2]string{{"esc", back}, {"enter", "open"}, {"j/k", "move"}, {":", "palette"}}
@@ -1375,6 +1374,21 @@ func (m *Model) hints() [][2]string {
 		return append(h, [2]string{"E", "$EDITOR"}, [2]string{"y", "copy ref"}, [2]string{"g", "go-to"}, [2]string{"@", "log"}, [2]string{"!", "problems"})
 	}
 	return [][2]string{{"{ }", "workspace"}, {"g", "go-to"}, {"q", "quit"}}
+}
+
+// mainTabHints are the keys of Domain's main-pane tab.
+func (m *Model) mainTabHints() [][2]string {
+	switch m.curTabName() {
+	case "Source":
+		return [][2]string{{"[ ]", "tabs"}, {"j/k", "scroll"}, {"E", "$EDITOR"}}
+	case "Trace":
+		return [][2]string{{"[ ]", "tabs"}, {"j/k", "select"}, {"enter", "open in Generate"}}
+	case "Lifecycle":
+		return [][2]string{{"n", "add"}, {"enter", "transition"}, {"c", "guard"}, {"I/T", "initial/terminal"}, {"d", "remove"}, {"f", "in Flows"}, {"j/k", "select"}, {"[ ]", "tabs"}}
+	case "Rules":
+		return [][2]string{{"n", "add rule"}, {"c", "test case"}, {"t", "run tests"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
+	}
+	return [][2]string{{"[ ]", "tabs"}, {"j/k", "scroll"}}
 }
 
 // logBox shows the last commands, wrapped (never cut) to the box.
@@ -1471,15 +1485,17 @@ func (m *Model) helpLines() []string {
 	lines = append(lines, " "+st.bold.Render("Fields table")+st.muted.Render("  (enter on an object, Fields tab)"),
 		"   "+st.text.Render("n adds a row, e or enter edits a cell, tab moves between cells, space toggles Req,"),
 		"   "+st.text.Render(". marks a field custom, E edits its description, d deletes, r renames"), "",
-		" "+st.bold.Render("Lifecycle tab")+st.muted.Render("  (f on an object)"),
+		" "+st.bold.Render("Lifecycle tab")+st.muted.Render("  (the tab after Relations; f opens the lifecycle in Flows)"),
 		"   "+st.text.Render("n adds a lifecycle, a state (on a state row) or a transition (on a transition row:"),
 		"   "+st.text.Render(m.g.text("From → To on Event if guard). enter on a state adds a transition from it. From is")),
 		"   "+st.text.Render("that state, else the initial one; To is empty until chosen. on picks an event of the"),
 		"   "+st.text.Render("context (recent first); a new one needs its + create new row, then it becomes an"),
-		"   "+st.text.Render("event object. I/T mark a state initial/terminal, d removes, y copies the reference"), "",
+		"   "+st.text.Render("event object. c edits a transition's guard (type-checked as you type), I/T mark a state"),
+		"   "+st.text.Render("initial/terminal, d removes, y copies the reference"), "",
 		" "+st.bold.Render("Rules tab")+st.muted.Render("  (the tab after Lifecycle)"),
 		"   "+st.text.Render("n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,"),
 		"   "+st.text.Render("d removes, y copies its ID"), "")
+	lines = append(lines, m.flowsHelp()...)
 	lines = append(lines, m.schemaHelp()...)
 	lines = append(lines, m.genHelp()...)
 	lines = append(lines, " "+st.bold.Render("Palette, problems, undo"),
