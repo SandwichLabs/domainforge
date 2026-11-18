@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
+	"slices"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -508,4 +509,59 @@ func TestLoad_AcceptsABareTrailingDocumentMarker(t *testing.T) {
 	require.NoError(t, err)
 	probs := loadProblems(t, withProject(map[string]string{"contexts/a/context.yaml": "name: A\n---\n---\nname: B\n"}))
 	assert.Contains(t, probs[0].Message, "more than one YAML document")
+}
+
+// Simulate agrees with Plan on a case-insensitive disk: a file loaded as
+// contexts/ordering/objects/x.yaml but stored in contexts/ordering/Objects/
+// is one file, so a removal, a rename or an add reads back as made (the
+// safety net once compared paths by byte and kept the old file too).
+func TestSimulate_CaseAliasedDirectory(t *testing.T) {
+	_, tree := loadExample(t)
+	moved := map[string]string{}
+	for k, v := range tree {
+		moved[strings.Replace(k, "contexts/ordering/objects/", "contexts/ordering/Objects/", 1)] = v
+	}
+	cases := []struct {
+		name   string
+		change func(t *testing.T, p *Project)
+		check  func(t *testing.T, sim *Project)
+	}{
+		{"remove a field", func(t *testing.T, p *Project) {
+			c := findObject(p, "Ordering", "Customer")
+			c.Fields = slices.DeleteFunc(c.Fields, func(f *Field) bool { return f.Name == "email" })
+		}, func(t *testing.T, sim *Project) {
+			c := findObject(sim, "Ordering", "Customer")
+			require.NotNil(t, c)
+			assert.False(t, slices.ContainsFunc(c.Fields, func(f *Field) bool { return f.Name == "email" }))
+		}},
+		{"rename an object", func(t *testing.T, p *Project) {
+			require.NoError(t, RenameObject(p, findObject(p, "Ordering", "Customer"), "Buyer"))
+		}, func(t *testing.T, sim *Project) {
+			assert.Nil(t, findObject(sim, "Ordering", "Customer"))
+			assert.NotNil(t, findObject(sim, "Ordering", "Buyer"))
+		}},
+		{"add an object", func(t *testing.T, p *Project) {
+			ordering := ContextNamed(p, "Ordering")
+			ordering.Objects = append(ordering.Objects, &Object{Name: "Coupon", Kind: KindValueObject})
+		}, func(t *testing.T, sim *Project) {
+			assert.NotNil(t, findObject(sim, "Ordering", "Coupon"))
+		}},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			fsys := newMemFS(moved)
+			fsys.caseless = true
+			p, err := Load(fsys)
+			require.NoError(t, err)
+			c.change(t, p)
+			RefreshURIs(p)
+			require.NoError(t, AssignIDs(p, testIDs()))
+			ch, err := Plan(p, fsys)
+			require.NoError(t, err)
+			sim, err := ch.Simulate(fsys)
+			require.NoError(t, err)
+			c.check(t, sim)
+			assert.Equal(t, Identities(p), Identities(sim), "the simulated disk holds exactly the model's elements")
+		})
+	}
 }

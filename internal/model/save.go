@@ -1358,27 +1358,74 @@ func Identities(p *Project) map[string]string {
 // Simulate loads the project as it would be on disk after ch: the files ch
 // was planned from, with ch applied, in memory. Edit commands check a plan
 // with it before writing.
+//
+// Paths are resolved as Plan resolves them (locate): each file is kept
+// under its spelling on disk, so on a case-insensitive disk a file loaded
+// as contexts/ordering/objects/x.yaml and written as
+// contexts/ordering/Objects/x.yaml is one file, as it is there. The
+// simulated disk is read case-insensitively when a name has no exact
+// entry, as fsys was.
 func (c *Changes) Simulate(fsys fs.FS) (*Project, error) {
+	dirs := newDirCache(fsys)
+	at := func(name string) (string, error) {
+		loc, _, err := dirs.locate(name)
+		return loc, err
+	}
 	files := fstest.MapFS{}
 	for name := range c.source.loaded {
 		data, err := readOptional(fsys, name)
 		if err != nil {
 			return nil, err
 		}
-		if data != nil {
-			files[name] = &fstest.MapFile{Data: data}
+		if data == nil {
+			continue
 		}
+		loc, err := at(name)
+		if err != nil {
+			return nil, err
+		}
+		files[loc] = &fstest.MapFile{Data: data}
 	}
 	for _, ch := range c.Files {
+		to, err := at(ch.Path)
+		if err != nil {
+			return nil, err
+		}
 		switch ch.Op {
 		case OpDelete:
-			delete(files, ch.Path)
+			delete(files, to)
 		case OpMove:
-			delete(files, ch.From)
-			files[ch.Path] = &fstest.MapFile{Data: ch.Data}
+			from, err := at(ch.From)
+			if err != nil {
+				return nil, err
+			}
+			delete(files, from)
+			files[to] = &fstest.MapFile{Data: ch.Data}
 		default:
-			files[ch.Path] = &fstest.MapFile{Data: ch.Data}
+			files[to] = &fstest.MapFile{Data: ch.Data}
 		}
 	}
-	return Load(files)
+	return Load(newFoldFS(files))
+}
+
+// foldFS reads a simulated disk the way locate finds files: each part of
+// a name is the entry spelled exactly so, else the first one equal to it
+// ignoring case.
+type foldFS struct {
+	m    fstest.MapFS
+	dirs *dirCache
+}
+
+func newFoldFS(m fstest.MapFS) foldFS { return foldFS{m: m, dirs: newDirCache(m)} }
+
+func (f foldFS) Open(name string) (fs.File, error) {
+	file, err := f.m.Open(name)
+	if !errors.Is(err, fs.ErrNotExist) || name == "." {
+		return file, err
+	}
+	actual := "."
+	for seg := range strings.SplitSeq(name, "/") {
+		actual = path.Join(actual, f.dirs.listedName(actual, seg))
+	}
+	return f.m.Open(actual)
 }

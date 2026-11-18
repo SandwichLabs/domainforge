@@ -310,7 +310,7 @@ func RuleEdit() Op[RuleEditIn, EditOut] {
 // RuleCaseAddIn adds a sample payload to a rule.
 type RuleCaseAddIn struct {
 	Rule        string `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
-	Payload     string `json:"payload" flag:"payload" jsonschema:"the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}"`
+	Payload     string `json:"payload,omitempty" flag:"payload" jsonschema:"the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)"`
 	Expect      string `json:"expect" flag:"expect" jsonschema:"what the rule should make of it: pass or fail"`
 	Name        string `json:"name,omitempty" flag:"name" jsonschema:"a name for the case: total matches the lines"`
 	IfNotExists bool   `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the rule already has a case with this name (or, unnamed, this payload)"`

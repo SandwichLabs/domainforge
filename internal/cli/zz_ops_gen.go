@@ -1395,7 +1395,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.RuleCaseAdd(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Payload, "payload", "", "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}")
+		cmd.Flags().StringVar(&in.Payload, "payload", "", "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)")
 		cmd.Flags().StringVar(&in.Expect, "expect", "", "what the rule should make of it: pass or fail")
 		cmd.Flags().StringVar(&in.Name, "name", "", "a name for the case: total matches the lines")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the rule already has a case with this name (or, unnamed, this payload)")
