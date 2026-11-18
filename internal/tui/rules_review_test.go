@@ -329,3 +329,44 @@ func TestRules_SmallThings(t *testing.T) {
 	}
 	assert.True(t, found, "a works from [1]; the palette offers it there")
 }
+
+// Keys held behind a write are verbs only where they land: g d is a jump
+// (then 2 d acts in Domain), / starts a filter whose text is kept, and a
+// d aimed at a row the write removed is still dropped after a k.
+func TestRules_HeldKeysAreVerbsOnlyWhereTheyLand(t *testing.T) {
+	linked := func(h *harness) {
+		h.write(orderFile, strings.Replace(h.read(orderFile), "    requirements: [REQ-001]", "    requirements: [REQ-001, REQ-002]", 1))
+		h.press("R")
+		toRules(h, "R-001")
+		h.press("enter", "]", "]", "]")
+		require.Equal(t, "REQ-001", h.m.rw.linkSel)
+		h.press("d", "tab")
+		h.hold()
+		h.press("enter") // the unlink is in flight
+	}
+
+	h := newHarness(t, "checkout", 120, 36)
+	linked(h)
+	h.press("g", "d", "2", "d")
+	h.release()
+	assert.Equal(t, wsDomain, h.m.ws, "g d jumped to Domain")
+	require.NotNil(t, h.m.confirm, "2 d asks to delete in Domain")
+	assert.Contains(t, h.m.confirm.title, "Delete")
+	assert.NotContains(t, h.m.toast, "dropped")
+
+	h = newHarness(t, "checkout", 120, 36)
+	linked(h)
+	h.press("2", "/")
+	h.typ("total")
+	h.release()
+	assert.Equal(t, "total", h.m.rw.filter[rRules], "the filter text is kept: e and t are text there")
+	assert.True(t, h.m.filtering)
+
+	h = newHarness(t, "checkout", 120, 36)
+	linked(h)
+	h.press("k", "d")
+	h.release()
+	assert.Nil(t, h.m.confirm, "d aimed at the removed link is dropped")
+	assert.Contains(t, h.m.toast, "d dropped: the link from R-001 to REQ-001 is gone")
+	assert.Contains(t, h.read(orderFile), "requirements: [REQ-002]")
+}

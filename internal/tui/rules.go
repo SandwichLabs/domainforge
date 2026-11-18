@@ -1361,7 +1361,12 @@ func (m *Model) verbTarget(r ruleEntry) heldVerb {
 // replayVerb replays a held verb, or drops it (and what was typed after
 // it) when what it was aimed at is gone.
 func (m *Model) replayVerb(v heldVerb) tea.Cmd {
-	if m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone || v.exists(m) {
+	// Whether it is a verb at all is decided where it lands: only in
+	// NORMAL mode in Rules, with no g prefix pending, does d, e or t act
+	// on a row. Text (a filter, a form, a query) and a chord's second key
+	// (g d) pass through as typed.
+	verb := m.ws == wsRules && m.mode() == modeNormal && m.overlay == overlayNone && !m.pendingG
+	if !verb || v.exists(m) {
 		return m.altKey(v.k)
 	}
 	n := len(m.keybuf)
