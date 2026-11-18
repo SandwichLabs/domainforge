@@ -1,0 +1,20 @@
+name: CommandLine
+kind: value_object
+description: An operation's input rendered as the command line that runs it (internal/cliform, generated from the operation table); the TUI's command log shows one per change.
+requirements: [REQ-018]
+fields:
+  - name: operation
+    type: string
+    required: true
+    description: 'the operation''s name: object.field.add'
+  - name: args
+    type: list string
+    required: true
+    description: 'the arguments after domainforge: positionals, then flags by long name'
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/CommandLine#01M7P5XR38QRHZ7A2YBGBZ6ABN
+  fields:
+    operation: df://dev.sandwichlabs.domainforge/tooling/CommandLine/operation#01M7P5XR4BYJXX9ZCTH8TGKMC1
+    args: df://dev.sandwichlabs.domainforge/tooling/CommandLine/args#01M7P5XR5CQVPQYQFDJ71T8SKE
+  refs:
+    REQ-018: df://dev.sandwichlabs.domainforge/requirements/REQ-018

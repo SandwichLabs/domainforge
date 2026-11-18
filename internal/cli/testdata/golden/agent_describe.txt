@@ -15,6 +15,7 @@ fmt                      model_fmt         Rewrite stale names, assign missing i
 context add              -                 Add a bounded context
 context list             -                 List the bounded contexts
 context show             -                 Show a bounded context, its relations and objects
+context edit             -                 Change a bounded context's description
 context rename           -                 Rename a bounded context, moving its directory and rewriting references to it
 context rm               -                 Remove a bounded context and its objects; references to them are reported, not rewritten
 context relate           -                 Relate one bounded context to another (or update the relation); the other side's declaration is optional, and must agree if made

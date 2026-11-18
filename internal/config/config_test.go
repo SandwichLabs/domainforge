@@ -221,6 +221,7 @@ func TestLoad_EveryKeyFromEachSource(t *testing.T) {
 		"embed.dir":         {"/f/models", "/e/models", "/x/models"},
 		"tui.theme":         {"dark", "light", "mono"},
 		"tui.mouse":         {"false", "true", "false"},
+		"tui.glyphs":        {"ascii", "unicode", "auto"},
 	}
 	require.ElementsMatch(t, Keys, slices.Collect(maps.Keys(vals)), "add the new key to this table")
 

@@ -17,9 +17,10 @@ func TestGeneratedFilesAreCurrent(t *testing.T) {
 	ops, err := describe(core.Operations())
 	require.NoError(t, err)
 	for rel, render := range map[string]func([]op) ([]byte, error){
-		"internal/cli/zz_ops_gen.go":        renderCLI,
-		"internal/mcp/zz_tools_gen.go":      renderMCP,
-		"internal/core/zz_catalog_gen.json": renderCatalog,
+		"internal/cli/zz_ops_gen.go":         renderCLI,
+		"internal/mcp/zz_tools_gen.go":       renderMCP,
+		"internal/core/zz_catalog_gen.json":  renderCatalog,
+		"internal/cliform/zz_cliform_gen.go": renderCLIForm,
 	} {
 		want, err := render(ops)
 		require.NoError(t, err)

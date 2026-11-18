@@ -31,6 +31,7 @@ func main() {
 		OpenFiles:      func(dir string) (core.Files, error) { return store.Open(dir) },
 		Interactive:    term.IsTerminal(int(os.Stdin.Fd())),
 		StderrTerminal: term.IsTerminal(int(os.Stderr.Fd())),
+		StdoutTerminal: term.IsTerminal(int(os.Stdout.Fd())),
 		Stdin:          os.Stdin,
 	})
 	stop()

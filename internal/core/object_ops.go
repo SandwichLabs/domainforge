@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -43,6 +44,7 @@ type ObjectShowOut struct {
 	ReferencedBy []model.Reference `json:"referenced_by" jsonschema:"fields and objects that refer to it"`
 	URI          string            `json:"uri" jsonschema:"its meta URI"`
 	File         string            `json:"file" jsonschema:"its file"`
+	Source       string            `json:"source,omitempty" jsonschema:"with source: the object's file as it is on disk"`
 }
 
 // ObjectListOut lists objects.
@@ -173,6 +175,7 @@ func ObjectList() Op[ObjectListIn, ObjectListOut] {
 // ObjectShowIn names an object.
 type ObjectShowIn struct {
 	Object string `json:"object" arg:"object" jsonschema:"the object: Context.Object, a bare name unique across contexts, or a meta URI"`
+	Source bool   `json:"source,omitempty" flag:"source" jsonschema:"also return the object's file as it is on disk (source)"`
 }
 
 // ObjectShow describes an object: fields, mapping, requirements, references
@@ -181,7 +184,7 @@ func ObjectShow() Op[ObjectShowIn, ObjectShowOut] {
 	return Op[ObjectShowIn, ObjectShowOut]{
 		Meta: Meta{Name: "object.show", Path: []string{"object", "show"}, Summary: "Show an object: fields, mapping, requirements and references", ReadOnly: true},
 		Run: func(ctx context.Context, d Deps, in ObjectShowIn) (Result[ObjectShowOut], error) {
-			p, _, err := loadProject(d)
+			p, files, err := loadProject(d)
 			if err != nil {
 				return Result[ObjectShowOut]{}, err
 			}
@@ -206,6 +209,14 @@ func ObjectShow() Op[ObjectShowIn, ObjectShowOut] {
 				out.Rules = append(out.Rules, r.ID)
 			}
 			file := model.ObjectFile(c, o)
+			if in.Source {
+				// The file Load just read; a project saved before it has one.
+				src, err := files.ReadFile(file)
+				if err != nil {
+					return Result[ObjectShowOut]{}, fmt.Errorf("read %s: %w", file, err)
+				}
+				out.Source = string(src)
+			}
 			uris := uriSet(p, c, o)
 			probs := []contract.Problem{}
 			for _, pr := range validateProject(ctx, d, p) {

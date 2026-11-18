@@ -6,6 +6,7 @@
 //
 //	internal/cli/zz_ops_gen.go   one typed cobra.Command per operation
 //	internal/mcp/zz_tools_gen.go one typed mcp.AddTool call per exposed operation
+//	internal/cliform/zz_cliform_gen.go per operation, its input rendered as a command line
 package main
 
 import (
@@ -32,9 +33,10 @@ func run(root string) error {
 		return err
 	}
 	files := map[string]func([]op) ([]byte, error){
-		"internal/cli/zz_ops_gen.go":        renderCLI,
-		"internal/mcp/zz_tools_gen.go":      renderMCP,
-		"internal/core/zz_catalog_gen.json": renderCatalog,
+		"internal/cli/zz_ops_gen.go":         renderCLI,
+		"internal/mcp/zz_tools_gen.go":       renderMCP,
+		"internal/core/zz_catalog_gen.json":  renderCatalog,
+		"internal/cliform/zz_cliform_gen.go": renderCLIForm,
 	}
 	for rel, render := range files {
 		src, err := render(ops)

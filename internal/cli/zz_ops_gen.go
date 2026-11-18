@@ -244,6 +244,26 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		group(root, "context").AddCommand(cmd)
 	}
+	{ // context.edit
+		var in core.ContextEditIn
+		var flagDescription string
+		cmd := &cobra.Command{
+			Use:         "edit <context>",
+			Short:       "Change a bounded context's description",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "context.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Context = args[0]
+				if cmd.Flags().Changed("description") {
+					in.Description = &flagDescription
+				}
+				return runOp(cmd, a, core.ContextEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagDescription, "description", "", "what the context is for; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "context").AddCommand(cmd)
+	}
 	{ // context.rename
 		var in core.ContextRenameIn
 		cmd := &cobra.Command{
@@ -366,6 +386,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.ObjectShow(), in)
 			},
 		}
+		cmd.Flags().BoolVar(&in.Source, "source", false, "also return the object's file as it is on disk (source)")
 		group(root, "object").AddCommand(cmd)
 	}
 	{ // object.edit

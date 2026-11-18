@@ -9,7 +9,7 @@ It is one Go core behind four front ends:
 
 - a Cobra CLI;
 - an MCP server for agents;
-- a Bubble Tea TUI (phase 6);
+- a Bubble Tea TUI (`domainforge tui`; the Domain workspace is built);
 - a browser playground that runs the same core as WebAssembly.
 
 > **Status: phase 1 (schema database and search).** `schema search`, `show`
@@ -34,6 +34,9 @@ It is one Go core behind four front ends:
 > Schema 2020-12 file per object into `gen/`, deterministically, and `gen
 > trace` maps any generated line back to the model element it came from.
 > `examples/checkout/gen/` is the example's output.
+>
+> Phase 6 (the TUI) is under way: the frame and the Domain workspace are
+> built (below); Schema and Generate arrive next.
 
 ## Build
 
@@ -147,7 +150,7 @@ domainforge schema suggest Ordering.Order                 # types for the object
 domainforge schema map Ordering.Order schema:Order
 domainforge schema suggest Ordering.Order                 # now: properties for each field
 domainforge schema map Ordering.Order.placedAt schema:orderDate
-domainforge object show Ordering.Order                    # fields, mapping, references, problems
+domainforge object show Ordering.Order                    # fields, mapping, references, problems (--source: its YAML)
 domainforge object mv Ordering.Order Payments --dry-run   # references follow; nothing written
 domainforge rm Ordering.Order.status                      # lists what would break; add --yes
 ```
@@ -181,6 +184,50 @@ this way and checks it against `examples/checkout`. Over MCP, agents add
 and change elements with `model_apply` and use `model_rm`, `model_rename`,
 `schema_map`, `schema_unmap`, `schema_suggest`, `rule_test` and
 `machine_simulate` for the rest.
+
+## The TUI
+
+`domainforge` with no command opens the TUI when stdin and stdout are
+terminals (elsewhere it prints help), and so does `domainforge tui
+[--workspace domain|schema|generate|projects|flows|rules]`. It is a
+lazygit-style frame: numbered list panels on the left, the selected item's
+detail on the right, the command log and the keys of what has focus at the
+bottom.
+
+The Domain workspace lists `[1]` Contexts, `[2]` Objects of the selected
+context (◆ aggregate, ● entity, ○ value object, ↯ event, ⚙ service; ⇄ when
+mapped to schema.org), `[3]` Language and `[4]` Requirements. An object's
+tabs are Overview, Fields (an editable table), Relations, Lifecycle
+(read-only), Trace (later) and Source (its YAML). Every change goes through
+the same core operation the CLI runs, is written at once (quitting never
+loses work), and the command log (`@`) shows its command line, such as
+`domainforge object field add Ordering.Order placedAt datetime`. Outside a
+project it opens on Projects, where `n` creates one. Schema and Generate
+arrive in the next slices; Projects, Flows and Rules are CLI and MCP only in
+v1.
+
+| Key | Action |
+|---|---|
+| `j`/`k`, arrows, `<`/`>` | move; top and bottom |
+| `tab`/`shift+tab`, `1`-`4` | next or previous panel; focus panel N |
+| `enter`/`l`, `esc`/`h` | open the main pane; back |
+| `[`/`]`, `{`/`}`, `g` + letter | main-pane tab; workspace; go to (`g d` Domain, `g s` Schema, `g o` Generate, …) |
+| `/` | filter the focused list (`esc` clears) |
+| `n`, `e`, `E` | new (inline form), edit inline, edit long text in `$EDITOR` |
+| `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
+| `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
+| Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
+| `!`, `@`, `+`, `R` | problems, command log, screen mode (normal, half, full), reload |
+| `?`, `q` | help, quit |
+
+At 120×36 and up the full frame shows; from 80 columns the left stack
+narrows and the command log hides (`@` shows it); under 80×24 one pane
+fills the screen (`enter` swaps to the detail, `esc` back). `tui.theme`
+picks `dark`, `light`, `high-contrast` or `mono` (`auto` follows the
+terminal's background; `NO_COLOR` is mono), `tui.glyphs` `unicode` or
+`ascii` (`auto`: ASCII when the locale is not UTF-8 or `TERM` is `linux`
+or `dumb`), and `tui.mouse` turns off mouse capture (hold shift to select
+text with it on). Undo, the command palette and duplicate arrive later.
 
 ## Agents
 
@@ -244,7 +291,7 @@ output: text                        # text | json | yaml
 | `embed.url`, `embed.model` | empty, empty |
 | `embed.api_key_env` | `DOMAINFORGE_EMBED_API_KEY` |
 | `embed.dir` | `<data dir>/models` |
-| `tui.theme`, `tui.mouse` | `auto`, `true` |
+| `tui.theme`, `tui.mouse`, `tui.glyphs` | `auto`, `true`, `auto` |
 
 `domainforge config list` shows every key's value and where it came from
 (flag, env, project, user or default); `config get KEY` shows one, `config

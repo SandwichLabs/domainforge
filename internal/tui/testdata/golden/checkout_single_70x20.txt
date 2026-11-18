@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭─ [2] Objects · Ordering ───────────────────────────────────── 9/10 ╮
+│  ◆ Customer                                                  ⇄  AR │
+│  ○ Money                                                     ⇄  VO │
+│  ↯ OrderCancelled                                               EV │
+│  ↯ OrderDelivered                                               EV │
+│  ● OrderLine                                                 ⇄   E │
+│  ↯ OrderPlaced                                                  EV │
+│  ↯ OrderRefunded                                                EV │
+│  ↯ OrderShipped                                                 EV │
+│▸ ◆ Order                                                     ⇄  AR │
+│  ↯ PaymentReceived                                              EV │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   n new  e edit  d delete  r rename                   ? help 

@@ -26,6 +26,9 @@ import (
 // runOp runs one operation and renders its envelope. Every generated command
 // calls it, so all operations report results and errors the same way.
 func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) error {
+	if captured(a, op.Name, in) {
+		return nil
+	}
 	env, err := op.Envelope(cmd.Context(), a.deps, in)
 	if err != nil && a.canConfirm(err) {
 		if shown := contract.ProblemsOf(err)[1:]; a.confirm(cmd, err) && setYes(&in) {

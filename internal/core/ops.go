@@ -21,6 +21,7 @@ func Operations() []Describer {
 		ContextAdd(),
 		ContextList(),
 		ContextShow(),
+		ContextEdit(),
 		ContextRename(),
 		ContextRm(),
 		ContextRelate(),

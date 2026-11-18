@@ -38,7 +38,7 @@ tasks:
       - go install -trimpath -ldflags "{{.LDFLAGS}}" ./cmd/domainforge
 
   gen:
-    desc: Regenerate CLI commands and MCP tools from core.Operations
+    desc: Regenerate CLI commands, MCP tools, the agent catalog and the CLI-form renderers from core.Operations
     cmds:
       - go run ./tools/opgen -root .
 
@@ -46,7 +46,7 @@ tasks:
     desc: Fail if generated code is stale
     cmds:
       - task: gen
-      - git diff --exit-code -- internal/cli/zz_ops_gen.go internal/mcp/zz_tools_gen.go internal/core/zz_catalog_gen.json
+      - git diff --exit-code -- internal/cli/zz_ops_gen.go internal/mcp/zz_tools_gen.go internal/core/zz_catalog_gen.json internal/cliform/zz_cliform_gen.go
 
   wasm:
     desc: Build the browser wasm bundle into dist/ and report its size

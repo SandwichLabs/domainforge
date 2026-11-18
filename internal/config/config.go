@@ -76,6 +76,9 @@ type Embed struct {
 type TUI struct {
 	Theme string `mapstructure:"theme"`
 	Mouse bool   `mapstructure:"mouse"`
+	// Glyphs picks unicode glyphs or their ASCII fallbacks; auto uses ASCII
+	// when the locale is not UTF-8 or TERM is linux or dumb.
+	Glyphs string `mapstructure:"glyphs"`
 }
 
 // Keys lists every config key. Each is bound to DOMAINFORGE_<KEY> with dots
@@ -85,7 +88,7 @@ var Keys = []string{
 	"output", "no_input", "offline",
 	"db.url", "db.dir", "db.auto_pull",
 	"embed.provider", "embed.url", "embed.model", "embed.api_key_env", "embed.dir",
-	"tui.theme", "tui.mouse",
+	"tui.theme", "tui.mouse", "tui.glyphs",
 }
 
 // Sources says where to look for config files and what the environment is.
@@ -166,6 +169,7 @@ func setDefaults(v *viper.Viper, src Sources) {
 	v.SetDefault("embed.dir", filepath.Join(DataDir(), "models"))
 	v.SetDefault("tui.theme", "auto")
 	v.SetDefault("tui.mouse", true)
+	v.SetDefault("tui.glyphs", "auto")
 }
 
 // ConfigEnv names the user config file when --config is not given.
@@ -222,6 +226,7 @@ var UserOnlyKeys = []string{"embed.url", "embed.api_key_env"}
 func (c Config) validate() error {
 	for _, kv := range [][2]string{
 		{"output", c.Output}, {"embed.provider", c.Embed.Provider}, {"tui.theme", c.TUI.Theme},
+		{"tui.glyphs", c.TUI.Glyphs},
 	} {
 		if err := checkAllowed(kv[0], kv[1]); err != nil {
 			return err
@@ -240,6 +245,8 @@ func allowed(key string) []string {
 		return []string{"openai", "none"}
 	case "tui.theme":
 		return []string{"auto", "dark", "light", "high-contrast", "mono"}
+	case "tui.glyphs":
+		return []string{"auto", "unicode", "ascii"}
 	}
 	return nil
 }

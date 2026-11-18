@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                           10 ││ Ordering  bounded context · 10 objects               Overview  Context map │
+│  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
+│                                        ││ Taking and tracking customer orders.                                       │
+│                                        ││                                                                            │
+│                                        ││ Objects                                                                    │
+│                                        ││   ◆ 2 Aggregate root                                                       │
+╰────────────────────────────────────────╯│   ● 1 Entity                                                               │
+╭─ [2] Objects · Ordering ───────── 1/10 ╮│   ○ 1 Value object                                                         │
+│▸ ◆ Customer                      ⇄  AR ││   ↯ 6 Domain event                                                         │
+│  ○ Money                         ⇄  VO ││                                                                            │
+│  ↯ OrderCancelled                   EV ││ Relations                                                                  │
+│  ↯ OrderDelivered                   EV ││   Ordering → Payments  customer_supplier downstream                        │
+│  ● OrderLine                     ⇄   E ││                                                                            │
+│  ↯ OrderPlaced                      EV ││                                                                            │
+│  ↯ OrderRefunded                    EV ││                                                                            │
+│  ↯ OrderShipped                     EV ││                                                                            │
+│  ◆ Order                         ⇄  AR ││                                                                            │
+│  ↯ PaymentReceived                  EV ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Language ──────────────────── 1/3 ╮│                                                                            │
+│▸ Order                         used 1× ││                                                                            │
+│  Customer                      used 2× ││                                                                            │
+│  Payment                       used 1× ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Requirements ──────────────── 1/2 ╮│                                                                            │
+│▸ REQ-001 Place an order              ~ ││                                                                            │
+│  REQ-002 Pay for an order            · ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n new  e edit  d delete  r rename  enter open  / filter  E $EDITOR  y copy ref  g go-to  @ log        ? help 
