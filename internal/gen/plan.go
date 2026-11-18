@@ -298,6 +298,14 @@ func (m *Manifest) Hash(target string) string {
 // Apply writes a plan: every new or changed file (to a temporary file
 // renamed over it), then removals, then the manifest.
 func Apply(fsys model.FS, pl *Plan) error {
+	// Every path first, so a refused one leaves nothing half written.
+	for _, f := range pl.Files {
+		if f.Status != StatusUnchanged {
+			if err := linkedDir(fsys, f.Path); err != nil {
+				return writeFailed(f.Path, err)
+			}
+		}
+	}
 	var manifest *Planned
 	for i := range pl.Files {
 		f := &pl.Files[i]

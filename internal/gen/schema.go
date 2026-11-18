@@ -347,9 +347,10 @@ func (g *generator) primitive(n *Node, prim string, opt schemaOpts) {
 	case "number":
 		typ = "number"
 	case "decimal":
-		format = "decimal"
+		// As a string, no format: code generators read format: decimal as
+		// a float even on a string.
 		if opt.decimal == "number" {
-			typ = "number"
+			typ, format = "number", "decimal"
 		}
 	case "boolean":
 		typ = "boolean"
@@ -372,6 +373,7 @@ func (g *generator) primitive(n *Node, prim string, opt schemaOpts) {
 	}
 	if prim == "decimal" && opt.decimal == "string" {
 		n.set("pattern", str(DecimalPattern))
+		n.set("x-domainforge-decimal", boolean(true))
 	}
 }
 

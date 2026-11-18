@@ -715,8 +715,8 @@ components:
       properties:
         amount:
           type: string
-          format: decimal
           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+          x-domainforge-decimal: true
           x-schema-org: "https://schema.org/value"
         currency:
           type: string
@@ -724,7 +724,6 @@ components:
       required:
         - amount
         - currency
-      additionalProperties: false
     OrderCancelled:
       title: OrderCancelled
       type: object
@@ -756,7 +755,6 @@ components:
         - sku
         - quantity
         - price
-      additionalProperties: false
     OrderRefunded:
       title: OrderRefunded
       type: object
@@ -1057,8 +1055,8 @@ components:
       properties:
         amount:
           type: string
-          format: decimal
           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+          x-domainforge-decimal: true
           x-schema-org: "https://schema.org/value"
         currency:
           type: string

@@ -582,9 +582,10 @@ func (o *openapi) components() *Node {
 		if x.o.Kind == model.KindEvent && !o.bodies[x.o] {
 			continue // no operation takes it as it is: no unused component
 		}
-		// A root's read schema is a response: open unless
+		// A read schema is (part of) a response: open unless
 		// strict_responses, so a server may add members (links).
-		schemas.set(g.names[x.o], g.objectSchema(x.c, x.o, o.opt, shape{kind: shapeRead, open: roots[x.o] != nil && !strict}))
+		// Event bodies are requests: closed.
+		schemas.set(g.names[x.o], g.objectSchema(x.c, x.o, o.opt, shape{kind: shapeRead, open: x.o.Kind != model.KindEvent && !strict}))
 	}
 	offset := o.cfg.Get("pagination") == "offset"
 	for _, r := range o.aggs {

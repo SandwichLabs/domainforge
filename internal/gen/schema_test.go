@@ -642,3 +642,28 @@ func TestResolve_CaseVariantPaths(t *testing.T) {
 	_, err := Resolve(p, map[string]Override{TargetOpenAPI: {Output: "gen/Schemas/api.json"}})
 	assert.ErrorContains(t, err, "overlap")
 }
+
+// Embedded read schemas are open too unless strict_responses; decimals as
+// strings carry no format (code generators would read it as a float).
+func TestOpenAPI_OpenEmbeddedReadSchemasAndStringDecimals(t *testing.T) {
+	for _, strict := range []string{"false", "true"} {
+		doc := openAPIDoc(t, generate(t, loadExample(t), map[string]Override{TargetOpenAPI: {Set: map[string]string{"strict_responses": strict}}}))
+		c := jsonschema.NewCompiler()
+		require.NoError(t, c.AddResource("https://example.test/openapi.json", doc))
+		read, err := c.Compile("https://example.test/openapi.json#/components/schemas/Order")
+		require.NoError(t, err)
+		err = read.Validate(jsonDoc(t, []byte(`{"id": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f02", "status": "draft", "customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01",
+			"lines": [{"sku": "A", "quantity": 1, "price": {"amount": "1.00", "currency": "EUR", "_links": {}}, "_links": {}}]}`)))
+		if strict == "true" {
+			assert.Error(t, err)
+		} else {
+			assert.NoError(t, err)
+		}
+		patch, err := c.Compile("https://example.test/openapi.json#/components/schemas/OrderPatch")
+		require.NoError(t, err)
+		assert.Error(t, patch.Validate(jsonDoc(t, []byte(`{"total": {"amount": "1.00", "x": 1}}`))), "patches stay closed")
+		amount := object(t, object(t, object(t, object(t, object(t, doc["components"])["schemas"])["Money"])["properties"])["amount"])
+		assert.NotContains(t, amount, "format")
+		assert.Equal(t, true, amount["x-domainforge-decimal"])
+	}
+}

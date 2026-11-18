@@ -273,10 +273,16 @@ func TestGen_PlantedLinksCannotRedirectWrites(t *testing.T) {
 	q := example(t)
 	require.NoError(t, os.RemoveAll(filepath.Join(q.dir, "gen", "schemas")))
 	require.NoError(t, os.Symlink("../contexts/ordering/objects", filepath.Join(q.dir, "gen", "schemas")))
+	require.Equal(t, contract.ExitOK, q.run("object", "field", "add", "Ordering.Order", "note", "text").code)
 	before = readDir(t, filepath.Join(q.dir, "contexts"))
-	r = q.run("gen", "jsonschema", "--yes", "--json")
+	api, err := os.ReadFile(filepath.Join(q.dir, "gen", "openapi.yaml"))
+	require.NoError(t, err)
+	r = q.run("gen", "all", "--yes", "--json")
 	assert.Equal(t, contract.ExitUnavailable, r.code, r.stdout)
 	assert.Equal(t, before, readDir(t, filepath.Join(q.dir, "contexts")))
+	after, err := os.ReadFile(filepath.Join(q.dir, "gen", "openapi.yaml"))
+	require.NoError(t, err)
+	assert.Equal(t, string(api), string(after), "a refused run writes nothing, not even the files before the link")
 }
 
 // generate's result stays small: no diff for a new file (added counts its

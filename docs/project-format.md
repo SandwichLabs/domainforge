@@ -1200,8 +1200,8 @@ gen:
 | openapi | `pagination` | `cursor`, `offset` | list operations take `cursor` and `limit` and return `next_cursor`, or `offset` and `limit` and return `total` |
 | openapi | `transitions` | `actions`, `patch` | lifecycle transitions as event operations (`POST /orders/{id}/cancelled`), or a PATCH of the status field that lists the allowed transitions |
 | both | `ids` | `model`, `uuid`, `ulid`, `opaque` | identity schemas (identity fields, `ref` fields, `{id}`): the identity field's own type, or `format: uuid`, a ULID pattern, or a plain string |
-| both | `decimal` | `string`, `number` | `decimal` fields: `type: string, format: decimal` with a pattern (exact: `"10.50"`; `min` and `max` then cannot be keywords: `gen.constraint_dropped`), or `type: number, format: decimal`. The default is a string because code generators read a JSON number as a binary float (`float64`, `double`), which cannot hold `0.1` and loses money |
-| openapi | `strict_responses` | `false`, `true` | response schemas open (a server may add members, such as links) or `additionalProperties: false`; request schemas are always closed |
+| both | `decimal` | `string`, `number` | `decimal` fields: `type: string` with a pattern and `x-domainforge-decimal: true`, no `format` (openapi-generator turns `format: decimal` into a float even on a string) (exact: `"10.50"`; `min` and `max` then cannot be keywords: `gen.constraint_dropped`), or `type: number, format: decimal`. The default is a string because code generators read a JSON number as a binary float (`float64`, `double`), which cannot hold `0.1` and loses money |
+| openapi | `strict_responses` | `false`, `true` | read schemas, the roots' and the objects they embed (`OrderLine`, `Money`), open (a server may add members, such as links) or `additionalProperties: false`; request schemas (`…Input`, `…Patch`, event bodies) are always closed, though an input's embedded objects refer to the read schemas |
 | jsonschema | `base_uri` | `https://` + the namespace reversed + `/schemas/` | each schema's `$id` is this and its file name |
 
 Settings resolve flag (this run), then `gen:` in `domainforge.yaml`, then
@@ -1262,7 +1262,9 @@ header stays the same whatever changes, ownership survives a file being
 replaced by someone else's, and `gen targets` can report each target's
 last run (`hash`) without reading every file.
 
-Each file a run touches is written to a new temporary file beside it,
+Before anything is written, every path the run changes is checked for a
+symbolic-link directory on the way, so a refused run writes nothing. Each
+file a run touches is written to a new temporary file beside it,
 with a random name, created exclusively (`Files.WriteNew`: a file or a
 symbolic link already there, planted to redirect the write, is never
 written through), then renamed over it; a link at the file's own path is
@@ -1313,7 +1315,7 @@ twice). A name two contexts share is qualified with its context
 | `string`, `text` | `type: string` |
 | `integer` | `type: integer` |
 | `number` | `type: number` |
-| `decimal` | `type: string, format: decimal`, `pattern` `^-?(0\|[1-9][0-9]*)(\.[0-9]+)?$` (setting `decimal: number`: `type: number, format: decimal`) |
+| `decimal` | `type: string`, `x-domainforge-decimal: true`, `pattern` `^-?(0\|[1-9][0-9]*)(\.[0-9]+)?$` (setting `decimal: number`: `type: number, format: decimal`) |
 | `boolean` | `type: boolean` |
 | `date`, `datetime`, `duration` | `type: string`, `format: date`, `date-time`, `duration` (ISO 8601 on the wire: `PT1H30M`) |
 | `uuid`, `uri`, `email` | `type: string`, `format: uuid`, `uri`, `email` |
@@ -1375,7 +1377,8 @@ no operation (`gen.unknown_event`), each a warning.
 - **Three schemas per root.** `Order` is the read shape (responses): every
   field, with the identity and lifecycle fields required (a stored order
   has them), and open (no `additionalProperties`) so a server may add
-  members such as links, unless `strict_responses: true`. `OrderInput` is
+  members such as links, unless `strict_responses: true` (so are the read
+  schemas of the objects it embeds). `OrderInput` is
   the write shape (create and replace): no identity field (the server
   assigns it), no lifecycle field with `transitions: actions` (its
   operations change it), and closed. `OrderPatch` is a JSON merge patch

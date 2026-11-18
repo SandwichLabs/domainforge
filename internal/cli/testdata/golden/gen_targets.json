@@ -64,7 +64,7 @@
         "state": "up_to_date",
         "files": 1,
         "changes": 0,
-        "hash": "21543b586750"
+        "hash": "a385f1288ae5"
       },
       {
         "name": "jsonschema",
@@ -93,7 +93,7 @@
         "state": "up_to_date",
         "files": 11,
         "changes": 0,
-        "hash": "527142d886cf"
+        "hash": "694b013d00ea"
       }
     ]
   },
