@@ -1,18 +1,18 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Contexts ────── 1/2 ╮╔══════════════════════════════════════════════════╗
-│▸ Ordering             10 │║ Order  ◆ AR  ⇄ schema:Order            … Fields …║
-╰──────────────────────────╯║──────────────────────────────────────────────────║
-╭─ [2] Objects · Or…─ 9/10 ╮║ Field      Type       Req Card schema.org  Rules ║
-│  ◆ Customer        ⇄  AR │║ ──────────────────────────────────────────────── ║
-│  ○ Money           ⇄  VO │║ id         uuid       id  1    —               — ║
-│  ↯ OrderCancelled     EV │║ customer   → Customer ✓   1    customer        — ║
-│  ↯ OrderDelivered     EV │║ lines      OrderLine  ✓   1..* orderedIt…      — ║
-│  ● OrderLine       ⇄   E │║ total      Money          0..1 — custom        — ║
-│  ↯ OrderPlaced        EV │║ status     string         0..1 orderStat…  → FSM ║
-│  ↯ OrderRefunded      EV │║ placedAt   datetime       0..1 orderDate       — ║
-│  ↯ OrderShipped       EV │║ + add field (n)                                  ║
-│▸ ◆ Order           ⇄  AR │║                                                  ║
+│▸ Ordering             10 │║ Order  ◆ Aggregate root  ⇄ schema:Order          ║
+╰──────────────────────────╯║  Info   Fields   Rels   Life   Trace   Src       ║
+╭─ [2] Objects · Or…─ 9/10 ╮║──────────────────────────────────────────────────║
+│  ◆ Customer        ⇄  AR │║ Field      Type       Req Card schema.org  Rules ║
+│  ○ Money           ⇄  VO │║ ──────────────────────────────────────────────── ║
+│  ↯ OrderCancelled     EV │║ id         uuid       id  1    —               — ║
+│  ↯ OrderDelivered     EV │║ customer   → Customer ✓   1    customer        — ║
+│  ● OrderLine       ⇄   E │║ lines      OrderLine  ✓   1..* orderedIt…      — ║
+│  ↯ OrderPlaced        EV │║ total      Money          0..1 — custom        — ║
+│  ↯ OrderRefunded      EV │║ status     string         0..1 orderStat…  → FSM ║
+│  ↯ OrderShipped       EV │║ placedAt   datetime       0..1 orderDate       — ║
+│▸ ◆ Order           ⇄  AR │║ + add field (n)                                  ║
 │  ↯ PaymentReceived    EV │║                                                  ║
 ╰──────────────────────────╯║                                                  ║
 ╭─ [3] Language ────── 1/3 ╮║                                                  ║

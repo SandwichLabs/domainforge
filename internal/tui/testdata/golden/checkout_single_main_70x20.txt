@@ -1,7 +1,8 @@
  DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
-│ Order  ◆ AR  ⇄ schema:Order   Info  Fields  Rels  Life  Trace  Src │
+│ Order  ◆ Aggregate root  ⇄ schema:Order                            │
+│  Info   Fields   Rels   Life   Trace   Src                         │
 │────────────────────────────────────────────────────────────────────│
 │ Field            Type             Req Card schema.org        Rules │
 │ ────────────────────────────────────────────────────────────────── │
@@ -12,7 +13,6 @@
 │ status           string               0..1 orderStatus       → FSM │
 │ placedAt         datetime             0..1 orderDate             — │
 │ + add field (n)                                                    │
-│                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │

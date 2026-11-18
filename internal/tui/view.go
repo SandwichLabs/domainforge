@@ -16,7 +16,8 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// View renders the frame.
+// View renders the frame. It does not change the model: the layout
+// bookkeeping (panel rectangles, scroll offsets) happens in Update.
 func (m *Model) View() tea.View {
 	v := tea.NewView(m.Render())
 	v.AltScreen = true
@@ -24,15 +25,21 @@ func (m *Model) View() tea.View {
 		v.MouseMode = tea.MouseModeCellMotion
 	}
 	v.WindowTitle = "DomainForge"
+	if m.o.Theme != "" && m.o.Theme != ThemeAuto && !m.st.r.mono && m.st.r.ground != nil {
+		// A theme chosen explicitly paints its own ground.
+		v.BackgroundColor = m.st.r.ground
+	}
 	return v
 }
 
-// Render draws the whole frame: exactly h lines of exactly w cells.
+// Render draws the whole frame: exactly h lines of exactly w cells. It
+// draws a copy, so it never changes the model.
 func (m *Model) Render() string {
 	if m.w <= 0 || m.h <= 0 {
 		return ""
 	}
-	return strings.Join(m.frame(), "\n")
+	c := *m
+	return strings.Join(c.frame(), "\n")
 }
 
 const logHeight = 4
@@ -41,7 +48,7 @@ func (m *Model) frame() []string {
 	w, h := m.w, m.h
 	if w < 30 || h < 8 {
 		lines := blank(w, h)
-		lines[0] = fit(m.st.warning.Render(m.g.warn+" The terminal is too small: DomainForge needs 80×24"), w, m.g.ellipsis)
+		lines[0] = fit(m.st.warning.Render(m.g.text(m.g.warn+" The terminal is too small: DomainForge needs 80×24")), w, m.g.ellipsis)
 		return lines
 	}
 	lines := []string{m.header(w), m.wsTabs(w)}
@@ -52,7 +59,11 @@ func (m *Model) frame() []string {
 	bodyH := h - 3 - logH
 	y := 2
 	if m.banner {
-		lines = append(lines, fit(m.st.warning.Render(" "+m.g.warn+" The project changed on disk while you were editing: finish or esc, then press R to reload"), w, m.g.ellipsis))
+		msg := " " + m.g.warn + " Changed on disk " + m.g.dot + " R reloads"
+		if m.form != nil {
+			msg = " " + m.g.warn + " Changed on disk " + m.g.dot + " ctrl+l reloads (drops the form) " + m.g.dot + " or keep editing"
+		}
+		lines = append(lines, fit(m.st.warning.Render(msg), w, m.g.ellipsis))
 		bodyH--
 		y++
 	}
@@ -76,7 +87,7 @@ func (m *Model) header(w int) string {
 	switch m.snap.state {
 	case stateReady:
 		if p := m.snap.doc.Project; p != nil && deref(p.Name) != "" {
-			left += sep + st.text.Render(deref(p.Name))
+			left += sep + st.text.Render(oneLine(deref(p.Name)))
 		}
 	case stateNoProject:
 		left += sep + st.muted.Render("no project")
@@ -84,13 +95,16 @@ func (m *Model) header(w int) string {
 		left += sep + st.er.Render(g.errG+" project does not load")
 	}
 	if m.gitOK && m.git.Branch != "" {
-		left += sep + st.muted.Render(m.git.Branch)
+		left += sep + st.muted.Render(oneLine(m.git.Branch))
 		if m.git.Dirty {
 			left += " " + st.warning.Render(g.dirty)
 		}
 	}
 	if m.working() {
 		left += "  " + st.accent.Render(g.spinner[m.spinFrame%len(g.spinner)])
+	}
+	if m.quitting {
+		left += "  " + st.warning.Render("finishing write"+g.ellipsis)
 	}
 	warn := st.muted.Render(g.warn + " " + strconv.Itoa(m.snap.warnings))
 	if m.snap.warnings > 0 {
@@ -339,9 +353,9 @@ func (rc rowCtx) mark(i int) (string, bool) {
 func (rc rowCtx) name(s string, i int, cur bool) string {
 	st := rc.m.st
 	if i == rc.cursor {
-		return st.on(st.bold, cur).Render(s)
+		return st.on(st.bold, cur).Render(oneLine(s))
 	}
-	return st.on(st.text, cur).Render(s)
+	return st.on(st.text, cur).Render(oneLine(s))
 }
 
 func (rc rowCtx) contexts(w int) []string {
@@ -408,12 +422,7 @@ func (rc rowCtx) reqs(w int) []string {
 	return out
 }
 
-func times(g glyphs) string {
-	if g.ascii {
-		return "x"
-	}
-	return "×"
-}
+func times(g glyphs) string { return g.times }
 
 // statusGlyph is a requirement status's glyph: done ✓, accepted ~,
 // draft ·, dropped −.
@@ -490,7 +499,7 @@ func (m *Model) projectsBody(w, h int) []string {
 			objs += len(c.Objects)
 		}
 		lines = append([]string{
-			" " + st.bold.Render(deref(d.Project.Name)) + st.muted.Render("  "+deref(d.Project.Namespace)),
+			" " + st.bold.Render(oneLine(deref(d.Project.Name))) + st.muted.Render("  "+oneLine(deref(d.Project.Namespace))),
 			" " + st.muted.Render(fmt.Sprintf("%d contexts %s %d objects %s %d terms %s %d requirements %s schema.org %s",
 				len(d.Contexts), g.dot, objs, g.dot, len(d.Glossary), g.dot, len(d.Requirements), g.dot, deref(d.Project.SchemaorgVersion))),
 			" " + st.muted.Render(m.o.Dir),
@@ -548,14 +557,14 @@ func (m *Model) mainPane(w, h int) []string {
 	if kind == "" {
 		return panel{lines: []string{" " + st.muted.Render("Nothing selected.")}, focused: focused}.render(st, g, w, h)
 	}
-	head := m.mainHeader(kind, iw)
+	head, tabs := m.mainHeader(kind, iw)
 	strip := m.strip(kind, iw)
-	avail := ih - 2 - len(strip)
+	avail := ih - 3 - len(strip)
 	if len(strip) > 0 {
 		avail--
 	}
 	content := m.tabContent(kind, iw, avail)
-	lines := []string{head, st.border.Render(strings.Repeat(g.h, iw))}
+	lines := []string{head, tabs, st.border.Render(strings.Repeat(g.h, iw))}
 	if len(content) > avail {
 		content = content[:max(avail, 0)]
 	}
@@ -570,30 +579,36 @@ func (m *Model) mainPane(w, h int) []string {
 	return panel{lines: lines, focused: focused}.render(st, g, w, h)
 }
 
-func (m *Model) mainHeader(kind string, iw int) string {
+// mainHeader is the main pane's first two rows: the item (name, kind,
+// mapping), then its tabs: full labels from 120 columns, short ones below,
+// collapsed to the active tab only when even those do not fit.
+func (m *Model) mainHeader(kind string, iw int) (string, string) {
 	st, g := m.st, m.g
 	var left, compact string
 	switch kind {
 	case kindObject:
 		_, o := m.selObject()
 		gl, code := g.kind(deref(o.Kind))
-		left = st.bold.Render(o.Name) + "  " + st.accent.Render(gl+" "+kindLabel(deref(o.Kind)))
-		compact = st.bold.Render(o.Name) + "  " + st.accent.Render(gl+" "+code)
+		left = st.bold.Render(oneLine(o.Name)) + "  " + st.accent.Render(gl+" "+kindLabel(deref(o.Kind)))
+		compact = st.bold.Render(oneLine(o.Name)) + "  " + st.accent.Render(gl+" "+code)
 		if s := deref(o.Schema); s != "" {
-			left += "  " + st.success.Render(g.mapped+" "+s)
-			compact += "  " + st.success.Render(g.mapped+" "+s)
+			left += "  " + st.success.Render(g.mapped+" "+oneLine(s))
+			compact += "  " + st.success.Render(g.mapped+" "+oneLine(s))
 		}
 	case kindContext:
 		c := m.selContext()
-		left = st.bold.Render(c.Name) + "  " + st.muted.Render("bounded context "+g.dot+" "+strconv.Itoa(len(c.Objects))+" objects")
+		left = st.bold.Render(oneLine(c.Name)) + "  " + st.muted.Render("bounded context "+g.dot+" "+strconv.Itoa(len(c.Objects))+" objects")
 	case kindTerm:
-		left = st.bold.Render(m.selTerm().Name) + "  " + st.muted.Render("term")
+		left = st.bold.Render(oneLine(m.selTerm().Name)) + "  " + st.muted.Render("term")
 	case kindReq:
 		q := m.selReq()
-		left = st.muted.Render(q.ID) + " " + st.bold.Render(deref(q.Title)) + "  " + m.statusGlyph(deref(q.Status), false) + " " + st.muted.Render(deref(q.Status))
+		left = st.muted.Render(q.ID) + " " + st.bold.Render(oneLine(deref(q.Title))) + "  " + m.statusGlyph(deref(q.Status), false) + " " + st.muted.Render(oneLine(deref(q.Status)))
 	}
 	if d, ok := m.details[m.selKey()]; !ok && m.pending[m.selKey()] && d.object == nil {
 		left += "  " + st.accent.Render(g.spinner[m.spinFrame%len(g.spinner)])
+	}
+	if compact != "" && width(left)+2 > iw {
+		left = compact
 	}
 	render := func(short bool) []string {
 		var tabs []string
@@ -610,19 +625,16 @@ func (m *Model) mainHeader(kind string, iw int) string {
 		return tabs
 	}
 	tabs := render(m.w < 120)
-	right := strings.Join(tabs, "")
-	if width(left)+width(right)+3 > iw {
+	row := strings.Join(tabs, " ")
+	if width(row)+2 > iw {
 		tabs = render(true)
-		right = strings.Join(tabs, "")
+		row = strings.Join(tabs, " ")
 	}
-	if compact != "" && width(left)+width(right)+3 > iw {
-		left = compact
-	}
-	if width(left)+width(right)+3 > iw {
+	if width(row)+2 > iw {
 		// Overflow tabs collapse: keep the active one.
-		right = st.muted.Render(g.ellipsis) + tabs[m.curTab()] + st.muted.Render(g.ellipsis)
+		row = st.muted.Render(g.ellipsis) + tabs[m.curTab()] + st.muted.Render(g.ellipsis)
 	}
-	return " " + spread(left, right, iw-1, g.ellipsis)
+	return " " + fitStyled(left, iw-1, g.ellipsis), " " + row
 }
 
 // strip is the bottom strip: the element's guardrail warnings with their
@@ -654,7 +666,7 @@ func (m *Model) strip(kind string, iw int) []string {
 			}
 			room -= width(fix)
 		}
-		return fitStyled(" "+fitStyled(s.Render(msg), room, g.ellipsis)+st.muted.Render(fix), iw, g.ellipsis)
+		return fitStyled(" "+fitStyled(s.Render(oneLine(msg)), room, g.ellipsis)+st.muted.Render(oneLine(fix)), iw, g.ellipsis)
 	}
 	var out []string
 	if f := m.selField(); m.inFields() && f != nil && !deref(f.Identity) {
@@ -727,6 +739,8 @@ func (m *Model) tabContent(kind string, iw, ih int) []string {
 		lines = m.reqBody(iw)
 	case "req/Links":
 		lines = m.reqLinks()
+	case "req/Coverage":
+		lines = m.reqCoverage()
 	default:
 		text = false
 	}
@@ -750,7 +764,7 @@ func (m *Model) objectOverview(iw int) []string {
 	gl, code := g.kind(deref(o.Kind))
 	lines := []string{m.kv("Kind", st.accent.Render(gl+" "+kindLabel(deref(o.Kind)))+st.muted.Render(" ("+code+")"))}
 	if a := deref(o.Aggregate); a != "" {
-		lines = append(lines, m.kv("Aggregate", st.text.Render(a)))
+		lines = append(lines, m.kv("Aggregate", st.text.Render(oneLine(a))))
 	}
 	schema := st.muted.Render(g.dash + " unmapped (s finds a type)")
 	if s := deref(o.Schema); s != "" {
@@ -758,7 +772,7 @@ func (m *Model) objectOverview(iw int) []string {
 	}
 	lines = append(lines, m.kv("schema.org", schema))
 	if len(o.Requirements) > 0 {
-		lines = append(lines, m.kv("Requirements", st.text.Render(strings.Join(o.Requirements, ", "))))
+		lines = append(lines, m.kv("Requirements", st.text.Render(oneLine(strings.Join(o.Requirements, ", ")))))
 	}
 	lines = append(lines, m.kv("Fields", st.text.Render(strconv.Itoa(len(o.Fields)))))
 	if len(o.Machines) > 0 {
@@ -778,7 +792,7 @@ func (m *Model) objectOverview(iw int) []string {
 	if d := m.detailFor(); d.object != nil {
 		lines = append(lines, m.kv("File", st.muted.Render(truncMiddle(d.object.File, iw-16, g.ellipsis))))
 	}
-	lines = append(lines, m.kv("Reference", st.link.Render(objRef(c, o))), "")
+	lines = append(lines, m.kv("Reference", st.link.Render(oneLine(objRef(c, o)))), "")
 	desc := deref(o.Description)
 	if desc == "" {
 		lines = append(lines, " "+st.muted.Render("No description "+g.dash+" e edits it, E opens $EDITOR."))
@@ -801,7 +815,7 @@ func (m *Model) objectRelations() []string {
 		lines = append(lines, "   "+st.muted.Render("nothing"))
 	}
 	for _, r := range d.object.References {
-		lines = append(lines, "   "+st.accent.Render(g.arrow)+" "+st.link.Render(strings.TrimPrefix(r.To, "object "))+
+		lines = append(lines, "   "+st.accent.Render(g.arrow)+" "+st.link.Render(oneLine(strings.TrimPrefix(r.To, "object ")))+
 			st.muted.Render("  "+r.From+" "+g.dot+" "+r.Text))
 	}
 	lines = append(lines, "", " "+st.bold.Render("Referred to by"))
@@ -809,7 +823,7 @@ func (m *Model) objectRelations() []string {
 		lines = append(lines, "   "+st.muted.Render("nothing"))
 	}
 	for _, r := range d.object.ReferencedBy {
-		lines = append(lines, "   "+st.muted.Render(g.arrow)+" "+st.link.Render(r.From)+st.muted.Render("  "+r.Text))
+		lines = append(lines, "   "+st.muted.Render(g.arrow)+" "+st.link.Render(oneLine(r.From))+st.muted.Render("  "+oneLine(r.Text)))
 	}
 	return lines
 }
@@ -824,7 +838,7 @@ func (m *Model) lifecycle() []string {
 	}
 	var lines []string
 	for _, mc := range o.Machines {
-		head := " " + st.bold.Render(mc.Name)
+		head := " " + st.bold.Render(oneLine(mc.Name))
 		if f := deref(mc.Field); f != "" {
 			head += st.muted.Render("  field " + f)
 		}
@@ -840,7 +854,7 @@ func (m *Model) lifecycle() []string {
 			case deref(s.Terminal):
 				mark = st.success.Render(g.terminal) + " "
 			}
-			line := "   " + mark + st.text.Render(s.Name)
+			line := "   " + mark + st.text.Render(oneLine(s.Name))
 			if deref(s.Initial) {
 				line += st.muted.Render("  initial")
 			}
@@ -851,12 +865,12 @@ func (m *Model) lifecycle() []string {
 		}
 		lines = append(lines, " "+st.muted.Render("Transitions"))
 		for _, t := range mc.Transitions {
-			line := "   " + st.text.Render(t.From+" "+g.arrow+" "+t.To) + st.muted.Render("  on ") + st.warning.Render(t.Event)
+			line := "   " + st.text.Render(oneLine(t.From+" "+g.arrow+" "+t.To)) + st.muted.Render("  on ") + st.warning.Render(oneLine(t.Event))
 			if c := deref(t.Command); c != "" {
-				line += st.muted.Render("  (" + c + ")")
+				line += st.muted.Render("  (" + oneLine(c) + ")")
 			}
 			if gd := deref(t.Guard); gd != "" {
-				line += "  " + st.accent.Render(g.guard) + " " + st.text.Render(gd)
+				line += "  " + st.accent.Render(g.guard) + " " + st.text.Render(oneLine(gd))
 			}
 			lines = append(lines, line)
 		}
@@ -871,8 +885,8 @@ func (m *Model) source() []string {
 	if d.object == nil {
 		return []string{" " + st.muted.Render("Loading"+g.ellipsis)}
 	}
-	lines := []string{" " + st.muted.Render(d.object.File+"  "+g.dot+"  read-only here; E opens it in $EDITOR"), ""}
-	for _, l := range strings.Split(strings.TrimRight(d.object.Source, "\n"), "\n") {
+	lines := []string{" " + st.muted.Render(oneLine(d.object.File)+"  "+g.dot+"  read-only here; E opens it in $EDITOR"), ""}
+	for _, l := range strings.Split(strings.TrimRight(clean(d.object.Source), "\n"), "\n") {
 		k, rest, ok := strings.Cut(l, ":")
 		switch {
 		case strings.HasPrefix(strings.TrimSpace(l), "#"):
@@ -916,7 +930,7 @@ func (m *Model) contextOverview(iw int) []string {
 		lines = append(lines, "   "+st.muted.Render("none (domainforge context relate "+c.Name+" <other> --kind customer_supplier)"))
 	}
 	for _, r := range c.Relations {
-		lines = append(lines, "   "+st.text.Render(c.Name+" "+g.arrow+" "+r.To)+st.muted.Render("  "+deref(r.Kind)+" "+deref(r.Role)))
+		lines = append(lines, "   "+st.text.Render(oneLine(c.Name+" "+g.arrow+" "+r.To))+st.muted.Render("  "+oneLine(deref(r.Kind)+" "+deref(r.Role))))
 	}
 	return lines
 }
@@ -934,7 +948,7 @@ func (m *Model) contextMap(iw int) []string {
 			" " + st.muted.Render("domainforge context relate "+d.context.Name+" <other> --kind customer_supplier --role upstream")}
 	}
 	box := func(name string) [3]string {
-		in := " " + name + " "
+		in := " " + oneLine(name) + " "
 		return [3]string{g.tl + strings.Repeat(g.h, width(in)) + g.tr, g.v + in + g.v, g.bl + strings.Repeat(g.h, width(in)) + g.br}
 	}
 	var lines []string
@@ -962,7 +976,7 @@ func (m *Model) contextMap(iw int) []string {
 			" "+st.text.Render(a[2])+st.muted.Render(fit(" "+role, gap, g.ellipsis))+st.text.Render(b[2]),
 		)
 		if r.Note != "" {
-			lines = append(lines, "   "+st.muted.Render(r.Note))
+			lines = append(lines, "   "+st.muted.Render(oneLine(r.Note)))
 		}
 		lines = append(lines, "")
 	}
@@ -983,11 +997,11 @@ func (m *Model) termDefinition(iw int) []string {
 	lines = append(lines, "")
 	syn := st.muted.Render(g.dash)
 	if len(t.Synonyms) > 0 {
-		syn = st.text.Render(strings.Join(t.Synonyms, ", "))
+		syn = st.text.Render(oneLine(strings.Join(t.Synonyms, ", ")))
 	}
 	forb := st.muted.Render(g.dash)
 	if len(t.Forbidden) > 0 {
-		forb = st.warning.Render(strings.Join(t.Forbidden, ", "))
+		forb = st.warning.Render(oneLine(strings.Join(t.Forbidden, ", ")))
 	}
 	return append(lines, m.kv("Synonyms", syn), m.kv("Forbidden", forb))
 }
@@ -1003,12 +1017,12 @@ func (m *Model) termUsage() []string {
 		lines = append(lines, "   "+st.muted.Render("nothing yet"))
 	}
 	for _, u := range ts.UsedBy {
-		lines = append(lines, "   "+st.link.Render(u))
+		lines = append(lines, "   "+st.link.Render(oneLine(u)))
 	}
 	if len(ts.ForbiddenUses) > 0 {
 		lines = append(lines, "", " "+st.warning.Render(g.warn+" Named with a forbidden synonym"))
 		for _, u := range ts.ForbiddenUses {
-			lines = append(lines, "   "+st.warning.Render(u))
+			lines = append(lines, "   "+st.warning.Render(oneLine(u)))
 		}
 	}
 	return lines
@@ -1052,6 +1066,48 @@ func (m *Model) reqLinks() []string {
 	}
 	for _, r := range d.req.LinkedBy {
 		lines = append(lines, "   "+st.link.Render(strings.TrimPrefix(r.From, "object ")))
+	}
+	return lines
+}
+
+// reqCoverage lists what realises the requirement: the objects that link
+// it, and the rules and flows that name it.
+func (m *Model) reqCoverage() []string {
+	st, g := m.st, m.g
+	id := m.selReq().ID
+	var objs, rules, flows []string
+	for _, c := range m.snap.doc.Contexts {
+		for _, o := range c.Objects {
+			if slices.Contains(o.Requirements, id) {
+				objs = append(objs, objRef(c, o))
+			}
+			for _, r := range o.Rules {
+				if slices.Contains(r.Requirements, id) {
+					rules = append(rules, r.ID+" ("+objRef(c, o)+")")
+				}
+			}
+		}
+		for _, f := range c.Flows {
+			if slices.Contains(f.Requirements, id) {
+				flows = append(flows, c.Name+"."+f.Name)
+			}
+		}
+	}
+	section := func(title string, xs []string) []string {
+		out := []string{" " + st.bold.Render(title) + st.muted.Render(fmt.Sprintf("  %d", len(xs)))}
+		if len(xs) == 0 {
+			out = append(out, "   "+st.muted.Render("none"))
+		}
+		for _, x := range xs {
+			out = append(out, "   "+st.link.Render(oneLine(x)))
+		}
+		return append(out, "")
+	}
+	lines := section("Objects", objs)
+	lines = append(lines, section("Rules", rules)...)
+	lines = append(lines, section("Flows", flows)...)
+	if len(objs)+len(rules)+len(flows) == 0 {
+		lines = append(lines, " "+st.warning.Render(g.warn+" Not covered: nothing in the model realises it yet (L links an object)."))
 	}
 	return lines
 }
@@ -1162,13 +1218,13 @@ func (m *Model) tableFooter(t tableLayout, iw int) []string {
 	if m.form.err != "" {
 		lines = append(lines, " "+st.er.Render(g.errG+" "+m.form.err))
 	}
-	return append(lines, " "+st.muted.Render(m.form.hint))
+	return append(lines, " "+st.muted.Render(g.text(m.form.hint)))
 }
 
 // fieldCells renders a field's six cells.
 func (m *Model) fieldCells(f *model.DocField, fsm, cur bool) [numCols]string {
 	st, g := m.st, m.g
-	t := deref(f.Type)
+	t := oneLine(deref(f.Type))
 	list := strings.HasPrefix(t, "list ")
 	inner := strings.TrimPrefix(t, "list ")
 	typ := st.on(st.text, cur).Render(inner)
@@ -1198,7 +1254,7 @@ func (m *Model) fieldCells(f *model.DocField, fsm, cur bool) [numCols]string {
 	schema := st.on(st.muted, cur).Render(g.dash)
 	switch {
 	case deref(f.Schema) != "":
-		schema = st.on(st.success, cur).Render(strings.TrimPrefix(deref(f.Schema), "schema:"))
+		schema = st.on(st.success, cur).Render(oneLine(strings.TrimPrefix(deref(f.Schema), "schema:")))
 	case deref(f.Custom):
 		schema = st.on(st.warning, cur).Render(g.dash + " custom")
 	}
@@ -1218,7 +1274,7 @@ func (m *Model) fieldCells(f *model.DocField, fsm, cur bool) [numCols]string {
 	case n > 0:
 		rules = st.on(st.text, cur).Render(strconv.Itoa(n))
 	}
-	return [numCols]string{st.on(st.bold, cur).Render(f.Name), typ, reqCell, st.on(st.muted, cur).Render(card), schema, rules}
+	return [numCols]string{st.on(st.bold, cur).Render(oneLine(f.Name)), typ, reqCell, st.on(st.muted, cur).Render(card), schema, rules}
 }
 
 // footer: the mode chip, then the focused panel's keys, truncated from
@@ -1246,11 +1302,13 @@ func (m *Model) footer(w int) string {
 func (m *Model) hints() [][2]string {
 	switch {
 	case m.confirm != nil:
-		return [][2]string{{"tab", "switch"}, {"enter", "choose"}, {"y", "confirm"}, {"esc", "cancel"}}
+		return [][2]string{{"tab", "switch"}, {"enter", "choose"}, {"esc", "cancel"}}
 	case m.form != nil:
 		return [][2]string{{"enter", "commit"}, {"tab", "next"}, {"esc", "cancel"}}
 	case m.filtering:
 		return [][2]string{{"type", "filter"}, {"enter", "keep"}, {"esc", "clear"}}
+	case m.overlay == overlayProblems:
+		return [][2]string{{"j/k", "select"}, {"enter", "go to"}, {".", "quick fix"}, {"esc", "close"}}
 	case m.overlay != overlayNone:
 		return [][2]string{{"j/k", "scroll"}, {"esc", "close"}}
 	}
@@ -1290,18 +1348,24 @@ func (m *Model) hints() [][2]string {
 	return [][2]string{{"{ }", "workspace"}, {"g", "go-to"}, {"q", "quit"}}
 }
 
+// logBox shows the last commands, wrapped (never cut) to the box.
 func (m *Model) logBox(w, h int) []string {
 	st, g := m.st, m.g
 	var lines []string
 	n := h - 2
-	start := max(len(m.log)-n, 0)
-	for _, e := range m.log[start:] {
+	for _, e := range m.log {
+		lead := st.success.Render("$")
 		if e.failed {
-			lines = append(lines, " "+st.er.Render(g.errG)+" "+st.text.Render(e.line))
-		} else {
-			lines = append(lines, " "+st.success.Render("$")+" "+st.text.Render(e.line))
+			lead = st.er.Render(g.errG)
+		}
+		for i, l := range wrap(oneLine(e.line), w-6) {
+			if i > 0 {
+				lead = " "
+			}
+			lines = append(lines, " "+lead+" "+st.text.Render(l))
 		}
 	}
+	lines = lines[max(len(lines)-n, 0):]
 	if len(lines) == 0 {
 		lines = []string{" " + st.muted.Render("Every change shows its CLI command here.")}
 	}
@@ -1321,9 +1385,14 @@ func (m *Model) overlays(lines []string, w, h int) []string {
 		lines = overlay(lines, box, 1, h-1-len(box))
 	}
 	if m.toast != "" {
+		// Bottom-right, above the command log so it never hides it.
 		tw := min(width(m.toast)+4, w-2)
 		box := panel{lines: []string{" " + st.success.Render(m.toast)}}.render(st, g, tw, 3)
-		lines = overlay(lines, box, w-tw-1, h-1-len(box))
+		bottom := h - 1
+		if m.logShown() && !m.single() {
+			bottom -= logHeight
+		}
+		lines = overlay(lines, box, w-tw-1, max(bottom-len(box), 0))
 	}
 	switch {
 	case m.confirm != nil:
@@ -1332,7 +1401,24 @@ func (m *Model) overlays(lines []string, w, h int) []string {
 	case m.overlay == overlayHelp:
 		lines = m.centered(lines, w, h, "Keys", m.helpLines())
 	case m.overlay == overlayProblems:
-		lines = m.centered(lines, w, h, m.problemsTitle(), m.problemLines(w-8))
+		bw := min(w-4, 100)
+		rows, starts := m.problemLines(bw - 2)
+		if m.ovCursor < len(starts) {
+			// Keep the selected problem in view.
+			vis := min(h-4, len(rows)+2) - 2
+			at := starts[m.ovCursor]
+			if at < m.ovScroll {
+				m.ovScroll = at
+			}
+			end := len(rows)
+			if m.ovCursor+1 < len(starts) {
+				end = starts[m.ovCursor+1]
+			}
+			if vis > 0 && end > m.ovScroll+vis {
+				m.ovScroll = min(end-vis, at)
+			}
+		}
+		lines = m.centered(lines, w, h, m.problemsTitle(), rows)
 	}
 	return lines
 }
@@ -1377,9 +1463,13 @@ func (m *Model) problemsTitle() string {
 	return fmt.Sprintf("Problems  %s %d  %s %d", m.g.warn, m.snap.warnings, m.g.errG, m.snap.errors)
 }
 
-func (m *Model) problemLines(w int) []string {
+// problemLines lists the problems in w cells, wrapped, each with its
+// first row's index (starts); the selected one carries the cursor.
+func (m *Model) problemLines(w int) ([]string, []int) {
 	st, g := m.st, m.g
 	var lines []string
+	var starts []int
+	i := 0
 	line := func(p contract.Problem) {
 		gl, s := g.warn, st.warning
 		switch p.Severity {
@@ -1392,12 +1482,23 @@ func (m *Model) problemLines(w int) []string {
 		if loc == "" {
 			loc = p.URI
 		}
-		lines = append(lines, " "+s.Render(gl+" "+p.Code)+"  "+st.muted.Render(truncMiddle(loc, w/2, g.ellipsis)))
+		mark := "  "
+		if i == m.ovCursor {
+			mark = st.accent.Render(g.cursor) + " "
+		}
+		starts = append(starts, len(lines))
+		i++
+		lines = append(lines, mark+s.Render(gl+" "+oneLine(p.Code))+"  "+st.muted.Render(truncMiddle(oneLine(loc), max(w-width(p.Code)-8, 8), g.ellipsis)))
 		for _, l := range wrap(p.Message, w-6) {
 			lines = append(lines, "     "+st.text.Render(l))
 		}
 		if p.Hint != "" {
-			lines = append(lines, "     "+st.muted.Render("fix: "+p.Hint))
+			for j, l := range wrap("fix: "+p.Hint, w-6) {
+				if j > 0 {
+					l = "     " + l
+				}
+				lines = append(lines, "     "+st.muted.Render(l))
+			}
 		}
 	}
 	if m.opFailed && len(m.opProbs) > 0 {
@@ -1408,7 +1509,7 @@ func (m *Model) problemLines(w int) []string {
 		lines = append(lines, "")
 	}
 	if m.snap.state == stateReady {
-		lines = append(lines, " "+st.bold.Render("validate"))
+		lines = append(lines, " "+st.bold.Render("validate")+st.muted.Render("  enter goes to the element "+g.dot+" . applies a quick fix"))
 	}
 	if len(m.snap.problems) == 0 {
 		lines = append(lines, "   "+st.success.Render(g.check+" no problems"))
@@ -1416,12 +1517,17 @@ func (m *Model) problemLines(w int) []string {
 	for _, p := range m.snap.problems {
 		line(p)
 	}
-	return lines
+	return lines, starts
 }
 
 // onClick focuses the panel or tab under the pointer.
 func (m *Model) onClick(ms tea.Mouse) tea.Cmd {
 	if ms.Button != tea.MouseLeft || !m.mouseOK() {
+		return nil
+	}
+	if ms.Y == 0 && ms.X >= m.w-16 {
+		// The header's counts open the problems.
+		m.overlay, m.ovScroll, m.ovCursor = overlayProblems, 0, 0
 		return nil
 	}
 	if ms.Y == 1 {

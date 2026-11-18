@@ -201,7 +201,12 @@ tabs are Overview, Fields (an editable table), Relations, Lifecycle
 (read-only), Trace (later) and Source (its YAML). Every change goes through
 the same core operation the CLI runs, is written at once (quitting never
 loses work), and the command log (`@`) shows its command line, such as
-`domainforge object field add Ordering.Order placedAt datetime`. Outside a
+`domainforge object field add Ordering.Order placedAt datetime` (with
+`--project` when the TUI was opened on another directory). While a write
+is in flight, keys that would start another (or open a form or dialog)
+wait, with a "busy" note; navigation stays live. A file changed on disk
+reloads by itself; with a form open a banner offers `ctrl+l` (reload,
+dropping the form), and saving over the changed file asks first. Outside a
 project it opens on Projects, where `n` creates one. Schema and Generate
 arrive in the next slices; Projects, Flows and Rules are CLI and MCP only in
 v1.
@@ -217,8 +222,8 @@ v1.
 | `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
 | `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
-| `!`, `@`, `+`, `R` | problems, command log, screen mode (normal, half, full), reload |
-| `?`, `q` | help, quit |
+| `!`, `@`, `+`, `R` | problems (`enter` goes to the element, `.` applies a quick fix), command log, screen mode (normal, half, full), reload |
+| `?`, `q`, `ctrl+z` | help, quit (it waits for a write in flight), suspend |
 
 At 120×36 and up the full frame shows; from 80 columns the left stack
 narrows and the command log hides (`@` shows it); under 80×24 one pane

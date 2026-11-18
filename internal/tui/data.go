@@ -41,7 +41,8 @@ const (
 )
 
 // snapshot is one read of the whole project: export for every list,
-// validate for the problems, and term show for the glossary's usage.
+// validate for the problems, and term list --usage for the glossary's
+// usage (three loads, whatever the project's size).
 type snapshot struct {
 	gen      int
 	state    int
@@ -49,17 +50,18 @@ type snapshot struct {
 	problems []contract.Problem // validate's, or the load error's
 	errors   int
 	warnings int
-	terms    map[string]core.TermShowOut
-	stamp    string // the project files' fingerprint when it was read
+	terms    map[string]core.TermUsage
+	stamp    string            // the project files' fingerprint when it was read
+	files    map[string]string // each file's stamp then
 }
 
 type snapshotMsg struct{ snap snapshot }
 
-// loadSnapshot runs export, validate and term show. A failure is data: it
+// loadSnapshot runs export, validate and term list --usage. A failure is data: it
 // becomes the snapshot's state and problems, never an error.
 func loadSnapshot(ctx context.Context, d core.Deps, gen int) snapshot {
-	s := snapshot{gen: gen, terms: map[string]core.TermShowOut{}}
-	s.stamp = fingerprint(d)
+	s := snapshot{gen: gen, terms: map[string]core.TermUsage{}}
+	s.stamp, s.files = fingerprint(d)
 	exp, err := core.Export().Run(ctx, d, core.EmptyIn{})
 	if err != nil {
 		s.problems = contract.ProblemsOf(err)
@@ -81,9 +83,9 @@ func loadSnapshot(ctx context.Context, d core.Deps, gen int) snapshot {
 		s.problems = val.Problems
 	}
 	s.errors, s.warnings = count(s.problems)
-	for _, t := range s.doc.Glossary {
-		if res, err := core.TermShow().Run(ctx, d, core.TermShowIn{Term: t.Name}); err == nil {
-			s.terms[t.Name] = res.Data
+	if res, err := core.TermList().Run(ctx, d, core.TermListIn{Usage: true}); err == nil {
+		for _, u := range res.Data.Usage {
+			s.terms[u.Term] = u
 		}
 	}
 	return s
@@ -158,6 +160,7 @@ func loadDetail(ctx context.Context, d core.Deps, key string) detail {
 
 // opDoneMsg is the outcome of a write.
 type opDoneMsg struct {
+	formID   int // the form the operation was started from, if any
 	op       string
 	line     string // its command line, for the log
 	problems []contract.Problem
@@ -181,7 +184,14 @@ type opSpec[Out any] struct {
 func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) tea.Cmd {
 	line := op.Name
 	if args, err := cliform.Args(op.Name, in); err == nil {
+		if m.o.ProjectFlag != "" {
+			args = append(args, "--project", m.o.ProjectFlag)
+		}
 		line = cliform.Line(args)
+	}
+	formID := 0
+	if m.form != nil {
+		formID = m.form.id
 	}
 	ctx, d, ex := m.ctx, m.o.Deps, m.exec
 	m.busy++
@@ -191,9 +201,9 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 		var stamp string
 		ex.do(func() {
 			res, err = safeRun(ctx, d, op, in)
-			stamp = fingerprint(d)
+			stamp, _ = fingerprint(d)
 		})
-		msg := opDoneMsg{op: op.Name, line: line, problems: res.Problems, stamp: stamp, fail: spec.fail, quiet: spec.quiet}
+		msg := opDoneMsg{formID: formID, op: op.Name, line: line, problems: res.Problems, stamp: stamp, fail: spec.fail, quiet: spec.quiet}
 		if err != nil {
 			msg.failed, msg.problems = true, contract.ProblemsOf(err)
 			if len(msg.problems) == 0 {
@@ -227,24 +237,28 @@ func safeRun[In, Out any](ctx context.Context, d core.Deps, op core.Op[In, Out],
 // times, through the same Files seam core reads: domainforge.yaml, the
 // glossary, the requirements and contexts/ (never the rest of the
 // directory, which may be a whole repository). It changes when anything
-// edits the project, which is how the TUI notices changes made on disk.
-func fingerprint(d core.Deps) string {
+// edits the project, which is how the TUI notices changes made on disk;
+// the per-file stamps tell whether the file an edit form edits changed.
+func fingerprint(d core.Deps) (string, map[string]string) {
+	each := map[string]string{}
 	if d.Files == nil {
-		return ""
+		return "", each
 	}
 	files, err := d.Files()
 	if err != nil {
-		return ""
+		return "", each
 	}
 	h := fnv.New64a()
 	stat := func(p string) {
 		if info, err := fs.Stat(files, p); err == nil && !info.IsDir() {
-			_, _ = fmt.Fprintf(h, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
+			one := fmt.Sprintf("%d %d", info.Size(), info.ModTime().UnixNano())
+			each[p] = one
+			_, _ = fmt.Fprintf(h, "%s %s\n", p, one)
 		}
 	}
 	stat(model.ProjectFile)
 	if _, err := fs.Stat(files, model.ProjectFile); err != nil {
-		return fmt.Sprintf("%016x", h.Sum64()) // not a project: only its file matters
+		return fmt.Sprintf("%016x", h.Sum64()), each // not a project: only its file matters
 	}
 	stat(model.GlossaryFile)
 	stat(model.RequirementsFile)
@@ -261,18 +275,21 @@ func fingerprint(d core.Deps) string {
 		}
 		return nil
 	})
-	return fmt.Sprintf("%016x", h.Sum64())
+	return fmt.Sprintf("%016x", h.Sum64()), each
 }
 
-type stampMsg struct{ stamp string }
+type stampMsg struct {
+	stamp string
+	files map[string]string
+}
 
 // pollCmd fingerprints the project off the Update loop.
 func (m *Model) pollCmd() tea.Cmd {
 	d, ex := m.o.Deps, m.exec
 	return func() tea.Msg {
-		var s string
-		ex.do(func() { s = fingerprint(d) })
-		return stampMsg{stamp: s}
+		var msg stampMsg
+		ex.do(func() { msg.stamp, msg.files = fingerprint(d) })
+		return msg
 	}
 }
 

@@ -1,19 +1,19 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ Ordering                           10 ││ Ordering  bounded context · 10 objects               Overview  Context map │
-│  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
+│▸ Ordering                           10 ││ Ordering  bounded context · 10 objects                                     │
+│  Payments                            1 ││  Overview   Context map                                                    │
+│                                        ││────────────────────────────────────────────────────────────────────────────│
 │                                        ││ Taking and tracking customer orders.                                       │
 │                                        ││                                                                            │
 │                                        ││ Objects                                                                    │
-│                                        ││   ◆ 2 Aggregate root                                                       │
-╰────────────────────────────────────────╯│   ● 1 Entity                                                               │
-╭─ [2] Objects · Ordering ───────── 1/10 ╮│   ○ 1 Value object                                                         │
-│▸ ◆ Customer                      ⇄  AR ││   ↯ 6 Domain event                                                         │
-│  ○ Money                         ⇄  VO ││                                                                            │
-│  ↯ OrderCancelled                   EV ││ Relations                                                                  │
-│  ↯ OrderDelivered                   EV ││   Ordering → Payments  customer_supplier downstream                        │
-│  ● OrderLine                     ⇄   E ││                                                                            │
+╰────────────────────────────────────────╯│   ◆ 2 Aggregate root                                                       │
+╭─ [2] Objects · Ordering ───────── 1/10 ╮│   ● 1 Entity                                                               │
+│▸ ◆ Customer                      ⇄  AR ││   ○ 1 Value object                                                         │
+│  ○ Money                         ⇄  VO ││   ↯ 6 Domain event                                                         │
+│  ↯ OrderCancelled                   EV ││                                                                            │
+│  ↯ OrderDelivered                   EV ││ Relations                                                                  │
+│  ● OrderLine                     ⇄   E ││   Ordering → Payments  customer_supplier downstream                        │
 │  ↯ OrderPlaced                      EV ││                                                                            │
 │  ↯ OrderRefunded                    EV ││                                                                            │
 │  ↯ OrderShipped                     EV ││                                                                            │

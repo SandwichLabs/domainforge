@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering             10 ││ Ordering  bounded context · 10 objects           │
+│  Payments              1 ││  Info   Map                                      │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] Objects · Or…─ 1/10 ╮│ Taking and tracking customer orders.             │
+│▸╭─ Problems  ⚠ 0  ✖ 0 ─────────────────────────────────────────────────────╮ │
+│ │ validate  enter goes to the element · . applies a quick fix              │ │
+│ │▸ ⚠ model.example  contexts/ordering/objects/order.yaml:12 (Order.total)  │ │
+│ │     a long message that has to wrap inside the problems box rather than  │ │
+│ │     being cut off at its edge, so all of it can be read word word word   │ │
+│ │     word word word word word word word word word word word word word     │ │
+╰─│     word word word word                                                  │ │
+╭─│     fix: domainforge object field edit Ordering.Order.total --custom     │ │
+│▸╰──────────────────────────────────────────────────────────────────────────╯…│
+│  Customer        used 2× ││                                                  │
+│  Payment         used 1× ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [4] Requirements ── 1/2 ╮│                                                  │
+│▸ REQ-001 Place an ord… ~ ││                                                  │
+│  REQ-002 Pay for an o… · ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   j/k select  enter go to  . quick fix  esc close               ? help 

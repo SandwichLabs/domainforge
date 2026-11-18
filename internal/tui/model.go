@@ -96,6 +96,10 @@ type Options struct {
 	Getenv func(string) string
 	// Context bounds every operation; nil is context.Background.
 	Context context.Context
+	// ProjectFlag, when set, is appended to every logged command as
+	// --project: the TUI was opened on a directory other than the current
+	// one.
+	ProjectFlag string
 }
 
 // GitInfo is the header's git state.
@@ -108,8 +112,12 @@ type GitInfo struct {
 type listState struct {
 	cursor, offset int
 	filter         string
-	sel            string // the selected item's name, kept across reloads
+	sel            selection // the selected item, kept across reloads
 }
+
+// selection names a selected element by identity (its URI fragment) and
+// by name, so it survives reloads, renames and other elements appearing.
+type selection struct{ id, name string }
 
 // Model is the TUI's state. It is a tea.Model.
 type Model struct {
@@ -133,6 +141,7 @@ type Model struct {
 	scroll   int // the main pane's scroll, for text tabs
 	fieldRow int
 	fieldCol int
+	fieldSel selection // the field under the cursor, kept across reloads
 
 	screen  int
 	logPref int // 0 by size, 1 shown, 2 hidden
@@ -151,6 +160,7 @@ type Model struct {
 	confirm   *confirmBox
 	overlay   int
 	ovScroll  int
+	ovCursor  int // the problems overlay's selected problem
 	filtering bool
 
 	pendingG  bool
@@ -160,7 +170,11 @@ type Model struct {
 	toast    string
 	toastSeq int
 
-	busy     int
+	busy     int  // writes and dry runs in flight
+	quitting bool // q was pressed while busy: quit when they finish
+	nextID   int  // ids for forms and dialogs
+	owned    bool // while a result's callbacks run: the form is the one it was for
+	disk     map[string]string
 	banner   bool
 	opProbs  []contract.Problem // the last write's problems
 	opFailed bool
@@ -216,7 +230,7 @@ func New(o Options) *Model {
 		ctx = context.Background()
 	}
 	m := &Model{
-		o: o, ctx: ctx, exec: &executor{}, keys: newKeymap(),
+		o: o, ctx: ctx, exec: &executor{}, disk: map[string]string{},
 		themeName: o.Theme, dark: true,
 		tabs: map[string]int{kindObject: 1}, details: map[string]detail{}, pending: map[string]bool{},
 		ws: wsDomain, lastList: pContexts,
@@ -232,6 +246,7 @@ func New(o Options) *Model {
 		m.g = asciiGlyphs
 	}
 	m.applyTheme()
+	m.keys = newKeymap(m.g)
 	return m
 }
 
@@ -272,9 +287,12 @@ type (
 	toastMsg    struct{ seq int }
 	whichMsg    struct{ seq int }
 	editorMsg   struct {
-		err  error
-		then func(m *Model) tea.Cmd
+		err     error
+		then    func(m *Model) tea.Cmd
+		cleanup func()
 	}
+	// quitMsg asks to quit (a signal): like q, it waits for writes.
+	quitMsg struct{}
 )
 
 // spin starts the spinner if it is not running.
@@ -288,8 +306,36 @@ func (m *Model) spin() tea.Cmd {
 
 func (m *Model) working() bool { return m.loading || m.busy > 0 || len(m.pending) > 0 }
 
-// Update handles one message.
+// Update handles one message, then lays the frame out (panel rectangles,
+// scroll offsets), so View only draws.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	_, cmd := m.update(msg)
+	m.adopt()
+	if m.w > 0 && m.h > 0 {
+		m.frame()
+	}
+	return m, cmd
+}
+
+// adopt gives a newly opened form or dialog its id (the results of the
+// operation it starts close or annotate that one only) and, for an edit,
+// the stamp of the file it edits, to notice it changing on disk.
+func (m *Model) adopt() {
+	if f := m.form; f != nil && f.id == 0 {
+		m.nextID++
+		f.id = m.nextID
+		if !f.create {
+			f.watch = m.selFile()
+			f.watchStamp = m.disk[f.watch]
+		}
+	}
+	if c := m.confirm; c != nil && c.id == 0 {
+		m.nextID++
+		c.id = m.nextID
+	}
+}
+
+func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -322,7 +368,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pollTickMsg:
 		return m, tea.Batch(m.pollCmd(), m.o.Tick(pollEvery, pollTickMsg{}))
 	case stampMsg:
+		m.disk = msg.files
 		return m, m.onStamp(msg.stamp)
+	case quitMsg:
+		return m, m.quit()
 	case spinMsg:
 		m.spinFrame++
 		if m.working() {
@@ -341,6 +390,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case editorMsg:
+		if msg.err != nil && msg.cleanup != nil {
+			msg.cleanup()
+		}
 		if msg.err != nil {
 			m.fail([]contract.Problem{{Code: "editor.failed", Severity: contract.SeverityError, Message: "the editor failed: " + msg.err.Error()}})
 			return m, m.loadCmd()
@@ -353,7 +405,10 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		if m.form != nil {
 			m.form.paste(msg.Content)
 		} else if m.filtering && m.focus != focusMain {
-			m.lists[m.focus].filter += msg.Content
+			ls := &m.lists[m.focus]
+			ls.filter += oneLine(msg.Content)
+			ls.cursor, ls.offset = 0, 0
+			return m, m.selectionChanged()
 		}
 		return m, nil
 	case tea.MouseClickMsg:
@@ -373,6 +428,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 	}
 	m.loading = false
 	m.snap = s
+	m.disk = s.files
 	m.details = map[string]detail{}
 	m.pending = map[string]bool{}
 	m.banner = false
@@ -400,6 +456,8 @@ func (m *Model) onStamp(stamp string) tea.Cmd {
 }
 
 // onOpDone handles a write's outcome: log it, show its problems, reload.
+// Its callbacks may touch the open form only if it is the form the
+// operation was started from (m.owned).
 func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 	m.busy = max(m.busy-1, 0)
 	if !msg.quiet {
@@ -408,21 +466,28 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 			m.log = m.log[len(m.log)-50:]
 		}
 	}
-	if msg.stamp != "" {
+	if m.quitting && m.busy == 0 {
+		return tea.Quit
+	}
+	m.owned = msg.formID != 0 && m.form != nil && m.form.id == msg.formID
+	defer func() { m.owned = false }()
+	reload := !msg.failed && !msg.quiet
+	if reload && msg.stamp != "" {
+		// A reload follows, so the files as written are the baseline.
 		m.snap.stamp = msg.stamp
 	}
 	if msg.failed {
 		if msg.fail != nil {
 			if handled, cmd := msg.fail(m, msg.problems); handled {
-				return cmd
+				return tea.Batch(cmd, m.stampCheck(msg.stamp))
 			}
 		}
-		if m.form != nil {
+		if m.owned {
 			m.form.busy = false
 			m.form.err = msg.problems[0].Message
 		}
 		m.fail(msg.problems)
-		return nil
+		return m.stampCheck(msg.stamp)
 	}
 	m.opProbs, m.opFailed = msg.problems, false
 	if msg.totals != nil && !msg.quiet {
@@ -433,9 +498,57 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 		then = msg.then(m)
 	}
 	if msg.quiet {
-		return then // a dry run: nothing changed
+		return tea.Batch(then, m.stampCheck(msg.stamp)) // a dry run: nothing changed
 	}
 	return tea.Batch(then, m.loadCmd(), m.gitCmd())
+}
+
+// stampCheck compares the stamp an operation saw with the snapshot's: a
+// difference is a change made outside, handled as the poll would.
+func (m *Model) stampCheck(stamp string) tea.Cmd {
+	if stamp == "" {
+		return nil
+	}
+	return m.onStamp(stamp)
+}
+
+// closeForm closes the form a result was for (and only that one).
+func (m *Model) closeForm() {
+	if m.owned {
+		m.form = nil
+	}
+}
+
+// quit quits now, or once the writes in flight finish.
+func (m *Model) quit() tea.Cmd {
+	if m.busy == 0 || m.quitting {
+		return tea.Quit // a second request does not wait
+	}
+	m.quitting = true
+	return nil
+}
+
+// mutating reports whether k would start a write or open a form or a
+// dialog: while one is in flight such keys wait (busy rule).
+func (m *Model) mutating(k tea.KeyPressMsg) bool {
+	s := k.String()
+	switch {
+	case m.confirm != nil:
+		return s == "enter"
+	case m.form != nil:
+		return s == "enter" && (m.form.row || m.form.cur == len(m.form.fields)-1)
+	case m.overlay == overlayProblems:
+		return s == "."
+	case m.overlay != overlayNone || m.filtering || m.pendingG:
+		return false
+	}
+	switch s {
+	case "n", "e", "E", "d", "r", "m", "L", ".", "space":
+		return true
+	case "enter":
+		return m.inFields()
+	}
+	return false
 }
 
 // fail shows a failed command's problems; they stay until the next
@@ -446,7 +559,7 @@ func (m *Model) fail(ps []contract.Problem) {
 
 // say shows a toast for three seconds: success and info only.
 func (m *Model) say(s string) tea.Cmd {
-	m.toast = s
+	m.toast = m.g.text(oneLine(s))
 	m.toastSeq++
 	return m.o.Tick(toastFor, toastMsg{seq: m.toastSeq})
 }
@@ -468,8 +581,21 @@ func (m *Model) mode() string {
 // and the filter come first, so typing never fires a global key.
 func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	s := k.String()
-	if s == "ctrl+c" {
-		return tea.Quit
+	switch s {
+	case "ctrl+c":
+		return m.quit()
+	case "ctrl+z":
+		return tea.Suspend
+	}
+	if m.quitting {
+		return nil // only another ctrl+c or q
+	}
+	if m.busy > 0 && m.mutating(k) {
+		return m.say("Busy " + m.g.dash + " finishing" + m.g.ellipsis)
+	}
+	if m.banner && m.form != nil && s == "ctrl+l" {
+		m.form = nil // the user chose the disk's version over the form
+		return tea.Batch(m.loadCmd(), m.gitCmd())
 	}
 	switch {
 	case m.confirm != nil:
@@ -477,6 +603,9 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	case m.overlay != overlayNone:
 		return m.overlayKey(k)
 	case m.form != nil:
+		if cmd, ok := m.guardOverwrite(k); ok {
+			return cmd
+		}
 		cmd, done := m.form.handle(m, k)
 		if done {
 			m.form = nil
@@ -490,12 +619,12 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	km := m.keys
 	switch {
 	case key.Matches(k, km.Quit):
-		return tea.Quit
+		return m.quit()
 	case key.Matches(k, km.Help):
 		m.overlay, m.ovScroll = overlayHelp, 0
 		return nil
 	case key.Matches(k, km.Problems):
-		m.overlay, m.ovScroll = overlayProblems, 0
+		m.overlay, m.ovScroll, m.ovCursor = overlayProblems, 0, 0
 		return nil
 	case key.Matches(k, km.Log):
 		if m.logShown() {
@@ -550,13 +679,10 @@ var goToHelp = [][2]string{{"p", "Projects"}, {"d", "Domain"}, {"s", "Schema"}, 
 func (m *Model) confirmKey(k tea.KeyPressMsg) tea.Cmd {
 	c := m.confirm
 	switch k.String() {
-	case "esc", "n", "q":
+	case "esc", "n":
 		m.confirm = nil
 	case "tab", "shift+tab", "left", "right", "h", "l":
 		c.yes = !c.yes
-	case "y":
-		m.confirm = nil
-		return c.run(m)
 	case "enter":
 		m.confirm = nil
 		if c.yes {
@@ -567,6 +693,11 @@ func (m *Model) confirmKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) overlayKey(k tea.KeyPressMsg) tea.Cmd {
+	if m.overlay == overlayProblems {
+		if cmd, ok := m.problemsKey(k); ok {
+			return cmd
+		}
+	}
 	switch k.String() {
 	case "esc", "q", "?", "!", "enter":
 		m.overlay = overlayNone
@@ -624,9 +755,9 @@ func (m *Model) logShown() bool {
 func (m *Model) single() bool { return m.w < 80 || m.h < 24 }
 
 // runEditor hands the terminal to the editor, then runs then (or
-// reloads).
-func (m *Model) runEditor(c *exec.Cmd, then func(m *Model) tea.Cmd) tea.Cmd {
-	return m.o.Exec(c, func(err error) tea.Msg { return editorMsg{err: err, then: then} })
+// reloads); cleanup runs when the editor fails.
+func (m *Model) runEditor(c *exec.Cmd, then func(m *Model) tea.Cmd, cleanup func()) tea.Cmd {
+	return m.o.Exec(c, func(err error) tea.Msg { return editorMsg{err: err, then: then, cleanup: cleanup} })
 }
 
 func (m *Model) projectsKey(k tea.KeyPressMsg) tea.Cmd {

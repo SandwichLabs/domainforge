@@ -34,9 +34,10 @@ func Line(args []string) string {
 }
 
 // Quote returns s as one shell word: unchanged when it holds only characters
-// no shell treats specially, else in single quotes.
+// no shell treats specially, else in single quotes. A leading = is quoted
+// too (zsh expands =cmd to a path).
 func Quote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool { return !safe(r) }) < 0 {
+	if s != "" && !strings.HasPrefix(s, "=") && strings.IndexFunc(s, func(r rune) bool { return !safe(r) }) < 0 {
 		return s
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"

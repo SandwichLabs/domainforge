@@ -7,6 +7,8 @@ import (
 	"testing"
 
 	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
 // The golden frames are the rendered view with ANSI stripped (one keeps
@@ -20,14 +22,16 @@ func orderFields(h *harness) {
 	require.Equal(h.t, "Fields", h.m.curTabName())
 }
 
-func TestGolden_Frames(t *testing.T) {
-	cases := []struct {
-		name    string
-		project string
-		w, h    int
-		opts    []opt
-		drive   func(h *harness)
-	}{
+type goldenCase struct {
+	name    string
+	project string
+	w, h    int
+	opts    []opt
+	drive   func(h *harness)
+}
+
+func goldenCases() []goldenCase {
+	return []goldenCase{
 		{"empty_project_120x36", "", 120, 36, nil, func(*harness) {}},
 		{"empty_project_80x24", "", 80, 24, nil, func(*harness) {}},
 		{"init_form_80x24", "", 80, 24, nil, func(h *harness) { h.press("n"); h.typ("Shop") }},
@@ -82,12 +86,59 @@ func TestGolden_Frames(t *testing.T) {
 			h.press("g")
 			h.send(whichMsg{seq: h.m.gSeq})
 		}},
+		{"banner_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			h.press("3", "n")
+			addTerm(h.t, h, "Basket")
+			h.send(pollTickMsg{})
+		}},
+		{"toast_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			orderFields(h)
+			h.press("n")
+			h.typ("notes")
+			h.press("tab")
+			h.typ("text")
+			h.press("enter")
+		}},
+		{"problems_long_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			h.m.snap.problems = append(h.m.snap.problems, contract.Problem{
+				Code: "model.example", Severity: contract.SeverityWarning,
+				Message:  "a long message that has to wrap inside the problems box rather than being cut off at its edge, so all of it can be read " + strings.Repeat("word ", 20),
+				Location: "contexts/ordering/objects/order.yaml:12 (Order.total)", Hint: "domainforge object field edit Ordering.Order.total --custom",
+			})
+			h.press("!", ">")
+		}},
+		{"log_multiline_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.selectObject("Ordering", "Customer")
+			h.text = "A person who buys.\nSecond line of the description, long enough to need the log to wrap it onto another line."
+			h.press("E")
+			h.send(toastMsg{seq: h.m.toastSeq})
+		}},
+		{"coverage_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("4", "enter", "]", "]") }},
 	}
-	for _, tc := range cases {
+}
+
+func TestGolden_Frames(t *testing.T) {
+	for _, tc := range goldenCases() {
 		t.Run(tc.name, func(t *testing.T) {
 			h := newHarness(t, tc.project, tc.w, tc.h, tc.opts...)
 			tc.drive(h)
 			golden(t, tc.name+".txt", h.frame())
+		})
+	}
+}
+
+// ASCII glyphs keep every golden state pure ASCII: nothing the TUI draws
+// itself bypasses the glyph table.
+func TestASCIIGlyphsAreASCII(t *testing.T) {
+	for _, tc := range goldenCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, tc.project, tc.w, tc.h, append(tc.opts, withTheme(ThemeDark, GlyphsASCII))...)
+			tc.drive(h)
+			for i, r := range h.frame() {
+				if r > 0x7e || (r < 0x20 && r != '\n') {
+					t.Fatalf("non-ASCII %q at %d in:\n%s", r, i, h.frame())
+				}
+			}
 		})
 	}
 }
@@ -100,4 +151,9 @@ func TestGolden_DarkThemeEscapes(t *testing.T) {
 	h.frame() // checks the size
 	got := strings.ReplaceAll(h.m.Render(), "\x1b", `\e`)
 	golden(t, "checkout_fields_120x36.ansi", got)
+	for _, theme := range []string{ThemeLight, ThemeHighContrast} {
+		h := newHarness(t, "checkout", 80, 24, withTheme(theme, GlyphsUnicode))
+		orderFields(h)
+		golden(t, "checkout_fields_80x24_"+theme+".ansi", strings.ReplaceAll(h.m.Render(), "\x1b", `\e`))
+	}
 }

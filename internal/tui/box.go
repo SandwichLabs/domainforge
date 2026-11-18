@@ -175,13 +175,13 @@ func dialog(st styles, g glyphs, title string, lines []string, w int) []string {
 // pad indents a line by n spaces.
 func pad(n int) string { return strings.Repeat(" ", max(n, 0)) }
 
-// wrap breaks plain or styled text to lines of at most w cells.
+// wrap breaks plain text (cleaned of controls) to lines of at most w cells.
 func wrap(s string, w int) []string {
 	if w <= 0 {
 		return nil
 	}
 	var out []string
-	for _, para := range strings.Split(s, "\n") {
+	for _, para := range strings.Split(clean(s), "\n") {
 		if para == "" {
 			out = append(out, "")
 			continue

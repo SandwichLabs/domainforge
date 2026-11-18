@@ -1,18 +1,18 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ Ordering                           10 ││ Order  ◆ AR  ⇄ schema:Order           Info  Fields  Rels  Life  Trace  Src │
-│  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ Field            Type             Req  Card  schema.org              Rules │
-╭─ [2] Objects · Ordering ───────── 9/10 ╮│ ────────────────────────────────────────────────────────────────────────── │
-│  ◆ Customer                      ⇄  AR ││ id               uuid             id   1     —                           — │
-│  ○ Money                         ⇄  VO ││ customer         → Customer       ✓    1     customer                    — │
-│  ↯ OrderCancelled                   EV ││ lines            OrderLine        ✓    1..*  orderedItem                 — │
-│  ↯ OrderDelivered                   EV ││ total            Money                 0..1  — custom                    — │
-│  ● OrderLine                     ⇄   E ││ status           string                0..1  orderStatus             → FSM │
-│  ↯ OrderPlaced                      EV ││ placedAt         datetime              0..1  orderDate                   — │
-│  ↯ OrderRefunded                    EV ││ + add field (n)                                                            │
-│  ↯ OrderShipped                     EV ││                                                                            │
+│▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Trace   Source                │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Objects · Ordering ───────── 9/10 ╮│ Field            Type             Req  Card  schema.org              Rules │
+│  ◆ Customer                      ⇄  AR ││ ────────────────────────────────────────────────────────────────────────── │
+│  ○ Money                         ⇄  VO ││ id               uuid             id   1     —                           — │
+│  ↯ OrderCancelled                   EV ││ customer         → Customer       ✓    1     customer                    — │
+│  ↯ OrderDelivered                   EV ││ lines            OrderLine        ✓    1..*  orderedItem                 — │
+│  ● OrderLine                     ⇄   E ││ total            Money                 0..1  — custom                    — │
+│  ↯ OrderPlaced                      EV ││ status           string                0..1  orderStatus             → FSM │
+│  ↯ OrderRefunded                    EV ││ placedAt         datetime              0..1  orderDate                   — │
+│  ↯ OrderShipped                     EV ││ + add field (n)                                                            │
 │▸ ◆ Order                         ⇄  AR ││                                                                            │
 │  ↯ PaymentReceived                  EV ││                                                                            │
 │                                        ││                                                                            │

@@ -23,7 +23,7 @@ func (in *input) String() string { return string(in.val) }
 func (in *input) set(s string) { in.val = []rune(s); in.pos = len(in.val) }
 
 func (in *input) insert(s string) {
-	s = strings.NewReplacer("\r\n", " ", "\n", " ", "\t", " ").Replace(s)
+	s = oneLine(strings.NewReplacer("\r\n", " ", "\n", " ", "\t", " ").Replace(s))
 	r := []rune(s)
 	in.val = append(in.val[:in.pos], append(r, in.val[in.pos:]...)...)
 	in.pos += len(r)
@@ -89,7 +89,7 @@ func (in *input) view(st styles, focused bool, w int) string {
 		vis = vis[:w]
 	}
 	if !focused {
-		return fit(st.text.Render(string(vis)), w, "")
+		return fit(st.text.Render(oneLine(string(vis))), w, "")
 	}
 	c := in.pos - start
 	before := string(vis[:min(c, len(vis))])
@@ -155,16 +155,23 @@ func (f *formField) value() string {
 // enter advances and commits on the last field, tab and shift+tab move,
 // esc cancels.
 type form struct {
-	title  string
-	fields []*formField
-	cur    int
-	row    bool // drawn as a table row (new field) or one cell (cell edit)
-	rowIdx int  // the edited row, for a cell edit; -1 for a new row
-	col    int  // the edited column, for a cell edit
-	err    string
-	busy   bool
-	hint   string
-	submit func(m *Model, vals []string) tea.Cmd
+	id     int  // set when it opens (Model.adopt)
+	create bool // it adds an element (no file to watch, "enter create")
+	// watch is the file the form edits and watchStamp its stamp when the
+	// form opened: submitting after it changed on disk asks first.
+	watch       string
+	watchStamp  string
+	overwriteOK bool
+	title       string
+	fields      []*formField
+	cur         int
+	row         bool // drawn as a table row (new field) or one cell (cell edit)
+	rowIdx      int  // the edited row, for a cell edit; -1 for a new row
+	col         int  // the edited column, for a cell edit
+	err         string
+	busy        bool
+	hint        string
+	submit      func(m *Model, vals []string) tea.Cmd
 }
 
 func (f *form) field() *formField { return f.fields[f.cur] }
@@ -193,9 +200,19 @@ func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 		f.move(-1)
 		return nil, false
 	case "enter":
+		if fl := f.field(); fl.choices != nil && fl.value() == "" {
+			f.err = "pick one of the choices (type to filter, " + m.g.updown + " to move)"
+			return nil, false
+		}
 		if f.cur < len(f.fields)-1 && !f.row {
 			f.move(1)
 			return nil, false
+		}
+		for _, fl := range f.fields {
+			if fl.choices != nil && fl.value() == "" {
+				f.err = fl.label + ": pick one of the choices"
+				return nil, false
+			}
 		}
 		f.err, f.busy = "", true
 		return f.submit(m, f.values()), false
@@ -285,7 +302,7 @@ func (f *form) render(st styles, g glyphs, w int) []string {
 	for _, fl := range f.fields {
 		lw = max(lw, width(fl.label))
 	}
-	lines := []string{st.bold.Render(f.title), ""}
+	lines := []string{st.bold.Render(oneLine(f.title)), ""}
 	for i, fl := range f.fields {
 		focused := i == f.cur
 		label := st.muted.Render(fit(fl.label, lw, ""))
@@ -299,21 +316,29 @@ func (f *form) render(st styles, g glyphs, w int) []string {
 	}
 	lines = append(lines, "")
 	if f.err != "" {
-		for _, l := range wrap(f.err, w-2) {
-			lines = append(lines, st.er.Render(g.errG+" "+l))
+		for i, l := range wrap(f.err, w-2) {
+			lead := g.errG + " "
+			if i > 0 {
+				lead = pad(width(lead))
+			}
+			lines = append(lines, st.er.Render(lead+l))
 		}
 	}
 	hint := f.hint
 	if hint == "" {
-		hint = "enter next · tab/shift+tab move · esc cancel"
+		verb := "save"
+		if f.create {
+			verb = "create"
+		}
+		hint = "enter next " + g.dot + " tab/shift+tab move " + g.dot + " esc cancel"
 		if f.cur == len(f.fields)-1 {
-			hint = "enter create · tab/shift+tab move · esc cancel"
+			hint = "enter " + verb + " " + g.dot + " tab/shift+tab move " + g.dot + " esc cancel"
 		}
 	}
 	if f.busy {
 		hint = "working" + g.ellipsis
 	}
-	return append(lines, st.muted.Render(hint))
+	return append(lines, st.muted.Render(g.text(hint)))
 }
 
 // view draws the field's value.
@@ -338,9 +363,9 @@ func (fl *formField) view(st styles, g glyphs, focused bool, w int) string {
 		}
 		q := ""
 		if fl.in.String() != "" {
-			q = st.muted.Render("  /" + fl.in.String())
+			q = st.muted.Render("  /" + oneLine(fl.in.String()))
 		}
-		return st.accent.Render("‹ ") + st.bold.Render(v) + st.accent.Render(" ›") + q
+		return st.accent.Render(g.lchoice+" ") + st.bold.Render(oneLine(v)) + st.accent.Render(" "+g.rchoice) + q
 	}
 	return fl.in.view(st, focused, w)
 }
@@ -363,9 +388,9 @@ func (fl *formField) extra(st styles, g glyphs, indent, w int) []string {
 	parts := make([]string, 0, len(opts))
 	for i, o := range opts {
 		if i == cur {
-			parts = append(parts, st.activeTab.Render(o))
+			parts = append(parts, st.activeTab.Render(oneLine(o)))
 		} else {
-			parts = append(parts, st.muted.Render(o))
+			parts = append(parts, st.muted.Render(oneLine(o)))
 		}
 	}
 	line := strings.Join(parts, st.muted.Render(" "+g.dot+" "))
@@ -375,6 +400,7 @@ func (fl *formField) extra(st styles, g glyphs, indent, w int) []string {
 // confirmBox is the confirm dialog: small, centered, naming the
 // consequence, defaulting to Cancel.
 type confirmBox struct {
+	id     int
 	title  string
 	lines  []string
 	action string // the confirm button: Delete
@@ -394,7 +420,7 @@ func (c *confirmBox) render(st styles, g glyphs, maxW int) []string {
 	} else {
 		cancel, act = st.activeTab.Render(cancel), st.er.Render(act)
 	}
-	body = append(body, "", cancel+"  "+act, st.muted.Render("tab switch · enter choose · esc cancel"))
+	body = append(body, "", cancel+"  "+act, st.muted.Render("tab switch "+g.dot+" enter choose "+g.dot+" esc cancel"))
 	lines := make([]string, 0, len(body))
 	for _, l := range body {
 		lines = append(lines, " "+l)

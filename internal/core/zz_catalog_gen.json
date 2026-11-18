@@ -1900,15 +1900,28 @@
     {
       "name": "term.list",
       "command": "term list",
-      "usage": "domainforge term list",
+      "usage": "domainforge term list [flags]",
       "tool": null,
-      "summary": "List the glossary",
+      "summary": "List the glossary, optionally with where each term is used",
       "read_only": true,
       "destructive": false,
       "args": [],
-      "flags": [],
+      "flags": [
+        {
+          "name": "usage",
+          "property": "usage",
+          "type": "bool",
+          "usage": "also report, per term, the objects and fields named like it or a synonym, and those named like a forbidden word (usage), in one read"
+        }
+      ],
       "input_schema": {
         "type": "object",
+        "properties": {
+          "usage": {
+            "type": "boolean",
+            "description": "also report, per term, the objects and fields named like it or a synonym, and those named like a forbidden word (usage), in one read"
+          }
+        },
         "additionalProperties": false
       },
       "output_type": "TermListOut"
@@ -9367,6 +9380,48 @@
             "additionalProperties": false
           },
           "description": "every term, in glossary order"
+        },
+        "usage": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "term": {
+                "type": "string",
+                "description": "the term"
+              },
+              "used_by": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "objects and fields named like the term or one of its synonyms (case-insensitive)"
+              },
+              "forbidden_uses": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "objects and fields named like one of its forbidden words"
+              }
+            },
+            "required": [
+              "term",
+              "used_by",
+              "forbidden_uses"
+            ],
+            "additionalProperties": false
+          },
+          "description": "with usage: where each term is used, in glossary order"
         }
       },
       "required": [

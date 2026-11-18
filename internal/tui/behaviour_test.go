@@ -121,7 +121,9 @@ func TestDeleteAFieldFromTheTable(t *testing.T) {
 	orderFields(h)
 	h.press(">", "d")
 	require.NotNil(t, h.m.confirm)
-	h.press("y")
+	h.press("y") // no shortcut: y does nothing in the dialog
+	require.NotNil(t, h.m.confirm)
+	h.press("tab", "enter")
 	assert.NotContains(t, h.read("contexts/ordering/objects/order.yaml"), "placedAt")
 	assert.Equal(t, "domainforge object field rm Ordering.Order.placedAt --yes", h.lastLog())
 }
@@ -330,7 +332,7 @@ func TestChangesOnDiskReloadOrWarn(t *testing.T) {
 	h.send(pollTickMsg{})
 	assert.True(t, h.m.banner, "an edit in progress gets a banner instead")
 	assert.NotContains(t, h.m.names(pTerms), "Cart")
-	assert.Contains(t, h.frame(), "changed on disk")
+	assert.Contains(t, h.frame(), "Changed on disk · ctrl+l reloads (drops the form)")
 	h.press("esc", "R")
 	assert.Contains(t, h.m.names(pTerms), "Cart")
 	assert.False(t, h.m.banner)
@@ -421,6 +423,7 @@ func TestGuardrailsShowOnTheObject(t *testing.T) {
 	require.NotNil(t, o)
 	require.Equal(t, "Basket", o.Name)
 	assert.Positive(t, h.m.snap.warnings, "the header counts the warning")
+	h.send(toastMsg{seq: h.m.toastSeq})
 	f := h.frame()
 	assert.Contains(t, f, "⚠ forbidden synonym", "the Language panel marks the term")
 	assert.Contains(t, f, "press r to rename it", "the object's strip offers the fix")
@@ -466,4 +469,24 @@ func TestRandomInputNeverCrashes(t *testing.T) {
 			}
 		})
 	}
+}
+
+// Opened on another directory, the log's commands carry --project.
+func TestLogCarriesTheProjectFlag(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36, func(o *Options) { o.ProjectFlag = "../shop" })
+	orderFields(h)
+	h.press(">", ".")
+	assert.Equal(t, "domainforge object field edit Ordering.Order.placedAt --custom --project ../shop", h.lastLog())
+}
+
+// Picker fields refuse to submit nothing.
+func TestPickerNeedsAChoice(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.selectObject("Ordering", "Customer")
+	h.press("m")
+	h.typ("zzz") // matches no context
+	h.press("enter")
+	require.NotNil(t, h.m.form)
+	assert.Contains(t, h.m.form.err, "pick one")
+	assert.Empty(t, h.m.log)
 }

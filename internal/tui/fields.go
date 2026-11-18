@@ -31,9 +31,8 @@ func (m *Model) newFieldRow() tea.Cmd {
 	}, hint: "tab next cell · ↑↓ pick a type · space toggles Req · enter add · esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
 			in := core.FieldAddIn{Object: ref, Name: v[0], Type: v[1], Required: v[2] == "true"}
-			n := len(o.Fields)
 			return runOp(m, core.ObjectFieldAdd(), in, opSpec[core.EditOut]{
-				then: m.edited("Added field "+v[0], func(m *Model) { m.fieldRow = n }),
+				then: m.edited("Added field "+v[0], func(m *Model) { m.fieldSel = selection{name: v[0]} }),
 				fail: formFail,
 			})
 		}}
@@ -152,7 +151,7 @@ func (m *Model) moveObject() tea.Cmd {
 			}
 			return runOp(m, core.ObjectMv(), core.ObjectMvIn{Object: ref, Context: v[0]}, opSpec[core.EditOut]{
 				then: m.edited("Moved "+ref+" to "+v[0], func(m *Model) {
-					m.lists[pContexts].sel, m.lists[pObjects].sel = v[0], o.Name
+					m.lists[pContexts].sel, m.lists[pObjects].sel.name = selection{name: v[0]}, o.Name
 				}),
 				fail: formFail,
 			})
@@ -210,12 +209,12 @@ func (m *Model) linkReq() tea.Cmd {
 
 // initForm creates a project here (the Projects landing).
 func (m *Model) initForm() *form {
-	return &form{title: "New project", fields: []*formField{textField("Name", ""), textField("Namespace", "")},
+	return &form{create: true, title: "New project", fields: []*formField{textField("Name", ""), textField("Namespace", "")},
 		hint: "namespace is optional (com.example.<name>) · enter create · esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
 			return runOp(m, core.Init(), core.InitIn{Name: v[0], Namespace: v[1]}, opSpec[core.InitOut]{
 				then: func(m *Model, _ core.InitOut) tea.Cmd {
-					m.form = nil
+					m.closeForm()
 					m.ws, m.focus, m.lastList = wsDomain, pContexts, pContexts
 					return m.say(m.g.check + " Created project " + v[0])
 				},

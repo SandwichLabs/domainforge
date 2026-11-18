@@ -30,7 +30,7 @@ var tabsFor = map[string][]string{
 	kindContext: {"Overview", "Context map"},
 	kindObject:  {"Overview", "Fields", "Relations", "Lifecycle", "Trace", "Source"},
 	kindTerm:    {"Definition", "Usage"},
-	kindReq:     {"Body", "Links"},
+	kindReq:     {"Body", "Links", "Coverage"},
 }
 
 // Short tab labels, for 80-119 columns.
@@ -218,23 +218,95 @@ func (m *Model) curTabName() string {
 	return tabsFor[k][m.curTab()]
 }
 
-// restoreSelection puts each cursor back on the item it was on, by name,
-// after a reload.
+// fragment is the identity part of a meta URI (after #), or "".
+func fragment(meta *model.DocMeta) string {
+	if meta == nil {
+		return ""
+	}
+	if _, f, ok := strings.Cut(meta.URI, "#"); ok {
+		return f
+	}
+	return ""
+}
+
+// sels returns a list's items as selections, in order.
+func (m *Model) sels(p int) []selection {
+	var out []selection
+	switch p {
+	case pContexts:
+		for _, c := range m.contextList() {
+			out = append(out, selection{fragment(c.Meta), c.Name})
+		}
+	case pObjects:
+		for _, o := range m.objectList() {
+			out = append(out, selection{fragment(o.Meta), o.Name})
+		}
+	case pTerms:
+		for _, t := range m.termList() {
+			out = append(out, selection{fragment(t.Meta), t.Name})
+		}
+	case pReqs:
+		for _, q := range m.reqList() {
+			out = append(out, selection{q.ID, q.ID})
+		}
+	}
+	return out
+}
+
+// find returns the index of sel in xs: by identity first, then by name.
+func find(xs []selection, sel selection) int {
+	if sel.id != "" {
+		if i := slices.IndexFunc(xs, func(x selection) bool { return x.id == sel.id }); i >= 0 {
+			return i
+		}
+	}
+	if sel.name != "" {
+		return slices.IndexFunc(xs, func(x selection) bool { return x.name == sel.name })
+	}
+	return -1
+}
+
+func (m *Model) fieldSels() []selection {
+	_, o := m.selObject()
+	if o == nil {
+		return nil
+	}
+	out := make([]selection, 0, len(o.Fields))
+	for _, f := range o.Fields {
+		out = append(out, selection{fragment(f.Meta), f.Name})
+	}
+	return out
+}
+
+// syncField records the field under the cursor.
+func (m *Model) syncField() {
+	fs := m.fieldSels()
+	m.fieldRow = min(max(m.fieldRow, 0), max(len(fs)-1, 0))
+	m.fieldSel = selection{}
+	if len(fs) > 0 {
+		m.fieldSel = fs[m.fieldRow]
+	}
+}
+
+// restoreSelection puts each cursor back on the element it was on, by
+// identity (then name), after a reload: other elements appearing or a
+// rename do not move it.
 func (m *Model) restoreSelection() {
 	for p := range m.lists {
 		ls := &m.lists[p]
-		names := m.names(p)
-		if i := slices.Index(names, ls.sel); i >= 0 {
+		xs := m.sels(p)
+		if i := find(xs, ls.sel); i >= 0 {
 			ls.cursor = i
 		}
-		ls.cursor = min(max(ls.cursor, 0), max(len(names)-1, 0))
-		if len(names) > 0 {
-			ls.sel = names[ls.cursor]
+		ls.cursor = min(max(ls.cursor, 0), max(len(xs)-1, 0))
+		if len(xs) > 0 {
+			ls.sel = xs[ls.cursor]
 		}
 	}
-	if _, o := m.selObject(); o != nil {
-		m.fieldRow = min(m.fieldRow, max(len(o.Fields)-1, 0))
+	if i := find(m.fieldSels(), m.fieldSel); i >= 0 {
+		m.fieldRow = i
 	}
+	m.syncField()
 }
 
 // selectionChanged records the selection and loads its detail.
@@ -242,16 +314,17 @@ func (m *Model) selectionChanged() tea.Cmd {
 	prevCtx := m.lists[pContexts].sel
 	for p := range m.lists {
 		ls := &m.lists[p]
-		names := m.names(p)
-		ls.cursor = min(max(ls.cursor, 0), max(len(names)-1, 0))
-		ls.sel = ""
-		if len(names) > 0 {
-			ls.sel = names[ls.cursor]
+		xs := m.sels(p)
+		ls.cursor = min(max(ls.cursor, 0), max(len(xs)-1, 0))
+		ls.sel = selection{}
+		if len(xs) > 0 {
+			ls.sel = xs[ls.cursor]
 		}
 		if p == pContexts && ls.sel != prevCtx {
 			m.lists[pObjects].cursor, m.lists[pObjects].offset = 0, 0
 		}
 	}
+	m.syncField()
 	return m.detailCmd(m.selKey())
 }
 
@@ -378,6 +451,7 @@ func (m *Model) domainKey(k tea.KeyPressMsg) tea.Cmd {
 func (m *Model) mainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	km := m.keys
 	if m.inFields() {
+		defer m.syncField()
 		_, o := m.selObject()
 		n := len(o.Fields)
 		switch k.String() {
@@ -497,7 +571,7 @@ func (m *Model) findSchema() tea.Cmd {
 // selection on the element (by name) through the reload.
 func (m *Model) edited(msg string, sel func(m *Model)) func(m *Model, out core.EditOut) tea.Cmd {
 	return func(m *Model, _ core.EditOut) tea.Cmd {
-		m.form = nil
+		m.closeForm()
 		if sel != nil {
 			sel(m)
 		}
@@ -508,8 +582,8 @@ func (m *Model) edited(msg string, sel func(m *Model)) func(m *Model, out core.E
 // formFail keeps the form open with the operation's message when a write
 // is refused, so the user can correct it.
 func formFail(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
-	if m.form == nil {
-		return false, nil
+	if !m.owned {
+		return false, nil // the form it was for is gone; report it as usual
 	}
 	m.form.busy = false
 	msgs := make([]string, 0, len(ps))
@@ -544,11 +618,11 @@ func (m *Model) newItem() tea.Cmd {
 	}
 	switch p {
 	case pContexts:
-		m.form = &form{title: "New context", fields: []*formField{textField("Name", ""), textField("Description", "")},
+		m.form = &form{create: true, title: "New context", fields: []*formField{textField("Name", ""), textField("Description", "")},
 			submit: func(m *Model, v []string) tea.Cmd {
 				return runOp(m, core.ContextAdd(), core.ContextAddIn{Name: v[0], Description: v[1]}, opSpec[core.EditOut]{
 					then: m.edited("Added context "+v[0], func(m *Model) {
-						m.lists[pContexts].sel, m.lastList, m.focus = v[0], pContexts, pContexts
+						m.lists[pContexts].sel, m.lastList, m.focus = selection{name: v[0]}, pContexts, pContexts
 					}),
 					fail: formFail,
 				})
@@ -558,37 +632,37 @@ func (m *Model) newItem() tea.Cmd {
 		if c == nil {
 			return m.say("Add a context first: press 1, then n")
 		}
-		m.form = &form{title: "New object in " + c.Name, fields: []*formField{
+		m.form = &form{create: true, title: "New object in " + c.Name, fields: []*formField{
 			textField("Name", ""), choiceField("Kind", model.Kinds(), model.KindAggregate),
 			{label: "Aggregate", complete: m.aggregateSuggestions(c)}, textField("Description", ""),
 		}, submit: func(m *Model, v []string) tea.Cmd {
 			in := core.ObjectAddIn{Object: c.Name + "." + v[0], Kind: v[1], Aggregate: v[2], Description: v[3]}
 			return runOp(m, core.ObjectAdd(), in, opSpec[core.EditOut]{
 				then: m.edited("Added "+kindLabel(v[1])+" "+v[0], func(m *Model) {
-					m.lists[pObjects].sel, m.lastList, m.focus = v[0], pObjects, pObjects
+					m.lists[pObjects].sel, m.lastList, m.focus = selection{name: v[0]}, pObjects, pObjects
 				}),
 				fail: formFail,
 			})
 		}}
 	case pTerms:
-		m.form = &form{title: "New term", fields: []*formField{textField("Term", ""), textField("Definition", "")},
+		m.form = &form{create: true, title: "New term", fields: []*formField{textField("Term", ""), textField("Definition", "")},
 			submit: func(m *Model, v []string) tea.Cmd {
 				return runOp(m, core.TermAdd(), core.TermAddIn{Name: v[0], Definition: v[1]}, opSpec[core.EditOut]{
 					then: m.edited("Added term "+v[0], func(m *Model) {
-						m.lists[pTerms].sel, m.lastList, m.focus = v[0], pTerms, pTerms
+						m.lists[pTerms].sel, m.lastList, m.focus = selection{name: v[0]}, pTerms, pTerms
 					}),
 					fail: formFail,
 				})
 			}}
 	case pReqs:
-		m.form = &form{title: "New requirement", fields: []*formField{
+		m.form = &form{create: true, title: "New requirement", fields: []*formField{
 			textField("Title", ""), choiceField("Status", model.RequirementStatuses(), "draft"), textField("Body", ""),
 		}, submit: func(m *Model, v []string) tea.Cmd {
 			return runOp(m, core.ReqAdd(), core.ReqAddIn{Title: v[0], Status: v[1], Body: v[2]}, opSpec[core.EditOut]{
 				then: func(m *Model, out core.EditOut) tea.Cmd {
 					id := strings.TrimPrefix(out.Element, "requirement ")
 					return m.edited("Added "+id, func(m *Model) {
-						m.lists[pReqs].sel, m.lastList, m.focus = id, pReqs, pReqs
+						m.lists[pReqs].sel, m.lastList, m.focus = selection{id, id}, pReqs, pReqs
 					})(m, out)
 				},
 				fail: formFail,
@@ -723,7 +797,9 @@ func (m *Model) editorItem() tea.Cmd {
 }
 
 // editText runs $EDITOR on text and hands the result to apply, unless it
-// is unchanged.
+// is unchanged. Saving it empty when it was not asks first (an editor
+// that failed to save looks the same), and the temporary file goes either
+// way.
 func (m *Model) editText(text string, apply func(m *Model, s string) tea.Cmd) tea.Cmd {
 	c, read, err := m.o.EditText(text)
 	if err != nil {
@@ -737,11 +813,18 @@ func (m *Model) editText(text string, apply func(m *Model, s string) tea.Cmd) te
 			return nil
 		}
 		s = strings.TrimRight(s, "\n")
-		if s == strings.TrimRight(text, "\n") {
+		was := strings.TrimRight(text, "\n")
+		switch {
+		case s == was:
 			return m.say("Unchanged")
+		case strings.TrimSpace(s) == "" && strings.TrimSpace(was) != "":
+			m.confirm = &confirmBox{title: "Clear it?", action: "Clear",
+				lines: []string{"The editor saved an empty text. Clear the text it held?"},
+				run:   func(m *Model) tea.Cmd { return apply(m, "") }}
+			return nil
 		}
 		return apply(m, s)
-	})
+	}, func() { _, _ = read() })
 }
 
 // editObjectFile opens the selected object's file in $EDITOR and reloads.
@@ -750,7 +833,7 @@ func (m *Model) editObjectFile() tea.Cmd {
 	if !ok || d.object == nil {
 		return nil
 	}
-	return m.runEditor(m.o.EditFile(filepath.Join(m.o.Dir, filepath.FromSlash(d.object.File)), 0), nil)
+	return m.runEditor(m.o.EditFile(filepath.Join(m.o.Dir, filepath.FromSlash(d.object.File)), 0), nil, nil)
 }
 
 // editProblemFile opens the file a load error names, at its line.
@@ -760,7 +843,7 @@ func (m *Model) editProblemFile() tea.Cmd {
 		if file == "" {
 			continue
 		}
-		return m.runEditor(m.o.EditFile(filepath.Join(m.o.Dir, filepath.FromSlash(file)), line), nil)
+		return m.runEditor(m.o.EditFile(filepath.Join(m.o.Dir, filepath.FromSlash(file)), line), nil, nil)
 	}
 	return nil
 }
@@ -812,7 +895,7 @@ func (m *Model) renameItem() tea.Cmd {
 }
 
 func (m *Model) renameSpec(ref, name string, p int) opSpec[core.EditOut] {
-	return opSpec[core.EditOut]{then: m.edited("Renamed "+ref+" to "+name, func(m *Model) { m.lists[p].sel = name }), fail: formFail}
+	return opSpec[core.EditOut]{then: m.edited("Renamed "+ref+" to "+name, func(m *Model) { m.lists[p].sel.name = name }), fail: formFail}
 }
 
 // deleteItem asks to delete the selected element, naming what the removal

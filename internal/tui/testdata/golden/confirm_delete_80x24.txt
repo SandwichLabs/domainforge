@@ -1,13 +1,13 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] C╭─ Delete object Ordering.Money? ──────────────────────────────╮───────╮
-│▸ Order│                                                              │ields …│
-╰───────│ Also changes: field Ordering.OrderLine.price, field          │───────│
-╭─ [2] O│ Ordering.OrderPlaced.total, field Ordering.Order.total, and  │ Rules │
-│  ◆ Cus│ 2 more.                                                      │────── │
-│▸ ○ Mon│ It leaves 6 problems:                                        │     — │
+│▸ Order│                                                              │ount   │
+╰───────│ Also changes: field Ordering.OrderLine.price, field          │       │
+╭─ [2] O│ Ordering.OrderPlaced.total, field Ordering.Order.total, and  │───────│
+│  ◆ Cus│ 2 more.                                                      │ Rules │
+│▸ ○ Mon│ It leaves 6 problems:                                        │────── │
 │  ↯ Ord│   ⚠ OrderLine.price: type Money is neither a primitive nor   │     — │
-│  ↯ Ord│ an object in Ordering                                        │       │
+│  ↯ Ord│ an object in Ordering                                        │     — │
 │  ● Ord│   ⚠ OrderPlaced.total: type Money is neither a primitive nor │       │
 │  ↯ Ord│ an object in Ordering                                        │       │
 │  ↯ Ord│   ⚠ Order.total: type Money is neither a primitive nor an    │       │
@@ -21,4 +21,4 @@
 ╭─ [4] R│                                                              │       │
 │▸ REQ-0╰──────────────────────────────────────────────────────────────╯       │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  CONFIRM   tab switch  enter choose  y confirm  esc cancel              ? help 
+  CONFIRM   tab switch  enter choose  esc cancel                         ? help 

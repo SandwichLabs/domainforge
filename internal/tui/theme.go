@@ -139,6 +139,8 @@ type glyphs struct {
 	native, extension, docs                  string
 	check, ref, ellipsis, dash, dot, arrow   string
 	draft, dropped                           string
+	updown, lchoice, rchoice, times          string
+	upKey, downKey                           string
 	spinner                                  []string
 	// box drawing: rounded, and doubled for the focused panel in mono
 	h, v, tl, tr, bl, br       string
@@ -152,6 +154,7 @@ var unicodeGlyphs = glyphs{
 	native: "✓", extension: "~", docs: "✎",
 	check: "✓", ref: "→", ellipsis: "…", dash: "—", dot: "·", arrow: "→",
 	draft: "·", dropped: "−",
+	updown: "↑↓", lchoice: "‹", rchoice: "›", times: "×", upKey: "↑", downKey: "↓",
 	spinner: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
 	h:       "─", v: "│", tl: "╭", tr: "╮", bl: "╰", br: "╯",
 	fh: "─", fv: "│", ftl: "╭", ftr: "╮", fbl: "╰", fbr: "╯",
@@ -165,9 +168,20 @@ var asciiGlyphs = glyphs{
 	native: "+", extension: "~", docs: "d",
 	check: "+", ref: "->", ellipsis: "...", dash: "-", dot: "-", arrow: "->",
 	draft: ".", dropped: "-",
+	updown: "up/down", lchoice: "<", rchoice: ">", times: "x", upKey: "up", downKey: "down",
 	spinner: []string{"|", "/", "-", "\\"},
 	h:       "-", v: "|", tl: "+", tr: "+", bl: "+", br: "+",
 	fh: "=", fv: "|", ftl: "+", ftr: "+", fbl: "+", fbr: "+",
+}
+
+// text puts the glyph table into UI text written with the Unicode glyphs
+// (· ↑↓ × — …), so ASCII mode stays ASCII.
+func (g glyphs) text(s string) string {
+	if !g.ascii {
+		return s
+	}
+	return strings.NewReplacer("·", g.dot, "↑↓", g.updown, "×", g.times, "—", g.dash, "…", g.ellipsis,
+		"→", g.arrow, "✓", g.check, "⚠", g.warn, "✖", g.errG).Replace(s)
 }
 
 // monoFocus gives the focused panel a doubled border in mono, where its

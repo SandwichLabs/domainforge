@@ -1,18 +1,18 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ Ordering                           10 ││ Ordering  bounded context · 10 objects               Overview  Context map │
-│  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
+│▸ Ordering                           10 ││ Ordering  bounded context · 10 objects                                     │
+│  Payments                            1 ││  Overview   Context map                                                    │
+│                                        ││────────────────────────────────────────────────────────────────────────────│
 │                                        ││ ╭──────────╮    customer supplier    ╭──────────╮                          │
 │                                        ││ │ Ordering │<────────────────────────│ Payments │                          │
 │                                        ││ ╰──────────╯ Ordering downstream     ╰──────────╯                          │
-│                                        ││   Ordering asks Payments to charge an order.                               │
-╰────────────────────────────────────────╯│                                                                            │
-╭─ [2] Objects · Ordering ───────── 1/10 ╮│ ╭──────────╮    customer supplier    ╭──────────╮                          │
-│▸ ◆ Customer                      ⇄  AR ││ │ Payments │────────────────────────>│ Ordering │                          │
-│  ○ Money                         ⇄  VO ││ ╰──────────╯ Payments upstream       ╰──────────╯                          │
-│  ↯ OrderCancelled                   EV ││   Payments charges the orders Ordering places.                             │
-│  ↯ OrderDelivered                   EV ││                                                                            │
+╰────────────────────────────────────────╯│   Ordering asks Payments to charge an order.                               │
+╭─ [2] Objects · Ordering ───────── 1/10 ╮│                                                                            │
+│▸ ◆ Customer                      ⇄  AR ││ ╭──────────╮    customer supplier    ╭──────────╮                          │
+│  ○ Money                         ⇄  VO ││ │ Payments │────────────────────────>│ Ordering │                          │
+│  ↯ OrderCancelled                   EV ││ ╰──────────╯ Payments upstream       ╰──────────╯                          │
+│  ↯ OrderDelivered                   EV ││   Payments charges the orders Ordering places.                             │
 │  ● OrderLine                     ⇄   E ││                                                                            │
 │  ↯ OrderPlaced                      EV ││                                                                            │
 │  ↯ OrderRefunded                    EV ││                                                                            │

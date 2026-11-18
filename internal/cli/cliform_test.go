@@ -3,6 +3,7 @@ package cli
 import (
 	"bytes"
 	"context"
+	"os/exec"
 	"reflect"
 	"strings"
 	"testing"
@@ -45,7 +46,32 @@ func TestCLIForm_RoundTripsThroughTheParser(t *testing.T) {
 	}
 }
 
+// The rendered line, run by a real POSIX shell, yields exactly the
+// arguments it came from: the quoting is right, not only the parsing.
+func TestCLIForm_ShellRoundTrip(t *testing.T) {
+	sh, err := exec.LookPath("sh")
+	if err != nil {
+		t.Skip("no sh")
+	}
+	for _, d := range core.Operations() {
+		desc := d.Describe()
+		for _, variant := range []fill{fillValues, fillZeroPointers, fillDashArg, fillEmpty} {
+			in, _ := variant.make(desc.In)
+			args, err := cliform.Args(desc.Name, in.Interface())
+			require.NoError(t, err)
+			args = append(args, "=lead", "~home", "a'b", "", "x\ny", "$(nope)", "*")
+			line := cliform.Line(args)
+			script := `printf '%s\0' ` + strings.TrimPrefix(line, cliform.Program+" ")
+			out, err := exec.Command(sh, "-c", script).Output()
+			require.NoError(t, err, line)
+			got := strings.Split(strings.TrimSuffix(string(out), "\x00"), "\x00")
+			assert.Equal(t, args, got, line)
+		}
+	}
+}
+
 func TestCLIForm_Line(t *testing.T) {
+	assert.Equal(t, "domainforge term add '=x'", cliform.Line([]string{"term", "add", "=x"}), "zsh expands a leading =")
 	assert.Equal(t, "domainforge object field add Ordering.Order placedAt datetime --required",
 		cliform.Line([]string{"object", "field", "add", "Ordering.Order", "placedAt", "datetime", "--required"}))
 	assert.Equal(t, `domainforge term add 'Line item' --definition 'it'\''s a line' --synonym ''`,

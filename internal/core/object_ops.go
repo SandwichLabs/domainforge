@@ -2,7 +2,6 @@ package core
 
 import (
 	"context"
-	"fmt"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -213,7 +212,10 @@ func ObjectShow() Op[ObjectShowIn, ObjectShowOut] {
 				// The file Load just read; a project saved before it has one.
 				src, err := files.ReadFile(file)
 				if err != nil {
-					return Result[ObjectShowOut]{}, fmt.Errorf("read %s: %w", file, err)
+					return Result[ObjectShowOut]{}, &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
+						Code: "file.unreadable", Severity: contract.SeverityError,
+						Message: "cannot read " + file + ": " + err.Error(), Location: file,
+					}}}
 				}
 				out.Source = string(src)
 			}

@@ -218,9 +218,9 @@ func Args(op string, in any) ([]string, error) {
 		}
 		return argsTermAdd(v), nil
 	case "term.list":
-		v, ok := in.(core.EmptyIn)
+		v, ok := in.(core.TermListIn)
 		if !ok {
-			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
+			return nil, fmt.Errorf("operation %s takes core.TermListIn, not %T", op, in)
 		}
 		return argsTermList(v), nil
 	case "term.show":
@@ -904,8 +904,9 @@ func argsTermAdd(in core.TermAddIn) []string {
 }
 
 // argsTermList renders a term.list input.
-func argsTermList(in core.EmptyIn) []string {
+func argsTermList(in core.TermListIn) []string {
 	b := builder{path: []string{"term", "list"}}
+	b.boolean("usage", in.Usage)
 	return b.done()
 }
 

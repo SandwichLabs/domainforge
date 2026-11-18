@@ -1,13 +1,13 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ Ordering                           10 ││ Money  ○ VO  ⇄ schema:MonetaryAmount                             … Fields …│
-│  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ Field            Type             Req  Card  schema.org              Rules │
-╭─ [2] Objects · Ordering ───────── 2/10 ╮│ ────────────────────────────────────────────────────────────────────────── │
-│  ◆ Customer                      ⇄  AR ││ amount           decimal          ✓    1     value                       — │
-│▸ ○ Money                  ╭─ Delete object Ordering.Money? ──────────────────────────────╮rency                    — │
-│  ↯ OrderCancelled         │                                                              │                           │
+│▸ Ordering                           10 ││ Money  ○ Value object  ⇄ schema:MonetaryAmount                             │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Trace   Source                │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Objects · Ordering ───────── 2/10 ╮│ Field            Type             Req  Card  schema.org              Rules │
+│  ◆ Customer                      ⇄  AR ││ ────────────────────────────────────────────────────────────────────────── │
+│▸ ○ Money                  ╭─ Delete object Ordering.Money? ──────────────────────────────╮ue                       — │
+│  ↯ OrderCancelled         │                                                              │rency                    — │
 │  ↯ OrderDelivered         │ Also changes: field Ordering.OrderLine.price, field          │                           │
 │  ● OrderLine              │ Ordering.OrderPlaced.total, field Ordering.Order.total, and  │                           │
 │  ↯ OrderPlaced            │ 2 more.                                                      │                           │
@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  CONFIRM   tab switch  enter choose  y confirm  esc cancel                                                      ? help 
+  CONFIRM   tab switch  enter choose  esc cancel                                                                 ? help 

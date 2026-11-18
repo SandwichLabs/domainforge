@@ -53,12 +53,16 @@ func (knownTerms) Lookup(_ context.Context, ids []string) (core.TermSet, error) 
 // harness drives a Model through key presses, running every command it
 // returns synchronously (timers excepted: Tick returns nil).
 type harness struct {
-	t      *testing.T
-	m      *Model
-	dir    string
-	quit   bool
-	edited []string // files EditFile was asked to open, path:line
-	text   string   // what the fake EditText "types"
+	// holding queues commands instead of running them, so a test can
+	// press keys while an operation is "in flight", then release it.
+	holding bool
+	held    []tea.Cmd
+	t       *testing.T
+	m       *Model
+	dir     string
+	quit    bool
+	edited  []string // files EditFile was asked to open, path:line
+	text    string   // what the fake EditText "types"
 }
 
 type opt func(*Options)
@@ -112,8 +116,26 @@ func (h *harness) send(msg tea.Msg) {
 	h.run(cmd)
 }
 
+// hold starts queueing commands; release runs them (and what follows).
+func (h *harness) hold() { h.holding = true }
+
+func (h *harness) release() {
+	h.holding = false
+	held := h.held
+	h.held = nil
+	for _, c := range held {
+		h.run(c)
+	}
+}
+
 // run executes cmd and every command that follows from it.
 func (h *harness) run(cmd tea.Cmd) {
+	if h.holding {
+		if cmd != nil {
+			h.held = append(h.held, cmd)
+		}
+		return
+	}
 	queue := []tea.Cmd{cmd}
 	for i := 0; len(queue) > 0; i++ {
 		require.Less(h.t, i, 2000, "commands never settle")
@@ -200,14 +222,14 @@ func (h *harness) frame() string {
 // selectObject moves the cursor to an object, focusing [1] then [2].
 func (h *harness) selectObject(ctx, obj string) {
 	h.t.Helper()
-	h.press("1")
+	h.press("1", "<")
 	for range 20 {
 		if c := h.m.selContext(); c != nil && c.Name == ctx {
 			break
 		}
 		h.press("j")
 	}
-	h.press("2")
+	h.press("2", "<")
 	for range 40 {
 		if _, o := h.m.selObject(); o != nil && o.Name == obj {
 			return

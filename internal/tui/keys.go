@@ -21,16 +21,17 @@ type keymap struct {
 	Move, Link, Custom, Schema         key.Binding
 	Undo, Redo, Palette                key.Binding
 	Problems, Log, Screen, Help, Quit  key.Binding
-	Reload, Lifecycle, Trace           key.Binding
+	Reload, Lifecycle, Trace, Suspend  key.Binding
 }
 
-func newKeymap() keymap {
+// newKeymap builds the keymap; its help text uses g's arrows.
+func newKeymap(g glyphs) keymap {
 	b := func(help, desc string, keys ...string) key.Binding {
 		return key.NewBinding(key.WithKeys(keys...), key.WithHelp(help, desc))
 	}
 	return keymap{
-		Up:            b("k/↑", "up", "k", "up"),
-		Down:          b("j/↓", "down", "j", "down"),
+		Up:            b("k/"+g.upKey, "up", "k", "up"),
+		Down:          b("j/"+g.downKey, "down", "j", "down"),
 		Top:           b("<", "top", "<", "home"),
 		Bottom:        b(">", "bottom", ">", "end"),
 		NextPanel:     b("tab", "next panel", "tab"),
@@ -65,6 +66,7 @@ func newKeymap() keymap {
 		Help:          b("?", "help", "?"),
 		Quit:          b("q", "quit", "q", "ctrl+c"),
 		Reload:        b("R", "reload", "R"),
+		Suspend:       b("ctrl+z", "suspend", "ctrl+z"),
 		Lifecycle:     b("f", "lifecycle in Flows", "f"),
 		Trace:         b("t", "trace", "t"),
 	}
@@ -75,7 +77,7 @@ func (k keymap) globalHelp() []key.Binding {
 	return []key.Binding{
 		k.Down, k.Up, k.Top, k.Bottom, k.NextPanel, k.PrevPanel, k.Panel, k.Open, k.Back,
 		k.PrevTab, k.NextTab, k.PrevWorkspace, k.NextWorkspace, k.GoTo, k.Filter,
-		k.Problems, k.Log, k.Screen, k.Reload, k.Help, k.Quit,
+		k.Problems, k.Log, k.Screen, k.Reload, k.Suspend, k.Help, k.Quit,
 	}
 }
 

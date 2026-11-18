@@ -33,7 +33,7 @@ object field rename      -                 Rename a field, keeping its identity
 object field mv          -                 Reorder a field: put it before or after another field of the same object
 object field rm          -                 Remove a field from an object
 term add                 -                 Add a term to the glossary
-term list                -                 List the glossary
+term list                -                 List the glossary, optionally with where each term is used
 term show                -                 Show a glossary term and the objects and fields named like it
 term edit                -                 Change a glossary term's definition, synonyms or forbidden words
 term rename              -                 Rename a glossary term, keeping its identity

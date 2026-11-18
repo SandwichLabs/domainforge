@@ -5,6 +5,8 @@ package cli
 import (
 	"io"
 	"log/slog"
+	"os"
+	"path/filepath"
 	"strings"
 
 	"github.com/spf13/cobra"
@@ -59,7 +61,7 @@ func openTUI(a *app, cmd *cobra.Command, workspace string) error {
 	}
 	err := tui.Run(cmd.Context(), tui.Options{
 		Deps: deps, Theme: a.cfg.TUI.Theme, Glyphs: a.cfg.TUI.Glyphs, Mouse: a.cfg.TUI.Mouse,
-		Workspace: workspace, Dir: a.dir, Git: tui.GitCommand(a.dir),
+		Workspace: workspace, Dir: a.dir, Git: tui.GitCommand(a.dir), ProjectFlag: a.projectFlag(),
 	}, nil, cmd.OutOrStdout())
 	if err != nil {
 		return &contract.Error{Exit: contract.ExitInternal, Err: err, Problems: []contract.Problem{{
@@ -67,6 +69,23 @@ func openTUI(a *app, cmd *cobra.Command, workspace string) error {
 		}}}
 	}
 	return nil
+}
+
+// projectFlag is --project for the command log when it names a directory
+// other than the current one.
+func (a *app) projectFlag() string {
+	if a.projectDir == "" {
+		return ""
+	}
+	wd, err := os.Getwd()
+	if err != nil {
+		return a.projectDir
+	}
+	abs, err := filepath.Abs(a.projectDir)
+	if err == nil && abs == wd {
+		return ""
+	}
+	return a.projectDir
 }
 
 func checkWorkspace(workspace string) error {

@@ -1,36 +1,36 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 6 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ Ordering                            9 ││ OrderCancelled  ↯ Domain event        Info  Fields  Rels  Life  Trace  Src │
-│  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ Field            Type             Req  Card  schema.org              Rules │
-╭─ [2] Objects · Ordering ────────── 2/9 ╮│ ────────────────────────────────────────────────────────────────────────── │
-│  ◆ Custo╭─ Problems  ⚠ 0  ✖ 6 ─────────────────────────────────────────────────────────────────────────────╮         │
-│▸ ↯ Order│ validate                                                                                         │         │
-│  ↯ Order│ ✖ model.unknown_type  contexts/ordering/o…order-line.yaml:19 (OrderLine.price)                   │         │
+│▸ Ordering                            9 ││ OrderCancelled  ↯ Domain event                                             │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Trace   Source                │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Objects · Ordering ────────── 2/9 ╮│ Field            Type             Req  Card  schema.org              Rules │
+│  ◆ Custo╭─ Problems  ⚠ 0  ✖ 6 ─────────────────────────────────────────────────────────────────────────────╮──────── │
+│▸ ↯ Order│ validate  enter goes to the element · . applies a quick fix                                      │         │
+│  ↯ Order│▸ ✖ model.unknown_type  contexts/ordering/objects/order-line.yaml:19 (OrderLine.price)            │         │
 │  ● Order│     OrderLine.price: type Money is neither a primitive nor an object in Ordering                 │         │
 │  ↯ Order│     fix: domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists   │         │
-│  ↯ Order│ ✖ model.unknown_type  contexts/ordering/o…er-placed.yaml:8 (OrderPlaced.total)                   │         │
+│  ↯ Order│  ✖ model.unknown_type  contexts/ordering/objects/order-placed.yaml:8 (OrderPlaced.total)         │         │
 │  ↯ Order│     OrderPlaced.total: type Money is neither a primitive nor an object in Ordering               │         │
 │  ◆ Order│     fix: domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists   │         │
-│  ↯ Payme│ ✖ model.unknown_type  contexts/ordering/objects/order.yaml:18 (Order.total)                      │         │
+│  ↯ Payme│  ✖ model.unknown_type  contexts/ordering/objects/order.yaml:18 (Order.total)                     │         │
 │         │     Order.total: type Money is neither a primitive nor an object in Ordering                     │         │
 │         │     fix: domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists   │         │
-│         │ ✖ model.unknown_type  contexts/ordering/o…ived.yaml:7 (PaymentReceived.amount)                   │         │
+│         │  ✖ model.unknown_type  contexts/ordering/object…ayment-received.yaml:7 (PaymentReceived.amount)  │         │
 │         │     PaymentReceived.amount: type Money is neither a primitive nor an object in Ordering          │         │
 │         │     fix: domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists   │         │
-╰─────────│ ✖ model.unknown_type  contexts/payments/o…cts/payment.yaml:12 (Payment.amount)                   │         │
+╰─────────│  ✖ model.unknown_type  contexts/payments/objects/payment.yaml:12 (Payment.amount)                │         │
 ╭─ [3] Lan│     Payment.amount: type Ordering.Money is neither a primitive nor an object in Payments         │         │
 │▸ Order  │     fix: domainforge object add Ordering.Money --kind <kind>; the type resolves once it exists   │         │
-│  Custome│ ✖ rule.test_failed  contexts/ordering/objects/order.yaml:80 (R-001)                              │         │
-│  Payment│     rule R-001: test 1 (lines add up) expects pass but it could not be evaluated: evaluating it …│         │
-╰─────────│     no such overload                                                                             │─────────│
+│  Custome│  ✖ rule.test_failed  contexts/ordering/objects/order.yaml:80 (R-001)                             │         │
+│  Payment│     rule R-001: test 1 (lines add up) expects pass but it could not be evaluated: evaluating it  │         │
+╰─────────│     failed: CEL: no such overload                                                                │─────────│
 ╭─ [4] Req│     fix: domainforge rule test R-001                                                             │ering.Mo…│
-│▸ REQ-001╰──────────────────────────────────────────────────────────────────────────────────────────────────╯ering.Mo…│
-│  REQ-002 Pay for an order            · ││ ✖ Order.total: type Money is neither…   domainforge object add…  +3 (! all)│
-╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+│▸ REQ-001╰──────────────────────────────────────────────────────────────────────────────────────────────────╯────────╮│
+│  REQ-002 Pay for an order            · ││ ✖ Order.total: type Money is neither…   │ ✓ Deleted object Ordering.Money ││
+╰────────────────────────────────────────╯╰─────────────────────────────────────────╰─────────────────────────────────╯╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ $ domainforge object rm Ordering.Money --yes                                      ╭─────────────────────────────────╮│
-│                                                                                   │ ✓ Deleted object Ordering.Money ││
-╰───────────────────────────────────────────────────────────────────────────────────╰─────────────────────────────────╯╯
-  NORMAL   j/k scroll  esc close                                                                                 ? help 
+│ $ domainforge object rm Ordering.Money --yes                                                                         │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   j/k select  enter go to  . quick fix  esc close                                                       ? help 
