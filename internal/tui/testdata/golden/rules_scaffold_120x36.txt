@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Rule sets ─────────────────── 1/4 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                            4 ││ ~ R-001  rule of Ordering.Order · error                                    │
+│    ● OrderLine                       1 ││ ~ extension: only x-domainforge aware generators enforce it                │
+│    ◆ Order                           3 ││  Editor   Tests   Output   Links                                           │
+│  Payments                            0 ││────────────────────────────────────────────────────────────────────────────│
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Rules · Ordering ──────────── 2/4 ╮│ Proposed cases (S: from the field types and constraints) · a adds them · v…│
+│  ✓ OrderLine.quantity qua… error field ││   valid sample                                              the rule: pass │
+│▸ ~ R-001 Order total.am… error 2 cases ││     {"customer":"customer-1","id":"00000000-0000-4000-8000-000000000001"…  │
+│  ~ R-002 Order lines.… warning 2 cases ││   invalid: lines[0].quantity is below its min 1             the rule: fail │
+│  ~ Placed:PaymentReceived:Paid … error ││     {"customer":"customer-1","id":"00000000-0000-4000-8000-000000000001"…  │
+│                                        ││                                                                            │
+│                                        ││ Scaffolded cases of R-001                                                  │
+│                                        ││                                                                            │
+│                                        ││ Add valid sample                                   [✓]  space toggles      │
+│                                        ││ expects                                            pass                    │
+│                                        ││ Add invalid: lines[0].quantity is below its min 1  [✓]                     │
+│                                        ││ expects                                            fail                    │
+│                                        ││                                                                            │
+│                                        ││ space ticks · ←→ expectation · enter adds the ticked ones · esc cancel     │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Problems ────────────────────── 0 ╮│                                                                            │
+│ ✓ no rule problems                     ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge rule scaffold R-001                                                                                    │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                                                                    ? help 

@@ -169,6 +169,11 @@ type Model struct {
 	lcRow, ruleRow int
 	lcSel, ruleSel string
 	ruleRuns       map[string]ruleRun // the last test run of each rule
+	// rwIdx indexes the snapshot for Rules (and elemProblems): built once
+	// per snapshot. probScans counts the problems its builds looked at,
+	// so tests can bound the work per frame.
+	rwIdx     *rulesIndex
+	probScans int
 	// recentEvents are the events transitions were added with this
 	// session, latest first: the event picker lists them first.
 	recentEvents []string
@@ -219,6 +224,7 @@ type Model struct {
 	sch     schemaWS // the Schema workspace
 	gw      genWS    // the Generate workspace
 	fw      flowWS   // the Flows workspace
+	rw      rulesWS  // the Rules workspace
 	genDisk string   // the generated files' stamp at the last poll
 	pal     *palette // the command palette, while open
 	recent  []string // the palette's recent picks, newest first
@@ -590,6 +596,13 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		} else if q := m.sch.editingInput(m.ws); q != nil {
 			q.insert(msg.Content)
 			return m.queryChanged()
+		} else if m.filtering && m.ws == wsRules {
+			if p := m.rw.focus; p == rSets || p == rRules {
+				m.rw.filter[p] += oneLine(msg.Content)
+				m.rw.cur[p] = 0
+				m.syncRules()
+			}
+			return nil
 		} else if m.filtering && m.focus != focusMain {
 			ls := &m.lists[m.focus]
 			ls.filter += oneLine(msg.Content)
@@ -606,6 +619,8 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 			return nil // its form closed while it waited
 		}
 		return m.altKey(msg.k)
+	case heldVerb:
+		return m.replayVerb(msg)
 	case tea.KeyPressMsg:
 		return m.altKey(msg)
 	}
@@ -670,6 +685,8 @@ func (m *Model) hold(msg tea.Msg) tea.Cmd {
 	}
 	if k, ok := m.aimedAtForm(msg); ok {
 		msg = formKey{k: k}
+	} else if v, ok := m.aimedVerb(msg); ok {
+		msg = v
 	}
 	m.keybuf = append(m.keybuf, msg)
 	return nil
@@ -718,6 +735,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 	}
 	m.restoreSelection()
 	m.restoreFlows()
+	m.restoreRules()
 	m.reanchor()
 	return tea.Batch(m.detailCmd(m.selKey()), m.replay(), toast)
 }
@@ -935,6 +953,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.generateKey(k)
 	case wsFlows:
 		return m.flowsKey(k)
+	case wsRules:
+		return m.rulesWSKey(k)
 	case wsProjects:
 		return m.projectsKey(k)
 	}
@@ -991,6 +1011,9 @@ func (m *Model) overlayKey(k tea.KeyPressMsg) tea.Cmd {
 }
 
 func (m *Model) filterKey(k tea.KeyPressMsg) tea.Cmd {
+	if m.ws == wsRules {
+		return m.rulesFilterKey(k)
+	}
 	if m.focus == focusMain {
 		m.filtering = false
 		return nil

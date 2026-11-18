@@ -15,7 +15,6 @@ package tui
 import (
 	"slices"
 	"strconv"
-	"strings"
 
 	tea "charm.land/bubbletea/v2"
 	"charm.land/lipgloss/v2"
@@ -412,16 +411,6 @@ func keepInView(lines []string, at, h int) []string {
 	return lines
 }
 
-// ruleRun is the last rule test of a rule, for the snapshot it ran on.
-type ruleRun struct {
-	stamp          string
-	running        bool
-	passed, failed int
-	// errored: the run could not evaluate the rule (a type error, a
-	// missing field): neither a pass nor a count of failures.
-	errored bool
-}
-
 // rulesKey handles keys in the focused Rules tab.
 func (m *Model) rulesKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	rows := m.ruleRows()
@@ -450,102 +439,39 @@ func (m *Model) rulesKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		if r == nil {
 			return nil, true
 		}
-		return confirmRemove(m, "rule "+r.ID, core.Rm(), core.RmIn{Ref: r.ID, Kind: "rule", DryRun: true}, core.RmIn{Ref: r.ID, Kind: "rule", Yes: true}), true
+		return m.removeRule(r), true
 	case "y":
 		if r != nil {
 			return m.copyRef(r.ID), true
 		}
 		return nil, true
+	case "o":
+		if r == nil {
+			return m.say("Select a rule: o opens it in the Rules workspace"), true
+		}
+		c, o := m.selObject()
+		m.openRules(c, o, r)
+		return nil, true
 	}
 	return nil, false
 }
 
-// newRule opens the form for a rule of the selected object.
+// newRule opens the shared rule form for the selected object.
 func (m *Model) newRule() tea.Cmd {
 	c, o := m.selObject()
 	if o == nil {
 		return nil
 	}
-	ref := objRef(c, o)
-	m.form = &form{create: true, title: "New rule of " + ref, fields: []*formField{
-		textField("Expression", ""), textField("Message", ""), choiceField("Severity", model.RuleSeverities(), "error"),
-	}, hint: "a CEL expression over the fields (size(name) > 0), what it says, or both " + m.g.dot + " enter next " + m.g.dot + " esc cancel",
-		submit: func(m *Model, v []string) tea.Cmd {
-			in := core.RuleAddIn{Object: ref, Expression: v[0], Message: v[1], Severity: v[2]}
-			if in.Severity == "error" {
-				in.Severity = "" // the default
-			}
-			return runOp(m, core.RuleAdd(), in, opSpec[core.EditOut]{
-				then: func(m *Model, out core.EditOut) tea.Cmd {
-					id := strings.TrimPrefix(out.Element, "rule ")
-					return m.edited("Added rule "+id, func(m *Model) { m.ruleSel = "r:" + id })(m, out)
-				},
-				fail: formFail,
-			})
-		}}
-	return nil
+	return m.ruleForm(objRef(c, o), false, func(m *Model, id, _ string) { m.ruleSel = "r:" + id })
 }
 
-// newRuleCase opens the form for a test case of the rule under the cursor.
+// newRuleCase opens the shared case form for the rule under the cursor.
 func (m *Model) newRuleCase(r *model.DocRule) tea.Cmd {
 	if r == nil {
 		return m.say("Select a rule: c adds a test case to it")
 	}
-	id := r.ID
-	m.form = &form{create: true, title: "New test case of " + id, fields: []*formField{
-		textField("Payload", "{}"), choiceField("Expect", model.RuleExpectations(), "pass"), textField("Name", ""),
-	}, hint: "the payload is the object's fields as JSON or YAML " + m.g.dot + " enter next " + m.g.dot + " esc cancel",
-		submit: func(m *Model, v []string) tea.Cmd {
-			in := core.RuleCaseAddIn{Rule: id, Payload: v[0], Expect: v[1], Name: v[2]}
-			return runOp(m, core.RuleCaseAdd(), in, opSpec[core.EditOut]{
-				then: m.edited("Added a test case to "+id, func(m *Model) { m.ruleSel = "r:" + id }),
-				fail: formFail,
-			})
-		}}
-	return nil
-}
-
-// testRule runs the rule's test cases. The result is the rule's, for the
-// project as it was when the run started: it never lands on another rule,
-// and a change since makes it stale (not shown).
-func (m *Model) testRule(r *model.DocRule) tea.Cmd {
-	if r == nil {
-		return m.say("Select a rule: t runs its test cases")
-	}
-	id := r.ID
-	if len(r.Tests) == 0 {
-		return m.say(id + " has no test cases yet: c adds one")
-	}
-	stamp, n := m.snap.stamp, len(r.Tests)
-	if m.ruleRuns == nil {
-		m.ruleRuns = map[string]ruleRun{}
-	}
-	m.ruleRuns[id] = ruleRun{stamp: stamp, running: true}
-	return readOp(m, m.ctx, core.RuleTest(), core.RuleTestIn{Rule: id}, func(m *Model, res core.Result[core.RuleTestOut], err error, line string) tea.Cmd {
-		run := ruleRun{stamp: stamp}
-		if err != nil {
-			ps := contract.ProblemsOf(err)
-			if len(ps) == 0 {
-				ps = []contract.Problem{{Code: "internal", Severity: contract.SeverityError, Message: err.Error()}}
-			}
-			for _, p := range ps {
-				if p.Code == model.CodeRuleTestFailed {
-					run.failed++
-				} else {
-					run.errored = true
-				}
-			}
-			run.passed = max(n-run.failed, 0)
-			m.ruleRuns[id] = run
-			m.logLine(line, true, "")
-			m.fail(ps)
-			return nil
-		}
-		run.passed, run.failed = res.Data.Passed, res.Data.Failed
-		m.ruleRuns[id] = run
-		m.logLine(line, false, "")
-		return m.say(m.g.check + " " + id + ": " + strconv.Itoa(run.passed) + " passed, " + strconv.Itoa(run.failed) + " failed")
-	})
+	c, o := m.selObject()
+	return m.caseForm(r.ID, objRef(c, o), nil, -1, func(m *Model, id, _ string) { m.ruleSel = "r:" + id })
 }
 
 // rulesTab draws the Rules tab: each rule's ID, severity, expression and
@@ -632,19 +558,7 @@ func (m *Model) elemProblems(meta *model.DocMeta) []contract.Problem {
 	if frag == "" {
 		return nil
 	}
-	var errs, warns []contract.Problem
-	for _, p := range m.snap.problems {
-		if model.Fragment(p.URI) != frag {
-			continue
-		}
-		switch p.Severity {
-		case contract.SeverityError:
-			errs = append(errs, p)
-		case contract.SeverityWarning:
-			warns = append(warns, p)
-		}
-	}
-	return append(errs, warns...)
+	return m.ruleIdx().byFrag[frag] // indexed once per snapshot
 }
 
 // probMark is the inline mark of a row with problems: ✖ for an error,

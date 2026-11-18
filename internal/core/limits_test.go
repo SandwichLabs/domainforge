@@ -181,6 +181,6 @@ func TestRuleCaseAdd_PayloadDefaultsToEmpty(t *testing.T) {
 		Required []string `json:"required"`
 	}
 	require.NoError(t, json.Unmarshal(schema, &in))
-	assert.Contains(t, in.Required, "expect")
-	assert.NotContains(t, in.Required, "payload")
+	// expect is needed unless case gives whole cases: core checks it.
+	assert.Equal(t, []string{"rule"}, in.Required)
 }

@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n add rule  c test case  t run tests  d remove  j/k select  [ ] tabs  esc back  u undo  : palette     ? help 
+  NORMAL   n add rule  c test case  t run tests  d remove  o in Rules  j/k select  [ ] tabs  esc back  u undo    ? help 

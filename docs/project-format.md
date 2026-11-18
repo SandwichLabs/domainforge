@@ -399,6 +399,14 @@ rules:
   original's identity). A bare `R-001` naming two rules is ambiguous, and
   the message names each one's object and meta URI.
 - **A rule without an `expression` is prose** (enforcement `docs`).
+- **A test case is named by its `name`, else by its number** (1 is the
+  first): `rule case edit|rm R-001 2`. A name is matched first, so a name
+  that is all digits would hide the case of that number: `rule case add`
+  and `rule case edit --name` refuse one (`model.invalid_name`, exit 2), and
+  `validate` warns of one written by hand (`model.invalid_name`, a warning,
+  so the project still loads) with the rename as its hint. `rule case add
+  --case '{"name": …, "expect": …, "payload": {…}}'` (repeatable, at most
+  64) adds several cases in one write: all or none.
 - **Payloads are plain YAML values.** Mapping keys are written sorted, small
   mappings of plain values inline, and a whole number is an integer however
   it was written (`25.0` is `25`), so YAML and JSON documents read the same.
@@ -410,7 +418,9 @@ rules:
   JSON Schema format: `email`, `uri`, `date-time`, `uuid`, …) apply to text.
   A constraint on the wrong type, a `min` above `max`, or a pattern that
   does not compile is `rule.bad_constraint` (error); an unknown format is a
-  warning. A pattern over 4 KiB or a format over 128 bytes is
+  warning, as is an `enum` value that is not a value of the field's type
+  (`high` on an `integer`, `yes` on a `boolean`: generators would write it
+  as a string, which no valid instance can be). A pattern over 4 KiB or a format over 128 bytes is
   `model.invalid` (structural: a write refuses it, before compiling it).
   Constraints cannot be cleared through `apply` (a number has no
   empty value); use `object field edit … --min ''`.
@@ -1087,7 +1097,7 @@ fragment whatever its line is now. The checks (phase 2, and phase 4 for machines
 |---|---|---|---|
 | `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms, requirement IDs, machines of one object, states of one machine, transitions of one machine (`From:Event:To`), rules of one object, flows of one context or steps of one flow share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
-| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow or step (command) name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes |
+| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow or step (command) name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes. A warning (not structural) for a rule test case named by a number |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
 | `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes |
 | `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
@@ -1127,7 +1137,7 @@ fragment whatever its line is now. The checks (phase 2, and phase 4 for machines
 | `rule.type_error` | error | semantic | a rule or guard does not parse, type-check, or give a bool |
 | `rule.test_failed` | error | semantic | a rule's test case is not what it expects, or cannot be evaluated |
 | `rule.duplicate_id` | error | semantic | two objects have a rule with one ID (a copied file) |
-| `rule.bad_constraint` | error (warning for an unknown format) | semantic | a field constraint does not suit the field's type, or min > max, or a pattern does not compile |
+| `rule.bad_constraint` | error (warning for an unknown format, or an enum value not of the field's type) | semantic | a field constraint does not suit the field's type, or min > max, or a pattern does not compile |
 | `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before |
 | `flow.unknown_object` | error | semantic | a step's aggregate or event, or a failure's event, is not an object |
 | `flow.wrong_kind` | warning | | a step's aggregate is not an aggregate or entity, or an event not an `event` |

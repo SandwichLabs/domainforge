@@ -420,3 +420,49 @@ func (m *Model) onWheel(ms tea.Mouse) tea.Cmd {
 	}
 	return nil
 }
+
+// rulesHits records Rules' boxes: the three lists (their rows), and the
+// main pane with a rule's tabs.
+func (m *Model) rulesHits() {
+	for p := range numRulePanels {
+		r := m.rects[p]
+		p := p
+		m.addHit(hit{r: r,
+			click: func(m *Model, _, y int) tea.Cmd {
+				rw := &m.rw
+				n := len(m.rwItems(p))
+				m.rwFocus(p)
+				if i, ok := listRow(r, y, window(rw.cur[p], 0, n, r.h-2), n); ok && i != rw.cur[p] {
+					m.rwMove(i - rw.cur[p])
+				}
+				return nil
+			},
+			wheel: func(m *Model, d int) tea.Cmd {
+				m.rwFocus(p)
+				m.rwMove(d)
+				return nil
+			}})
+	}
+	r := m.rects[focusMain]
+	m.addHit(hit{r: r,
+		click: func(m *Model, _, _ int) tea.Cmd {
+			if m.rwRule() != nil {
+				m.rwFocus(focusMain)
+			}
+			return nil
+		},
+		wheel: func(m *Model, d int) tea.Cmd {
+			if m.rwRule() != nil {
+				m.rwFocus(focusMain)
+				m.rwMove(d)
+			}
+			return nil
+		}})
+	if m.rwRule() != nil && (m.form == nil || m.form.row) {
+		m.addTabHits(r.x+2, r.y+3, m.tabSpans, r, func(m *Model, i int) tea.Cmd {
+			m.rw.tab, m.rw.scroll = i, 0
+			m.rwFocus(focusMain)
+			return nil
+		})
+	}
+}

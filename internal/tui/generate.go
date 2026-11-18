@@ -179,6 +179,8 @@ func (m *Model) wants() tea.Cmd {
 		return m.genWants()
 	case wsFlows:
 		return m.fwWants()
+	case wsRules:
+		return m.rwWants()
 	case wsDomain:
 		// A jump (trace, Lint, the palette) selects without loading the
 		// detail; detailCmd is a no-op when it is loaded or on its way.

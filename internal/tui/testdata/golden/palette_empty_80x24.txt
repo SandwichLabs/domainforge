@@ -11,11 +11,11 @@
 │ │  Go to Domain                                                        g d │ │
 │ │  Go to Schema                                                        g s │ │
 │ │  Go to Flows                                                         g f │ │
-╰─│  Go to Generate                                                      g o │ │
-╭─│  New context                          n  domainforge context add '<Name… │ │
-│▸│  Edit context Ordering                e  domainforge context edit Order… │…│
+╰─│  Go to Rules                                                         g r │ │
+╭─│  Go to Generate                                                      g o │ │
+│▸│  New context                          n  domainforge context add '<Name… │…│
+│ │  Edit context Ordering                e  domainforge context edit Order… │ │
 │ │  Rename context Ordering              r  domainforge rename Ordering '<… │ │
-│ │  Delete context Ordering                d  domainforge rm Ordering --yes │ │
 ╰─│                                                                          │ │
 ╭─│ enter run or go · tab preview · ↑↓ move · esc close                      │ │
 │▸╰──────────────────────────────────────────────────────────────────────────╯ │

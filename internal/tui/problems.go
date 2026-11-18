@@ -67,8 +67,21 @@ func (m *Model) problemsPanel(w, h int) []string {
 
 // problemRows lays out one row per problem under its section's title.
 func (m *Model) problemRows(iw int) []problemRow {
+	return m.problemRowsOf(m.problemItems(), m.ovCursor, iw, true, -1)
+}
+
+// problemRowsOf lays out items, the one at cursor marked (focused unless
+// on is false: a panel without focus), under their sections' titles
+// (sections). The Rules workspace's [3] uses it without sections; under
+// 60 columns a row is the glyph, the element and the message. win, when
+// given, is the item range to draw (from, to): a long list draws only the
+// rows in view, its columns sized as for the whole list.
+func (m *Model) problemRowsOf(items []problemItem, cursor, iw int, sections bool, focused int, win ...int) []problemRow {
 	st, g := m.st, m.g
-	items := m.problemItems()
+	shown := func(i int) bool { return len(win) < 2 || (i >= win[0] && i < win[1]) }
+	if iw < 60 {
+		return m.compactProblemRows(items, cursor, iw, focused != 0, shown)
+	}
 	codeW := 8
 	for _, it := range items {
 		codeW = max(codeW, width(it.p.Code)+4)
@@ -79,7 +92,10 @@ func (m *Model) problemRows(iw int) []problemRow {
 	section := func(title string) { rows = append(rows, problemRow{text: " " + st.bold.Render(title), item: -1}) }
 	from := ""
 	for i, it := range items {
-		if it.from != from {
+		if !shown(i) {
+			continue
+		}
+		if sections && it.from != from {
 			from = it.from
 			switch from {
 			case fromValidate:
@@ -90,15 +106,15 @@ func (m *Model) problemRows(iw int) []problemRow {
 				section(from)
 			}
 		}
-		p, cur := it.p, i == m.ovCursor
+		p, cur := it.p, i == cursor && focused != 0
 		gl, s := m.sevGlyph(p.Severity)
 		loc := p.Location
 		if loc == "" {
 			loc = p.URI
 		}
 		mark := "  "
-		if cur {
-			mark = st.accent.Render(g.cursor) + " "
+		if i == cursor {
+			mark = st.on(st.accent, cur).Render(g.cursor) + st.on(st.text, cur).Render(" ")
 		}
 		left := mark + st.on(s, cur).Render(fit(gl+" "+oneLine(p.Code), codeW, g.ellipsis)) +
 			st.on(st.muted, cur).Render(fit(truncMiddle(oneLine(loc), locW-1, g.ellipsis), locW, "")) +
@@ -106,7 +122,7 @@ func (m *Model) problemRows(iw int) []problemRow {
 		rows = append(rows, problemRow{text: m.row(left, "", iw, cur), item: i})
 	}
 	switch {
-	case len(items) > 0:
+	case len(items) > 0 || !sections:
 	case m.probF != 0:
 		rows = append(rows, problemRow{text: "   " + st.muted.Render("No "+probFilters[m.probF].name+" "+g.dash+" f shows the others"), item: -1})
 	default:
@@ -138,4 +154,38 @@ func (m *Model) problemDetail(p contract.Problem, iw int) []string {
 
 func (m *Model) problemsTitle() string {
 	return fmt.Sprintf("Problems  %s %d  %s %d", m.g.warn, m.snap.warnings, m.g.errG, m.snap.errors)
+}
+
+// compactProblemRows are problem rows for a narrow panel: the cursor, the
+// severity glyph, the element the location names and the message.
+func (m *Model) compactProblemRows(items []problemItem, cursor, iw int, focused bool, shown func(int) bool) []problemRow {
+	st, g := m.st, m.g
+	var rows []problemRow
+	for i, it := range items {
+		if !shown(i) {
+			continue
+		}
+		p, cur := it.p, i == cursor && focused
+		gl, s := m.sevGlyph(p.Severity)
+		mark := st.on(st.text, cur).Render("  ")
+		if i == cursor {
+			mark = st.on(st.accent, cur).Render(g.cursor) + st.on(st.text, cur).Render(" ")
+		}
+		elem := locElement(p.Location)
+		if elem != "" {
+			elem += " "
+		}
+		left := mark + st.on(s, cur).Render(gl) + st.on(st.text, cur).Render(" ") + st.on(st.muted, cur).Render(oneLine(elem)) + st.on(st.text, cur).Render(oneLine(p.Message))
+		rows = append(rows, problemRow{text: m.row(left, "", iw, cur), item: i})
+	}
+	return rows
+}
+
+// locElement is the element a problem's location names in parentheses
+// (Order.total, Order#lifecycle/Placed:Paid), or "".
+func locElement(loc string) string {
+	if i := strings.LastIndexByte(loc, '('); i >= 0 && strings.HasSuffix(loc, ")") {
+		return loc[i+1 : len(loc)-1]
+	}
+	return ""
 }

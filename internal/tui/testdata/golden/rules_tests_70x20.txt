@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 2 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ~ R-002  rule of Ordering.Order · warning  ✖ 1                     │
+│ ~ extension: only x-domainforge aware generators enforce it        │
+│  Editor   Tests   Output   Links                                   │
+│────────────────────────────────────────────────────────────────────│
+│ 2 cases · t runs · S scaffolds                          ✖ 1/2 pass │
+│   ✓ one currency                          expects pass · got pass  │
+│     {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity"…  │
+│ ▸ ✖ mixed currencies                      expects pass · got fail  │
+│     {"lines":[{"price":{"amount":10,"currency":"USD"},"quantity"…  │
+│   + add a test case (n)                                            │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│───────╭───────────────────────────────────────────────────────────╮│
+│ ✖ rule│ Ran R-002: 1 passed, 1 failed (its Tests tab shows which) ││
+╰───────╰───────────────────────────────────────────────────────────╯╯
+  NORMAL   n add case  e edit case  d remove case  t run       ? help 

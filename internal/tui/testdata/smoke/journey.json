@@ -71,6 +71,22 @@
                   }
                 }
               ]
+            },
+            {
+              "expression": "size(status) > 0",
+              "id": "R-002",
+              "message": "An order has a status",
+              "tests": [
+                {
+                  "expect": "pass",
+                  "name": "valid sample",
+                  "payload": {
+                    "orderDate": "2026-01-01T00:00:00Z",
+                    "orderNumber": "sample",
+                    "status": "sample"
+                  }
+                }
+              ]
             }
           ],
           "schema": "schema:Order"

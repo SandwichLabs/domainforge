@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Rule sets ─────────────────── 1/4 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                            4 ││ ~ R-001  rule of Ordering.Order · error                                    │
+│    ● OrderLine                       1 ││ ~ extension: only x-domainforge aware generators enforce it                │
+│    ◆ Order                           3 ││  Editor   Tests   Output   Links                                           │
+│  Payments                            0 ││────────────────────────────────────────────────────────────────────────────│
+╰────────────────────────────────────────╯│ Where R-001 appears in the generated files · enter opens one in Generate   │
+╭─ [2] Rules · Ordering ──────────── 2/4 ╮│ gen/openapi.yaml  openapi                                                  │
+│  ✓ OrderLine.quantity qua… error field ││   810-815   x-domainforge-rules entry  - id: R-001                         │
+│▸ ~ R-001 Order total.am… error 2 cases ││ gen/schemas/Order.json  jsonschema                                         │
+│  ~ R-002 Order lines.… warning 2 cases ││ ▸ 57-65     x-domainforge-rules entry  {                                   │
+│  ~ Placed:PaymentReceived:Paid … error ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Problems ────────────────────── 0 ╮│                                                                            │
+│ ✓ no rule problems                     ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   j/k select  enter open in Generate  [ ] tabs  esc back                                                ? help 

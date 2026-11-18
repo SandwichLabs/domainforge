@@ -268,6 +268,13 @@ func (v *validator) checkBehaviourValues(c *Context, o *Object) {
 			if !slices.Contains(RuleExpectations(), t.Expect) {
 				v.add(CodeInvalid, contract.SeverityError, loc, "", "test %s of %s expects %q; a test expects pass or fail", testLabel(t, i), r.ID, t.Expect)
 			}
+			if CaseNameIsNumber(t.Name) {
+				// A warning, so a project written before the rule still loads:
+				// the commands name a case by its number when it has no name.
+				v.add(CodeInvalidName, contract.SeverityWarning, loc,
+					"domainforge rule case edit "+r.ID+" "+shellQuote(strings.TrimSpace(t.Name))+" --name 'case "+strings.TrimSpace(t.Name)+"'",
+					"test %d of %s is named %q: a number names a case by its position, so give it a name with a letter in it", i+1, r.ID, t.Name)
+			}
 		}
 	}
 }
@@ -296,10 +303,62 @@ func textPrimitive(p string) bool {
 // checkConstraints checks each field's constraints against its type.
 func (v *validator) checkConstraints(c *Context, o *Object) {
 	for _, f := range o.Fields {
-		if t, err := ParseType(f.Type); f.HasConstraints() && err == nil { // else model.invalid_type says so
+		t, err := ParseType(f.Type)
+		if err != nil {
+			continue // model.invalid_type says so
+		}
+		if f.HasConstraints() {
 			v.checkFieldConstraints(c, o, f, t)
 		}
+		v.checkEnumValues(c, o, f, t)
 	}
+}
+
+// EnumValueFits reports whether an enum value (always text in the model)
+// reads as a value of the primitive: a whole number for an integer, a
+// number for number and decimal, true or false for a boolean; any text
+// for the others. Generators write a value that does not fit as a string.
+func EnumValueFits(prim, v string) bool {
+	switch prim {
+	case "integer":
+		_, err := strconv.ParseInt(v, 10, 64)
+		return err == nil
+	case "number", "decimal":
+		f, err := strconv.ParseFloat(v, 64)
+		return err == nil && !math.IsNaN(f) && !math.IsInf(f, 0)
+	case "boolean":
+		_, err := strconv.ParseBool(v)
+		return err == nil
+	}
+	return true
+}
+
+// checkEnumValues warns about enum values that are not values of the
+// field's type (an integer field's enum of words): the generated schema
+// would list them as strings, which no valid instance can be.
+func (v *validator) checkEnumValues(c *Context, o *Object, f *Field, t FieldType) {
+	if len(f.Enum) == 0 || t.Primitive == "" {
+		return
+	}
+	var bad []string
+	n := 0
+	for _, e := range f.Enum {
+		if !EnumValueFits(t.Primitive, e) {
+			if n++; n <= 5 {
+				bad = append(bad, strconv.Quote(Clip(e)))
+			}
+		}
+	}
+	if n == 0 {
+		return
+	}
+	if n > len(bad) {
+		bad = append(bad, fmt.Sprintf("and %d more", n-len(bad)))
+	}
+	v.add(CodeBadConstraint, contract.SeverityWarning, fieldLoc(c, o, f),
+		"domainforge object field edit "+shellQuote(c.Name+"."+o.Name+"."+f.Name)+" --enum <values>",
+		"%s.%s is %s, but its enum has %s, which %s not %s",
+		o.Name, f.Name, aType(f.Type), strings.Join(bad, ", "), plural(n, "is", "are"), aType(t.Primitive+" value"))
 }
 
 func (v *validator) checkFieldConstraints(c *Context, o *Object, f *Field, t FieldType) {

@@ -163,7 +163,7 @@ func TestRules_AddCaseAndTest(t *testing.T) {
 	assert.Equal(t, "domainforge rule case add "+id+` --payload '{"name": "Ann"}' --expect pass`, h.lastLog())
 
 	h.press("t")
-	assert.Equal(t, "domainforge rule test "+id, h.lastLog())
+	assert.Equal(t, "domainforge rule report --rule "+id, h.lastLog())
 	assert.Contains(t, h.frame(), "✓ 1/1 pass")
 
 	// A change to the project makes the result stale: it is not shown.

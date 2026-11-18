@@ -21,4 +21,4 @@
 ╭─ [4] Requirements ── 1/2 ╮│                                                  │
 │▸ REQ-001 Place an ord… ~ ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  NORMAL   n add rule  c test case  t run tests  d remove  j/k select    ? help 
+  NORMAL   n add rule  c test case  t run tests  d remove  o in Rules    ? help 

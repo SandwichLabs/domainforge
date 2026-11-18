@@ -1387,7 +1387,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.RuleCaseAddIn
 		cmd := &cobra.Command{
 			Use:         "add <rule>",
-			Short:       "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it",
+			Short:       "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it (or several at once)",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "rule.case.add", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1396,8 +1396,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.Payload, "payload", "", "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)")
-		cmd.Flags().StringVar(&in.Expect, "expect", "", "what the rule should make of it: pass or fail")
-		cmd.Flags().StringVar(&in.Name, "name", "", "a name for the case: total matches the lines")
+		cmd.Flags().StringVar(&in.Expect, "expect", "", "what the rule should make of it: pass or fail (needed unless case gives the cases)")
+		cmd.Flags().StringVar(&in.Name, "name", "", "a name for the case: total matches the lines (not a number: numbers name cases by position)")
+		cmd.Flags().StringArrayVar(&in.Case, "case", nil, "several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the rule already has a case with this name (or, unnamed, this payload)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "rule", "case").AddCommand(cmd)
@@ -1429,7 +1430,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&flagPayload, "payload", "", "its new sample payload, as JSON or YAML")
 		cmd.Flags().StringVar(&flagExpect, "expect", "", "pass or fail")
-		cmd.Flags().StringVar(&flagName, "name", "", "its new name; empty clears")
+		cmd.Flags().StringVar(&flagName, "name", "", "its new name (not a number); empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "rule", "case").AddCommand(cmd)
 	}
@@ -1482,6 +1483,68 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Expr, "expr", "", "the CEL expression to type-check as a condition: total.amount > 0")
 		cmd.Flags().StringVar(&in.Event, "event", "", "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)")
 		cmd.Flags().BoolVar(&in.NewEvent, "new-event", false, "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)")
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.report
+		var in core.RuleReportIn
+		cmd := &cobra.Command{
+			Use:         "report",
+			Short:       "Run the test cases of one rule or every rule and report each result as data (exit 0; rule test fails instead)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "rule.report", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.RuleReport(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Rule, "rule", "", "only this rule: R-001 (also when it has no cases); not with object or context")
+		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's rules: Context.Object; not with rule or context")
+		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's rules; not with rule or object")
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.scaffold
+		var in core.RuleScaffoldIn
+		cmd := &cobra.Command{
+			Use:         "scaffold <rule>",
+			Short:       "Propose test cases for a rule: a sample payload valid for the object's types and constraints, an invalid variant, and what the rule makes of each",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "rule.scaffold", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				return runOp(cmd, a, core.RuleScaffold(), in)
+			},
+		}
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.link
+		var in core.RuleLinkIn
+		cmd := &cobra.Command{
+			Use:         "link <rule> <id>",
+			Short:       "Link a rule to a requirement it satisfies",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "rule.link", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				in.ID = args[1]
+				return runOp(cmd, a, core.RuleLink(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "rule").AddCommand(cmd)
+	}
+	{ // rule.unlink
+		var in core.RuleLinkIn
+		cmd := &cobra.Command{
+			Use:         "unlink <rule> <id>",
+			Short:       "Remove a rule's link to a requirement",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "rule.unlink", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Rule = args[0]
+				in.ID = args[1]
+				return runOp(cmd, a, core.RuleUnlink(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "rule").AddCommand(cmd)
 	}
 	{ // gen.openapi

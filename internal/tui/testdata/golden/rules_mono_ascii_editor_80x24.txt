@@ -1,0 +1,24 @@
+ DomainForge - Checkout - main *                                       ! 0  x 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
++- [1] Rule sets ----- 1/4 ++--------------------------------------------------+
+|> Ordering              4 || ~ R-001  rule of Ordering.Order - error          |
+|    E OrderLine         1 || ~ extension: only x-domainforge aware generato...|
+|    A Order             3 ||  Editor   Tests   Output   Links                 |
+|  Payments              0 ||--------------------------------------------------|
++--------------------------+| Edit rule R-001 of Ordering.Order                |
++= [2] Rules - Ord...= 2/4 +|                                                  |
+|  + OrderLine.q...  error || Expression  antity)).sum() && total.amont > 0.0  |
+|> ~ R-001 Order ... error || Message      total equals the sum of its lines.  |
+|  ~ R-002 Orde... warning || Severity    error                                |
+|  ~ Placed:Paym...  error ||             x undefined field 'amont' - col 81   |
+|                          ||                                                  |
+|                          || the expression is checked as you type - up/dow...|
+|                          ||                                                  |
+|                          ||                                                  |
+|                          ||                                                  |
+|                          ||                                                  |
++==========================+|                                                  |
++- [3] Problems -------- 0 +|                                                  |
+| + no rule problems       ||                                                  |
++--------------------------++--------------------------------------------------+
+  INSERT   enter commit  tab next  esc cancel                            ? help 

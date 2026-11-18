@@ -4274,7 +4274,7 @@
       "command": "rule case add",
       "usage": "domainforge rule case add <rule> [flags]",
       "tool": null,
-      "summary": "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it",
+      "summary": "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it (or several at once)",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -4294,13 +4294,20 @@
           "name": "expect",
           "property": "expect",
           "type": "string",
-          "usage": "what the rule should make of it: pass or fail"
+          "usage": "what the rule should make of it: pass or fail (needed unless case gives the cases)"
         },
         {
           "name": "name",
           "property": "name",
           "type": "string",
-          "usage": "a name for the case: total matches the lines"
+          "usage": "a name for the case: total matches the lines (not a number: numbers name cases by position)"
+        },
+        {
+          "name": "case",
+          "property": "case",
+          "type": "strings",
+          "usage": "several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)",
+          "repeatable": true
         },
         {
           "name": "if-not-exists",
@@ -4328,11 +4335,21 @@
           },
           "expect": {
             "type": "string",
-            "description": "what the rule should make of it: pass or fail"
+            "description": "what the rule should make of it: pass or fail (needed unless case gives the cases)"
           },
           "name": {
             "type": "string",
-            "description": "a name for the case: total matches the lines"
+            "description": "a name for the case: total matches the lines (not a number: numbers name cases by position)"
+          },
+          "case": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)"
           },
           "if_not_exists": {
             "type": "boolean",
@@ -4344,8 +4361,7 @@
           }
         },
         "required": [
-          "rule",
-          "expect"
+          "rule"
         ],
         "additionalProperties": false
       },
@@ -4386,7 +4402,7 @@
           "name": "name",
           "property": "name",
           "type": "string",
-          "usage": "its new name; empty clears"
+          "usage": "its new name (not a number); empty clears"
         },
         {
           "name": "dry-run",
@@ -4425,7 +4441,7 @@
               "null",
               "string"
             ],
-            "description": "its new name; empty clears"
+            "description": "its new name (not a number); empty clears"
           },
           "dry_run": {
             "type": "boolean",
@@ -4624,6 +4640,185 @@
         "additionalProperties": false
       },
       "output_type": "RuleCheckOut"
+    },
+    {
+      "name": "rule.report",
+      "command": "rule report",
+      "usage": "domainforge rule report [flags]",
+      "tool": null,
+      "summary": "Run the test cases of one rule or every rule and report each result as data (exit 0; rule test fails instead)",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "rule",
+          "property": "rule",
+          "type": "string",
+          "usage": "only this rule: R-001 (also when it has no cases); not with object or context"
+        },
+        {
+          "name": "object",
+          "property": "object",
+          "type": "string",
+          "usage": "only this object's rules: Context.Object; not with rule or context"
+        },
+        {
+          "name": "context",
+          "property": "context",
+          "type": "string",
+          "usage": "only this context's rules; not with rule or object"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "only this rule: R-001 (also when it has no cases); not with object or context"
+          },
+          "object": {
+            "type": "string",
+            "description": "only this object's rules: Context.Object; not with rule or context"
+          },
+          "context": {
+            "type": "string",
+            "description": "only this context's rules; not with rule or object"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "RuleReportOut"
+    },
+    {
+      "name": "rule.scaffold",
+      "command": "rule scaffold",
+      "usage": "domainforge rule scaffold <rule>",
+      "tool": null,
+      "summary": "Propose test cases for a rule: a sample payload valid for the object's types and constraints, an invalid variant, and what the rule makes of each",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001"
+          }
+        },
+        "required": [
+          "rule"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "RuleScaffoldOut"
+    },
+    {
+      "name": "rule.link",
+      "command": "rule link",
+      "usage": "domainforge rule link <rule> <id> [flags]",
+      "tool": null,
+      "summary": "Link a rule to a requirement it satisfies",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        },
+        {
+          "name": "id",
+          "property": "id"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001"
+          },
+          "id": {
+            "type": "string",
+            "description": "the requirement it satisfies: REQ-001"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "rule",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "rule.unlink",
+      "command": "rule unlink",
+      "usage": "domainforge rule unlink <rule> <id> [flags]",
+      "tool": null,
+      "summary": "Remove a rule's link to a requirement",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "rule",
+          "property": "rule"
+        },
+        {
+          "name": "id",
+          "property": "id"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "rule": {
+            "type": "string",
+            "description": "the rule: R-001"
+          },
+          "id": {
+            "type": "string",
+            "description": "the requirement it satisfies: REQ-001"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "rule",
+          "id"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
     },
     {
       "name": "gen.openapi",
@@ -8880,6 +9075,260 @@
       },
       "required": [
         "rules"
+      ],
+      "additionalProperties": false
+    },
+    "RuleReportOut": {
+      "type": "object",
+      "properties": {
+        "rules": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "description": "the rule: R-001"
+              },
+              "object": {
+                "type": "string",
+                "description": "its object: Context.Object"
+              },
+              "uri": {
+                "type": "string",
+                "description": "the rule's meta URI"
+              },
+              "expression": {
+                "type": "string",
+                "description": "the expression evaluated"
+              },
+              "results": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "the test's name, if it has one"
+                    },
+                    "expect": {
+                      "type": "string",
+                      "description": "what the test expects: pass or fail (empty for an ad-hoc payload)"
+                    },
+                    "result": {
+                      "type": "string",
+                      "description": "pass (the rule holds), fail (it does not) or error (it could not be evaluated)"
+                    },
+                    "ok": {
+                      "type": "boolean",
+                      "description": "the result is what the test expects (without an expectation: it could be evaluated)"
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "why it could not be evaluated"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "one per case that ran, in order; empty when it does not type-check"
+              },
+              "passed": {
+                "type": "integer",
+                "description": "cases whose result is what they expect"
+              },
+              "failed": {
+                "type": "integer",
+                "description": "cases whose result is not (an evaluation error is a failure)"
+              },
+              "unchecked": {
+                "type": "integer",
+                "description": "cases not run: the time budget ran out"
+              },
+              "issues": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "description": "what is wrong"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "description": "1-based line within the expression"
+                    },
+                    "column": {
+                      "type": "integer",
+                      "description": "1-based column within the line"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "line",
+                    "column"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "why the expression does not type-check (no case ran); empty when it does"
+              }
+            },
+            "required": [
+              "rule",
+              "object",
+              "uri",
+              "expression",
+              "results",
+              "passed",
+              "failed",
+              "unchecked",
+              "issues"
+            ],
+            "additionalProperties": false
+          },
+          "description": "each rule run, in model order"
+        },
+        "passed": {
+          "type": "integer",
+          "description": "cases that passed, over every rule"
+        },
+        "failed": {
+          "type": "integer",
+          "description": "cases that failed, over every rule"
+        },
+        "unchecked": {
+          "type": "integer",
+          "description": "cases not run: the time budget ran out"
+        },
+        "broken": {
+          "type": "integer",
+          "description": "rules that do not type-check"
+        }
+      },
+      "required": [
+        "rules",
+        "passed",
+        "failed",
+        "unchecked",
+        "broken"
+      ],
+      "additionalProperties": false
+    },
+    "RuleScaffoldOut": {
+      "type": "object",
+      "properties": {
+        "rule": {
+          "type": "string",
+          "description": "the rule: R-001"
+        },
+        "object": {
+          "type": "string",
+          "description": "its object: Context.Object"
+        },
+        "expression": {
+          "type": "string",
+          "description": "the rule's expression"
+        },
+        "valid": {
+          "type": "object",
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "a name for the case, not taken by the rule's cases"
+            },
+            "payload": {
+              "type": "object",
+              "description": "the sample: the object's fields by name",
+              "additionalProperties": true
+            },
+            "violates": {
+              "type": "string",
+              "description": "for the invalid sample, the one constraint or required field it breaks (lines[0].quantity is below its min 1); empty for the valid one"
+            },
+            "result": {
+              "type": "string",
+              "description": "what the rule makes of it now: pass, fail or error (an error is no expectation a case can have)"
+            },
+            "error": {
+              "type": "string",
+              "description": "why it could not be evaluated, for an error"
+            }
+          },
+          "description": "a sample that satisfies the field types and constraints",
+          "required": [
+            "name",
+            "payload",
+            "violates",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        "invalid": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "name": {
+              "type": "string",
+              "description": "a name for the case, not taken by the rule's cases"
+            },
+            "payload": {
+              "type": "object",
+              "description": "the sample: the object's fields by name",
+              "additionalProperties": true
+            },
+            "violates": {
+              "type": "string",
+              "description": "for the invalid sample, the one constraint or required field it breaks (lines[0].quantity is below its min 1); empty for the valid one"
+            },
+            "result": {
+              "type": "string",
+              "description": "what the rule makes of it now: pass, fail or error (an error is no expectation a case can have)"
+            },
+            "error": {
+              "type": "string",
+              "description": "why it could not be evaluated, for an error"
+            }
+          },
+          "description": "the valid sample with one constraint or required field violated; absent when nothing is required or constrained",
+          "required": [
+            "name",
+            "payload",
+            "violates",
+            "result"
+          ],
+          "additionalProperties": false
+        },
+        "notes": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "what the valid sample could not satisfy (a pattern no candidate matched), for a person to fix by hand"
+        }
+      },
+      "required": [
+        "rule",
+        "object",
+        "expression",
+        "valid",
+        "notes"
       ],
       "additionalProperties": false
     },

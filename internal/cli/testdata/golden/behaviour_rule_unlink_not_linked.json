@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.not_found",
+      "severity": "error",
+      "message": "a link from rule R-002 to REQ-001 is not in this project",
+      "hint": "domainforge rule show R-002"
+    }
+  ],
+  "next": []
+}

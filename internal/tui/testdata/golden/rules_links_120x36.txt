@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Rule sets ─────────────────── 1/4 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                            4 ││ ~ R-001  rule of Ordering.Order · error                                    │
+│    ● OrderLine                       1 ││ ~ extension: only x-domainforge aware generators enforce it                │
+│    ◆ Order                           3 ││  Editor   Tests   Output   Links                                           │
+│  Payments                            0 ││────────────────────────────────────────────────────────────────────────────│
+╰────────────────────────────────────────╯│ Requirements R-001 satisfies · L links one · d unlinks                     │
+╭─ [2] Rules · Ordering ──────────── 2/4 ╮│ ▸ REQ-001  Place an order                                        accepted  │
+│  ✓ OrderLine.quantity qua… error field ││                                                                            │
+│▸ ~ R-001 Order total.am… error 2 cases ││                                                                            │
+│  ~ R-002 Order lines.… warning 2 cases ││                                                                            │
+│  ~ Placed:PaymentReceived:Paid … error ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Problems ────────────────────── 0 ╮│                                                                            │
+│ ✓ no rule problems                     ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   L link req  d unlink  j/k select  [ ] tabs  esc back                                                  ? help 

@@ -142,6 +142,12 @@ type formField struct {
 	complete func(string) []string
 	sugg     []string
 	suggIdx  int
+	// tokens makes complete a completion of the word before the cursor
+	// (an expression's field path): it gets the text up to the cursor,
+	// and up and down replace that word, not the whole value; typedTok is
+	// the word as typed, which picking past the last suggestion restores.
+	tokens   bool
+	typedTok string
 	// toggle is a yes/no field: space flips it.
 	toggle bool
 	on     bool
@@ -330,8 +336,12 @@ func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 		f.err, f.busy = "", true
 		return f.submit(m, f.values()), false
 	case "up", "down":
-		was := f.field().value()
+		fl := f.field()
+		was, text := fl.value(), fl.in.String()
 		f.pick(k.String() == "up")
+		if fl.check != nil && fl.in.String() != text {
+			return m.exprChanged(f, fl), false
+		}
 		return f.recheck(m, was), false
 	}
 	was := f.field().value()
@@ -354,9 +364,17 @@ func (f *form) pick(up bool) {
 		fl.choice = step(fl.choice, d, fl.options())
 	case len(fl.sugg) > 0:
 		fl.suggIdx = (fl.suggIdx + d + len(fl.sugg) + 1) % (len(fl.sugg) + 1)
-		if fl.suggIdx > 0 {
+		switch {
+		case fl.tokens && fl.suggIdx > 0:
+			fl.in.replaceToken(fl.sugg[fl.suggIdx-1])
+		case fl.tokens:
+			fl.in.replaceToken(fl.typedTok)
+		case fl.suggIdx > 0:
 			fl.in.set(fl.sugg[fl.suggIdx-1])
 		}
+	case fl.tokens:
+		// An expression field: up and down only pick completions, and do
+		// nothing without them (tab, shift+tab and enter move on).
 	case !f.row:
 		f.move(d)
 	}
@@ -391,11 +409,21 @@ func (f *form) edit(k tea.KeyPressMsg) bool {
 		if fl.choices != nil {
 			fl.resetChoice()
 		}
-		if fl.complete != nil {
-			fl.sugg, fl.suggIdx = fl.complete(fl.in.String()), 0
-		}
+		fl.suggest()
 	}
 	return fl.in.String() != was
+}
+
+// suggest refreshes a text field's suggestions after an edit.
+func (fl *formField) suggest() {
+	switch {
+	case fl.complete == nil:
+	case fl.tokens:
+		fl.typedTok = string(fl.in.val[fl.in.tokenStart():fl.in.pos])
+		fl.sugg, fl.suggIdx = fl.complete(string(fl.in.val[:fl.in.pos])), 0
+	default:
+		fl.sugg, fl.suggIdx = fl.complete(fl.in.String()), 0
+	}
 }
 
 // step moves a choice by d over n options, wrapping; from nothing chosen
@@ -425,9 +453,7 @@ func (f *form) paste(m *Model, s string) tea.Cmd {
 		if fl.choices != nil {
 			fl.resetChoice()
 		}
-		if fl.complete != nil {
-			fl.sugg, fl.suggIdx = fl.complete(fl.in.String()), 0
-		}
+		fl.suggest()
 		if fl.check != nil {
 			return m.exprChanged(f, fl)
 		}
@@ -539,6 +565,9 @@ func (fl *formField) view(st styles, g glyphs, focused bool, w int) string {
 			q = st.muted.Render("  /" + oneLine(fl.in.String()))
 		}
 		return st.accent.Render(g.lchoice+" ") + v + st.accent.Render(" "+g.rchoice) + q
+	}
+	if fl.check != nil {
+		return fl.in.viewExpr(st, focused, w)
 	}
 	return fl.in.view(st, focused, w)
 }

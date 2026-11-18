@@ -1,14 +1,14 @@
- DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 2 
    Projects   Domain   Schema   Flows   Rules   Generate              
-╭─ Rules ────────────────────────────────────────────────────────────╮
-│ The Rules workspace is CLI and MCP only in v1: domainforge rule …  │
+╭─ [2] Rules · Ordering ──────────────────────────────────────── 4/5 ╮
+│  ~ R-003 Money amount >= 'zero'                    error 0 cases ✖ │
+│  ✓ OrderLine.quantity quantity: min 1, max 99          error field │
+│  ~ R-001 Order total.amount == lines.map(l, l.price… error 2 cases │
+│▸ ~ R-002 Order lines.all(l, l.price.currency ==… warning 2 cases ✖ │
+│  ~ Placed:PaymentReceived:Paid Order event.amount == … error guard │
 │                                                                    │
-│ An object's rules are edited in Domain → the object → Rules:       │
-│ n adds a rule, c a test case, t runs the rule's tests, d removes.  │
 │                                                                    │
-│ domainforge rule list, rule show, rule add, rule case add, rule te…│
 │                                                                    │
-│ { } or g + letter switches workspace; g d returns to Domain.       │
 │                                                                    │
 │                                                                    │
 │                                                                    │
@@ -17,4 +17,4 @@
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯
-  NORMAL   { } workspace  g go-to  q quit                      ? help 
+  NORMAL   n new rule  e edit  t test  T all tests  S scaffold ? help 

@@ -9,7 +9,7 @@ It is one Go core behind four front ends:
 
 - a Cobra CLI;
 - an MCP server for agents;
-- a Bubble Tea TUI (`domainforge tui`; the Domain, Schema, Flows and Generate workspaces are built);
+- a Bubble Tea TUI (`domainforge tui`; the Domain, Schema, Flows, Rules and Generate workspaces are built);
 - a browser playground that runs the same core as WebAssembly.
 
 > **Status: phase 1 (schema database and search).** `schema search`, `show`
@@ -220,9 +220,8 @@ is in flight, keys wait (the header says "busy") and replay in order when
 it lands, so typing ahead is safe. A file changed on disk
 reloads by itself; with a form open a banner offers `ctrl+l` (reload,
 dropping the form), and saving over the changed file asks first. Outside a
-project it opens on Projects, where `n` creates one. The Projects and
-Rules workspaces are CLI and MCP only in v1 (they say which commands to
-use); an object's rules are edited in its Rules tab.
+project it opens on Projects, where `n` creates one. The Projects
+workspace is CLI and MCP only in v1 (it says which commands to use).
 
 The core journey, keyboard only (what `task tui:smoke` runs):
 
@@ -241,11 +240,14 @@ The core journey, keyboard only (what `task tui:smoke` runs):
    test case (a payload and pass or fail), `t` runs its tests.
    `f` then opens the lifecycle in Flows: `2` `a` adds a transition from
    the focused state, `x` simulates from it and `enter` fires an event.
-6. `g o`: Generate runs a dry run; `w` writes the files.
-7. Back in Domain (`g d`, `esc` to the list), `t` lists the object's
+6. `g r`: in Rules, `n` adds a rule (its object picked, the expression
+   checked as you type), `S` proposes a valid and an invalid sample and
+   `a` adds them as cases, `T` runs every rule's tests.
+7. `g o`: Generate runs a dry run; `w` writes the files.
+8. Back in Domain (`g d`, `esc` to the list), `t` lists the object's
    generated lines; `enter` opens one in Generate, `t` traces it, `enter`
    goes back to its element.
-8. `q` quits.
+9. `q` quits.
 
 | Key | Action |
 |---|---|
@@ -259,7 +261,7 @@ The core journey, keyboard only (what `task tui:smoke` runs):
 | `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
 | `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `I`/`T` mark a state initial or terminal, `d` removes, `y` copies the reference |
-| Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` removes |
+| Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` removes, `o` opens the rule in the Rules workspace |
 | `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; `enter` runs or goes, `tab` previews |
 | `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
 | `!`, `@`, `+`, `R` | problems panel (`enter` goes to the source, `.` applies a quick fix, `f` filters by severity), command log, screen mode (normal, half, full), reload |
@@ -303,6 +305,39 @@ transition stays highlighted (and `c`, `d` act on it) until `j`/`k`.
 | `I`, `T`, `r`, `d` | mark the focused state initial or terminal, rename it (transitions follow), delete the state, transition, machine or flow (asks first, saying what goes with it: a machine's states and transitions, a flow's steps and failure paths) |
 | `o` | open the machine, state or transition in Domain (`esc` comes back) |
 | `e`, `F`, `d`, `r` | in a flow: edit the step, add a failure to it, delete the step or the failure, rename the step |
+
+The Rules workspace (`g r`, or `o` on a rule in Domain's Rules tab; `esc`
+in a panel goes back) lists every rule: `[1]` Rule sets (each context,
+then each object with rules, a count and ✖ when a rule there fails a test
+or does not type-check), `[2]` the set's rules and `[3]` Problems (the
+rule findings of `validate`, project-wide: type errors of rules and
+guards, failing cases, cases not run; moving through them selects their
+rule). Each rule row leads with its enforcement glyph, the most important
+signal here: ✓ native (the generated schemas enforce it), ~ extension
+(only `x-domainforge` aware generators do), ✎ docs (your code must
+implement it; ASCII `+ ~ d`). Field constraints are listed read-only
+(edit them in Domain › Fields; `o` goes there) and guards with the guard
+editor Flows uses. A rule's tabs are Editor (its expression highlighted
+by role and type-checked; `e` edits it, completing field paths, embedded
+objects' fields, `self` and, in a guard, `event` with `↑`/`↓`, checked as
+you type), Tests (its cases with what each expects and, after `t`, what
+the rule made of it, an evaluation's CEL error under it; S's proposal),
+Output (where it lands in each generated file, by `gen locate`: the
+`x-domainforge-rules` entry, a field's keywords, a guard's lifecycle
+entry; `enter` opens the line in Generate) and Links (the requirements it
+satisfies). Tests run only when asked: nothing evaluates a case on a
+reload.
+
+| Rules key | Action |
+|---|---|
+| `n` | a new rule: its object (picked), a CEL expression (checked as you type; `↑`/`↓` pick a completion and never leave the field, `tab`/`enter` move on), message and severity; in the Tests tab a new case, in Links a new link |
+| `e` | edit the rule (expression, message, severity), or a guard; in Tests the case under the cursor |
+| `t`, `T` | run this rule's cases, or every rule's (`rule report`: each case's result, errors included) |
+| `S`, `a` | propose a valid and an invalid sample from the object's types and constraints, with what the rule makes of each (`rule scaffold`); `a` adds the ticked ones as cases in one write, expectations prefilled (a sample the rule does not catch, or cannot evaluate, starts unticked); `v` shows the samples in full |
+| `L`, `d` | link a requirement the rule satisfies (`rule link`); `d` deletes the rule with its cases (asks first), in Tests the case, in Links the link (`rule unlink`, after a confirm) |
+| `o`, `y` | open the rule, field or transition in Domain (`esc` comes back); copy its reference |
+| `/` | filter `[1]` or `[2]` (`enter` keeps it, `esc` clears it) |
+| `enter`, `.` | on `[3]`: go to the problem's rule (its Tests for a failing case); its quick fix (a type error opens the editor, a failing case runs the tests) |
 
 The Schema workspace (`g s`, or `s` on an object in Domain) searches
 schema.org as you type: `[1]` Search (the query line, then each hit's

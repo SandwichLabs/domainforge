@@ -469,6 +469,30 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.RuleCheckIn, not %T", op, in)
 		}
 		return argsRuleCheck(v), nil
+	case "rule.report":
+		v, ok := in.(core.RuleReportIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.RuleReportIn, not %T", op, in)
+		}
+		return argsRuleReport(v), nil
+	case "rule.scaffold":
+		v, ok := in.(core.RuleScaffoldIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.RuleScaffoldIn, not %T", op, in)
+		}
+		return argsRuleScaffold(v), nil
+	case "rule.link":
+		v, ok := in.(core.RuleLinkIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.RuleLinkIn, not %T", op, in)
+		}
+		return argsRuleLink(v), nil
+	case "rule.unlink":
+		v, ok := in.(core.RuleLinkIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.RuleLinkIn, not %T", op, in)
+		}
+		return argsRuleUnlink(v), nil
 	case "gen.openapi":
 		v, ok := in.(core.GenTargetIn)
 		if !ok {
@@ -1360,6 +1384,7 @@ func argsRuleCaseAdd(in core.RuleCaseAddIn) []string {
 	b.str("payload", in.Payload)
 	b.str("expect", in.Expect)
 	b.str("name", in.Name)
+	b.list("case", in.Case, false)
 	b.boolean("if-not-exists", in.IfNotExists)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
@@ -1410,6 +1435,40 @@ func argsRuleCheck(in core.RuleCheckIn) []string {
 	b.str("expr", in.Expr)
 	b.str("event", in.Event)
 	b.boolean("new-event", in.NewEvent)
+	return b.done()
+}
+
+// argsRuleReport renders a rule.report input.
+func argsRuleReport(in core.RuleReportIn) []string {
+	b := builder{path: []string{"rule", "report"}}
+	b.str("rule", in.Rule)
+	b.str("object", in.Object)
+	b.str("context", in.Context)
+	return b.done()
+}
+
+// argsRuleScaffold renders a rule.scaffold input.
+func argsRuleScaffold(in core.RuleScaffoldIn) []string {
+	b := builder{path: []string{"rule", "scaffold"}}
+	b.arg(in.Rule)
+	return b.done()
+}
+
+// argsRuleLink renders a rule.link input.
+func argsRuleLink(in core.RuleLinkIn) []string {
+	b := builder{path: []string{"rule", "link"}}
+	b.arg(in.Rule)
+	b.arg(in.ID)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsRuleUnlink renders a rule.unlink input.
+func argsRuleUnlink(in core.RuleLinkIn) []string {
+	b := builder{path: []string{"rule", "unlink"}}
+	b.arg(in.Rule)
+	b.arg(in.ID)
+	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
 

@@ -1,0 +1,65 @@
+{
+  "ok": true,
+  "data": {
+    "rule": "R-001",
+    "object": "Ordering.Order",
+    "expression": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+    "valid": {
+      "name": "valid sample",
+      "payload": {
+        "customer": "customer-1",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "lines": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "price": {
+              "amount": 1,
+              "currency": "sample"
+            },
+            "quantity": 1,
+            "sku": "sample"
+          }
+        ],
+        "placedAt": "2026-01-01T00:00:00Z",
+        "status": "draft",
+        "total": {
+          "amount": 1,
+          "currency": "sample"
+        }
+      },
+      "violates": "",
+      "result": "pass"
+    },
+    "invalid": {
+      "name": "invalid: lines[0].quantity is below its min 1",
+      "payload": {
+        "customer": "customer-1",
+        "id": "00000000-0000-4000-8000-000000000001",
+        "lines": [
+          {
+            "id": "00000000-0000-4000-8000-000000000001",
+            "price": {
+              "amount": 1,
+              "currency": "sample"
+            },
+            "quantity": 0,
+            "sku": "sample"
+          }
+        ],
+        "placedAt": "2026-01-01T00:00:00Z",
+        "status": "draft",
+        "total": {
+          "amount": 1,
+          "currency": "sample"
+        }
+      },
+      "violates": "lines[0].quantity is below its min 1",
+      "result": "fail"
+    },
+    "notes": []
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule case add R-001 --payload '{…}' --expect pass"
+  ]
+}
