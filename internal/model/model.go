@@ -11,6 +11,7 @@ package model
 import (
 	"slices"
 	"strings"
+	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
@@ -232,6 +233,52 @@ func Kebab(name string) string {
 		b.WriteByte(r)
 	}
 	return strings.TrimSuffix(b.String(), "-")
+}
+
+// Limits on names (docs/project-format.md, Names). A name becomes a file
+// name (Kebab: at most 5/3 as long, ABcABc… giving a-bc-a-bc-…, plus .yaml
+// and a temporary write's .name.<16 hex>.tmp), and file systems cap those
+// at 255 bytes.
+const (
+	MaxNameLen    = 128     // bytes in a name, ID or glossary term
+	MaxPatternLen = 4 << 10 // bytes in a field's pattern
+)
+
+// RefTooLong reports whether a reference (Name, Context.Name, a state)
+// has a part between dots longer than MaxNameLen.
+func RefTooLong(ref string) bool {
+	for len(ref) > MaxNameLen {
+		i := strings.IndexByte(ref, '.')
+		if i < 0 || i > MaxNameLen {
+			return true
+		}
+		ref = ref[i+1:]
+	}
+	return false
+}
+
+// Clip shortens a name for a message: an overlong one is cut to its first
+// 32 bytes (at a rune boundary) and an ellipsis.
+func Clip(s string) string {
+	if len(s) <= MaxNameLen {
+		return s
+	}
+	return clipAt(s, 32)
+}
+
+// maxLocPart bounds each part of a problem's location (its file and its
+// element); a valid model's never comes near.
+const maxLocPart = 1024
+
+// clipAt cuts s to at most n bytes, at a rune boundary, with an ellipsis.
+func clipAt(s string, n int) string {
+	if len(s) <= n {
+		return s
+	}
+	for n > 0 && !utf8.RuneStart(s[n]) {
+		n--
+	}
+	return s[:n] + "…"
 }
 
 // IsIdentifier reports whether s can name a context, object or field: an

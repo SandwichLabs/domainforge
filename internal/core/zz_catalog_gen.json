@@ -4288,7 +4288,7 @@
           "name": "payload",
           "property": "payload",
           "type": "string",
-          "usage": "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}"
+          "usage": "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)"
         },
         {
           "name": "expect",
@@ -4324,7 +4324,7 @@
           },
           "payload": {
             "type": "string",
-            "description": "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}"
+            "description": "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)"
           },
           "expect": {
             "type": "string",
@@ -4345,7 +4345,6 @@
         },
         "required": [
           "rule",
-          "payload",
           "expect"
         ],
         "additionalProperties": false
