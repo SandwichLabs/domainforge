@@ -21,6 +21,11 @@ type FileChange struct {
 	Added   int    `json:"added" jsonschema:"lines added"`
 	Removed int    `json:"removed" jsonschema:"lines removed"`
 	Diff    string `json:"diff,omitempty" jsonschema:"dry runs: the unified diff (a/ old, b/ new, /dev/null for none)"`
+	// Old and New are the file's bytes before and after (nil: absent; for
+	// a move Old is From's), for front ends in process (the TUI's undo).
+	// They are not part of the JSON.
+	Old []byte `json:"-"`
+	New []byte `json:"-"`
 }
 
 // needFiles opens the project directory, or reports a platform without
@@ -195,7 +200,7 @@ func fileChanges(ch *model.Changes, withDiff bool) []FileChange {
 			oldName = "a/" + c.From
 		}
 		f := diff.Compute(oldName, newName, c.Old, c.Data)
-		fc := FileChange{Op: c.Op, Path: c.Path, From: c.From, Added: f.Added, Removed: f.Removed}
+		fc := FileChange{Op: c.Op, Path: c.Path, From: c.From, Added: f.Added, Removed: f.Removed, Old: c.Old, New: c.Data}
 		if withDiff {
 			fc.Diff = f.Unified()
 		}

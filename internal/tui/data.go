@@ -196,6 +196,9 @@ type opDoneMsg struct {
 	then     func(m *Model) tea.Cmd // on success
 	fail     func(m *Model, ps []contract.Problem) (bool, tea.Cmd)
 	quiet    bool // a probe (rm without yes): not logged
+	// undo is what the write changed, for the undo stack: the bytes of
+	// every file before and after (an EditOut's files).
+	undo *undoEntry
 }
 
 // opSpec is how one write is run and what follows it.
@@ -203,12 +206,20 @@ type opSpec[Out any] struct {
 	then  func(m *Model, out Out) tea.Cmd
 	fail  func(m *Model, ps []contract.Problem) (bool, tea.Cmd)
 	quiet bool
+	// line, when set, is logged instead of the operation's command line
+	// (undo and redo: the restore's document is not a command line).
+	line string
+	// noUndo keeps the write off the undo stack (undo and redo themselves).
+	noUndo bool
 }
 
 // runOp runs a core operation off the Update loop and reports it as an
 // opDoneMsg carrying its command line (internal/cliform).
 func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) tea.Cmd {
 	line := m.cliLine(op.Name, in)
+	if spec.line != "" {
+		line = spec.line
+	}
 	formID := 0
 	if m.form != nil {
 		formID = m.form.id
@@ -235,6 +246,9 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 		out := res.Data
 		if e, ok := any(out).(core.EditOut); ok {
 			msg.totals = &e.Totals
+			if !e.DryRun && !spec.noUndo && !spec.quiet {
+				msg.undo = undoOf(line, e.Files)
+			}
 		}
 		if spec.then != nil {
 			msg.then = func(m *Model) tea.Cmd { return spec.then(m, out) }
@@ -260,8 +274,14 @@ func readOp[In, Out any](m *Model, ctx context.Context, op core.Op[In, Out], in 
 	if readsProject(op.Name, in) {
 		lane = ex.read
 	}
+	// Quitting cancels every read at once (cancelReads): only writes are
+	// waited for.
+	ctx, stop := context.WithCancel(ctx)
+	unhook := context.AfterFunc(m.rctx, stop)
 	m.reading++
 	return tea.Batch(func() tea.Msg {
+		defer stop()
+		defer unhook()
 		var res core.Result[Out]
 		var err error
 		lane(func() {

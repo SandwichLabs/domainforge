@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"slices"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -66,18 +67,75 @@ func (m *Model) guardOverwrite(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	return nil, true
 }
 
-// problemList is what the problems overlay lists, in order: the last
-// failed command's problems, then validate's.
+// problemList is what the problems panel lists, in order: the last failed
+// command's problems, then validate's, then the last dry run's gen.*
+// findings, narrowed by the severity filter (f).
 func (m *Model) problemList() []contract.Problem {
-	var ps []contract.Problem
-	if m.opFailed {
-		ps = append(ps, m.opProbs...)
+	items := m.problemItems()
+	ps := make([]contract.Problem, len(items))
+	for i, it := range items {
+		ps[i] = it.p
 	}
-	return append(ps, m.snap.problems...)
+	return ps
 }
 
-// problemsKey moves the overlay's cursor, jumps to a problem's element
-// (enter) or applies its quick fix (.).
+// Where a listed problem comes from: the panel's sections.
+const (
+	fromFailed   = "The last command failed"
+	fromValidate = "validate"
+	fromGenerate = "generate"
+)
+
+type problemItem struct {
+	p    contract.Problem
+	from string
+}
+
+func (m *Model) problemItems() []problemItem {
+	var out []problemItem
+	add := func(from string, ps []contract.Problem) {
+		for _, p := range ps {
+			if m.probF == 0 || p.Severity == probFilters[m.probF].sev {
+				out = append(out, problemItem{p, from})
+			}
+		}
+	}
+	if m.opFailed {
+		add(fromFailed, m.opProbs)
+	}
+	add(fromValidate, m.snap.problems)
+	add(fromGenerate, m.genProblems())
+	return out
+}
+
+// genProblems are the gen.* findings of the current dry run.
+func (m *Model) genProblems() []contract.Problem {
+	if !m.genCurrent() {
+		return nil
+	}
+	var out []contract.Problem
+	for _, p := range m.lintProblems() {
+		if strings.HasPrefix(p.Code, "gen.") && p.Code != core.CodeGenDisabled {
+			out = append(out, p)
+		}
+	}
+	return out
+}
+
+// probFilters are the problems panel's severity filters, in f's order.
+var probFilters = []struct {
+	name string
+	sev  contract.Severity
+}{{"all", ""}, {"errors", contract.SeverityError}, {"warnings", contract.SeverityWarning}, {"info", contract.SeverityInfo}}
+
+// openProblems opens the problems panel at its first problem.
+func (m *Model) openProblems() {
+	m.overlay, m.ovScroll, m.ovCursor = overlayProblems, 0, 0
+}
+
+// problemsKey moves the panel's cursor, jumps to a problem's source
+// (enter: its element in Domain, or Generate's Lint for a gen.* finding),
+// applies its quick fix (.) or cycles the severity filter (f).
 func (m *Model) problemsKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	ps := m.problemList()
 	switch k.String() {
@@ -93,10 +151,27 @@ func (m *Model) problemsKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case ">", "end":
 		m.ovCursor = max(len(ps)-1, 0)
 		return nil, true
+	case "f":
+		m.probF = (m.probF + 1) % len(probFilters)
+		m.ovCursor, m.ovScroll = 0, 0
+		return nil, true
 	case "enter":
-		if m.ovCursor < len(ps) && m.jumpTo(ps[m.ovCursor]) {
-			m.overlay = overlayNone
+		if m.ovCursor >= len(ps) {
 			return nil, true
+		}
+		p := ps[m.ovCursor]
+		if strings.HasPrefix(p.Code, "gen.") {
+			m.overlay = overlayNone
+			m.ws = wsGenerate
+			m.gw.tab, m.gw.focus = tabLint, focusMain
+			m.gw.lintRow = max(slices.IndexFunc(m.lintProblems(), func(q contract.Problem) bool {
+				return q.Code == p.Code && q.Message == p.Message && q.URI == p.URI
+			}), 0)
+			return nil, true
+		}
+		if m.jumpTo(p) {
+			m.overlay = overlayNone
+			return m.detailCmd(m.selKey()), true
 		}
 		return m.say("This problem names no element to go to"), true
 	case ".":
@@ -180,28 +255,7 @@ func (m *Model) jumpTo(p contract.Problem) bool {
 	if !ok {
 		return false
 	}
-	m.ws = wsDomain
-	for i := range m.lists {
-		m.lists[i].filter = ""
-	}
-	switch {
-	case t.req != nil:
-		m.lists[pReqs].sel, m.lastList = selection{t.req.ID, t.req.ID}, pReqs
-	case t.term != nil:
-		m.lists[pTerms].sel, m.lastList = selection{fragment(t.term.Meta), t.term.Name}, pTerms
-	case t.obj != nil:
-		m.lists[pContexts].sel = selection{fragment(t.ctx.Meta), t.ctx.Name}
-		m.lists[pObjects].sel, m.lastList = selection{fragment(t.obj.Meta), t.obj.Name}, pObjects
-		if t.field != nil {
-			m.tabs[kindObject] = 1 // Fields
-			m.fieldSel = selection{fragment(t.field.Meta), t.field.Name}
-		}
-	default:
-		m.lists[pContexts].sel, m.lastList = selection{fragment(t.ctx.Meta), t.ctx.Name}, pContexts
-	}
-	m.restoreSelection()
-	m.focus = focusMain
-	m.scroll = 0
+	m.selectTarget(t)
 	return true
 }
 

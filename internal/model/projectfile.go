@@ -2,6 +2,7 @@ package model
 
 import (
 	"bytes"
+	"strconv"
 
 	"go.yaml.in/yaml/v3"
 
@@ -9,11 +10,12 @@ import (
 )
 
 // domainforge.yaml is shared with the tool config layer (internal/config):
-// only its project: and meta: keys are model data. renderProjectFile edits
-// those two in the file's yaml.Node tree and leaves every other key and
-// comment where it is. When project: and meta: already hold what p says, the
-// file is returned unchanged, byte for byte; a re-encode would normalise
-// indentation and drop blank lines.
+// only its project:, meta: and gen: keys are model data. renderProjectFile
+// edits project:, meta: and each gen: target's enabled (gen enable|disable)
+// in the file's yaml.Node tree and leaves every other key and comment where
+// it is. When they already hold what p says, the file is returned
+// unchanged, byte for byte; a re-encode would normalise indentation and
+// drop blank lines.
 
 // renderProjectFile returns domainforge.yaml as it should be for p, given
 // its current bytes (nil when it does not exist). A current file that is
@@ -43,7 +45,7 @@ func renderProjectFile(current []byte, p *Project) ([]byte, error) {
 	metaIdx := keyIndex(root, "meta")
 	if current != nil && projIdx >= 0 && metaIdx >= 0 &&
 		scalarsEqual(root.Content[projIdx+1], want) &&
-		scalarsEqual(root.Content[metaIdx+1], []kv{{"uri", p.URI}}) {
+		scalarsEqual(root.Content[metaIdx+1], []kv{{"uri", p.URI}}) && genEnabledEqual(root, p.Gen) {
 		return current, nil
 	}
 
@@ -66,6 +68,7 @@ func renderProjectFile(current []byte, p *Project) ([]byte, error) {
 		metaIdx = at
 	}
 	setScalar(ensureMapping(root, metaIdx), "uri", p.URI)
+	syncGenEnabled(root, p.Gen)
 	out, err := encode(doc)
 	if err != nil {
 		return nil, err
@@ -163,5 +166,73 @@ func setScalar(m *yaml.Node, key, val string) {
 		m.Content[i+1] = n
 	default:
 		put(m, key, strNode(val))
+	}
+}
+
+// genEnabledEqual reports whether every gen: target whose enabled p sets
+// (gen enable|disable; nil leaves the file as it is) says so in the file.
+func genEnabledEqual(root *yaml.Node, targets []*GenTarget) bool {
+	for _, t := range targets {
+		if t.Enabled == nil {
+			continue
+		}
+		v := genEnabledNode(root, t.Name)
+		if v == nil {
+			return false
+		}
+		var b bool
+		if v.Kind != yaml.ScalarNode || v.Decode(&b) != nil || b != *t.Enabled {
+			return false
+		}
+	}
+	return true
+}
+
+// genEnabledNode is gen.<name>.enabled's value node in the file, or nil.
+func genEnabledNode(root *yaml.Node, name string) *yaml.Node {
+	gi := keyIndex(root, "gen")
+	if gi < 0 || root.Content[gi+1].Kind != yaml.MappingNode {
+		return nil
+	}
+	g := root.Content[gi+1]
+	ti := keyIndex(g, name)
+	if ti < 0 || g.Content[ti+1].Kind != yaml.MappingNode {
+		return nil
+	}
+	t := g.Content[ti+1]
+	if ei := keyIndex(t, "enabled"); ei >= 0 {
+		return t.Content[ei+1]
+	}
+	return nil
+}
+
+// syncGenEnabled writes each gen: target's enabled that p sets, adding
+// gen: (at the end) and the target's entry when missing, and keeping the
+// comments on what it replaces.
+func syncGenEnabled(root *yaml.Node, targets []*GenTarget) {
+	for _, t := range targets {
+		if t.Enabled == nil {
+			continue
+		}
+		gi := keyIndex(root, "gen")
+		if gi < 0 {
+			root.Content = append(root.Content, strNode("gen"), mapNode())
+			gi = len(root.Content) - 2
+		}
+		g := ensureMapping(root, gi)
+		ti := keyIndex(g, t.Name)
+		if ti < 0 {
+			g.Content = append(g.Content, strNode(t.Name), mapNode())
+			ti = len(g.Content) - 2
+		}
+		tm := ensureMapping(g, ti)
+		n := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(*t.Enabled)}
+		if ei := keyIndex(tm, "enabled"); ei >= 0 {
+			v := tm.Content[ei+1]
+			n.LineComment, n.HeadComment, n.FootComment = v.LineComment, v.HeadComment, v.FootComment
+			tm.Content[ei+1] = n
+			continue
+		}
+		tm.Content = append([]*yaml.Node{strNode("enabled"), n}, tm.Content...)
 	}
 }

@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+  ╭─ Command palette ────────────────────────────────────────────────────────╮  
+╭─│ ❯                                                                        │─╮
+│▸│                                                                          │ │
+│ │ Commands                                                                 │ │
+╰─│▸ Problems panel                                  !  domainforge validate │─│
+╭─│  Undo the last edit                   u  domainforge project restore --… │ │
+│▸│  Redo                            ctrl+r  domainforge project restore --… │ │
+│ │  Reload the project                                R  domainforge export │ │
+│ │  Toggle the command log                                                @ │ │
+│ │  Cycle screen mode                                                     + │ │
+│ │  Help                                                                  ? │ │
+│ │  Go to Domain                                                        g d │ │
+╰─│  Go to Schema                                                        g s │ │
+╭─│  Go to Generate                                                      g o │ │
+│▸│  New element in the focused list      n  domainforge object add '<Conte… │…│
+│ │  Edit the selection                   e  domainforge object edit '<Cont… │ │
+│ │  Rename the selection                 r  domainforge rename Ordering '<… │ │
+╰─│                                                                          │ │
+╭─│ enter run or go · tab preview · ↑↓ move · esc close                      │ │
+│▸╰──────────────────────────────────────────────────────────────────────────╯ │
+│  REQ-002 Pay for an o… · ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  PALETTE   type search  enter run or go  tab preview  ↑↓ move           ? help 

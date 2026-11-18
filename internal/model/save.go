@@ -396,6 +396,12 @@ func verifyProject(p *Project) func([]byte) string {
 		if got.Name != p.Name || got.Namespace != p.Namespace || got.SchemaorgVersion != p.SchemaorgVersion || got.URI != p.URI {
 			return "project: or meta: reads back differently"
 		}
+		for _, t := range p.Gen {
+			i := slices.IndexFunc(got.Gen, func(g *GenTarget) bool { return g.Name == t.Name })
+			if t.Enabled != nil && (i < 0 || got.Gen[i].Enabled == nil || *got.Gen[i].Enabled != *t.Enabled) {
+				return "gen." + t.Name + ".enabled reads back differently"
+			}
+		}
 		p.Pos.Line = got.Pos.Line
 		return ""
 	}

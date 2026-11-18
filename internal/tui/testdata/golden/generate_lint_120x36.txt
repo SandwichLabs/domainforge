@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
+│ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│ i gen.rule_extension  contexts/orde…ts/order.yaml:82 (R-001)               │
+│▸~ gen/openapi.yaml                  +8 ││   rule R-001 is a CEL expression: the schemas carry it as x-domainforge-r… │
+│ = gen/schemas/Customer.json            ││ i gen.rule_extension  contexts/orde…s/order.yaml:103 (R-002)               │
+│ = gen/schemas/Money.json               ││   rule R-002 is a CEL expression: the schemas carry it as x-domainforge-r… │
+│ ~ gen/schemas/Order.json            +3 ││ i gen.rule_extension  contexts/orde…ed:PaymentReceived:Paid)               │
+│ = gen/schemas/OrderCancelled.json      ││   the guard of Placed:PaymentReceived:Paid is a CEL expression: it is car… │
+│ = gen/schemas/OrderDelivered.json      ││                                                                            │
+│ = gen/schemas/OrderLine.json           ││                                                                            │
+│ = gen/schemas/OrderPlaced.json         ││                                                                            │
+│ = gen/schemas/OrderRefunded.json       ││                                                                            │
+│ = gen/schemas/OrderShipped.json        ││                                                                            │
+│ = gen/schemas/Payment.json             ││                                                                            │
+│ = gen/schemas/PaymentReceived.json     ││                                                                            │
+│ ~ gen/.manifest                  +2 −2 ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│ ~ changed + new = unchanged − removed  ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] History ──────────────────────────╮│                                                                            │
+│ git is not available here              ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge gen all --dry-run                                                                                      │
+│ $ domainforge gen trace gen/openapi.yaml:804                                                                         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files  c commit  t trace  enter go to element  X dry run all  [ ] tabs             ? help 

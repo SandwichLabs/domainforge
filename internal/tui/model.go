@@ -45,9 +45,10 @@ const (
 	modeInsert  = "INSERT"
 	modeFilter  = "FILTER"
 	modeConfirm = "CONFIRM"
+	modePalette = "PALETTE"
 )
 
-var modes = []string{modeNormal, modeInsert, modeFilter, modeConfirm}
+var modes = []string{modeNormal, modeInsert, modeFilter, modeConfirm, modePalette}
 
 // Overlays.
 const (
@@ -79,6 +80,10 @@ type Options struct {
 	Dir string
 	// Git reports the branch and dirty state; nil when not wanted.
 	Git func(context.Context) (GitInfo, bool)
+	// GitRun runs git with args in the project directory and returns its
+	// standard output (Generate's history and commit; GitRunner natively).
+	// nil: no git, so no history and no commit.
+	GitRun func(ctx context.Context, args ...string) (string, error)
 	// EditFile builds the command that opens a file (at a line, if > 0) in
 	// the user's editor; nil is $VISUAL, else $EDITOR, else vi.
 	EditFile func(path string, line int) *exec.Cmd
@@ -133,6 +138,10 @@ type Model struct {
 	ctx  context.Context
 	exec *executor
 	keys keymap
+	// rctx bounds every read; quitting cancels it (cancelReads), so a slow
+	// read never delays the exit. Writes run on ctx and are waited for.
+	rctx        context.Context
+	cancelReads context.CancelFunc
 
 	themeName string
 	dark      bool
@@ -195,6 +204,17 @@ type Model struct {
 
 	reading int      // reads in flight (searches, shows, suggestions): never gated
 	sch     schemaWS // the Schema workspace
+	gw      genWS    // the Generate workspace
+	pal     *palette // the command palette, while open
+	recent  []string // the palette's recent picks, newest first
+	probF   int      // the problems panel's severity filter
+	trace   domainTrace
+
+	undo, redo []undoEntry // the session's undo stack and what undo undid
+	// backWS is the workspace a jump came from (trace, palette): esc in
+	// Domain goes back to it. -1: none.
+	backWS  int
+	jumping bool
 	started bool
 	rects   [5]rect
 }
@@ -254,8 +274,9 @@ func New(o Options) *Model {
 		o: o, ctx: ctx, exec: &executor{}, disk: map[string]string{},
 		themeName: o.Theme, dark: true,
 		tabs: map[string]int{kindObject: 1}, details: map[string]detail{}, pending: map[string]bool{},
-		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(),
+		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(), gw: newGenWS(), backWS: -1,
 	}
+	m.rctx, m.cancelReads = context.WithCancel(ctx)
 	if o.Workspace != "" {
 		m.ws = workspaceIndex(o.Workspace)
 	}
@@ -333,6 +354,7 @@ func (m *Model) working() bool {
 // scroll offsets), so View only draws.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	prev := m.ws
+	m.jumping = false
 	_, cmd := m.update(msg)
 	switch {
 	case m.ws == wsSchema && !m.sch.entered:
@@ -341,6 +363,12 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		m.leftSchema()
 	case prev != wsSchema && m.ws == wsSchema && m.sch.resume:
 		cmd = tea.Batch(cmd, m.startSearch())
+	}
+	if m.ws != prev && !m.jumping {
+		m.backWS = -1 // only a jump can be gone back from
+	}
+	if !m.quitting {
+		cmd = tea.Batch(cmd, m.wants())
 	}
 	m.adopt()
 	if m.w > 0 && m.h > 0 {
@@ -459,6 +487,9 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case tea.PasteMsg:
+		if m.pal != nil {
+			return m.palettePaste(msg.Content)
+		}
 		if m.form != nil {
 			m.form.paste(msg.Content)
 		} else if q := m.sch.editingInput(m.ws); q != nil {
@@ -494,8 +525,8 @@ const maxHeld = 256
 func (m *Model) gated() bool { return m.busy > 0 || m.reloadW || m.mappingEmpty() }
 
 // immediate are the events never held: quitting (which itself waits for
-// the writes). q only when it cannot be text: no form, dialog or filter,
-// and nothing held before it.
+// the writes). q only when it cannot be text: no form, dialog, palette or
+// filter, and nothing held before it.
 func (m *Model) immediate(msg tea.Msg) bool {
 	k, ok := msg.(tea.KeyPressMsg)
 	if !ok {
@@ -505,7 +536,7 @@ func (m *Model) immediate(msg tea.Msg) bool {
 	case "ctrl+c":
 		return true
 	case "q":
-		return m.form == nil && m.confirm == nil && !m.filtering && m.overlay == overlayNone && len(m.keybuf) == 0 &&
+		return m.form == nil && m.confirm == nil && m.pal == nil && !m.filtering && m.overlay == overlayNone && len(m.keybuf) == 0 &&
 			m.sch.editingInput(m.ws) == nil
 	}
 	return false
@@ -542,6 +573,15 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 		return nil // a newer load is on its way
 	}
 	m.loading = false
+	var toast tea.Cmd
+	if !m.reloadW && m.snap.state == stateReady {
+		// Not the reload after a write of ours: a file on the undo stack
+		// that changed was changed by someone else.
+		if path, ok := m.undoTouched(m.snap.files, s.files); ok {
+			m.undo, m.redo = nil, nil
+			toast = m.say("Undo history cleared: " + oneLine(path) + " changed on disk")
+		}
+	}
 	m.reloadW = false
 	m.snap = s
 	m.disk, m.diskStamp = s.files, s.stamp
@@ -556,7 +596,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 	}
 	m.restoreSelection()
 	m.reanchor()
-	return tea.Batch(m.detailCmd(m.selKey()), m.replay())
+	return tea.Batch(m.detailCmd(m.selKey()), m.replay(), toast)
 }
 
 // onStamp reloads when the files changed on disk: silently, unless an
@@ -581,6 +621,7 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 		m.logLine(msg.line, msg.failed, "")
 	}
 	if m.quitting && m.busy == 0 {
+		m.cancelReads()
 		return tea.Quit
 	}
 	m.owned = msg.formID != 0 && m.form != nil && m.form.id == msg.formID
@@ -604,6 +645,9 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 		return tea.Batch(m.stampCheck(msg.stamp), m.replay())
 	}
 	m.opProbs, m.opFailed = msg.problems, false
+	if msg.undo != nil {
+		m.pushUndo(msg.undo)
+	}
 	if msg.totals != nil && !msg.quiet {
 		m.snap.errors, m.snap.warnings = msg.totals.Errors, msg.totals.Warnings
 	}
@@ -638,6 +682,7 @@ func (m *Model) closeForm() {
 
 // quit quits now, or once the writes in flight finish.
 func (m *Model) quit() tea.Cmd {
+	m.cancelReads() // reads never delay quitting; writes do
 	if m.busy == 0 || m.quitting {
 		return tea.Quit // a second request does not wait
 	}
@@ -663,6 +708,8 @@ func (m *Model) mode() string {
 	switch {
 	case m.confirm != nil:
 		return modeConfirm
+	case m.pal != nil:
+		return modePalette
 	case m.form != nil:
 		return modeInsert
 	case m.filtering, m.sch.editingInput(m.ws) != nil:
@@ -694,6 +741,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	switch {
 	case m.confirm != nil:
 		return m.confirmKey(k)
+	case m.pal != nil:
+		return m.paletteKey(k)
 	case m.overlay != overlayNone:
 		return m.overlayKey(k)
 	case m.form != nil:
@@ -720,7 +769,7 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 		m.overlay, m.ovScroll = overlayHelp, 0
 		return nil
 	case key.Matches(k, km.Problems):
-		m.overlay, m.ovScroll, m.ovCursor = overlayProblems, 0, 0
+		m.openProblems()
 		return nil
 	case key.Matches(k, km.Log):
 		if m.logShown() {
@@ -747,16 +796,20 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 			m.sch.entered, m.sch.status = false, dbUnknown // check for the database again
 		}
 		return tea.Batch(m.loadCmd(), m.gitCmd())
-	case key.Matches(k, km.Undo), key.Matches(k, km.Redo):
-		return m.say("Undo and redo arrive in a later slice; every edit is in git meanwhile")
+	case key.Matches(k, km.Undo):
+		return m.undoRedo(false)
+	case key.Matches(k, km.Redo):
+		return m.undoRedo(true)
 	case key.Matches(k, km.Palette):
-		return m.say("The command palette arrives in a later slice")
+		return m.openPalette()
 	}
 	switch m.ws {
 	case wsDomain:
 		return m.domainKey(k)
 	case wsSchema:
 		return m.schemaKey(k)
+	case wsGenerate:
+		return m.generateKey(k)
 	case wsProjects:
 		return m.projectsKey(k)
 	}

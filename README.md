@@ -9,7 +9,7 @@ It is one Go core behind four front ends:
 
 - a Cobra CLI;
 - an MCP server for agents;
-- a Bubble Tea TUI (`domainforge tui`; the Domain and Schema workspaces are built);
+- a Bubble Tea TUI (`domainforge tui`; the Domain, Schema and Generate workspaces are built);
 - a browser playground that runs the same core as WebAssembly.
 
 > **Status: phase 1 (schema database and search).** `schema search`, `show`
@@ -35,8 +35,9 @@ It is one Go core behind four front ends:
 > trace` maps any generated line back to the model element it came from.
 > `examples/checkout/gen/` is the example's output.
 >
-> Phase 6 (the TUI) is under way: the frame and the Domain and Schema
-> workspaces are built (below); Generate arrives next.
+> Phase 6 (the TUI) is under way: the frame and the Domain, Schema and
+> Generate workspaces, the command palette, the problems panel and undo
+> are built (below); responsive polish and a pty journey test come next.
 
 ## Build
 
@@ -119,6 +120,8 @@ domainforge gen diff                        # what would change, as diffs (MCP: 
 domainforge gen all                         # gen/openapi.yaml and gen/schemas/<Object>.json
 domainforge gen trace gen/openapi.yaml:120  # which model element that line comes from (MCP: trace)
 domainforge gen targets                     # each target's settings and whether it is up to date
+domainforge gen locate Ordering.Order       # every generated line that comes from it
+domainforge gen disable jsonschema          # gen all skips it (gen.jsonschema.enabled in domainforge.yaml)
 ```
 
 Generation refuses while `validate` reports errors, and never overwrites a
@@ -198,7 +201,9 @@ The Domain workspace lists `[1]` Contexts, `[2]` Objects of the selected
 context (◆ aggregate, ● entity, ○ value object, ↯ event, ⚙ service; ⇄ when
 mapped to schema.org), `[3]` Language and `[4]` Requirements. An object's
 tabs are Overview, Fields (an editable table), Relations, Lifecycle
-(read-only), Trace (later) and Source (its YAML). Every change goes through
+(read-only), Trace (the requirements it realises, the object, and every
+generated line that comes from it; `enter` opens one in Generate's
+Preview) and Source (its YAML). Every change goes through
 the same core operation the CLI runs, is written at once (quitting never
 loses work), and the command log (`@`) shows its command line, such as
 `domainforge object field add Ordering.Order placedAt datetime` (with
@@ -207,8 +212,8 @@ is in flight, keys wait (the header says "busy") and replay in order when
 it lands, so typing ahead is safe. A file changed on disk
 reloads by itself; with a form open a banner offers `ctrl+l` (reload,
 dropping the form), and saving over the changed file asks first. Outside a
-project it opens on Projects, where `n` creates one. Generate arrives in
-the next slice; Projects, Flows and Rules are CLI and MCP only in v1.
+project it opens on Projects, where `n` creates one. Projects, Flows and
+Rules are CLI and MCP only in v1.
 
 | Key | Action |
 |---|---|
@@ -221,7 +226,9 @@ the next slice; Projects, Flows and Rules are CLI and MCP only in v1.
 | `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
 | `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
-| `!`, `@`, `+`, `R` | problems (`enter` goes to the element, `.` applies a quick fix), command log, screen mode (normal, half, full), reload |
+| `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; `enter` runs or goes, `tab` previews |
+| `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
+| `!`, `@`, `+`, `R` | problems panel (`enter` goes to the source, `.` applies a quick fix, `f` filters by severity), command log, screen mode (normal, half, full), reload |
 | `?`, `q`, `ctrl+z` | help, quit (it waits for a write in flight), suspend (from a job-control shell) |
 
 The Schema workspace (`g s`, or `s` on an object in Domain) searches
@@ -257,7 +264,30 @@ picks `dark`, `light`, `high-contrast` or `mono` (`auto` follows the
 terminal's background; `NO_COLOR` is mono), `tui.glyphs` `unicode` or
 `ascii` (`auto`: ASCII when the locale is not UTF-8 or `TERM` is `linux`
 or `dumb`), and `tui.mouse` turns off mouse capture (hold shift to select
-text with it on). Undo, the command palette and duplicate arrive later.
+text with it on). Duplicate arrives later.
+
+The Generate workspace (`g o`) runs a dry run as soon as it opens (and
+again after any change): `[1]` Targets (enabled, output, up to date,
+stale, edited or never), `[2]` Outputs of the dry run (`+` new, `~`
+changed, `=` unchanged, `−` removed, with line counts) and `[3]` History
+(`git log` of the generated files). The main pane shows the focused
+output's Diff (unified; side by side from 140 columns), Preview (the whole
+file, numbered and highlighted), Trace (the model elements the line under
+the cursor comes from), Lint (the generators' findings) and Settings (the
+target's resolved settings, read-only here). A strip under the diff names
+the source of the line under the cursor.
+
+| Generate key | Action |
+|---|---|
+| `x`, `X` | dry run the focused target; every enabled one |
+| `w` | write the files the dry run shows (off while the model has errors: the footer says how many, `!` lists them); hand-edited files are listed and asked about first |
+| `c` | commit the written files: `git add` and `git commit` of those files only, with a message from the change (never pushes; refused outside a repository) |
+| `space` | enable or disable the target under the cursor (`gen enable`, `gen disable`) |
+| `t`, `enter` | trace the line under the cursor; in Trace, go to its source in Domain (`esc` comes back) |
+| `J`/`K`, `s` | next or previous hunk; side by side (140+ columns) |
+
+`H` (the brief's post-generate hook) is not configurable yet: `gen:` has
+no hook key.
 
 ## Agents
 

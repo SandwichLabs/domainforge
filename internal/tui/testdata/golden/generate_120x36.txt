@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
+│ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│ @@ -801,6 +801,8 @@  field Ordering.Order.notes                            │
+│ ~ gen/openapi.yaml                  +8 ││   801             type: string                                             │
+│ = gen/schemas/Customer.json            ││   802             format: date-time                                        │
+│ = gen/schemas/Money.json               ││   803             x-schema-org: "https://schema.org/orderDate"             │
+│ ~ gen/schemas/Order.json            +3 ││   804 +         notes:                                                     │
+│ = gen/schemas/OrderCancelled.json      ││   805 +           type: string                                             │
+│ = gen/schemas/OrderDelivered.json      ││   806         required:                                                    │
+│ = gen/schemas/OrderLine.json           ││   807           - id                                                       │
+│ = gen/schemas/OrderPlaced.json         ││   808           - customer                                                 │
+│ = gen/schemas/OrderRefunded.json       ││ @@ -964,6 +966,8 @@  field Ordering.Order.notes                            │
+│ = gen/schemas/OrderShipped.json        ││   966             type: string                                             │
+│ = gen/schemas/Payment.json             ││   967             format: date-time                                        │
+│ = gen/schemas/PaymentReceived.json     ││   968             x-schema-org: "https://schema.org/orderDate"             │
+│ ~ gen/.manifest                  +2 −2 ││   969 +         notes:                                                     │
+│                                        ││   970 +           type: string                                             │
+│                                        ││   971         required:                                                    │
+│                                        ││   972           - customer                                                 │
+│                                        ││   973           - lines                                                    │
+│                                        ││ @@ -993,6 +997,10 @@  field Ordering.Order.notes                           │
+│                                        ││   997               - "null"                                               │
+│ ~ changed + new = unchanged − removed  ││   998             format: date-time                                        │
+╰────────────────────────────────────────╯│   999             x-schema-org: "https://schema.org/orderDate"             │
+╭─ [3] History ──────────────────────────╮│────────────────────────────────────────────────────────────────────────────│
+│ git is not available here              ││ trace  field Ordering.Order.notes  contexts/ordering/objects/… t traces it │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge object field add Ordering.Order notes text                                                             │
+│ $ domainforge gen all --dry-run                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files  c commit  t trace  J/K next/prev hunk  X dry run all  [ ] tabs              ? help 

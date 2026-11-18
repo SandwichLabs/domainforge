@@ -77,7 +77,7 @@ func (k keymap) globalHelp() []key.Binding {
 	return []key.Binding{
 		k.Down, k.Up, k.Top, k.Bottom, k.NextPanel, k.PrevPanel, k.Panel, k.Open, k.Back,
 		k.PrevTab, k.NextTab, k.PrevWorkspace, k.NextWorkspace, k.GoTo, k.Filter,
-		k.Problems, k.Log, k.Screen, k.Reload, k.Suspend, k.Help, k.Quit,
+		k.Palette, k.Problems, k.Undo, k.Redo, k.Log, k.Screen, k.Reload, k.Suspend, k.Help, k.Quit,
 	}
 }
 
@@ -85,12 +85,12 @@ func (k keymap) globalHelp() []key.Binding {
 func (k keymap) domainHelp() []key.Binding {
 	return []key.Binding{
 		k.New, k.Edit, k.Editor, k.Delete, k.Rename, k.Copy, k.Move, k.Link, k.Schema,
-		k.Custom, k.Toggle,
+		k.Custom, k.Toggle, k.Trace,
 	}
 }
 
 // laterHelp are keys of the brief that arrive in later slices; pressing
 // one says so.
 func (k keymap) laterHelp() []key.Binding {
-	return []key.Binding{k.Undo, k.Redo, k.Palette, k.Duplicate, k.Lifecycle, k.Trace}
+	return []key.Binding{k.Duplicate, k.Lifecycle}
 }

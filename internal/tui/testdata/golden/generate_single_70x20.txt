@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ ~ gen/openapi.yaml  openapi  +8 −0                                 │
+│  Diff   Preview   Trace   Lint   Settings                          │
+│────────────────────────────────────────────────────────────────────│
+│ @@ -801,6 +801,8 @@  field Ordering.Order.notes                    │
+│   801             type: string                                     │
+│   802             format: date-time                                │
+│   803             x-schema-org: "https://schema.org/orderDate"     │
+│   804 +         notes:                                             │
+│   805 +           type: string                                     │
+│   806         required:                                            │
+│   807           - id                                               │
+│   808           - customer                                         │
+│ @@ -964,6 +966,8 @@  field Ordering.Order.notes                    │
+│────────────────────────────────────────────────────────────────────│
+│ trace  field Ordering.Order.notes  contexts/ordering/… t traces it │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   x dry run  w write files  c commit  t trace         ? help 

@@ -42,6 +42,11 @@ type GenFile struct {
 	// FullDiff is the whole diff, new files included, for the CLI's text
 	// output; it is not part of the JSON.
 	FullDiff string `json:"-"`
+	// Hunks are FullDiff's hunks, and Data the file as generated (nil when
+	// removed), for front ends in process (the TUI's diff viewer and
+	// preview); dry runs only. Neither is part of the JSON.
+	Hunks []diff.Hunk `json:"-"`
+	Data  []byte      `json:"-"`
 }
 
 // MaxGenDiff caps each file's diff in a generation's result (JSON, MCP),
@@ -278,6 +283,9 @@ func genFile(f gen.Planned, withDiff bool) GenFile {
 		newName = "/dev/null"
 	}
 	out := GenFile{Path: f.Path, Target: f.Target, Status: f.Status, Edited: f.Edited && f.Status != gen.StatusUnchanged}
+	if withDiff {
+		out.Data = f.New
+	}
 	if f.Status == gen.StatusUnchanged {
 		return out
 	}
@@ -287,6 +295,7 @@ func genFile(f gen.Planned, withDiff bool) GenFile {
 		return out
 	}
 	out.FullDiff = df.Unified()
+	out.Hunks = df.Hunks
 	if f.Status == gen.StatusNew {
 		return out
 	}

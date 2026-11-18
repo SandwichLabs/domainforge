@@ -114,6 +114,27 @@ func goldenCases() []goldenCase {
 			h.send(toastMsg{seq: h.m.toastSeq})
 		}},
 		{"coverage_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("4", "enter", "]", "]") }},
+		{"generate_120x36", "checkout", 120, 36, nil, genDiff},
+		{"generate_80x24", "checkout", 80, 24, nil, genDiff},
+		{"generate_side_150x40", "checkout", 150, 40, nil, func(h *harness) { genDiff(h); h.press("enter", "s", "J", "j") }},
+		{"generate_single_70x20", "checkout", 70, 20, nil, func(h *harness) { genDiff(h); h.press("enter") }},
+		{"generate_preview_120x36", "checkout", 120, 36, nil, func(h *harness) { genDiff(h); h.press("enter", "j", "j", "]") }},
+		{"generate_trace_120x36", "checkout", 120, 36, nil, func(h *harness) { genDiff(h); h.press("enter", "j", "j", "j", "t") }},
+		{"generate_lint_120x36", "checkout", 120, 36, nil, func(h *harness) { genDiff(h); h.press("enter", "]", "]", "]") }},
+		{"generate_settings_80x24", "checkout", 80, 24, nil, func(h *harness) { genDiff(h); h.press("enter", "[") }},
+		{"generate_blocked_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.write("contexts/ordering/objects/money.yaml", strings.Replace(h.read("contexts/ordering/objects/money.yaml"), "type: decimal", "type: Nope", 1))
+			h.press("R", "g", "o")
+		}},
+		{"generate_handedit_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.write("gen/openapi.yaml", h.read("gen/openapi.yaml")+"# my note\n")
+			h.press("g", "o", "w")
+		}},
+		{"generate_mono_ascii_120x36", "checkout", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, genDiff},
+		{"palette_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press(":"); h.typ("order") }},
+		{"palette_empty_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press(":") }},
+		{"domain_trace_120x36", "checkout", 120, 36, nil, func(h *harness) { orderFields(h); h.press("]", "]", "]", "j") }},
+		{"problems_filter_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("g", "o", "!", "f", "f", "f") }},
 	}
 }
 
