@@ -1,0 +1,95 @@
+{
+  "ok": true,
+  "data": {
+    "context": "Payments",
+    "name": "Payment",
+    "kind": "aggregate",
+    "aggregate": "",
+    "description": "",
+    "schema": "schema:PayAction",
+    "requirements": [
+      "REQ-002"
+    ],
+    "fields": [
+      {
+        "name": "id",
+        "type": "uuid",
+        "required": false,
+        "identity": true,
+        "description": "",
+        "schema": "",
+        "custom": false,
+        "enum": [],
+        "uri": "df://com.example.checkout/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR"
+      },
+      {
+        "name": "orderId",
+        "type": "ref Ordering.Order",
+        "required": true,
+        "identity": false,
+        "description": "",
+        "schema": "",
+        "custom": false,
+        "enum": [],
+        "uri": "df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA"
+      },
+      {
+        "name": "amount",
+        "type": "Ordering.Money",
+        "required": true,
+        "identity": false,
+        "description": "",
+        "schema": "",
+        "custom": false,
+        "enum": [],
+        "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG"
+      },
+      {
+        "name": "method",
+        "type": "string",
+        "required": false,
+        "identity": false,
+        "description": "",
+        "schema": "",
+        "custom": true,
+        "enum": [
+          "card",
+          "bank_transfer"
+        ],
+        "uri": "df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6"
+      }
+    ],
+    "machines": [],
+    "rules": [],
+    "references": [
+      {
+        "from": "field Payments.Payment.orderId",
+        "to": "object Ordering.Order",
+        "text": "ref Ordering.Order",
+        "uri": "df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA"
+      },
+      {
+        "from": "field Payments.Payment.amount",
+        "to": "object Ordering.Money",
+        "text": "Ordering.Money",
+        "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG"
+      }
+    ],
+    "referenced_by": [
+      {
+        "from": "step Ordering.PlaceOrder/CapturePayment",
+        "to": "object Payments.Payment",
+        "text": "aggregate: Payments.Payment",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y"
+      }
+    ],
+    "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM",
+    "file": "contexts/payments/objects/payment.yaml",
+    "source": "name: Payment\nkind: aggregate\nschema: schema:PayAction\nrequirements: [REQ-002]\nfields:\n  - name: id\n    type: uuid\n    identity: true\n  - name: orderId\n    type: ref Ordering.Order\n    required: true\n  - name: amount\n    type: Ordering.Money\n    required: true\n  - name: method\n    type: string\n    custom: true\n    enum: [card, bank_transfer]\nmeta: # written by DomainForge; do not edit\n  uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM\n  fields:\n    id: df://com.example.checkout/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR\n    orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA\n    amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG\n    method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6\n  refs:\n    Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3\n    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6\n    REQ-002: df://com.example.checkout/requirements/REQ-002\n"
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema suggest Payments.Payment",
+    "domainforge object field add Payments.Payment <name> <type>"
+  ]
+}

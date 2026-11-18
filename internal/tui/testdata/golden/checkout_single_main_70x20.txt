@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ Order  ◆ Aggregate root  ⇄ schema:Order                            │
+│  Info   Fields   Rels   Life   Trace   Src                         │
+│────────────────────────────────────────────────────────────────────│
+│ Field            Type             Req Card schema.org        Rules │
+│ ────────────────────────────────────────────────────────────────── │
+│ id               uuid             id  1    —                     — │
+│ customer         → Customer       ✓   1    customer              — │
+│ lines            OrderLine        ✓   1..* orderedItem           — │
+│ total            Money                0..1 — custom              — │
+│ status           string               0..1 orderStatus       → FSM │
+│ placedAt         datetime             0..1 orderDate             — │
+│ + add field (n)                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add field  e edit cell  tab next cell             ? help 

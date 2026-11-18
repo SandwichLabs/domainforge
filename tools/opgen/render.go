@@ -47,6 +47,38 @@ var funcs = template.FuncMap{
 	"goType": func(f field) string {
 		return map[string]string{"string": "string", "bool": "bool", "strings": "[]string"}[f.Kind]
 	},
+	"pathList": func(o op) string {
+		qs := make([]string, 0, len(o.Path))
+		for _, p := range o.Path {
+			qs = append(qs, strconv.Quote(p))
+		}
+		return strings.Join(qs, ", ")
+	},
+	// formCall is the builder call that renders one flag field.
+	"formCall": func(f field) string {
+		name, v := strconv.Quote(f.Name), "in."+f.GoName
+		switch {
+		case f.File:
+			return "b.file(" + name + ", " + v + ")"
+		case f.Ptr && f.Kind == "string":
+			return "if " + v + " != nil {\n\t\tb.flag(" + name + ", *" + v + ")\n\t}"
+		case f.Ptr && f.Kind == "bool":
+			return "if " + v + " != nil {\n\t\tb.setBool(" + name + ", *" + v + ")\n\t}"
+		case f.Ptr && f.Kind == "strings":
+			return "if " + v + " != nil {\n\t\tb.setList(" + name + ", *" + v + ", " + strconv.FormatBool(f.Split) + ")\n\t}"
+		case f.Kind == "string":
+			return "b.str(" + name + ", " + v + ")"
+		case f.Kind == "int":
+			return "b.int(" + name + ", " + v + ")"
+		case f.Kind == "float64":
+			return "b.float(" + name + ", " + v + ")"
+		case f.Kind == "bool":
+			return "b.boolean(" + name + ", " + v + ")"
+		case f.Kind == "strings":
+			return "b.list(" + name + ", " + v + ", " + strconv.FormatBool(f.Split) + ")"
+		}
+		panic("opgen: no CLI form for a " + f.Kind + " field")
+	},
 	"zero": func(f field) string {
 		return map[string]string{
 			"string": `""`, "int": "0", "bool": "false", "float64": "0", "strings": "nil",
@@ -120,6 +152,49 @@ func addGeneratedTools(s *mcp.Server, d core.Deps) {
 `))
 
 func renderCLI(ops []op) ([]byte, error) { return render(cliTmpl, ops, "") }
+
+// cliformTmpl renders, per operation, a function that turns its input back
+// into the command line that would run it (internal/cliform). Front ends
+// that call core in-process (the TUI) show it in their command log.
+var cliformTmpl = template.Must(template.New("cliform").Funcs(funcs).Parse(`package cliform
+
+import (
+	"fmt"
+
+	"github.com/SandwichLabs/domainforge/internal/core"
+)
+
+// Args renders in, the input of the operation named op, as the arguments
+// that run it on the command line (without the leading "domainforge").
+// in must be the operation's input type.
+func Args(op string, in any) ([]string, error) {
+	switch op {
+{{- range .}}
+	case {{q .Name}}:
+		v, ok := in.({{.InType}})
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes {{.InType}}, not %T", op, in)
+		}
+		return args{{.GoName}}(v), nil
+{{- end}}
+	}
+	return nil, fmt.Errorf("unknown operation %q", op)
+}
+{{range .}}
+// args{{.GoName}} renders a {{.Name}} input.
+func args{{.GoName}}(in {{.InType}}) []string {
+	b := builder{path: []string{ {{- pathList .}} }}
+{{- range .Args}}
+	b.arg(in.{{.GoName}})
+{{- end}}
+{{- range .Flags}}
+	{{formCall .}}
+{{- end}}
+	return b.done()
+}
+{{end}}`))
+
+func renderCLIForm(ops []op) ([]byte, error) { return render(cliformTmpl, ops, "") }
 
 // The MCP package is native-only (see internal/mcp/server.go).
 func renderMCP(ops []op) ([]byte, error) { return render(mcpTmpl, ops, "//go:build !js\n\n") }

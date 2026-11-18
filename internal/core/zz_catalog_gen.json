@@ -521,6 +521,60 @@
       "output_type": "ContextShowOut"
     },
     {
+      "name": "context.edit",
+      "command": "context edit",
+      "usage": "domainforge context edit <context> [flags]",
+      "tool": null,
+      "summary": "Change a bounded context's description",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "context",
+          "property": "context"
+        }
+      ],
+      "flags": [
+        {
+          "name": "description",
+          "property": "description",
+          "type": "string",
+          "usage": "what the context is for; empty clears"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "context": {
+            "type": "string",
+            "description": "the context's name or meta URI"
+          },
+          "description": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "what the context is for; empty clears"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "context"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
       "name": "context.rename",
       "command": "context rename",
       "usage": "domainforge context rename <context> <new-name> [flags]",
@@ -892,7 +946,7 @@
     {
       "name": "object.show",
       "command": "object show",
-      "usage": "domainforge object show <object>",
+      "usage": "domainforge object show <object> [flags]",
       "tool": null,
       "summary": "Show an object: fields, mapping, requirements and references",
       "read_only": true,
@@ -903,13 +957,24 @@
           "property": "object"
         }
       ],
-      "flags": [],
+      "flags": [
+        {
+          "name": "source",
+          "property": "source",
+          "type": "bool",
+          "usage": "also return the object's file as it is on disk (source)"
+        }
+      ],
       "input_schema": {
         "type": "object",
         "properties": {
           "object": {
             "type": "string",
             "description": "the object: Context.Object, a bare name unique across contexts, or a meta URI"
+          },
+          "source": {
+            "type": "boolean",
+            "description": "also return the object's file as it is on disk (source)"
           }
         },
         "required": [
@@ -1835,15 +1900,28 @@
     {
       "name": "term.list",
       "command": "term list",
-      "usage": "domainforge term list",
+      "usage": "domainforge term list [flags]",
       "tool": null,
-      "summary": "List the glossary",
+      "summary": "List the glossary, optionally with where each term is used",
       "read_only": true,
       "destructive": false,
       "args": [],
-      "flags": [],
+      "flags": [
+        {
+          "name": "usage",
+          "property": "usage",
+          "type": "bool",
+          "usage": "also report, per term, the objects and fields named like it or a synonym, and those named like a forbidden word (usage), in one read"
+        }
+      ],
       "input_schema": {
         "type": "object",
+        "properties": {
+          "usage": {
+            "type": "boolean",
+            "description": "also report, per term, the objects and fields named like it or a synonym, and those named like a forbidden word (usage), in one read"
+          }
+        },
         "additionalProperties": false
       },
       "output_type": "TermListOut"
@@ -8091,6 +8169,10 @@
         "file": {
           "type": "string",
           "description": "its file"
+        },
+        "source": {
+          "type": "string",
+          "description": "with source: the object's file as it is on disk"
         }
       },
       "required": [
@@ -9298,6 +9380,48 @@
             "additionalProperties": false
           },
           "description": "every term, in glossary order"
+        },
+        "usage": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "term": {
+                "type": "string",
+                "description": "the term"
+              },
+              "used_by": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "objects and fields named like the term or one of its synonyms (case-insensitive)"
+              },
+              "forbidden_uses": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "objects and fields named like one of its forbidden words"
+              }
+            },
+            "required": [
+              "term",
+              "used_by",
+              "forbidden_uses"
+            ],
+            "additionalProperties": false
+          },
+          "description": "with usage: where each term is used, in glossary order"
         }
       },
       "required": [

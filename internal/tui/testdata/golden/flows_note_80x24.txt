@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ Rules ──────────────────────────────────────────────────────────────────────╮
+│ CLI and MCP only in v1: domainforge rule …                                   │
+│                                                                              │
+│ domainforge rule list, rule show, rule add, rule test.                       │
+│                                                                              │
+│ { } or g + letter switches workspace; g d returns to Domain.                 │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   { } workspace  g go-to  q quit                                ? help 

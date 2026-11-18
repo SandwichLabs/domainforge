@@ -1,0 +1,24 @@
+ DomainForge · no project · main ●                                     ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Projects ───────────────────────────────────────────────────────────────╮
+│ No project here — press n to create one.                                     │
+│                                                                              │
+│ Or on the command line: domainforge init <name>, or open another directory w…│
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+│                                                                              │
+╰──────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n new project  } next workspace  q quit                       ? help 

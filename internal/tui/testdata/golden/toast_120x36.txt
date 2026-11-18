@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Trace   Source                │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Objects · Ordering ───────── 9/10 ╮│ Field            Type             Req  Card  schema.org              Rules │
+│  ◆ Customer                      ⇄  AR ││ ────────────────────────────────────────────────────────────────────────── │
+│  ○ Money                         ⇄  VO ││ id               uuid             id   1     —                           — │
+│  ↯ OrderCancelled                   EV ││ customer         → Customer       ✓    1     customer                    — │
+│  ↯ OrderDelivered                   EV ││ lines            OrderLine        ✓    1..*  orderedItem                 — │
+│  ● OrderLine                     ⇄   E ││ total            Money                 0..1  — custom                    — │
+│  ↯ OrderPlaced                      EV ││ status           string                0..1  orderStatus             → FSM │
+│  ↯ OrderRefunded                    EV ││ placedAt         datetime              0..1  orderDate                   — │
+│  ↯ OrderShipped                     EV ││ notes            text                  0..1  —                           — │
+│▸ ◆ Order                         ⇄  AR ││ + add field (n)                                                            │
+│  ↯ PaymentReceived                  EV ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Language ──────────────────── 1/3 ╮│                                                                            │
+│▸ Order                         used 1× ││                                                                            │
+│  Customer                      used 2× ││                                                                            │
+│  Payment                       used 1× ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Requirements ──────────────── 1/2 ╮│                                                                            │
+│▸ REQ-001 Place an order              ~ ││─────────────────────────────────────────────────────╭─────────────────────╮│
+│  REQ-002 Pay for an order            · ││ ⚠ notes has no schema.org property   press . to mark│ ✓ Added field notes ││
+╰────────────────────────────────────────╯╰─────────────────────────────────────────────────────╰─────────────────────╯╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge object field add Ordering.Order notes text                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add field  e edit cell  tab next cell  space toggle req  . mark custom  d delete  r rename          ? help 

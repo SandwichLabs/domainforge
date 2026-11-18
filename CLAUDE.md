@@ -11,7 +11,7 @@ Automation is Taskfile.yml, not a Makefile.
 
 ```sh
 task build        # dist/domainforge, CGO_ENABLED=0
-task gen          # regenerate CLI commands and MCP tools from core.Operations
+task gen          # regenerate CLI commands, MCP tools, the catalog and cliform from core.Operations
 task test         # go test -race ./...
 task test:update  # rewrite CLI golden files
 task wasm:smoke   # build GOOS=js and run `version --json` with no filesystem
@@ -28,8 +28,10 @@ internal/
   contract/           envelope, problems, exit codes: the wire contract (docs/contract.md)
   core/               the service layer and the operation table; plain Go, builds for js
   config/             Viper resolution: flag > env > domainforge.yaml > user config > default
-  cli/                Cobra front end; zz_ops_gen.go is generated
+  cli/                Cobra front end; zz_ops_gen.go is generated; tui.go opens the TUI (!js)
+  cliform/            an op's input rendered back as its command line; zz_cliform_gen.go is generated; plain Go
   mcp/                MCP server (!js); zz_tools_gen.go is generated
+  tui/                Bubble Tea v2 TUI (!js): frame, theme/glyphs, Domain workspace; calls core ops in process
   buildinfo/          version, commit and date from ldflags
   schemaorg/          parse a schema.org JSON-LD release into terms; plain Go
   schemadb/           build, open and search the SQLite database (!js), MatchProperties (schema suggest), manifest format, Unavailable
@@ -44,7 +46,7 @@ internal/
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
   gen/                OpenAPI 3.1 and JSON Schema 2020-12 generators, their trace, gen/.manifest; plain Go
   store/              native core.Files: os.Root; WriteFile creates parent dirs, Rename replaces (!js)
-tools/opgen/          generator: core.Operations to Cobra commands, MCP tools and the agent describe catalog
+tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
 spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid
@@ -75,9 +77,23 @@ scripts/              wasm-smoke.mjs, checkout.sh (phase 2 exit: the example fro
   - `IDs`: mints ULIDs for new model elements; nil is the system clock and crypto/rand. Tests pass a seeded source (`cli.Options.IDs`), shared by every command in one test or two runs mint the same IDs.
 - `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP and asserts the JSON is identical.
 
+**TUI**
+
+- `internal/tui` is a front end like `internal/cli` (`cli` imports it, never the reverse). It gets the `core.Deps` the CLI's `setup` built (with `Log` discarded: stderr is the screen) and runs operations in process: `export`, `validate` and `term show` for a snapshot, the `show` ops lazily for the selection, the write ops for every edit. It never reads project files or `internal/model` itself (rendering `model.Document` from `export` is fine); if a read is missing, add it to core (`object show --source` exists for the Source tab).
+- Every operation runs through `runOp` in `internal/tui/data.go`: off the Update loop in a `tea.Cmd`, serialised by one executor (a read never sees a half-committed write), panic-safe, logging the command line from `cliform.Args` (generated; `internal/cli/cliform_test.go` round-trips every op through the real parser). Results carry a generation number; stale ones are dropped.
+- Seams in `tui.Options`: `Git` (branch and dirty, `tui.GitCommand`), `EditFile`/`EditText` (`$EDITOR`), `Exec` (`tea.ExecProcess`), `Tick` (every timer: spinner, toast, which-key, the 1 s file poll), `Getenv`. Tests replace them all and pump commands synchronously (`harness_test.go`); `Tick` returns nil there, so timers are messages the test sends. `harness.hold()`/`release()` queue commands so a test can press keys while an operation is in flight (`async_test.go`).
+- **Busy rule and ownership.** While a write or dry run is in flight (`Model.busy`), or the reload after a write has not arrived (`reloadW`), every key, paste and click is held in order (`keybuf`, capped at 256: past it the whole queue is dropped with a toast) and replayed through the normal handlers when the TUI is idle again (`replay`); an event that starts another operation leaves the rest waiting behind it. Never drop or reorder input: type-ahead must not turn into a different command. Only quitting (ctrl+c; q when it cannot be text), resize and the mouse wheel act at once. Each form and dialog gets an id when it opens (`Model.adopt`); `runOp` records the open form's id and a result's callbacks may close or annotate only that form (`m.owned`, `closeForm`, `formFail`). The delete dialog's element is captured at `d` time; it has no `y` shortcut. Quitting while busy waits (`quit`, `quitMsg` from signals); Bubble Tea's own signal handler is off.
+- Changes on disk: the poll fingerprints domainforge.yaml, the glossary, requirements and `contexts/**` (never the rest of the directory) through `Deps.Files`, per file. Only a write that is followed by a reload adopts its stamp; a dry run or a failed write compares it like the poll. A form open during a change gets a banner (`ctrl+l` reloads, dropping it), and submitting an edit whose file changed since the snapshot it was filled from asks first (`guardOverwrite`); the file comes from the element's detail, filled in when it arrives, else any project change counts.
+- ctrl+z suspends only when a job-control shell started the process (`canSuspend`: own process group, SIGTSTP not ignored); otherwise a toast says so.
+- Selection is anchored by identity (URI fragment, then name) across reloads, for the lists and the Fields cursor.
+- `View`/`Render` draw a copy and never change the model; `Update` runs the layout pass (`frame()`) after each message, which records panel rectangles and scroll offsets.
+- Every model, disk or operation string drawn goes through `oneLine` (single-line cells: newlines shown as `\n`, controls dropped) or `clean`/`wrap`; UI text with Unicode glyphs goes through `glyphs.text` so ASCII mode stays ASCII (`TestASCIIGlyphsAreASCII`).
+- The snapshot is three loads (export, validate, `term list --usage`): keep it that way (`TestSnapshot_500ObjectsIsFast`, < 300 ms for 500 objects). Never call a show op per element in it.
+- Golden frames are ANSI-stripped and checked to be exactly w×h (`go test ./internal/tui -update`); one keeps its escapes (`\e`) to catch theme changes. Key dispatch order: confirm, overlay, form, filter, `g` prefix, globals, workspace, so typing never fires a global key.
+
 **Wasm**
 
-The browser build compiles the real Cobra and Viper tree, and CEL (about +24 MB raw, +4 MB gzip: 37.5 MB raw, 7.3 MB gzip, 4.9 MB brotli in S5; `model.Expressions` is the seam to swap it for a hosted or no checker, but `core/project.go` defaults to `expr.New()` unconditionally, so leaving CEL out of the browser means moving that default into `!js`/`js` files). Anything that cannot run in a browser goes behind `//go:build !js`: the MCP SDK (about 14 MB) and `os.Root`. The embeddings client is plain `net/http` and builds for js. The browser has no filesystem, so config file reads are skipped there (`Options.NoConfigFiles`). `task wasm:smoke` runs with Go's browser `wasm_exec.js` and no fs; `wasm_exec_node.js` would hide such bugs.
+The browser build compiles the real Cobra and Viper tree, and CEL (about +24 MB raw, +4 MB gzip: 37.5 MB raw, 7.3 MB gzip, 4.9 MB brotli in S5; `model.Expressions` is the seam to swap it for a hosted or no checker, but `core/project.go` defaults to `expr.New()` unconditionally, so leaving CEL out of the browser means moving that default into `!js`/`js` files). Anything that cannot run in a browser goes behind `//go:build !js`: the MCP SDK (about 14 MB), the TUI (Charm) and `os.Root`. The embeddings client is plain `net/http` and builds for js. The browser has no filesystem, so config file reads are skipped there (`Options.NoConfigFiles`). `task wasm:smoke` runs with Go's browser `wasm_exec.js` and no fs; `wasm_exec_node.js` would hide such bugs.
 
 ## Conventions
 

@@ -14,6 +14,7 @@ import (
 
 // addPlatformCommands adds the native-only commands.
 func addPlatformCommands(a *app, root *cobra.Command) {
+	root.AddCommand(newTUICmd(a))
 	root.AddCommand(&cobra.Command{
 		Use:   "mcp",
 		Short: "Run the MCP server over stdio",
@@ -34,6 +35,18 @@ func addPlatformCommands(a *app, root *cobra.Command) {
 			return nil
 		},
 	})
+}
+
+// captured hands a parsed input to the test capture hook instead of
+// running the operation (the cliform round trip). It is native only: in the
+// browser build the conversion to any would add type data for every input.
+func captured[In any](a *app, op string, in In) bool {
+	if a.opts.capture == nil {
+		return false
+	}
+	a.rendered = true
+	a.opts.capture(op, in)
+	return true
 }
 
 type nopWriteCloser struct{ io.Writer }

@@ -221,6 +221,39 @@ func problemsUnder(ps []contract.Problem, prefix string, uris map[string]bool) [
 	return out
 }
 
+// ContextEditIn changes a context. Each option is applied only when given.
+type ContextEditIn struct {
+	Context     string  `json:"context" arg:"context" jsonschema:"the context's name or meta URI"`
+	Description *string `json:"description,omitempty" flag:"description" jsonschema:"what the context is for; empty clears"`
+	DryRun      bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// ContextEdit changes a context's description.
+func ContextEdit() Op[ContextEditIn, EditOut] {
+	return Op[ContextEditIn, EditOut]{
+		Meta: Meta{Name: "context.edit", Path: []string{"context", "edit"}, Summary: "Change a bounded context's description"},
+		Run: func(ctx context.Context, d Deps, in ContextEditIn) (Result[EditOut], error) {
+			if in.Description == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of description", "")
+			}
+			var c *model.Context
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				var err error
+				if c, err = findContext(p, in.Context); err != nil {
+					return err
+				}
+				setPtr(&c.Description, in.Description)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, ctxEl(c).ref(e.p), nil,
+				[]string{"domainforge context show " + quote(c.Name)}), nil
+		},
+	}
+}
+
 // ContextRenameIn renames a context.
 type ContextRenameIn struct {
 	Context string `json:"context" arg:"context" jsonschema:"the context to rename"`

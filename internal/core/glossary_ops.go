@@ -20,6 +20,8 @@ type TermView struct {
 // TermListOut lists the glossary.
 type TermListOut struct {
 	Terms []TermView `json:"terms" jsonschema:"every term, in glossary order"`
+	// Usage is set with usage: one entry per term, in the same order.
+	Usage []TermUsage `json:"usage,omitempty" jsonschema:"with usage: where each term is used, in glossary order"`
 }
 
 // TermShowOut describes a term and where the model uses it.
@@ -75,22 +77,104 @@ func TermAdd() Op[TermAddIn, EditOut] {
 	}
 }
 
+// TermListIn asks for the glossary, optionally with each term's usage.
+type TermListIn struct {
+	Usage bool `json:"usage,omitempty" flag:"usage" jsonschema:"also report, per term, the objects and fields named like it or a synonym, and those named like a forbidden word (usage), in one read"`
+}
+
+// TermUsage is where the model uses one term (term list --usage).
+type TermUsage struct {
+	Term          string   `json:"term" jsonschema:"the term"`
+	UsedBy        []string `json:"used_by" jsonschema:"objects and fields named like the term or one of its synonyms (case-insensitive)"`
+	ForbiddenUses []string `json:"forbidden_uses" jsonschema:"objects and fields named like one of its forbidden words"`
+}
+
 // TermList lists the glossary.
-func TermList() Op[EmptyIn, TermListOut] {
-	return Op[EmptyIn, TermListOut]{
-		Meta: Meta{Name: "term.list", Path: []string{"term", "list"}, Summary: "List the glossary", ReadOnly: true},
-		Run: func(_ context.Context, d Deps, _ EmptyIn) (Result[TermListOut], error) {
+func TermList() Op[TermListIn, TermListOut] {
+	return Op[TermListIn, TermListOut]{
+		Meta: Meta{Name: "term.list", Path: []string{"term", "list"}, Summary: "List the glossary, optionally with where each term is used", ReadOnly: true},
+		Run: func(_ context.Context, d Deps, in TermListIn) (Result[TermListOut], error) {
 			p, _, err := loadProject(d)
 			if err != nil {
 				return Result[TermListOut]{}, err
 			}
 			out := TermListOut{Terms: []TermView{}}
+			var ix nameIndex
+			if in.Usage {
+				ix = newNameIndex(p)
+			}
 			for _, t := range p.Glossary {
 				out.Terms = append(out.Terms, termView(p, t))
+				if in.Usage {
+					used, forbidden := ix.uses(t)
+					out.Usage = append(out.Usage, TermUsage{Term: t.Name, UsedBy: used, ForbiddenUses: forbidden})
+				}
+			}
+			if in.Usage && out.Usage == nil {
+				out.Usage = []TermUsage{}
 			}
 			return Result[TermListOut]{Data: out, Next: []string{}}, nil
 		},
 	}
+}
+
+// termUses lists the objects and fields named like t or a synonym, and
+// those named like a forbidden word.
+func termUses(p *model.Project, t *model.Term) (used, forbidden []string) {
+	return newNameIndex(p).uses(t)
+}
+
+// nameIndex holds every object and field label in model order, and the
+// positions of each normalised name, so usage is one pass over the model
+// rather than one per term.
+type nameIndex struct {
+	labels []string
+	byName map[string][]int
+}
+
+func newNameIndex(p *model.Project) nameIndex {
+	ix := nameIndex{byName: map[string][]int{}}
+	add := func(name, label string) {
+		k := normName(name)
+		ix.byName[k] = append(ix.byName[k], len(ix.labels))
+		ix.labels = append(ix.labels, label)
+	}
+	for _, c := range p.Contexts {
+		for _, o := range c.Objects {
+			add(o.Name, objLabel(c, o))
+			for _, f := range o.Fields {
+				add(f.Name, fieldLabel(c, o, f))
+			}
+		}
+	}
+	return ix
+}
+
+// uses is termUses on the index.
+func (ix nameIndex) uses(t *model.Term) (used, forbidden []string) {
+	pick := func(words []string) []string {
+		seen := map[string]bool{}
+		var at []int
+		for _, w := range words {
+			if k := normName(w); w != "" && !seen[k] {
+				seen[k] = true
+				at = append(at, ix.byName[k]...)
+			}
+		}
+		slices.Sort(at)
+		out := make([]string, 0, len(at))
+		for _, i := range at {
+			out = append(out, ix.labels[i])
+		}
+		return out
+	}
+	return pick(append([]string{t.Name}, t.Synonyms...)), pick(t.Forbidden)
+}
+
+// normName is how the glossary compares names: case, spaces, underscores
+// and hyphens ignored (LineItem is "Line Item").
+func normName(s string) string {
+	return strings.ToLower(strings.NewReplacer(" ", "", "_", "", "-", "").Replace(s))
 }
 
 // TermShowIn names a term.
@@ -111,37 +195,11 @@ func TermShow() Op[TermShowIn, TermShowOut] {
 			if err != nil {
 				return Result[TermShowOut]{}, err
 			}
-			out := TermShowOut{TermView: termView(p, t), UsedBy: []string{}, ForbiddenUses: []string{}}
-			uses := func(words []string) []string {
-				out := []string{}
-				for _, c := range p.Contexts {
-					for _, o := range c.Objects {
-						if namedLike(o.Name, words) {
-							out = append(out, objLabel(c, o))
-						}
-						for _, f := range o.Fields {
-							if namedLike(f.Name, words) {
-								out = append(out, fieldLabel(c, o, f))
-							}
-						}
-					}
-				}
-				return out
-			}
-			out.UsedBy = uses(append([]string{t.Name}, t.Synonyms...))
-			out.ForbiddenUses = uses(t.Forbidden)
+			out := TermShowOut{TermView: termView(p, t)}
+			out.UsedBy, out.ForbiddenUses = termUses(p, t)
 			return Result[TermShowOut]{Data: out, Next: []string{}}, nil
 		},
 	}
-}
-
-// namedLike reports whether an identifier spells one of words, ignoring
-// case, spaces and underscores (LineItem is "Line Item").
-func namedLike(name string, words []string) bool {
-	norm := func(s string) string {
-		return strings.ToLower(strings.NewReplacer(" ", "", "_", "", "-", "").Replace(s))
-	}
-	return slices.ContainsFunc(words, func(w string) bool { return w != "" && norm(w) == norm(name) })
 }
 
 // TermEditIn changes a term. Each option is applied only when given.

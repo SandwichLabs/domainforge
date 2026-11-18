@@ -244,6 +244,26 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		group(root, "context").AddCommand(cmd)
 	}
+	{ // context.edit
+		var in core.ContextEditIn
+		var flagDescription string
+		cmd := &cobra.Command{
+			Use:         "edit <context>",
+			Short:       "Change a bounded context's description",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "context.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Context = args[0]
+				if cmd.Flags().Changed("description") {
+					in.Description = &flagDescription
+				}
+				return runOp(cmd, a, core.ContextEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagDescription, "description", "", "what the context is for; empty clears")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "context").AddCommand(cmd)
+	}
 	{ // context.rename
 		var in core.ContextRenameIn
 		cmd := &cobra.Command{
@@ -366,6 +386,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.ObjectShow(), in)
 			},
 		}
+		cmd.Flags().BoolVar(&in.Source, "source", false, "also return the object's file as it is on disk (source)")
 		group(root, "object").AddCommand(cmd)
 	}
 	{ // object.edit
@@ -630,16 +651,17 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		group(root, "term").AddCommand(cmd)
 	}
 	{ // term.list
-		var in core.EmptyIn
+		var in core.TermListIn
 		cmd := &cobra.Command{
 			Use:         "list",
-			Short:       "List the glossary",
+			Short:       "List the glossary, optionally with where each term is used",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "term.list", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				return runOp(cmd, a, core.TermList(), in)
 			},
 		}
+		cmd.Flags().BoolVar(&in.Usage, "usage", false, "also report, per term, the objects and fields named like it or a synonym, and those named like a forbidden word (usage), in one read")
 		group(root, "term").AddCommand(cmd)
 	}
 	{ // term.show

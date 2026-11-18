@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─╭─ Keys ───────────────────────────────────────────────────────────── 1/51 ╮─╮
+│▸│ Everywhere                                                               │ │
+│ │   j/↓        down                                                        │ │
+╰─│   k/↑        up                                                          │─│
+╭─│   <          top                                                         │ │
+│▸│   >          bottom                                                      │ │
+│ │   tab        next panel                                                  │ │
+│ │   shift+tab  previous panel                                              │ │
+│ │   1-4        focus panel                                                 │ │
+│ │   enter      open                                                        │ │
+│ │   esc        back                                                        │ │
+╰─│   [          previous tab                                                │ │
+╭─│   ]          next tab                                                    │ │
+│▸│   {          previous workspace                                          │…│
+│ │   }          next workspace                                              │ │
+│ │   g          go-to                                                       │ │
+╰─│   /          filter                                                      │ │
+╭─│   !          problems                                                    │ │
+│▸│   @          command log                                                 │ │
+│ ╰──────────────────────────────────────────────────────────────────────────╯ │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   j/k scroll  esc close                                         ? help 

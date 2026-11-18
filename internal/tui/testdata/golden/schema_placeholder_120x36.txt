@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ Schema ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ The Schema workspace arrives in the next slice.                                                                      │
+│                                                                                                                      │
+│ for: Ordering.Order                                                                                                  │
+│                                                                                                                      │
+│ Meanwhile, on the command line:                                                                                      │
+│   domainforge schema suggest Ordering.Order                                                                          │
+│   domainforge schema search <query> --for Ordering.Order                                                             │
+│                                                                                                                      │
+│ { } or g + letter switches workspace; g d returns to Domain.                                                         │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   { } workspace  g go-to  q quit                                                                        ? help 

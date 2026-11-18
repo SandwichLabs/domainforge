@@ -1,0 +1,344 @@
+//go:build !js
+
+package tui
+
+import (
+	"context"
+	"fmt"
+	"hash/fnv"
+	"io/fs"
+	"strings"
+	"sync"
+
+	tea "charm.land/bubbletea/v2"
+
+	"github.com/SandwichLabs/domainforge/internal/cliform"
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// The TUI reads and writes the project only through core operations, the
+// same table the CLI and MCP server are generated from. Operations run in
+// tea.Cmds, off the Update loop, one at a time: the executor serialises
+// them, so a read never sees a write half committed and two writes never
+// race each other into model.conflict.
+
+type executor struct{ mu sync.Mutex }
+
+func (x *executor) do(f func()) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	f()
+}
+
+// Snapshot states.
+const (
+	stateLoading   = iota // nothing loaded yet
+	stateReady            // the model loaded
+	stateNoProject        // no domainforge.yaml here
+	stateError            // the project does not load (a parse error)
+)
+
+// snapshot is one read of the whole project: export for every list,
+// validate for the problems, and term list --usage for the glossary's
+// usage (three loads, whatever the project's size).
+type snapshot struct {
+	gen      int
+	state    int
+	doc      model.Document
+	problems []contract.Problem // validate's, or the load error's
+	errors   int
+	warnings int
+	terms    map[string]core.TermUsage
+	stamp    string            // the project files' fingerprint when it was read
+	files    map[string]string // each file's stamp then
+}
+
+type snapshotMsg struct{ snap snapshot }
+
+// loadSnapshot runs export, validate and term list --usage. A failure is data: it
+// becomes the snapshot's state and problems, never an error.
+func loadSnapshot(ctx context.Context, d core.Deps, gen int) snapshot {
+	s := snapshot{gen: gen, terms: map[string]core.TermUsage{}}
+	s.stamp, s.files = fingerprint(d)
+	exp, err := core.Export().Run(ctx, d, core.EmptyIn{})
+	if err != nil {
+		s.problems = contract.ProblemsOf(err)
+		s.state = stateError
+		s.errors, s.warnings = count(s.problems)
+		if hasCode(s.problems, model.CodeProjectNotFound) {
+			// Not a project yet is a state, not a problem to count.
+			s.state, s.errors, s.warnings = stateNoProject, 0, 0
+		}
+		return s
+	}
+	s.state, s.doc = stateReady, exp.Data
+	// validate fails (exit 1) when the model has errors; its problems are
+	// what the header counts either way.
+	val, err := core.Validate().Run(ctx, d, core.EmptyIn{})
+	if err != nil {
+		s.problems = contract.ProblemsOf(err)
+	} else {
+		s.problems = val.Problems
+	}
+	s.errors, s.warnings = count(s.problems)
+	if res, err := core.TermList().Run(ctx, d, core.TermListIn{Usage: true}); err == nil {
+		for _, u := range res.Data.Usage {
+			s.terms[u.Term] = u
+		}
+	}
+	return s
+}
+
+func hasCode(ps []contract.Problem, code string) bool {
+	for _, p := range ps {
+		if p.Code == code {
+			return true
+		}
+	}
+	return false
+}
+
+func count(ps []contract.Problem) (errs, warns int) {
+	for _, p := range ps {
+		switch p.Severity {
+		case contract.SeverityError:
+			errs++
+		case contract.SeverityWarning:
+			warns++
+		}
+	}
+	return errs, warns
+}
+
+// detail is what the main pane shows for one selected element, from its
+// show operation.
+type detail struct {
+	object   *core.ObjectShowOut
+	context  *core.ContextShowOut
+	req      *core.ReqShowOut
+	problems []contract.Problem // the element's own problems (object show)
+	err      []contract.Problem
+}
+
+type detailMsg struct {
+	gen int
+	key string
+	d   detail
+}
+
+// loadDetail runs the show operation for key ("object:Ordering.Order").
+func loadDetail(ctx context.Context, d core.Deps, key string) detail {
+	kind, ref, _ := strings.Cut(key, ":")
+	var out detail
+	switch kind {
+	case kindObject:
+		res, err := core.ObjectShow().Run(ctx, d, core.ObjectShowIn{Object: ref, Source: true})
+		if err != nil {
+			out.err = contract.ProblemsOf(err)
+			break
+		}
+		out.object, out.problems = &res.Data, res.Problems
+	case kindContext:
+		res, err := core.ContextShow().Run(ctx, d, core.ContextShowIn{Context: ref})
+		if err != nil {
+			out.err = contract.ProblemsOf(err)
+			break
+		}
+		out.context = &res.Data
+	case kindReq:
+		res, err := core.ReqShow().Run(ctx, d, core.ReqShowIn{ID: ref})
+		if err != nil {
+			out.err = contract.ProblemsOf(err)
+			break
+		}
+		out.req = &res.Data
+	}
+	return out
+}
+
+// opDoneMsg is the outcome of a write.
+type opDoneMsg struct {
+	formID   int // the form the operation was started from, if any
+	op       string
+	line     string // its command line, for the log
+	problems []contract.Problem
+	failed   bool
+	totals   *core.Totals
+	stamp    string
+	then     func(m *Model) tea.Cmd // on success
+	fail     func(m *Model, ps []contract.Problem) (bool, tea.Cmd)
+	quiet    bool // a probe (rm without yes): not logged
+}
+
+// opSpec is how one write is run and what follows it.
+type opSpec[Out any] struct {
+	then  func(m *Model, out Out) tea.Cmd
+	fail  func(m *Model, ps []contract.Problem) (bool, tea.Cmd)
+	quiet bool
+}
+
+// runOp runs a core operation off the Update loop and reports it as an
+// opDoneMsg carrying its command line (internal/cliform).
+func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) tea.Cmd {
+	line := op.Name
+	if args, err := cliform.Args(op.Name, in); err == nil {
+		if m.o.ProjectFlag != "" {
+			args = append(args, "--project", m.o.ProjectFlag)
+		}
+		line = cliform.Line(args)
+	}
+	formID := 0
+	if m.form != nil {
+		formID = m.form.id
+	}
+	ctx, d, ex := m.ctx, m.o.Deps, m.exec
+	m.busy++
+	return func() tea.Msg {
+		var res core.Result[Out]
+		var err error
+		var stamp string
+		ex.do(func() {
+			res, err = safeRun(ctx, d, op, in)
+			stamp, _ = fingerprint(d)
+		})
+		msg := opDoneMsg{formID: formID, op: op.Name, line: line, problems: res.Problems, stamp: stamp, fail: spec.fail, quiet: spec.quiet}
+		if err != nil {
+			msg.failed, msg.problems = true, contract.ProblemsOf(err)
+			if len(msg.problems) == 0 {
+				msg.problems = []contract.Problem{{Code: "internal", Severity: contract.SeverityError, Message: err.Error()}}
+			}
+			return msg
+		}
+		out := res.Data
+		if e, ok := any(out).(core.EditOut); ok {
+			msg.totals = &e.Totals
+		}
+		if spec.then != nil {
+			msg.then = func(m *Model) tea.Cmd { return spec.then(m, out) }
+		}
+		return msg
+	}
+}
+
+// safeRun runs op, turning a panic into an error: the TUI never crashes on
+// a bug in an operation.
+func safeRun[In, Out any](ctx context.Context, d core.Deps, op core.Op[In, Out], in In) (res core.Result[Out], err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			err = fmt.Errorf("operation %s panicked: %v", op.Name, r)
+		}
+	}()
+	return op.Run(ctx, d, in)
+}
+
+// fingerprint hashes the project files' names, sizes and modification
+// times, through the same Files seam core reads: domainforge.yaml, the
+// glossary, the requirements and contexts/ (never the rest of the
+// directory, which may be a whole repository). It changes when anything
+// edits the project, which is how the TUI notices changes made on disk;
+// the per-file stamps tell whether the file an edit form edits changed.
+func fingerprint(d core.Deps) (string, map[string]string) {
+	each := map[string]string{}
+	if d.Files == nil {
+		return "", each
+	}
+	files, err := d.Files()
+	if err != nil {
+		return "", each
+	}
+	h := fnv.New64a()
+	stat := func(p string) {
+		if info, err := fs.Stat(files, p); err == nil && !info.IsDir() {
+			one := fmt.Sprintf("%d %d", info.Size(), info.ModTime().UnixNano())
+			each[p] = one
+			_, _ = fmt.Fprintf(h, "%s %s\n", p, one)
+		}
+	}
+	stat(model.ProjectFile)
+	if _, err := fs.Stat(files, model.ProjectFile); err != nil {
+		return fmt.Sprintf("%016x", h.Sum64()), each // not a project: only its file matters
+	}
+	stat(model.GlossaryFile)
+	stat(model.RequirementsFile)
+	_ = fs.WalkDir(files, "contexts", func(p string, e fs.DirEntry, err error) error {
+		switch {
+		case err != nil:
+			return nil //nolint:nilerr // a vanished entry is a change the next poll sees
+		case e.IsDir():
+			if p != "contexts" && strings.HasPrefix(e.Name(), ".") {
+				return fs.SkipDir
+			}
+		case strings.HasSuffix(p, ".yaml") || strings.HasSuffix(p, ".yml"):
+			stat(p)
+		}
+		return nil
+	})
+	return fmt.Sprintf("%016x", h.Sum64()), each
+}
+
+type stampMsg struct {
+	stamp string
+	files map[string]string
+}
+
+// pollCmd fingerprints the project off the Update loop.
+func (m *Model) pollCmd() tea.Cmd {
+	d, ex := m.o.Deps, m.exec
+	return func() tea.Msg {
+		var msg stampMsg
+		ex.do(func() { msg.stamp, msg.files = fingerprint(d) })
+		return msg
+	}
+}
+
+// loadCmd reloads the snapshot.
+func (m *Model) loadCmd() tea.Cmd {
+	m.gen++
+	m.loading = true
+	ctx, d, ex, gen := m.ctx, m.o.Deps, m.exec, m.gen
+	return tea.Batch(func() tea.Msg {
+		var s snapshot
+		ex.do(func() { s = loadSnapshot(ctx, d, gen) })
+		return snapshotMsg{snap: s}
+	}, m.spin())
+}
+
+// detailCmd loads the detail for key unless it is cached for this
+// snapshot.
+func (m *Model) detailCmd(key string) tea.Cmd {
+	if key == "" || m.snap.state != stateReady {
+		return nil
+	}
+	if _, ok := m.details[key]; ok {
+		return nil
+	}
+	if m.pending[key] {
+		return nil
+	}
+	m.pending[key] = true
+	ctx, d, ex, gen := m.ctx, m.o.Deps, m.exec, m.snap.gen
+	return tea.Batch(func() tea.Msg {
+		var out detail
+		ex.do(func() { out = loadDetail(ctx, d, key) })
+		return detailMsg{gen: gen, key: key, d: out}
+	}, m.spin())
+}
+
+type gitMsg struct {
+	info GitInfo
+	ok   bool
+}
+
+// gitCmd asks the git seam for the branch and dirty state.
+func (m *Model) gitCmd() tea.Cmd {
+	if m.o.Git == nil {
+		return nil
+	}
+	ctx, git := m.ctx, m.o.Git
+	return func() tea.Msg {
+		info, ok := git(ctx)
+		return gitMsg{info: info, ok: ok}
+	}
+}

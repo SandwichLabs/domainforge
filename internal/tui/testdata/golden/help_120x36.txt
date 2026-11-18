@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Con╭─ Keys ───────────────────────────────────────────────────────────────────────────────────── 1/51 ╮─────────╮
+│▸ Orderin│ Everywhere                                                                                       │         │
+│  Payment│   j/↓        down                                                                                │         │
+│         │   k/↑        up                                                                                  │─────────│
+│         │   <          top                                                                                 │         │
+│         │   >          bottom                                                                              │         │
+│         │   tab        next panel                                                                          │         │
+╰─────────│   shift+tab  previous panel                                                                      │         │
+╭─ [2] Obj│   1-4        focus panel                                                                         │         │
+│▸ ◆ Custo│   enter      open                                                                                │         │
+│  ○ Money│   esc        back                                                                                │         │
+│  ↯ Order│   [          previous tab                                                                        │         │
+│  ↯ Order│   ]          next tab                                                                            │         │
+│  ● Order│   {          previous workspace                                                                  │         │
+│  ↯ Order│   }          next workspace                                                                      │         │
+│  ↯ Order│   g          go-to                                                                               │         │
+│  ↯ Order│   /          filter                                                                              │         │
+│  ◆ Order│   !          problems                                                                            │         │
+│  ↯ Payme│   @          command log                                                                         │         │
+╰─────────│   +          screen mode                                                                         │         │
+╭─ [3] Lan│   R          reload                                                                              │         │
+│▸ Order  │   ctrl+z     suspend                                                                             │         │
+│  Custome│   ?          help                                                                                │         │
+│  Payment│   q          quit                                                                                │         │
+╰─────────│                                                                                                  │         │
+╭─ [4] Req│ Domain                                                                                           │         │
+│▸ REQ-001│   n          new                                                                                 │         │
+│  REQ-002│   e          edit                                                                                │         │
+╰─────────│   E          $EDITOR                                                                             │─────────╯
+╭─ Command│   d          delete                                                                              │─────────╮
+│ Every ch│   r          rename                                                                              │         │
+│         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   j/k scroll  esc close                                                                                 ? help 

@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
+╰──────────────────────────╯│  Info   Fields   Rels   Life   Trace   Src       │
+╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
+│  ◆ Customer        ⇄  AR ││ contexts/ordering/objects/order.yaml  ·  read-on…│
+│  ○ Money           ⇄  VO ││                                                  │
+│  ↯ OrderCancelled     EV ││ name: Order                                      │
+│  ↯ OrderDelivered     EV ││ kind: aggregate                                  │
+│  ● OrderLine       ⇄   E ││ description: A customer's purchase of one or mor…│
+│  ↯ OrderPlaced        EV ││ schema: schema:Order                             │
+│  ↯ OrderRefunded      EV ││ requirements: [REQ-001]                          │
+│  ↯ OrderShipped       EV ││ fields:                                          │
+│▸ ◆ Order           ⇄  AR ││   - name: id                                     │
+│  ↯ PaymentReceived    EV ││     type: uuid                                   │
+╰──────────────────────────╯│     identity: true                               │
+╭─ [3] Language ────── 1/3 ╮│   - name: customer                               │
+│▸ Order           used 1× ││     type: ref Customer                           │
+╰──────────────────────────╯│     required: true                               │
+╭─ [4] Requirements ── 1/2 ╮│     schema: schema:customer                      │
+│▸ REQ-001 Place an ord… ~ ││   - name: lines                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   [ ] tabs  j/k scroll  E $EDITOR  esc back  g go-to            ? help 

@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "context Payments",
+    "uri": "df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N",
+    "element_ref": {
+      "kind": "context",
+      "label": "context Payments",
+      "uri": "df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N",
+      "paths": [
+        "contexts/payments/context.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/payments/context.yaml",
+        "added": 1,
+        "removed": 1
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge context show Payments"
+  ]
+}

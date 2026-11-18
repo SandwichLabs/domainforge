@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Contexts ────── 1/2 ╮╔══════════════════════════════════════════════════╗
+│▸ Ordering             10 │║ Order  ◆ Aggregate root  ⇄ schema:Order          ║
+╰──────────────────────────╯║  Info   Fields   Rels   Life   Trace   Src       ║
+╭─ [2] Objects · Or…─ 9/10 ╮║──────────────────────────────────────────────────║
+│  ◆ Customer        ⇄  AR │║ Field      Type       Req Card schema.org  Rules ║
+│  ○ Money           ⇄  VO │║ ──────────────────────────────────────────────── ║
+│  ↯ OrderCancelled     EV │║ id         uuid       id  1    —               — ║
+│  ↯ OrderDelivered     EV │║ customer   → Customer ✓   1    customer        — ║
+│  ● OrderLine       ⇄   E │║ lines      OrderLine  ✓   1..* orderedIt…      — ║
+│  ↯ OrderPlaced        EV │║ total      Money          0..1 — custom        — ║
+│  ↯ OrderRefunded      EV │║ status     string         0..1 orderStat…  → FSM ║
+│  ↯ OrderShipped       EV │║ placedAt   datetime       0..1 orderDate       — ║
+│▸ ◆ Order           ⇄  AR │║ + add field (n)                                  ║
+│  ↯ PaymentReceived    EV │║                                                  ║
+╰──────────────────────────╯║                                                  ║
+╭─ [3] Language ────── 1/3 ╮║                                                  ║
+│▸ Order           used 1× │║                                                  ║
+╰──────────────────────────╯║                                                  ║
+╭─ [4] Requirements ── 1/2 ╮║                                                  ║
+│▸ REQ-001 Place an ord… ~ │║                                                  ║
+╰──────────────────────────╯╚══════════════════════════════════════════════════╝
+  NORMAL   n add field  e edit cell  tab next cell  space toggle req     ? help 

@@ -46,10 +46,17 @@ type Options struct {
 	// StderrTerminal is true when stderr is a terminal: the CLI asks
 	// questions there (confirming a removal) only then.
 	StderrTerminal bool
+	// StdoutTerminal is true when stdout is a terminal. With stdin a
+	// terminal too, domainforge without a command opens the TUI.
+	StdoutTerminal bool
 	// NoConfigFiles skips reading config files (the browser has no disk).
 	NoConfigFiles bool
 	// Stdin is the MCP server's input.
 	Stdin io.Reader
+
+	// capture, set by tests, receives each operation's parsed input instead
+	// of running it (the cliform round trip).
+	capture func(op string, in any)
 }
 
 // Env is what the seam factories in Options receive.
@@ -73,6 +80,7 @@ type app struct {
 	// global flags that are not config keys
 	configFile string
 	projectDir string
+	dir        string // the project directory setup resolved
 	jsonFlag   bool
 	quiet      bool
 	verbose    bool
@@ -124,9 +132,14 @@ func newRootCmd(a *app) *cobra.Command {
 		SilenceUsage:      true,
 		SilenceErrors:     true,
 		PersistentPreRunE: func(cmd *cobra.Command, _ []string) error { return a.setup(cmd) },
-		// With no subcommand: the TUI will open here in a terminal (phase 6);
-		// until then, and always without a terminal, print help.
-		RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
+		// With no subcommand: the TUI in a terminal (stdin and stdout both
+		// TTYs, natively), help otherwise.
+		RunE: func(cmd *cobra.Command, _ []string) error {
+			if a.opts.Interactive && a.opts.StdoutTerminal {
+				return openTUI(a, cmd, "")
+			}
+			return cmd.Help()
+		},
 	}
 	root.SetFlagErrorFunc(func(_ *cobra.Command, err error) error { return contract.Usage(err) })
 
@@ -159,6 +172,7 @@ func (a *app) setup(cmd *cobra.Command) error {
 			dir = wd
 		}
 	}
+	a.dir = dir
 	src := config.Sources{
 		UserFile:    a.configFile,
 		ProjectDir:  dir,

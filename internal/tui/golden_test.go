@@ -1,0 +1,159 @@
+//go:build !js
+
+package tui
+
+import (
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// The golden frames are the rendered view with ANSI stripped (one keeps
+// its escapes, written as \e, to catch theme regressions). Rewrite them
+// with go test ./internal/tui -update.
+
+// orderFields selects Ordering.Order and focuses its Fields tab.
+func orderFields(h *harness) {
+	h.selectObject("Ordering", "Order")
+	h.press("enter")
+	require.Equal(h.t, "Fields", h.m.curTabName())
+}
+
+type goldenCase struct {
+	name    string
+	project string
+	w, h    int
+	opts    []opt
+	drive   func(h *harness)
+}
+
+func goldenCases() []goldenCase {
+	return []goldenCase{
+		{"empty_project_120x36", "", 120, 36, nil, func(*harness) {}},
+		{"empty_project_80x24", "", 80, 24, nil, func(*harness) {}},
+		{"init_form_80x24", "", 80, 24, nil, func(h *harness) { h.press("n"); h.typ("Shop") }},
+		{"checkout_contexts_120x36", "checkout", 120, 36, nil, func(*harness) {}},
+		{"checkout_fields_120x36", "checkout", 120, 36, nil, orderFields},
+		{"checkout_fields_80x24", "checkout", 80, 24, nil, orderFields},
+		{"checkout_single_70x20", "checkout", 70, 20, nil, func(h *harness) { h.selectObject("Ordering", "Order") }},
+		{"checkout_single_main_70x20", "checkout", 70, 20, nil, orderFields},
+		{"help_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("?") }},
+		{"help_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("?") }},
+		{"confirm_delete_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.selectObject("Ordering", "Money")
+			h.press("d")
+		}},
+		{"confirm_delete_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			h.selectObject("Ordering", "Money")
+			h.press("d")
+		}},
+		{"form_new_object_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.press("2", "n")
+			h.typ("Basket")
+			h.press("tab", "right")
+		}},
+		{"form_new_field_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			orderFields(h)
+			h.press("n")
+			h.typ("notes")
+			h.press("tab")
+			h.typ("te")
+		}},
+		{"mono_ascii_120x36", "checkout", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, orderFields},
+		{"mono_unicode_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsUnicode)}, orderFields},
+		{"lifecycle_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			orderFields(h)
+			h.press("]", "]")
+		}},
+		{"source_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			orderFields(h)
+			h.press("[", "[")
+		}},
+		{"context_map_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("enter", "]") }},
+		{"problems_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.selectObject("Ordering", "Money")
+			h.press("d", "tab", "enter", "!")
+		}},
+		{"schema_placeholder_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.selectObject("Ordering", "Order")
+			h.press("s")
+		}},
+		{"flows_note_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("}", "}", "}") }},
+		{"which_key_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.press("g")
+			h.send(whichMsg{seq: h.m.gSeq})
+		}},
+		{"banner_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			h.press("3", "n")
+			addTerm(h.t, h, "Basket")
+			h.send(pollTickMsg{})
+		}},
+		{"toast_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			orderFields(h)
+			h.press("n")
+			h.typ("notes")
+			h.press("tab")
+			h.typ("text")
+			h.press("enter")
+		}},
+		{"problems_long_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			h.m.snap.problems = append(h.m.snap.problems, contract.Problem{
+				Code: "model.example", Severity: contract.SeverityWarning,
+				Message:  "a long message that has to wrap inside the problems box rather than being cut off at its edge, so all of it can be read " + strings.Repeat("word ", 20),
+				Location: "contexts/ordering/objects/order.yaml:12 (Order.total)", Hint: "domainforge object field edit Ordering.Order.total --custom",
+			})
+			h.press("!", ">")
+		}},
+		{"log_multiline_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			h.selectObject("Ordering", "Customer")
+			h.text = "A person who buys.\nSecond line of the description, long enough to need the log to wrap it onto another line."
+			h.press("E")
+			h.send(toastMsg{seq: h.m.toastSeq})
+		}},
+		{"coverage_120x36", "checkout", 120, 36, nil, func(h *harness) { h.press("4", "enter", "]", "]") }},
+	}
+}
+
+func TestGolden_Frames(t *testing.T) {
+	for _, tc := range goldenCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, tc.project, tc.w, tc.h, tc.opts...)
+			tc.drive(h)
+			golden(t, tc.name+".txt", h.frame())
+		})
+	}
+}
+
+// ASCII glyphs keep every golden state pure ASCII: nothing the TUI draws
+// itself bypasses the glyph table.
+func TestASCIIGlyphsAreASCII(t *testing.T) {
+	for _, tc := range goldenCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			h := newHarness(t, tc.project, tc.w, tc.h, append(tc.opts, withTheme(ThemeDark, GlyphsASCII))...)
+			tc.drive(h)
+			for i, r := range h.frame() {
+				if r > 0x7e || (r < 0x20 && r != '\n') {
+					t.Fatalf("non-ASCII %q at %d in:\n%s", r, i, h.frame())
+				}
+			}
+		})
+	}
+}
+
+// One frame keeps its ANSI escapes, so a change to the theme's roles or
+// how they are applied shows up in review.
+func TestGolden_DarkThemeEscapes(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	orderFields(h)
+	h.frame() // checks the size
+	got := strings.ReplaceAll(h.m.Render(), "\x1b", `\e`)
+	golden(t, "checkout_fields_120x36.ansi", got)
+	for _, theme := range []string{ThemeLight, ThemeHighContrast} {
+		h := newHarness(t, "checkout", 80, 24, withTheme(theme, GlyphsUnicode))
+		orderFields(h)
+		golden(t, "checkout_fields_80x24_"+theme+".ansi", strings.ReplaceAll(h.m.Render(), "\x1b", `\e`))
+	}
+}

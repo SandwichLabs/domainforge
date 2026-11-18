@@ -83,7 +83,14 @@ requirements:
     body: The binary builds with CGO_ENABLED=0 and links no model runtime; embedding goes to an external server.
   - id: REQ-018
     title: TUI frame and the Domain workspace
-    status: accepted
+    status: done
     body: 'Phase 6, slice S7: the TUI''s frame (Bubble Tea v2), theme and glyphs, and the Domain workspace over contexts, objects, fields, machines and rules.'
     acceptance:
       - domainforge with no subcommand in a terminal opens the TUI; elsewhere it prints help.
+      - Every TUI change goes through a core operation and its command log shows the equivalent command line, which parses back to the same input.
+  - id: REQ-019
+    title: TUI Schema workspace and the mapping flow
+    status: accepted
+    body: 'Phase 6, slice S8: the Schema workspace - hybrid search as you type, the hierarchy, why matched, and the mapping flow from Domain (s on an object, m to map, field suggestions with space, a and x) - through the schema search, suggest, map and unmap operations.'
+    acceptance:
+      - s on an object in Domain opens Schema with the query pre-filled and returns to the object, now mapped.

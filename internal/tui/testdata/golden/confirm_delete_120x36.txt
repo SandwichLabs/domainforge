@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                           10 ││ Money  ○ Value object  ⇄ schema:MonetaryAmount                             │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Trace   Source                │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Objects · Ordering ───────── 2/10 ╮│ Field            Type             Req  Card  schema.org              Rules │
+│  ◆ Customer                      ⇄  AR ││ ────────────────────────────────────────────────────────────────────────── │
+│▸ ○ Money                  ╭─ Delete object Ordering.Money? ──────────────────────────────╮ue                       — │
+│  ↯ OrderCancelled         │                                                              │rency                    — │
+│  ↯ OrderDelivered         │ Also changes: field Ordering.OrderLine.price, field          │                           │
+│  ● OrderLine              │ Ordering.OrderPlaced.total, field Ordering.Order.total, and  │                           │
+│  ↯ OrderPlaced            │ 2 more.                                                      │                           │
+│  ↯ OrderRefunded          │ It leaves 6 problems:                                        │                           │
+│  ↯ OrderShipped           │   ⚠ OrderLine.price: type Money is neither a primitive nor   │                           │
+│  ◆ Order                  │ an object in Ordering                                        │                           │
+│  ↯ PaymentReceived        │   ⚠ OrderPlaced.total: type Money is neither a primitive nor │                           │
+│                           │ an object in Ordering                                        │                           │
+│                           │   ⚠ Order.total: type Money is neither a primitive nor an    │                           │
+│                           │ object in Ordering                                           │                           │
+│                           │   ⚠ PaymentReceived.amount: type Money is neither a          │                           │
+╰───────────────────────────│ primitive nor an object in Ordering                          │                           │
+╭─ [3] Language ────────────│   … and 2 more (the problems panel lists them after)         │                           │
+│▸ Order                    │                                                              │                           │
+│  Customer                 │ [ Cancel ]  [ Delete ]                                       │                           │
+│  Payment                  │ tab switch · enter choose · esc cancel                       │                           │
+╰───────────────────────────│                                                              │                           │
+╭─ [4] Requirements ────────╰──────────────────────────────────────────────────────────────╯                           │
+│▸ REQ-001 Place an order              ~ ││                                                                            │
+│  REQ-002 Pay for an order            · ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  CONFIRM   tab switch  enter choose  esc cancel                                                                 ? help 

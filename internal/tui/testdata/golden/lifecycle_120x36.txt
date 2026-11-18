@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
+│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Trace   Source                │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Objects · Ordering ───────── 9/10 ╮│ lifecycle  field status  · An order from checkout to delivery.             │
+│  ◆ Customer                      ⇄  AR ││ States                                                                     │
+│  ○ Money                         ⇄  VO ││   ▸ Draft  initial                                                         │
+│  ↯ OrderCancelled                   EV ││     Placed                                                                 │
+│  ↯ OrderDelivered                   EV ││     Paid                                                                   │
+│  ● OrderLine                     ⇄   E ││     Shipped                                                                │
+│  ↯ OrderPlaced                      EV ││   ◉ Delivered  terminal                                                    │
+│  ↯ OrderRefunded                    EV ││   ◉ Cancelled  terminal                                                    │
+│  ↯ OrderShipped                     EV ││   ◉ Refunded  terminal                                                     │
+│▸ ◆ Order                         ⇄  AR ││ Transitions                                                                │
+│  ↯ PaymentReceived                  EV ││   Draft → Placed  on OrderPlaced  (place)                                  │
+│                                        ││   Placed → Paid  on PaymentReceived  (pay)  λ event.amount == total        │
+│                                        ││   Paid → Shipped  on OrderShipped  (ship)                                  │
+│                                        ││   Shipped → Delivered  on OrderDelivered  (deliver)                        │
+│                                        ││   Draft → Cancelled  on OrderCancelled  (cancel)                           │
+╰────────────────────────────────────────╯│   Placed → Cancelled  on OrderCancelled  (cancel)                          │
+╭─ [3] Language ──────────────────── 1/3 ╮│   Paid → Refunded  on OrderRefunded  (refund)                              │
+│▸ Order                         used 1× ││                                                                            │
+│  Customer                      used 2× ││ Read-only here: the Flows workspace is CLI only in v1 (domainforge machine…│
+│  Payment                       used 1× ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Requirements ──────────────── 1/2 ╮│                                                                            │
+│▸ REQ-001 Place an order              ~ ││                                                                            │
+│  REQ-002 Pay for an order            · ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   [ ] tabs  j/k scroll  esc back  g go-to                                                               ? help 
