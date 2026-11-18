@@ -119,6 +119,9 @@ func (m *Model) header(w int) string {
 		if p := m.snap.doc.Project; p != nil && deref(p.Name) != "" {
 			left += sep + st.text.Render(oneLine(deref(p.Name)))
 		}
+		if m.readOnly() {
+			left += " " + st.warning.Render("archived "+g.dot+" read-only")
+		}
 	case stateNoProject:
 		left += sep + st.muted.Render("no project")
 	case stateError:
@@ -187,7 +190,7 @@ func (m *Model) body(w, h, y int) []string {
 	case wsDomain:
 		return m.domainBody(w, h, y)
 	case wsProjects:
-		return m.projectsBody(w, h)
+		return m.projectsBody(w, h, y)
 	case wsSchema:
 		return m.schemaBody(w, h, y)
 	case wsGenerate:
@@ -537,44 +540,6 @@ func (m *Model) stateBody(w, h int) []string {
 		lines = append(lines, "", " "+st.muted.Render("Press E to open it in $EDITOR. The TUI reloads when the file changes."))
 	}
 	return panel{title: " Domain ", lines: lines, focused: true}.render(st, g, w, h)
-}
-
-func (m *Model) projectsBody(w, h int) []string {
-	st, g := m.st, m.g
-	var lines []string
-	if m.snap.state == stateNoProject {
-		if m.form != nil {
-			for _, l := range m.form.render(st, g, w-4) {
-				lines = append(lines, " "+l)
-			}
-		} else {
-			lines = []string{
-				" " + st.bold.Render("No project here "+g.dash+" press n to create one."),
-				"",
-				" " + st.muted.Render("Or on the command line: domainforge init <name>, or open another directory with --project <dir>."),
-			}
-		}
-		return panel{title: " [1] Projects ", lines: lines, focused: true}.render(st, g, w, h)
-	}
-	lines = []string{
-		" " + st.muted.Render("CLI and MCP only in v1: domainforge init <name> creates a project,"),
-		" " + st.muted.Render("and --project <dir> opens another one."),
-	}
-	if m.snap.state == stateReady && m.snap.doc.Project != nil {
-		d := m.snap.doc
-		objs := 0
-		for _, c := range d.Contexts {
-			objs += len(c.Objects)
-		}
-		lines = append([]string{
-			" " + st.bold.Render(oneLine(deref(d.Project.Name))) + st.muted.Render("  "+oneLine(deref(d.Project.Namespace))),
-			" " + st.muted.Render(fmt.Sprintf("%d contexts %s %d objects %s %d terms %s %d requirements %s schema.org %s",
-				len(d.Contexts), g.dot, objs, g.dot, len(d.Glossary), g.dot, len(d.Requirements), g.dot, deref(d.Project.SchemaorgVersion))),
-			" " + st.muted.Render(m.o.Dir),
-			"",
-		}, lines...)
-	}
-	return panel{title: " Projects ", lines: lines, focused: true}.render(st, g, w, h)
 }
 
 // placeholder is the body of a workspace this slice does not build.
@@ -1290,6 +1255,9 @@ func (m *Model) footer(w int) string {
 	line := chip
 	used := 0
 	for _, h := range m.hints() {
+		if m.readOnly() && m.ws != wsProjects && editHints[h[0]] {
+			h[0] = dimKey + h[0] // archived: the edit keys explain on press
+		}
 		item := "  " + st.key.Render(h[0]) + " " + st.muted.Render(h[1])
 		if k, ok := strings.CutPrefix(h[0], dimKey); ok {
 			// A key that does nothing for what is selected: shown, dimmed.
@@ -1303,6 +1271,11 @@ func (m *Model) footer(w int) string {
 	}
 	return " " + spread(line, help, w-1, "")
 }
+
+// editHints are the footer's keys that change the project: dimmed while
+// it is archived (read-only).
+var editHints = map[string]bool{"n": true, "e": true, "E": true, "d": true, "r": true, "m": true, "L": true, ".": true,
+	"space": true, "u": true, "w": true, "c": true, "a": true, "I": true, "T": true, "S": true, "x": true}
 
 // dimKey marks a hint's key as not applying to the selection (a field
 // constraint in Rules is read-only): the footer draws it dimmed.
@@ -1342,9 +1315,7 @@ func (m *Model) hints() [][2]string {
 			return m.rulesHints()
 		}
 	case wsProjects:
-		if m.snap.state == stateNoProject {
-			return [][2]string{{"n", "new project"}, {"}", "next workspace"}, {"q", "quit"}}
-		}
+		return m.projectsHints()
 	case wsDomain:
 		if m.snap.state == stateError {
 			return [][2]string{{"E", "open in $EDITOR"}, {"R", "reload"}, {"q", "quit"}}
@@ -1487,6 +1458,7 @@ func (m *Model) helpLines() []string {
 		return append(out, "")
 	}
 	lines := section("Everywhere", m.keys.globalHelp(), "")
+	lines = append(lines, m.projectsHelp()...)
 	lines = append(lines, section("Domain", m.keys.domainHelp(), "")...)
 	lines = append(lines, " "+st.bold.Render("Fields table")+st.muted.Render("  (enter on an object, Fields tab)"),
 		"   "+st.text.Render("n adds a row, e or enter edits a cell, tab moves between cells, space toggles Req,"),
@@ -1509,7 +1481,7 @@ func (m *Model) helpLines() []string {
 		"   "+st.key.Render(fit(": ctrl+p", 11, ""))+st.text.Render("command palette: commands (key and CLI form), elements, schema.org types, recent"),
 		"   "+st.key.Render(fit("!", 11, ""))+st.text.Render("problems: enter goes to the source, . quick fix, f filters by severity"),
 		"   "+st.key.Render(fit("u ctrl+r", 11, ""))+st.text.Render("undo / redo model edits this session (not gen writes; cleared by a change on disk)"), "")
-	lines = append(lines, section("Later slices", m.keys.laterHelp(), "  (arrives later)")...)
+	lines = append(lines, section("Later slices", m.keys.laterHelp(), "  (in Domain; arrives later)")...)
 	lines = append(lines, " "+st.muted.Render("Every change is written at once and shows its CLI command in the log (@)."),
 		" "+st.muted.Render("Mouse: click to focus, wheel to scroll; shift+drag selects text in most terminals."))
 	return lines

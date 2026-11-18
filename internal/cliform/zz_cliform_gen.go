@@ -97,6 +97,60 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.RestoreIn, not %T", op, in)
 		}
 		return argsProjectRestore(v), nil
+	case "project.list":
+		v, ok := in.(core.EmptyIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
+		}
+		return argsProjectList(v), nil
+	case "project.show":
+		v, ok := in.(core.ProjectShowIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ProjectShowIn, not %T", op, in)
+		}
+		return argsProjectShow(v), nil
+	case "project.open":
+		v, ok := in.(core.ProjectRegIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ProjectRegIn, not %T", op, in)
+		}
+		return argsProjectOpen(v), nil
+	case "project.edit":
+		v, ok := in.(core.ProjectEditIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ProjectEditIn, not %T", op, in)
+		}
+		return argsProjectEdit(v), nil
+	case "project.archive":
+		v, ok := in.(core.ProjectRegIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ProjectRegIn, not %T", op, in)
+		}
+		return argsProjectArchive(v), nil
+	case "project.unarchive":
+		v, ok := in.(core.ProjectRegIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ProjectRegIn, not %T", op, in)
+		}
+		return argsProjectUnarchive(v), nil
+	case "project.forget":
+		v, ok := in.(core.ProjectRegIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ProjectRegIn, not %T", op, in)
+		}
+		return argsProjectForget(v), nil
+	case "project.duplicate":
+		v, ok := in.(core.ProjectDuplicateIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ProjectDuplicateIn, not %T", op, in)
+		}
+		return argsProjectDuplicate(v), nil
+	case "project.delete":
+		v, ok := in.(core.ProjectDeleteIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.ProjectDeleteIn, not %T", op, in)
+		}
+		return argsProjectDelete(v), nil
 	case "context.add":
 		v, ok := in.(core.ContextAddIn)
 		if !ok {
@@ -702,6 +756,87 @@ func argsFmt(in core.FmtIn) []string {
 func argsProjectRestore(in core.RestoreIn) []string {
 	b := builder{path: []string{"project", "restore"}}
 	b.file("file", in.Document)
+	b.boolean("dry-run", in.DryRun)
+	b.boolean("yes", in.Yes)
+	return b.done()
+}
+
+// argsProjectList renders a project.list input.
+func argsProjectList(in core.EmptyIn) []string {
+	b := builder{path: []string{"project", "list"}}
+	return b.done()
+}
+
+// argsProjectShow renders a project.show input.
+func argsProjectShow(in core.ProjectShowIn) []string {
+	b := builder{path: []string{"project", "show"}}
+	b.optArg(in.Dir)
+	return b.done()
+}
+
+// argsProjectOpen renders a project.open input.
+func argsProjectOpen(in core.ProjectRegIn) []string {
+	b := builder{path: []string{"project", "open"}}
+	b.arg(in.Dir)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsProjectEdit renders a project.edit input.
+func argsProjectEdit(in core.ProjectEditIn) []string {
+	b := builder{path: []string{"project", "edit"}}
+	if in.Name != nil {
+		b.flag("name", *in.Name)
+	}
+	if in.Namespace != nil {
+		b.flag("namespace", *in.Namespace)
+	}
+	if in.SchemaorgVersion != nil {
+		b.flag("schemaorg-version", *in.SchemaorgVersion)
+	}
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsProjectArchive renders a project.archive input.
+func argsProjectArchive(in core.ProjectRegIn) []string {
+	b := builder{path: []string{"project", "archive"}}
+	b.arg(in.Dir)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsProjectUnarchive renders a project.unarchive input.
+func argsProjectUnarchive(in core.ProjectRegIn) []string {
+	b := builder{path: []string{"project", "unarchive"}}
+	b.arg(in.Dir)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsProjectForget renders a project.forget input.
+func argsProjectForget(in core.ProjectRegIn) []string {
+	b := builder{path: []string{"project", "forget"}}
+	b.arg(in.Dir)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsProjectDuplicate renders a project.duplicate input.
+func argsProjectDuplicate(in core.ProjectDuplicateIn) []string {
+	b := builder{path: []string{"project", "duplicate"}}
+	b.arg(in.Source)
+	b.arg(in.Dest)
+	b.str("name", in.Name)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsProjectDelete renders a project.delete input.
+func argsProjectDelete(in core.ProjectDeleteIn) []string {
+	b := builder{path: []string{"project", "delete"}}
+	b.arg(in.Dir)
+	b.str("confirm-name", in.ConfirmName)
 	b.boolean("dry-run", in.DryRun)
 	b.boolean("yes", in.Yes)
 	return b.done()

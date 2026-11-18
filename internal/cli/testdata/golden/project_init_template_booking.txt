@@ -1,0 +1,208 @@
+Would create the project Rooms (namespace com.example.rooms, schema.org 30.1).
+Would write 9 files:
+  create  contexts/booking/context.yaml                    +4 -0
+  create  contexts/booking/objects/booking-cancelled.yaml  +4 -0
+  create  contexts/booking/objects/booking-completed.yaml  +4 -0
+  create  contexts/booking/objects/booking-confirmed.yaml  +16 -0
+  create  contexts/booking/objects/booking.yaml            +91 -0
+  create  contexts/booking/objects/resource.yaml           +19 -0
+  create  domainforge.yaml                                 +6 -0
+  create  glossary.yaml                                    +9 -0
+  create  requirements.yaml                                +8 -0
+
+--- /dev/null
++++ b/contexts/booking/context.yaml
+@@ -0,0 +1,4 @@
++name: Booking
++description: Resources and the bookings made for them.
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.rooms/booking#01M3250V00RX90WDGAMG244Z4G
+
+--- /dev/null
++++ b/contexts/booking/objects/booking-cancelled.yaml
+@@ -0,0 +1,4 @@
++name: BookingCancelled
++kind: event
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.rooms/booking/BookingCancelled#01M3250V00T0T2H8GYVF0Z4978
+
+--- /dev/null
++++ b/contexts/booking/objects/booking-completed.yaml
+@@ -0,0 +1,4 @@
++name: BookingCompleted
++kind: event
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.rooms/booking/BookingCompleted#01M3250V00014850X8T6VRJJ2X
+
+--- /dev/null
++++ b/contexts/booking/objects/booking-confirmed.yaml
+@@ -0,0 +1,16 @@
++name: BookingConfirmed
++kind: event
++fields:
++  - name: bookingId
++    type: ref Booking
++    required: true
++  - name: confirmedAt
++    type: datetime
++    required: true
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.rooms/booking/BookingConfirmed#01M3250V008TAYMNQC7V5R6045
++  fields:
++    bookingId: df://com.example.rooms/booking/BookingConfirmed/bookingId#01M3250V00HGXKSQ7F8ZEDDMVT
++    confirmedAt: df://com.example.rooms/booking/BookingConfirmed/confirmedAt#01M3250V00483A0CD939RSH0K2
++  refs:
++    Booking: df://com.example.rooms/booking/Booking#01M3250V008KNV33NEZJKQ51G1
+
+--- /dev/null
++++ b/contexts/booking/objects/booking.yaml
+@@ -0,0 +1,91 @@
++name: Booking
++kind: aggregate
++description: A resource held for a customer from one time to another.
++requirements: [REQ-001]
++fields:
++  - name: id
++    type: uuid
++    identity: true
++  - name: resource
++    type: ref Resource
++    required: true
++  - name: startsAt
++    type: datetime
++    required: true
++  - name: endsAt
++    type: datetime
++    required: true
++  - name: status
++    type: string
++    enum: [requested, confirmed, cancelled, completed]
++machines:
++  - name: lifecycle
++    field: status
++    description: A booking from request to its end.
++    states:
++      - name: Requested
++        initial: true
++      - name: Confirmed
++      - name: Cancelled
++        terminal: true
++      - name: Completed
++        terminal: true
++    transitions:
++      - from: Requested
++        to: Confirmed
++        event: BookingConfirmed
++        command: confirm
++        guard: event.confirmedAt < startsAt
++      - from: Requested
++        to: Cancelled
++        event: BookingCancelled
++        command: cancel
++      - from: Confirmed
++        to: Cancelled
++        event: BookingCancelled
++        command: cancel
++      - from: Confirmed
++        to: Completed
++        event: BookingCompleted
++        command: complete
++rules:
++  - id: R-001
++    expression: endsAt > startsAt
++    message: A booking ends after it starts.
++    requirements: [REQ-001]
++    tests:
++      - name: one hour
++        expect: pass
++        payload: {endsAt: "2026-01-01T11:00:00Z", startsAt: "2026-01-01T10:00:00Z"}
++      - name: ends before it starts
++        expect: fail
++        payload: {endsAt: "2026-01-01T10:00:00Z", startsAt: "2026-01-01T11:00:00Z"}
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.rooms/booking/Booking#01M3250V008KNV33NEZJKQ51G1
++  fields:
++    id: df://com.example.rooms/booking/Booking/id#01M3250V00BV14GRDAR14GDQEZ
++    resource: df://com.example.rooms/booking/Booking/resource#01M3250V00HQH760ET8SGSTW08
++    startsAt: df://com.example.rooms/booking/Booking/startsAt#01M3250V00ZWK89QT1070320GF
++    endsAt: df://com.example.rooms/booking/Booking/endsAt#01M3250V00JWGDDXS9QVTMH2PE
++    status: df://com.example.rooms/booking/Booking/status#01M3250V00E84T1MS69NXFN0X6
++  machines:
++    lifecycle:
++      uri: df://com.example.rooms/booking/Booking/machine:lifecycle#01M3250V00V8SKQDX74V77Q0RZ
++      states:
++        Requested: df://com.example.rooms/booking/Booking/machine:lifecycle/Requested#01M3250V00AFCEEKWSENXHQN14
++        Confirmed: df://com.example.rooms/booking/Booking/machine:lifecycle/Confirmed#01M3250V00W53PKGGA4ZCP42K9
++        Cancelled: df://com.example.rooms/booking/Booking/machine:lifecycle/Cancelled#01M3250V00PNK56MR789PK5PBS
++        Completed: df://com.example.rooms/booking/Booking/machine:lifecycle/Completed#01M3250V00KKHA1P7D8J7V61ZV
++      transitions:
++        Requested:BookingConfirmed:Confirmed: df://com.example.rooms/booking/Booking/machine:lifecycle/Requested:BookingConfirmed:Confirmed#01M3250V00AWNMJQRGYE3SCBTP
++        Requested:BookingCancelled:Cancelled: df://com.example.rooms/booking/Booking/machine:lifecycle/Requested:BookingCancelled:Cancelled#01M3250V00P84PYD3D9C3JANK9
++        Confirmed:BookingCancelled:Cancelled: df://com.example.rooms/booking/Booking/machine:lifecycle/Confirmed:BookingCancelled:Cancelled#01M3250V00GMJWVRFAKNRE9BVV
++        Confirmed:BookingCompleted:Completed: df://com.example.rooms/booking/Booking/machine:lifecycle/Confirmed:BookingCompleted:Completed#01M3250V00RT5ZRKK3JFKP8AKQ
++  rules:
++    R-001: df://com.example.rooms/booking/Booking/rule:R-001#01M3250V00VHD03S7MYA9PB1H1
++  refs:
++    Resource: df://com.example.rooms/booking/Resource#01M3250V00AFCTCSXYAH619SMZ
++    BookingConfirmed: df://com.example.rooms/booking/BookingConfirmed#01M3250V008TAYMNQC7V5R6045
++    BookingCancelled: df://com.example.rooms/booking/BookingCancelled#01M3250V00T0T2H8GYVF0Z4978
++    BookingCompleted: df://com.example.rooms/booking/BookingCompleted#01M3250V00014850X8T6VRJJ2X
++    REQ-001: df://com.example.rooms/requirements/REQ-001
+
+--- /dev/null
++++ b/contexts/booking/objects/resource.yaml
+@@ -0,0 +1,19 @@
++name: Resource
++kind: aggregate
++description: Something that can be booked.
++fields:
++  - name: id
++    type: uuid
++    identity: true
++  - name: name
++    type: string
++    required: true
++  - name: capacity
++    type: integer
++    min: 1
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.rooms/booking/Resource#01M3250V00AFCTCSXYAH619SMZ
++  fields:
++    id: df://com.example.rooms/booking/Resource/id#01M3250V00MJ136W1VE5CA0XGH
++    name: df://com.example.rooms/booking/Resource/name#01M3250V00ST9KEDVB1S6TH3JA
++    capacity: df://com.example.rooms/booking/Resource/capacity#01M3250V004W670A5WH17RYY4Z
+
+--- /dev/null
++++ b/domainforge.yaml
+@@ -0,0 +1,6 @@
++project:
++  name: Rooms
++  namespace: com.example.rooms
++  schemaorg_version: "30.1"
++meta: # written by DomainForge; do not edit
++  uri: df://com.example.rooms#01M3250V001S1D9JQ8GS4GHR5R
+
+--- /dev/null
++++ b/glossary.yaml
+@@ -0,0 +1,9 @@
++terms:
++  - name: Resource
++    definition: Something that can be booked for a time, such as a room or a court.
++  - name: Booking
++    definition: A request to hold a resource from one time to another.
++meta: # written by DomainForge; do not edit
++  terms:
++    Resource: df://com.example.rooms/glossary/Resource#01M3250V00ZZVTYK0S0A64MCYN
++    Booking: df://com.example.rooms/glossary/Booking#01M3250V00T4BJ0TWBQVNZAWW1
+
+--- /dev/null
++++ b/requirements.yaml
+@@ -0,0 +1,8 @@
++requirements:
++  - id: REQ-001
++    title: Book a resource
++    status: draft
++    body: When a customer books a resource, the system shall hold it for the requested time once the booking is confirmed.
++    acceptance:
++      - A booking ends after it starts.
++      - Only a requested booking with a start in the future can be confirmed.

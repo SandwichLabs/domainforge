@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Recent projects ───────────── 2/3 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│  Checkout · ~/shop             ✓ 2d ago││ Rooms  ~/rooms                                                             │
+│▸ Rooms ~/rooms                 ✓ 2d ago││ o opens it                                                                 │
+│  Old ~/old                     archived││  Overview   Activity   Settings                                            │
+│                                        ││────────────────────────────────────────────────────────────────────────────│
+│                                        ││ Last opened  2d ago                                                        │
+│                                        ││ Model        1 context · 5 objects · 0 flows · 1 rule                      │
+│                                        ││              1 lifecycle · 2 terms · 1 requirement                         │
+│                                        ││ Problems     ✓ none                                                        │
+│                                        ││ Generated    never — g o generates                                         │
+│                           ╭─ Delete Rooms? ──────────────────────────────────────────────╮                           │
+│                           │                                                              │                           │
+│                           │ Remove from list: the files stay, and opening the directory  │                           │
+│                           │ again lists it again.                                        │                           │
+│                           │ Delete files: removes the project's own files from ~/rooms   │                           │
+│                           │ (next: their count, and its name typed to confirm).          │                           │
+│                           │                                                              │                           │
+│                           │ [ Cancel ]  [ Remove from list ]  [ Delete files… ]          │                           │
+│                           │ tab switch · enter choose · esc cancel                       │                           │
+│                           │                                                              │                           │
+│                           ╰──────────────────────────────────────────────────────────────╯                           │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Templates ─────────────────── 1/5 ╮│                                                                            │
+│▸ Blank  An empty project: no contexts,…││                                                                            │
+│  CRUD service  One context with one ag…││                                                                            │
+│  Commerce  The checkout example: order…││                                                                            │
+│  Booking  Resources and the bookings m…││                                                                            │
+│  Event-sourced  An aggregate whose lif…││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  CONFIRM   tab switch  enter choose  esc cancel                                                                 ? help 

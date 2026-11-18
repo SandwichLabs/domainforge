@@ -64,11 +64,13 @@ func TestProperty_DryRunEqualsTheRealRun(t *testing.T) {
 		actual := filesOnly(before.diff(after))
 
 		planned := listedFiles(t, decodeEnvelope(t, rd.stdout).Data)
-		if fx.writesOutside {
+		if fx.writesOutside != "" {
 			require.Empty(t, planned)
 			for _, c := range actual {
-				assert.Equal(t, "config/config.yaml", c.path, "config set writes only the user config file")
+				assert.Equal(t, fx.writesOutside, c.path, "%s writes only %s", opName, fx.writesOutside)
 			}
+			assert.Equal(t, comparable(t, inSandbox(real, decodeEnvelope(t, rr.stdout).Data)), comparable(t, inSandbox(dry, decodeEnvelope(t, rd.stdout).Data)),
+				"the dry run's data differs from the real run's (beyond dry_run)")
 			return
 		}
 		assert.Equal(t, describe(actual), plannedChanges(planned), "the dry run's files are not the files the real run wrote")
@@ -91,7 +93,7 @@ func TestProperty_DryRunEqualsTheRealRun(t *testing.T) {
 			want := diff.Compute(oldName, newName, bytesOrNil(oldData, hadOld), bytesOrNil(newData, hasNew)).Unified()
 			assert.Equal(t, want, pf.Diff, "%s: the dry run's diff is not the real change", pf.Path)
 		}
-		assert.Equal(t, comparable(t, decodeEnvelope(t, rr.stdout).Data), comparable(t, decodeEnvelope(t, rd.stdout).Data),
+		assert.Equal(t, comparable(t, inSandbox(real, decodeEnvelope(t, rr.stdout).Data)), comparable(t, inSandbox(dry, decodeEnvelope(t, rd.stdout).Data)),
 			"the dry run's data differs from the real run's (beyond dry_run, diffs and the order of files)")
 		assert.Equal(t, problemSet(t, rr.stdout), problemSet(t, rd.stdout), "the dry run reports other problems than the real run")
 		t.Run("files in the same order", func(t *testing.T) {
@@ -216,6 +218,17 @@ func comparable(t *testing.T, data json.RawMessage) any {
 		return v
 	}
 	return strip(v)
+}
+
+// inSandbox writes the sandbox's directory in data as <sandbox>: a dry run
+// and a real run each have their own (project duplicate and delete name
+// their directories, config set its file).
+func inSandbox(s sandbox, data json.RawMessage) json.RawMessage {
+	root, err := json.Marshal(s.root)
+	if err != nil {
+		return data
+	}
+	return json.RawMessage(strings.ReplaceAll(string(data), strings.Trim(string(root), `"`), "<sandbox>"))
 }
 
 func pathOf(v any) string {

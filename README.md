@@ -139,6 +139,22 @@ else by name, and warns about elements the document leaves out instead of
 deleting them. Over MCP the same operations are `project_init`, `validate`,
 `model_get`, `model_apply` (the document is passed inline) and `model_fmt`.
 
+`init --template` starts from a template instead of nothing: `crud`,
+`commerce` (the checkout example), `booking` or `event-sourced`; each
+validates and generates as it is. Projects as a whole (CLI only):
+
+```sh
+domainforge init Rooms --template booking --project rooms
+domainforge project list                     # the projects you created or opened, newest first
+domainforge project show rooms               # counts, problems, last generation, generators
+domainforge project edit --namespace org.acme.rooms --project rooms   # rewrites every meta URI
+domainforge project duplicate rooms suites --name Suites              # new identities, no gen/
+domainforge project archive rooms            # kept in the list; the TUI opens it read-only
+domainforge project delete suites --confirm-name Suites --yes         # only DomainForge's own files
+```
+
+The list lives in `projects.json` in the data directory (not a config key).
+
 Or build it up one element at a time. Every write takes `--dry-run`; adds
 take `--if-not-exists`; removals need `--yes` (on a terminal they ask):
 
@@ -220,12 +236,27 @@ is in flight, keys wait (the header says "busy") and replay in order when
 it lands, so typing ahead is safe. A file changed on disk
 reloads by itself; with a form open a banner offers `ctrl+l` (reload,
 dropping the form), and saving over the changed file asks first. Outside a
-project it opens on Projects, where `n` creates one. The Projects
-workspace is CLI and MCP only in v1 (it says which commands to use).
+project it opens on Projects, where `n` creates one.
+
+The Projects workspace (`g p`) lists `[1]` Recent projects (name, path,
+when last opened and a problem badge; archived ones dimmed) and `[2]`
+Templates. A project's tabs are Overview (counts, problems, last
+generation, git state), Activity (its git log) and Settings (name,
+namespace and schema.org release, `e` edits them; the generators are
+switched in Generate). `n` creates a project (name, directory, template,
+schema.org release; `enter` on the last field creates and opens it), `o`
+or `enter` opens one (the whole session switches to it, with a fresh undo
+history), `D` duplicates, `r` renames, `a` archives (reversible; an
+archived project opens read-only), `d` removes it from the list or deletes
+its files (after showing how many and asking for its name), `x` removes it
+from the list.
 
 The core journey, keyboard only (what `task tui:smoke` runs):
 
-1. In an empty directory: `n`, a name, `enter` `enter` creates the project.
+1. In an empty directory it opens on Projects: `2` `j` `j` `enter` picks the
+   Commerce template, then a name and a directory create the project and
+   open it; `g p` `1` `n` with the start directory creates the journey's
+   own project there and opens it.
 2. `n` in `[1]` adds a context; `2` `n` an aggregate (`Order`); `enter`
    opens its Fields table, where `n`, a name, `tab`, a type, `enter` adds
    each field.

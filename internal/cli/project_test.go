@@ -165,6 +165,16 @@ contexts:
 		}, []string{"init", "Checkout", "--json"}, contract.ExitConflict},
 		{"init_bad_template.json", func(t *testing.T) *project { return newProject(t, t.TempDir()) },
 			[]string{"init", "Checkout", "--template", "ddd", "--json"}, contract.ExitUsage},
+		{"init_template_booking.txt", func(t *testing.T) *project { return newProject(t, t.TempDir()) },
+			[]string{"init", "Rooms", "--template", "booking", "--dry-run"}, contract.ExitOK},
+		{"show.txt", func(t *testing.T) *project { return newProject(t, fixedManifestTime(t, copyExample(t))) },
+			[]string{"project", "show"}, contract.ExitOK},
+		{"edit_namespace_dry_run.txt", func(t *testing.T) *project { return newProject(t, copyExample(t)) },
+			[]string{"project", "edit", "--namespace", "org.acme.shop", "--dry-run"}, contract.ExitOK},
+		{"edit_nothing.json", func(t *testing.T) *project { return newProject(t, copyExample(t)) },
+			[]string{"project", "edit", "--json"}, contract.ExitUsage},
+		{"list_unavailable.json", func(t *testing.T) *project { return newProject(t, copyExample(t)) },
+			[]string{"project", "list", "--json"}, contract.ExitUnavailable},
 		{"validate.json", func(t *testing.T) *project { return newProject(t, copyExample(t)) },
 			[]string{"validate", "--json"}, contract.ExitOK},
 		{"validate.txt", func(t *testing.T) *project {
@@ -238,6 +248,38 @@ contexts:
 			golden(t, "project_"+tc.name, r.stdout)
 		})
 	}
+}
+
+// fixedManifestTime dates gen/.manifest, so project show's last
+// generation is stable.
+func fixedManifestTime(t *testing.T, dir string) string {
+	t.Helper()
+	at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+	require.NoError(t, os.Chtimes(filepath.Join(dir, "gen", ".manifest"), at, at))
+	return dir
+}
+
+// project delete, by directory: a dry run lists the files, a run without
+// yes or with the wrong name is refused.
+func TestProject_DeleteGolden(t *testing.T) {
+	dir := copyExample(t)
+	p := newProject(t, dir)
+	r := p.run("project", "delete", dir, "--dry-run")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	golden(t, "project_delete_dry_run.txt", r.stdout)
+	r = p.run("project", "delete", dir, "--json")
+	assert.Equal(t, contract.ExitUsage, r.code)
+	assert.Equal(t, []string{core.CodeConfirmRequired}, problemCodes(envelope(t, r).Problems))
+	r = p.run("project", "delete", dir, "--yes", "--confirm-name", "checkout", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code)
+	assert.Equal(t, []string{core.CodeConfirmName}, problemCodes(envelope(t, r).Problems))
+	_, err := os.Stat(filepath.Join(dir, "domainforge.yaml"))
+	require.NoError(t, err, "nothing was deleted")
+	r = p.run("project", "delete", dir, "--yes", "--confirm-name", "Checkout")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	entries, err := os.ReadDir(dir)
+	require.NoError(t, err)
+	assert.Empty(t, entries, "every file of the example is the project's own")
 }
 
 // Dry runs write nothing.

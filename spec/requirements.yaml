@@ -137,3 +137,19 @@ requirements:
       - n adds a rule (object picked, expression checked once per pause), e edits it, the Tests tab's n, e and d edit its cases, t and T run one rule's or every rule's cases with each result and its CEL error, without running on a reload.
       - S proposes a valid and an invalid sample from the object's types and constraints with the rule's outcome on each; a adds them as cases with those expectations.
       - task tui:smoke adds a rule in Rules, scaffolds and accepts its cases and runs every rule's tests.
+  - id: REQ-025
+    title: TUI Projects workspace
+    status: done
+    body: 'Part of REQ-022, slice S13: the Projects workspace - the user''s list of projects (project list, kept in projects.json in the data directory) with a problem badge per row (project show), templates (init --template blank, crud, commerce, booking, event-sourced), a project''s Overview (counts, problems, last generation, git state), Activity (its git log) and Settings (project edit: name, namespace, pinned schema.org release); n creates a project from a template and opens it, o opens one (the whole session switches to it), D duplicates (project duplicate: new identities, no generated files), r renames, a archives (an archived project opens read-only), d removes it from the list or deletes its own files (project delete, the name typed), x removes it from the list.'
+    acceptance:
+      - Outside a project the TUI opens on Projects; n with a template and a directory creates the project there and opens it, and every template validates and generates.
+      - 'Opening another project switches the session: its snapshot, files and git, a fresh undo history, reset selections; writes in flight finish first and keys typed during the switch land in the new project.'
+      - 'An archived project opens read-only: every write, $EDITOR and the commit are refused with the reason; a unarchives it.'
+      - project delete removes only the files DomainForge owns and refuses, listing them, when anything else or a symbolic link is among them; the name must be typed.
+      - task tui:smoke creates a project from the commerce template in Projects and opens it before the journey.
+  - id: REQ-026
+    title: TUI Generate settings
+    status: accepted
+    body: 'Part of REQ-022, slice S14: the Generate workspace''s Settings tab edits the generators in place (enable and disable a target, its output and settings) through the same core operations as the CLI, with the command log, undo and the busy rule; the Projects workspace''s Settings tab points there.'
+    acceptance:
+      - A target is enabled, disabled and its settings changed from Generate's Settings tab, each one logged write and one undo step.

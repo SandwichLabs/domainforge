@@ -17,15 +17,12 @@ import (
 // DefaultSchemaorgVersion is what init pins when no database is installed.
 const DefaultSchemaorgVersion = "30.1"
 
-// Templates init can start a project from.
-func Templates() []string { return []string{"blank"} }
-
 // InitIn is the input to init.
 type InitIn struct {
 	Name             string `json:"name" arg:"name" jsonschema:"the project's name, e.g. Checkout"`
 	Namespace        string `json:"namespace,omitempty" flag:"namespace" jsonschema:"reverse-DNS namespace, the authority of every meta URI (default: com.example.<name in kebab-case>)"`
 	SchemaorgVersion string `json:"schemaorg_version,omitempty" flag:"schemaorg-version" jsonschema:"schema.org release to pin (default: the installed database's, else 30.1)"`
-	Template         string `json:"template,omitempty" flag:"template" jsonschema:"what to start from: blank (the default and, for now, the only template)"`
+	Template         string `json:"template,omitempty" flag:"template" jsonschema:"what to start from: blank (the default), crud, commerce, booking or event-sourced"`
 	DryRun           bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the files init would write, without writing them"`
 }
 
@@ -116,16 +113,16 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		return Result[InitOut]{}, &contract.Error{Exit: contract.ExitConflict, Problems: probs}
 	}
 	p := &model.Project{Name: name, Namespace: ns, SchemaorgVersion: version}
-	if err := model.AssignIDs(p, idSource(d)); err != nil {
-		return Result[InitOut]{}, err
-	}
-	ch, err := model.Plan(p, files)
-	if err != nil {
-		return Result[InitOut]{}, initConflict(err)
-	}
-	changes, err := write(p, files, ch, in.DryRun)
+	doc, err := templateDocument(in.Template)
 	if err != nil {
 		return Result[InitOut]{}, err
+	}
+	changes, err := createProject(ctx, d, files, p, doc, in.DryRun)
+	if err != nil {
+		return Result[InitOut]{}, err
+	}
+	if !in.DryRun {
+		probs = append(probs, register(d, d.ProjectDir, name)...)
 	}
 	out := InitOut{Name: name, Namespace: ns, SchemaorgVersion: version, URI: model.ProjectURI(p), DryRun: in.DryRun, Files: changes}
 	next := []string{"domainforge apply -f model.yaml", "domainforge validate", "domainforge export"}
@@ -133,6 +130,44 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		next = []string{"domainforge init " + quote(name)}
 	}
 	return Result[InitOut]{Data: out, Problems: probs, Next: next}, nil
+}
+
+// createProject writes a new project p, with doc applied to it first (a
+// template, or the document a duplicate copies), as one plan: a dry run
+// lists every file, and a document that does not apply writes nothing.
+// files must hold no project (the callers check).
+func createProject(ctx context.Context, d Deps, files Files, p *model.Project, doc *model.Document, dryRun bool) ([]FileChange, error) {
+	if doc != nil {
+		if _, err := model.ApplyDocument(p, doc); err != nil {
+			return nil, err
+		}
+	}
+	if err := model.AssignIDs(p, idSource(d)); err != nil {
+		return nil, err
+	}
+	if doc != nil {
+		if probs := model.Validate(ctx, p, model.Options{}); model.BlocksWrite(probs) {
+			return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+		}
+	}
+	ch, err := model.Plan(p, files)
+	if err != nil {
+		return nil, initConflict(err)
+	}
+	return write(p, files, ch, dryRun)
+}
+
+// register records dir in the list of projects as opened now. A failure
+// is a warning: the project was written all the same.
+func register(d Deps, dir, name string) []contract.Problem {
+	if d.Projects == nil || dir == "" {
+		return nil
+	}
+	if _, err := d.Projects.Touch(dir, name); err != nil {
+		return []contract.Problem{{Code: CodeProjectsUnreadable, Severity: contract.SeverityWarning,
+			Message: "the project was not added to the list of projects: " + firstMessage(err)}}
+	}
+	return nil
 }
 
 // isVersion reports whether v is a schema.org release: digits and dots.

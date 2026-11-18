@@ -36,12 +36,14 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/projects"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
@@ -144,8 +146,18 @@ type fixture struct {
 	// database, say): the envelope checks still run, the write properties
 	// skip it.
 	fails bool
-	// writesOutside is set for config set: its file is the user config.
-	writesOutside bool
+	// writesOutside is the one file outside the project an operation writes
+	// (relative to the sandbox): config set's user config, or the list of
+	// projects for the project list's commands.
+	writesOutside string
+	// registry puts the list of projects in the sandbox (data/), where the
+	// snapshots see it; otherwise it is beside the sandbox, so an init or a
+	// duplicate that adds itself to the list writes only the project.
+	registry bool
+	// deletesProject is set for project delete: there is no model after
+	// it, and it refuses to run while any file it did not write (a planted
+	// link included) is among the project's, by design.
+	deletesProject bool
 }
 
 func (f fixture) input(t *testing.T, dir string) map[string]any {
@@ -255,31 +267,57 @@ var fixtures = map[string][]fixture{
 	"rule.edit":               {{in: map[string]any{"rule": "R-002", "severity": "error"}}},
 	"rule.case.add": {{in: map[string]any{"rule": "R-001", "expect": "pass", "name": "empty order",
 		"payload": `{"total": {"amount": 0, "currency": "EUR"}, "lines": []}`}}},
-	"rule.case.edit": {{in: map[string]any{"rule": "R-001", "case": "lines add up", "name": "sums match"}}},
-	"rule.case.rm":   {{in: map[string]any{"rule": "R-002", "case": "one currency", "yes": true}}},
-	"rule.test":      {{in: map[string]any{"rule": "R-001"}}},
-	"rule.check":     {{in: map[string]any{"object": "Ordering.Order", "expr": "event.amount == total", "event": "PaymentReceived"}}},
-	"rule.report":    {{}, {in: map[string]any{"rule": "R-001"}}},
-	"rule.scaffold":  {{in: map[string]any{"rule": "R-001"}}},
-	"rule.link":      {{in: map[string]any{"rule": "R-002", "id": "REQ-001"}}},
-	"rule.unlink":    {{in: map[string]any{"rule": "R-001", "id": "REQ-001"}}},
-	"gen.openapi":    {{prep: modelChanged, in: map[string]any{}}},
-	"gen.jsonschema": {{prep: modelChanged, in: map[string]any{}}},
-	"gen.all":        {{prep: modelChanged, in: map[string]any{}}},
-	"gen.diff":       {{prep: modelChanged, in: map[string]any{"dry_run": false}}},
-	"gen.trace":      {{in: map[string]any{"location": "gen/openapi.yaml:12"}}},
-	"gen.targets":    {{}},
-	"gen.enable":     {{prep: disableJSONSchema, in: map[string]any{"target": "jsonschema"}}},
-	"gen.disable":    {{in: map[string]any{"target": "jsonschema"}}},
-	"gen.locate":     {{in: map[string]any{"element": "Ordering.Order"}}},
-	"rename":         {{in: map[string]any{"ref": "Ordering.Customer", "new_name": "Client"}}},
-	"rm":             {{in: map[string]any{"ref": "Ordering.Money", "yes": true}}},
-	"agent.describe": {{in: map[string]any{"op": "object add"}}},
-	"agent.init":     {{in: map[string]any{"skill": true}}},
-	"config.get":     {{in: map[string]any{"key": "output"}}},
-	"config.set":     {{in: map[string]any{"key": "db.auto_pull", "value": "false"}, writesOutside: true}},
-	"config.list":    {{}},
-	"config.path":    {{}},
+	"rule.case.edit":  {{in: map[string]any{"rule": "R-001", "case": "lines add up", "name": "sums match"}}},
+	"rule.case.rm":    {{in: map[string]any{"rule": "R-002", "case": "one currency", "yes": true}}},
+	"rule.test":       {{in: map[string]any{"rule": "R-001"}}},
+	"rule.check":      {{in: map[string]any{"object": "Ordering.Order", "expr": "event.amount == total", "event": "PaymentReceived"}}},
+	"rule.report":     {{}, {in: map[string]any{"rule": "R-001"}}},
+	"rule.scaffold":   {{in: map[string]any{"rule": "R-001"}}},
+	"rule.link":       {{in: map[string]any{"rule": "R-002", "id": "REQ-001"}}},
+	"rule.unlink":     {{in: map[string]any{"rule": "R-001", "id": "REQ-001"}}},
+	"gen.openapi":     {{prep: modelChanged, in: map[string]any{}}},
+	"gen.jsonschema":  {{prep: modelChanged, in: map[string]any{}}},
+	"gen.all":         {{prep: modelChanged, in: map[string]any{}}},
+	"gen.diff":        {{prep: modelChanged, in: map[string]any{"dry_run": false}}},
+	"gen.trace":       {{in: map[string]any{"location": "gen/openapi.yaml:12"}}},
+	"gen.targets":     {{}},
+	"gen.enable":      {{prep: disableJSONSchema, in: map[string]any{"target": "jsonschema"}}},
+	"gen.disable":     {{in: map[string]any{"target": "jsonschema"}}},
+	"gen.locate":      {{in: map[string]any{"element": "Ordering.Order"}}},
+	"rename":          {{in: map[string]any{"ref": "Ordering.Customer", "new_name": "Client"}}},
+	"rm":              {{in: map[string]any{"ref": "Ordering.Money", "yes": true}}},
+	"agent.describe":  {{in: map[string]any{"op": "object add"}}},
+	"agent.init":      {{in: map[string]any{"skill": true}}},
+	"config.get":      {{in: map[string]any{"key": "output"}}},
+	"config.set":      {{in: map[string]any{"key": "db.auto_pull", "value": "false"}, writesOutside: configFile}},
+	"config.list":     {{}},
+	"config.path":     {{}},
+	"project.list":    {{registry: true, prep: register}},
+	"project.show":    {{}, {inFn: dirIn}},
+	"project.open":    {{registry: true, writesOutside: registryFile, inFn: dirIn}},
+	"project.edit":    {{in: map[string]any{"name": "Shop", "namespace": "com.example.shop"}}},
+	"project.archive": {{registry: true, writesOutside: registryFile, prep: register, inFn: dirIn}},
+	"project.unarchive": {{registry: true, writesOutside: registryFile, prep: func(t *testing.T, dir string) {
+		register(t, dir)
+		_, _, err := sandboxRegistry(filepath.Dir(dir), true).Update(dir, func(e *core.ProjectEntry) { e.Archived = true })
+		require.NoError(t, err)
+	}, inFn: dirIn}},
+	"project.forget": {{registry: true, writesOutside: registryFile, prep: register, inFn: dirIn}},
+	// duplicate copies a checkout beside the sandbox's empty project into
+	// it, so every write lands in proj/.
+	"project.duplicate": {{project: "empty", prep: checkoutBeside, inFn: func(_ *testing.T, dir string) map[string]any {
+		return map[string]any{"source": filepath.Join(filepath.Dir(dir), "source"), "dest": dir, "name": "Shop"}
+	}}},
+	"project.delete": {{deletesProject: true, in: map[string]any{"yes": true, "confirm_name": "Checkout"}, inFn: dirIn}},
+}
+
+// dirIn names the sandbox's project directory.
+func dirIn(_ *testing.T, dir string) map[string]any { return map[string]any{"dir": dir} }
+
+// checkoutBeside copies the checkout example to source/, beside proj/.
+func checkoutBeside(t *testing.T, dir string) {
+	t.Helper()
+	copyTree(t, exampleDir, filepath.Join(filepath.Dir(dir), "source"), func(p string) bool { return p != "model.yaml" })
 }
 
 // kindSamples names one element of each kind in the checkout example, and
@@ -450,6 +488,8 @@ type runOpts struct {
 	ids    model.IDs
 	files  func(dir string) (core.Files, error)
 	config string // the user config file (--config)
+	// registry puts the list of projects in the sandbox (fixture.registry).
+	registry bool
 }
 
 // cliArgs builds the command line for an operation and an input given by
@@ -545,14 +585,52 @@ func cliRun(t testing.TB, dir, opName string, in map[string]any, o *runOpts) res
 	// Globals go first: everything after the "--" is positional.
 	full := append(append(append([]string{}, args[:len(strings.Fields(op.Command))]...), global...), args[len(strings.Fields(op.Command)):]...)
 	var out, errb bytes.Buffer
+	root := filepath.Dir(dir)
 	code := Run(context.Background(), full, &out, &errb, Options{
 		Build:     testBuild,
 		Schema:    func(Env) core.SchemaDB { return schema },
 		OpenFiles: files,
+		MakeDir:   jailedMkdir(root),
+		Projects:  func(Env) core.Projects { return sandboxRegistry(root, o.registry) },
 		IDs:       ids,
 		Stdin:     strings.NewReader(stdin),
 	})
 	return result{code, out.String(), errb.String()}
+}
+
+// The files outside the project that fixtures write.
+const (
+	configFile   = "config/config.yaml"
+	registryFile = "data/projects.json"
+)
+
+// sandboxRegistry is a sandbox's list of projects, with a fixed clock: in
+// it (data/) for the list's own commands, else beside it, where the
+// snapshots never see it (internal/projects has its tests).
+func sandboxRegistry(root string, inside bool) *projects.Registry {
+	dir := root + ".data"
+	if inside {
+		dir = filepath.Join(root, "data")
+	}
+	return projects.Open(dir, func() time.Time { return time.Date(2026, 1, 1, 0, 0, 0, 0, time.UTC) })
+}
+
+// register adds the sandbox's project to the list of projects in it.
+func register(t *testing.T, dir string) {
+	t.Helper()
+	_, err := sandboxRegistry(filepath.Dir(dir), true).Touch(dir, "Checkout")
+	require.NoError(t, err)
+}
+
+// jailedMkdir makes directories only inside the sandbox: a hostile or
+// relative path never makes one where the tests run.
+func jailedMkdir(root string) func(string) error {
+	return func(dir string) error {
+		if !filepath.IsAbs(dir) || !strings.HasPrefix(filepath.Clean(dir), root+string(filepath.Separator)) {
+			return fmt.Errorf("the tests make directories only inside the sandbox, not %q", dir)
+		}
+		return os.MkdirAll(dir, 0o755)
+	}
 }
 
 // runFixture runs a fixture's input in a sandbox through the CLI.
@@ -562,7 +640,7 @@ func runFixture(t testing.TB, s sandbox, opName string, f fixture, in map[string
 	if f.schema != nil {
 		schema = f.schema()
 	}
-	return cliRun(t, s.dir, opName, in, &runOpts{schema: schema, ids: ids, config: s.configFile()})
+	return cliRun(t, s.dir, opName, in, &runOpts{schema: schema, ids: ids, config: s.configFile(), registry: f.registry})
 }
 
 // cleanEnv clears DOMAINFORGE_* variables for a test and its parallel

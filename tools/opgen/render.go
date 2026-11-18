@@ -16,9 +16,21 @@ var funcs = template.FuncMap{
 	"use": func(o op) string {
 		parts := []string{o.Path[len(o.Path)-1]}
 		for _, a := range o.Args {
-			parts = append(parts, "<"+a.Name+">")
+			parts = append(parts, argUsage(a))
 		}
 		return strings.Join(parts, " ")
+	},
+	"argsCheck": func(o op) string {
+		req := 0
+		for _, a := range o.Args {
+			if !a.Optional {
+				req++
+			}
+		}
+		if req == len(o.Args) {
+			return "cobra.ExactArgs(" + strconv.Itoa(req) + ")"
+		}
+		return "cobra.RangeArgs(" + strconv.Itoa(req) + ", " + strconv.Itoa(len(o.Args)) + ")"
 	},
 	"parents": func(o op) string {
 		qs := make([]string, 0, len(o.Path)-1)
@@ -107,12 +119,16 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd := &cobra.Command{
 			Use:         {{q (use .)}},
 			Short:       {{q .Summary}},
-			Args:        usageArgs(cobra.ExactArgs({{len .Args}})),
+			Args:        usageArgs({{argsCheck .}}),
 			Annotations: map[string]string{"operation": {{q .Name}}, "read_only": "{{.ReadOnly}}"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-{{- range $i, $a := .Args}}
+{{- range $i, $a := .Args}}{{if $a.Optional}}
+				if len(args) > {{$i}} {
+					in.{{$a.GoName}} = args[{{$i}}]
+				}
+{{- else}}
 				in.{{$a.GoName}} = args[{{$i}}]
-{{- end}}
+{{- end}}{{end}}
 {{- range .Flags}}{{if .File}}
 				if err := readFileFlag(cmd, {{q .Name}}, {{fileVar .}}, &in.{{.GoName}}); err != nil {
 					return err
@@ -184,9 +200,11 @@ func Args(op string, in any) ([]string, error) {
 // args{{.GoName}} renders a {{.Name}} input.
 func args{{.GoName}}(in {{.InType}}) []string {
 	b := builder{path: []string{ {{- pathList .}} }}
-{{- range .Args}}
+{{- range .Args}}{{if .Optional}}
+	b.optArg(in.{{.GoName}})
+{{- else}}
 	b.arg(in.{{.GoName}})
-{{- end}}
+{{- end}}{{end}}
 {{- range .Flags}}
 	{{formCall .}}
 {{- end}}
@@ -211,4 +229,13 @@ func render(t *template.Template, ops []op, buildTag string) ([]byte, error) {
 		return nil, fmt.Errorf("gofmt generated code: %w\n%s", err, buf.Bytes())
 	}
 	return src, nil
+}
+
+// argUsage is a positional argument in a synopsis: <name>, or [name] when
+// it is optional.
+func argUsage(a field) string {
+	if a.Optional {
+		return "[" + a.Name + "]"
+	}
+	return "<" + a.Name + ">"
 }

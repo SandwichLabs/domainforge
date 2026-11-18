@@ -343,6 +343,8 @@ func (m *Model) waitResults(msg tea.Msg) bool {
 		msg = v.k // waits as the key it is
 	}
 	switch m.ws {
+	case wsProjects:
+		return m.projWait(msg)
 	case wsGenerate:
 		return m.genWait(msg)
 	case wsFlows:
@@ -388,6 +390,7 @@ func (m *Model) leftSchema() {
 // callers load again after it.
 func (m *Model) cancelProjectReads() {
 	m.cancelExprChecks()
+	m.cancelProjShows()
 	s := &m.sch
 	for _, c := range []*context.CancelFunc{&s.mapCancel, &s.cellCancel} {
 		if *c != nil {
@@ -1012,11 +1015,11 @@ func (m *Model) openTerm(id string) tea.Cmd {
 		return m.say("Nothing to open: search for a term first")
 	}
 	url := "https://schema.org/" + strings.TrimPrefix(id, "schema:")
-	open := m.o.Open
+	open, epoch := m.o.Open, m.epoch
 	m.reading++
 	return func() tea.Msg {
 		err := open(url)
-		return readMsg{apply: func(m *Model) tea.Cmd {
+		return readMsg{epoch: epoch, apply: func(m *Model) tea.Cmd {
 			if err != nil {
 				m.fail([]contract.Problem{{Code: "open.failed", Severity: contract.SeverityError, Message: "could not open " + url + ": " + err.Error()}})
 				return nil

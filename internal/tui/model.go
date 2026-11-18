@@ -118,7 +118,30 @@ type Options struct {
 	Open func(url string) error
 	// Now is the clock for the search timings; nil is time.Now.
 	Now func() time.Time
+	// Session opens the project in another directory (made first when
+	// create is set) for the Projects workspace: the Deps, directory and
+	// git seams of a session on it. nil: projects cannot be switched.
+	Session func(dir string, create bool) (Session, error)
+	// GitIn runs git in another directory (a listed project's Activity and
+	// git status); nil: no git for other projects.
+	GitIn func(dir string) func(ctx context.Context, args ...string) (string, error)
 }
+
+// Session is what the TUI needs of one project directory: the seams in
+// Options bound to it. Opening a project rebuilds the model on it.
+type Session struct {
+	Deps        core.Deps
+	Dir         string
+	Git         func(context.Context) (GitInfo, bool)
+	GitRun      func(ctx context.Context, args ...string) (string, error)
+	GitCmd      func(args ...string) *exec.Cmd
+	ProjectFlag string
+	// Close releases the session's files; nil: nothing to release.
+	Close func()
+}
+
+// readOnlyMsg explains an edit refused in an archived project.
+const readOnlyMsg = "This project is archived, so it opens read-only: unarchive it in Projects (g p, then a) to change it"
 
 // GitInfo is the header's git state.
 type GitInfo struct {
@@ -245,6 +268,14 @@ type Model struct {
 	tabSpans [][2]int
 	wsSpans  [][2]int
 	countsX  int
+
+	// epoch counts the sessions (projects opened); every asynchronous
+	// result carries the epoch it started in, and one from an earlier
+	// session is dropped (openSession).
+	epoch   int
+	pj      projWS                               // the Projects workspace
+	close   func()                               // releases this session's files (Session.Close)
+	tickRaw func(time.Duration, tea.Msg) tea.Cmd // Options.Tick as given (wrapTick wraps it)
 }
 
 type rect struct{ x, y, w, h int }
@@ -305,6 +336,12 @@ func New(o Options) *Model {
 		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(), gw: newGenWS(), fw: newFlowWS(), backWS: -1,
 	}
 	m.rctx, m.cancelReads = context.WithCancel(ctx)
+	// Timers carry the session they were set in: a search debounce or an
+	// expression check set before a project was opened is dropped after.
+	m.tickRaw = o.Tick
+	m.wrapTick()
+	m.pj = newProjWS()
+	m.pj.here = absDir(o.Dir)
 	if o.Workspace != "" {
 		m.ws = workspaceIndex(o.Workspace)
 	}
@@ -363,7 +400,51 @@ type (
 	}
 	// quitMsg asks to quit (a signal): like q, it waits for writes.
 	quitMsg struct{}
+	// epochMsg is a timer's message with the session it was set in.
+	epochMsg struct {
+		epoch int
+		msg   tea.Msg
+	}
 )
+
+// stale reports whether msg comes from an earlier session (a project
+// since closed: openProject): its timers and the results of its reads,
+// loads and git calls. A session never closes with a write in flight, so
+// an opDoneMsg of another is never acted on either.
+func (m *Model) stale(msg tea.Msg) bool {
+	epoch := m.epoch
+	switch msg := msg.(type) {
+	case epochMsg:
+		if sessionTimer(msg.msg) {
+			return false
+		}
+		epoch = msg.epoch
+	case snapshotMsg:
+		epoch = msg.epoch
+	case detailMsg:
+		epoch = msg.epoch
+	case opDoneMsg:
+		epoch = msg.epoch
+	case gitMsg:
+		epoch = msg.epoch
+	case stampMsg:
+		epoch = msg.epoch
+	case readMsg:
+		epoch = msg.epoch
+	}
+	return epoch != m.epoch
+}
+
+// sessionTimer reports whether a timer belongs to the whole TUI rather
+// than one project: the file poll, the spinner, toasts and the which-key
+// popup keep running across a switch (each is one chain).
+func sessionTimer(msg tea.Msg) bool {
+	switch msg.(type) {
+	case pollTickMsg, spinMsg, toastMsg, whichMsg:
+		return true
+	}
+	return false
+}
 
 // spin starts the spinner if it is not running.
 func (m *Model) spin() tea.Cmd {
@@ -394,6 +475,9 @@ func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	}
 	if m.ws != prev && !m.jumping {
 		m.backWS = -1 // only a jump can be gone back from
+	}
+	if prev == wsProjects && m.ws != wsProjects {
+		m.cancelProjShows() // badges load only while shown; they share the lane with writes
 	}
 	if !m.quitting {
 		cmd = tea.Batch(cmd, m.wants())
@@ -433,6 +517,9 @@ func (m *Model) adopt() {
 }
 
 func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	if m.stale(msg) {
+		return m, nil // a result of a project since closed
+	}
 	switch msg := msg.(type) {
 	case tea.WindowSizeMsg:
 		m.w, m.h = msg.Width, msg.Height
@@ -449,6 +536,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 			m.applyTheme()
 		}
 		return m, nil
+	case epochMsg:
+		return m.update(msg.msg)
 	case snapshotMsg:
 		return m, m.onSnapshot(msg.snap)
 	case detailMsg:
@@ -727,17 +816,21 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 	m.details = map[string]detail{}
 	m.pending = map[string]bool{}
 	m.banner = false
+	var register tea.Cmd
 	if !m.started {
 		m.started = true
 		if s.state == stateNoProject && m.o.Workspace == "" {
 			m.ws = wsProjects
+		}
+		if s.state == stateReady {
+			register = m.registerHere()
 		}
 	}
 	m.restoreSelection()
 	m.restoreFlows()
 	m.restoreRules()
 	m.reanchor()
-	return tea.Batch(m.detailCmd(m.selKey()), m.replay(), toast)
+	return tea.Batch(m.detailCmd(m.selKey()), register, m.replay(), toast)
 }
 
 // onStamp reloads when the files changed on disk: silently, unless an
@@ -767,7 +860,7 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 	}
 	m.owned = msg.formID != 0 && m.form != nil && m.form.id == msg.formID
 	defer func() { m.owned = false }()
-	reload := !msg.failed && !msg.quiet
+	reload := !msg.failed && !msg.quiet && !msg.noReload
 	if reload && msg.stamp != "" {
 		// A reload follows, so the files as written are the baseline.
 		m.snap.stamp = msg.stamp
@@ -796,8 +889,9 @@ func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 	if msg.then != nil {
 		then = msg.then(m)
 	}
-	if msg.quiet {
-		// A dry run: nothing changed, so held input can go now.
+	if msg.quiet || msg.noReload {
+		// A dry run, or a write whose reload is on its way already:
+		// nothing to wait for here.
 		return tea.Batch(then, m.stampCheck(msg.stamp), m.replay())
 	}
 	load := m.loadCmd()
@@ -933,6 +1027,7 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 		m.gSeq++
 		return m.o.Tick(whichAfter, whichMsg{seq: m.gSeq})
 	case key.Matches(k, km.Reload):
+		m.pjInvalidate(m.pjPaths()...)
 		if m.ws == wsSchema && m.sch.status == dbMissing {
 			m.sch.entered, m.sch.status = false, dbUnknown // check for the database again
 		}
@@ -977,6 +1072,23 @@ var goToHelp = [][2]string{{"p", "Projects"}, {"d", "Domain"}, {"s", "Schema"}, 
 
 func (m *Model) confirmKey(k tea.KeyPressMsg) tea.Cmd {
 	c := m.confirm
+	if len(c.options) > 0 {
+		n := len(c.options) + 1
+		switch k.String() {
+		case "esc":
+			m.confirm = nil
+		case "tab", "right", "l", "j", "down":
+			c.pick = (c.pick + 1) % n
+		case "shift+tab", "left", "h", "k", "up":
+			c.pick = (c.pick + n - 1) % n
+		case "enter":
+			m.confirm = nil
+			if c.pick > 0 {
+				return c.choose(m, c.pick)
+			}
+		}
+		return nil
+	}
 	switch k.String() {
 	case "esc", "n":
 		m.confirm = nil
@@ -1059,12 +1171,11 @@ func (m *Model) single() bool { return m.w < 80 || m.h < 24 }
 // runEditor hands the terminal to the editor, then runs then (or
 // reloads); cleanup runs when the editor fails.
 func (m *Model) runEditor(c *exec.Cmd, then func(m *Model) tea.Cmd, cleanup func()) tea.Cmd {
-	return m.o.Exec(c, func(err error) tea.Msg { return editorMsg{err: err, then: then, cleanup: cleanup} })
-}
-
-func (m *Model) projectsKey(k tea.KeyPressMsg) tea.Cmd {
-	if key.Matches(k, m.keys.New) && m.snap.state == stateNoProject {
-		m.form = m.initForm()
+	if m.readOnly() {
+		if cleanup != nil {
+			cleanup()
+		}
+		return m.say(readOnlyMsg)
 	}
-	return nil
+	return m.o.Exec(c, func(err error) tea.Msg { return editorMsg{err: err, then: then, cleanup: cleanup} })
 }

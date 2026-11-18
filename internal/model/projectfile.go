@@ -236,3 +236,31 @@ func syncGenEnabled(root *yaml.Node, targets []*GenTarget) {
 		tm.Content = append([]*yaml.Node{strNode("enabled"), n}, tm.Content...)
 	}
 }
+
+// StripModelSections returns domainforge.yaml without its model sections
+// (project:, meta: and gen:), for project delete: rest is nil when nothing
+// else is in it (the whole file goes), else the file re-encoded with only
+// the other keys and their comments.
+func StripModelSections(current []byte) (rest []byte, err error) {
+	doc, err := parseProjectFile(current)
+	if err != nil {
+		return nil, err
+	}
+	if len(doc.Content) == 0 {
+		return nil, nil
+	}
+	root := doc.Content[0]
+	var kept []*yaml.Node
+	for i := 0; i+1 < len(root.Content); i += 2 {
+		k := root.Content[i]
+		if k.Value == "project" || k.Value == "meta" || k.Value == "gen" {
+			continue
+		}
+		kept = append(kept, k, root.Content[i+1])
+	}
+	if len(kept) == 0 {
+		return nil, nil
+	}
+	root.Content = kept
+	return encode(doc)
+}

@@ -141,7 +141,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&in.Namespace, "namespace", "", "reverse-DNS namespace, the authority of every meta URI (default: com.example.<name in kebab-case>)")
 		cmd.Flags().StringVar(&in.SchemaorgVersion, "schemaorg-version", "", "schema.org release to pin (default: the installed database's, else 30.1)")
-		cmd.Flags().StringVar(&in.Template, "template", "", "what to start from: blank (the default and, for now, the only template)")
+		cmd.Flags().StringVar(&in.Template, "template", "", "what to start from: blank (the default), crud, commerce, booking or event-sourced")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the files init would write, without writing them")
 		group(root).AddCommand(cmd)
 	}
@@ -222,6 +222,158 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVarP(&pathDocument, "file", "f", "", "read the restore, JSON: {\"files\": [{\"path\": \"glossary.yaml\", \"sha256\": \"<what the file holds now; empty: it must not exist>\", \"content\": \"<what it gets; null removes it>\"}]} from this file (- for stdin)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "confirm: the files are replaced or removed")
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.list
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List the projects you have created or opened, most recent first",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "project.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.ProjectList(), in)
+			},
+		}
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.show
+		var in core.ProjectShowIn
+		cmd := &cobra.Command{
+			Use:         "show [dir]",
+			Short:       "Summarise a project: settings, element counts, problems and the last generation",
+			Args:        usageArgs(cobra.RangeArgs(0, 1)),
+			Annotations: map[string]string{"operation": "project.show", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				if len(args) > 0 {
+					in.Dir = args[0]
+				}
+				return runOp(cmd, a, core.ProjectShow(), in)
+			},
+		}
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.open
+		var in core.ProjectRegIn
+		cmd := &cobra.Command{
+			Use:         "open <dir>",
+			Short:       "Add a project to the list of projects as opened now (what the TUI does when it opens one)",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "project.open", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Dir = args[0]
+				return runOp(cmd, a, core.ProjectOpen(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "report the change to the list of projects without making it")
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.edit
+		var in core.ProjectEditIn
+		var flagName string
+		var flagNamespace string
+		var flagSchemaorgVersion string
+		cmd := &cobra.Command{
+			Use:         "edit",
+			Short:       "Change the project's name, namespace (rewriting every meta URI) or pinned schema.org release",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "project.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				if cmd.Flags().Changed("name") {
+					in.Name = &flagName
+				}
+				if cmd.Flags().Changed("namespace") {
+					in.Namespace = &flagNamespace
+				}
+				if cmd.Flags().Changed("schemaorg-version") {
+					in.SchemaorgVersion = &flagSchemaorgVersion
+				}
+				return runOp(cmd, a, core.ProjectEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagName, "name", "", "the project's new name")
+		cmd.Flags().StringVar(&flagNamespace, "namespace", "", "the new reverse-DNS namespace: every meta URI's authority changes with it, the identities stay")
+		cmd.Flags().StringVar(&flagSchemaorgVersion, "schemaorg-version", "", "the schema.org release to pin, e.g. 30.1")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.archive
+		var in core.ProjectRegIn
+		cmd := &cobra.Command{
+			Use:         "archive <dir>",
+			Short:       "Archive a project in the list of projects: kept, dimmed and opened read-only in the TUI (reversible)",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "project.archive", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Dir = args[0]
+				return runOp(cmd, a, core.ProjectArchive(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "report the change to the list of projects without making it")
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.unarchive
+		var in core.ProjectRegIn
+		cmd := &cobra.Command{
+			Use:         "unarchive <dir>",
+			Short:       "Bring an archived project back to the list's active projects",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "project.unarchive", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Dir = args[0]
+				return runOp(cmd, a, core.ProjectUnarchive(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "report the change to the list of projects without making it")
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.forget
+		var in core.ProjectRegIn
+		cmd := &cobra.Command{
+			Use:         "forget <dir>",
+			Short:       "Remove a project from the list of projects; its files stay",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "project.forget", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Dir = args[0]
+				return runOp(cmd, a, core.ProjectForget(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "report the change to the list of projects without making it")
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.duplicate
+		var in core.ProjectDuplicateIn
+		cmd := &cobra.Command{
+			Use:         "duplicate <source> <dest>",
+			Short:       "Copy a project's model into a new project with new identities (never its generated files)",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "project.duplicate", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Source = args[0]
+				in.Dest = args[1]
+				return runOp(cmd, a, core.ProjectDuplicate(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Name, "name", "", "the copy's name (default: the source's name and Copy); its namespace is com.example.<name in kebab-case>")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the files the copy would write, without writing them")
+		group(root, "project").AddCommand(cmd)
+	}
+	{ // project.delete
+		var in core.ProjectDeleteIn
+		cmd := &cobra.Command{
+			Use:         "delete <dir>",
+			Short:       "Delete a project's files (the model files, and the generated files its manifest lists), only if nothing else is among them",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "project.delete", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Dir = args[0]
+				return runOp(cmd, a, core.ProjectDelete(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.ConfirmName, "confirm-name", "", "the project's name, typed to confirm")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "list the files it would remove, without removing them")
+		cmd.Flags().BoolVar(&in.Yes, "yes", false, "confirm: the project's files are removed")
 		group(root, "project").AddCommand(cmd)
 	}
 	{ // context.add

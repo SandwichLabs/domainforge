@@ -321,11 +321,12 @@ func TestSmoke_Journey(t *testing.T) {
 		t.Run(fmt.Sprintf("%dx%d", sz[0], sz[1]), func(t *testing.T) {
 			dir := t.TempDir()
 			s := e.start(t, dir, sz[0], sz[1])
-			journey(t, s)
+			journey(t, s, dir)
 			require.Equal(t, 0, s.exit(), "q quits cleanly")
 			require.False(t, s.altScreen(), "the terminal is restored: the alternate screen is left")
 			checkJourneyFiles(t, e, dir)
 			checkJourneyModel(t, e, dir)
+			checkStore(t, e, filepath.Join(filepath.Dir(dir), "store"))
 		})
 	}
 }
@@ -384,14 +385,30 @@ func dropMeta(v any) any {
 	return v
 }
 
-func journey(t *testing.T, s *screen) {
-	// An empty directory opens on Projects: n creates the project.
-	s.waitText("No project here")
+func journey(t *testing.T, s *screen, dir string) {
+	// An empty directory opens on Projects. First a project from the
+	// commerce template, beside it (../store, relative to where DomainForge
+	// started), which opens at once.
+	s.waitText("Recent projec", "Templates")
 	require.True(t, s.altScreen(), "the TUI draws on the alternate screen")
-	s.press("n")
+	s.press("2", "<", "j", "j", "enter")
+	s.waitText("New project", "commerce")
+	s.typ("Store")
+	s.press("tab", "ctrl+u")
+	s.typ("../store")
+	s.press("enter", "enter", "enter")
+	s.waitText("DomainForge · Store", "Ordering", "Payments")
+
+	// Projects lists it with its badge; n with the start directory creates
+	// the journey's project there and opens it (the session switches).
+	s.press("g", "p")
+	s.waitText("Recent projec", "Store", "just now")
+	s.press("1", "n")
 	s.waitText("New project")
 	s.typ("Shop")
-	s.press("enter", "enter")
+	s.press("tab", "ctrl+u")
+	s.typ(dir)
+	s.press("enter", "enter", "enter")
 	s.waitText("DomainForge · Shop", "[1] Contexts")
 
 	// A context, then an aggregate in it.
@@ -592,6 +609,22 @@ func checkJourneyFiles(t *testing.T, e *smokeEnv, dir string) {
 	require.Contains(t, out, `"unchanged"`)
 	require.NotContains(t, out, `"status": "new"`)
 	require.NotContains(t, out, `"status": "changed"`)
+}
+
+// checkStore checks the project the journey made from the commerce
+// template: it validates, holds the checkout model, and both projects are
+// in the list of projects.
+func checkStore(t *testing.T, e *smokeEnv, dir string) {
+	t.Helper()
+	out, code := e.run(t, dir, "validate", "--json")
+	require.Equal(t, 0, code, out)
+	out, code = e.run(t, dir, "object", "list", "--json")
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, `"PaymentReceived"`)
+	out, code = e.run(t, dir, "project", "list")
+	require.Equal(t, 0, code, out)
+	require.Contains(t, out, "Store")
+	require.Contains(t, out, "Shop")
 }
 
 func preflight(t *testing.T, e *smokeEnv) {

@@ -1,12 +1,12 @@
  DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate              
-╭─ Projects ─────────────────────────────────────────────────────────╮
-│ Checkout  com.example.checkout                                     │
-│ 2 contexts · 11 objects · 3 terms · 2 requirements · schema.org 30…│
-│ /work/checkout                                                     │
+╭─ [1] Recent projects ───────────────────────────────────────── 1/1 ╮
+│▸ Checkout · /work/checkout                                        ✓│
 │                                                                    │
-│ CLI and MCP only in v1: domainforge init <name> creates a project, │
-│ and --project <dir> opens another one.                             │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
@@ -17,4 +17,4 @@
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯
-  NORMAL   { } workspace  g go-to  q quit                      ? help 
+  NORMAL   o open  n new  D duplicate  r rename  a archive     ? help 

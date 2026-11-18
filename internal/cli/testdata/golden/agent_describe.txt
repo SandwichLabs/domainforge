@@ -13,6 +13,15 @@ export                   model_get         Return the whole model as one documen
 apply                    model_apply       Add and update model elements from one YAML or JSON document; never deletes
 fmt                      model_fmt         Rewrite stale names, assign missing identities and write the files in canonical form
 project restore          -                 Put model files back to recorded bytes, if each holds what the record says (the TUI's undo and redo)
+project list             -                 List the projects you have created or opened, most recent first
+project show             -                 Summarise a project: settings, element counts, problems and the last generation
+project open             -                 Add a project to the list of projects as opened now (what the TUI does when it opens one)
+project edit             -                 Change the project's name, namespace (rewriting every meta URI) or pinned schema.org release
+project archive          -                 Archive a project in the list of projects: kept, dimmed and opened read-only in the TUI (reversible)
+project unarchive        -                 Bring an archived project back to the list's active projects
+project forget           -                 Remove a project from the list of projects; its files stay
+project duplicate        -                 Copy a project's model into a new project with new identities (never its generated files)
+project delete           -                 Delete a project's files (the model files, and the generated files its manifest lists), only if nothing else is among them
 context add              -                 Add a bounded context
 context list             -                 List the bounded contexts
 context show             -                 Show a bounded context, its relations and objects

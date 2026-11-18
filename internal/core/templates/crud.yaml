@@ -1,0 +1,27 @@
+# The crud template: one context with one aggregate and the requirement it
+# meets. init --template crud applies it after writing the project.
+glossary:
+  - name: Item
+    definition: One thing the service keeps track of.
+
+requirements:
+  - id: REQ-001
+    title: Manage items
+    status: draft
+    body: The system shall let a user create, read, update and delete items.
+    acceptance:
+      - A new item gets an id and the time it was created.
+
+contexts:
+  - name: Catalog
+    description: The items this service manages.
+    objects:
+      - name: Item
+        kind: aggregate
+        description: One thing the service keeps track of.
+        requirements: [REQ-001]
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: name, type: string, required: true}
+          - {name: description, type: text}
+          - {name: createdAt, type: datetime, required: true}

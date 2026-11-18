@@ -167,3 +167,34 @@ func TestDescribe_PointerAndListFields(t *testing.T) {
 	_, err = describeIn([]core.Describer{core.Op[badSplitIn, struct{}]{Meta: meta("a.j")}}, testPkg)
 	assert.ErrorContains(t, err, "only []string fields can be split")
 }
+
+type optArgIn struct {
+	Ref string `json:"ref" arg:"ref" jsonschema:"r"`
+	Dir string `json:"dir,omitempty" arg:"dir" jsonschema:"d"`
+}
+
+type optBeforeReqIn struct {
+	Dir string `json:"dir,omitempty" arg:"dir" jsonschema:"d"`
+	Ref string `json:"ref" arg:"ref" jsonschema:"r"`
+}
+
+// A positional argument with json omitempty is optional: [name] in usage,
+// a range of arguments, and bound only when given; it cannot come before
+// a required one.
+func TestDescribe_OptionalPositionals(t *testing.T) {
+	ops, err := describeIn([]core.Describer{core.Op[optArgIn, struct{}]{Meta: meta("a.o")}}, testPkg)
+	require.NoError(t, err)
+	require.Len(t, ops[0].Args, 2)
+	assert.True(t, ops[0].Args[1].Optional)
+	src, err := renderCLI(ops)
+	require.NoError(t, err)
+	for _, want := range []string{`Use:         "a.o <ref> [dir]"`, `cobra.RangeArgs(1, 2)`, "if len(args) > 1 {\n\t\t\t\t\tin.Dir = args[1]"} {
+		assert.Contains(t, string(src), want)
+	}
+	form, err := renderCLIForm(ops)
+	require.NoError(t, err)
+	assert.Contains(t, string(form), "b.optArg(in.Dir)")
+
+	_, err = describeIn([]core.Describer{core.Op[optBeforeReqIn, struct{}]{Meta: meta("a.p")}}, testPkg)
+	assert.ErrorContains(t, err, "cannot follow an optional one")
+}

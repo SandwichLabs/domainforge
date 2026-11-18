@@ -884,7 +884,9 @@ the project's `meta:`), `glossary.yaml` (`terms: []`) and
   letters or digits needs `--namespace`.
 - `--schemaorg-version` defaults to the installed database's release, else
   `30.1`.
-- `--template` takes `blank` only, for now.
+- `--template` takes `blank` (the default), `crud`, `commerce`, `booking` or
+  `event-sourced` ([Templates](#templates)); anything else is
+  `init.bad_template` (exit 2) listing them.
 - A `domainforge.yaml` that already has `project:` is `project.exists`
   (exit 5). One that holds only tool config gets `project:` and `meta:`
   added, keeping the rest. Any other model file already there is
@@ -894,6 +896,24 @@ the project's `meta:`), `glossary.yaml` (`terms: []`) and
 - The name may not contain control characters or line breaks
   (`init.bad_name`); `--schemaorg-version` is digits and dots
   (`init.bad_version`).
+
+### Templates
+
+A template is an apply document embedded in the binary. `init --template`
+applies it to the new project in memory before anything is written, so the
+template's files are part of init's one plan (a dry run lists them all)
+and its elements get identities like any other. The document has no
+`project:` section that counts: the project keeps the name, namespace and
+release init was given. Every template validates with no errors and
+generates cleanly (`TestTemplates_ValidateAndGenerate`).
+
+| Template | What it starts with |
+|---|---|
+| `blank` | Nothing: `domainforge.yaml`, an empty glossary and no requirements |
+| `crud` | Context `Catalog` with the aggregate `Item` (`id`, `name`, `description`, `createdAt`), its glossary term and requirement `REQ-001` |
+| `commerce` | The checkout example (`examples/checkout/model.yaml`, byte for byte: `internal/core/templates/commerce.yaml` must stay a copy, which a test checks) |
+| `booking` | Context `Booking`: aggregates `Resource` and `Booking`, a lifecycle `Requested → Confirmed → Cancelled / Completed` whose confirm is guarded (`event.confirmedAt < startsAt`), rule `R-001` (a booking ends after it starts) with test cases, its events and a requirement |
+| `event-sourced` | Context `Accounts`: aggregate `Account` with six domain events, a lifecycle (`Open`, `Frozen`, `Closed`) driven by them with a guarded withdrawal, rule `R-001` with test cases, and the flow `WithdrawMoney` |
 
 **validate** returns a summary (`files` checked, and counts of `errors`,
 `warnings` and `info`) with the problems. With errors it exits 1, and data

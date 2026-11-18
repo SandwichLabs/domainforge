@@ -1,24 +1,24 @@
  DomainForge · no project · main ●                                     ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Projects ───────────────────────────────────────────────────────────────╮
-│ No project here — press n to create one.                                     │
-│                                                                              │
-│ Or on the command line: domainforge init <name>, or open another directory w…│
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-│                                                                              │
-╰──────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n new project  } next workspace  q quit                       ? help 
+╭─ [1] Recent projects ─ 0 ╮╭──────────────────────────────────────────────────╮
+│ No projects yet — n crea…││ No project selected — n creates one, from a temp…│
+│                          ││                                                  │
+│                          ││ There is no project in /work/new.                │
+│                          ││                                                  │
+│                          ││ On the command line: domainforge init <name> --t…│
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [2] Templates ───── 1/5 ╮│                                                  │
+│▸ Blank  An empty project…││                                                  │
+│  CRUD service  One conte…││                                                  │
+│  Commerce  The checkout …││                                                  │
+│  Booking  Resources and …││                                                  │
+│  Event-sourced  An aggre…││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   n new project  2 templates  } next workspace  q quit          ? help 

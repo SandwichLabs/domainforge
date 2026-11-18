@@ -3,6 +3,8 @@
 package cli
 
 import (
+	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"os"
@@ -12,6 +14,7 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/tui"
 )
 
@@ -62,6 +65,7 @@ func openTUI(a *app, cmd *cobra.Command, workspace string) error {
 	err := tui.Run(cmd.Context(), tui.Options{
 		Deps: deps, Theme: a.cfg.TUI.Theme, Glyphs: a.cfg.TUI.Glyphs, Mouse: a.cfg.TUI.Mouse,
 		Workspace: workspace, Dir: a.dir, Git: tui.GitCommand(a.dir), GitRun: tui.GitRunner(a.dir), GitCmd: tui.GitExec(a.dir), ProjectFlag: a.projectFlag(),
+		Session: a.tuiSession(deps), GitIn: tui.GitRunner,
 	}, nil, cmd.OutOrStdout())
 	if err != nil {
 		return &contract.Error{Exit: contract.ExitInternal, Err: err, Problems: []contract.Problem{{
@@ -73,19 +77,55 @@ func openTUI(a *app, cmd *cobra.Command, workspace string) error {
 
 // projectFlag is --project for the command log when it names a directory
 // other than the current one.
-func (a *app) projectFlag() string {
-	if a.projectDir == "" {
+func (a *app) projectFlag() string { return flagFor(a.projectDir) }
+
+// flagFor is --project for dir: empty when it is the current directory.
+func flagFor(dir string) string {
+	if dir == "" {
 		return ""
 	}
 	wd, err := os.Getwd()
 	if err != nil {
-		return a.projectDir
+		return dir
 	}
-	abs, err := filepath.Abs(a.projectDir)
+	abs, err := filepath.Abs(dir)
 	if err == nil && abs == wd {
 		return ""
 	}
-	return a.projectDir
+	return dir
+}
+
+// tuiSession is the TUI's factory for a session on another project
+// directory (Projects: open, new, and writes to a listed project): deps
+// with the files of dir, opened now (a missing directory fails here),
+// and the git seams bound to it.
+func (a *app) tuiSession(deps core.Deps) func(dir string, create bool) (tui.Session, error) {
+	return func(dir string, create bool) (tui.Session, error) {
+		if a.opts.OpenFiles == nil {
+			return tui.Session{}, errors.New("there is no project storage here")
+		}
+		if create {
+			if a.opts.MakeDir == nil {
+				return tui.Session{}, errors.New("directories cannot be made here")
+			}
+			if err := a.opts.MakeDir(dir); err != nil {
+				return tui.Session{}, fmt.Errorf("make the directory: %w", err)
+			}
+		}
+		files, err := a.opts.OpenFiles(dir)
+		if err != nil {
+			return tui.Session{}, err
+		}
+		d := deps
+		d.Files = func() (core.Files, error) { return files, nil }
+		d.ProjectDir = dir
+		return tui.Session{Deps: d, Dir: dir, Git: tui.GitCommand(dir), GitRun: tui.GitRunner(dir), GitCmd: tui.GitExec(dir),
+			ProjectFlag: flagFor(dir), Close: func() {
+				if c, ok := files.(io.Closer); ok {
+					_ = c.Close()
+				}
+			}}, nil
+	}
 }
 
 func checkWorkspace(workspace string) error {

@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭─ [1] Recent projects ───────────────────────────────────────── 2/3 ╮
+│  Checkout · ~/shop                                         ✓ 2d ago│
+│▸ ╭─ Delete Rooms? ──────────────────────────────────────────────╮go│
+│  │                                                              │ed│
+│  │ Remove from list: the files stay, and opening the directory  │  │
+│  │ again lists it again.                                        │  │
+│  │ Delete files: removes the project's own files from ~/rooms   │  │
+│  │ (next: their count, and its name typed to confirm).          │  │
+│  │                                                              │  │
+│  │ [ Cancel ]  [ Remove from list ]  [ Delete files… ]          │  │
+│  │ tab switch · enter choose · esc cancel                       │  │
+│  │                                                              │  │
+│  ╰──────────────────────────────────────────────────────────────╯  │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  CONFIRM   tab switch  enter choose  esc cancel               ? help 

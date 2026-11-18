@@ -308,7 +308,7 @@
           "name": "template",
           "property": "template",
           "type": "string",
-          "usage": "what to start from: blank (the default and, for now, the only template)"
+          "usage": "what to start from: blank (the default), crud, commerce, booking or event-sourced"
         },
         {
           "name": "dry-run",
@@ -334,7 +334,7 @@
           },
           "template": {
             "type": "string",
-            "description": "what to start from: blank (the default and, for now, the only template)"
+            "description": "what to start from: blank (the default), crud, commerce, booking or event-sourced"
           },
           "dry_run": {
             "type": "boolean",
@@ -506,6 +506,403 @@
         "additionalProperties": false
       },
       "output_type": "EditOut"
+    },
+    {
+      "name": "project.list",
+      "command": "project list",
+      "usage": "domainforge project list",
+      "tool": null,
+      "summary": "List the projects you have created or opened, most recent first",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "ProjectListOut"
+    },
+    {
+      "name": "project.show",
+      "command": "project show",
+      "usage": "domainforge project show [dir]",
+      "tool": null,
+      "summary": "Summarise a project: settings, element counts, problems and the last generation",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "dir",
+          "property": "dir",
+          "optional": true
+        }
+      ],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "the project directory (default: the project here)"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "ProjectShowOut"
+    },
+    {
+      "name": "project.open",
+      "command": "project open",
+      "usage": "domainforge project open <dir> [flags]",
+      "tool": null,
+      "summary": "Add a project to the list of projects as opened now (what the TUI does when it opens one)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "dir",
+          "property": "dir"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "report the change to the list of projects without making it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "the project directory"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "report the change to the list of projects without making it"
+          }
+        },
+        "required": [
+          "dir"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ProjectRegOut"
+    },
+    {
+      "name": "project.edit",
+      "command": "project edit",
+      "usage": "domainforge project edit [flags]",
+      "tool": null,
+      "summary": "Change the project's name, namespace (rewriting every meta URI) or pinned schema.org release",
+      "read_only": false,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "name",
+          "property": "name",
+          "type": "string",
+          "usage": "the project's new name"
+        },
+        {
+          "name": "namespace",
+          "property": "namespace",
+          "type": "string",
+          "usage": "the new reverse-DNS namespace: every meta URI's authority changes with it, the identities stay"
+        },
+        {
+          "name": "schemaorg-version",
+          "property": "schemaorg_version",
+          "type": "string",
+          "usage": "the schema.org release to pin, e.g. 30.1"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "name": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the project's new name"
+          },
+          "namespace": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the new reverse-DNS namespace: every meta URI's authority changes with it, the identities stay"
+          },
+          "schemaorg_version": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the schema.org release to pin, e.g. 30.1"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "project.archive",
+      "command": "project archive",
+      "usage": "domainforge project archive <dir> [flags]",
+      "tool": null,
+      "summary": "Archive a project in the list of projects: kept, dimmed and opened read-only in the TUI (reversible)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "dir",
+          "property": "dir"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "report the change to the list of projects without making it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "the project directory"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "report the change to the list of projects without making it"
+          }
+        },
+        "required": [
+          "dir"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ProjectRegOut"
+    },
+    {
+      "name": "project.unarchive",
+      "command": "project unarchive",
+      "usage": "domainforge project unarchive <dir> [flags]",
+      "tool": null,
+      "summary": "Bring an archived project back to the list's active projects",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "dir",
+          "property": "dir"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "report the change to the list of projects without making it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "the project directory"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "report the change to the list of projects without making it"
+          }
+        },
+        "required": [
+          "dir"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ProjectRegOut"
+    },
+    {
+      "name": "project.forget",
+      "command": "project forget",
+      "usage": "domainforge project forget <dir> [flags]",
+      "tool": null,
+      "summary": "Remove a project from the list of projects; its files stay",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "dir",
+          "property": "dir"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "report the change to the list of projects without making it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "the project directory"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "report the change to the list of projects without making it"
+          }
+        },
+        "required": [
+          "dir"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ProjectRegOut"
+    },
+    {
+      "name": "project.duplicate",
+      "command": "project duplicate",
+      "usage": "domainforge project duplicate <source> <dest> [flags]",
+      "tool": null,
+      "summary": "Copy a project's model into a new project with new identities (never its generated files)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "source",
+          "property": "source"
+        },
+        {
+          "name": "dest",
+          "property": "dest"
+        }
+      ],
+      "flags": [
+        {
+          "name": "name",
+          "property": "name",
+          "type": "string",
+          "usage": "the copy's name (default: the source's name and Copy); its namespace is com.example.<name in kebab-case>"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the files the copy would write, without writing them"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "source": {
+            "type": "string",
+            "description": "the project to copy"
+          },
+          "dest": {
+            "type": "string",
+            "description": "the directory for the copy: made if missing, and it must hold no project"
+          },
+          "name": {
+            "type": "string",
+            "description": "the copy's name (default: the source's name and Copy); its namespace is com.example.\u003cname in kebab-case\u003e"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the files the copy would write, without writing them"
+          }
+        },
+        "required": [
+          "source",
+          "dest"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ProjectDuplicateOut"
+    },
+    {
+      "name": "project.delete",
+      "command": "project delete",
+      "usage": "domainforge project delete <dir> [flags]",
+      "tool": null,
+      "summary": "Delete a project's files (the model files, and the generated files its manifest lists), only if nothing else is among them",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "dir",
+          "property": "dir"
+        }
+      ],
+      "flags": [
+        {
+          "name": "confirm-name",
+          "property": "confirm_name",
+          "type": "string",
+          "usage": "the project's name, typed to confirm"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "list the files it would remove, without removing them"
+        },
+        {
+          "name": "yes",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm: the project's files are removed"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "dir": {
+            "type": "string",
+            "description": "the project directory"
+          },
+          "confirm_name": {
+            "type": "string",
+            "description": "the project's name, typed to confirm"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "list the files it would remove, without removing them"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm: the project's files are removed"
+          }
+        },
+        "required": [
+          "dir"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "ProjectDeleteOut"
     },
     {
       "name": "context.add",
@@ -5834,6 +6231,10 @@
                     "property": {
                       "type": "string",
                       "description": "the input schema property it sets"
+                    },
+                    "optional": {
+                      "type": "boolean",
+                      "description": "true when the command can be run without it"
                     }
                   },
                   "required": [
@@ -8781,6 +9182,430 @@
         "referenced_by",
         "uri",
         "file"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectDeleteOut": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the project directory, as given"
+        },
+        "name": {
+          "type": "string",
+          "description": "the project's name"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was removed"
+        },
+        "files": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "description": "create, update, move or delete"
+              },
+              "path": {
+                "type": "string",
+                "description": "the file, relative to the project root"
+              },
+              "from": {
+                "type": "string",
+                "description": "for a move: the file it replaces"
+              },
+              "added": {
+                "type": "integer",
+                "description": "lines added"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "lines removed"
+              },
+              "diff": {
+                "type": "string",
+                "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none)"
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "added",
+              "removed"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the files removed (domainforge.yaml updated instead when it holds other settings), or that would be"
+        },
+        "dirs": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "directories removed because they were left empty, or that would be"
+        },
+        "forgotten": {
+          "type": "boolean",
+          "description": "it was removed from the list of projects"
+        }
+      },
+      "required": [
+        "path",
+        "name",
+        "dry_run",
+        "files",
+        "dirs",
+        "forgotten"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectDuplicateOut": {
+      "type": "object",
+      "properties": {
+        "source": {
+          "type": "string",
+          "description": "the project copied"
+        },
+        "path": {
+          "type": "string",
+          "description": "the copy's directory"
+        },
+        "name": {
+          "type": "string",
+          "description": "the copy's name"
+        },
+        "namespace": {
+          "type": "string",
+          "description": "the copy's namespace"
+        },
+        "schemaorg_version": {
+          "type": "string",
+          "description": "the pinned schema.org release, the source's"
+        },
+        "uri": {
+          "type": "string",
+          "description": "the copy's meta URI"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when nothing was written"
+        },
+        "files": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "op": {
+                "type": "string",
+                "description": "create, update, move or delete"
+              },
+              "path": {
+                "type": "string",
+                "description": "the file, relative to the project root"
+              },
+              "from": {
+                "type": "string",
+                "description": "for a move: the file it replaces"
+              },
+              "added": {
+                "type": "integer",
+                "description": "lines added"
+              },
+              "removed": {
+                "type": "integer",
+                "description": "lines removed"
+              },
+              "diff": {
+                "type": "string",
+                "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none)"
+              }
+            },
+            "required": [
+              "op",
+              "path",
+              "added",
+              "removed"
+            ],
+            "additionalProperties": false
+          },
+          "description": "files written in the copy's directory, or that would be"
+        }
+      },
+      "required": [
+        "source",
+        "path",
+        "name",
+        "namespace",
+        "schemaorg_version",
+        "uri",
+        "dry_run",
+        "files"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectListOut": {
+      "type": "object",
+      "properties": {
+        "projects": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "the project directory, absolute"
+              },
+              "name": {
+                "type": "string",
+                "description": "the project's name when it was last seen"
+              },
+              "last_opened": {
+                "type": "string",
+                "description": "when it was last opened, RFC 3339"
+              },
+              "archived": {
+                "type": "boolean",
+                "description": "archived: kept in the list, opened read-only in the TUI"
+              },
+              "exists": {
+                "type": "boolean",
+                "description": "the directory still holds a domainforge.yaml (checked without loading it)"
+              }
+            },
+            "required": [
+              "path",
+              "name",
+              "last_opened",
+              "archived",
+              "exists"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the registered projects, most recently opened first"
+        }
+      },
+      "required": [
+        "projects"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectRegOut": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the directory, as given"
+        },
+        "name": {
+          "type": "string",
+          "description": "the project's name in the list; empty when it is not there"
+        },
+        "registered": {
+          "type": "boolean",
+          "description": "in the list after the change"
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "archived after the change"
+        },
+        "changed": {
+          "type": "boolean",
+          "description": "the list changed (open always moves the project to the front)"
+        },
+        "dry_run": {
+          "type": "boolean",
+          "description": "true when the list was not changed"
+        }
+      },
+      "required": [
+        "path",
+        "name",
+        "registered",
+        "archived",
+        "changed",
+        "dry_run"
+      ],
+      "additionalProperties": false
+    },
+    "ProjectShowOut": {
+      "type": "object",
+      "properties": {
+        "path": {
+          "type": "string",
+          "description": "the project directory, as given"
+        },
+        "name": {
+          "type": "string",
+          "description": "the project's name"
+        },
+        "namespace": {
+          "type": "string",
+          "description": "the authority of every meta URI"
+        },
+        "schemaorg_version": {
+          "type": "string",
+          "description": "the pinned schema.org release"
+        },
+        "uri": {
+          "type": "string",
+          "description": "the project's meta URI"
+        },
+        "counts": {
+          "type": "object",
+          "properties": {
+            "contexts": {
+              "type": "integer",
+              "description": "bounded contexts"
+            },
+            "objects": {
+              "type": "integer",
+              "description": "objects in every context"
+            },
+            "machines": {
+              "type": "integer",
+              "description": "state machines (lifecycles)"
+            },
+            "flows": {
+              "type": "integer",
+              "description": "flows (use cases)"
+            },
+            "rules": {
+              "type": "integer",
+              "description": "business rules"
+            },
+            "terms": {
+              "type": "integer",
+              "description": "glossary terms"
+            },
+            "requirements": {
+              "type": "integer",
+              "description": "requirements"
+            }
+          },
+          "description": "the model's elements",
+          "required": [
+            "contexts",
+            "objects",
+            "machines",
+            "flows",
+            "rules",
+            "terms",
+            "requirements"
+          ],
+          "additionalProperties": false
+        },
+        "problems": {
+          "type": "object",
+          "properties": {
+            "errors": {
+              "type": "integer",
+              "description": "error-severity problems"
+            },
+            "warnings": {
+              "type": "integer",
+              "description": "warnings"
+            },
+            "info": {
+              "type": "integer",
+              "description": "informational findings"
+            }
+          },
+          "description": "validate's problems, by severity",
+          "required": [
+            "errors",
+            "warnings",
+            "info"
+          ],
+          "additionalProperties": false
+        },
+        "generation": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "files": {
+              "type": "integer",
+              "description": "generated files the manifest lists"
+            },
+            "at": {
+              "type": "string",
+              "description": "when the manifest was last written, RFC 3339"
+            }
+          },
+          "description": "the last generation (gen/.manifest); null when there is none",
+          "required": [
+            "files",
+            "at"
+          ],
+          "additionalProperties": false
+        },
+        "generators": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the target: openapi or jsonschema"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "gen all runs it"
+              }
+            },
+            "required": [
+              "name",
+              "enabled"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the generator targets and whether gen all runs them"
+        },
+        "registered": {
+          "type": "boolean",
+          "description": "in the list of projects"
+        },
+        "archived": {
+          "type": "boolean",
+          "description": "archived in the list of projects"
+        },
+        "last_opened": {
+          "type": "string",
+          "description": "when it was last opened, RFC 3339; empty when not registered"
+        }
+      },
+      "required": [
+        "path",
+        "name",
+        "namespace",
+        "schemaorg_version",
+        "uri",
+        "counts",
+        "problems",
+        "generation",
+        "generators",
+        "registered",
+        "archived",
+        "last_opened"
       ],
       "additionalProperties": false
     },

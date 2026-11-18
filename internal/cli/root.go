@@ -38,6 +38,14 @@ type Options struct {
 	// OpenFiles opens the project-file seam for a directory. Nil means the
 	// platform has no project storage yet (the wasm build, for now).
 	OpenFiles func(dir string) (core.Files, error)
+	// MakeDir makes a directory (and its parents) for a project that is
+	// created elsewhere (project duplicate, the TUI's new project). Nil
+	// means directories are never made: the target must exist.
+	MakeDir func(dir string) error
+	// Projects builds the list of known projects (the data directory's
+	// projects.json natively); nil means there is none (the browser, and
+	// tests that do not set one).
+	Projects func(Env) core.Projects
 	// IDs mints identities for new model elements; nil means the system
 	// source. Tests set a seeded one.
 	IDs model.IDs
@@ -206,7 +214,7 @@ func (a *app) setup(cmd *cobra.Command) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
-	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log}
+	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir}
 	if store != nil {
 		a.deps.Config = store
 	}
@@ -220,6 +228,19 @@ func (a *app) setup(cmd *cobra.Command) error {
 	}
 	if a.opts.Assets != nil {
 		a.deps.Assets = a.opts.Assets(env)
+	}
+	if a.opts.Projects != nil {
+		a.deps.Projects = a.opts.Projects(env)
+	}
+	if open := a.opts.OpenFiles; open != nil {
+		a.deps.OpenFiles = func(dir string, create bool) (core.Files, error) {
+			if create && a.opts.MakeDir != nil {
+				if err := a.opts.MakeDir(dir); err != nil {
+					return nil, fmt.Errorf("make the directory: %w", err)
+				}
+			}
+			return open(dir)
+		}
 	}
 	if a.opts.OpenFiles != nil {
 		a.deps.Files = sync.OnceValues(func() (core.Files, error) {
@@ -293,7 +314,7 @@ var groupSummaries = map[string]string{
 	"rule":       "Add, show, change and test business rules",
 	"case":       "Add, change and remove a rule's test cases",
 	"gen":        "Generate OpenAPI and JSON Schema from the model, and trace them back to it",
-	"project":    "Restore project files to recorded bytes (the TUI's undo)",
+	"project":    "List, show, edit, duplicate, archive and delete projects; restore files (the TUI's undo)",
 	"agent":      "Describe the commands for agents and write agent guidance",
 	"config":     "Show and change configuration",
 }

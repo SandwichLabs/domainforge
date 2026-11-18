@@ -1,0 +1,332 @@
+Would update project Checkout.
+Would write 16 files:
+  update  contexts/ordering/context.yaml                   +2 -2
+  update  contexts/ordering/flows/place-order.yaml         +10 -10
+  update  contexts/ordering/objects/customer.yaml          +4 -4
+  update  contexts/ordering/objects/money.yaml             +3 -3
+  update  contexts/ordering/objects/order-cancelled.yaml   +1 -1
+  update  contexts/ordering/objects/order-delivered.yaml   +1 -1
+  update  contexts/ordering/objects/order-line.yaml        +7 -7
+  update  contexts/ordering/objects/order-placed.yaml      +6 -6
+  update  contexts/ordering/objects/order-refunded.yaml    +1 -1
+  update  contexts/ordering/objects/order-shipped.yaml     +1 -1
+  update  contexts/ordering/objects/order.yaml             +34 -34
+  update  contexts/ordering/objects/payment-received.yaml  +5 -5
+  update  contexts/payments/context.yaml                   +2 -2
+  update  contexts/payments/objects/payment.yaml           +8 -8
+  update  domainforge.yaml                                 +2 -2
+  update  glossary.yaml                                    +3 -3
+
+--- a/contexts/ordering/context.yaml
++++ b/contexts/ordering/context.yaml
+@@ -6,6 +6,6 @@
+     role: downstream
+     note: Ordering asks Payments to charge an order.
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
++  uri: df://org.acme.shop/ordering#01M7N59SS6BS155DDJBH91P6MT
+   refs:
+-    Payments: df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N
++    Payments: df://org.acme.shop/payments#01M7N59SS6FH7BVE5QFTJFVX4N
+
+--- a/contexts/ordering/flows/place-order.yaml
++++ b/contexts/ordering/flows/place-order.yaml
+@@ -20,15 +20,15 @@
+         event: OrderCancelled
+         compensation: Cancel the order
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
++  uri: df://org.acme.shop/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
+   steps:
+-    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
+-    CapturePayment: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
++    PlaceOrder: df://org.acme.shop/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
++    CapturePayment: df://org.acme.shop/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
+   refs:
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+-    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
+-    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+-    REQ-001: df://com.example.checkout/requirements/REQ-001
+-    REQ-002: df://com.example.checkout/requirements/REQ-002
++    Order: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
++    OrderPlaced: df://org.acme.shop/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
++    Payments.Payment: df://org.acme.shop/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
++    PaymentReceived: df://org.acme.shop/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
++    OrderCancelled: df://org.acme.shop/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
++    REQ-001: df://org.acme.shop/requirements/REQ-001
++    REQ-002: df://org.acme.shop/requirements/REQ-002
+
+--- a/contexts/ordering/objects/customer.yaml
++++ b/contexts/ordering/objects/customer.yaml
+@@ -14,8 +14,8 @@
+     required: true
+     schema: schema:email
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
++  uri: df://org.acme.shop/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
+   fields:
+-    id: df://com.example.checkout/ordering/Customer/id#01M7N59SS652P7SJTTA6ZXJP5A
+-    name: df://com.example.checkout/ordering/Customer/name#01M7N59SS6B2HDDGZAMF6GCTEE
+-    email: df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6
++    id: df://org.acme.shop/ordering/Customer/id#01M7N59SS652P7SJTTA6ZXJP5A
++    name: df://org.acme.shop/ordering/Customer/name#01M7N59SS6B2HDDGZAMF6GCTEE
++    email: df://org.acme.shop/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6
+
+--- a/contexts/ordering/objects/money.yaml
++++ b/contexts/ordering/objects/money.yaml
+@@ -11,7 +11,7 @@
+     required: true
+     schema: schema:currency
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++  uri: df://org.acme.shop/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+   fields:
+-    amount: df://com.example.checkout/ordering/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F
+-    currency: df://com.example.checkout/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R
++    amount: df://org.acme.shop/ordering/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F
++    currency: df://org.acme.shop/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R
+
+--- a/contexts/ordering/objects/order-cancelled.yaml
++++ b/contexts/ordering/objects/order-cancelled.yaml
+@@ -1,4 +1,4 @@
+ name: OrderCancelled
+ kind: event
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
++  uri: df://org.acme.shop/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+
+--- a/contexts/ordering/objects/order-delivered.yaml
++++ b/contexts/ordering/objects/order-delivered.yaml
+@@ -1,4 +1,4 @@
+ name: OrderDelivered
+ kind: event
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
++  uri: df://org.acme.shop/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
+
+--- a/contexts/ordering/objects/order-line.yaml
++++ b/contexts/ordering/objects/order-line.yaml
+@@ -20,12 +20,12 @@
+     type: Money
+     required: true
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
++  uri: df://org.acme.shop/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
+   fields:
+-    id: df://com.example.checkout/ordering/OrderLine/id#01M7N59SS6WYQ8YQBPA4YQ54B9
+-    sku: df://com.example.checkout/ordering/OrderLine/sku#01M7N59SS6CM50104QGENBFQMN
+-    quantity: df://com.example.checkout/ordering/OrderLine/quantity#01M7N59SS63G1CPTJZQBWFDKPC
+-    price: df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE
++    id: df://org.acme.shop/ordering/OrderLine/id#01M7N59SS6WYQ8YQBPA4YQ54B9
++    sku: df://org.acme.shop/ordering/OrderLine/sku#01M7N59SS6CM50104QGENBFQMN
++    quantity: df://org.acme.shop/ordering/OrderLine/quantity#01M7N59SS63G1CPTJZQBWFDKPC
++    price: df://org.acme.shop/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE
+   refs:
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    Order: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
++    Money: df://org.acme.shop/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+
+--- a/contexts/ordering/objects/order-placed.yaml
++++ b/contexts/ordering/objects/order-placed.yaml
+@@ -9,11 +9,11 @@
+     type: Money
+     required: true
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
++  uri: df://org.acme.shop/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+   fields:
+-    orderId: df://com.example.checkout/ordering/OrderPlaced/orderId#01M7N59SS6PW1Z6ZNC09EN0JQS
+-    total: df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29
++    orderId: df://org.acme.shop/ordering/OrderPlaced/orderId#01M7N59SS6PW1Z6ZNC09EN0JQS
++    total: df://org.acme.shop/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29
+   refs:
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-    REQ-002: df://com.example.checkout/requirements/REQ-002
++    Order: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
++    Money: df://org.acme.shop/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    REQ-002: df://org.acme.shop/requirements/REQ-002
+
+--- a/contexts/ordering/objects/order-refunded.yaml
++++ b/contexts/ordering/objects/order-refunded.yaml
+@@ -1,4 +1,4 @@
+ name: OrderRefunded
+ kind: event
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
++  uri: df://org.acme.shop/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
+
+--- a/contexts/ordering/objects/order-shipped.yaml
++++ b/contexts/ordering/objects/order-shipped.yaml
+@@ -1,4 +1,4 @@
+ name: OrderShipped
+ kind: event
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
++  uri: df://org.acme.shop/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
+
+--- a/contexts/ordering/objects/order.yaml
++++ b/contexts/ordering/objects/order.yaml
+@@ -118,44 +118,44 @@
+               quantity: 1
+           total: {amount: 10, currency: EUR}
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
++  uri: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+   fields:
+-    id: df://com.example.checkout/ordering/Order/id#01M7N59SS6J1AMK2X5K2TRCWZP
+-    customer: df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z
+-    lines: df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W
+-    total: df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC
+-    status: df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F
+-    placedAt: df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP
++    id: df://org.acme.shop/ordering/Order/id#01M7N59SS6J1AMK2X5K2TRCWZP
++    customer: df://org.acme.shop/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z
++    lines: df://org.acme.shop/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W
++    total: df://org.acme.shop/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC
++    status: df://org.acme.shop/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F
++    placedAt: df://org.acme.shop/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP
+   machines:
+     lifecycle:
+-      uri: df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0
++      uri: df://org.acme.shop/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0
+       states:
+-        Draft: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576
+-        Placed: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV
+-        Paid: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid#01M7NQ08MHHBTF41KJRMNSR9HN
+-        Shipped: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped#01M7NQ08MRRB4S3VJ9KXACQ7DE
+-        Delivered: df://com.example.checkout/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5
+-        Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Cancelled#01M7NQ08NB3C534TWM98T9H977
+-        Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Refunded#01M7NQ08NKPF2DDS0A56EK95Y2
++        Draft: df://org.acme.shop/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576
++        Placed: df://org.acme.shop/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV
++        Paid: df://org.acme.shop/ordering/Order/machine:lifecycle/Paid#01M7NQ08MHHBTF41KJRMNSR9HN
++        Shipped: df://org.acme.shop/ordering/Order/machine:lifecycle/Shipped#01M7NQ08MRRB4S3VJ9KXACQ7DE
++        Delivered: df://org.acme.shop/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5
++        Cancelled: df://org.acme.shop/ordering/Order/machine:lifecycle/Cancelled#01M7NQ08NB3C534TWM98T9H977
++        Refunded: df://org.acme.shop/ordering/Order/machine:lifecycle/Refunded#01M7NQ08NKPF2DDS0A56EK95Y2
+       transitions:
+-        Draft:OrderPlaced:Placed: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0
+-        Placed:PaymentReceived:Paid: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0
+-        Paid:OrderShipped:Shipped: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB
+-        Shipped:OrderDelivered:Delivered: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270
+-        Draft:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
+-        Placed:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
+-        Paid:OrderRefunded:Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
++        Draft:OrderPlaced:Placed: df://org.acme.shop/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0
++        Placed:PaymentReceived:Paid: df://org.acme.shop/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0
++        Paid:OrderShipped:Shipped: df://org.acme.shop/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB
++        Shipped:OrderDelivered:Delivered: df://org.acme.shop/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270
++        Draft:OrderCancelled:Cancelled: df://org.acme.shop/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
++        Placed:OrderCancelled:Cancelled: df://org.acme.shop/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
++        Paid:OrderRefunded:Refunded: df://org.acme.shop/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
+   rules:
+-    R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
+-    R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
++    R-001: df://org.acme.shop/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
++    R-002: df://org.acme.shop/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
+   refs:
+-    Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
+-    OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+-    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-    OrderShipped: df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
+-    OrderDelivered: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
+-    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+-    OrderRefunded: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
+-    REQ-001: df://com.example.checkout/requirements/REQ-001
++    Customer: df://org.acme.shop/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
++    OrderLine: df://org.acme.shop/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
++    Money: df://org.acme.shop/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    OrderPlaced: df://org.acme.shop/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
++    PaymentReceived: df://org.acme.shop/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
++    OrderShipped: df://org.acme.shop/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
++    OrderDelivered: df://org.acme.shop/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
++    OrderCancelled: df://org.acme.shop/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
++    OrderRefunded: df://org.acme.shop/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
++    REQ-001: df://org.acme.shop/requirements/REQ-001
+
+--- a/contexts/ordering/objects/payment-received.yaml
++++ b/contexts/ordering/objects/payment-received.yaml
+@@ -8,10 +8,10 @@
+     type: Money
+     required: true
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
++  uri: df://org.acme.shop/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+   fields:
+-    orderId: df://com.example.checkout/ordering/PaymentReceived/orderId#01M7NQ08PHTR4QZ92X4E0R34VX
+-    amount: df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH
++    orderId: df://org.acme.shop/ordering/PaymentReceived/orderId#01M7NQ08PHTR4QZ92X4E0R34VX
++    amount: df://org.acme.shop/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH
+   refs:
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    Order: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
++    Money: df://org.acme.shop/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+
+--- a/contexts/payments/context.yaml
++++ b/contexts/payments/context.yaml
+@@ -6,6 +6,6 @@
+     role: upstream
+     note: Payments charges the orders Ordering places.
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N
++  uri: df://org.acme.shop/payments#01M7N59SS6FH7BVE5QFTJFVX4N
+   refs:
+-    Ordering: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
++    Ordering: df://org.acme.shop/ordering#01M7N59SS6BS155DDJBH91P6MT
+
+--- a/contexts/payments/objects/payment.yaml
++++ b/contexts/payments/objects/payment.yaml
+@@ -17,13 +17,13 @@
+     custom: true
+     enum: [card, bank_transfer]
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
++  uri: df://org.acme.shop/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
+   fields:
+-    id: df://com.example.checkout/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR
+-    orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
+-    amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
+-    method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
++    id: df://org.acme.shop/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR
++    orderId: df://org.acme.shop/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
++    amount: df://org.acme.shop/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
++    method: df://org.acme.shop/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+   refs:
+-    Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-    REQ-002: df://com.example.checkout/requirements/REQ-002
++    Ordering.Order: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
++    Ordering.Money: df://org.acme.shop/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    REQ-002: df://org.acme.shop/requirements/REQ-002
+
+--- a/domainforge.yaml
++++ b/domainforge.yaml
+@@ -1,6 +1,6 @@
+ project:
+   name: Checkout
+-  namespace: com.example.checkout
++  namespace: org.acme.shop
+   schemaorg_version: "30.1"
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout#01M7N59SS6VRP4VDZM64HVR4P1
++  uri: df://org.acme.shop#01M7N59SS6VRP4VDZM64HVR4P1
+
+--- a/glossary.yaml
++++ b/glossary.yaml
+@@ -9,6 +9,6 @@
+     definition: Money moved from a customer to settle an order.
+ meta: # written by DomainForge; do not edit
+   terms:
+-    Order: df://com.example.checkout/glossary/Order#01M7N59SS6PJ04DZJ5AED0TV75
+-    Customer: df://com.example.checkout/glossary/Customer#01M7N59SS6C6K0AXZEDXNR7FWR
+-    Payment: df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV
++    Order: df://org.acme.shop/glossary/Order#01M7N59SS6PJ04DZJ5AED0TV75
++    Customer: df://org.acme.shop/glossary/Customer#01M7N59SS6C6K0AXZEDXNR7FWR
++    Payment: df://org.acme.shop/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV

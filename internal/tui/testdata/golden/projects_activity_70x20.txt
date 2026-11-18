@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ Checkout  ~/shop                                                   │
+│ open now · g d goes to Domain                                      │
+│  Overview   Activity   Settings                                    │
+│────────────────────────────────────────────────────────────────────│
+│ abc1234  2 days ago     Add the order lifecycle                    │
+│ def5678  5 days ago     Start the checkout model                   │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   [ ] tabs  o open  esc back  : palette               ? help 

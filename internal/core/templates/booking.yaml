@@ -1,0 +1,72 @@
+# The booking template: resources and the bookings made for them, with a
+# lifecycle (one guarded transition) and a rule. init --template booking
+# applies it after writing the project.
+glossary:
+  - name: Resource
+    definition: Something that can be booked for a time, such as a room or a court.
+  - name: Booking
+    definition: A request to hold a resource from one time to another.
+
+requirements:
+  - id: REQ-001
+    title: Book a resource
+    status: draft
+    body: When a customer books a resource, the system shall hold it for the requested time once the booking is confirmed.
+    acceptance:
+      - A booking ends after it starts.
+      - Only a requested booking with a start in the future can be confirmed.
+
+contexts:
+  - name: Booking
+    description: Resources and the bookings made for them.
+    objects:
+      - name: Resource
+        kind: aggregate
+        description: Something that can be booked.
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: name, type: string, required: true}
+          - {name: capacity, type: integer, min: 1}
+      - name: Booking
+        kind: aggregate
+        description: A resource held for a customer from one time to another.
+        requirements: [REQ-001]
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: resource, type: ref Resource, required: true}
+          - {name: startsAt, type: datetime, required: true}
+          - {name: endsAt, type: datetime, required: true}
+          - {name: status, type: string, enum: [requested, confirmed, cancelled, completed]}
+        machines:
+          - name: lifecycle
+            field: status
+            description: A booking from request to its end.
+            states:
+              - {name: Requested, initial: true}
+              - {name: Confirmed}
+              - {name: Cancelled, terminal: true}
+              - {name: Completed, terminal: true}
+            transitions:
+              - {from: Requested, to: Confirmed, event: BookingConfirmed, command: confirm, guard: event.confirmedAt < startsAt}
+              - {from: Requested, to: Cancelled, event: BookingCancelled, command: cancel}
+              - {from: Confirmed, to: Cancelled, event: BookingCancelled, command: cancel}
+              - {from: Confirmed, to: Completed, event: BookingCompleted, command: complete}
+        rules:
+          - id: R-001
+            expression: endsAt > startsAt
+            message: A booking ends after it starts.
+            requirements: [REQ-001]
+            tests:
+              - name: one hour
+                expect: pass
+                payload: {startsAt: "2026-01-01T10:00:00Z", endsAt: "2026-01-01T11:00:00Z"}
+              - name: ends before it starts
+                expect: fail
+                payload: {startsAt: "2026-01-01T11:00:00Z", endsAt: "2026-01-01T10:00:00Z"}
+      - name: BookingConfirmed
+        kind: event
+        fields:
+          - {name: bookingId, type: ref Booking, required: true}
+          - {name: confirmedAt, type: datetime, required: true}
+      - {name: BookingCancelled, kind: event}
+      - {name: BookingCompleted, kind: event}

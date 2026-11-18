@@ -1,0 +1,5 @@
+Checkout  (com.example.checkout, schema.org 30.1)
+  2 contexts, 11 objects, 1 machine, 1 flow, 2 rules, 3 terms, 2 requirements
+  problems: 0 errors, 1 warning, 0 info
+  last generated: 2026-01-02T03:04:05Z (12 files)
+  generators: openapi, jsonschema

@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Recent projects ───────────── 2/3 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│  Checkout · ~/shop             ✓ 2d ago││ Delete 9 files of Rooms: type its name                                     │
+│▸ Rooms ~/rooms                 ✓ 2d ago││                                                                            │
+│  Old ~/old                     archived││ Name  Ro                                                                   │
+│                                        ││                                                                            │
+│                                        ││ other files in the directory stay · enter delete · esc cancel              │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Templates ─────────────────── 1/5 ╮│                                                                            │
+│▸ Blank  An empty project: no contexts,…││                                                                            │
+│  CRUD service  One context with one ag…││                                                                            │
+│  Commerce  The checkout example: order…││                                                                            │
+│  Booking  Resources and the bookings m…││                                                                            │
+│  Event-sourced  An aggregate whose lif…││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                                                                    ? help 

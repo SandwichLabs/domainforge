@@ -42,6 +42,10 @@ type field struct {
 	// for stdin) and the generated command reads that file into the
 	// string field, while MCP takes the content itself.
 	File bool
+	// Optional is set for a positional argument whose json tag has
+	// omitempty: the command takes it or not ([name] in usage). Optional
+	// arguments come after every required one.
+	Optional bool
 }
 
 func describe(ds []core.Describer) ([]op, error) { return describeIn(ds, corePkg) }
@@ -103,6 +107,9 @@ func describeOne(d core.Descriptor, pkg string) (op, error) {
 			return o, fmt.Errorf("field %s: %w", f.Name, err)
 		}
 		if isArg {
+			if n := len(o.Args); n > 0 && o.Args[n-1].Optional && !fl.Optional {
+				return o, fmt.Errorf("field %s: a required positional argument cannot follow an optional one", f.Name)
+			}
 			o.Args = append(o.Args, fl)
 		} else {
 			o.Flags = append(o.Flags, fl)
@@ -169,6 +176,8 @@ func describeField(f reflect.StructField) (field, bool, error) {
 			return fl, false, fmt.Errorf("positional arguments must be strings")
 		}
 		fl.Name = arg
+		_, opts, _ := strings.Cut(f.Tag.Get("json"), ",")
+		fl.Optional = strings.Contains(opts, "omitempty")
 		return fl, true, nil
 	case flagName != "":
 		fl.Name = flagName

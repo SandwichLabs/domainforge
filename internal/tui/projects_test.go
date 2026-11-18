@@ -1,0 +1,612 @@
+//go:build !js
+
+package tui
+
+import (
+	"context"
+	"errors"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+
+	tea "charm.land/bubbletea/v2"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/projects"
+	"github.com/SandwichLabs/domainforge/internal/store"
+)
+
+// pjWorld is a home directory with three listed projects: shop (the
+// checkout example, a git repository in the fake), rooms (from the
+// booking template) and old (blank, archived), and start/, an empty
+// directory to start outside a project.
+type pjWorld struct {
+	t    *testing.T
+	root string
+	reg  *projects.Registry
+}
+
+func (w *pjWorld) dir(name string) string { return filepath.Join(w.root, name) }
+
+func newPJWorld(t *testing.T) *pjWorld {
+	t.Helper()
+	t.Setenv("XDG_CONFIG_HOME", t.TempDir())
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	require.NoError(t, err)
+	w := &pjWorld{t: t, root: root}
+	clock := time.UnixMilli(1_790_000_000_000).Add(-72 * time.Hour)
+	w.reg = projects.Open(filepath.Join(root, ".data"), func() time.Time { clock = clock.Add(time.Hour); return clock })
+	copyDir(t, filepath.Join("..", "..", "examples", "checkout"), w.dir("shop"))
+	for name, tpl := range map[string]string{"rooms": "booking", "old": ""} {
+		require.NoError(t, os.MkdirAll(w.dir(name), 0o755))
+		files, err := store.Open(w.dir(name))
+		require.NoError(t, err)
+		d := core.Deps{Files: func() (core.Files, error) { return files, nil }}
+		_, err = core.Init().Run(context.Background(), d, core.InitIn{Name: strings.ToUpper(name[:1]) + name[1:], Template: tpl})
+		require.NoError(t, err)
+		require.NoError(t, files.Close())
+	}
+	require.NoError(t, os.MkdirAll(w.dir("start"), 0o755))
+	for _, p := range []struct{ dir, name string }{{"old", "Old"}, {"rooms", "Rooms"}, {"shop", "Checkout"}} {
+		_, err := w.reg.Touch(w.dir(p.dir), p.name)
+		require.NoError(t, err)
+	}
+	_, _, err = w.reg.Update(w.dir("old"), func(e *core.ProjectEntry) { e.Archived = true })
+	require.NoError(t, err)
+	return w
+}
+
+// git is the fake git of the world: shop is a repository with history,
+// the others are not.
+func (w *pjWorld) git(dir string) func(context.Context, ...string) (string, error) {
+	return func(_ context.Context, args ...string) (string, error) {
+		if dir != w.dir("shop") {
+			return "", errors.New("not a git repository")
+		}
+		switch strings.Join(args, " ") {
+		case "rev-parse --is-inside-work-tree":
+			return "true\n", nil
+		case "rev-parse --abbrev-ref HEAD":
+			return "main\n", nil
+		case "status --porcelain -- .":
+			return " M glossary.yaml\n", nil
+		}
+		if len(args) > 0 && args[0] == "log" {
+			return "abc1234\x1f2 days ago\x1fAdd the order lifecycle\n" + "def5678\x1f5 days ago\x1fStart the checkout model\n", nil
+		}
+		return "", nil
+	}
+}
+
+// at starts the TUI on dir with the world's list, sessions and git.
+func (w *pjWorld) at(dir string) opt {
+	return func(o *Options) {
+		o.Dir = dir
+		base := o.Deps
+		base.Projects = w.reg
+		base.OpenFiles = func(d string, create bool) (core.Files, error) {
+			if create {
+				if err := os.MkdirAll(d, 0o755); err != nil {
+					return nil, err
+				}
+			}
+			return store.Open(d)
+		}
+		session := func(d string, create bool) (Session, error) {
+			files, err := base.OpenFiles(d, create)
+			if err != nil {
+				return Session{}, err
+			}
+			dd := base
+			dd.Files = func() (core.Files, error) { return files, nil }
+			dd.ProjectDir = d
+			return Session{Deps: dd, Dir: d, Git: o.Git, Close: func() {
+				if c, ok := files.(*store.OSFiles); ok {
+					_ = c.Close()
+				}
+			}}, nil
+		}
+		first, err := session(dir, false)
+		require.NoError(w.t, err)
+		o.Deps = first.Deps
+		o.Session = session
+		o.GitIn = w.git
+		o.Getenv = func(k string) string {
+			if k == "HOME" {
+				return w.root
+			}
+			return ""
+		}
+	}
+}
+
+func (w *pjWorld) harness(start string, width, height int, opts ...opt) *harness {
+	h := newHarness(w.t, "", width, height, append([]opt{w.at(w.dir(start))}, opts...)...)
+	h.dir = w.dir(start)
+	return h
+}
+
+// listed is the list of projects' paths and names, newest first.
+func (w *pjWorld) listed() []string {
+	l, err := w.reg.List(context.Background())
+	require.NoError(w.t, err)
+	var out []string
+	for _, e := range l.Entries {
+		rel, _ := filepath.Rel(w.root, e.Path)
+		s := rel + " " + e.Name
+		if e.Archived {
+			s += " (archived)"
+		}
+		out = append(out, s)
+	}
+	return out
+}
+
+// toRecent focuses [1] and puts the cursor on the project in dir.
+func (h *harness) toRecent(dir string) {
+	h.t.Helper()
+	h.press("1", "<")
+	for range 10 {
+		if e := h.m.pjProject(); e != nil && e.Path == dir {
+			return
+		}
+		h.press("j")
+	}
+	h.t.Fatalf("project %s is not listed", dir)
+}
+
+type pjCase struct {
+	name  string
+	start string
+	w, h  int
+	opts  []opt
+	drive func(w *pjWorld, h *harness)
+}
+
+// pjDeleteChoice opens d on rooms; pjDeleteConfirm goes on to the typed
+// confirmation.
+func pjDeleteChoice(w *pjWorld, h *harness) {
+	h.press("g", "p")
+	h.toRecent(w.dir("rooms"))
+	h.press("d")
+}
+
+func pjDeleteConfirm(w *pjWorld, h *harness) {
+	pjDeleteChoice(w, h)
+	h.press("tab", "tab", "enter")
+}
+
+func pjCases() []pjCase {
+	return []pjCase{
+		{"projects_landing_120x36", "start", 120, 36, nil, func(*pjWorld, *harness) {}},
+		{"projects_landing_80x24", "start", 80, 24, nil, func(*pjWorld, *harness) {}},
+		{"projects_landing_70x20", "start", 70, 20, nil, func(*pjWorld, *harness) {}},
+		{"projects_landing_mono_ascii_120x36", "start", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(*pjWorld, *harness) {}},
+		{"projects_templates_120x36", "start", 120, 36, nil, func(_ *pjWorld, h *harness) { h.press("2", "j", "j") }},
+		{"projects_templates_70x20", "start", 70, 20, nil, func(_ *pjWorld, h *harness) { h.press("2", "j", "j", "j", "enter") }},
+		{"projects_overview_120x36", "shop", 120, 36, nil, func(_ *pjWorld, h *harness) { h.press("g", "p") }},
+		{"projects_overview_80x24", "shop", 80, 24, nil, func(_ *pjWorld, h *harness) { h.press("g", "p") }},
+		{"projects_activity_120x36", "shop", 120, 36, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "]") }},
+		{"projects_settings_120x36", "shop", 120, 36, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "]", "]") }},
+		{"projects_settings_70x20", "shop", 70, 20, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "]", "]", "l") }},
+		{"projects_new_form_120x36", "shop", 120, 36, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "n"); h.typ("Rooms") }},
+		{"projects_new_form_80x24", "start", 80, 24, nil, func(_ *pjWorld, h *harness) { h.press("n"); h.typ("Shop") }},
+		{"projects_delete_choice_120x36", "shop", 120, 36, nil, func(w *pjWorld, h *harness) {
+			h.press("g", "p")
+			h.toRecent(w.dir("rooms"))
+			h.press("d")
+		}},
+		{"projects_delete_confirm_120x36", "shop", 120, 36, nil, func(w *pjWorld, h *harness) {
+			h.press("g", "p")
+			h.toRecent(w.dir("rooms"))
+			h.press("d", "tab", "tab", "enter")
+			h.typ("Ro")
+		}},
+		{"projects_delete_confirm_70x20", "shop", 70, 20, nil, pjDeleteConfirm},
+		{"projects_delete_confirm_80x24", "shop", 80, 24, nil, pjDeleteConfirm},
+		{"projects_delete_choice_80x24", "shop", 80, 24, nil, pjDeleteChoice},
+		{"projects_delete_choice_70x20", "shop", 70, 20, nil, pjDeleteChoice},
+		{"projects_templates_80x24", "start", 80, 24, nil, func(_ *pjWorld, h *harness) { h.press("2", "j", "j") }},
+		{"projects_overview_70x20", "shop", 70, 20, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "l") }},
+		{"projects_activity_80x24", "shop", 80, 24, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "]") }},
+		{"projects_activity_70x20", "shop", 70, 20, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "]", "l") }},
+		{"projects_settings_80x24", "shop", 80, 24, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "]", "]") }},
+		{"projects_new_form_70x20", "shop", 70, 20, nil, func(_ *pjWorld, h *harness) { h.press("g", "p", "n"); h.typ("Rooms") }},
+	}
+}
+
+func TestProjects_Golden(t *testing.T) {
+	for _, tc := range pjCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newPJWorld(t)
+			h := w.harness(tc.start, tc.w, tc.h, tc.opts...)
+			tc.drive(w, h)
+			golden(t, tc.name+".txt", h.frame())
+		})
+	}
+}
+
+// Every Projects state is pure ASCII with ASCII glyphs.
+func TestProjects_ASCII(t *testing.T) {
+	for _, tc := range pjCases() {
+		t.Run(tc.name, func(t *testing.T) {
+			w := newPJWorld(t)
+			h := w.harness(tc.start, tc.w, tc.h, append(tc.opts, withTheme(ThemeDark, GlyphsASCII))...)
+			tc.drive(w, h)
+			for i, r := range h.frame() {
+				require.False(t, r > 0x7e || (r < 0x20 && r != '\n'), "non-ASCII %q at %d in:\n%s", r, i, h.frame())
+			}
+		})
+	}
+}
+
+// Every Projects state, dialog and form fits every size.
+func TestProjects_FitsEverySize(t *testing.T) {
+	states := map[string]func(w *pjWorld, h *harness){
+		"landing":   func(*pjWorld, *harness) {},
+		"templates": func(_ *pjWorld, h *harness) { h.press("2", "j", "j") },
+		"overview":  func(_ *pjWorld, h *harness) { h.press("g", "p") },
+		"activity":  func(_ *pjWorld, h *harness) { h.press("g", "p", "]") },
+		"settings":  func(_ *pjWorld, h *harness) { h.press("g", "p", "]", "]", "e") },
+		"new":       func(_ *pjWorld, h *harness) { h.press("g", "p", "n") },
+		"duplicate": func(w *pjWorld, h *harness) { h.press("g", "p"); h.toRecent(w.dir("rooms")); h.press("D") },
+		"rename":    func(w *pjWorld, h *harness) { h.press("g", "p"); h.toRecent(w.dir("rooms")); h.press("r") },
+		"choice":    pjDeleteChoice,
+		"confirm":   pjDeleteConfirm,
+		"help":      func(_ *pjWorld, h *harness) { h.press("g", "p", "?") },
+		"palette":   func(_ *pjWorld, h *harness) { h.press("g", "p", ":") },
+	}
+	sizes := [][2]int{{40, 10}, {44, 12}, {52, 16}, {60, 18}, {70, 20}, {79, 23}, {80, 24}, {100, 30}, {120, 36}, {160, 48}, {200, 60}}
+	for name, drive := range states {
+		t.Run(name, func(t *testing.T) {
+			w := newPJWorld(t)
+			start := "shop"
+			if name == "landing" || name == "templates" {
+				start = "start"
+			}
+			h := w.harness(start, 120, 36)
+			drive(w, h)
+			for _, sz := range sizes {
+				h.send(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+				f := h.frame() // checks w×h
+				assert.NotContains(t, f, "Enlarge the terminal", "%d×%d", sz[0], sz[1])
+			}
+		})
+	}
+}
+
+// Badges are read for the rows in view (and the selected one), never for
+// the whole list: thirty listed projects in a short panel cost a
+// screenful of project show reads.
+func TestProjects_BadgesOnlyForRowsInView(t *testing.T) {
+	w := newPJWorld(t)
+	for i := range 30 {
+		dir := w.dir("p" + strconv.Itoa(i))
+		copyDir(t, w.dir("rooms"), dir)
+		_, err := w.reg.Touch(dir, "P"+strconv.Itoa(i))
+		require.NoError(t, err)
+	}
+	h := w.harness("start", 80, 24)
+	shown := len(h.m.pj.shows)
+	rows := h.m.pj.viewTo - h.m.pj.viewFrom
+	require.Positive(t, rows)
+	assert.LessOrEqual(t, shown, rows+1, "a badge per row in view, not one per listed project")
+	assert.Less(t, rows, 33)
+	// Moving down reads the rows that come into view, and no others.
+	h.press(">")
+	assert.LessOrEqual(t, len(h.m.pj.shows), 2*(rows+1))
+}
+
+// Outside a project the TUI lands on Projects; creating from a template
+// writes the project in its directory and opens it.
+func TestProjects_CreateFromTemplateAndOpen(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("start", 120, 36)
+	require.Equal(t, wsProjects, h.m.ws)
+	h.press("2", "j", "j", "enter") // Commerce
+	require.NotNil(t, h.m.form)
+	h.typ("Shop Two")
+	h.press("tab", "ctrl+u")
+	h.typ(w.dir("shop2"))
+	h.hold()
+	h.press("enter", "enter", "enter") // through Template and Schema.org: create
+	// While init runs, typed keys wait; they replay in the new project.
+	h.press("2")
+	assert.Equal(t, wsProjects, h.m.ws, "nothing switched before the write")
+	h.release()
+
+	assert.Equal(t, wsDomain, h.m.ws)
+	assert.Equal(t, stateReady, h.m.snap.state)
+	assert.Equal(t, "Shop Two", deref(h.m.snap.doc.Project.Name))
+	assert.Equal(t, w.dir("shop2"), h.m.o.Dir)
+	assert.Len(t, h.m.snap.doc.Contexts, 2, "the commerce template's contexts")
+	assert.Equal(t, pObjects, h.m.focus, "the held 2 replayed in the new project's Domain")
+	assert.Equal(t, 1, h.m.epoch)
+	var lines []string
+	for _, l := range h.m.log {
+		lines = append(lines, l.line)
+	}
+	assert.Equal(t, []string{
+		"domainforge init 'Shop Two' --template commerce --project " + w.dir("shop2"),
+		"domainforge project open " + w.dir("shop2"),
+	}, lines)
+	assert.Equal(t, "shop2 Shop Two", w.listed()[0])
+	_, err := os.Stat(filepath.Join(w.dir("shop2"), "contexts", "ordering", "objects", "order.yaml"))
+	assert.NoError(t, err)
+}
+
+// Opening another listed project switches the session: its snapshot,
+// undo cleared, selections reset, the writes in flight waited for, and
+// keys typed during the switch land in the new project.
+func TestProjects_OpenAnotherProjectSwitchesTheSession(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	// An edit in shop puts an entry on the undo stack.
+	h.press("1", "n")
+	h.typ("Shipping")
+	h.press("enter", "enter")
+	require.Len(t, h.m.undo, 1)
+	require.True(t, h.exists("contexts/shipping/context.yaml"))
+
+	// A write in flight: the switch waits for it.
+	h.press("1", "n")
+	h.typ("Billing")
+	h.press("enter")
+	h.hold()
+	h.press("enter")
+	// rooms is the second row once the list has loaded (shop, touched at
+	// start, is first): the keys wait for it (projWait).
+	h.press("g", "p", "1", "<", "j", "o", "2", "j", "j")
+	assert.Equal(t, w.dir("shop"), h.m.o.Dir, "no switch while the write runs")
+	h.release()
+
+	assert.True(t, h.exists("contexts/billing/context.yaml"), "the write landed in shop")
+	assert.Equal(t, w.dir("rooms"), h.m.o.Dir, "then the session switched")
+	assert.Equal(t, "Rooms", deref(h.m.snap.doc.Project.Name))
+	assert.Empty(t, h.m.undo, "undo is per project")
+	assert.Equal(t, wsDomain, h.m.ws)
+	assert.Equal(t, pObjects, h.m.focus)
+	assert.Equal(t, 2, h.m.lists[pObjects].cursor, "the held 2 j j moved in the new project")
+	assert.Equal(t, "domainforge project open "+w.dir("rooms"), h.lastLog())
+	assert.Equal(t, "rooms Rooms", w.listed()[0], "opening touches the list")
+
+	// A stale result of the old session is dropped.
+	h.send(readMsg{epoch: 0, apply: func(m *Model) tea.Cmd { m.ws = wsSchema; return nil }})
+	assert.Equal(t, wsDomain, h.m.ws)
+	h.send(gitMsg{epoch: 0, info: GitInfo{Branch: "stale"}, ok: true})
+	assert.NotEqual(t, "stale", h.m.git.Branch)
+}
+
+func TestProjects_Duplicate(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p")
+	h.toRecent(w.dir("shop"))
+	h.press("D")
+	require.NotNil(t, h.m.form)
+	h.press("tab", "ctrl+u")
+	h.typ("Shop Copy")
+	h.press("enter")
+	assert.Nil(t, h.m.form)
+	assert.Contains(t, h.m.toast, "Duplicated as Shop Copy")
+	assert.Equal(t, "domainforge project duplicate "+w.dir("shop")+" "+w.dir("shop-copy")+" --name 'Shop Copy'", h.lastLog())
+	assert.Equal(t, "shop-copy Shop Copy", w.listed()[0])
+	e := h.m.pjProject()
+	require.NotNil(t, e)
+	assert.Equal(t, w.dir("shop-copy"), e.Path, "the copy is selected")
+	assert.Equal(t, w.dir("shop"), h.m.o.Dir, "duplicating does not open the copy")
+}
+
+// r renames the session's project with an undoable write, and another
+// listed project on a session of its own (never on the undo stack).
+func TestProjects_Rename(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p")
+	h.toRecent(w.dir("shop"))
+	h.press("r", "ctrl+u")
+	h.typ("Shop")
+	h.press("enter")
+	assert.Equal(t, "Shop", deref(h.m.snap.doc.Project.Name))
+	assert.Equal(t, "domainforge project edit --name Shop", h.lastLog())
+	assert.Len(t, h.m.undo, 1)
+
+	h.toRecent(w.dir("rooms"))
+	h.press("r", "ctrl+u")
+	h.typ("Suites")
+	h.press("enter")
+	assert.Equal(t, "domainforge project edit --name Suites --project "+w.dir("rooms"), h.lastLog())
+	assert.Len(t, h.m.undo, 1, "another project's write is not undone here")
+	data, err := os.ReadFile(filepath.Join(w.dir("rooms"), model.ProjectFile))
+	require.NoError(t, err)
+	assert.Contains(t, string(data), "name: Suites")
+	assert.Equal(t, "Shop", deref(h.m.snap.doc.Project.Name), "the session's project is untouched")
+	assert.Contains(t, w.listed(), "rooms Suites")
+}
+
+// An archived project opens read-only: every write is refused (keys, the
+// palette, undo), the editor too, and unarchiving lifts it.
+func TestProjects_ArchivedIsReadOnly(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p")
+	h.toRecent(w.dir("shop"))
+	h.press("a")
+	assert.True(t, h.m.readOnly())
+	assert.Contains(t, w.listed(), "shop Checkout (archived)")
+	assert.Contains(t, h.frame(), "archived · read-only")
+
+	before := h.read("domainforge.yaml")
+	h.press("g", "d", "1", "n")
+	h.typ("Shipping")
+	h.press("enter", "enter")
+	assert.False(t, h.exists("contexts/shipping/context.yaml"), "a write in an archived project is refused")
+	assert.Contains(t, h.m.form.err, "archived")
+	h.press("esc", "2", "<", "E")
+	assert.Empty(t, h.edited, "no $EDITOR on an archived project's files")
+	assert.Contains(t, h.m.toast, "archived")
+	h.press(":")
+	h.typ("rename")
+	h.press("esc")
+	assert.Equal(t, before, h.read("domainforge.yaml"))
+
+	h.press("g", "p")
+	h.toRecent(w.dir("shop"))
+	h.press("a")
+	assert.False(t, h.m.readOnly())
+	h.press("g", "d", "1", "n")
+	h.typ("Shipping")
+	h.press("enter", "enter")
+	assert.True(t, h.exists("contexts/shipping/context.yaml"))
+
+	// Opening an archived project opens it read-only.
+	h.press("g", "p")
+	h.toRecent(w.dir("old"))
+	h.press("o")
+	assert.Equal(t, w.dir("old"), h.m.o.Dir)
+	assert.True(t, h.m.readOnly())
+}
+
+// d offers removing from the list (files stay) or deleting the files: a
+// dry run counts them, and the name must be typed.
+func TestProjects_DeleteBothPaths(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p")
+
+	h.toRecent(w.dir("rooms"))
+	h.press("d")
+	require.NotNil(t, h.m.confirm)
+	h.press("enter") // Cancel is the default
+	assert.Nil(t, h.m.confirm)
+	assert.Contains(t, w.listed(), "rooms Rooms")
+
+	h.press("d", "tab", "enter") // Remove from list
+	assert.NotContains(t, w.listed(), "rooms Rooms")
+	_, err := os.Stat(filepath.Join(w.dir("rooms"), model.ProjectFile))
+	assert.NoError(t, err, "its files stay")
+	assert.Equal(t, "domainforge project forget "+w.dir("rooms"), h.lastLog())
+
+	h.toRecent(w.dir("old"))
+	h.press("d", "tab", "tab", "enter")
+	require.NotNil(t, h.m.form, "the typed confirmation")
+	assert.Contains(t, h.m.form.title, "Delete 3 files of Old")
+	h.typ("old")
+	h.press("enter")
+	assert.Contains(t, h.m.form.err, "type Old exactly")
+	_, err = os.Stat(filepath.Join(w.dir("old"), model.ProjectFile))
+	require.NoError(t, err, "nothing deleted on a wrong name")
+	h.press("ctrl+u")
+	h.typ("Old")
+	h.press("enter")
+	assert.Nil(t, h.m.form)
+	entries, err := os.ReadDir(w.dir("old"))
+	require.NoError(t, err)
+	assert.Empty(t, entries, "the project's files are gone")
+	assert.NotContains(t, strings.Join(w.listed(), "\n"), "Old")
+	assert.Equal(t, "domainforge project delete "+w.dir("old")+" --confirm-name Old --yes", h.lastLog())
+
+	// x removes from the list at once.
+	h.toRecent(w.dir("shop"))
+	h.press("x")
+	assert.Empty(t, w.listed())
+}
+
+// A burst typed while a project opens waits for its snapshot and runs
+// there, in order; nothing reaches the old project.
+func TestProjects_BurstDuringTheSwitch(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("start", 120, 36)
+	h.toRecent(w.dir("shop"))
+	h.hold()
+	h.press("o")
+	// The switch is synchronous; its snapshot and project open are held.
+	assert.Equal(t, w.dir("shop"), h.m.o.Dir)
+	assert.True(t, h.m.gated(), "input waits for the new project's snapshot")
+	h.press("2", "j", "j")
+	assert.Equal(t, 0, h.m.lists[pObjects].cursor, "held")
+	h.release()
+	assert.Equal(t, pObjects, h.m.focus)
+	assert.Equal(t, 2, h.m.lists[pObjects].cursor, "the burst replayed in order")
+}
+
+// Each Projects write holds input while it runs; its result touches only
+// the form it came from, and keys typed meanwhile replay after it, on the
+// rows they were aimed at.
+func TestProjects_WritesHoldInput(t *testing.T) {
+	t.Run("duplicate", func(t *testing.T) {
+		w := newPJWorld(t)
+		h := w.harness("shop", 120, 36)
+		h.press("g", "p")
+		h.toRecent(w.dir("shop"))
+		h.press("D")
+		h.hold()
+		h.press("enter", "enter")
+		require.NotNil(t, h.m.form)
+		assert.True(t, h.m.form.busy, "the form waits for its write")
+		h.press("j")
+		assert.Equal(t, w.dir("shop"), h.m.pj.sel, "held")
+		h.release()
+		assert.Nil(t, h.m.form)
+		require.Equal(t, "shop-copy Checkout Copy", w.listed()[0])
+		assert.Equal(t, w.dir("shop"), h.m.pjProject().Path, "j replayed after the list reloaded: from the copy to the next row")
+	})
+	t.Run("rename another project", func(t *testing.T) {
+		w := newPJWorld(t)
+		h := w.harness("shop", 120, 36)
+		h.press("g", "p")
+		h.toRecent(w.dir("rooms"))
+		h.press("r", "ctrl+u")
+		h.typ("Suites")
+		h.hold()
+		h.press("enter", "]")
+		assert.Equal(t, pjOverview, h.m.pj.tab, "held")
+		h.release()
+		assert.Nil(t, h.m.form)
+		assert.Contains(t, w.listed(), "rooms Suites")
+		assert.Equal(t, pjActivity, h.m.pj.tab, "] replayed after the write")
+		assert.Empty(t, h.m.undo)
+	})
+	t.Run("archive twice", func(t *testing.T) {
+		w := newPJWorld(t)
+		h := w.harness("shop", 120, 36)
+		h.press("g", "p")
+		h.toRecent(w.dir("rooms"))
+		h.hold()
+		h.press("a", "a")
+		h.release()
+		assert.Contains(t, w.listed(), "rooms Rooms", "archived, then unarchived: in order, on the same row")
+		n := len(h.m.log)
+		require.GreaterOrEqual(t, n, 2)
+		assert.Equal(t, "domainforge project archive "+w.dir("rooms"), h.m.log[n-2].line)
+		assert.Equal(t, "domainforge project unarchive "+w.dir("rooms"), h.m.log[n-1].line)
+		h.press("a", "r")
+		assert.Nil(t, h.m.form, "an archived project is not renamed")
+		assert.Contains(t, h.m.toast, "archived")
+		h.press("]", "]", "e")
+		assert.Nil(t, h.m.form, "nor are its settings edited")
+	})
+	t.Run("delete: the dry run, then the form", func(t *testing.T) {
+		w := newPJWorld(t)
+		h := w.harness("shop", 120, 36)
+		pjDeleteChoice(w, h)
+		h.hold()
+		h.press("tab", "tab", "enter")
+		assert.Nil(t, h.m.form, "the count is on its way")
+		h.typ("Rooms")
+		h.release()
+		require.NotNil(t, h.m.form, "the typed confirmation opened")
+		assert.Equal(t, "Rooms", h.m.form.fields[0].in.String(), "the name typed ahead went to it")
+		_, err := os.Stat(filepath.Join(w.dir("rooms"), model.ProjectFile))
+		require.NoError(t, err, "nothing is deleted before enter")
+		h.press("enter")
+		_, err = os.Stat(filepath.Join(w.dir("rooms"), model.ProjectFile))
+		assert.ErrorIs(t, err, os.ErrNotExist)
+	})
+}

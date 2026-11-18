@@ -64,7 +64,8 @@ Codes in use:
 | Downloads | `download.failed`, `download.checksum` |
 | Project model | `model.*`, `ddd.*`, `glossary.*`, `req.*`, `meta.*`, `machine.*`, `rule.*`, `flow.*` and `apply.*`, plus `project.unreadable` and `project.write_failed`: listed in [project-format.md](project-format.md#validate) |
 | Machines, rules, flows | `model.bad_payload` (exit 2: a `--payload`, `--object` or `--event Name=…` payload that does not read, or is not a mapping), `model.too_large` (exit 2: a payload over 64 KiB, 1024 items in a list or mapping, or 32 levels; a simulation of more than 1000 events or ten seconds), `model.unknown_payload_key` (a warning: a payload key the object does not declare), `model.exists` (exit 5 from `rule add`, exit 1 from `apply`: a rule ID another object has), `rule.type_error` and `rule.test_failed` (exit 1 from `rule test`: the expression does not type-check or uses `replace`, `join`, `format` or `lists.range`; or a case is not what it expects, or a payload cannot be evaluated; data is null, the problems say which), `rule.type_error` from `rule check` (exit 0: a check reports, it does not fail; `data.valid` is false and `data.issues` lists each problem with its 1-based line and column, one error problem per issue; an expression over 4 KiB is `model.too_large`, exit 2, as is a guard over 4 KiB given to `machine transition add` or `edit`), `rule.test_failed`, `rule.type_error` and `rule.unchecked` from `rule report` (exit 0: it reports every case's result as data, `data.rules[].results` per case with its CEL error, one error problem per failing case and per type issue, a warning counting the cases its 30-second budget did not reach; a rule in prose only is `model.bad_value`, exit 2), `rule scaffold` (read-only; integer samples stay within ±2^53, with a note when bounds lie beyond it, and notes for a min above the max, a min_length over 4096 and an enum with no value of the field's type: `data.valid` and `data.invalid` samples, each with `result` pass, fail or error from the rule as it stands, `violates` naming the one constraint or required field the invalid one breaks; `invalid` is absent and `notes` says why when nothing is required or constrained; a rule that does not type-check is `rule.type_error`, exit 1; a sample over the payload limits `model.too_large`, exit 2), `rule link` and `rule unlink` (add or remove one requirement link of a rule; `model.not_found`, exit 3, for an unknown requirement or a link that is not there; `rule unlink` removes a link as written without resolving it, so a link to a requirement that is gone can be removed), `rule report` with more than one of `--rule`, `--object` and `--context` (`model.bad_value`, exit 2), `rule case add` and `rule case edit --name` with a name that is all digits (`model.invalid_name`, exit 2: a number names a case by its position), `rule case add --case` (several cases in one write, all or none; at most 64, `model.too_large`, exit 2), `machine.event_rejected`, `machine.event_unknown` and `machine.event_blocked` (info from `machine simulate`: an event no transition takes from the state; one that is no event object and fires nothing; one whose guards all fail or one of which cannot be evaluated). From `validate`: `machine.*`, `rule.*` and `flow.*`, listed in [project-format.md](project-format.md#validate); `rule.unchecked` (a warning) also counts the rule cases a validation did not run because its 30-second budget ran out, instead of failing them |
-| init | `project.exists` (exit 5), `init.bad_name`, `init.bad_template`, `init.bad_namespace`, `init.bad_version` (exit 2), `init.default_namespace` (info) |
+| init | `project.exists` (exit 5), `init.bad_name`, `init.bad_template` (the message lists the templates), `init.bad_namespace`, `init.bad_version` (exit 2), `init.default_namespace` (info), `projects.unreadable` (warning: the project was written but not added to the list of projects) |
+| Projects (CLI only) | `projects.unavailable` (exit 4: no list of projects here, the browser), `projects.unreadable` (warning on `project list`: the list file does not read, so it reads as empty; an error, exit 4 or 5, when it cannot be written or is a symbolic link), `projects.not_registered` (exit 3: `archive`/`unarchive` of a directory not in the list), `project.not_found` (exit 3: the directory does not open), `project.bad_dir` (exit 2), `project.exists` (exit 5: `duplicate` into a directory with a project), `project.bad_namespace`, `project.bad_version`, `model.nothing_to_change` (exit 2: `edit` with nothing given), `confirm.required` and `project.confirm_name` (exit 2: `delete` without `--yes`, or with a `--confirm-name` that is not the project's name), `project.foreign_files` and `project.linked_files` (exit 5: `delete` found files DomainForge did not write in `contexts/` or `gen/`, or a symbolic link among the project's paths; each is listed and nothing is removed) |
 | apply | `apply.no_document`, `apply.too_large` (exit 2), `apply.not_in_document` and `apply.id_in_use` (warnings) |
 | project restore | `project.bad_restore` (exit 2: the document does not read), `model.invalid` (exit 2: a path that is not a model file, or one named twice), `model.conflict` (exit 5: a file does not hold the bytes the document says it holds now, or the restored files would not load or would gain a structural problem; nothing is written), `confirm.required` (exit 2: without `--yes`) |
 | Edits (CRUD) | `model.not_found` (exit 3: a reference names nothing), `model.ambiguous` (exit 2: it names several; the message lists them, the hint says how to narrow it), `model.exists` (exit 5: an add of an element that is there; `--if-not-exists` accepts it), `model.duplicate_name` (exit 5 from a rename or move onto a taken name; exit 1 from `apply`), `confirm.required` (exit 2: a removal without `yes`; see below), `model.bad_reference`, `model.bad_value`, `model.nothing_to_change`, `model.invalid_type` (exit 2: bad arguments) |
@@ -359,6 +360,72 @@ Unlinking a requirement asks first.
 Undo and redo (`u`, `ctrl+r`) restore the bytes a model write replaced
 through `project restore`, logged as `(undo: restore N files: …)`; they
 cover model files only, not generated ones.
+The Projects workspace lists the list of projects (`project list`) with a
+problem badge per visible row (`project show DIR`, one at a time, never
+logged) and, for the selected project, its git state and log; templates
+come from the binary. Its changes are the project commands, logged: `n`
+is `init … --project DIR` then `project open DIR`, `D` `project
+duplicate`, `r` and Settings' `e` `project edit` (with `--project DIR` for
+a project other than the open one; such a write is never on the undo
+stack), `a` `project archive|unarchive`, `d` `project forget` or a dry run
+of `project delete` then `project delete DIR --confirm-name NAME --yes`,
+`x` `project forget`. Opening a project switches the whole session to it
+(its files, git, a fresh undo history) and records it with `project open`.
+An archived project opens read-only: every write to it is refused in the
+TUI (`tui.read_only`), as are `$EDITOR` and the commit.
+
+### Projects
+
+The project commands (CLI only; `project restore` above is the TUI's undo)
+manage projects as a whole. The **list of projects** is user data, not
+config: `projects.json` in the data directory (`$XDG_DATA_HOME/domainforge`,
+`~/Library/Application Support/domainforge` on macOS), each entry an
+absolute, clean `path`, the `name` last seen, `last_opened` (RFC 3339) and
+`archived`. At most 200 entries are kept (the least recently opened go).
+It is written as a temporary file (created exclusively, mode 0600) renamed
+over the list, never through a symbolic link. A list that does not read
+(corrupt, over 1 MiB, a link) is a `projects.unreadable` warning and reads
+as empty; it is left alone until the list next changes, which first keeps
+it as `projects.json.unreadable`.
+
+- `project list` lists the entries, newest first, each with `exists`
+  (the directory still holds a `domainforge.yaml`: a stat, never a load).
+- `project show [DIR]` (the project here by default) summarises one
+  project: name, namespace, pinned release, element `counts`, validate's
+  `problems` by severity, the last `generation` (`gen/.manifest`'s files and
+  its modification time; null when there is none), the `generators` and
+  whether `gen all` runs them, and its entry in the list.
+- `project open DIR` adds it to the list as opened now (what `init` and
+  the TUI do); `project archive|unarchive DIR` set `archived` (the TUI opens
+  an archived project read-only); `project forget DIR` removes the entry,
+  never the files. Each takes `--dry-run` and reports `registered`,
+  `archived` and whether the list `changed`.
+- `project edit [--name] [--namespace] [--schemaorg-version] [--dry-run]`
+  changes the project's settings through the edit path (an edit result);
+  a new namespace rewrites every meta URI's authority and keeps every
+  identity.
+- `project duplicate SRC DEST [--name NAME] [--dry-run]` copies SRC's model
+  into a new project in DEST (made if missing; it must hold no project),
+  named NAME (default: SRC's name and Copy) with the namespace
+  `com.example.<name in kebab-case>` and SRC's pinned release, as one write:
+  `export`, every identity stripped, `init` and `apply` in memory. The copy
+  gets new identities (rule IDs and requirement IDs stay); generated files
+  are never copied. DEST is added to the list.
+- `project delete DIR --yes --confirm-name NAME [--dry-run]` removes only
+  DomainForge's own files: those `validate` reads (`domainforge.yaml`, the
+  glossary, the requirements, `contexts/**`), `gen/.manifest` and the
+  files under `gen/` it lists; then the directories left empty.
+  `domainforge.yaml` that holds other settings keeps them (only `project:`,
+  `meta:` and `gen:` go). Anything else in `contexts/` or `gen/` refuses it
+  (`project.foreign_files`), as does a symbolic link at any of those paths
+  (`project.linked_files`) and a project that does not load. The name must
+  be the project's (`project.confirm_name`). The entry leaves the list
+  (`forgotten`). The dry run lists every file and directory it would
+  remove.
+
+`init --template NAME` starts a project from an embedded template: `blank`
+(the default), `crud`, `commerce` (the checkout example), `booking` and
+`event-sourced` ([project-format.md](project-format.md#templates)).
 
 ### project restore
 

@@ -1,0 +1,24 @@
+ DomainForge · no project · main ●                                     ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Recent projec…─ 1/3 ╮╭──────────────────────────────────────────────────╮
+│▸ Checkout        ✓ 2d ago││ Commerce  --template commerce                    │
+│  Rooms ~/rooms   ✓ 2d ago││ The checkout example: orders, their lines and    │
+│  Old ~/old       archived││ payments                                         │
+╰──────────────────────────╯│                                                  │
+╭─ [2] Templates ───── 3/5 ╮│ Contains                                         │
+│  Blank  An empty project…││  · contexts Ordering and Payments                │
+│  CRUD service  One conte…││  · aggregates Order, Customer and Payment        │
+│▸ Commerce  The checkout …││  · an order lifecycle with a guard, two rules    │
+│  Booking  Resources and …││    with tests                                    │
+│  Event-sourced  An aggre…││  · flow PlaceOrder                               │
+│                          ││  · 3 glossary terms, 2 requirements              │
+│                          ││                                                  │
+│                          ││ enter or n: a new project from it — validates an…│
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   enter new from template  n new project  j/k move              ? help 

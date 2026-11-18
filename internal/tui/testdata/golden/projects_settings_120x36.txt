@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Recent projects ───────────── 1/3 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Checkout · ~/shop             ✓ 2d ago││ Checkout  ~/shop                                                           │
+│  Rooms ~/rooms                 ✓ 2d ago││ open now · g d goes to Domain                                              │
+│  Old ~/old                     archived││  Overview   Activity   Settings                                            │
+│                                        ││────────────────────────────────────────────────────────────────────────────│
+│                                        ││ Name         Checkout                                                      │
+│                                        ││ Namespace    com.example.checkout                                          │
+│                                        ││ Schema.org   30.1                                                          │
+│                                        ││ Generators   ✓ openapi  ✓ jsonschema                                       │
+│                                        ││                                                                            │
+│                                        ││ e edits name, namespace and schema.org (project edit); a new namespace     │
+│                                        ││ rewrites every meta URI. Generators are switched in Generate (g o).        │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Templates ─────────────────── 1/5 ╮│                                                                            │
+│▸ Blank  An empty project: no contexts,…││                                                                            │
+│  CRUD service  One context with one ag…││                                                                            │
+│  Commerce  The checkout example: order…││                                                                            │
+│  Booking  Resources and the bookings m…││                                                                            │
+│  Event-sourced  An aggregate whose lif…││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   o open  n new  D duplicate  r rename  a archive  d delete  x remove from list  [ ] tabs  : palette    ? help 

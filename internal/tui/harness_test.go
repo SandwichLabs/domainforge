@@ -294,7 +294,15 @@ func copyDir(t *testing.T, src, dst string) {
 		if err != nil {
 			return err
 		}
-		return os.WriteFile(target, b, 0o644)
+		if err := os.WriteFile(target, b, 0o644); err != nil {
+			return err
+		}
+		if filepath.ToSlash(rel) == "gen/.manifest" {
+			// Projects shows when the project was last generated.
+			at := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
+			return os.Chtimes(target, at, at)
+		}
+		return nil
 	})
 	require.NoError(t, err)
 }
