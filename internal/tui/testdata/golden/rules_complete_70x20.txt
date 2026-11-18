@@ -12,7 +12,7 @@
 │ Message     Every line is priced in the order's currency.          │
 │ Severity    warning                                                │
 │                                                                    │
-│ the expression is checked as you type · ↑↓ completes a field · emp…│
+│ the expression is checked as you type · ↑↓ picks a completion · em…│
 │                                                                    │
 │                                                                    │
 │                                                                    │

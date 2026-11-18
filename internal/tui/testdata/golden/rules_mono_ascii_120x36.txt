@@ -12,7 +12,7 @@
 |  + OrderLine.quantity q... error field || Message    Every line is priced in the order's currency.                   |
 |  ~ R-001 Order total.... error 2 cases || Severity   warning                                                         |
 |> ~ R-002 Order li... warning 2 cases x || Satisfies  (none: L links one)                                             |
-|  ~ Placed:PaymentReceived:Paid Ord...  || Cases      2 cases                                                         |
+|  ~ Placed:PaymentReceived:Pai... error || Cases      2 cases                                                         |
 |                                        ||                                                                            |
 |                                        || e edits (the expression is checked as you type; up/down completes a field) |
 |                                        ||                                                                            |

@@ -692,12 +692,12 @@ func (m *Model) rulesWSCommands() []palCmd {
 	case inTab(rtTests) && r != nil && r.kind == rkRule:
 		add("Add a test case to "+r.rule.ID, "n", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Payload: "{…}", Expect: "pass"}))
 		if rw.caseRow < len(r.rule.Tests) {
-			ref := caseRef(r.rule.Tests[rw.caseRow], rw.caseRow)
-			add("Edit case "+ref+" of "+r.rule.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.rule.ID, Case: ref, Payload: strPtr("{…}")}))
-			add("Remove case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
-		}
-		if sc := m.scaffoldShown(); sc != nil && sc.out != nil {
-			add("Add the scaffolded cases to "+r.rule.ID, "a", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Payload: "{…}", Expect: "pass", Name: sc.out.Valid.Name}))
+			// Left out when the number would name another case (the keys
+			// refuse it too).
+			if ref, _, ok := caseRefOf(r.rule.Tests, rw.caseRow); ok {
+				add("Edit case "+ref+" of "+r.rule.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.rule.ID, Case: ref, Payload: strPtr("{…}")}))
+				add("Remove case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
+			}
 		}
 	case inTab(rtLinks) && r != nil && r.kind == rkRule:
 		add("Link "+r.rule.ID+" to a requirement", "L", cli("rule.link", core.RuleLinkIn{Rule: r.rule.ID, ID: "REQ-nnn"}))
@@ -711,6 +711,10 @@ func (m *Model) rulesWSCommands() []palCmd {
 			obj = s.ref()
 		}
 		add("Add a rule", "n", cli("rule.add", core.RuleAddIn{Object: obj, Expression: "<CEL>"}))
+	}
+	if sc := m.scaffoldShown(); r != nil && sc != nil && sc.out != nil {
+		// a works wherever the proposal is shown, whatever the focus.
+		add("Add the scaffolded cases to "+r.rule.ID, "a", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Case: []string{"{…}"}}))
 	}
 	add("Run every rule's tests", "T", cli("rule.report", core.RuleReportIn{}))
 	if rw.focus == rProblems {

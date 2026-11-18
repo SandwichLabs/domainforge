@@ -7,10 +7,10 @@
 │  Payments              0 ││──────────────────────────────────────────────────│
 ╰──────────────────────────╯│ Constraints of Ordering.OrderLine.quantity (read…│
 ╭─ [2] Rules · Order…─ 1/4 ╮│   min 1                                          │
-│▸ ✓ OrderLine.quantity …  ││   max 99                                         │
+│▸ ✓ OrderLine.qua…  error ││   max 99                                         │
 │  ~ R-001 Order to… error ││                                                  │
 │  ~ R-002 Order … warning ││ Type       integer                               │
-│  ~ Placed:PaymentRecei…  ││                                                  │
+│  ~ Placed:Paymen…  error ││                                                  │
 │                          ││ Edit them in Domain › Fields: o opens the field …│
 │                          ││                                                  │
 │                          ││                                                  │

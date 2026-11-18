@@ -1384,6 +1384,7 @@ func argsRuleCaseAdd(in core.RuleCaseAddIn) []string {
 	b.str("payload", in.Payload)
 	b.str("expect", in.Expect)
 	b.str("name", in.Name)
+	b.list("case", in.Case, false)
 	b.boolean("if-not-exists", in.IfNotExists)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()

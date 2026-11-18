@@ -20,6 +20,7 @@ package tui
 // the palette and the keys always name one rule.
 
 import (
+	"encoding/json"
 	"slices"
 	"strconv"
 	"strings"
@@ -171,6 +172,12 @@ func hasConstraints(f *model.DocField) bool {
 
 // constraintWords is a field's constraints: min 1, max 99.
 func constraintWords(f *model.DocField) string {
+	return f.Name + ": " + strings.Join(constraintParts(f), ", ")
+}
+
+// constraintParts are a field's constraints, one each (a pattern may hold
+// ", " itself, so the parts are never split back out of the words).
+func constraintParts(f *model.DocField) []string {
 	var parts []string
 	if f.Min != nil {
 		parts = append(parts, "min "+num(*f.Min))
@@ -190,7 +197,7 @@ func constraintWords(f *model.DocField) string {
 	if x := deref(f.Format); x != "" {
 		parts = append(parts, "format "+x)
 	}
-	return f.Name + ": " + strings.Join(parts, ", ")
+	return parts
 }
 
 func num(v float64) string { return strconv.FormatFloat(v, 'f', -1, 64) }
@@ -254,6 +261,7 @@ func (e setEntry) rules() []ruleEntry {
 type rulesWS struct {
 	focus, last int
 	cur         [numRulePanels]int
+	filter      [numRulePanels]string // / narrows [1] and [2]
 	sel         [numRulePanels]selection
 	tab         int
 	scroll      int
@@ -265,6 +273,8 @@ type rulesWS struct {
 	linkSel string
 	out     domainTrace // the Output tab's gen locate of the rule
 	scaf    scaffoldRun
+	// scafFull shows the proposal's samples in full (v), not one line each.
+	scafFull bool
 }
 
 // scaffoldRun is S's proposal for one rule, for the snapshot it ran on.
@@ -275,42 +285,231 @@ type scaffoldRun struct {
 	err       []contract.Problem
 }
 
-// rwSets lists the rule sets: each context, then each of its objects that
-// has a rule, a constrained field or a guard.
-func (m *Model) rwSets() []setEntry {
-	var out []setEntry
-	for _, c := range m.snap.doc.Contexts {
-		out = append(out, setEntry{c: c})
-		for _, o := range c.Objects {
-			if len(objectRules(c, o)) > 0 {
-				out = append(out, setEntry{c: c, o: o})
+// rulesIndex is what Rules draws from one snapshot, built once per
+// snapshot (onSnapshot, else on first use): the sets with their entries,
+// [3]'s problems, and every problem by its element (URI fragment, else
+// the location's element), so neither a frame nor a key scans the
+// problems or the model again. It is never changed after it is built, so
+// View's copy of the Model shares it.
+type rulesIndex struct {
+	gen, nprob int
+	sets       []setEntry
+	setRules   [][]ruleEntry
+	setSels    []selection
+	ruleSels   [][]selection
+	setErr     []bool // an error about one of the set's entries
+	problems   []contract.Problem
+	probSels   []selection
+	byFrag     map[string][]contract.Problem // errors, then warnings
+	byLoc      map[string][]contract.Problem // problems without a URI, by location element
+	entryFrag  map[string]ruleEntry
+	entryLoc   map[string]ruleEntry
+}
+
+// ruleIdx is the index of the snapshot shown, built when it is missing or
+// stale (a test that adds problems by hand).
+func (m *Model) ruleIdx() *rulesIndex {
+	if x := m.rwIdx; x != nil && x.gen == m.snap.gen && x.nprob == len(m.snap.problems) {
+		return x
+	}
+	m.rwIdx = m.buildRulesIndex()
+	return m.rwIdx
+}
+
+// buildRulesIndex indexes the snapshot: one pass over the model and one
+// over the problems (counted in probScans, which tests bound).
+func (m *Model) buildRulesIndex() *rulesIndex {
+	x := &rulesIndex{gen: m.snap.gen, nprob: len(m.snap.problems), byFrag: map[string][]contract.Problem{},
+		byLoc: map[string][]contract.Problem{}, entryFrag: map[string]ruleEntry{}, entryLoc: map[string]ruleEntry{}}
+	m.probScans += len(m.snap.problems)
+	x.indexProblems(m.snap.problems)
+	add := func(s setEntry, rules []ruleEntry) {
+		x.sets = append(x.sets, s)
+		x.setRules = append(x.setRules, rules)
+		x.setSels = append(x.setSels, s.sel())
+		sels := make([]selection, len(rules))
+		bad := false
+		for i, e := range rules {
+			sels[i] = e.sel()
+			for _, p := range x.entryProblems(e) {
+				bad = bad || p.Severity == contract.SeverityError
 			}
 		}
+		x.ruleSels = append(x.ruleSels, sels)
+		x.setErr = append(x.setErr, bad)
+	}
+	for _, c := range m.snap.doc.Contexts {
+		var all []ruleEntry
+		var objs []setEntry
+		var objRules [][]ruleEntry
+		for _, o := range c.Objects {
+			rs := objectRules(c, o)
+			if len(rs) == 0 {
+				continue
+			}
+			for _, e := range rs {
+				if f := fragment(e.meta()); f != "" {
+					if _, dup := x.entryFrag[f]; !dup {
+						x.entryFrag[f] = e
+					}
+				}
+				if _, dup := x.entryLoc[e.locName()]; !dup {
+					x.entryLoc[e.locName()] = e
+				}
+			}
+			all = append(all, rs...)
+			objs = append(objs, setEntry{c: c, o: o})
+			objRules = append(objRules, rs)
+		}
+		add(setEntry{c: c}, all)
+		for i, s := range objs {
+			add(s, objRules[i])
+		}
+	}
+	return x
+}
+
+// indexProblems files the problems: [3]'s (rule findings, errors first),
+// and every error and warning by its element's fragment, else (no URI) by
+// its location's element, errors first.
+func (x *rulesIndex) indexProblems(problems []contract.Problem) {
+	var warnFrag, warnLoc map[string][]contract.Problem = map[string][]contract.Problem{}, map[string][]contract.Problem{}
+	var errs, rest []contract.Problem
+	for _, p := range problems {
+		if isRuleProblem(p) {
+			if p.Severity == contract.SeverityError {
+				errs = append(errs, p)
+			} else {
+				rest = append(rest, p)
+			}
+		}
+		if p.Severity != contract.SeverityError && p.Severity != contract.SeverityWarning {
+			continue
+		}
+		into, warn := x.byFrag, warnFrag
+		key := model.Fragment(p.URI)
+		if key == "" {
+			if p.URI != "" {
+				continue
+			}
+			into, warn, key = x.byLoc, warnLoc, locElement(p.Location)
+			if key == "" {
+				continue
+			}
+		}
+		if p.Severity == contract.SeverityError {
+			into[key] = append(into[key], p)
+		} else {
+			warn[key] = append(warn[key], p)
+		}
+	}
+	for k, ws := range warnFrag {
+		x.byFrag[k] = append(x.byFrag[k], ws...)
+	}
+	for k, ws := range warnLoc {
+		x.byLoc[k] = append(x.byLoc[k], ws...)
+	}
+	for k, ps := range x.byFrag {
+		x.byFrag[k] = slices.Clip(ps) // a caller's append copies, never writes here
+	}
+	for k, ps := range x.byLoc {
+		x.byLoc[k] = slices.Clip(ps)
+	}
+	x.problems = slices.Clip(append(errs, rest...))
+	for _, q := range x.problems {
+		x.probSels = append(x.probSels, selection{name: probKey(q)})
+	}
+}
+
+// entryProblems are the problems about e (errors first): by its identity,
+// else by its location's element.
+func (x *rulesIndex) entryProblems(e ruleEntry) []contract.Problem {
+	if f := fragment(e.meta()); f != "" {
+		return x.byFrag[f]
+	}
+	return x.byLoc[e.locName()]
+}
+
+// rwSetIDs are the indexes (into the index's sets) of [1]'s rows: every
+// set, or those matching [1]'s filter.
+func (m *Model) rwSetIDs() []int {
+	x := m.ruleIdx()
+	q := strings.ToLower(m.rw.filter[rSets])
+	ids := make([]int, 0, len(x.sets))
+	for i, s := range x.sets {
+		if q == "" || strings.Contains(strings.ToLower(s.ref()), q) {
+			ids = append(ids, i)
+		}
+	}
+	return ids
+}
+
+// rwSetAt is the index's set under [1]'s cursor, or -1.
+func (m *Model) rwSetAt() int {
+	ids := m.rwSetIDs()
+	if i := m.rw.cur[rSets]; i >= 0 && i < len(ids) {
+		return ids[i]
+	}
+	return -1
+}
+
+// rwSets lists [1]'s rule sets: each context, then each of its objects
+// that has a rule, a constrained field or a guard (those matching the
+// filter, if any).
+func (m *Model) rwSets() []setEntry {
+	x := m.ruleIdx()
+	var out []setEntry
+	for _, i := range m.rwSetIDs() {
+		out = append(out, x.sets[i])
 	}
 	return out
 }
 
 func (m *Model) rwSet() *setEntry {
-	ss := m.rwSets()
-	if i := m.rw.cur[rSets]; i >= 0 && i < len(ss) {
-		return &ss[i]
+	if i := m.rwSetAt(); i >= 0 {
+		return &m.ruleIdx().sets[i]
 	}
 	return nil
 }
 
-// rwRules are the focused set's entries.
-func (m *Model) rwRules() []ruleEntry {
-	if s := m.rwSet(); s != nil {
-		return s.rules()
+// rwRuleIDs are the indexes (into the set's entries) of [2]'s rows.
+func (m *Model) rwRuleIDs() []int {
+	x, si := m.ruleIdx(), m.rwSetAt()
+	if si < 0 {
+		return nil
 	}
-	return nil
+	q := strings.ToLower(m.rw.filter[rRules])
+	ids := make([]int, 0, len(x.setRules[si]))
+	for i, e := range x.setRules[si] {
+		if q == "" || strings.Contains(strings.ToLower(e.id()+" "+e.summary()), q) {
+			ids = append(ids, i)
+		}
+	}
+	return ids
+}
+
+// rwRules are the focused set's entries ([2]'s rows).
+func (m *Model) rwRules() []ruleEntry {
+	x, si := m.ruleIdx(), m.rwSetAt()
+	if si < 0 {
+		return nil
+	}
+	if m.rw.filter[rRules] == "" {
+		return x.setRules[si]
+	}
+	var out []ruleEntry
+	for _, i := range m.rwRuleIDs() {
+		out = append(out, x.setRules[si][i])
+	}
+	return out
 }
 
 // rwRule is what the verbs act on: the entry under [2]'s cursor.
 func (m *Model) rwRule() *ruleEntry {
 	rs := m.rwRules()
 	if i := m.rw.cur[rRules]; i >= 0 && i < len(rs) {
-		return &rs[i]
+		e := rs[i]
+		return &e
 	}
 	return nil
 }
@@ -323,41 +522,81 @@ func isRuleProblem(p contract.Problem) bool {
 }
 
 // rwProblems are [3]'s problems: validate's rule findings, errors first.
-func (m *Model) rwProblems() []contract.Problem {
-	var errs, rest []contract.Problem
-	for _, p := range m.snap.problems {
-		if !isRuleProblem(p) {
-			continue
-		}
-		if p.Severity == contract.SeverityError {
-			errs = append(errs, p)
-		} else {
-			rest = append(rest, p)
-		}
-	}
-	return append(errs, rest...)
-}
+func (m *Model) rwProblems() []contract.Problem { return m.ruleIdx().problems }
 
 func probKey(p contract.Problem) string { return p.Code + "\x00" + p.URI + "\x00" + p.Message }
 
 // rwItems are a panel's items as selections, in order.
 func (m *Model) rwItems(p int) []selection {
-	var out []selection
+	x := m.ruleIdx()
 	switch p {
 	case rSets:
-		for _, s := range m.rwSets() {
-			out = append(out, s.sel())
+		if m.rw.filter[rSets] == "" {
+			return x.setSels
 		}
+		var out []selection
+		for _, i := range m.rwSetIDs() {
+			out = append(out, x.setSels[i])
+		}
+		return out
 	case rRules:
-		for _, r := range m.rwRules() {
-			out = append(out, r.sel())
+		si := m.rwSetAt()
+		if si < 0 {
+			return nil
 		}
+		if m.rw.filter[rRules] == "" {
+			return x.ruleSels[si]
+		}
+		var out []selection
+		for _, i := range m.rwRuleIDs() {
+			out = append(out, x.ruleSels[si][i])
+		}
+		return out
 	case rProblems:
-		for _, q := range m.rwProblems() {
-			out = append(out, selection{name: probKey(q)})
-		}
+		return x.probSels
 	}
-	return out
+	return nil
+}
+
+// rulesFilterKey edits the focused list's filter (/): typing narrows it,
+// enter keeps it, esc clears it; the cursor goes to the first match.
+func (m *Model) rulesFilterKey(k tea.KeyPressMsg) tea.Cmd {
+	rw := &m.rw
+	p := rw.focus
+	if p != rSets && p != rRules {
+		m.filtering = false
+		return nil
+	}
+	switch k.String() {
+	case "esc":
+		rw.filter[p], m.filtering = "", false
+	case "enter":
+		m.filtering = false
+		return nil
+	case "backspace":
+		if r := []rune(rw.filter[p]); len(r) > 0 {
+			rw.filter[p] = string(r[:len(r)-1])
+		}
+	case "up", "down":
+		m.filtering = false
+		return m.rulesWSKey(k)
+	default:
+		if k.Text == "" || k.Mod&(tea.ModCtrl|tea.ModAlt) != 0 {
+			return nil
+		}
+		rw.filter[p] += k.Text
+	}
+	rw.cur[p] = 0
+	if p == rSets {
+		rw.cur[rRules] = 0
+	}
+	was := rw.sel[rRules]
+	m.syncRules()
+	if rw.sel[rRules] != was {
+		rw.caseRow, rw.linkRow, rw.scroll = 0, 0, 0
+		m.syncRuleTabs()
+	}
+	return nil
 }
 
 // syncRules records the items under the cursors (sets first: [2] is the
@@ -397,9 +636,9 @@ func (m *Model) restoreRules() {
 			rw.linkRow = i
 		}
 	}
-	if rw.focus == rProblems {
-		m.rwFollowProblem()
-	}
+	// [3]'s cursor is followed only when it moves or [3] is focused, not
+	// on a reload: [2] stays where the write put it (a fixed problem is
+	// gone, and [3]'s cursor slides onto another rule's).
 	m.syncRuleTabs()
 }
 
@@ -518,18 +757,14 @@ func (e ruleEntry) locName() string {
 // ruleOfProblem finds the entry a problem is about: by its URI's
 // identity, else by the element its location names.
 func (m *Model) ruleOfProblem(p contract.Problem) (ruleEntry, bool) {
-	frag, elem := model.Fragment(p.URI), locElement(p.Location)
-	if frag == "" && elem == "" {
-		return ruleEntry{}, false
+	x := m.ruleIdx()
+	if frag := model.Fragment(p.URI); frag != "" {
+		e, ok := x.entryFrag[frag]
+		return e, ok
 	}
-	for _, c := range m.snap.doc.Contexts {
-		for _, o := range c.Objects {
-			for _, e := range objectRules(c, o) {
-				if f := fragment(e.meta()); (frag != "" && f == frag) || (frag == "" && elem != "" && e.locName() == elem) {
-					return e, true
-				}
-			}
-		}
+	if elem := locElement(p.Location); elem != "" {
+		e, ok := x.entryLoc[elem]
+		return e, ok
 	}
 	return ruleEntry{}, false
 }
@@ -537,22 +772,7 @@ func (m *Model) ruleOfProblem(p contract.Problem) (ruleEntry, bool) {
 // entryProblems are validate's problems about e (errors first): by its
 // identity, else by its location's element.
 func (m *Model) entryProblems(e ruleEntry) []contract.Problem {
-	if ps := m.elemProblems(e.meta()); len(ps) > 0 || fragment(e.meta()) != "" {
-		return ps
-	}
-	var errs, warns []contract.Problem
-	for _, p := range m.snap.problems {
-		if p.URI != "" || locElement(p.Location) != e.locName() {
-			continue
-		}
-		switch p.Severity {
-		case contract.SeverityError:
-			errs = append(errs, p)
-		case contract.SeverityWarning:
-			warns = append(warns, p)
-		}
-	}
-	return append(errs, warns...)
+	return m.ruleIdx().entryProblems(e)
 }
 
 // rwSelectProblem selects the entry p is about (its object's set and its
@@ -687,6 +907,13 @@ func (m *Model) rulesWSKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.rwScaffold()
 	case "a":
 		return m.rwAccept()
+	case "v":
+		if sc := m.scaffoldShown(); sc != nil && sc.out != nil {
+			m.rw.scafFull = !m.rw.scafFull
+			m.rw.tab = rtTests
+			return nil
+		}
+		return m.say("v shows a proposal's samples in full: S proposes them first")
 	case "L":
 		return m.rwLink()
 	case "o":
@@ -699,7 +926,10 @@ func (m *Model) rulesWSKey(k tea.KeyPressMsg) tea.Cmd {
 	case ".":
 		return m.rwQuickFix()
 	case "/":
-		return m.say("The Rules lists have no filter yet: : (the palette) finds any element")
+		if rw.focus != rSets && rw.focus != rRules {
+			return m.say("/ filters [1] Rule sets and [2] Rules")
+		}
+		m.filtering = true
 	}
 	return nil
 }
@@ -727,10 +957,16 @@ func (m *Model) rulesMainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			if rw.caseRow >= len(tests) {
 				return m.caseForm(r.rule.ID, objRef(r.c, r.o), nil, -1, m.rwSelectRule()), true
 			}
+			if _, why, ok := caseRefOf(tests, rw.caseRow); !ok {
+				return m.say(why), true
+			}
 			return m.caseForm(r.rule.ID, objRef(r.c, r.o), tests[rw.caseRow], rw.caseRow, m.rwSelectRule()), true
 		case "d":
 			if rw.caseRow >= len(tests) {
 				return m.say("Select a case: d removes it"), true
+			}
+			if _, why, ok := caseRefOf(tests, rw.caseRow); !ok {
+				return m.say(why), true
 			}
 			return m.removeCase(r.rule.ID, tests[rw.caseRow], rw.caseRow), true
 		}
@@ -858,34 +1094,68 @@ func (m *Model) scaffoldShown() *scaffoldRun {
 	return sc
 }
 
+// offer is how a scaffolded sample is offered as a case: ticked by
+// default only when the rule does what the sample is for (passes the
+// valid one, fails the invalid one), and why not otherwise. The proposal
+// lines and the accept form both say it.
+func offer(s core.ScaffoldSample, invalid bool) (tick bool, why string) {
+	switch {
+	case s.Result == model.ResultError:
+		return false, "the rule cannot evaluate it"
+	case invalid && s.Result == model.ResultPass:
+		return false, "the rule does not catch this"
+	case !invalid && s.Result == model.ResultFail:
+		return true, "the rule fails a sample its types allow"
+	}
+	return true, ""
+}
+
 // rwAccept is a: the scaffolded samples as new cases. A form lists both
-// with the expectation the rule's outcome prefills (an outcome that is an
-// evaluation error is no expectation: that sample starts unticked); enter
-// adds the ticked ones, one rule case add each.
+// with the expectation the rule's outcome prefills; a sample the rule
+// does not treat as its kind (an invalid one that passes, one it cannot
+// evaluate) starts unticked, saying why. enter adds the ticked ones in one
+// rule case add, so they all go in or none does.
 func (m *Model) rwAccept() tea.Cmd {
 	sc := m.scaffoldShown()
 	switch {
 	case sc == nil:
 		return m.say("S proposes test cases first; a accepts them")
+	case sc.busy:
+		return nil // waits (rulesWait); not reached
 	case sc.out == nil:
-		return m.say("The proposal did not run: S again")
+		why := "the proposal did not run"
+		if len(sc.err) > 0 {
+			why = oneLine(sc.err[0].Message)
+		}
+		if hasCode(sc.err, model.CodeRuleTypeError) {
+			return m.say("Nothing to accept: " + sc.id + " does not type-check (" + why + "); fix the rule first (e), then S")
+		}
+		return m.say("Nothing to accept: " + why + "; S again")
 	}
 	id, out := sc.id, *sc.out
 	type cand struct {
 		s  core.ScaffoldSample
 		ok bool
 	}
-	cands := []cand{{out.Valid, out.Valid.Result != model.ResultError}}
+	tick, why := offer(out.Valid, false)
+	cands := []cand{{out.Valid, tick}}
+	whys := []string{why}
 	if out.Invalid != nil {
-		cands = append(cands, cand{*out.Invalid, out.Invalid.Result != model.ResultError})
+		tick, why := offer(*out.Invalid, true)
+		cands = append(cands, cand{*out.Invalid, tick})
+		whys = append(whys, why)
 	}
 	var fields []*formField
-	for _, c := range cands {
+	for i, c := range cands {
 		expect := c.s.Result
 		if expect == model.ResultError {
 			expect = model.ResultFail
 		}
-		fields = append(fields, &formField{label: "Add " + c.s.Name, toggle: true, on: c.ok},
+		label := "Add " + c.s.Name
+		if whys[i] != "" {
+			label += " (" + whys[i] + ")"
+		}
+		fields = append(fields, &formField{label: label, toggle: true, on: c.ok},
 			choiceField("expects", model.RuleExpectations(), expect))
 	}
 	stamp := sc.stamp
@@ -896,33 +1166,57 @@ func (m *Model) rwAccept() tea.Cmd {
 				m.closeFormNow()
 				return m.say("The project changed since the proposal: S again")
 			}
-			var adds []core.RuleCaseAddIn
+			var adds []string
 			for i, c := range cands {
 				if v[2*i] == "true" {
-					adds = append(adds, core.RuleCaseAddIn{Rule: id, Name: c.s.Name, Payload: payloadText(c.s.Payload), Expect: v[2*i+1]})
+					adds = append(adds, caseJSON(c.s.Name, v[2*i+1], c.s.Payload))
 				}
 			}
 			if len(adds) == 0 {
 				m.closeFormNow()
 				return m.say("Nothing ticked: no case added")
 			}
-			return m.addCases(id, adds, 0)
+			return m.addCases(id, adds)
 		}}
 	return nil
 }
 
-// addCases adds cases one rule case add after another: each starts from
-// the previous one's result, so the busy rule holds input through the
-// chain (accept all).
-func (m *Model) addCases(id string, adds []core.RuleCaseAddIn, i int) tea.Cmd {
-	last := i == len(adds)-1
-	return runOp(m, core.RuleCaseAdd(), adds[i], opSpec[core.EditOut]{
+// caseJSON is one case as rule case add --case takes it.
+func caseJSON(name, expect string, payload map[string]any) string {
+	b, err := json.Marshal(struct {
+		Name    string         `json:"name"`
+		Expect  string         `json:"expect"`
+		Payload map[string]any `json:"payload"`
+	}{name, expect, payloadOrEmpty(payload)})
+	if err != nil {
+		return `{"name": ` + strconv.Quote(name) + `, "expect": ` + strconv.Quote(expect) + `}`
+	}
+	return string(b)
+}
+
+func payloadOrEmpty(p map[string]any) map[string]any {
+	if p == nil {
+		return map[string]any{}
+	}
+	return p
+}
+
+// addCases adds the accepted cases in one rule case add (one write, one
+// log line, one undo step: all or none); the Tests cursor goes to the
+// first of them.
+func (m *Model) addCases(id string, adds []string) tea.Cmd {
+	first := -1
+	if r := m.rwRule(); r != nil && r.kind == rkRule && r.rule.ID == id {
+		first = len(r.rule.Tests)
+	}
+	return runOp(m, core.RuleCaseAdd(), core.RuleCaseAddIn{Rule: id, Case: adds}, opSpec[core.EditOut]{
 		then: func(m *Model, out core.EditOut) tea.Cmd {
-			if !last {
-				return m.addCases(id, adds, i+1)
-			}
 			m.rw.scaf = scaffoldRun{}
-			return m.edited("Added "+plainCount(len(adds), "scaffolded case")+" to "+id, nil)(m, out)
+			return m.edited("Added "+plainCount(len(adds), "scaffolded case")+" to "+id, func(m *Model) {
+				if first >= 0 {
+					m.rw.caseRow, m.rw.caseSel = first, ""
+				}
+			})(m, out)
 		},
 		fail: formFail,
 	})
@@ -959,16 +1253,124 @@ func (m *Model) rwLink() tea.Cmd {
 	return nil
 }
 
-// rwUnlink is d in the Links tab: the link under the cursor.
+// rwUnlink is d in the Links tab: the link under the cursor, after a
+// confirm naming it (Cancel is the default). The rule and requirement are
+// captured now: a confirm never acts on another row.
 func (m *Model) rwUnlink() tea.Cmd {
 	r := m.rwRule()
 	if r == nil || r.kind != rkRule || m.rw.linkRow >= len(r.rule.Requirements) {
 		return m.say("Select a link: d removes it")
 	}
 	id, req := r.rule.ID, r.rule.Requirements[m.rw.linkRow]
-	return runOp(m, core.RuleUnlink(), core.RuleLinkIn{Rule: id, ID: req}, opSpec[core.EditOut]{
-		then: m.edited("Unlinked "+id+" from "+req, nil),
-	})
+	what := "a requirement that is not in the project (the link dangles)"
+	for _, q := range m.snap.doc.Requirements {
+		if q.ID == req {
+			what = oneLine(deref(q.Title))
+		}
+	}
+	m.confirm = &confirmBox{title: "Unlink " + id + " from " + req + "?", action: "Unlink",
+		lines: []string{id + " will no longer say it satisfies " + req + ": " + what + ".", "The rule and the requirement stay."},
+		run: func(m *Model) tea.Cmd {
+			return runOp(m, core.RuleUnlink(), core.RuleLinkIn{Rule: id, ID: req}, opSpec[core.EditOut]{
+				then: m.edited("Unlinked "+id+" from "+req, nil),
+			})
+		}}
+	return nil
+}
+
+// heldVerb is a verb key (d, e, t) typed in Rules while input was held,
+// with what it was aimed at then. When it replays after a reload that
+// removed that element (the link it would unlink, the case it would
+// remove), it is dropped, with whatever was typed after it, so type-ahead
+// never acts on a row that was never highlighted.
+type heldVerb struct {
+	k      tea.KeyPressMsg
+	what   string
+	exists func(m *Model) bool
+}
+
+// aimedVerb wraps a Rules verb typed now with its target, if it has one.
+func (m *Model) aimedVerb(msg tea.Msg) (tea.Msg, bool) {
+	k, ok := msg.(tea.KeyPressMsg)
+	if !ok || m.ws != wsRules || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone || m.filtering {
+		return msg, false
+	}
+	switch k.String() {
+	case "d", "e", "t":
+	default:
+		return msg, false
+	}
+	r := m.rwRule()
+	if r == nil {
+		return msg, false
+	}
+	hv := m.verbTarget(*r)
+	hv.k = k
+	return hv, true
+}
+
+// verbTarget is what a verb typed now acts on, and how to tell it still
+// exists: the link or case under the main pane's cursor, else the rule.
+func (m *Model) verbTarget(r ruleEntry) heldVerb {
+	rw := &m.rw
+	sel := r.sel()
+	ruleOf := func(m *Model) *ruleEntry {
+		x := m.ruleIdx()
+		if e, ok := x.entryFrag[sel.id]; ok && sel.id != "" {
+			return &e
+		}
+		for _, rs := range x.setRules {
+			for i := range rs {
+				if rs[i].ref() == sel.name {
+					return &rs[i]
+				}
+			}
+		}
+		return nil
+	}
+	hv := heldVerb{what: r.id(), exists: func(m *Model) bool { return ruleOf(m) != nil }}
+	if rw.focus != focusMain || r.kind != rkRule {
+		return hv
+	}
+	switch {
+	case rw.tab == rtLinks && rw.linkRow < len(r.rule.Requirements):
+		req := r.rule.Requirements[rw.linkRow]
+		hv.what = "the link from " + r.rule.ID + " to " + req
+		hv.exists = func(m *Model) bool {
+			e := ruleOf(m)
+			return e != nil && e.kind == rkRule && slices.Contains(e.rule.Requirements, req)
+		}
+	case rw.tab == rtTests && rw.caseRow < len(r.rule.Tests):
+		i, t := rw.caseRow, r.rule.Tests[rw.caseRow]
+		name, payload := t.Name, payloadText(t.Payload)
+		hv.what = "case " + caseRef(t, i) + " of " + r.rule.ID
+		hv.exists = func(m *Model) bool {
+			e := ruleOf(m)
+			switch {
+			case e == nil || e.kind != rkRule:
+				return false
+			case name != "":
+				return slices.ContainsFunc(e.rule.Tests, func(t *model.DocRuleTest) bool { return t.Name == name })
+			}
+			return i < len(e.rule.Tests) && e.rule.Tests[i].Name == "" && payloadText(e.rule.Tests[i].Payload) == payload
+		}
+	}
+	return hv
+}
+
+// replayVerb replays a held verb, or drops it (and what was typed after
+// it) when what it was aimed at is gone.
+func (m *Model) replayVerb(v heldVerb) tea.Cmd {
+	if m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone || v.exists(m) {
+		return m.altKey(v.k)
+	}
+	n := len(m.keybuf)
+	m.keybuf = nil
+	msg := v.k.String() + " dropped: " + v.what + " is gone"
+	if n > 0 {
+		msg += " (and the " + plainCount(n, "key") + " typed after it)"
+	}
+	return m.say(msg)
 }
 
 // rwToDomain is o: the rule's object in Domain, on the tab that edits it

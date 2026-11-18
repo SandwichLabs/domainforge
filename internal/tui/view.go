@@ -1291,6 +1291,10 @@ func (m *Model) footer(w int) string {
 	used := 0
 	for _, h := range m.hints() {
 		item := "  " + st.key.Render(h[0]) + " " + st.muted.Render(h[1])
+		if k, ok := strings.CutPrefix(h[0], dimKey); ok {
+			// A key that does nothing for what is selected: shown, dimmed.
+			item = "  " + st.border.Render(k+" "+h[1])
+		}
 		if used+width(item) > avail {
 			break
 		}
@@ -1299,6 +1303,10 @@ func (m *Model) footer(w int) string {
 	}
 	return " " + spread(line, help, w-1, "")
 }
+
+// dimKey marks a hint's key as not applying to the selection (a field
+// constraint in Rules is read-only): the footer draws it dimmed.
+const dimKey = "\x00"
 
 // hints are the footer's keys for what has focus.
 func (m *Model) hints() [][2]string {

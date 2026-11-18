@@ -303,7 +303,9 @@ func TestRules_RunLandsOnItsRule(t *testing.T) {
 
 // S proposes a valid and an invalid sample; a (typed while the proposal
 // is on its way: it waits) opens the accept form with the expectations
-// prefilled from the rule's outcomes, and enter adds both, one write each.
+// prefilled from the rule's outcomes, and enter adds both in one rule case
+// add: one write, one log line, one undo step. The Tests cursor lands on
+// the first new case.
 func TestRules_ScaffoldAccept(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	toRules(h, "R-001")
@@ -315,24 +317,76 @@ func TestRules_ScaffoldAccept(t *testing.T) {
 	require.NotNil(t, f, "a replayed once the proposal landed")
 	require.Len(t, f.fields, 4)
 	assert.Equal(t, "Add valid sample", f.fields[0].label)
+	assert.True(t, f.fields[0].on)
 	assert.Equal(t, "pass", f.fields[1].value())
 	assert.Equal(t, "Add invalid: lines[0].quantity is below its min 1", f.fields[2].label)
+	assert.True(t, f.fields[2].on, "the rule fails it: offered ticked")
 	assert.Equal(t, "fail", f.fields[3].value())
 	frame := h.frame()
 	assert.Contains(t, frame, "Proposed cases")
 	assert.Contains(t, frame, "the rule: fail")
+	logs, undos := len(h.m.log), len(h.m.undo)
 	h.press("enter", "enter", "enter", "enter")
 	require.Nil(t, h.m.form)
-	require.GreaterOrEqual(t, len(h.m.log), 3)
-	adds := h.m.log[len(h.m.log)-2:]
-	assert.True(t, strings.HasPrefix(adds[0].line, "domainforge rule case add R-001 --payload '{"), adds[0].line)
-	assert.True(t, strings.HasSuffix(adds[0].line, "--expect pass --name 'valid sample'"), adds[0].line)
-	assert.True(t, strings.HasSuffix(adds[1].line, "--expect fail --name 'invalid: lines[0].quantity is below its min 1'"), adds[1].line)
+	require.Len(t, h.m.log, logs+1, "one write")
+	assert.Len(t, h.m.undo, undos+1, "one undo step")
+	line := h.lastLog()
+	assert.True(t, strings.HasPrefix(line, "domainforge rule case add R-001 --case '{\"name\":\"valid sample\",\"expect\":\"pass\""), line)
+	assert.Contains(t, line, `--case '{"name":"invalid: lines[0].quantity is below its min 1","expect":"fail"`)
 	y := h.read(orderFile)
 	assert.Contains(t, y, "name: valid sample")
 	assert.Contains(t, y, "name: 'invalid: lines[0].quantity is below its min 1'")
 	assert.Nil(t, h.m.scaffoldShown(), "the proposal is spent")
 	assert.Empty(t, h.m.snap.problems, "both cases hold")
+	assert.Equal(t, 2, h.m.rw.caseRow, "the cursor is on the first new case")
+	assert.Equal(t, "valid sample", h.m.rw.caseSel)
+
+	// u undoes both at once.
+	h.press("u")
+	assert.NotContains(t, h.read(orderFile), "valid sample")
+}
+
+// An invalid sample the rule does not catch, and one it cannot evaluate,
+// are offered unticked, saying why, in the proposal and in the form.
+func TestRules_ScaffoldOffersOnlyWhatTheRuleCatches(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toRules(h, "R-002") // reads lines and total: the quantity's min is no concern of it
+	h.press("S")
+	sc := h.m.scaffoldShown()
+	require.NotNil(t, sc)
+	require.NotNil(t, sc.out)
+	require.NotNil(t, sc.out.Invalid)
+	require.Equal(t, model.ResultPass, sc.out.Invalid.Result, "%+v", sc.out.Invalid)
+	assert.Contains(t, h.frame(), "the rule does not catch this: offered unticked")
+	h.press("a")
+	f := h.m.form
+	require.NotNil(t, f)
+	assert.True(t, f.fields[0].on)
+	assert.False(t, f.fields[2].on, "not ticked")
+	assert.Contains(t, f.fields[2].label, "(the rule does not catch this)")
+	h.press("enter", "enter", "enter", "enter")
+	require.Nil(t, h.m.form)
+	assert.Contains(t, h.lastLog(), "valid sample")
+	assert.NotContains(t, h.lastLog(), "invalid:", "only the ticked one")
+	assert.NotContains(t, h.read(orderFile), "invalid:")
+
+	// v shows the samples in full.
+	h.press("S", "v")
+	assert.True(t, h.m.rw.scafFull)
+	assert.Contains(t, h.frame(), `"currency": "sample"`)
+}
+
+// a after a scaffold that failed says why: a rule that does not
+// type-check is to be fixed first.
+func TestRules_AcceptAfterAFailedScaffold(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.press("g", "r")
+	rulesBroken(h)
+	toRules(h, "R-003")
+	h.press("S", "a")
+	assert.Nil(t, h.m.form)
+	assert.Contains(t, h.m.toast, "R-003 does not type-check")
+	assert.Contains(t, h.m.toast, "fix the rule first (e)")
 }
 
 // L links a requirement (picked from those not linked), d in Links
@@ -348,8 +402,65 @@ func TestRules_LinkUnlink(t *testing.T) {
 	assert.Equal(t, "domainforge rule link R-002 REQ-002", h.lastLog())
 	assert.Contains(t, h.frame(), "Pay for an order")
 	h.press("enter", "d")
+	require.NotNil(t, h.m.confirm, "unlinking asks first")
+	assert.Equal(t, "Unlink R-002 from REQ-002?", h.m.confirm.title)
+	assert.False(t, h.m.confirm.yes, "Cancel is the default")
+	h.press("enter")
+	assert.Contains(t, h.read(orderFile), "REQ-002", "Cancel unlinks nothing")
+	h.press("d", "tab", "enter")
 	assert.Equal(t, "domainforge rule unlink R-002 REQ-002", h.lastLog())
 	assert.NotContains(t, h.read(orderFile), "REQ-002")
+}
+
+// d on a link to a requirement that is gone (✖) unlinks it: rule unlink
+// takes it as written.
+func TestRules_UnlinkDangling(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.write(orderFile, strings.Replace(h.read(orderFile), "    requirements: [REQ-001]", "    requirements: [REQ-001, REQ-077]", 1))
+	h.press("R")
+	toRules(h, "R-001")
+	h.press("enter", "]", "]", "]")
+	require.Equal(t, rtLinks, h.m.rw.tab)
+	h.press("j")
+	require.Equal(t, "REQ-077", h.m.rw.linkSel)
+	assert.Contains(t, h.frame(), "✖ no such requirement")
+	h.press("d")
+	require.NotNil(t, h.m.confirm)
+	assert.Contains(t, strings.Join(h.m.confirm.lines, " "), "not in the project")
+	h.press("tab", "enter")
+	assert.Equal(t, "domainforge rule unlink R-001 REQ-077", h.lastLog())
+	assert.False(t, h.m.opFailed)
+	assert.Contains(t, h.read(orderFile), "requirements: [REQ-001]")
+}
+
+// Typed ahead while an unlink is in flight, d aimed at the link being
+// removed is dropped once the reload shows it gone, with the keys typed
+// after it: no other link is ever unlinked unseen. A d d d burst opens one
+// confirm and removes nothing.
+func TestRules_UnlinkTypeAheadIsDropped(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.write(orderFile, strings.Replace(h.read(orderFile), "    requirements: [REQ-001]", "    requirements: [REQ-001, REQ-002]", 1))
+	h.press("R")
+	toRules(h, "R-001")
+	h.press("enter", "]", "]", "]")
+	require.Equal(t, "REQ-001", h.m.rw.linkSel)
+
+	h.press("d", "d", "d")
+	require.NotNil(t, h.m.confirm, "one confirm")
+	h.press("esc")
+	assert.Contains(t, h.read(orderFile), "[REQ-001, REQ-002]", "d d d removed nothing")
+
+	h.press("d", "tab")
+	h.hold()
+	h.press("enter") // the unlink is in flight
+	h.press("d", "tab", "enter")
+	require.Len(t, h.m.keybuf, 3)
+	h.release()
+	assert.Nil(t, h.m.confirm, "the second d was dropped")
+	assert.Contains(t, h.m.toast, "d dropped: the link from R-001 to REQ-001 is gone (and the 2 keys typed after it)")
+	assert.Contains(t, h.read(orderFile), "requirements: [REQ-002]", "only the confirmed link went")
+	assert.Equal(t, rtLinks, h.m.rw.tab)
+	assert.Equal(t, focusMain, h.m.rw.focus, "the dropped tab did not move the focus")
 }
 
 // e on a guard is the shared guard editor; its write changes the right

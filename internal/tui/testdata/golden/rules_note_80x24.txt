@@ -9,10 +9,10 @@
 ╰──────────────────────────╯│   lines.all(l, l.price.currency ==               │
 ╭─ [2] Rules · Order…─ 4/5 ╮│   total.currency)                                │
 │  ~ R-003 Money … error ✖ ││   ✓ type-checks                                  │
-│  ✓ OrderLine.quantity …  ││                                                  │
+│  ✓ OrderLine.qua…  error ││                                                  │
 │  ~ R-001 Order to… error ││ Message    Every line is priced in the order's … │
-│▸ ~ R-002 Order lines…  ✖ ││ Severity   warning                               │
-│  ~ Placed:PaymentRecei…  ││ Satisfies  (none: L links one)                   │
+│▸ ~ R-002 line… warning ✖ ││ Severity   warning                               │
+│  ~ Placed:Paymen…  error ││ Satisfies  (none: L links one)                   │
 │                          ││ Cases      2 cases                               │
 │                          ││                                                  │
 │                          ││ e edits (the expression is checked as you type; …│

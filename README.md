@@ -330,12 +330,13 @@ reload.
 
 | Rules key | Action |
 |---|---|
-| `n` | a new rule: its object (picked), a CEL expression (checked as you type, completed with `↑`/`↓`), message and severity; in the Tests tab a new case, in Links a new link |
+| `n` | a new rule: its object (picked), a CEL expression (checked as you type; `↑`/`↓` pick a completion and never leave the field, `tab`/`enter` move on), message and severity; in the Tests tab a new case, in Links a new link |
 | `e` | edit the rule (expression, message, severity), or a guard; in Tests the case under the cursor |
 | `t`, `T` | run this rule's cases, or every rule's (`rule report`: each case's result, errors included) |
-| `S`, `a` | propose a valid and an invalid sample from the object's types and constraints, with what the rule makes of each (`rule scaffold`); `a` adds the ticked ones as cases, expectations prefilled |
-| `L`, `d` | link a requirement the rule satisfies (`rule link`); `d` deletes the rule with its cases (asks first), in Tests the case, in Links the link (`rule unlink`) |
+| `S`, `a` | propose a valid and an invalid sample from the object's types and constraints, with what the rule makes of each (`rule scaffold`); `a` adds the ticked ones as cases in one write, expectations prefilled (a sample the rule does not catch, or cannot evaluate, starts unticked); `v` shows the samples in full |
+| `L`, `d` | link a requirement the rule satisfies (`rule link`); `d` deletes the rule with its cases (asks first), in Tests the case, in Links the link (`rule unlink`, after a confirm) |
 | `o`, `y` | open the rule, field or transition in Domain (`esc` comes back); copy its reference |
+| `/` | filter `[1]` or `[2]` (`enter` keeps it, `esc` clears it) |
 | `enter`, `.` | on `[3]`: go to the problem's rule (its Tests for a failing case); its quick fix (a type error opens the editor, a failing case runs the tests) |
 
 The Schema workspace (`g s`, or `s` on an object in Domain) searches

@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.invalid_name",
+      "severity": "error",
+      "message": "a case may not be named \"3\": a number names a case by its position",
+      "hint": "give it a name with a letter in it: domainforge rule case add R-002 --name 'case 3' …"
+    }
+  ],
+  "next": []
+}

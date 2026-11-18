@@ -124,3 +124,64 @@ func BenchmarkSnapshot500(b *testing.B) {
 		loadSnapshot(context.Background(), d, 1)
 	}
 }
+
+// bigRulesProject is bigProject (contexts × objects) with a rule on every
+// value object, two cases each (one failing), and a rule that does not
+// type-check on every tenth: the Rules workspace's worst case, a set of
+// hundreds of rules and hundreds of problems.
+func bigRulesProject(t testing.TB, contexts, objects int) core.Deps {
+	t.Helper()
+	d := bigProject(t, contexts, objects, 0)
+	var b strings.Builder
+	b.WriteString("contexts:\n")
+	for c := range contexts {
+		fmt.Fprintf(&b, "  - name: Ctx%d\n    objects:\n", c)
+		for o := range objects / contexts {
+			if o%5 == 0 {
+				continue
+			}
+			expr := "size(field0) > 0"
+			if o%10 == 1 {
+				expr = "field0 > 1"
+			}
+			fmt.Fprintf(&b, "      - name: Obj%d\n        rules:\n          - id: R-%03d\n            expression: %s\n            tests:\n", o, c*1000+o+1, expr)
+			b.WriteString("              - {name: ok, expect: pass, payload: {field0: a}}\n              - {name: wrong, expect: fail, payload: {field0: a}}\n")
+		}
+	}
+	_, err := core.Apply().Run(context.Background(), d, core.ApplyIn{Document: b.String()})
+	require.NoError(t, err)
+	return d
+}
+
+// Rules does no work per frame that grows with the problems: they are
+// indexed once per snapshot (probScans), and moving through a set of
+// hundreds of rules and drawing it scans none again. Only the rows in view
+// are drawn. The time of one key and frame on 960 objects is logged, not
+// asserted.
+func TestRules_FrameWorkIsBounded(t *testing.T) {
+	d := bigRulesProject(t, 4, 960)
+	h := newHarness(t, "", 120, 36, func(o *Options) { o.Deps.Files = d.Files })
+	h.press("g", "r")
+	require.Equal(t, stateReady, h.m.snap.state)
+	require.Greater(t, len(h.m.rwProblems()), 300, "hundreds of rule problems")
+	require.Greater(t, len(h.m.rwRules()), 300, "the first context's set holds hundreds of rules")
+	h.frame()
+	scans := h.m.probScans
+	require.Equal(t, len(h.m.snap.problems), scans, "one index build per snapshot")
+	start := time.Now()
+	const keys = 50
+	for i := range keys {
+		k := "j"
+		if i%10 == 9 {
+			k = "2"
+		}
+		h.press(k)
+		h.frame()
+	}
+	per := time.Since(start) / keys
+	assert.Equal(t, scans, h.m.probScans, "no problem is scanned again per key or frame")
+	h.press("3", "j", "j", "1", "j")
+	h.frame()
+	assert.Equal(t, scans, h.m.probScans)
+	t.Logf("Rules, 960 objects: %v per key and frame (logged, not asserted: timing is noise in CI)", per)
+}

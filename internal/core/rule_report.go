@@ -17,9 +17,9 @@ import (
 
 // RuleReportIn chooses the rules to run.
 type RuleReportIn struct {
-	Rule    string `json:"rule,omitempty" flag:"rule" jsonschema:"only this rule: R-001 (also when it has no cases)"`
-	Object  string `json:"object,omitempty" flag:"object" jsonschema:"only this object's rules: Context.Object"`
-	Context string `json:"context,omitempty" flag:"context" jsonschema:"only this context's rules"`
+	Rule    string `json:"rule,omitempty" flag:"rule" jsonschema:"only this rule: R-001 (also when it has no cases); not with object or context"`
+	Object  string `json:"object,omitempty" flag:"object" jsonschema:"only this object's rules: Context.Object; not with rule or context"`
+	Context string `json:"context,omitempty" flag:"context" jsonschema:"only this context's rules; not with rule or object"`
 }
 
 // RuleRun is one rule's run.
@@ -119,6 +119,15 @@ func runRuleReport(ctx context.Context, d Deps, in RuleReportIn) (Result[RuleRep
 // the objects keep keeps.
 func reportFilter(p *model.Project, in RuleReportIn) (*model.Rule, func(*model.Context, *model.Object) bool, error) {
 	all := func(*model.Context, *model.Object) bool { return true }
+	given := 0
+	for _, v := range []string{in.Rule, in.Object, in.Context} {
+		if v != "" {
+			given++
+		}
+	}
+	if given > 1 {
+		return nil, nil, usage(CodeBadValue, "give one of rule, object and context (or none, for every rule)", "domainforge rule report --object Ordering.Order")
+	}
 	switch {
 	case in.Rule != "":
 		el, err := findRule(p, in.Rule)

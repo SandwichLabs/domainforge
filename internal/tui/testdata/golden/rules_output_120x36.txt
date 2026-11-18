@@ -10,7 +10,7 @@
 │  ✓ OrderLine.quantity qua… error field ││   810-815   x-domainforge-rules entry  - id: R-001                         │
 │▸ ~ R-001 Order total.am… error 2 cases ││ gen/schemas/Order.json  jsonschema                                         │
 │  ~ R-002 Order lines.… warning 2 cases ││ ▸ 57-65     x-domainforge-rules entry  {                                   │
-│  ~ Placed:PaymentReceived:Paid Order…  ││                                                                            │
+│  ~ Placed:PaymentReceived:Paid … error ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

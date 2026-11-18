@@ -3,10 +3,10 @@
 package tui
 
 import (
+	"encoding/json"
 	"strconv"
 	"strings"
 
-	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -32,7 +32,7 @@ func (m *Model) rulesBody(w, h, y int) []string {
 	lw := m.leftWidth(w)
 	want := make([]int, numRulePanels)
 	for p := range want {
-		want[p] = max(len(m.rwRows(p, lw-2)), 1) + 2
+		want[p] = m.rwRowCount(p, lw-2) + 2
 	}
 	grow := rw.focus
 	if grow == focusMain {
@@ -48,7 +48,8 @@ func (m *Model) rulesBody(w, h, y int) []string {
 	return hjoin(left[:min(len(left), h)], m.rwMain(w-lw, h))
 }
 
-// rwPanel draws one numbered list panel of Rules.
+// rwPanel draws one numbered list panel of Rules: only the rows in view
+// are drawn, so a set of a thousand rules costs what a screenful does.
 func (m *Model) rwPanel(p, w, h int) []string {
 	st, g := m.st, m.g
 	rw := &m.rw
@@ -59,25 +60,44 @@ func (m *Model) rwPanel(p, w, h int) []string {
 	if m.loading {
 		title = m.spinGlyph() + " " + title
 	}
-	rows := m.rwRows(p, w-2)
+	if f := rw.filter[p]; f != "" || (m.filtering && rw.focus == p) {
+		title += " /" + oneLine(f)
+		if m.filtering && rw.focus == p {
+			title += "_"
+		}
+	}
 	n := len(m.rwItems(p))
 	right := "0"
 	if n > 0 {
 		right = strconv.Itoa(rw.cur[p]+1) + "/" + strconv.Itoa(n)
 	}
+	var rows []string
 	if n > 0 {
-		rows = rows[window(rw.cur[p], 0, len(rows), h-2):]
+		from := window(rw.cur[p], 0, n, h-2)
+		rows = m.rwRows(p, w-2, from, min(from+max(h-2, 0), n))
+	} else {
+		rows = m.rwRows(p, w-2, 0, -1)
 	}
 	return panel{title: " " + title + " ", right: right, lines: rows, focused: rw.focus == p}.render(st, g, w, h)
 }
 
-// rwRows are a Rules panel's rows.
-func (m *Model) rwRows(p, w int) []string {
+// rwRowCount is how many rows a panel has (one per item), without
+// drawing them.
+func (m *Model) rwRowCount(p, w int) int {
+	if n := len(m.rwItems(p)); n > 0 || p != rRules {
+		return max(n, 1)
+	}
+	return len(m.rwRows(p, w, 0, -1)) // the empty state's lines
+}
+
+// rwRows are a Rules panel's rows from (its item index) to (excluded; -1
+// for all).
+func (m *Model) rwRows(p, w, from, to int) []string {
 	switch p {
 	case rSets:
-		return m.setRows(w)
+		return m.setRows(w, from, to)
 	case rRules:
-		return m.ruleEntryRows(w)
+		return m.ruleEntryRows(w, from, to)
 	}
 	items := make([]problemItem, 0)
 	for _, q := range m.rwProblems() {
@@ -90,11 +110,20 @@ func (m *Model) rwRows(p, w int) []string {
 	if m.rw.focus == rProblems {
 		focused = 1
 	}
+	from, to = span(from, to, len(items))
 	var out []string
-	for _, r := range m.problemRowsOf(items, m.rw.cur[rProblems], w, false, focused) {
+	for _, r := range m.problemRowsOf(items, m.rw.cur[rProblems], w, false, focused, from, to) {
 		out = append(out, r.text)
 	}
 	return out
+}
+
+// span is the item range from..to (to -1: the end) of n items.
+func span(from, to, n int) (int, int) {
+	if to < 0 || to > n {
+		to = n
+	}
+	return min(max(from, 0), to), to
 }
 
 // rowMark is a Rules list row's cursor mark, and whether it is the
@@ -108,14 +137,8 @@ func (m *Model) rowMark(p, i int) (string, bool) {
 	return st.on(st.text, cur).Render("  "), cur
 }
 
-// entryFails reports whether e fails: validate's errors about it (a type
-// error, a failing case), or its last test run (current) failed.
-func (m *Model) entryFails(e ruleEntry) bool {
-	for _, p := range m.entryProblems(e) {
-		if p.Severity == contract.SeverityError {
-			return true
-		}
-	}
+// entryRunFails reports whether e's last test run (current) failed.
+func (m *Model) entryRunFails(e ruleEntry) bool {
 	if e.kind == rkRule {
 		if run, ok := m.runShown(e.rule.ID); ok && !run.running && (run.failed > 0 || run.errored) {
 			return true
@@ -126,19 +149,28 @@ func (m *Model) entryFails(e ruleEntry) bool {
 
 // setRows draws [1]: each context, then its objects with rules, indented,
 // each with its count and ✖ when a rule there fails.
-func (m *Model) setRows(w int) []string {
+func (m *Model) setRows(w, from, to int) []string {
 	st, g := m.st, m.g
-	sets := m.rwSets()
-	if len(sets) == 0 {
+	x := m.ruleIdx()
+	ids := m.rwSetIDs()
+	if len(ids) == 0 {
+		if m.rw.filter[rSets] != "" {
+			return []string{" " + st.muted.Render("No set matches /"+oneLine(m.rw.filter[rSets]))}
+		}
 		return []string{" " + st.muted.Render("No contexts yet.")}
 	}
 	var out []string
-	for i, s := range sets {
+	from, to = span(from, to, len(ids))
+	for i := from; i < to; i++ {
+		s := x.sets[ids[i]]
 		mk, cur := m.rowMark(rSets, i)
-		rules := s.rules()
-		fails := false
+		rules := x.setRules[ids[i]]
+		fails := x.setErr[ids[i]]
 		for _, e := range rules {
-			fails = fails || m.entryFails(e)
+			if fails {
+				break
+			}
+			fails = m.entryRunFails(e)
 		}
 		var label string
 		if s.o == nil {
@@ -159,10 +191,13 @@ func (m *Model) setRows(w int) []string {
 // ruleEntryRows draws [2]: the enforcement glyph first, the ID, the
 // summary; the kind (or object) and severity muted at the right, then the
 // test state.
-func (m *Model) ruleEntryRows(w int) []string {
+func (m *Model) ruleEntryRows(w, from, to int) []string {
 	st, g := m.st, m.g
 	s := m.rwSet()
 	rules := m.rwRules()
+	if len(rules) == 0 && m.rw.filter[rRules] != "" {
+		return []string{" " + st.muted.Render("No rule matches /"+oneLine(m.rw.filter[rRules]))}
+	}
 	if len(rules) == 0 {
 		where := "this context"
 		if s != nil {
@@ -176,18 +211,25 @@ func (m *Model) ruleEntryRows(w int) []string {
 	}
 	multi := s != nil && s.o == nil
 	var out []string
-	for i, e := range rules {
+	from, to = span(from, to, len(rules))
+	for i := from; i < to; i++ {
+		e := rules[i]
 		mk, cur := m.rowMark(rRules, i)
 		sp := st.on(st.text, cur).Render(" ")
-		head := mk + m.enforcementGlyph(e.enforcement(), cur) + sp
+		idStyle := st.on(st.text, cur)
 		if i == m.rw.cur[rRules] {
-			head += st.on(st.bold, cur).Render(oneLine(e.id()))
-		} else {
-			head += st.on(st.text, cur).Render(oneLine(e.id()))
+			idStyle = st.on(st.bold, cur)
 		}
+		id := oneLine(e.id())
+		obj := ""
 		if multi && e.kind != rkField {
-			head += st.on(st.muted, cur).Render(" " + oneLine(e.o.Name))
+			obj = " " + oneLine(e.o.Name)
 		}
+		lead := mk + m.enforcementGlyph(e.enforcement(), cur) + sp
+		headOf := func(idW int) string {
+			return lead + idStyle.Render(fit(id, min(idW, width(id)), g.ellipsis)) + st.on(st.muted, cur).Render(obj)
+		}
+		head := headOf(width(id))
 		mark := ""
 		if ps := m.entryProblems(e); len(ps) > 0 {
 			mark = sp + m.probMark(ps, cur)
@@ -199,16 +241,28 @@ func (m *Model) ruleEntryRows(w int) []string {
 		} else {
 			state = sp + st.on(st.muted, cur).Render(e.kindName())
 		}
-		// The ID always shows: the right side gives way first (the state,
-		// then the severity), then the summary.
+		// The summary gives way first (m.row cuts it), then the state; the
+		// severity and a mark stay, a long ID (a guard's transition) cut to
+		// make room, down to a few cells; only then does the severity go.
 		right := sev + state + mark
-		for _, r := range []string{sev + state + mark, sev + mark, mark} {
-			right = r
-			if width(head)+width(r)+3 <= w {
-				break
+		summary := " " + oneLine(e.summary())
+		switch {
+		case width(head)+width(right)+3 <= w:
+		case width(head)+width(sev+mark)+3 <= w:
+			right = sev + mark
+		default:
+			right, obj = sev+mark, "" // the object's name goes first
+			head = headOf(width(id))
+			if width(head)+width(right)+3 > w {
+				summary = "" // no room for any of it
+				if idW := w - width(lead) - width(right) - 3; idW >= 8 {
+					head = headOf(idW)
+				} else {
+					right = mark
+				}
 			}
 		}
-		left := head + st.on(st.muted, cur).Render(" "+oneLine(e.summary()))
+		left := head + st.on(st.muted, cur).Render(summary)
 		out = append(out, m.row(left, right+sp, w, cur))
 	}
 	return out
@@ -238,6 +292,9 @@ func (m *Model) rwMain(w, h int) []string {
 	iw, ih := w-2, h-2
 	focused := rw.focus == focusMain
 	e := m.rwRule()
+	if f := m.form; f != nil && f.at == newRuleAt {
+		e = nil // a new rule is no rule's: no other rule's header above it
+	}
 	if e == nil {
 		msg := []string{" " + st.muted.Render(g.text("No rule selected "+g.dash+" n adds one; [1] picks a context or object."))}
 		if m.form != nil && !m.form.row {
@@ -353,7 +410,12 @@ func (st styles) highlightLines(s string, w int) []string {
 	w = max(w, 8)
 	var out []string
 	for i := 0; i < len(r); {
-		j := min(i+w, len(r))
+		// As many runes as fit w cells (wide runes take two), at least one.
+		j, used := i, 0
+		for j < len(r) && (j == i || used+max(width(string(r[j])), 1) <= w) {
+			used += max(width(string(r[j])), 1)
+			j++
+		}
 		if j < len(r) {
 			if k := lastSpace(r[i:j]); k > 0 {
 				j = i + k + 1
@@ -400,7 +462,7 @@ func (m *Model) editorTab(e ruleEntry, iw int) []string {
 	switch e.kind {
 	case rkField:
 		lines = append(lines, " "+st.muted.Render("Constraints of "+objRef(e.c, e.o)+"."+e.fld.Name+" (read-only here)"))
-		for _, part := range strings.Split(strings.TrimPrefix(constraintWords(e.fld), e.fld.Name+": "), ", ") {
+		for _, part := range constraintParts(e.fld) {
 			lines = append(lines, "   "+st.text.Render(oneLine(part)))
 		}
 		lines = append(lines, "", kv("Type", deref(e.fld.Type)),
@@ -488,7 +550,11 @@ func (m *Model) testsTab(e ruleEntry, iw, ih int) []string {
 		cursorAt = len(lines)
 	}
 	lines = append(lines, " "+m.row(st.on(st.muted, addCur).Render("  + add a test case (n)"), "", iw-2, addCur))
-	lines = append(lines, m.scaffoldLines(iw)...)
+	prop := m.scaffoldLines(iw)
+	lines = append(lines, prop...)
+	if m.rw.scafFull && len(prop) > 0 {
+		cursorAt = max(cursorAt, len(lines)-2) // v asked to see it: its end in view
+	}
 	return keepInView(lines, cursorAt, ih)
 }
 
@@ -547,30 +613,54 @@ func (m *Model) scaffoldLines(iw int) []string {
 		return lines
 	}
 	out := sc.out
-	lines = append(lines, " "+st.bold.Render("Proposed cases")+st.muted.Render(g.text(" (S: from the field types and constraints) "+g.dot+" a adds them")))
-	sample := func(s core.ScaffoldSample) {
-		res := st.success.Render("the rule: " + s.Result)
-		switch s.Result {
-		case model.ResultFail:
-			res = st.warning.Render("the rule: fail")
-		case model.ResultError:
-			res = st.er.Render("the rule: error " + g.dash + " not offered")
-		}
-		lines = append(lines, "   "+m.row(st.text.Render(oneLine(s.Name)), res, iw-4, false))
-		lines = append(lines, "     "+fitStyled(st.muted.Render(oneLine(payloadText(s.Payload))), iw-7, g.ellipsis))
-		if s.Error != "" {
-			for _, l := range wrap(s.Error, iw-9) {
-				lines = append(lines, "     "+st.er.Render(l))
-			}
-		}
+	more := " v shows the samples in full"
+	if m.rw.scafFull {
+		more = " v folds the samples"
 	}
-	sample(out.Valid)
+	lines = append(lines, " "+st.bold.Render("Proposed cases")+st.muted.Render(g.text(" (S: from the field types and constraints) "+g.dot+" a adds them "+g.dot+more)))
+	sample := func(s core.ScaffoldSample, invalid bool) { lines = append(lines, m.sampleLines(s, invalid, iw)...) }
+	sample(out.Valid, false)
 	if out.Invalid != nil {
-		sample(*out.Invalid)
+		sample(*out.Invalid, true)
 	}
 	for _, n := range out.Notes {
 		for _, l := range wrap(g.warn+" "+n, iw-6) {
 			lines = append(lines, "   "+st.warning.Render(l))
+		}
+	}
+	return lines
+}
+
+// sampleLines are one proposed sample: its name, what the rule makes of
+// it (and whether it is offered ticked), its payload (one line, or in
+// full after v) and an evaluation's error.
+func (m *Model) sampleLines(s core.ScaffoldSample, invalid bool, iw int) []string {
+	st, g := m.st, m.g
+	tick, why := offer(s, invalid)
+	res := st.success.Render("the rule: " + s.Result)
+	switch {
+	case !tick:
+		res = st.warning.Render(g.text("the rule: " + s.Result + " " + g.dash + " " + why + ": offered unticked"))
+	case s.Result == model.ResultFail:
+		res = st.warning.Render("the rule: fail")
+	}
+	lines := []string{"   " + m.row(st.text.Render(oneLine(s.Name)), res, iw-4, false)}
+	if m.rw.scafFull {
+		b, err := json.MarshalIndent(payloadOrEmpty(s.Payload), "", "  ")
+		if err != nil {
+			b = []byte(payloadText(s.Payload))
+		}
+		for _, l := range strings.Split(string(b), "\n") {
+			for _, w := range wrap(oneLine(l), iw-7) {
+				lines = append(lines, "     "+st.muted.Render(w))
+			}
+		}
+	} else {
+		lines = append(lines, "     "+fitStyled(st.muted.Render(oneLine(payloadText(s.Payload))), iw-7, g.ellipsis))
+	}
+	if s.Error != "" {
+		for _, l := range wrap(s.Error, iw-9) {
+			lines = append(lines, "     "+st.er.Render(l))
 		}
 	}
 	return lines
@@ -649,7 +739,11 @@ func (m *Model) linksTab(e ruleEntry, iw, ih int) []string {
 		return out
 	}
 	r := e.rule
-	lines := []string{" " + st.muted.Render(g.text("Requirements "+r.ID+" satisfies "+g.dot+" L links one "+g.dot+" d unlinks"))}
+	keys := "L links one " + g.dot + " d unlinks"
+	if m.rw.focus != focusMain {
+		keys = "L links one " + g.dot + " enter, then d unlinks" // d here deletes the rule
+	}
+	lines := []string{" " + st.muted.Render(g.text("Requirements "+r.ID+" satisfies "+g.dot+" "+keys))}
 	if len(r.Requirements) == 0 {
 		return append(lines, " "+st.muted.Render("None yet: L links one."))
 	}
@@ -688,7 +782,7 @@ func (m *Model) rulesHints() [][2]string {
 		case rtTests:
 			h := [][2]string{{"n", "add case"}, {"e", "edit case"}, {"d", "remove case"}, {"t", "run"}, {"S", "scaffold"}}
 			if sc := m.scaffoldShown(); sc != nil && sc.out != nil {
-				h = append(h, [2]string{"a", "accept"})
+				h = append(h, [2]string{"a", "accept"}, [2]string{"v", "full samples"})
 			}
 			return append(h, [2]string{"[ ]", "tabs"}, [2]string{"esc", "back"})
 		case rtOutput:
@@ -705,9 +799,26 @@ func (m *Model) rulesHints() [][2]string {
 	case rSets:
 		h = [][2]string{{"n", "new rule"}, {"T", "run all tests"}, {"enter", "open"}}
 	default:
-		h = [][2]string{{"n", "new rule"}, {"e", "edit"}, {"t", "test"}, {"T", "all tests"}, {"S", "scaffold"}, {"d", "delete"}, {"o", "in Domain"}, {"enter", "open"}}
+		e, t, d := "e", "t", "d"
+		if r := m.rwRule(); r != nil && r.kind != rkRule {
+			// Field constraints are read-only here (o edits them in Domain);
+			// a guard edits, but has no cases and goes with its transition.
+			t, d = dimKey+t, dimKey+d
+			if r.kind == rkField {
+				e = dimKey + e
+			}
+		}
+		h = [][2]string{{"n", "new rule"}, {e, "edit"}, {t, "test"}, {"T", "all tests"}, {dimIf(t, "S"), "scaffold"}, {d, "delete"}, {"o", "in Domain"}, {"enter", "open"}}
 	}
 	return append(append(back, h...), [2]string{"[ ]", "tabs"}, [2]string{"y", "copy ref"}, [2]string{":", "palette"})
+}
+
+// dimIf dims key k when like is dimmed.
+func dimIf(like, k string) string {
+	if strings.HasPrefix(like, dimKey) {
+		return dimKey + k
+	}
+	return k
 }
 
 // rulesHelp is the help overlay's Rules section.
@@ -719,9 +830,10 @@ func (m *Model) rulesHelp() []string {
 		{"n", "new rule: its object, a CEL expression (checked as you type), message, severity"},
 		{"e", "edit the rule (or a guard: the shared guard editor); field constraints: o, in Domain"},
 		{"t / T", "run this rule's test cases / every rule's (each case's result, its CEL error)"},
-		{"S", "scaffold a valid and an invalid sample from the object's types; a adds them"},
+		{"S", "scaffold a valid and an invalid sample from the object's types; a adds them, v shows them in full"},
+		{"/", "filter [1] or [2]; enter keeps the filter, esc clears it"},
 		{"Tests tab", "n adds a case, e edits it, d removes it"},
-		{"Links tab", "L links a requirement the rule satisfies, d unlinks"},
+		{"Links tab", "L links a requirement the rule satisfies, d unlinks (after a confirm)"},
 		{"Output tab", "where the rule lands in each generated file; enter opens it in Generate"},
 		{"enter / .", "on [3], go to the problem's rule / apply its quick fix"},
 		{"o", "open the rule, field or transition in Domain (esc comes back)"},

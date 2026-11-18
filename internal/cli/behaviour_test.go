@@ -94,6 +94,13 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"rule_link_no_req.json", example, []string{"rule", "link", "R-001", "REQ-099", "--json"}, contract.ExitNotFound},
 		{"rule_unlink.json", example, []string{"rule", "unlink", "R-001", "REQ-001", "--json"}, contract.ExitOK},
 		{"rule_unlink_not_linked.json", example, []string{"rule", "unlink", "R-002", "REQ-001", "--json"}, contract.ExitNotFound},
+		{"rule_unlink_dangling.json", with([]string{"rule", "edit", "R-002", "--requirement", "REQ-077"}),
+			[]string{"rule", "unlink", "R-002", "REQ-077", "--json"}, contract.ExitOK},
+		{"rule_case_add_number_name.json", example, []string{"rule", "case", "add", "R-002", "--name", "3", "--expect", "pass", "--json"}, contract.ExitUsage},
+		{"rule_case_add_several.json", example, []string{"rule", "case", "add", "R-002",
+			"--case", `{"name": "no lines", "expect": "pass", "payload": {"lines": []}}`,
+			"--case", `{"name": "usd line", "expect": "fail", "payload": {"lines": [{"price": {"currency": "USD"}}], "total": {"currency": "EUR"}}}`, "--json"}, contract.ExitOK},
+		{"rule_report_two_filters.json", example, []string{"rule", "report", "--rule", "R-001", "--object", "Ordering.Order", "--json"}, contract.ExitUsage},
 		// constraints, and the generic rm and rename on the new kinds
 		{"field_add_constraints.json", example, []string{"object", "field", "add", "Ordering.Order", "discount", "decimal", "--min", "0", "--max", "100", "--json"}, contract.ExitOK},
 		{"field_edit_bad_constraint.json", example, []string{"object", "field", "edit", "Ordering.Customer.email", "--min", "1", "--json"}, contract.ExitOK},

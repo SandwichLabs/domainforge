@@ -86,6 +86,23 @@ type RuleTest struct {
 	Pos     Pos            `json:"-"`
 }
 
+// CaseNameIsNumber reports whether a case name is all digits (ignoring
+// surrounding space): such a name reads as a case's position (rule case
+// edit R-001 3), so the commands refuse it and validate warns about one
+// written by hand.
+func CaseNameIsNumber(name string) bool {
+	name = strings.TrimSpace(name)
+	if name == "" {
+		return false
+	}
+	for _, r := range name {
+		if r < '0' || r > '9' {
+			return false
+		}
+	}
+	return true
+}
+
 // Rule test expectations.
 const (
 	ExpectPass = "pass"

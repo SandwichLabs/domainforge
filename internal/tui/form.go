@@ -372,6 +372,9 @@ func (f *form) pick(up bool) {
 		case fl.suggIdx > 0:
 			fl.in.set(fl.sugg[fl.suggIdx-1])
 		}
+	case fl.tokens:
+		// An expression field: up and down only pick completions, and do
+		// nothing without them (tab, shift+tab and enter move on).
 	case !f.row:
 		f.move(d)
 	}

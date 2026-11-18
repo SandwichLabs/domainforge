@@ -7,12 +7,12 @@
 │  Payments              0 ││──────────────────────────────────────────────────│
 ╰──────────────────────────╯│ Edit rule R-001 of Ordering.Order                │
 ╭─ [2] Rules · Order…─ 2/4 ╮│                                                  │
-│  ✓ OrderLine.quantity …  ││ Expression  antity)).sum() && total.amont > 0.0  │
+│  ✓ OrderLine.qua…  error ││ Expression  antity)).sum() && total.amont > 0.0  │
 │▸ ~ R-001 Order to… error ││ Message      total equals the sum of its lines.  │
 │  ~ R-002 Order … warning ││ Severity    error                                │
-│  ~ Placed:PaymentRecei…  ││             ✖ undefined field 'amont' · col 81   │
+│  ~ Placed:Paymen…  error ││             ✖ undefined field 'amont' · col 81   │
 │                          ││                                                  │
-│                          ││ the expression is checked as you type · ↑↓ compl…│
+│                          ││ the expression is checked as you type · ↑↓ picks…│
 │                          ││                                                  │
 │                          ││                                                  │
 │                          ││                                                  │

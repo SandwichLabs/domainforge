@@ -1387,7 +1387,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.RuleCaseAddIn
 		cmd := &cobra.Command{
 			Use:         "add <rule>",
-			Short:       "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it",
+			Short:       "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it (or several at once)",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "rule.case.add", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1396,8 +1396,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.Payload, "payload", "", "the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)")
-		cmd.Flags().StringVar(&in.Expect, "expect", "", "what the rule should make of it: pass or fail")
-		cmd.Flags().StringVar(&in.Name, "name", "", "a name for the case: total matches the lines")
+		cmd.Flags().StringVar(&in.Expect, "expect", "", "what the rule should make of it: pass or fail (needed unless case gives the cases)")
+		cmd.Flags().StringVar(&in.Name, "name", "", "a name for the case: total matches the lines (not a number: numbers name cases by position)")
+		cmd.Flags().StringArrayVar(&in.Case, "case", nil, "several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the rule already has a case with this name (or, unnamed, this payload)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "rule", "case").AddCommand(cmd)
@@ -1429,7 +1430,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&flagPayload, "payload", "", "its new sample payload, as JSON or YAML")
 		cmd.Flags().StringVar(&flagExpect, "expect", "", "pass or fail")
-		cmd.Flags().StringVar(&flagName, "name", "", "its new name; empty clears")
+		cmd.Flags().StringVar(&flagName, "name", "", "its new name (not a number); empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "rule", "case").AddCommand(cmd)
 	}
@@ -1495,9 +1496,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.RuleReport(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Rule, "rule", "", "only this rule: R-001 (also when it has no cases)")
-		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's rules: Context.Object")
-		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's rules")
+		cmd.Flags().StringVar(&in.Rule, "rule", "", "only this rule: R-001 (also when it has no cases); not with object or context")
+		cmd.Flags().StringVar(&in.Object, "object", "", "only this object's rules: Context.Object; not with rule or context")
+		cmd.Flags().StringVar(&in.Context, "context", "", "only this context's rules; not with rule or object")
 		group(root, "rule").AddCommand(cmd)
 	}
 	{ // rule.scaffold

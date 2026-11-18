@@ -73,6 +73,30 @@ func stringEnd(s []rune, i int) int {
 	return min(j+1, len(s))
 }
 
+// inString reports whether the end of r (the cursor) is inside a string
+// literal, as the lexer reads them: a quote opens one that only the same
+// quote closes, a backslash escapes the next rune, so "it's" and 'a\'b'
+// are closed.
+func inString(r []rune) bool {
+	for i := 0; i < len(r); i++ {
+		if r[i] != '"' && r[i] != '\'' {
+			continue
+		}
+		q, j := r[i], i+1
+		for j < len(r) && r[j] != q {
+			if r[j] == '\\' {
+				j++
+			}
+			j++
+		}
+		if j >= len(r) {
+			return true // no closing quote before the cursor
+		}
+		i = j
+	}
+	return false
+}
+
 // numberEnd is where the number literal at i ends: digits, a point, an
 // exponent with its sign, a u suffix, hex digits after 0x.
 func numberEnd(s []rune, i int) int {
@@ -158,17 +182,33 @@ func (st styles) runs(r []rune, roles []uint8, cursor int) string {
 }
 
 // viewExpr draws an input holding an expression in w cells, highlighted;
-// focused, its cursor reversed and kept in view.
+// focused, its cursor reversed and kept in view. It windows by display
+// width, so wide runes (CJK, emoji) never push the cursor out of view.
 func (in *input) viewExpr(st styles, focused bool, w int) string {
 	if w <= 0 {
 		return ""
 	}
 	roles := exprRoles(in.val)
+	cw := func(r rune) int { return max(width(string(r)), 1) }
 	start := 0
-	if focused && in.pos >= w {
-		start = in.pos - w + 1
+	if focused {
+		// Back from the cursor until the text before it and the cursor's
+		// cell fill w.
+		used := 1
+		if in.pos < len(in.val) {
+			used = cw(in.val[in.pos])
+		}
+		start = in.pos
+		for start > 0 && used+cw(in.val[start-1]) <= w {
+			start--
+			used += cw(in.val[start])
+		}
 	}
-	end := min(start+w, len(in.val))
+	end, used := start, 0
+	for end < len(in.val) && used+cw(in.val[end]) <= w {
+		used += cw(in.val[end])
+		end++
+	}
 	vis, vr := in.val[start:end], roles[start:end]
 	if !focused {
 		return fit(st.runs(vis, vr, -1), w, "")
@@ -222,7 +262,7 @@ const (
 // variable, which the completion does not follow).
 func (sc exprScope) complete(text string) []string {
 	r := []rune(text)
-	if strings.Count(text, `"`)%2 == 1 || strings.Count(text, "'")%2 == 1 {
+	if inString(r) {
 		return nil // inside a string literal
 	}
 	i := len(r)

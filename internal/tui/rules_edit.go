@@ -98,6 +98,10 @@ func (m *Model) objectNamed(ref string) (*model.DocContext, *model.DocObject) {
 	return nil, nil
 }
 
+// newRuleAt marks the new-rule form: Rules draws it alone in the main
+// pane, not under the header of the rule [2] showed.
+const newRuleAt = "newrule"
+
 // ruleForm opens the form that adds a rule: to the object ref, or (pick)
 // to one chosen from every object, ref first. The expression is checked
 // against the chosen object as it is typed.
@@ -133,8 +137,8 @@ func (m *Model) ruleForm(ref string, pick bool, sel ruleSelect) tea.Cmd {
 	if pick {
 		title = "New rule"
 	}
-	m.form = &form{create: true, title: title, fields: fields,
-		hint: "a CEL expression over the fields (size(name) > 0), what it says, or both " + m.g.dot + " " + m.g.updown + " completes a field " + m.g.dot + " enter next " + m.g.dot + " esc cancel",
+	m.form = &form{create: true, at: newRuleAt, title: title, fields: fields,
+		hint: "a CEL expression over the fields (size(name) > 0), what it says, or both " + m.g.dot + " " + m.g.updown + " picks a completion " + m.g.dot + " tab/enter next field " + m.g.dot + " esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
 			obj := ref
 			if pick {
@@ -168,7 +172,7 @@ func (m *Model) ruleEditForm(c *model.DocContext, o *model.DocObject, r *model.D
 	ex := m.exprField("Expression", wasExpr, scope, ref, nil)
 	m.form = &form{anyChange: true, at: "rule:" + id, title: "Edit rule " + id + " of " + ref,
 		fields: []*formField{ex, textField("Message", wasMsg), choiceField("Severity", model.RuleSeverities(), wasSev)},
-		hint:   "the expression is checked as you type " + m.g.dot + " " + m.g.updown + " completes a field " + m.g.dot + " empty makes it prose " + m.g.dot + " enter next " + m.g.dot + " esc cancel",
+		hint:   "the expression is checked as you type " + m.g.dot + " " + m.g.updown + " picks a completion " + m.g.dot + " empty makes it prose " + m.g.dot + " tab/enter next field " + m.g.dot + " esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
 			in := core.RuleEditIn{Rule: id, Expression: changed(wasExpr, v[0]), Message: changed(wasMsg, v[1])}
 			if v[2] != wasSev {
@@ -197,6 +201,36 @@ func caseRef(t *model.DocRuleTest, i int) string {
 	return strconv.Itoa(i + 1)
 }
 
+// caseRefOf is caseRef for case i of tests, and whether it names that
+// case: an unnamed case's number names another case when a sibling is
+// called that number (written by hand: the commands refuse such names),
+// since a name is matched first. Then the verb refuses, naming the
+// sibling to rename.
+func caseRefOf(tests []*model.DocRuleTest, i int) (string, string, bool) {
+	ref := caseRef(tests[i], i)
+	if tests[i].Name != "" {
+		return ref, "", true
+	}
+	for j, o := range tests {
+		if j != i && o.Name == ref {
+			return ref, fmt.Sprintf("case %d has no name, and case %d is named %q, which is what rule case edit and rm would act on: give case %d a name first (e on it)", i+1, j+1, ref, j+1), false
+		}
+	}
+	return ref, "", true
+}
+
+// caseCount is how many cases rule id of object obj has now.
+func (m *Model) caseCount(obj, id string) int {
+	if _, o := m.objectNamed(obj); o != nil {
+		for _, r := range o.Rules {
+			if r.ID == id {
+				return len(r.Tests)
+			}
+		}
+	}
+	return 0
+}
+
 // payloadText is a case's payload as one line of JSON.
 func payloadText(p map[string]any) string {
 	if p == nil {
@@ -222,8 +256,12 @@ func (m *Model) caseForm(id, obj string, t *model.DocRuleTest, i int, sel ruleSe
 	if t == nil {
 		f.submit = func(m *Model, v []string) tea.Cmd {
 			in := core.RuleCaseAddIn{Rule: id, Payload: v[0], Expect: v[1], Name: v[2]}
+			n := m.caseCount(obj, id) // the new case's index: it goes last
 			return runOp(m, core.RuleCaseAdd(), in, opSpec[core.EditOut]{
-				then: m.edited("Added a test case to "+id, func(m *Model) { sel(m, id, obj) }),
+				then: m.edited("Added a test case to "+id, func(m *Model) {
+					sel(m, id, obj)
+					m.rw.caseRow, m.rw.caseSel = n, v[2] // Tests' cursor on it
+				}),
 				fail: formFail,
 			})
 		}
@@ -313,6 +351,10 @@ func (m *Model) testRule(r *model.DocRule) tea.Cmd {
 		return m.say(id + " has no test cases yet: add one, or S scaffolds two in the Rules workspace")
 	}
 	stamp := m.snap.stamp
+	// Where t was pressed decides how a failure shows: Rules marks the
+	// cases in its Tests tab; Domain has no such tab, so its failures go
+	// to the problem strip, as a failed command's do.
+	inRules := m.ws == wsRules
 	if m.ruleRuns == nil {
 		m.ruleRuns = map[string]ruleRun{}
 	}
@@ -331,7 +373,6 @@ func (m *Model) testRule(r *model.DocRule) tea.Cmd {
 			}
 			return nil
 		}
-		m.logLine(line, false, "")
 		var run ruleRun
 		for _, rr := range res.Data.Rules {
 			if rr.Rule == id {
@@ -339,7 +380,18 @@ func (m *Model) testRule(r *model.DocRule) tea.Cmd {
 			}
 		}
 		m.ruleRuns[id] = run
-		return m.say(m.runSummary(id, run))
+		failed := run.failed > 0 || len(run.issues) > 0
+		m.logLine(line, failed && !inRules, "")
+		if failed && !inRules {
+			var errs []contract.Problem
+			for _, p := range res.Problems {
+				if p.Severity == contract.SeverityError {
+					errs = append(errs, p)
+				}
+			}
+			m.fail(errs)
+		}
+		return m.say(m.runSummary(id, run, inRules))
 	})
 }
 
@@ -349,16 +401,30 @@ func runOf(stamp string, rr core.RuleRun) ruleRun {
 		errored: len(rr.Issues) > 0, results: rr.Results, issues: rr.Issues}
 }
 
-// runSummary is a run's toast: information only (a failure shows on the
-// rule's row and its Tests tab, and validate's problems list it).
-func (m *Model) runSummary(id string, run ruleRun) string {
+// runSummary is a run's toast: information only (in Rules a failure
+// shows on the rule's row and its Tests tab; in Domain on the problem
+// strip). ✓ only when every case ran and passed.
+func (m *Model) runSummary(id string, run ruleRun, inRules bool) string {
+	where := " (its Tests tab shows which)"
+	if !inRules {
+		where = " (o opens it in Rules)"
+	}
+	counts := strconv.Itoa(run.passed) + " passed, " + strconv.Itoa(run.failed) + " failed"
+	if run.unchecked > 0 {
+		counts += ", " + strconv.Itoa(run.unchecked) + " not run (time ran out)"
+	}
 	switch {
 	case len(run.issues) > 0:
-		return id + " does not type-check: no case ran (its Editor shows why)"
+		if inRules {
+			return id + " does not type-check: no case ran (its Editor shows why)"
+		}
+		return id + " does not type-check: no case ran (o opens it in Rules)"
 	case run.failed > 0:
-		return "Ran " + id + ": " + strconv.Itoa(run.passed) + " passed, " + strconv.Itoa(run.failed) + " failed (its Tests tab shows which)"
+		return "Ran " + id + ": " + counts + where
+	case run.unchecked > 0:
+		return "Ran " + id + ": " + counts
 	}
-	return m.g.check + " " + id + ": " + strconv.Itoa(run.passed) + " passed, 0 failed"
+	return m.g.check + " " + id + ": " + counts
 }
 
 // testAll runs every rule's test cases (rule report): each rule's result
@@ -399,11 +465,14 @@ func (m *Model) testAll() tea.Cmd {
 		}
 		d := res.Data
 		msg := fmt.Sprintf("%s %d rules: %d cases passed, %d failed", m.g.check, len(d.Rules), d.Passed, d.Failed)
-		if d.Failed > 0 || d.Broken > 0 {
+		switch {
+		case d.Failed > 0 || d.Broken > 0:
 			msg = fmt.Sprintf("Ran %d rules: %d cases passed, %d failed, %d rules do not type-check (marked in [1] and [2])", len(d.Rules), d.Passed, d.Failed, d.Broken)
+		case d.Unchecked > 0:
+			msg = fmt.Sprintf("Ran %d rules: %d cases passed, %d failed", len(d.Rules), d.Passed, d.Failed) // no ✓: some did not run
 		}
 		if d.Unchecked > 0 {
-			msg += fmt.Sprintf(" (%d not run: time ran out)", d.Unchecked)
+			msg += fmt.Sprintf(", %d not run (time ran out)", d.Unchecked)
 		}
 		return m.say(msg)
 	})

@@ -7,10 +7,10 @@
 │  Payments              0 ││──────────────────────────────────────────────────│
 ╰──────────────────────────╯│ Requirements R-001 satisfies · L links one · d u…│
 ╭─ [2] Rules · Order…─ 2/4 ╮│ ▸ REQ-001  Place an order              accepted  │
-│  ✓ OrderLine.quantity …  ││                                                  │
+│  ✓ OrderLine.qua…  error ││                                                  │
 │▸ ~ R-001 Order to… error ││                                                  │
 │  ~ R-002 Order … warning ││                                                  │
-│  ~ Placed:PaymentRecei…  ││                                                  │
+│  ~ Placed:Paymen…  error ││                                                  │
 │                          ││                                                  │
 │                          ││                                                  │
 │                          ││                                                  │

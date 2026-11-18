@@ -4274,7 +4274,7 @@
       "command": "rule case add",
       "usage": "domainforge rule case add <rule> [flags]",
       "tool": null,
-      "summary": "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it",
+      "summary": "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it (or several at once)",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -4294,13 +4294,20 @@
           "name": "expect",
           "property": "expect",
           "type": "string",
-          "usage": "what the rule should make of it: pass or fail"
+          "usage": "what the rule should make of it: pass or fail (needed unless case gives the cases)"
         },
         {
           "name": "name",
           "property": "name",
           "type": "string",
-          "usage": "a name for the case: total matches the lines"
+          "usage": "a name for the case: total matches the lines (not a number: numbers name cases by position)"
+        },
+        {
+          "name": "case",
+          "property": "case",
+          "type": "strings",
+          "usage": "several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)",
+          "repeatable": true
         },
         {
           "name": "if-not-exists",
@@ -4328,11 +4335,21 @@
           },
           "expect": {
             "type": "string",
-            "description": "what the rule should make of it: pass or fail"
+            "description": "what the rule should make of it: pass or fail (needed unless case gives the cases)"
           },
           "name": {
             "type": "string",
-            "description": "a name for the case: total matches the lines"
+            "description": "a name for the case: total matches the lines (not a number: numbers name cases by position)"
+          },
+          "case": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)"
           },
           "if_not_exists": {
             "type": "boolean",
@@ -4344,8 +4361,7 @@
           }
         },
         "required": [
-          "rule",
-          "expect"
+          "rule"
         ],
         "additionalProperties": false
       },
@@ -4386,7 +4402,7 @@
           "name": "name",
           "property": "name",
           "type": "string",
-          "usage": "its new name; empty clears"
+          "usage": "its new name (not a number); empty clears"
         },
         {
           "name": "dry-run",
@@ -4425,7 +4441,7 @@
               "null",
               "string"
             ],
-            "description": "its new name; empty clears"
+            "description": "its new name (not a number); empty clears"
           },
           "dry_run": {
             "type": "boolean",
@@ -4639,19 +4655,19 @@
           "name": "rule",
           "property": "rule",
           "type": "string",
-          "usage": "only this rule: R-001 (also when it has no cases)"
+          "usage": "only this rule: R-001 (also when it has no cases); not with object or context"
         },
         {
           "name": "object",
           "property": "object",
           "type": "string",
-          "usage": "only this object's rules: Context.Object"
+          "usage": "only this object's rules: Context.Object; not with rule or context"
         },
         {
           "name": "context",
           "property": "context",
           "type": "string",
-          "usage": "only this context's rules"
+          "usage": "only this context's rules; not with rule or object"
         }
       ],
       "input_schema": {
@@ -4659,15 +4675,15 @@
         "properties": {
           "rule": {
             "type": "string",
-            "description": "only this rule: R-001 (also when it has no cases)"
+            "description": "only this rule: R-001 (also when it has no cases); not with object or context"
           },
           "object": {
             "type": "string",
-            "description": "only this object's rules: Context.Object"
+            "description": "only this object's rules: Context.Object; not with rule or context"
           },
           "context": {
             "type": "string",
-            "description": "only this context's rules"
+            "description": "only this context's rules; not with rule or object"
           }
         },
         "additionalProperties": false

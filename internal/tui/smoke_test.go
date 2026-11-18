@@ -500,8 +500,9 @@ func journey(t *testing.T, s *screen) {
 
 	// Rules: n adds a rule (its object picked, the expression checked as
 	// it is typed); S scaffolds a valid and an invalid sample and a
-	// accepts them (one burst: a waits for the proposal); T runs every
-	// rule's tests.
+	// accepts them (one burst: a waits for the proposal): the invalid one,
+	// which this rule does not catch, is offered unticked, so one case is
+	// added; T runs every rule's tests.
 	s.press("g", "r")
 	s.waitText("[1] Rule sets", "[3] Problems")
 	s.press("n")
@@ -515,9 +516,9 @@ func journey(t *testing.T, s *screen) {
 	s.waitFor("the new rule, selected", lineWith("R-002", "rule of Ordering.Order"))
 	s.waitFor("its editor", lineWith("Cases", "0 cases"))
 	s.press("S", "a", "enter", "enter", "enter", "enter") // burst
-	s.waitFor("the scaffolded cases", lineWith("2 cases", "t runs"))
+	s.waitFor("the scaffolded case", lineWith("1 case", "t runs"))
 	s.press("T")
-	s.waitText("3 cases passed")
+	s.waitText("2 cases passed")
 
 	// Generate: the dry run on entering, then w writes.
 	s.press("g", "o")

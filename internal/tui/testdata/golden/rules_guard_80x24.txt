@@ -7,10 +7,10 @@
 │  Payments              0 ││──────────────────────────────────────────────────│
 ╰──────────────────────────╯│ Guard of Ordering.Order#lifecycle/Placed:Payment…│
 ╭─ [2] Rules · Order…─ 4/4 ╮│   event.amount == total                          │
-│  ✓ OrderLine.quantity …  ││   ✓ type-checks                                  │
+│  ✓ OrderLine.qua…  error ││   ✓ type-checks                                  │
 │  ~ R-001 Order to… error ││                                                  │
 │  ~ R-002 Order … warning ││ Event      PaymentReceived (its payload is even… │
-│▸ ~ Placed:PaymentRecei…  ││ Reads      the fields, self and event            │
+│▸ ~ Placed:Paymen…  error ││ Reads      the fields, self and event            │
 │                          ││                                                  │
 │                          ││ e edits it (the guard editor Flows and the Lifec…│
 │                          ││                                                  │

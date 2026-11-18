@@ -73,11 +73,14 @@ func (m *Model) problemRows(iw int) []problemRow {
 // problemRowsOf lays out items, the one at cursor marked (focused unless
 // on is false: a panel without focus), under their sections' titles
 // (sections). The Rules workspace's [3] uses it without sections; under
-// 60 columns a row is the glyph, the element and the message.
-func (m *Model) problemRowsOf(items []problemItem, cursor, iw int, sections bool, focused int) []problemRow {
+// 60 columns a row is the glyph, the element and the message. win, when
+// given, is the item range to draw (from, to): a long list draws only the
+// rows in view, its columns sized as for the whole list.
+func (m *Model) problemRowsOf(items []problemItem, cursor, iw int, sections bool, focused int, win ...int) []problemRow {
 	st, g := m.st, m.g
+	shown := func(i int) bool { return len(win) < 2 || (i >= win[0] && i < win[1]) }
 	if iw < 60 {
-		return m.compactProblemRows(items, cursor, iw, focused != 0)
+		return m.compactProblemRows(items, cursor, iw, focused != 0, shown)
 	}
 	codeW := 8
 	for _, it := range items {
@@ -89,6 +92,9 @@ func (m *Model) problemRowsOf(items []problemItem, cursor, iw int, sections bool
 	section := func(title string) { rows = append(rows, problemRow{text: " " + st.bold.Render(title), item: -1}) }
 	from := ""
 	for i, it := range items {
+		if !shown(i) {
+			continue
+		}
 		if sections && it.from != from {
 			from = it.from
 			switch from {
@@ -152,10 +158,13 @@ func (m *Model) problemsTitle() string {
 
 // compactProblemRows are problem rows for a narrow panel: the cursor, the
 // severity glyph, the element the location names and the message.
-func (m *Model) compactProblemRows(items []problemItem, cursor, iw int, focused bool) []problemRow {
+func (m *Model) compactProblemRows(items []problemItem, cursor, iw int, focused bool, shown func(int) bool) []problemRow {
 	st, g := m.st, m.g
 	var rows []problemRow
 	for i, it := range items {
+		if !shown(i) {
+			continue
+		}
 		p, cur := it.p, i == cursor && focused
 		gl, s := m.sevGlyph(p.Severity)
 		mark := st.on(st.text, cur).Render("  ")

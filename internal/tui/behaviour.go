@@ -558,19 +558,7 @@ func (m *Model) elemProblems(meta *model.DocMeta) []contract.Problem {
 	if frag == "" {
 		return nil
 	}
-	var errs, warns []contract.Problem
-	for _, p := range m.snap.problems {
-		if model.Fragment(p.URI) != frag {
-			continue
-		}
-		switch p.Severity {
-		case contract.SeverityError:
-			errs = append(errs, p)
-		case contract.SeverityWarning:
-			warns = append(warns, p)
-		}
-	}
-	return append(errs, warns...)
+	return m.ruleIdx().byFrag[frag] // indexed once per snapshot
 }
 
 // probMark is the inline mark of a row with problems: ✖ for an error,

@@ -12,7 +12,7 @@
 │  ✓ OrderLine.quantity qua… error field ││     {"lines":[{"price":{"amount":10,"currency":"USD"},"quantity":1}],"to…  │
 │  ~ R-001 Order total.am… error 2 cases ││   + add a test case (n)                                                    │
 │▸ ~ R-002 Order l… warning ✖ 1/2 pass ✖ ││                                                                            │
-│  ~ Placed:PaymentReceived:Paid Order…  ││                                                                            │
+│  ~ Placed:PaymentReceived:Paid … error ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

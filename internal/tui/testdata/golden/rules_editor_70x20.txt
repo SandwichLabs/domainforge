@@ -12,7 +12,7 @@
 │ Severity    error                                                  │
 │             ✖ undefined field 'amont' · col 81                     │
 │                                                                    │
-│ the expression is checked as you type · ↑↓ completes a field · emp…│
+│ the expression is checked as you type · ↑↓ picks a completion · em…│
 │                                                                    │
 │                                                                    │
 │                                                                    │

@@ -70,7 +70,7 @@ rule add                 -                 Add a rule to an object: a CEL expres
 rule list                -                 List rules (object rules, field constraints and guards) with their kind and enforcement: native, extension or docs
 rule show                -                 Show a rule: its expression, kind, enforcement, sample payloads and problems
 rule edit                -                 Change a rule's expression, message, severity or requirements
-rule case add            -                 Add a test case to a rule: a sample payload and whether the rule should pass or fail on it
+rule case add            -                 Add a test case to a rule: a sample payload and whether the rule should pass or fail on it (or several at once)
 rule case edit           -                 Change a rule's test case: its payload, expectation or name
 rule case rm             -                 Remove a test case from a rule
 rule test                rule_test         Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload

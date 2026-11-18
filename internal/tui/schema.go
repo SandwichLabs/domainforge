@@ -339,6 +339,9 @@ func (s *schemaWS) stale() bool { return s.debouncing || s.ranKey != s.queryKey(
 // behind them) until the current query's results land, so m never maps the
 // previous query's hit.
 func (m *Model) waitResults(msg tea.Msg) bool {
+	if v, ok := msg.(heldVerb); ok {
+		msg = v.k // waits as the key it is
+	}
 	switch m.ws {
 	case wsGenerate:
 		return m.genWait(msg)

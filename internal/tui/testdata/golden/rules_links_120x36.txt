@@ -10,7 +10,7 @@
 │  ✓ OrderLine.quantity qua… error field ││                                                                            │
 │▸ ~ R-001 Order total.am… error 2 cases ││                                                                            │
 │  ~ R-002 Order lines.… warning 2 cases ││                                                                            │
-│  ~ Placed:PaymentReceived:Paid Order…  ││                                                                            │
+│  ~ Placed:PaymentReceived:Paid … error ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

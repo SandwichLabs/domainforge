@@ -9,10 +9,10 @@
 +--------------------------+|   + one currency        expects pass - got pass  |
 +- [2] Rules - Ord...- 4/5 +|     {"lines":[{"price":{"amount":10,"currenc...  |
 |  ~ R-003 Mone... error x || > x mixed currencies    expects pass - got fail  |
-|  + OrderLine.quantit...  ||     {"lines":[{"price":{"amount":10,"currenc...  |
+|  + OrderLine.q...  error ||     {"lines":[{"price":{"amount":10,"currenc...  |
 |  ~ R-001 Order ... error ||   + add a test case (n)                          |
-|> ~ R-002 Order lin...  x ||                                                  |
-|  ~ Placed:PaymentRec...  ||                                                  |
+|> ~ R-002 li... warning x ||                                                  |
+|  ~ Placed:Paym...  error ||                                                  |
 |                          ||                                                  |
 |                          ||                                                  |
 |                          ||                                                  |

@@ -307,49 +307,124 @@ func RuleEdit() Op[RuleEditIn, EditOut] {
 	}
 }
 
-// RuleCaseAddIn adds a sample payload to a rule.
+// RuleCaseAddIn adds a sample payload to a rule, or (case) several.
 type RuleCaseAddIn struct {
-	Rule        string `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
-	Payload     string `json:"payload,omitempty" flag:"payload" jsonschema:"the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)"`
-	Expect      string `json:"expect" flag:"expect" jsonschema:"what the rule should make of it: pass or fail"`
-	Name        string `json:"name,omitempty" flag:"name" jsonschema:"a name for the case: total matches the lines"`
-	IfNotExists bool   `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the rule already has a case with this name (or, unnamed, this payload)"`
-	DryRun      bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	Rule        string   `json:"rule" arg:"rule" jsonschema:"the rule: R-001"`
+	Payload     string   `json:"payload,omitempty" flag:"payload" jsonschema:"the sample: the object's fields as JSON or YAML, e.g. {\"quantity\": 0}; omitted, {} (no fields)"`
+	Expect      string   `json:"expect,omitempty" flag:"expect" jsonschema:"what the rule should make of it: pass or fail (needed unless case gives the cases)"`
+	Name        string   `json:"name,omitempty" flag:"name" jsonschema:"a name for the case: total matches the lines (not a number: numbers name cases by position)"`
+	Case        []string `json:"case,omitempty" flag:"case" jsonschema:"several cases at once, all or none: each a JSON object {\"name\": …, \"expect\": \"pass\", \"payload\": {…}} (repeat the flag; instead of payload, expect and name)"`
+	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the rule already has a case with this name (or, unnamed, this payload)"`
+	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// maxCasesAdded caps the cases one rule case add takes.
+const maxCasesAdded = 64
+
+// caseSpec is one case of rule case add --case.
+type caseSpec struct {
+	Name    string `json:"name"`
+	Expect  string `json:"expect"`
+	Payload any    `json:"payload"`
+}
+
+// caseName checks a case's name: not a number, which would read as a
+// case's position.
+func caseName(rule, name string) (string, error) {
+	name = strings.TrimSpace(name)
+	if model.CaseNameIsNumber(name) {
+		return "", usage(model.CodeInvalidName, fmt.Sprintf("a case may not be named %q: a number names a case by its position", name),
+			"give it a name with a letter in it: domainforge rule case add "+quote(rule)+" --name 'case "+name+"' …")
+	}
+	return name, nil
+}
+
+// casesToAdd are the cases in asks for: its payload, expect and name, or
+// each case.
+func casesToAdd(in RuleCaseAddIn) ([]*model.RuleTest, error) {
+	hint := "domainforge rule case add " + quote(in.Rule) + " --payload '{…}' --expect pass"
+	if len(in.Case) == 0 {
+		if err := oneOf("expect", in.Expect, model.RuleExpectations()); err != nil || in.Expect == "" {
+			return nil, usage(CodeBadValue, "a case expects pass or fail", hint)
+		}
+		payload, err := payloadMap(in.Payload, "payload")
+		if err != nil {
+			return nil, err
+		}
+		name, err := caseName(in.Rule, in.Name)
+		if err != nil {
+			return nil, err
+		}
+		return []*model.RuleTest{{Name: name, Expect: in.Expect, Payload: payloadOrEmpty(payload)}}, nil
+	}
+	if in.Payload != "" || in.Expect != "" || in.Name != "" {
+		return nil, usage(CodeBadValue, "case gives whole cases: leave out payload, expect and name", "")
+	}
+	if len(in.Case) > maxCasesAdded {
+		return nil, usage(model.CodeTooLarge, fmt.Sprintf("%d cases at once; at most %d", len(in.Case), maxCasesAdded), "")
+	}
+	var out []*model.RuleTest
+	for i, text := range in.Case {
+		what := fmt.Sprintf("case %d", i+1)
+		if len(text) > 4*model.MaxPayloadBytes {
+			return nil, usage(model.CodeTooLarge, fmt.Sprintf("%s is too large: %d bytes, at most %d", what, len(text), 4*model.MaxPayloadBytes), "")
+		}
+		var c caseSpec
+		dec := json.NewDecoder(strings.NewReader(text))
+		dec.DisallowUnknownFields()
+		if err := dec.Decode(&c); err != nil {
+			return nil, usage(CodeBadValue, what+" is not a JSON object with name, expect and payload: "+err.Error(), "")
+		}
+		if !slices.Contains(model.RuleExpectations(), c.Expect) {
+			return nil, usage(CodeBadValue, what+": a case expects pass or fail", hint)
+		}
+		var payload map[string]any
+		if c.Payload != nil {
+			b, err := json.Marshal(c.Payload)
+			if err != nil {
+				return nil, usage(CodeBadValue, what+": "+err.Error(), "")
+			}
+			if payload, err = payloadMap(string(b), what+"'s payload"); err != nil {
+				return nil, err
+			}
+		}
+		name, err := caseName(in.Rule, c.Name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, &model.RuleTest{Name: name, Expect: c.Expect, Payload: payloadOrEmpty(payload)})
+	}
+	return out, nil
 }
 
 // RuleCaseAdd adds a test case (a sample payload and the expected result)
-// to a rule.
+// to a rule, or several in one write.
 func RuleCaseAdd() Op[RuleCaseAddIn, EditOut] {
 	return Op[RuleCaseAddIn, EditOut]{
-		Meta: Meta{Name: "rule.case.add", Path: []string{"rule", "case", "add"}, Summary: "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it"},
+		Meta: Meta{Name: "rule.case.add", Path: []string{"rule", "case", "add"}, Summary: "Add a test case to a rule: a sample payload and whether the rule should pass or fail on it (or several at once)"},
 		Run: func(ctx context.Context, d Deps, in RuleCaseAddIn) (Result[EditOut], error) {
-			if err := oneOf("expect", in.Expect, model.RuleExpectations()); err != nil || in.Expect == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a case expects pass or fail", "domainforge rule case add "+quote(in.Rule)+" --payload '{…}' --expect pass")
-			}
-			payload, err := payloadMap(in.Payload, "payload")
+			adds, err := casesToAdd(in)
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			if payload == nil {
-				payload = map[string]any{}
-			}
-			name := strings.TrimSpace(in.Name)
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				var err error
 				if el, err = findRule(p, in.Rule); err != nil {
 					return err
 				}
-				t := &model.RuleTest{Name: name, Expect: in.Expect, Payload: payload}
-				for i, have := range el.rule.Tests {
-					if (name != "" && have.Name == name) || (name == "" && have.Name == "" && sameJSONValue(have.Payload, payload)) {
-						if in.IfNotExists {
-							return nil
+			next:
+				for _, t := range adds {
+					for i, have := range el.rule.Tests {
+						if (t.Name != "" && have.Name == t.Name) || (t.Name == "" && have.Name == "" && sameJSONValue(have.Payload, t.Payload)) {
+							if in.IfNotExists {
+								continue next
+							}
+							return exists(fmt.Sprintf("case %d of %s", i+1, el.label()), "domainforge rule show "+el.rule.ID)
 						}
-						return exists(fmt.Sprintf("case %d of %s", i+1, el.label()), "domainforge rule show "+el.rule.ID)
 					}
+					el.rule.Tests = append(el.rule.Tests, t)
 				}
-				el.rule.Tests = append(el.rule.Tests, t)
 				return nil
 			})
 			if err != nil {
@@ -523,7 +598,9 @@ func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e *model.Ch
 		"domainforge rule test "+quote(in.Rule)+" --payload '{…}'")
 }
 
-// findCase finds a rule's case by name, or by its number (1-based).
+// findCase finds a rule's case by name, or by its number (1-based, all
+// digits). A name that is a number (refused since, but possible in a file
+// written by hand) is matched first, as a name.
 func findCase(el element, ref string) (int, error) {
 	ref = strings.TrimSpace(ref)
 	for i, t := range el.rule.Tests {
@@ -531,7 +608,7 @@ func findCase(el element, ref string) (int, error) {
 			return i, nil
 		}
 	}
-	if n, err := strconv.Atoi(ref); err == nil && n >= 1 && n <= len(el.rule.Tests) {
+	if n, err := strconv.Atoi(ref); err == nil && model.CaseNameIsNumber(ref) && n >= 1 && n <= len(el.rule.Tests) {
 		return n - 1, nil
 	}
 	return 0, notFound(fmt.Sprintf("case %s of %s", quote(ref), el.label()), "domainforge rule show "+el.rule.ID)
@@ -582,7 +659,7 @@ type RuleCaseEditIn struct {
 	Case    string  `json:"case" arg:"case" jsonschema:"the case: its name, or its number (1 is the first)"`
 	Payload *string `json:"payload,omitempty" flag:"payload" jsonschema:"its new sample payload, as JSON or YAML"`
 	Expect  *string `json:"expect,omitempty" flag:"expect" jsonschema:"pass or fail"`
-	Name    *string `json:"name,omitempty" flag:"name" jsonschema:"its new name; empty clears"`
+	Name    *string `json:"name,omitempty" flag:"name" jsonschema:"its new name (not a number); empty clears"`
 	DryRun  bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -603,6 +680,13 @@ func RuleCaseEdit() Op[RuleCaseEditIn, EditOut] {
 				if payload, err = payloadMap(*in.Payload, "payload"); err != nil {
 					return Result[EditOut]{}, err
 				}
+			}
+			if in.Name != nil {
+				name, err := caseName(in.Rule, *in.Name)
+				if err != nil {
+					return Result[EditOut]{}, err
+				}
+				in.Name = &name
 			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -663,15 +747,32 @@ func RuleUnlink() Op[RuleLinkIn, EditOut] {
 
 func ruleLink(ctx context.Context, d Deps, in RuleLinkIn, link bool) (Result[EditOut], error) {
 	var el element
-	var q *model.Requirement
+	var req ElementRef
 	e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 		var err error
 		if el, err = findRule(p, in.Rule); err != nil {
 			return err
 		}
-		if q, err = findRequirement(p, in.ID); err != nil {
+		typed := strings.TrimSpace(in.ID)
+		raw := strings.ToUpper(typed)
+		written := func(id string) bool { return id == raw || id == typed }
+		if !link && slices.ContainsFunc(el.rule.Requirements, written) {
+			// A link is removed as it is written, without resolving it: it
+			// may name a requirement that is gone (a dangling link).
+			el.rule.Requirements = slices.DeleteFunc(el.rule.Requirements, written)
+			req = ElementRef{Kind: KindRequirement, Label: "requirement " + raw, Paths: []string{model.RequirementsFile}}
+			for _, q := range p.Requirements {
+				if q.ID == raw {
+					req = reqEl(q).ref(p)
+				}
+			}
+			return nil
+		}
+		q, err := findRequirement(p, in.ID)
+		if err != nil {
 			return err
 		}
+		req = reqEl(q).ref(p)
 		has := slices.Contains(el.rule.Requirements, q.ID)
 		switch {
 		case link && !has:
@@ -690,5 +791,5 @@ func ruleLink(ctx context.Context, d Deps, in RuleLinkIn, link bool) (Result[Edi
 	if link {
 		rel = RelLinked
 	}
-	return e.result(in.DryRun, ActionUpdated, el.ref(e.p), relate(rel, reqEl(q).ref(e.p)), []string{"domainforge rule show " + el.rule.ID}), nil
+	return e.result(in.DryRun, ActionUpdated, el.ref(e.p), relate(rel, req), []string{"domainforge rule show " + el.rule.ID}), nil
 }
