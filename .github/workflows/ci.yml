@@ -55,6 +55,11 @@ jobs:
           CGO_ENABLED: "1" # the race detector needs cgo; the shipped binary does not
         run: task test
 
+      - name: property tests (full)
+        env:
+          CGO_ENABLED: "1"
+        run: task test:property
+
       # Blocking. A finding means a reachable vulnerability: bump the module or the Go patch.
       - name: govulncheck
         run: |

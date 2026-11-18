@@ -75,6 +75,13 @@ tasks:
     cmds:
       - go test -race -timeout 5m ./...
 
+  test:property:
+    desc: "The generic property tests in full: every hostile input on every field, 24 random-edit seeds, links at every written file"
+    env:
+      DF_PROPERTY: full
+    cmds:
+      - go test -race -timeout 20m -run 'TestProperty_' ./internal/cli
+
   example:
     desc: "Phase 2 exit check: build examples/checkout from scratch with CRUD commands only (needs jq)"
     deps: [build]
