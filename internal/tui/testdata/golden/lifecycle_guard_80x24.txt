@@ -17,7 +17,7 @@
 ╰──────────────────────────╯│   ✖ transition                                   │
 ╭─ [3] Language ────── 1/3 ╮│     Ordering.Order#lifecycle/Draft:OrderPlaced:Pl│
 │▸ Order           used 1× ││     aced already exists                          │
-╰──────────────────────────╯│   on: the event (new ones become event objects) …│
+╰──────────────────────────╯│   on: an event of Ordering (↑↓ picks; + create n…│
 ╭─ [4] Requirements ── 1/2 ╮│──────────────────────────────────────────────────│
 │▸ REQ-001 Place an ord… ~ ││ ✖ transition Ordering.O…   domainforge machine s…│
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯

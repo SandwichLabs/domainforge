@@ -3,6 +3,8 @@
 package tui
 
 import (
+	"slices"
+	"sort"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -109,7 +111,15 @@ type formField struct {
 	label   string
 	in      input
 	choices []string
-	choice  int // index into filtered()
+	choice  int // index into options(); -1 is nothing chosen
+	// unset: the choice starts empty (-1) and clearing the filter empties
+	// it again, so a value is only ever one the user picked.
+	unset bool
+	// create makes the choice a picker that can make a new element: it
+	// names what (event), the choices are matched fuzzily, and the options
+	// end with a "+ create new <create> <typed>" row while the typed text
+	// names none of them. Only that row, chosen explicitly, creates.
+	create string
 	// complete suggests values for a text field from what is typed (the
 	// Type cell); up and down pick one.
 	complete func(string) []string
@@ -126,12 +136,77 @@ func (f *formField) filtered() []string {
 		return f.choices
 	}
 	var out []string
+	if f.create != "" {
+		// Fuzzy, best first; ties keep the given order (recent first).
+		type hit struct {
+			s     string
+			score int
+		}
+		var hits []hit
+		for _, c := range f.choices {
+			if sc, ok := fuzzy(q, c); ok {
+				hits = append(hits, hit{c, sc})
+			}
+		}
+		sort.SliceStable(hits, func(i, j int) bool { return hits[i].score > hits[j].score })
+		for _, h := range hits {
+			out = append(out, h.s)
+		}
+		return out
+	}
 	for _, c := range f.choices {
 		if strings.Contains(strings.ToLower(c), q) {
 			out = append(out, c)
 		}
 	}
 	return out
+}
+
+// typed is a picker's typed text, trimmed.
+func (f *formField) typed() string { return strings.TrimSpace(f.in.String()) }
+
+// createRow is the index of a picker's "+ create new" row in options(),
+// or -1 when it has none: nothing is typed, or the text names a choice.
+func (f *formField) createRow() int {
+	q := f.typed()
+	if f.create == "" || q == "" || slices.Contains(f.choices, q) {
+		return -1
+	}
+	return len(f.filtered())
+}
+
+// options are what up and down move through: the filtered choices, then
+// a picker's create row.
+func (f *formField) options() int {
+	n := len(f.filtered())
+	if f.createRow() >= 0 {
+		n++
+	}
+	return n
+}
+
+// creating reports whether a picker's create row is the one chosen.
+func (f *formField) creating() bool { return f.choice >= 0 && f.choice == f.createRow() }
+
+// resetChoice chooses the first match after the filter changed: none for
+// an unset field with no filter, and none for a picker with no match (its
+// create row is never chosen for the user).
+func (f *formField) resetChoice() {
+	f.choice = 0
+	if (f.unset && f.in.String() == "") || (f.create != "" && len(f.filtered()) == 0) {
+		f.choice = -1
+	}
+}
+
+// missing is why a choice field without a value cannot be submitted.
+func (f *formField) missing(g glyphs) string {
+	if f.create != "" {
+		if f.typed() != "" && len(f.filtered()) == 0 {
+			return "no such " + f.create + " " + g.dash + " choose + create new " + f.create + " (" + g.updown + ")"
+		}
+		return "pick an " + f.create + ", or type a new one's name and choose + create new"
+	}
+	return "pick one of the choices (type to filter, " + g.updown + " to move)"
 }
 
 func (f *formField) value() string {
@@ -142,8 +217,11 @@ func (f *formField) value() string {
 		}
 		return "false"
 	case f.choices != nil:
+		if f.creating() {
+			return f.typed()
+		}
 		fl := f.filtered()
-		if f.choice < len(fl) {
+		if f.choice >= 0 && f.choice < len(fl) {
 			return fl[f.choice]
 		}
 		return ""
@@ -207,16 +285,16 @@ func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return nil, false
 	case "enter":
 		if fl := f.field(); fl.choices != nil && fl.value() == "" {
-			f.err = "pick one of the choices (type to filter, " + m.g.updown + " to move)"
+			f.err = fl.missing(m.g)
 			return nil, false
 		}
 		if f.cur < len(f.fields)-1 && !f.row {
 			f.move(1)
 			return nil, false
 		}
-		for _, fl := range f.fields {
+		for i, fl := range f.fields {
 			if fl.choices != nil && fl.value() == "" {
-				f.err = fl.label + ": pick one of the choices"
+				f.cur, f.err = i, fl.label+": "+fl.missing(m.g)
 				return nil, false
 			}
 		}
@@ -240,9 +318,7 @@ func (f *form) pick(up bool) {
 	}
 	switch {
 	case fl.choices != nil:
-		if n := len(fl.filtered()); n > 0 {
-			fl.choice = (fl.choice + d + n) % n
-		}
+		fl.choice = step(fl.choice, d, fl.options())
 	case len(fl.sugg) > 0:
 		fl.suggIdx = (fl.suggIdx + d + len(fl.sugg) + 1) % (len(fl.sugg) + 1)
 		if fl.suggIdx > 0 {
@@ -269,23 +345,35 @@ func (f *form) edit(k tea.KeyPressMsg) {
 		}
 		return
 	case fl.choices != nil && fl.in.String() == "" && (s == "left" || s == "right"):
-		if n := len(fl.choices); n > 0 {
-			d := 1
-			if s == "left" {
-				d = -1
-			}
-			fl.choice = (fl.choice + d + n) % n
+		d := 1
+		if s == "left" {
+			d = -1
 		}
+		fl.choice = step(fl.choice, d, len(fl.choices))
 		return
 	}
 	if fl.in.handle(k) {
 		if fl.choices != nil {
-			fl.choice = 0
+			fl.resetChoice()
 		}
 		if fl.complete != nil {
 			fl.sugg, fl.suggIdx = fl.complete(fl.in.String()), 0
 		}
 	}
+}
+
+// step moves a choice by d over n options, wrapping; from nothing chosen
+// (-1) forward is the first and back the last.
+func step(cur, d, n int) int {
+	switch {
+	case n == 0:
+		return -1
+	case cur < 0 && d > 0:
+		return 0
+	case cur < 0:
+		return n - 1
+	}
+	return (cur + d + n) % n
 }
 
 func (f *form) move(d int) {
@@ -296,6 +384,9 @@ func (f *form) move(d int) {
 func (f *form) paste(s string) {
 	if fl := f.field(); !fl.toggle {
 		fl.in.insert(s)
+		if fl.choices != nil {
+			fl.resetChoice()
+		}
 		if fl.complete != nil {
 			fl.sugg, fl.suggIdx = fl.complete(fl.in.String()), 0
 		}
@@ -360,18 +451,25 @@ func (fl *formField) view(st styles, g glyphs, focused bool, w int) string {
 		}
 		return st.text.Render(box)
 	case fl.choices != nil:
-		v := fl.value()
-		if v == "" {
+		v := oneLine(fl.value())
+		switch {
+		case v == "" && fl.in.String() == "":
+			v = st.muted.Render("choose" + g.ellipsis)
+		case v == "":
 			v = st.muted.Render("no match")
+		case fl.creating():
+			v = st.bold.Render(v) + st.muted.Render(" (new "+fl.create+")")
+		default:
+			v = st.bold.Render(v)
 		}
 		if !focused {
 			return st.text.Render(v)
 		}
 		q := ""
-		if fl.in.String() != "" {
+		if fl.in.String() != "" && !fl.creating() {
 			q = st.muted.Render("  /" + oneLine(fl.in.String()))
 		}
-		return st.accent.Render(g.lchoice+" ") + st.bold.Render(oneLine(v)) + st.accent.Render(" "+g.rchoice) + q
+		return st.accent.Render(g.lchoice+" ") + v + st.accent.Render(" "+g.rchoice) + q
 	}
 	return fl.in.view(st, focused, w)
 }
@@ -388,19 +486,39 @@ func (fl *formField) extra(st styles, g glyphs, indent, w int) []string {
 	default:
 		return nil
 	}
-	if len(opts) <= 1 && fl.choices != nil {
-		return nil
-	}
-	parts := make([]string, 0, len(opts))
-	for i, o := range opts {
-		if i == cur {
-			parts = append(parts, st.activeTab.Render(oneLine(o)))
-		} else {
-			parts = append(parts, st.muted.Render(oneLine(o)))
+	var out []string
+	if len(opts) > 1 || (fl.choices != nil && fl.choice < 0 && len(opts) > 0) || fl.choices == nil {
+		// The chosen option is kept in view: the list starts early enough.
+		first, upto := 0, min(cur, len(opts)-1)
+		for first < upto && width(strings.Join(opts[first:upto+1], " "+g.dot+" ")) > w-indent-2 {
+			first++
 		}
+		parts := make([]string, 0, len(opts))
+		if first > 0 {
+			parts = append(parts, st.muted.Render(g.ellipsis))
+		}
+		for i, o := range opts[first:] {
+			if i+first == cur {
+				parts = append(parts, st.activeTab.Render(oneLine(o)))
+			} else {
+				parts = append(parts, st.muted.Render(oneLine(o)))
+			}
+		}
+		line := strings.Join(parts, st.muted.Render(" "+g.dot+" "))
+		out = append(out, pad(indent)+ansi.Truncate(line, w-indent, g.ellipsis))
 	}
-	line := strings.Join(parts, st.muted.Render(" "+g.dot+" "))
-	return []string{pad(indent) + ansi.Truncate(line, w-indent, g.ellipsis)}
+	// A picker's create row is the last, on a line of its own so it is
+	// never cut off.
+	if r := fl.createRow(); r >= 0 {
+		row := "+ create new " + fl.create + " " + oneLine(fl.typed())
+		if fl.choice == r {
+			row = st.activeTab.Render(row)
+		} else {
+			row = st.accent.Render(row)
+		}
+		out = append(out, pad(indent)+ansi.Truncate(row, w-indent, g.ellipsis))
+	}
+	return out
 }
 
 // confirmBox is the confirm dialog: small, centered, naming the

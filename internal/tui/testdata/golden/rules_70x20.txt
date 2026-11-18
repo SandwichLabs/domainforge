@@ -4,9 +4,9 @@
 │ Order  ◆ Aggregate root  ⇄ schema:Order                            │
 │  Info   Fields   Rels   Life   Rules   Trace   Src                 │
 │────────────────────────────────────────────────────────────────────│
-│  R-001 ✖ total.amount == lines.map(l, l.price.amount * d… 2 cases  │
+│   ~ R-001 total.amount == lines.map(l, l.price.am… error  2 cases  │
 │        The order total equals the sum of its lines.                │
-│  R-002 ⚠ lines.all(l, l.price.currency == total.currency) 2 cases  │
+│   ~ R-002 lines.all(l, l.price.currency == tota… warning  2 cases  │
 │        Every line is priced in the order's currency.               │
 │  + add a rule (n)                                                  │
 │                                                                    │

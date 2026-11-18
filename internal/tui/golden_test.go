@@ -108,7 +108,9 @@ func goldenCases() []goldenCase {
 		{"lifecycle_guard_80x24", "checkout", 80, 24, nil, func(h *harness) {
 			// The transition already exists: the form stays, with the reason.
 			orderFields(h)
-			h.press("f", ">", "n", "tab", "tab")
+			h.press("f", ">", "n", "tab")
+			h.typ("Placed")
+			h.press("tab")
 			h.typ("OrderPlaced")
 			h.press("tab")
 			h.typ("total.amount > 0")

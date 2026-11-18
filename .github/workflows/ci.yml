@@ -114,10 +114,17 @@ jobs:
 
   # Phase 6 exit test: the real binary in a pseudo-terminal, driven
   # keyboard-only through the TUI journey (with key bursts) at 120x36 and
-  # 80x24, the screen read through a terminal emulator.
+  # 80x24, the screen read through a terminal emulator, and the model it
+  # wrote compared with a golden export. macOS runs as build-smoke does: on
+  # push to main and manual dispatch, not on PRs. The Linux leg keeps the
+  # check name tui-smoke.
   tui-smoke:
-    name: tui-smoke
-    runs-on: ubuntu-24.04
+    name: ${{ matrix.os == 'ubuntu-24.04' && 'tui-smoke' || format('tui-smoke ({0})', matrix.os) }}
+    strategy:
+      fail-fast: false
+      matrix:
+        os: ${{ github.event_name == 'pull_request' && fromJSON('["ubuntu-24.04"]') || fromJSON('["ubuntu-24.04", "macos-15"]') }}
+    runs-on: ${{ matrix.os }}
     timeout-minutes: 10
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1

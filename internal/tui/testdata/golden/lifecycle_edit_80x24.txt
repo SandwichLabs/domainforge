@@ -4,21 +4,21 @@
 │▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
 ╰──────────────────────────╯│  Info  Fields  Rels  Life  Rules  Trace  Src     │
 ╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
-│  ◆ Customer        ⇄  AR ││   ◉ Delivered  terminal                          │
-│  ○ Money           ⇄  VO ││   ◉ Cancelled  terminal                          │
-│  ↯ OrderCancelled     EV ││   ◉ Refunded  terminal                           │
-│  ↯ OrderDelivered     EV ││   + add a state (n)                              │
-│  ● OrderLine       ⇄   E ││ Transitions                                      │
-│  ↯ OrderPlaced        EV ││   Draft → Placed  on OrderPlaced  (place)        │
-│  ↯ OrderRefunded      EV ││   Placed → Paid  on PaymentReceived  (pay)  λ e… │
-│  ↯ OrderShipped       EV ││   Paid → Shipped  on OrderShipped  (ship)        │
-│▸ ◆ Order           ⇄  AR ││   Shipped → Delivered  on OrderDelivered  (deli… │
-│  ↯ PaymentReceived    EV ││   Draft → Cancelled  on OrderCancelled  (cancel) │
-╰──────────────────────────╯│   Placed → Cancelled  on OrderCancelled  (cance… │
-╭─ [3] Language ────── 1/3 ╮│   Paid → Refunded  on OrderRefunded  (refund)    │
-│▸ Order           used 1× ││   From Draft  → To Placed  on OrderRe            │
-╰──────────────────────────╯│   if                                             │
-╭─ [4] Requirements ── 1/2 ╮│     OrderRefunded                                │
-│▸ REQ-001 Place an ord… ~ ││   on: the event (new ones become event objects) …│
+│  ◆ Customer        ⇄  AR ││   ◉ Cancelled  terminal                          │
+│  ○ Money           ⇄  VO ││   ◉ Refunded  terminal                           │
+│  ↯ OrderCancelled     EV ││   + add a state (n)                              │
+│  ↯ OrderDelivered     EV ││ Transitions                                      │
+│  ● OrderLine       ⇄   E ││   Draft → Placed  on OrderPlaced  (place)        │
+│  ↯ OrderPlaced        EV ││   Placed → Paid  on PaymentReceived  (pay)  λ e… │
+│  ↯ OrderRefunded      EV ││   Paid → Shipped  on OrderShipped  (ship)        │
+│  ↯ OrderShipped       EV ││   Shipped → Delivered  on OrderDelivered  (deli… │
+│▸ ◆ Order           ⇄  AR ││   Draft → Cancelled  on OrderCancelled  (cancel) │
+│  ↯ PaymentReceived    EV ││   Placed → Cancelled  on OrderCancelled  (cance… │
+╰──────────────────────────╯│   Paid → Refunded  on OrderRefunded  (refund)    │
+╭─ [3] Language ────── 1/3 ╮│   From Draft  → To choose…                       │
+│▸ Order           used 1× ││   on ‹ OrderRefunded ›  /OrderRe  if             │
+╰──────────────────────────╯│     OrderRefunded · OrderDelivered               │
+╭─ [4] Requirements ── 1/2 ╮│     + create new event OrderRe                   │
+│▸ REQ-001 Place an ord… ~ ││   on: an event of Ordering (↑↓ picks; + create n…│
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   INSERT   enter commit  tab next  esc cancel                            ? help 

@@ -168,6 +168,9 @@ type Model struct {
 	lcRow, ruleRow int
 	lcSel, ruleSel string
 	ruleRuns       map[string]ruleRun // the last test run of each rule
+	// recentEvents are the events transitions were added with this
+	// session, latest first: the event picker lists them first.
+	recentEvents []string
 
 	screen  int
 	logPref int // 0 by size, 1 shown, 2 hidden

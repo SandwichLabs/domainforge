@@ -702,6 +702,7 @@ func (m *Model) strip(kind string, iw int) []string {
 			}
 		}
 	}
+	add(m.focusedBehaviourProblems()) // the row under the cursor first
 	add(m.opProbs)
 	if d, ok := m.details[m.selKey()]; ok {
 		add(d.problems)
@@ -1354,7 +1355,7 @@ func (m *Model) hints() [][2]string {
 			case "Trace":
 				h = [][2]string{{"[ ]", "tabs"}, {"j/k", "select"}, {"enter", "open in Generate"}}
 			case "Lifecycle":
-				h = [][2]string{{"n", "add"}, {"I/T", "initial/terminal"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
+				h = [][2]string{{"n", "add"}, {"enter", "transition"}, {"I/T", "initial/terminal"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
 			case "Rules":
 				h = [][2]string{{"n", "add rule"}, {"c", "test case"}, {"t", "run tests"}, {"d", "remove"}, {"j/k", "select"}, {"[ ]", "tabs"}}
 			}
@@ -1472,8 +1473,10 @@ func (m *Model) helpLines() []string {
 		"   "+st.text.Render(". marks a field custom, E edits its description, d deletes, r renames"), "",
 		" "+st.bold.Render("Lifecycle tab")+st.muted.Render("  (f on an object)"),
 		"   "+st.text.Render("n adds a lifecycle, a state (on a state row) or a transition (on a transition row:"),
-		"   "+st.text.Render(m.g.text("From → To on Event if guard; a new event becomes an event object), I/T mark")),
-		"   "+st.text.Render("a state initial/terminal, d removes, y copies the reference"), "",
+		"   "+st.text.Render(m.g.text("From → To on Event if guard). enter on a state adds a transition from it. From is")),
+		"   "+st.text.Render("that state, else the initial one; To is empty until chosen. on picks an event of the"),
+		"   "+st.text.Render("context (recent first); a new one needs its + create new row, then it becomes an"),
+		"   "+st.text.Render("event object. I/T mark a state initial/terminal, d removes, y copies the reference"), "",
 		" "+st.bold.Render("Rules tab")+st.muted.Render("  (the tab after Lifecycle)"),
 		"   "+st.text.Render("n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,"),
 		"   "+st.text.Render("d removes, y copies its ID"), "")

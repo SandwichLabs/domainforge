@@ -4,9 +4,9 @@
 │▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
 │  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
-╭─ [2] Objects · Ordering ───────── 9/10 ╮│  R-001 ✖ total.amount == lines.map(l, l.price.amount * double(l.… 2 cases  │
+╭─ [2] Objects · Ordering ───────── 9/10 ╮│   ~ R-001 total.amount == lines.map(l, l.price.amount * d… error  2 cases  │
 │  ◆ Customer                      ⇄  AR ││        The order total equals the sum of its lines.                        │
-│  ○ Money                         ⇄  VO ││  R-002 ⚠ lines.all(l, l.price.currency == total.currency)         2 cases  │
+│  ○ Money                         ⇄  VO ││   ~ R-002 lines.all(l, l.price.currency == total.curren… warning  2 cases  │
 │  ↯ OrderCancelled                   EV ││        Every line is priced in the order's currency.                       │
 │  ↯ OrderDelivered                   EV ││  + add a rule (n)                                                          │
 │  ● OrderLine                     ⇄   E ││                                                                            │

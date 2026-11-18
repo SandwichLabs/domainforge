@@ -170,7 +170,15 @@ func (m *Model) lifecycleKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	r := rows[m.lcRow]
 	switch k.String() {
 	case "n", "enter":
-		if k.String() == "enter" && (r.kind == lcState || r.kind == lcTransition) {
+		switch {
+		case k.String() == "enter" && r.kind == lcState:
+			// enter on a state: a transition from it.
+			c, o := m.selObject()
+			if o == nil {
+				return nil, true
+			}
+			return m.newTransition(c, objRef(c, o), r), true
+		case k.String() == "enter" && r.kind == lcTransition:
 			return nil, true
 		}
 		return m.lcNew(r), true
@@ -249,67 +257,101 @@ func (m *Model) lcNew(r lcRow) tea.Cmd {
 				})
 			}}
 	case lcTransition, lcAddTransition:
-		if len(r.mach.States) == 0 {
-			return m.say("Add the lifecycle's states first: n on the add-a-state row")
-		}
-		mref := ref + "#" + r.mach.Name
-		var states []string
-		for _, s := range r.mach.States {
-			states = append(states, s.Name)
-		}
-		from, to := states[0], states[min(1, len(states)-1)]
-		if r.kind == lcTransition {
-			from, to = r.tr.To, r.tr.To // continue from where the row ends
-			if i := slices.Index(states, to); i >= 0 && i+1 < len(states) {
-				to = states[i+1]
-			}
-		}
-		mach := r.mach.Name
-		m.form = &form{create: true, row: true, sentence: true, at: lcRow{kind: lcAddTransition, mach: r.mach}.key(), title: "New transition of " + mref,
-			fields: []*formField{
-				choiceField("From", states, from),
-				choiceField(m.g.arrow+" To", states, to),
-				{label: "on", complete: m.eventSuggestions(c, r.mach)},
-				{label: "if"},
-			},
-			hint: "on: the event (new ones become event objects) " + m.g.dot + " if: an optional CEL guard " + m.g.dot + " enter add " + m.g.dot + " esc cancel",
-			submit: func(m *Model, v []string) tea.Cmd {
-				in := core.MachineTransitionAddIn{Machine: mref, From: v[0], To: v[1], Event: v[2], Guard: v[3]}
-				return runOp(m, core.MachineTransitionAdd(), in, opSpec[core.EditOut]{
-					then: m.edited("Added "+v[0]+" "+m.g.arrow+" "+v[1]+" on "+v[2], func(m *Model) {
-						m.lcSel = "t:" + mach + "/" + v[0] + ":" + v[2] + ":" + v[1]
-					}),
-					fail: formFail,
-				})
-			}}
+		return m.newTransition(c, ref, r)
 	}
 	return nil
 }
 
-// eventSuggestions completes a transition's event: the context's event
-// objects and the machine's events, by prefix.
-func (m *Model) eventSuggestions(c *model.DocContext, mc *model.DocMachine) func(string) []string {
-	var evs []string
+// newTransition opens the transition form of r's machine. Its defaults
+// never depend on which transition row the cursor is on, so the same keys
+// always add the same transition: From is the state under the cursor (enter
+// on a state row), else the machine's initial state; To is empty until
+// chosen; on is a picker over the context's events.
+func (m *Model) newTransition(c *model.DocContext, ref string, r lcRow) tea.Cmd {
+	if len(r.mach.States) == 0 {
+		return m.say("Add the lifecycle's states first: n on the add-a-state row")
+	}
+	mref := ref + "#" + r.mach.Name
+	var states []string
+	from := ""
+	for _, s := range r.mach.States {
+		states = append(states, s.Name)
+		if from == "" && deref(s.Initial) {
+			from = s.Name
+		}
+	}
+	if r.kind == lcState {
+		from = r.state.Name
+	}
+	if from == "" {
+		from = states[0]
+	}
+	to := choiceField(m.g.arrow+" To", states, "")
+	to.choice, to.unset = -1, true
+	on := &formField{label: "on", choices: m.eventChoices(c, r.mach), choice: -1, create: "event"}
+	mach := r.mach.Name
+	m.form = &form{create: true, row: true, sentence: true, at: lcRow{kind: lcAddTransition, mach: r.mach}.key(), title: "New transition of " + mref,
+		fields: []*formField{choiceField("From", states, from), to, on, {label: "if"}},
+		hint:   "on: an event of " + c.Name + " (" + m.g.updown + " picks; + create new makes one) " + m.g.dot + " if: an optional CEL guard " + m.g.dot + " enter add " + m.g.dot + " esc cancel",
+		submit: func(m *Model, v []string) tea.Cmd {
+			in := core.MachineTransitionAddIn{Machine: mref, From: v[0], To: v[1], Event: v[2], Guard: v[3]}
+			return runOp(m, core.MachineTransitionAdd(), in, opSpec[core.EditOut]{
+				then: func(m *Model, out core.EditOut) tea.Cmd {
+					// The transition as core named it (an own-context
+					// Context.Event is stored bare).
+					key := v[0] + ":" + v[2] + ":" + v[1]
+					if i := strings.LastIndexByte(out.Element, '/'); i >= 0 {
+						key = out.Element[i+1:]
+					}
+					ev := v[2]
+					if p := strings.SplitN(key, ":", 3); len(p) == 3 {
+						ev = p[1]
+					}
+					m.recentEvents = append([]string{ev}, slices.DeleteFunc(m.recentEvents, func(e string) bool { return e == ev })...)
+					if len(m.recentEvents) > 8 {
+						m.recentEvents = m.recentEvents[:8]
+					}
+					return m.edited("Added "+v[0]+" "+m.g.arrow+" "+v[1]+" on "+ev, func(m *Model) {
+						m.lcSel = "t:" + mach + "/" + key
+					})(m, out)
+				},
+				fail: formFail,
+			})
+		}}
+	return nil
+}
+
+// eventChoices are the events a transition of mc can name: those picked
+// this session first, then the machine's own (latest first), then the
+// context's other event objects.
+func (m *Model) eventChoices(c *model.DocContext, mc *model.DocMachine) []string {
+	known := map[string]bool{}
 	for _, o := range c.Objects {
 		if deref(o.Kind) == model.KindEvent {
-			evs = append(evs, o.Name)
+			known[o.Name] = true
 		}
 	}
 	for _, t := range mc.Transitions {
-		if !slices.Contains(evs, t.Event) {
-			evs = append(evs, t.Event)
+		known[t.Event] = true
+	}
+	out := []string{}
+	add := func(e string) {
+		if e != "" && known[e] && !slices.Contains(out, e) {
+			out = append(out, e)
 		}
 	}
-	return func(q string) []string {
-		q = strings.ToLower(strings.TrimSpace(q))
-		var out []string
-		for _, e := range evs {
-			if l := strings.ToLower(e); strings.HasPrefix(l, q) && l != q {
-				out = append(out, e)
-			}
-		}
-		return out
+	for _, e := range m.recentEvents {
+		add(e)
 	}
+	for i := len(mc.Transitions) - 1; i >= 0; i-- {
+		add(mc.Transitions[i].Event)
+	}
+	for _, o := range c.Objects {
+		if deref(o.Kind) == model.KindEvent {
+			add(o.Name)
+		}
+	}
+	return out
 }
 
 // lcMark flips a state's initial (I) or terminal (T) mark.
@@ -396,7 +438,7 @@ func (m *Model) lifecycleTab(iw, ih int) []string {
 	}
 	hint := "enter focuses the lifecycle: n adds, I/T mark initial/terminal, d removes"
 	if focused {
-		hint = "n add " + g.dot + " I initial " + g.dot + " T terminal " + g.dot + " d remove " + g.dot + " y copy ref"
+		hint = "n add " + g.dot + " enter transition from state " + g.dot + " I/T marks " + g.dot + " d remove " + g.dot + " y copy"
 	}
 	if m.form == nil {
 		lines = append(lines, "", " "+st.muted.Render(g.text(hint)))
@@ -428,7 +470,11 @@ func (m *Model) lcRowText(r lcRow, cur bool) string {
 		return line
 	case lcTransition:
 		t := r.tr
-		line := on(st.text).Render("  "+oneLine(t.From+" "+g.arrow+" "+t.To)) + on(st.muted).Render("  on ") + on(st.warning).Render(oneLine(t.Event))
+		lead := on(st.text).Render("  ")
+		if ps := m.elemProblems(t.Meta); len(ps) > 0 {
+			lead = m.probMark(ps, cur) + on(st.text).Render(" ")
+		}
+		line := lead + on(st.text).Render(oneLine(t.From+" "+g.arrow+" "+t.To)) + on(st.muted).Render("  on ") + on(st.warning).Render(oneLine(t.Event))
 		if c := deref(t.Command); c != "" {
 			line += on(st.muted).Render("  (" + oneLine(c) + ")")
 		}
@@ -612,20 +658,25 @@ func (m *Model) rulesTab(iw, ih int) []string {
 			lines = append(lines, " "+m.row(on(st.muted).Render(" + add a rule (n)"), "", iw-2, cur))
 			continue
 		}
+		// The enforcement glyph leads (how far generated specs enforce
+		// it); the severity is muted text, so it never reads as a failure;
+		// pass and fail show only after t.
 		sev := deref(r.Severity)
-		gl, sty := g.errG, st.er
-		switch sev {
-		case "warning":
-			gl, sty = g.warn, st.warning
-		case "info":
-			gl, sty = "i", st.muted
+		if sev == "" {
+			sev = "error"
 		}
 		body := deref(r.Expression)
 		if body == "" {
 			body = deref(r.Message)
 		}
-		left := on(st.text).Render(" ") + on(st.muted).Render(r.ID+" ") + on(sty).Render(gl) + on(st.text).Render(" "+oneLine(body))
-		lines = append(lines, " "+m.row(left, m.ruleState(r, cur)+on(st.text).Render(" "), iw-2, cur))
+		mark := on(st.text).Render(" ")
+		if ps := m.elemProblems(r.Meta); len(ps) > 0 {
+			mark = m.probMark(ps, cur)
+		}
+		left := mark + on(st.text).Render(" ") + m.enforcementGlyph(model.ObjectRuleEnforcement(deref(r.Expression)), cur) +
+			on(st.text).Render(" ") + on(st.muted).Render(r.ID) + on(st.text).Render(" "+oneLine(body))
+		right := on(st.muted).Render(sev+"  ") + m.ruleState(r, cur) + on(st.text).Render(" ")
+		lines = append(lines, " "+m.row(left, right, iw-2, cur))
 		if deref(r.Expression) != "" && deref(r.Message) != "" {
 			lines = append(lines, "        "+fitStyled(st.muted.Render(oneLine(deref(r.Message))), iw-9, g.ellipsis))
 		}
@@ -636,6 +687,67 @@ func (m *Model) rulesTab(iw, ih int) []string {
 	}
 	lines = append(lines, "", " "+st.muted.Render(g.text(hint)))
 	return keepInView(lines, cursorAt, ih)
+}
+
+// enforcementGlyph is how far generated specs enforce a rule: native,
+// extension or docs only.
+func (m *Model) enforcementGlyph(enf string, cur bool) string {
+	st, g := m.st, m.g
+	switch enf {
+	case model.EnforceNative:
+		return st.on(st.success, cur).Render(g.native)
+	case model.EnforceExtension:
+		return st.on(st.accent, cur).Render(g.extension)
+	}
+	return st.on(st.warning, cur).Render(g.docs)
+}
+
+// elemProblems are validate's errors and warnings about the element meta
+// identifies (a transition's guard or a rule's expression that does not
+// type-check, say), errors first.
+func (m *Model) elemProblems(meta *model.DocMeta) []contract.Problem {
+	frag := fragment(meta)
+	if frag == "" {
+		return nil
+	}
+	var errs, warns []contract.Problem
+	for _, p := range m.snap.problems {
+		if model.Fragment(p.URI) != frag {
+			continue
+		}
+		switch p.Severity {
+		case contract.SeverityError:
+			errs = append(errs, p)
+		case contract.SeverityWarning:
+			warns = append(warns, p)
+		}
+	}
+	return append(errs, warns...)
+}
+
+// probMark is the inline mark of a row with problems: ✖ for an error,
+// else ⚠.
+func (m *Model) probMark(ps []contract.Problem, cur bool) string {
+	if ps[0].Severity == contract.SeverityError {
+		return m.st.on(m.st.er, cur).Render(m.g.errG)
+	}
+	return m.st.on(m.st.warning, cur).Render(m.g.warn)
+}
+
+// focusedBehaviourProblems are the problems of the Lifecycle or Rules row
+// under the cursor, for the bottom strip.
+func (m *Model) focusedBehaviourProblems() []contract.Problem {
+	switch {
+	case m.inTab("Lifecycle"):
+		if rows := m.lcRows(); m.lcRow < len(rows) && rows[m.lcRow].kind == lcTransition {
+			return m.elemProblems(rows[m.lcRow].tr.Meta)
+		}
+	case m.inTab("Rules"):
+		if rows := m.ruleRows(); m.ruleRow < len(rows) && rows[m.ruleRow] != nil {
+			return m.elemProblems(rows[m.ruleRow].Meta)
+		}
+	}
+	return nil
 }
 
 // ruleState is a rule's right column: its last test run on the current

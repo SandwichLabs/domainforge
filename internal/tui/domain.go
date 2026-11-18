@@ -980,7 +980,13 @@ func confirmRemove[In any](m *Model, label string, op core.Op[In, core.EditOut],
 			if n > 4 {
 				also = append(slices.Clone(also[:3]), fmt.Sprintf("and %d more", n-3))
 			}
-			lines = append(lines, "Also changes: "+strings.Join(also, ", ")+".")
+			lead := "Also changes: "
+			if strings.HasPrefix(label, "state ") {
+				// rm leaves a removed state's transitions in place, for
+				// validation to report: they are not changed, they dangle.
+				lead = "These transitions will point at a missing state: "
+			}
+			lines = append(lines, lead+strings.Join(also, ", ")+".")
 		}
 		// onOpDone has put the dry run's problems in opProbs: they are what
 		// the removal would leave, not what has happened.

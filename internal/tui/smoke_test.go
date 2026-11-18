@@ -79,14 +79,22 @@ func newSmokeEnv(t *testing.T) *smokeEnv {
 		"PATH=" + os.Getenv("PATH"),
 		"TERM=xterm-256color",
 		"COLORTERM=truecolor",
-		"LANG=C.UTF-8",
-		"LC_ALL=C.UTF-8",
+		"LANG=" + smokeLocale(),
+		"LC_ALL=" + smokeLocale(),
 		"EDITOR=true",
 		"VISUAL=true",
 		"GIT_CONFIG_NOSYSTEM=1",
 		"GIT_CONFIG_GLOBAL=" + filepath.Join(home, "gitconfig"),
 	}
 	return &smokeEnv{bin: bin, home: home, env: env}
+}
+
+// smokeLocale is a UTF-8 locale the platform has: macOS has no C.UTF-8.
+func smokeLocale() string {
+	if runtime.GOOS == "darwin" {
+		return "en_US.UTF-8"
+	}
+	return "C.UTF-8"
 }
 
 // buildSmokeDB builds the checkout subset of schema.org 30.1 with the fake
@@ -314,8 +322,63 @@ func TestSmoke_Journey(t *testing.T) {
 			require.Equal(t, 0, s.exit(), "q quits cleanly")
 			require.False(t, s.altScreen(), "the terminal is restored: the alternate screen is left")
 			checkJourneyFiles(t, e, dir)
+			checkJourneyModel(t, e, dir)
 		})
 	}
+}
+
+// journeyGolden is the model the journey builds, as export returns it less
+// every meta (URIs and their ULIDs, which differ per run). Both sizes
+// must build exactly this model, so a write that stores a wrong value
+// (a flag inverted, a type or a state swapped) fails here even when the
+// screen looks right. Rewrite it with -update, deliberately.
+const journeyGolden = "testdata/smoke/journey.json"
+
+var journeyWritten bool
+
+func checkJourneyModel(t *testing.T, e *smokeEnv, dir string) {
+	t.Helper()
+	out, code := e.run(t, dir, "export", "--json")
+	require.Equal(t, 0, code, out)
+	var env struct {
+		OK   bool `json:"ok"`
+		Data any  `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(out), &env), out)
+	require.True(t, env.OK, out)
+	var buf bytes.Buffer
+	enc := json.NewEncoder(&buf)
+	enc.SetEscapeHTML(false) // expressions stay readable: > not \u003e
+	enc.SetIndent("", "  ")
+	require.NoError(t, enc.Encode(dropMeta(env.Data)))
+	got := buf.Bytes()
+	require.NotContains(t, string(got), "df://", "every URI is stripped")
+	if *update && !journeyWritten {
+		require.NoError(t, os.MkdirAll(filepath.Dir(journeyGolden), 0o755))
+		require.NoError(t, os.WriteFile(journeyGolden, got, 0o644)) //nolint:gosec // a golden file
+		journeyWritten = true
+		return
+	}
+	want, err := os.ReadFile(journeyGolden)
+	require.NoError(t, err, "no golden model: run task tui:smoke -- -update")
+	require.Equal(t, string(want), string(got), "the model the journey wrote differs from %s", journeyGolden)
+}
+
+// dropMeta removes every meta key (an element's URI) from a decoded JSON
+// value, at any depth.
+func dropMeta(v any) any {
+	switch x := v.(type) {
+	case map[string]any:
+		delete(x, "meta")
+		for k, c := range x {
+			x[k] = dropMeta(c)
+		}
+	case []any:
+		for i, c := range x {
+			x[i] = dropMeta(c)
+		}
+	}
+	return v
 }
 
 func journey(t *testing.T, s *screen) {
@@ -383,7 +446,9 @@ func journey(t *testing.T, s *screen) {
 	s.typ("Placed")
 	s.press("enter")
 	s.waitText("Placed  initial")
-	s.press("n", "Paid", "tab", "tab", "space", "enter", ">", "n", "tab", "tab", "OrderPaid", "enter") // burst
+	// From defaults to the initial state, To is chosen by typing, and the
+	// new event takes the picker's "+ create new event" row (down).
+	s.press("n", "Paid", "tab", "tab", "space", "enter", ">", "n", "tab", "Paid", "tab", "OrderPaid", "down", "enter") // burst
 	s.waitText("Paid  terminal", "Placed → Paid  on OrderPaid", "+ add a transition (n)")
 
 	// A rule, a test case, and its test run.

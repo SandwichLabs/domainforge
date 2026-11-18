@@ -438,6 +438,8 @@ func (m *Model) lifecycleCommands() []palCmd {
 	}
 	switch r.kind {
 	case lcState:
+		mref := m.lcRef(lcRow{kind: lcAddTransition, mach: r.mach})
+		add("Add a transition from "+ref, "enter", cli("machine.transition.add", core.MachineTransitionAddIn{Machine: mref, From: r.state.Name, To: "<To>", Event: "<Event>"}))
 		add("Toggle initial on "+ref, "I", cli("machine.state.edit", core.MachineStateEditIn{State: ref, Initial: boolPtr(!deref(r.state.Initial))}))
 		add("Toggle terminal on "+ref, "T", cli("machine.state.edit", core.MachineStateEditIn{State: ref, Terminal: boolPtr(!deref(r.state.Terminal))}))
 		add("Delete state "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "state", Yes: true}))
