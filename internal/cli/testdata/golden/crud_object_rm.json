@@ -23,7 +23,8 @@
         "uri": "df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "broken"
       }
     ],
     "files": [

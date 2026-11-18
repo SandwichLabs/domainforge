@@ -7046,6 +7046,10 @@
                 "type": "string"
               },
               "description": "the project files that hold it"
+            },
+            "relation": {
+              "type": "string",
+              "description": "in also_refs only, what the write did to it: removed (it went with the element: a machine's states and transitions, a flow's steps, a context's objects and flows, a requirement's links), broken (kept, but now pointing at a missing element: rm), rewritten (its reference renamed with the element: rename, object mv), created (made for it: a transition's new event), changed (adjusted to fit: another state no longer initial), linked or unlinked (the requirement req link and unlink tie the object to or untie it from)"
             }
           },
           "description": "the element, structured: kind, label, URI and the files that hold it",
@@ -7096,6 +7100,10 @@
                   "type": "string"
                 },
                 "description": "the project files that hold it"
+              },
+              "relation": {
+                "type": "string",
+                "description": "in also_refs only, what the write did to it: removed (it went with the element: a machine's states and transitions, a flow's steps, a context's objects and flows, a requirement's links), broken (kept, but now pointing at a missing element: rm), rewritten (its reference renamed with the element: rename, object mv), created (made for it: a transition's new event), changed (adjusted to fit: another state no longer initial), linked or unlinked (the requirement req link and unlink tie the object to or untie it from)"
               }
             },
             "required": [
@@ -7448,6 +7456,10 @@
                 "type": "string"
               },
               "description": "the project files that hold it"
+            },
+            "relation": {
+              "type": "string",
+              "description": "in also_refs only, what the write did to it: removed (it went with the element: a machine's states and transitions, a flow's steps, a context's objects and flows, a requirement's links), broken (kept, but now pointing at a missing element: rm), rewritten (its reference renamed with the element: rename, object mv), created (made for it: a transition's new event), changed (adjusted to fit: another state no longer initial), linked or unlinked (the requirement req link and unlink tie the object to or untie it from)"
             }
           },
           "description": "the element asked for",

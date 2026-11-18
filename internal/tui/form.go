@@ -55,15 +55,20 @@ func (in *input) handle(k tea.KeyPressMsg) bool {
 		in.val, in.pos = append([]rune{}, in.val[in.pos:]...), 0
 	case "ctrl+k":
 		in.val = in.val[:in.pos]
-	case "ctrl+w":
-		i := in.pos
-		for i > 0 && in.val[i-1] == ' ' {
-			i--
-		}
-		for i > 0 && in.val[i-1] != ' ' {
-			i--
-		}
+	case "ctrl+w", "alt+backspace":
+		i := in.wordBack()
 		in.val = append(in.val[:i], in.val[in.pos:]...)
+		in.pos = i
+	case "alt+left", "alt+b":
+		in.pos = in.wordBack()
+	case "alt+right", "alt+f":
+		i := in.pos
+		for i < len(in.val) && in.val[i] == ' ' {
+			i++
+		}
+		for i < len(in.val) && in.val[i] != ' ' {
+			i++
+		}
 		in.pos = i
 	case "space":
 		in.insert(" ")
@@ -74,6 +79,18 @@ func (in *input) handle(k tea.KeyPressMsg) bool {
 		in.insert(k.Text)
 	}
 	return true
+}
+
+// wordBack is where the word before the cursor starts.
+func (in *input) wordBack() int {
+	i := in.pos
+	for i > 0 && in.val[i-1] == ' ' {
+		i--
+	}
+	for i > 0 && in.val[i-1] != ' ' {
+		i--
+	}
+	return i
 }
 
 // view draws the input in w cells; a focused one shows its cursor as a

@@ -36,7 +36,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "state",
@@ -44,7 +45,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "state",
@@ -52,7 +54,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid#01M7NQ08MHHBTF41KJRMNSR9HN",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "state",
@@ -60,7 +63,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped#01M7NQ08MRRB4S3VJ9KXACQ7DE",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "state",
@@ -68,7 +72,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "state",
@@ -76,7 +81,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Cancelled#01M7NQ08NB3C534TWM98T9H977",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "state",
@@ -84,7 +90,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Refunded#01M7NQ08NKPF2DDS0A56EK95Y2",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "transition",
@@ -92,7 +99,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "transition",
@@ -100,7 +108,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "transition",
@@ -108,7 +117,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "transition",
@@ -116,7 +126,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "transition",
@@ -124,7 +135,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "transition",
@@ -132,7 +144,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "transition",
@@ -140,7 +153,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "removed"
       }
     ],
     "files": [

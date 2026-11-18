@@ -274,7 +274,12 @@ behave alike:
   the files that hold it) for programs; `also` and `also_refs`: elements
   removed with it (a context's objects and flows, a machine's states and
   transitions, a flow's steps, a requirement's links) and
-  references it broke (`rm`) or rewrote (`rename`, `object mv`); `files`;
+  references it broke (`rm`) or rewrote (`rename`, `object mv`); each
+  `also_refs` entry says which in `relation`: `removed`, `broken` (kept,
+  now pointing at a missing element), `rewritten`, `created` (a
+  transition's new event), `changed` (another state no longer initial),
+  `linked` or `unlinked` (`req link`, `req unlink`); text output prints it
+  after the element, `also object Payments.Payment (removed)`; `files`;
   and `totals` (`errors`, `warnings`, `info`): every problem in the model
   after the write, so a front end can update its summary without
   validating again. They count the model as written plus the pending

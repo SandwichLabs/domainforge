@@ -508,26 +508,49 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	return m, nil
 }
 
-// onInput takes a key, paste or click. esc then a key typed at once reads
-// as alt+key: it is the two keys, in order, each held or run as if typed
-// apart.
+// onInput takes a key, paste or click: held while the TUI is busy, else
+// handled.
 func (m *Model) onInput(msg tea.Msg) tea.Cmd {
-	if k, ok := msg.(tea.KeyPressMsg); ok {
-		if key, split := unAlt(k); split {
-			first := m.input(tea.KeyPressMsg{Code: tea.KeyEscape})
-			m.adopt()
-			return tea.Batch(first, m.input(key))
-		}
-	}
-	return m.input(msg)
-}
-
-// input holds an input event while the TUI is busy, else handles it.
-func (m *Model) input(msg tea.Msg) tea.Cmd {
 	if m.mustHold(msg) {
 		return m.hold(msg)
 	}
 	return m.dispatch(msg)
+}
+
+// formKey is an esc or an alt+key typed while a form was open and held
+// (its write in flight): it was aimed at that form. When it replays with
+// no form open (the write closed it) it is dropped, so it never acts on
+// the workspace behind (esc leaving Flows, alt+d deleting).
+type formKey struct{ k tea.KeyPressMsg }
+
+// aimedAtForm reports whether a key typed now is aimed at the open form
+// whatever happens before it replays.
+func (m *Model) aimedAtForm(msg tea.Msg) (tea.KeyPressMsg, bool) {
+	k, ok := msg.(tea.KeyPressMsg)
+	if !ok || m.form == nil || m.confirm != nil || m.pal != nil {
+		return k, false
+	}
+	return k, k.Code == tea.KeyEscape || k.Mod.Contains(tea.ModAlt)
+}
+
+// altKey handles a key with alt. In NORMAL mode it is esc then the key (a
+// terminal sends esc followed at once by a key as alt+key, and nothing is
+// bound with alt); with a form, dialog, palette, filter or query capturing
+// input it goes there as it is (alt+backspace and alt+left/right edit by
+// word; any other alt+key is ignored), never cancelling it.
+func (m *Model) altKey(k tea.KeyPressMsg) tea.Cmd {
+	key, split := unAlt(k)
+	if !split || m.mode() != modeNormal || m.overlay != overlayNone || m.pendingG {
+		return m.onKey(k)
+	}
+	first := m.onKey(tea.KeyPressMsg{Code: tea.KeyEscape})
+	m.adopt()
+	if m.gated() || m.waitResults(key) {
+		// esc started something: the key waits first in line.
+		m.keybuf = append([]tea.Msg{key}, m.keybuf...)
+		return first
+	}
+	return tea.Batch(first, m.onKey(key))
 }
 
 // unAlt splits an alt-modified key into esc and the key: the terminal
@@ -578,8 +601,13 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		return m.onClick(msg.Mouse())
 	case tea.MouseWheelMsg:
 		return m.onWheel(msg.Mouse())
+	case formKey:
+		if m.form == nil {
+			return nil // its form closed while it waited
+		}
+		return m.altKey(msg.k)
 	case tea.KeyPressMsg:
-		return m.onKey(msg)
+		return m.altKey(msg)
 	}
 	return nil
 }
@@ -639,6 +667,9 @@ func (m *Model) hold(msg tea.Msg) tea.Cmd {
 	if len(m.keybuf) >= maxHeld {
 		m.keybuf = nil
 		return m.say("Input dropped while busy")
+	}
+	if k, ok := m.aimedAtForm(msg); ok {
+		msg = formKey{k: k}
 	}
 	m.keybuf = append(m.keybuf, msg)
 	return nil

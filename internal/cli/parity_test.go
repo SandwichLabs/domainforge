@@ -180,6 +180,11 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"rm needs yes", copyExample, nil, []string{"rm", "Ordering.Money"}, "", "model_rm", map[string]any{"ref": "Ordering.Money"}},
 		{"rm", copyExample, nil, []string{"rm", "Ordering.Money", "--yes"}, "", "model_rm", map[string]any{"ref": "Ordering.Money", "yes": true}},
 		{"rm dry run", copyExample, nil, []string{"rm", "REQ-002", "--dry-run"}, "", "model_rm", map[string]any{"ref": "REQ-002", "dry_run": true}},
+		// also_refs with their relation: what goes with a machine and a flow.
+		{"rm machine", copyExample, nil, []string{"rm", "Ordering.Order#lifecycle", "--kind", "machine", "--yes"}, "",
+			"model_rm", map[string]any{"ref": "Ordering.Order#lifecycle", "kind": "machine", "yes": true}},
+		{"rm flow dry run", copyExample, nil, []string{"rm", "Ordering.PlaceOrder", "--kind", "flow", "--dry-run"}, "",
+			"model_rm", map[string]any{"ref": "Ordering.PlaceOrder", "kind": "flow", "dry_run": true}},
 		{"rm ambiguous", copyExample, nil, []string{"rm", "Order"}, "", "model_rm", map[string]any{"ref": "Order"}},
 		{"rm by uri", copyExample, nil, []string{"rm", "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "--yes"}, "",
 			"model_rm", map[string]any{"ref": "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "yes": true}},

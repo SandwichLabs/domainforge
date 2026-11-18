@@ -24,7 +24,8 @@
         "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
         "paths": [
           "contexts/ordering/flows/place-order.yaml"
-        ]
+        ],
+        "relation": "removed"
       },
       {
         "kind": "step",
@@ -32,7 +33,8 @@
         "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y",
         "paths": [
           "contexts/ordering/flows/place-order.yaml"
-        ]
+        ],
+        "relation": "removed"
       }
     ],
     "files": [

@@ -54,19 +54,19 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 		switch el.kind {
 		case KindContext:
 			for _, o := range el.ctx.Objects {
-				also = append(also, objEl(el.ctx, o).ref(p))
+				also = append(also, relate(RelRemoved, objEl(el.ctx, o).ref(p))...)
 			}
 			for _, f := range el.ctx.Flows {
-				also = append(also, element{kind: KindFlow, ctx: el.ctx, flow: f}.ref(p))
+				also = append(also, relate(RelRemoved, element{kind: KindFlow, ctx: el.ctx, flow: f}.ref(p))...)
 			}
-			also = append(also, referenceRefs(p, model.ReferencesToContext(p, el.ctx))...)
+			also = append(also, relate(RelBroken, referenceRefs(p, model.ReferencesToContext(p, el.ctx))...)...)
 			return model.RemoveContext(p, el.ctx)
 		case KindMachine:
 			also = contained(p, el)
 			return model.RemoveMachine(el.obj, el.mach)
 		case KindState:
 			for _, t := range model.TransitionsWith(el.mach, el.state) {
-				also = append(also, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))
+				also = append(also, relate(RelBroken, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))...)
 			}
 			return model.RemoveState(el.mach, el.state)
 		case KindTransition:
@@ -79,15 +79,15 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 		case KindStep:
 			return model.RemoveStep(el.flow, el.step)
 		case KindObject:
-			also = referenceRefs(p, model.ReferencesTo(p, el.obj))
+			also = relate(RelBroken, referenceRefs(p, model.ReferencesTo(p, el.obj))...)
 			return model.RemoveObject(p, el.obj)
 		case KindField:
 			for _, m := range el.obj.Machines {
 				if m.Field == el.fld.Name {
-					also = append(also, element{kind: KindMachine, ctx: el.ctx, obj: el.obj, mach: m}.ref(p))
+					also = append(also, relate(RelBroken, element{kind: KindMachine, ctx: el.ctx, obj: el.obj, mach: m}.ref(p))...)
 				}
 			}
-			also = append(also, readersOf(p, el)...)
+			also = append(also, relate(RelBroken, readersOf(p, el)...)...)
 			return model.RemoveField(el.obj, el.fld)
 		case KindTerm:
 			return model.RemoveTerm(p, el.term)
@@ -97,7 +97,7 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 				return err
 			}
 			for _, l := range referenceRefs(p, links) {
-				l.Kind, l.Label = "link", "link "+el.req.ID+" from "+l.Label
+				l.Kind, l.Label, l.Relation = "link", "link "+el.req.ID+" from "+l.Label, RelRemoved
 				also = append(also, l)
 			}
 			return nil
@@ -134,7 +134,7 @@ func contained(p *model.Project, el element) []ElementRef {
 			out = append(out, element{kind: KindStep, ctx: el.ctx, flow: el.flow, step: st}.ref(p))
 		}
 	}
-	return out
+	return relate(RelRemoved, out...)
 }
 
 // rmCommand is the CLI command for a removal, confirmed or not.
@@ -191,10 +191,10 @@ func renameAs(ctx context.Context, d Deps, in RenameIn, verb string) (Result[Edi
 		defer func() { rn.names = longestFirst(append(oldForms, el.nameForms()...)) }()
 		switch el.kind {
 		case KindContext:
-			also = referenceRefs(p, model.ReferencesToContext(p, el.ctx))
+			also = relate(RelRewritten, referenceRefs(p, model.ReferencesToContext(p, el.ctx))...)
 			return model.RenameContext(p, el.ctx, newName)
 		case KindObject:
-			also = referenceRefs(p, model.ReferencesTo(p, el.obj))
+			also = relate(RelRewritten, referenceRefs(p, model.ReferencesTo(p, el.obj))...)
 			to := el.ctx
 			name := newName
 			if in.moveTo != "" {
@@ -215,7 +215,7 @@ func renameAs(ctx context.Context, d Deps, in RenameIn, verb string) (Result[Edi
 			}
 			return model.RenameObject(p, el.obj, name)
 		case KindField:
-			also = readersOf(p, el)
+			also = relate(RelRewritten, readersOf(p, el)...)
 			return model.RenameField(p, el.obj, el.fld, newName)
 		case KindMachine:
 			return model.RenameMachine(p, el.obj, el.mach, newName)
@@ -225,7 +225,7 @@ func renameAs(ctx context.Context, d Deps, in RenameIn, verb string) (Result[Edi
 				return err
 			}
 			for _, t := range ts { // under their new names
-				also = append(also, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))
+				also = append(also, relate(RelRewritten, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))...)
 			}
 			return nil
 		case KindRule:

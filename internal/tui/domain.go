@@ -1018,15 +1018,19 @@ func confirmRemove[In any](m *Model, label string, op core.Op[In, core.EditOut],
 	}})
 }
 
-// removedWith splits a removal's also: what goes with the element (a
-// machine's states and transitions, a flow's steps, and the caller's with),
-// counted by kind into one sentence, and the rest (what it changes).
+// removedWith splits a removal's also: what goes with the element (core's
+// relation removed: a machine's states and transitions, a flow's steps, a
+// context's objects; and the caller's with), counted by kind into one
+// sentence, and the rest (what it breaks or changes).
 func removedWith(out core.EditOut, with []string) (string, []string) {
-	inside := containedKinds(out.ElementRef.Kind)
+	var inside []string
 	counts := map[string]int{}
 	var rest []string
 	for i, a := range out.AlsoRefs {
-		if slices.Contains(inside, a.Kind) {
+		if a.Relation == core.RelRemoved {
+			if counts[a.Kind] == 0 {
+				inside = append(inside, a.Kind)
+			}
 			counts[a.Kind]++
 		} else if i < len(out.Also) {
 			rest = append(rest, out.Also[i])
@@ -1047,18 +1051,6 @@ func removedWith(out core.EditOut, with []string) (string, []string) {
 		return "", rest
 	}
 	return "Removes " + andList(parts) + " with it.", rest
-}
-
-// containedKinds are the element kinds a removal takes with it, by the
-// kind removed (core lists them in also).
-func containedKinds(kind string) []string {
-	switch kind {
-	case "machine":
-		return []string{"state", "transition"}
-	case "flow":
-		return []string{"step"}
-	}
-	return nil
 }
 
 // andList joins phrases: "a", "a and b", "a, b and c".

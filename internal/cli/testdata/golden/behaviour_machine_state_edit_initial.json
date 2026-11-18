@@ -23,7 +23,8 @@
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576",
         "paths": [
           "contexts/ordering/objects/order.yaml"
-        ]
+        ],
+        "relation": "changed"
       }
     ],
     "files": [

@@ -367,7 +367,7 @@ func clearInitial(p *model.Project, el element) []ElementRef {
 			out = append(out, element{kind: KindState, ctx: el.ctx, obj: el.obj, mach: el.mach, state: s}.ref(p))
 		}
 	}
-	return out
+	return relate(RelChanged, out...)
 }
 
 // MachineStateEditIn changes a state.
@@ -459,7 +459,7 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 				el.tr = t
 				el.mach.Transitions = append(el.mach.Transitions, t)
 				if created := ensureEvent(p, el.ctx, el.obj, ev); created != nil {
-					also = append(also, objEl(el.ctx, created).ref(p))
+					also = append(also, relate(RelCreated, objEl(el.ctx, created).ref(p))...)
 				}
 				return nil
 			})
@@ -521,7 +521,7 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 				if in.Event != nil {
 					el.tr.Event = model.CanonicalEvent(el.ctx, strings.TrimSpace(*in.Event))
 					if created := ensureEvent(p, el.ctx, el.obj, el.tr.Event); created != nil {
-						also = append(also, objEl(el.ctx, created).ref(p))
+						also = append(also, relate(RelCreated, objEl(el.ctx, created).ref(p))...)
 					}
 				}
 				setPtr(&el.tr.Command, in.Command)
