@@ -36,13 +36,28 @@ type SchemaSearchIn struct {
 	Limit int    `json:"limit,omitempty" flag:"limit" short:"n" jsonschema:"maximum number of results (default 10, max 100)"`
 	Mode  string `json:"mode,omitempty" flag:"mode" jsonschema:"hybrid, keyword or semantic (default hybrid)"`
 	For   string `json:"for,omitempty" flag:"for" jsonschema:"the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it"`
+	// The query prefixes k: s: type: prop: sub:<Type> set these too.
+	Scope   string `json:"scope,omitempty" flag:"scope" jsonschema:"type or property: only types (with enumerations and data types) or only properties; the type: and prop: query prefixes"`
+	Sub     string `json:"sub,omitempty" flag:"sub" jsonschema:"only this type, its subtypes and the properties defined on them: schema:Intangible; the sub: query prefix"`
+	Pending bool   `json:"pending,omitempty" flag:"pending" jsonschema:"include pending terms (proposals not yet in schema.org's core), which are left out by default"`
+	Why     bool   `json:"why,omitempty" flag:"why" jsonschema:"pick each hit's closest description sentence by embedding similarity (one more embedding call) rather than by matched keywords"`
 }
+
+// Search scopes.
+const (
+	ScopeType     = "type"
+	ScopeProperty = "property"
+)
 
 // SearchQuery is what the SchemaDB seam receives, already validated.
 type SearchQuery struct {
-	Text  string
-	Limit int
-	Mode  string
+	Text    string
+	Limit   int
+	Mode    string
+	Scope   string // ScopeType, ScopeProperty or "" for both
+	Sub     string // a CURIE: only that branch; "" for all
+	Pending bool   // include pending terms
+	Why     bool   // closest sentences by embedding similarity
 }
 
 // SchemaHit is one schema.org term matched by a search.
@@ -50,14 +65,24 @@ type SchemaHit struct {
 	ID      string   `json:"id" jsonschema:"schema.org term, e.g. schema:Order"`
 	Kind    string   `json:"kind" jsonschema:"type, property or enumeration"`
 	Label   string   `json:"label" jsonschema:"human-readable label"`
+	Parent  string   `json:"parent" jsonschema:"label of its first supertype (types) or of the first type it is defined on (properties); empty for schema:Thing"`
+	Section string   `json:"section" jsonschema:"core, pending, or the extension that defines it"`
 	Score   float64  `json:"score" jsonschema:"fused relevance, 0 to 1: 1 means ranked first by every search that ran"`
 	Signals []string `json:"signals" jsonschema:"why it matched: exact (label equals the query), keyword, semantic"`
+	// Each search's own rank, so a front end can show which one found it.
+	KeywordRank  int `json:"keyword_rank" jsonschema:"rank in the keyword search, from 1; 0 when it did not find the term or did not run (an exact hit has a rank unless the mode is semantic)"`
+	SemanticRank int `json:"semantic_rank" jsonschema:"rank in the semantic search, from 1; 0 when it did not find the term or did not run"`
+	// Why it matched.
+	MatchedTerms    []string `json:"matched_terms" jsonschema:"the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order; empty exactly when keyword_rank is 0"`
+	ClosestSentence string   `json:"closest_sentence" jsonschema:"the sentence of its description closest to the query: by embedding similarity with why, else the one with the most matched words (the first when none matched)"`
 }
 
 // SearchResult is what the seam returns.
 type SearchResult struct {
-	Mode string // the mode actually used; may be keyword when semantic is unavailable
-	Hits []SchemaHit
+	Mode    string // the mode actually used; may be keyword when semantic is unavailable
+	Hits    []SchemaHit
+	Total   int    // distinct terms the searches returned before the limit
+	Version string // the database's schema.org release
 	// Problems are warnings, e.g. "semantic search disabled".
 	Problems []contract.Problem
 }
@@ -66,6 +91,8 @@ type SearchResult struct {
 type SchemaSearchOut struct {
 	Mode    string      `json:"mode" jsonschema:"the search mode actually used"`
 	For     string      `json:"for,omitempty" jsonschema:"the object or field the search is for, as given"`
+	Version string      `json:"schemaorg_version" jsonschema:"the schema.org release of the database searched"`
+	Total   int         `json:"total" jsonschema:"distinct terms the searches found before the limit (each search looks at a bounded pool)"`
 	Results []SchemaHit `json:"results" jsonschema:"matches, best first"`
 }
 
@@ -112,6 +139,14 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 	if hits == nil {
 		hits = []SchemaHit{}
 	}
+	for i := range hits {
+		if hits[i].Signals == nil {
+			hits[i].Signals = []string{}
+		}
+		if hits[i].MatchedTerms == nil {
+			hits[i].MatchedTerms = []string{}
+		}
+	}
 	next := []string{}
 	forRef := ""
 	if len(hits) > 0 {
@@ -133,14 +168,25 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 		}
 	}
 	return Result[SchemaSearchOut]{
-		Data:     SchemaSearchOut{Mode: res.Mode, For: forRef, Results: hits},
+		Data:     SchemaSearchOut{Mode: res.Mode, For: forRef, Version: res.Version, Total: max(res.Total, len(hits)), Results: hits},
 		Problems: res.Problems,
 		Next:     next,
 	}, nil
 }
 
 func (in SchemaSearchIn) normalize() (SearchQuery, error) {
-	q := SearchQuery{Text: strings.TrimSpace(in.Query), Limit: in.Limit, Mode: in.Mode}
+	parsed := ParseSearchQuery(in.Query)
+	q := SearchQuery{Text: strings.TrimSpace(parsed.Query), Limit: in.Limit, Pending: in.Pending || parsed.Pending, Why: in.Why}
+	var err error
+	if q.Mode, err = agree("mode", in.Mode, parsed.Mode); err != nil {
+		return q, err
+	}
+	if q.Scope, err = agree("scope", in.Scope, parsed.Scope); err != nil {
+		return q, err
+	}
+	if q.Sub, err = agree("sub", in.Sub, parsed.Sub); err != nil {
+		return q, err
+	}
 	if q.Text == "" {
 		return q, contract.Fail(contract.ExitUsage, "schema.search.empty_query",
 			"a search query is required", `domainforge schema search "customer order"`)
@@ -161,5 +207,85 @@ func (in SchemaSearchIn) normalize() (SearchQuery, error) {
 		return q, contract.Fail(contract.ExitUsage, "schema.search.bad_mode",
 			fmt.Sprintf("mode must be hybrid, keyword or semantic, got %q", q.Mode), "")
 	}
+	switch q.Scope {
+	case "", ScopeType, ScopeProperty:
+	default:
+		return q, contract.Fail(contract.ExitUsage, "schema.search.bad_scope",
+			fmt.Sprintf("scope must be type or property, got %q", q.Scope), "")
+	}
+	if q.Sub != "" {
+		if q.Sub, err = TermID(q.Sub); err != nil {
+			return q, err
+		}
+	}
 	return q, nil
+}
+
+// agree merges a flag and the query prefix that sets the same thing: either
+// may be given, but not two different values.
+func agree(name, flag, prefix string) (string, error) {
+	switch {
+	case prefix == "" || flag == prefix:
+		return flag, nil
+	case flag == "":
+		return prefix, nil
+	}
+	return "", contract.Fail(contract.ExitUsage, "schema.search.conflict",
+		fmt.Sprintf("the query asks for %s %s but the %s option says %s", name, prefix, name, flag), "")
+}
+
+// ParseSearchQuery reads the query prefixes out of a query line, as the
+// TUI's query line and the CLI's query argument take them:
+//
+//	k:          keyword search only (mode keyword)
+//	s:          semantic search only (mode semantic)
+//	type:       types, enumerations and data types only (scope type)
+//	prop:       properties only (scope property)
+//	sub:<Type>  that type's branch only (sub)
+//	p:          include pending terms
+//
+// Prefixes count only at the start of the line: the leading words, each a
+// prefix of its own or the start of one ("type:order" scopes to types and
+// starts the text with "order"; "sub: Intangible" takes the next word).
+// The first word that is not a prefix starts the text, so "contact type:
+// phone" searches those three words. Prefixes are not case-sensitive and
+// the last one of a kind wins; the text's spacing is normalised.
+func ParseSearchQuery(line string) SchemaSearchIn {
+	var in SchemaSearchIn
+	words := strings.Fields(line)
+	i := 0
+prefixes:
+	for ; i < len(words); i++ {
+		head, rest, ok := strings.Cut(words[i], ":")
+		if !ok {
+			break
+		}
+		switch strings.ToLower(head) {
+		case "k":
+			in.Mode = ModeKeyword
+		case "s":
+			in.Mode = ModeSemantic
+		case "type":
+			in.Scope = ScopeType
+		case "prop":
+			in.Scope = ScopeProperty
+		case "p":
+			in.Pending = true
+		case "sub":
+			if rest == "" && i+1 < len(words) {
+				i++
+				rest = words[i] // sub: Intangible
+			}
+			in.Sub, rest = rest, ""
+		default:
+			break prefixes
+		}
+		if rest != "" {
+			// type:order: the prefix ends, its tail starts the text.
+			words[i] = rest
+			break
+		}
+	}
+	in.Query = strings.Join(words[i:], " ")
+	return in
 }

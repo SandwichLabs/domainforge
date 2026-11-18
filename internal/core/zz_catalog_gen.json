@@ -49,6 +49,30 @@
           "property": "for",
           "type": "string",
           "usage": "the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it"
+        },
+        {
+          "name": "scope",
+          "property": "scope",
+          "type": "string",
+          "usage": "type or property: only types (with enumerations and data types) or only properties; the type: and prop: query prefixes"
+        },
+        {
+          "name": "sub",
+          "property": "sub",
+          "type": "string",
+          "usage": "only this type, its subtypes and the properties defined on them: schema:Intangible; the sub: query prefix"
+        },
+        {
+          "name": "pending",
+          "property": "pending",
+          "type": "bool",
+          "usage": "include pending terms (proposals not yet in schema.org's core), which are left out by default"
+        },
+        {
+          "name": "why",
+          "property": "why",
+          "type": "bool",
+          "usage": "pick each hit's closest description sentence by embedding similarity (one more embedding call) rather than by matched keywords"
         }
       ],
       "input_schema": {
@@ -69,6 +93,22 @@
           "for": {
             "type": "string",
             "description": "the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it"
+          },
+          "scope": {
+            "type": "string",
+            "description": "type or property: only types (with enumerations and data types) or only properties; the type: and prop: query prefixes"
+          },
+          "sub": {
+            "type": "string",
+            "description": "only this type, its subtypes and the properties defined on them: schema:Intangible; the sub: query prefix"
+          },
+          "pending": {
+            "type": "boolean",
+            "description": "include pending terms (proposals not yet in schema.org's core), which are left out by default"
+          },
+          "why": {
+            "type": "boolean",
+            "description": "pick each hit's closest description sentence by embedding similarity (one more embedding call) rather than by matched keywords"
           }
         },
         "required": [
@@ -8595,6 +8635,14 @@
           "type": "string",
           "description": "the object or field the search is for, as given"
         },
+        "schemaorg_version": {
+          "type": "string",
+          "description": "the schema.org release of the database searched"
+        },
+        "total": {
+          "type": "integer",
+          "description": "distinct terms the searches found before the limit (each search looks at a bounded pool)"
+        },
         "results": {
           "type": [
             "null",
@@ -8615,6 +8663,14 @@
                 "type": "string",
                 "description": "human-readable label"
               },
+              "parent": {
+                "type": "string",
+                "description": "label of its first supertype (types) or of the first type it is defined on (properties); empty for schema:Thing"
+              },
+              "section": {
+                "type": "string",
+                "description": "core, pending, or the extension that defines it"
+              },
               "score": {
                 "type": "number",
                 "description": "fused relevance, 0 to 1: 1 means ranked first by every search that ran"
@@ -8628,14 +8684,42 @@
                   "type": "string"
                 },
                 "description": "why it matched: exact (label equals the query), keyword, semantic"
+              },
+              "keyword_rank": {
+                "type": "integer",
+                "description": "rank in the keyword search, from 1; 0 when it did not find the term or did not run (an exact hit has a rank unless the mode is semantic)"
+              },
+              "semantic_rank": {
+                "type": "integer",
+                "description": "rank in the semantic search, from 1; 0 when it did not find the term or did not run"
+              },
+              "matched_terms": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order; empty exactly when keyword_rank is 0"
+              },
+              "closest_sentence": {
+                "type": "string",
+                "description": "the sentence of its description closest to the query: by embedding similarity with why, else the one with the most matched words (the first when none matched)"
               }
             },
             "required": [
               "id",
               "kind",
               "label",
+              "parent",
+              "section",
               "score",
-              "signals"
+              "signals",
+              "keyword_rank",
+              "semantic_rank",
+              "matched_terms",
+              "closest_sentence"
             ],
             "additionalProperties": false
           },
@@ -8644,6 +8728,8 @@
       },
       "required": [
         "mode",
+        "schemaorg_version",
+        "total",
         "results"
       ],
       "additionalProperties": false
@@ -8687,6 +8773,14 @@
                 "type": "string",
                 "description": "human-readable label"
               },
+              "parent": {
+                "type": "string",
+                "description": "label of its first supertype (types) or of the first type it is defined on (properties); empty for schema:Thing"
+              },
+              "section": {
+                "type": "string",
+                "description": "core, pending, or the extension that defines it"
+              },
               "score": {
                 "type": "number",
                 "description": "fused relevance, 0 to 1: 1 means ranked first by every search that ran"
@@ -8700,14 +8794,42 @@
                   "type": "string"
                 },
                 "description": "why it matched: exact (label equals the query), keyword, semantic"
+              },
+              "keyword_rank": {
+                "type": "integer",
+                "description": "rank in the keyword search, from 1; 0 when it did not find the term or did not run (an exact hit has a rank unless the mode is semantic)"
+              },
+              "semantic_rank": {
+                "type": "integer",
+                "description": "rank in the semantic search, from 1; 0 when it did not find the term or did not run"
+              },
+              "matched_terms": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "the words of its label and description the keyword query matched (stemmed: items matches item), lower case, in order; empty exactly when keyword_rank is 0"
+              },
+              "closest_sentence": {
+                "type": "string",
+                "description": "the sentence of its description closest to the query: by embedding similarity with why, else the one with the most matched words (the first when none matched)"
               }
             },
             "required": [
               "id",
               "kind",
               "label",
+              "parent",
+              "section",
               "score",
-              "signals"
+              "signals",
+              "keyword_rank",
+              "semantic_rank",
+              "matched_terms",
+              "closest_sentence"
             ],
             "additionalProperties": false
           },

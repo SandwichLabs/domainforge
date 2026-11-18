@@ -2,38 +2,66 @@
   "ok": true,
   "data": {
     "mode": "hybrid",
+    "schemaorg_version": "0.test",
+    "total": 19,
     "results": [
       {
         "id": "schema:OrderStatus",
         "kind": "enumeration",
         "label": "OrderStatus",
+        "parent": "StatusEnumeration",
+        "section": "core",
         "score": 1,
         "signals": [
           "exact",
           "keyword",
           "semantic"
-        ]
+        ],
+        "keyword_rank": 1,
+        "semantic_rank": 1,
+        "matched_terms": [
+          "order",
+          "status"
+        ],
+        "closest_sentence": "Enumerated status values for Order."
       },
       {
         "id": "schema:orderStatus",
         "kind": "property",
         "label": "orderStatus",
+        "parent": "Order",
+        "section": "core",
         "score": 1,
         "signals": [
           "exact",
           "keyword",
           "semantic"
-        ]
+        ],
+        "keyword_rank": 2,
+        "semantic_rank": 2,
+        "matched_terms": [
+          "order",
+          "status"
+        ],
+        "closest_sentence": "The current status of the order."
       },
       {
         "id": "schema:customer",
         "kind": "property",
         "label": "customer",
+        "parent": "Invoice",
+        "section": "core",
         "score": 0.946,
         "signals": [
           "keyword",
           "semantic"
-        ]
+        ],
+        "keyword_rank": 10,
+        "semantic_rank": 4,
+        "matched_terms": [
+          "order"
+        ],
+        "closest_sentence": "Party placing the order or paying the invoice."
       }
     ]
   },

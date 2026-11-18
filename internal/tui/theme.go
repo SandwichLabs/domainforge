@@ -141,6 +141,7 @@ type glyphs struct {
 	draft, dropped                           string
 	updown, lchoice, rchoice, times          string
 	upKey, downKey                           string
+	barOn, barOff, branch, crumb, prompt     string
 	spinner                                  []string
 	// box drawing: rounded, and doubled for the focused panel in mono
 	h, v, tl, tr, bl, br       string
@@ -155,6 +156,7 @@ var unicodeGlyphs = glyphs{
 	check: "✓", ref: "→", ellipsis: "…", dash: "—", dot: "·", arrow: "→",
 	draft: "·", dropped: "−",
 	updown: "↑↓", lchoice: "‹", rchoice: "›", times: "×", upKey: "↑", downKey: "↓",
+	barOn: "█", barOff: "░", branch: "└ ", crumb: "›", prompt: "❯",
 	spinner: []string{"⠋", "⠙", "⠹", "⠸", "⠼", "⠴", "⠦", "⠧", "⠇", "⠏"},
 	h:       "─", v: "│", tl: "╭", tr: "╮", bl: "╰", br: "╯",
 	fh: "─", fv: "│", ftl: "╭", ftr: "╮", fbl: "╰", fbr: "╯",
@@ -169,6 +171,7 @@ var asciiGlyphs = glyphs{
 	check: "+", ref: "->", ellipsis: "...", dash: "-", dot: "-", arrow: "->",
 	draft: ".", dropped: "-",
 	updown: "up/down", lchoice: "<", rchoice: ">", times: "x", upKey: "up", downKey: "down",
+	barOn: "#", barOff: ".", branch: "`-", crumb: ">", prompt: ">",
 	spinner: []string{"|", "/", "-", "\\"},
 	h:       "-", v: "|", tl: "+", tr: "+", bl: "+", br: "+",
 	fh: "=", fv: "|", ftl: "+", ftr: "+", fbl: "+", fbr: "+",
@@ -181,7 +184,7 @@ func (g glyphs) text(s string) string {
 		return s
 	}
 	return strings.NewReplacer("·", g.dot, "↑↓", g.updown, "×", g.times, "—", g.dash, "…", g.ellipsis,
-		"→", g.arrow, "✓", g.check, "⚠", g.warn, "✖", g.errG).Replace(s)
+		"→", g.arrow, "✓", g.check, "⚠", g.warn, "✖", g.errG, "⇄", g.mapped, "←→", "left/right", "›", g.crumb).Replace(s)
 }
 
 // monoFocus gives the focused panel a doubled border in mono, where its

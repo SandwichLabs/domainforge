@@ -63,6 +63,7 @@ type harness struct {
 	quit    bool
 	edited  []string // files EditFile was asked to open, path:line
 	text    string   // what the fake EditText "types"
+	opened  []string // URLs the opener was asked to open
 }
 
 type opt func(*Options)
@@ -100,6 +101,8 @@ func newHarness(t *testing.T, project string, w, h int, opts ...opt) *harness {
 		Exec: func(_ *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
 			return func() tea.Msg { return done(nil) }
 		},
+		Open: func(url string) error { hs.opened = append(hs.opened, url); return nil },
+		Now:  func() time.Time { return time.UnixMilli(1_790_000_000_000) },
 	}
 	for _, f := range opts {
 		f(&o)

@@ -1,0 +1,48 @@
+{
+  "ok": true,
+  "data": {
+    "mode": "keyword",
+    "schemaorg_version": "0.test",
+    "total": 3,
+    "results": [
+      {
+        "id": "schema:Text",
+        "kind": "datatype",
+        "label": "Text",
+        "parent": "",
+        "section": "core",
+        "score": 1,
+        "signals": [
+          "keyword"
+        ],
+        "keyword_rank": 1,
+        "semantic_rank": 0,
+        "matched_terms": [
+          "type"
+        ],
+        "closest_sentence": "Data type: Text."
+      },
+      {
+        "id": "schema:Thing",
+        "kind": "type",
+        "label": "Thing",
+        "parent": "",
+        "section": "core",
+        "score": 0.984,
+        "signals": [
+          "keyword"
+        ],
+        "keyword_rank": 2,
+        "semantic_rank": 0,
+        "matched_terms": [
+          "type"
+        ],
+        "closest_sentence": "The most generic type of item."
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema show schema:Text"
+  ]
+}

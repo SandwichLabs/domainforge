@@ -64,6 +64,12 @@ func TestRun_GoldenWithDatabase(t *testing.T) {
 	}{
 		{"db_schema_search.json", []string{"schema", "search", "order status", "-n", "3", "--json"}, contract.ExitOK},
 		{"db_schema_search_keyword.txt", []string{"schema", "search", "billing address", "--mode", "keyword", "-n", "3"}, contract.ExitOK},
+		{"db_schema_search_prefixes.json", []string{"schema", "search", "k: prop: sub:Order order status", "-n", "3", "--json"}, contract.ExitOK},
+		{"db_schema_search_pending.json", []string{"schema", "search", "payment due date", "--pending", "--why", "-n", "2", "--json"}, contract.ExitOK},
+		{"db_schema_search_pending_hidden.json", []string{"schema", "search", "payment due date", "--scope", "property", "-n", "2", "--json"}, contract.ExitOK},
+		{"db_schema_search_mid_prefix.json", []string{"schema", "search", "contact type: phone", "--mode", "keyword", "-n", "2", "--json"}, contract.ExitOK},
+		{"db_schema_search_conflict.json", []string{"schema", "search", "s: order", "--mode", "keyword", "--json"}, contract.ExitUsage},
+		{"db_schema_search_bad_scope.json", []string{"schema", "search", "order", "--scope", "thing", "--json"}, contract.ExitUsage},
 		{"db_schema_show_type.json", []string{"schema", "show", "Order", "--json"}, contract.ExitOK},
 		{"db_schema_show_type.txt", []string{"schema", "show", "schema:Order"}, contract.ExitOK},
 		{"db_schema_show_enum.txt", []string{"schema", "show", "OrderStatus"}, contract.ExitOK},

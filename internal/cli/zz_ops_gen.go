@@ -38,6 +38,10 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().IntVarP(&in.Limit, "limit", "n", 0, "maximum number of results (default 10, max 100)")
 		cmd.Flags().StringVar(&in.Mode, "mode", "", "hybrid, keyword or semantic (default hybrid)")
 		cmd.Flags().StringVar(&in.For, "for", "", "the object (Context.Object) or field the search is for; recorded in the result, and the next step maps it")
+		cmd.Flags().StringVar(&in.Scope, "scope", "", "type or property: only types (with enumerations and data types) or only properties; the type: and prop: query prefixes")
+		cmd.Flags().StringVar(&in.Sub, "sub", "", "only this type, its subtypes and the properties defined on them: schema:Intangible; the sub: query prefix")
+		cmd.Flags().BoolVar(&in.Pending, "pending", false, "include pending terms (proposals not yet in schema.org's core), which are left out by default")
+		cmd.Flags().BoolVar(&in.Why, "why", false, "pick each hit's closest description sentence by embedding similarity (one more embedding call) rather than by matched keywords")
 		group(root, "schema").AddCommand(cmd)
 	}
 	{ // schema.show

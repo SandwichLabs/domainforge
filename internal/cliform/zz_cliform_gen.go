@@ -558,6 +558,10 @@ func argsSchemaSearch(in core.SchemaSearchIn) []string {
 	b.int("limit", in.Limit)
 	b.str("mode", in.Mode)
 	b.str("for", in.For)
+	b.str("scope", in.Scope)
+	b.str("sub", in.Sub)
+	b.boolean("pending", in.Pending)
+	b.boolean("why", in.Why)
 	return b.done()
 }
 

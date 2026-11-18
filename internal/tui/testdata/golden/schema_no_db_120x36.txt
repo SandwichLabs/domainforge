@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                     ⚠ no schema.org database  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Search ─────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────╮
+│ ❯ type: order A customer's purchase of one o…││ No database: domainforge db pull installs it.                        │
+│ no database                                  ││                                                                      │
+│ ✖ No schema.org database is installed.       ││                                                                      │
+│                                              ││                                                                      │
+│ Install it on the command line, then press   ││                                                                      │
+│ R:                                           ││                                                                      │
+│   domainforge db pull                        ││                                                                      │
+│ or db pull --from <file> for a local copy    ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [2] Hierarchy ──────────────────────────────╮│                                                                      │
+│ Pick a term in [1].                          ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [3] In this project ────────────── 5 mapped ╮│                                                                      │
+│  schema:MonetaryAmount               ⇄ Money ││                                                                      │
+│  schema:Order                        ⇄ Order ││                                                                      │
+│  schema:OrderItem                ⇄ OrderLine ││                                                                      │
+│  schema:PayAction                  ⇄ Payment ││                                                                      │
+│  schema:Person                    ⇄ Customer ││                                                                      │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   / query  enter open  m map  w why matched  c create object  p pending  o schema.org                   ? help 

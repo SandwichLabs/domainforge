@@ -89,10 +89,101 @@ func TestKeywordSearch(t *testing.T) {
 
 func TestKeywordSearchIgnoresFTSSyntaxAndSuperseded(t *testing.T) {
 	db := openMini(t, Options{})
-	res, err := db.Search(context.Background(), core.SearchQuery{Text: `payment" OR due*`, Limit: 10, Mode: core.ModeKeyword})
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: `payment" OR due*`, Limit: 10, Mode: core.ModeKeyword, Pending: true})
 	require.NoError(t, err)
 	assert.Contains(t, ids(res.Hits), "schema:paymentDueDate")
 	assert.NotContains(t, ids(res.Hits), "schema:paymentDue", "superseded terms are not search results")
+}
+
+// Pending terms are left out unless asked for; an exact label that is
+// pending says so.
+func TestSearchLeavesOutPendingTerms(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	for _, mode := range []string{core.ModeKeyword, core.ModeHybrid, core.ModeSemantic} {
+		res, err := db.Search(context.Background(), core.SearchQuery{Text: "payment due date", Limit: 20, Mode: mode})
+		require.NoError(t, err, mode)
+		assert.NotContains(t, ids(res.Hits), "schema:paymentDueDate", mode)
+		require.Len(t, res.Problems, 1, mode)
+		assert.Equal(t, "search.pending_hidden", res.Problems[0].Code)
+		assert.Contains(t, res.Problems[0].Message, "1 pending term ", mode)
+		assert.Contains(t, res.Problems[0].Hint, "--pending")
+		res, err = db.Search(context.Background(), core.SearchQuery{Text: "payment due date", Limit: 20, Mode: mode, Pending: true})
+		require.NoError(t, err, mode)
+		require.NotEmpty(t, res.Hits, mode)
+		assert.Equal(t, "schema:paymentDueDate", res.Hits[0].ID, mode)
+		assert.Equal(t, "pending", res.Hits[0].Section)
+		assert.Empty(t, res.Problems, mode)
+	}
+}
+
+// Scope and branch filter before the limit, in both searches.
+func TestSearchScopeAndBranch(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	for _, mode := range []string{core.ModeKeyword, core.ModeHybrid, core.ModeSemantic} {
+		res, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 20, Mode: mode, Scope: core.ScopeProperty})
+		require.NoError(t, err, mode)
+		require.NotEmpty(t, res.Hits, mode)
+		for _, h := range res.Hits {
+			assert.Equal(t, "property", h.Kind, "%s: %s", mode, h.ID)
+		}
+		res, err = db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 20, Mode: mode, Scope: core.ScopeType})
+		require.NoError(t, err, mode)
+		for _, h := range res.Hits {
+			assert.Contains(t, []string{"type", "enumeration", "datatype"}, h.Kind, "%s: %s", mode, h.ID)
+		}
+		res, err = db.Search(context.Background(), core.SearchQuery{Text: "order status", Limit: 20, Mode: mode, Sub: "schema:Enumeration"})
+		require.NoError(t, err, mode)
+		require.NotEmpty(t, res.Hits, mode)
+		for _, h := range res.Hits {
+			assert.NotContains(t, []string{"schema:Order", "schema:Thing"}, h.ID, mode)
+		}
+	}
+	_, err := db.Search(context.Background(), core.SearchQuery{Text: "order", Limit: 5, Mode: core.ModeKeyword, Sub: "schema:Nope"})
+	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
+}
+
+// Each hit carries both searches' ranks, its parent and section, the words
+// the keyword query matched and its closest sentence.
+func TestSearchExplainsHits(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "orders placed by a customer", Limit: 5, Mode: core.ModeHybrid})
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Hits)
+	assert.GreaterOrEqual(t, res.Total, len(res.Hits))
+	assert.Equal(t, "0.test", res.Version)
+	for _, h := range res.Hits {
+		assert.Equal(t, h.KeywordRank > 0, len(h.MatchedTerms) > 0, h.ID)
+		assert.Equal(t, slices.Contains(h.Signals, "keyword"), h.KeywordRank > 0, h.ID)
+		assert.Equal(t, slices.Contains(h.Signals, "semantic"), h.SemanticRank > 0, h.ID)
+		assert.NotNil(t, h.MatchedTerms, h.ID)
+		assert.NotEmpty(t, h.Section, h.ID)
+	}
+	order := res.Hits[slices.IndexFunc(res.Hits, func(h core.SchemaHit) bool { return h.ID == "schema:Order" })]
+	assert.Equal(t, "Intangible", order.Parent)
+	assert.Contains(t, order.MatchedTerms, "order", "the stemmer matched orders")
+	assert.NotEmpty(t, order.ClosestSentence)
+	assert.NotContains(t, order.ClosestSentence, "\x02")
+
+	why, err := db.Search(context.Background(), core.SearchQuery{Text: "orders placed by a customer", Limit: 5, Mode: core.ModeHybrid, Why: true})
+	require.NoError(t, err)
+	for _, h := range why.Hits {
+		assert.NotEmpty(t, h.ClosestSentence, h.ID)
+	}
+
+	kw, err := db.Search(context.Background(), core.SearchQuery{Text: "billing address", Limit: 3, Mode: core.ModeKeyword})
+	require.NoError(t, err)
+	assert.Equal(t, 1, kw.Hits[0].KeywordRank)
+	assert.Equal(t, 0, kw.Hits[0].SemanticRank)
+	assert.Equal(t, []string{"billing", "address"}, kw.Hits[0].MatchedTerms[:2])
+}
+
+func TestSentences(t *testing.T) {
+	assert.Equal(t, []string{"One thing.", "Another thing, e.g. this.", "3 more."},
+		sentences("One thing.  Another thing, e.g. this. 3 more."))
+	assert.Equal(t, []string{"A \x02match\x03.", "\x02Next\x03 one."},
+		sentences("A \x02match\x03. \x02Next\x03 one."))
+	assert.Equal(t, []string{"Para one", "Para two."}, sentences("Para one\n\nPara two."))
+	assert.Empty(t, sentences(""))
 }
 
 func TestHybridFusesBothSignals(t *testing.T) {
@@ -390,4 +481,18 @@ func TestMatchProperties(t *testing.T) {
 	set, err := db.Lookup(ctx, []string{"schema:Order", "schema:orderStatus", "schema:Nope"})
 	require.NoError(t, err)
 	assert.Equal(t, map[string]string{"schema:Order": "type", "schema:orderStatus": "property"}, set.Kinds)
+}
+
+// A pending term that would rank in the top results but is left out is
+// counted, also when the query is not its exact label.
+func TestSearchCountsHiddenPendingTerms(t *testing.T) {
+	db := openMini(t, Options{Embedder: fakeEmbedder(embed.Fake{})})
+	res, err := db.Search(context.Background(), core.SearchQuery{Text: "when payment is due", Limit: 10, Mode: core.ModeHybrid})
+	require.NoError(t, err)
+	require.Len(t, res.Problems, 1)
+	assert.Equal(t, "search.pending_hidden", res.Problems[0].Code)
+	assert.Equal(t, contract.SeverityInfo, res.Problems[0].Severity)
+	res, err = db.Search(context.Background(), core.SearchQuery{Text: "billing address", Limit: 3, Mode: core.ModeKeyword})
+	require.NoError(t, err)
+	assert.Empty(t, res.Problems, "nothing pending ranks for it")
 }

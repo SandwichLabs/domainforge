@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                schema.org 30.1 · semantic on  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Search ─────────────────────────── 1/20 ╮╭──────────────────────────────────────────────────────────────────────╮
+│ ❯ type: intangible                           ││ Intangible  type                                                     │
+│ hybrid · types                               ││ Thing › Intangible                                                   │
+│▸ Intangible                  Thing █████ K S ││  Definition   Properties   Examples   Used by                        │
+│  Offer                  Intangible ████░ · S ││──────────────────────────────────────────────────────────────────────│
+│  Action                      Thing ████░ · S ││ A utility class that serves as the umbrella for a number of          │
+│  Boolean                           ████░ · S ││ 'intangible' things such as quantities, structured values, etc.      │
+│  Date                              ████░ · S ││                                                                      │
+│  DateTime                          ████░ · S ││ Parents      Thing                                                   │
+│  Enumeration            Intangible ████░ · S ││ Subtypes     6                                                       │
+│ 20 of 26 · 0 ms                              ││ Section      core                                                    │
+╰──────────────────────────────────────────────╯│ Properties   0 own, 13 inherited ([ ] Properties)                    │
+╭─ [2] Hierarchy ─────────────────────── 6 sub ╮│ schema.org   https://schema.org/Intangible  o opens it               │
+│  Thing                                       ││                                                                      │
+│▸ └ Intangible                                ││                                                                      │
+│    └ Enumeration                             ││                                                                      │
+│    └ Invoice                                 ││                                                                      │
+│    └ Offer                                   ││                                                                      │
+│    └ Order                                   ││                                                                      │
+│    └ PaymentMethod                           ││                                                                      │
+│    └ StructuredValue                         ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [3] In this project ────────────── 5 mapped ╮│                                                                      │
+│  schema:MonetaryAmount               ⇄ Money ││                                                                      │
+│  schema:Order                        ⇄ Order ││                                                                      │
+│  schema:OrderItem                ⇄ OrderLine ││                                                                      │
+│  schema:PayAction                  ⇄ Payment ││                                                                      │
+│  schema:Person                    ⇄ Customer ││                                                                      │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge schema search intangible --limit 20 --scope type --why                                                 │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   / query  enter open  m map  w why matched  c create object  p pending  o schema.org  y copy id        ? help 

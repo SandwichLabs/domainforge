@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                schema.org 30.1 · semantic on  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Search ─────────────────────────── 1/20 ╮╭──────────────────────────────────────────────────────────────────────╮
+│ ❯ order                                      ││ Order  type                                                          │
+│ hybrid                                       ││ Thing › Intangible › Order                                           │
+│▸ Order                  Intangible █████ K S ││  Definition   Properties   Examples   Used by                        │
+│  OrderCancelled        OrderStatus █████ K S ││──────────────────────────────────────────────────────────────────────│
+│  OrderDelivered        OrderStatus █████ K S ││ /date_                                                               │
+│  .orderDelivery              Order █████ K S ││ Property                  Expected type                              │
+│  OrderItem         StructuredValue █████ K S ││ Own                                                                  │
+│  OrderProcessing       OrderStatus █████ K S ││ orderDate                 Date | DateTime                            │
+│  .orderDate                  Order █████ K S ││ paymentDueDate            Date | DateTime                            │
+│  .referencesOrder          Invoice █████ K S ││                                                                      │
+│  OrderStatus     StatusEnumeration █████ K S ││                                                                      │
+│  .orderStatus                Order ████░ K S ││                                                                      │
+│  .orderItemNumber        OrderItem ████░ K S ││                                                                      │
+│  OrderPaymentDue       OrderStatus ████░ K S ││                                                                      │
+│ 20 of 61 · 0 ms                              ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [2] Hierarchy ─────────────────────── 0 sub ╮│                                                                      │
+│  Thing                                       ││                                                                      │
+│  └ Intangible                                ││                                                                      │
+│    └ Order                                   ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [3] In this project ────────────── 5 mapped ╮│                                                                      │
+│  schema:MonetaryAmount               ⇄ Money ││                                                                      │
+│  schema:Order                        ⇄ Order ││                                                                      │
+│  schema:OrderItem                ⇄ OrderLine ││                                                                      │
+│  schema:PayAction                  ⇄ Payment ││                                                                      │
+│  schema:Person                    ⇄ Customer ││                                                                      │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge schema search order --limit 20 --why                                                                   │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  FILTER   type filter  enter keep  esc clear                                                                    ? help 

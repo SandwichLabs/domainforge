@@ -1,0 +1,20 @@
+ DomainForge · Checkout · ma… schema.org 30.1 · semantic on  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭─ [1] Search ───────────────────────────────────────────────── 3/20 ╮
+│ ❯ type: order placed                                               │
+│ hybrid · for: Ordering.OrderPlaced · types                         │
+│  OrderItem                               StructuredValue █████ K S │
+│  OrderStatus                           StatusEnumeration █████ K S │
+│▸ Order                                        Intangible █████ K S │
+│    why: keyword order · K #1 · S #3                                │
+│    "An order is a confirmation of a transaction (a receipt),       │
+│    which can contain multiple line items, each represented by an   │
+│  Action                                            Thing ████░ · S │
+│  Boolean                                                 ████░ · S │
+│  Date                                                    ████░ · S │
+│  DateTime                                                ████░ · S │
+│  Enumeration                                  Intangible ████░ · S │
+│  Intangible                                        Thing ████░ · S │
+│ 20 of 26 · 0 ms                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   / query  enter open  m map  w why matched           ? help 

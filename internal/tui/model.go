@@ -103,6 +103,11 @@ type Options struct {
 	// --project: the TUI was opened on a directory other than the current
 	// one.
 	ProjectFlag string
+	// Open opens a URL in the user's browser (o on a schema.org term); nil
+	// is xdg-open, or open on macOS. Tests replace it.
+	Open func(url string) error
+	// Now is the clock for the search timings; nil is time.Now.
+	Now func() time.Time
 }
 
 // GitInfo is the header's git state.
@@ -188,9 +193,10 @@ type Model struct {
 	spinning  bool
 	spinFrame int
 
-	schemaFor string
-	started   bool
-	rects     [5]rect
+	reading int      // reads in flight (searches, shows, suggestions): never gated
+	sch     schemaWS // the Schema workspace
+	started bool
+	rects   [5]rect
 }
 
 type rect struct{ x, y, w, h int }
@@ -231,6 +237,12 @@ func New(o Options) *Model {
 	if o.EditFile == nil {
 		o.EditFile = func(path string, line int) *exec.Cmd { return editorCmd(o.Getenv, path, line) }
 	}
+	if o.Open == nil {
+		o.Open = openURL
+	}
+	if o.Now == nil {
+		o.Now = time.Now
+	}
 	if o.EditText == nil {
 		o.EditText = func(text string) (*exec.Cmd, func() (string, error), error) { return editTextCmd(o.Getenv, text) }
 	}
@@ -242,7 +254,7 @@ func New(o Options) *Model {
 		o: o, ctx: ctx, exec: &executor{}, disk: map[string]string{},
 		themeName: o.Theme, dark: true,
 		tabs: map[string]int{kindObject: 1}, details: map[string]detail{}, pending: map[string]bool{},
-		ws: wsDomain, lastList: pContexts,
+		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(),
 	}
 	if o.Workspace != "" {
 		m.ws = workspaceIndex(o.Workspace)
@@ -313,12 +325,23 @@ func (m *Model) spin() tea.Cmd {
 	return m.o.Tick(spinEvery, spinMsg{})
 }
 
-func (m *Model) working() bool { return m.loading || m.busy > 0 || len(m.pending) > 0 }
+func (m *Model) working() bool {
+	return m.loading || m.busy > 0 || len(m.pending) > 0 || m.reading > 0
+}
 
 // Update handles one message, then lays the frame out (panel rectangles,
 // scroll offsets), so View only draws.
 func (m *Model) Update(msg tea.Msg) (tea.Model, tea.Cmd) {
+	prev := m.ws
 	_, cmd := m.update(msg)
+	switch {
+	case m.ws == wsSchema && !m.sch.entered:
+		cmd = tea.Batch(cmd, m.enterSchema())
+	case prev == wsSchema && m.ws != wsSchema:
+		m.leftSchema()
+	case prev != wsSchema && m.ws == wsSchema && m.sch.resume:
+		cmd = tea.Batch(cmd, m.startSearch())
+	}
 	m.adopt()
 	if m.w > 0 && m.h > 0 {
 		m.frame()
@@ -380,6 +403,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case opDoneMsg:
 		return m, m.onOpDone(msg)
+	case readMsg, searchTickMsg:
+		return m, m.schemaMsg(msg)
 	case gitMsg:
 		m.git, m.gitOK = msg.info, msg.ok
 		return m, nil
@@ -420,7 +445,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, m.loadCmd()
 	case tea.PasteMsg, tea.MouseClickMsg, tea.KeyPressMsg:
-		if m.gated() && !m.immediate(msg) {
+		if m.mustHold(msg) {
 			return m, m.hold(msg)
 		}
 		return m, m.dispatch(msg)
@@ -436,6 +461,9 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	case tea.PasteMsg:
 		if m.form != nil {
 			m.form.paste(msg.Content)
+		} else if q := m.sch.editingInput(m.ws); q != nil {
+			q.insert(msg.Content)
+			return m.queryChanged()
 		} else if m.filtering && m.focus != focusMain {
 			ls := &m.lists[m.focus]
 			ls.filter += oneLine(msg.Content)
@@ -451,12 +479,19 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
+// mustHold reports whether an input event waits in the buffer: while
+// gated, behind input already waiting, or when it acts on Schema results
+// that are not the current query's.
+func (m *Model) mustHold(msg tea.Msg) bool {
+	return (m.gated() || len(m.keybuf) > 0 || m.waitResults(msg)) && !m.immediate(msg)
+}
+
 // maxHeld caps the input held while busy.
 const maxHeld = 256
 
 // gated reports whether input waits: a write or dry run is in flight, or
 // the reload after a write has not arrived (keys must see its result).
-func (m *Model) gated() bool { return m.busy > 0 || m.reloadW }
+func (m *Model) gated() bool { return m.busy > 0 || m.reloadW || m.mappingEmpty() }
 
 // immediate are the events never held: quitting (which itself waits for
 // the writes). q only when it cannot be text: no form, dialog or filter,
@@ -470,7 +505,8 @@ func (m *Model) immediate(msg tea.Msg) bool {
 	case "ctrl+c":
 		return true
 	case "q":
-		return m.form == nil && m.confirm == nil && !m.filtering && m.overlay == overlayNone && len(m.keybuf) == 0
+		return m.form == nil && m.confirm == nil && !m.filtering && m.overlay == overlayNone && len(m.keybuf) == 0 &&
+			m.sch.editingInput(m.ws) == nil
 	}
 	return false
 }
@@ -491,7 +527,7 @@ func (m *Model) hold(msg tea.Msg) tea.Cmd {
 // waits behind it).
 func (m *Model) replay() tea.Cmd {
 	var cmds []tea.Cmd
-	for !m.gated() && len(m.keybuf) > 0 && !m.quitting {
+	for !m.gated() && len(m.keybuf) > 0 && !m.quitting && !m.waitResults(m.keybuf[0]) {
 		msg := m.keybuf[0]
 		m.keybuf = m.keybuf[1:]
 		cmds = append(cmds, m.dispatch(msg))
@@ -519,6 +555,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 		}
 	}
 	m.restoreSelection()
+	m.reanchor()
 	return tea.Batch(m.detailCmd(m.selKey()), m.replay())
 }
 
@@ -541,10 +578,7 @@ func (m *Model) onStamp(stamp string) tea.Cmd {
 func (m *Model) onOpDone(msg opDoneMsg) tea.Cmd {
 	m.busy = max(m.busy-1, 0)
 	if !msg.quiet {
-		m.log = append(m.log, logEntry{line: msg.line, failed: msg.failed})
-		if len(m.log) > 50 {
-			m.log = m.log[len(m.log)-50:]
-		}
+		m.logLine(msg.line, msg.failed, "")
 	}
 	if m.quitting && m.busy == 0 {
 		return tea.Quit
@@ -631,7 +665,7 @@ func (m *Model) mode() string {
 		return modeConfirm
 	case m.form != nil:
 		return modeInsert
-	case m.filtering:
+	case m.filtering, m.sch.editingInput(m.ws) != nil:
 		return modeFilter
 	}
 	return modeNormal
@@ -673,6 +707,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 		return cmd
 	case m.filtering:
 		return m.filterKey(k)
+	case m.sch.editingInput(m.ws) != nil:
+		return m.queryKey(k)
 	case m.pendingG:
 		return m.goTo(s)
 	}
@@ -707,6 +743,9 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 		m.gSeq++
 		return m.o.Tick(whichAfter, whichMsg{seq: m.gSeq})
 	case key.Matches(k, km.Reload):
+		if m.ws == wsSchema && m.sch.status == dbMissing {
+			m.sch.entered, m.sch.status = false, dbUnknown // check for the database again
+		}
 		return tea.Batch(m.loadCmd(), m.gitCmd())
 	case key.Matches(k, km.Undo), key.Matches(k, km.Redo):
 		return m.say("Undo and redo arrive in a later slice; every edit is in git meanwhile")
@@ -716,6 +755,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	switch m.ws {
 	case wsDomain:
 		return m.domainKey(k)
+	case wsSchema:
+		return m.schemaKey(k)
 	case wsProjects:
 		return m.projectsKey(k)
 	}

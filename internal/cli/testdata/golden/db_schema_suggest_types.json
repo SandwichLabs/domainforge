@@ -10,31 +10,55 @@
         "id": "schema:OrderStatus",
         "kind": "enumeration",
         "label": "OrderStatus",
-        "score": 0.955,
+        "parent": "StatusEnumeration",
+        "section": "core",
+        "score": 1,
         "signals": [
           "keyword",
           "semantic"
-        ]
+        ],
+        "keyword_rank": 1,
+        "semantic_rank": 1,
+        "matched_terms": [
+          "order"
+        ],
+        "closest_sentence": "Enumerated status values for Order."
       },
       {
         "id": "schema:OrderItem",
         "kind": "type",
         "label": "OrderItem",
-        "score": 0.935,
+        "parent": "Intangible",
+        "section": "core",
+        "score": 0.982,
         "signals": [
           "keyword",
           "semantic"
-        ]
+        ],
+        "keyword_rank": 3,
+        "semantic_rank": 2,
+        "matched_terms": [
+          "order"
+        ],
+        "closest_sentence": "An order item is a line of an order."
       },
       {
         "id": "schema:Order",
         "kind": "type",
         "label": "Order",
-        "score": 0.914,
+        "parent": "Intangible",
+        "section": "core",
+        "score": 0.97,
         "signals": [
           "keyword",
           "semantic"
-        ]
+        ],
+        "keyword_rank": 2,
+        "semantic_rank": 3,
+        "matched_terms": [
+          "order"
+        ],
+        "closest_sentence": "An order is a confirmation of a transaction (a receipt), which can contain multiple line items, each represented by an Offer that has been accepted by the customer."
       }
     ],
     "fields": []
