@@ -110,12 +110,7 @@ func (m *Model) undoRedo(redo bool) tea.Cmd {
 		return m.say("Nothing to " + verb)
 	}
 	e := (*stack)[len(*stack)-1]
-	n := len(e.files)
-	var paths []string
-	for _, f := range e.files {
-		paths = append(paths, f.path)
-	}
-	line := fmt.Sprintf("(%s: restore %d file%s: %s)", verb, n, plural(n), strings.Join(paths, ", "))
+	line := undoLine(e, verb)
 	return runOp(m, core.ProjectRestore(), core.RestoreIn{Document: restoreDoc(e, redo), Yes: true}, opSpec[core.EditOut]{
 		line: line, noUndo: true,
 		then: func(m *Model, _ core.EditOut) tea.Cmd {
@@ -157,4 +152,15 @@ func (m *Model) undoTouched(before, after map[string]string) (string, bool) {
 		}
 	}
 	return "", false
+}
+
+// undoLine is how undo and redo are logged (and shown in the palette): the
+// restore's document is not a command line.
+func undoLine(e undoEntry, verb string) string {
+	var paths []string
+	for _, f := range e.files {
+		paths = append(paths, f.path)
+	}
+	n := len(paths)
+	return fmt.Sprintf("(%s: restore %d file%s: %s)", verb, n, plural(n), strings.Join(paths, ", "))
 }

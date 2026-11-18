@@ -637,7 +637,12 @@ func (m *Model) genHints() [][2]string {
 	} else {
 		h = append(h, [2]string{"w", "write files"})
 	}
-	h = append(h, [2]string{"c", "commit"}, [2]string{"t", "trace"})
+	if r := m.commitOff(); r != "" {
+		h = append(h, [2]string{"c", "off: " + r})
+	} else {
+		h = append(h, [2]string{"c", "commit"})
+	}
+	h = append(h, [2]string{"t", "trace"})
 	switch {
 	case gw.focus == focusMain && gw.tab == tabTrace:
 		h = append(h, [2]string{"enter", "go to source"})

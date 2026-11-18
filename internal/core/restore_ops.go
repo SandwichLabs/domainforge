@@ -100,6 +100,9 @@ func runRestore(ctx context.Context, d Deps, in RestoreIn) (Result[EditOut], err
 
 // readRestore reads a restore document.
 func readRestore(doc string) ([]model.RestoreFile, error) {
+	if len(doc) > MaxDocumentBytes {
+		return nil, usage(CodeBadRestore, fmt.Sprintf("the restore document is %d bytes; the limit is %d (16 MiB)", len(doc), MaxDocumentBytes), "")
+	}
 	var rd RestoreDoc
 	dec := json.NewDecoder(strings.NewReader(doc))
 	dec.DisallowUnknownFields()

@@ -17,4 +17,4 @@
 │────────────────────────────────────────────────────────────────────│
 │ trace  field Ordering.Order.notes  contexts/ordering/… t traces it │
 ╰────────────────────────────────────────────────────────────────────╯
-  NORMAL   x dry run  w write files  c commit  t trace         ? help 
+  NORMAL   x dry run  w write files                            ? help 

@@ -84,6 +84,10 @@ type Options struct {
 	// standard output (Generate's history and commit; GitRunner natively).
 	// nil: no git, so no history and no commit.
 	GitRun func(ctx context.Context, args ...string) (string, error)
+	// GitCmd builds the git command Generate's commit runs with the
+	// terminal handed over (through Exec), so hooks and a signing pinentry
+	// can ask; GitExec natively. nil: no commit.
+	GitCmd func(args ...string) *exec.Cmd
 	// EditFile builds the command that opens a file (at a line, if > 0) in
 	// the user's editor; nil is $VISUAL, else $EDITOR, else vi.
 	EditFile func(path string, line int) *exec.Cmd
@@ -205,6 +209,7 @@ type Model struct {
 	reading int      // reads in flight (searches, shows, suggestions): never gated
 	sch     schemaWS // the Schema workspace
 	gw      genWS    // the Generate workspace
+	genDisk string   // the generated files' stamp at the last poll
 	pal     *palette // the command palette, while open
 	recent  []string // the palette's recent picks, newest first
 	probF   int      // the problems panel's severity filter
@@ -431,6 +436,8 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		return m, nil
 	case opDoneMsg:
 		return m, m.onOpDone(msg)
+	case commitStagedMsg, commitDoneMsg:
+		return m, m.commitMsg(msg)
 	case readMsg, searchTickMsg:
 		return m, m.schemaMsg(msg)
 	case gitMsg:
@@ -439,7 +446,7 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 	case pollTickMsg:
 		return m, tea.Batch(m.pollCmd(), m.o.Tick(pollEvery, pollTickMsg{}))
 	case stampMsg:
-		m.disk, m.diskStamp = msg.files, msg.stamp
+		m.disk, m.diskStamp, m.genDisk = msg.files, msg.stamp, msg.gen
 		return m, m.onStamp(msg.stamp)
 	case quitMsg:
 		return m, m.quit()

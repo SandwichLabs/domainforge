@@ -6,6 +6,7 @@ import (
 	"context"
 	"slices"
 	"sort"
+	"strconv"
 	"strings"
 	"unicode"
 
@@ -252,18 +253,19 @@ func pressOf(k string) tea.KeyPressMsg {
 	return tea.KeyPressMsg{Code: []rune(k)[0], Text: k}
 }
 
-// paletteCommands is every TUI action: its key, its CLI form (cliform,
-// from the selection where it takes one), and how it runs: as its key, in
-// its workspace.
+// palCmd is one palette command: what it is called, its key, the
+// workspace it runs in (-1: anywhere) and its CLI form.
+type palCmd struct {
+	label, key string
+	ws         int
+	cli        string
+}
+
+// paletteCommands is every TUI action that applies now: its key, its CLI
+// form, and how it runs: as its key, in its workspace. Domain's verbs are
+// labelled from the element the key would act on there (the field under
+// the Fields cursor, else the selection), and left out when there is none.
 func (m *Model) paletteCommands() []palItem {
-	ref := m.selRef()
-	if ref == "" {
-		ref = "<ref>"
-	}
-	obj := "<Context.Object>"
-	if m.selKind() == kindObject {
-		obj = m.selRef()
-	}
 	target, file := "openapi", "gen/openapi.yaml"
 	if t := m.genTarget(); t != nil {
 		target = t.Name
@@ -271,44 +273,43 @@ func (m *Model) paletteCommands() []palItem {
 	if f := m.genFile(); f != nil {
 		file = f.Path
 	}
-	type c struct {
-		label, key string
-		ws         int // -1: anywhere
-		cli        string
-	}
 	cli := m.cliLine
-	list := []c{
-		{"Problems panel", "!", -1, cli("validate", core.EmptyIn{})},
-		{"Undo the last edit", "u", -1, "domainforge project restore --file - --yes"},
-		{"Redo", "ctrl+r", -1, "domainforge project restore --file - --yes"},
-		{"Reload the project", "R", -1, cli("export", core.EmptyIn{})},
-		{"Toggle the command log", "@", -1, ""},
-		{"Cycle screen mode", "+", -1, ""},
-		{"Help", "?", -1, ""},
-		{"Go to Domain", "g d", wsDomain, ""},
-		{"Go to Schema", "g s", wsSchema, ""},
-		{"Go to Generate", "g o", wsGenerate, ""},
-		{"New element in the focused list", "n", wsDomain, cli("object.add", core.ObjectAddIn{Object: "<Context.Name>", Kind: "aggregate"})},
-		{"Edit the selection", "e", wsDomain, cli("object.edit", core.ObjectEditIn{Object: obj, Description: strPtr("<text>")})},
-		{"Rename the selection", "r", wsDomain, cli("rename", core.RenameIn{Ref: ref, NewName: "<new>"})},
-		{"Delete the selection", "d", wsDomain, cli("rm", core.RmIn{Ref: ref, Yes: true})},
-		{"Move the object to another context", "m", wsDomain, cli("object.mv", core.ObjectMvIn{Object: obj, Context: "<Context>"})},
-		{"Link a requirement", "L", wsDomain, cli("req.link", core.ReqLinkIn{ID: "REQ-<nnn>", Object: obj})},
-		{"Find a schema.org type for the object", "s", wsDomain, cli("schema.search", core.SchemaSearchIn{Query: "<words>", For: obj})},
-		{"Copy the reference", "y", wsDomain, ""},
-		{"Show the object's spec lines (Trace)", "t", wsDomain, cli("gen.locate", core.GenLocateIn{Element: obj})},
-		{"Search schema.org", "/", wsSchema, cli("schema.search", core.SchemaSearchIn{Query: "<words>"})},
-		{"Dry run every target", "X", wsGenerate, cli("gen.all", core.GenAllIn{DryRun: true})},
-		{"Dry run the focused target", "x", wsGenerate, cli("gen."+target, core.GenTargetIn{DryRun: true})},
-		{"Write the generated files", "w", wsGenerate, cli("gen.all", core.GenAllIn{})},
-		{"Commit the written files", "c", wsGenerate, "git add -- <files> && git commit -m <message> -- <files>"},
-		{"Enable or disable the target", "space", wsGenerate, cli("gen.disable", core.GenToggleIn{Target: target})},
-		{"Trace the line under the cursor", "t", wsGenerate, cli("gen.trace", core.TraceIn{Location: file + ":<line>"})},
+	list := []palCmd{{"Problems panel", "!", -1, cli("validate", core.EmptyIn{})}}
+	if n := len(m.undo); n > 0 {
+		list = append(list, palCmd{"Undo " + strings.TrimPrefix(m.undo[n-1].label, "domainforge "), "u", -1, undoLine(m.undo[n-1], "undo")})
 	}
+	if n := len(m.redo); n > 0 {
+		list = append(list, palCmd{"Redo " + strings.TrimPrefix(m.redo[n-1].label, "domainforge "), "ctrl+r", -1, undoLine(m.redo[n-1], "redo")})
+	}
+	list = append(list,
+		palCmd{"Reload the project", "R", -1, cli("export", core.EmptyIn{})},
+		palCmd{"Toggle the command log", "@", -1, ""},
+		palCmd{"Cycle screen mode", "+", -1, ""},
+		palCmd{"Help", "?", -1, ""},
+		palCmd{"Go to Domain", "g d", wsDomain, ""},
+		palCmd{"Go to Schema", "g s", wsSchema, ""},
+		palCmd{"Go to Generate", "g o", wsGenerate, ""})
+	list = append(list, m.domainCommands()...)
+	list = append(list,
+		palCmd{"Search schema.org", "/", wsSchema, cli("schema.search", core.SchemaSearchIn{Query: "<words>"})},
+		palCmd{"Dry run every target", "X", wsGenerate, cli("gen.all", core.GenAllIn{DryRun: true})},
+		palCmd{"Dry run " + target, "x", wsGenerate, cli("gen."+target, core.GenTargetIn{DryRun: true})},
+		palCmd{"Write the generated files", "w", wsGenerate, cli("gen.all", core.GenAllIn{})})
+	if m.commitOff() == "" {
+		list = append(list, palCmd{"Commit the generated files", "c", wsGenerate, "git add -- <files> && git commit -m <message> -- <files>"})
+	}
+	if t := m.genTarget(); t != nil {
+		verb, op := "Disable", "gen.disable"
+		if !t.Enabled {
+			verb, op = "Enable", "gen.enable"
+		}
+		list = append(list, palCmd{verb + " " + t.Name, "space", wsGenerate, cli(op, core.GenToggleIn{Target: t.Name})})
+	}
+	list = append(list, palCmd{"Trace the line under the cursor", "t", wsGenerate, cli("gen.trace", core.TraceIn{Location: file + ":<line>"})})
 	out := make([]palItem, 0, len(list))
 	for _, x := range list {
 		x := x
-		it := palItem{group: grpCommands, id: "cmd:" + x.label, label: x.label, key: x.key, cli: x.cli}
+		it := palItem{group: grpCommands, id: "cmd:" + strconv.Itoa(x.ws) + ":" + x.key, label: x.label, key: x.key, cli: x.cli}
 		it.run = func(m *Model) tea.Cmd {
 			if x.ws >= 0 {
 				m.ws = x.ws
@@ -329,6 +330,72 @@ func (m *Model) paletteCommands() []palItem {
 			return x.cli
 		}
 		out = append(out, it)
+	}
+	return out
+}
+
+// domainCommands are Domain's verbs for the element each would act on
+// there: in the Fields table the field under the cursor (n adds a field,
+// e, r, d, y act on it; m, L, s, t on its object), elsewhere the selection.
+func (m *Model) domainCommands() []palCmd {
+	cli := m.cliLine
+	kind, ref := m.selKind(), m.selRef()
+	fields := m.inFields() && m.selField() != nil
+	var out []palCmd
+	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsDomain, c}) }
+	if fields {
+		f := m.fieldRef()
+		add("Add a field to "+ref, "n", cli("object.field.add", core.FieldAddIn{Object: ref, Name: "<name>", Type: "<type>"}))
+		add("Edit field "+f, "e", cli("object.field.edit", core.FieldEditIn{Field: f, Type: strPtr("<type>")}))
+		add("Rename field "+f, "r", cli("rename", core.RenameIn{Ref: f, NewName: "<new>"}))
+		add("Delete field "+f, "d", cli("rm", core.RmIn{Ref: f, Yes: true}))
+		add("Copy "+f, "y", "")
+	} else {
+		list := m.lastList
+		if m.focus != focusMain {
+			list = m.focus
+		}
+		switch list {
+		case pContexts:
+			add("New context", "n", cli("context.add", core.ContextAddIn{Name: "<Name>"}))
+		case pObjects:
+			c := "<Context>"
+			if ctx := m.selContext(); ctx != nil {
+				c = ctx.Name
+			}
+			add("New object in "+c, "n", cli("object.add", core.ObjectAddIn{Object: c + ".<Name>", Kind: "aggregate"}))
+		case pTerms:
+			add("New term", "n", cli("term.add", core.TermAddIn{Name: "<term>"}))
+		case pReqs:
+			add("New requirement", "n", cli("req.add", core.ReqAddIn{Title: "<title>"}))
+		}
+		if kind != "" {
+			label := kind + " " + ref
+			if kind == kindReq {
+				label = "requirement " + ref
+			}
+			switch kind {
+			case kindObject:
+				add("Edit "+label, "e", cli("object.edit", core.ObjectEditIn{Object: ref, Description: strPtr("<text>")}))
+			case kindContext:
+				add("Edit "+label, "e", cli("context.edit", core.ContextEditIn{Context: ref, Description: strPtr("<text>")}))
+			case kindTerm:
+				add("Edit "+label, "e", cli("term.edit", core.TermEditIn{Term: ref, Definition: strPtr("<text>")}))
+			case kindReq:
+				add("Edit "+label, "e", cli("req.edit", core.ReqEditIn{ID: ref, Title: strPtr("<title>")}))
+			}
+			if kind != kindReq {
+				add("Rename "+label, "r", cli("rename", core.RenameIn{Ref: ref, NewName: "<new>"}))
+			}
+			add("Delete "+label, "d", cli("rm", core.RmIn{Ref: ref, Yes: true}))
+			add("Copy "+ref, "y", "")
+		}
+	}
+	if kind == kindObject {
+		add("Move "+ref+" to another context", "m", cli("object.mv", core.ObjectMvIn{Object: ref, Context: "<Context>"}))
+		add("Link a requirement to "+ref, "L", cli("req.link", core.ReqLinkIn{ID: "REQ-<nnn>", Object: ref}))
+		add("Find a schema.org type for "+ref, "s", cli("schema.search", core.SchemaSearchIn{Query: "<words>", For: ref}))
+		add("Show "+ref+"'s spec lines (Trace)", "t", cli("gen.locate", core.GenLocateIn{Element: ref}))
 	}
 	return out
 }

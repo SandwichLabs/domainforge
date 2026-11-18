@@ -21,4 +21,4 @@
 ╭─ [3] History ────────────╮│──────────────────────────────────────────────────│
 │ git is not available here││ trace  field Ordering.Order.notes  … t traces it │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  NORMAL   x dry run  w write files  c commit  t trace                   ? help 
+  NORMAL   x dry run  w write files  c off: git is not available here    ? help 

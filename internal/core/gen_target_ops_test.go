@@ -190,3 +190,17 @@ func TestProjectRestore_UndoesAMove(t *testing.T) {
 	}
 	assert.NoFileExists(t, filepath.Join(dir, "contexts/ordering/objects/amount.yaml"))
 }
+
+func TestProjectRestore_CapsTheDocument(t *testing.T) {
+	_, err := ProjectRestore().Run(context.Background(), storeDeps(t, copyTree(t)), RestoreIn{Document: strings.Repeat(" ", MaxDocumentBytes+1), Yes: true})
+	assert.Equal(t, CodeBadRestore, contract.ProblemsOf(err)[0].Code)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "16 MiB")
+}
+
+func TestGenTargets_ListsTheGeneratedFiles(t *testing.T) {
+	res, err := GenTargets().Run(context.Background(), storeDeps(t, copyTree(t)), EmptyIn{})
+	require.NoError(t, err)
+	assert.Contains(t, res.Data.Generated, "gen/openapi.yaml")
+	assert.Contains(t, res.Data.Generated, "gen/schemas/Order.json")
+	assert.Contains(t, res.Data.Generated, "gen/.manifest")
+}

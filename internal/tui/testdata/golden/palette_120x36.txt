@@ -5,24 +5,24 @@
 │  Payments ╭─ Command palette ────────────────────────────────────────────────────────────────────────────╮           │
 │           │ ❯ order                                                                                      │───────────│
 │           │                                                                                              │           │
-│           │ Objects                                                                                      │           │
-│           │▸ Order                                                                                  term │           │
-╰───────────│  Ordering.Order                                                               Aggregate root │           │
-╭─ [2] Objec│  Ordering                                                                            context │           │
-│▸ ◆ Custome│  Ordering.Customer                                                            Aggregate root │           │
-│  ○ Money  │  Ordering.Money                                                                 Value object │           │
-│  ↯ OrderCa│  Ordering.OrderLine                                                                   Entity │           │
-│  ↯ OrderDe│  Ordering.OrderPlaced                                                           Domain event │           │
-│  ● OrderLi│  Ordering.OrderRefunded                                                         Domain event │           │
-│  ↯ OrderPl│  Ordering.OrderShipped                                                          Domain event │           │
-│  ↯ OrderRe│  Ordering.OrderCancelled                                                        Domain event │           │
-│  ↯ OrderSh│  Ordering.OrderDelivered                                                        Domain event │           │
-│  ◆ Order  │  Ordering.Order.id                                                                     field │           │
-│  ↯ Payment│                                                                                              │           │
-╰───────────│                                                                                              │           │
-╭─ [3] Langu│                                                                                              │           │
-│▸ Order    │                                                                                              │           │
-│  Customer │                                                                                              │           │
+│           │ Commands                                                                                     │           │
+│           │▸ Edit context Ordering                          e  domainforge context edit Ordering --desc… │           │
+╰───────────│  Copy Ordering                                                                             y │           │
+╭─ [2] Objec│  Rename context Ordering                              r  domainforge rename Ordering '<new>' │           │
+│▸ ◆ Custome│  Delete context Ordering                                    d  domainforge rm Ordering --yes │           │
+│  ○ Money  │ Objects                                                                                      │           │
+│  ↯ OrderCa│  Order                                                                                  term │           │
+│  ↯ OrderDe│  Ordering.Order                                                               Aggregate root │           │
+│  ● OrderLi│  Ordering                                                                            context │           │
+│  ↯ OrderPl│  Ordering.Customer                                                            Aggregate root │           │
+│  ↯ OrderRe│  Ordering.Money                                                                 Value object │           │
+│  ↯ OrderSh│  Ordering.OrderLine                                                                   Entity │           │
+│  ◆ Order  │  Ordering.OrderPlaced                                                           Domain event │           │
+│  ↯ Payment│  Ordering.OrderRefunded                                                         Domain event │           │
+╰───────────│  Ordering.OrderShipped                                                          Domain event │           │
+╭─ [3] Langu│  Ordering.OrderCancelled                                                        Domain event │           │
+│▸ Order    │  Ordering.OrderDelivered                                                        Domain event │           │
+│  Customer │  Ordering.Order.id                                                                     field │           │
 │  Payment  │                                                                                              │           │
 ╰───────────│ enter run or go · tab preview · ↑↓ move · esc close                                          │           │
 ╭─ [4] Requi╰──────────────────────────────────────────────────────────────────────────────────────────────╯           │

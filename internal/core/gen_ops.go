@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"context"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strconv"
 	"strings"
@@ -333,6 +334,8 @@ type GenTargetInfo struct {
 // GenTargetsOut lists the targets.
 type GenTargetsOut struct {
 	Targets []GenTargetInfo `json:"targets" jsonschema:"every target, in the order gen all runs them"`
+	// Generated is what a commit of the generated files covers.
+	Generated []string `json:"generated" jsonschema:"every file gen/.manifest lists, and the manifest itself when it exists, in path order"`
 }
 
 // GenTargets reports every target's settings and whether its files are up
@@ -355,7 +358,7 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 				return Result[GenTargetsOut]{}, err
 			}
 			man := gen.ReadManifest(files)
-			res := GenTargetsOut{Targets: []GenTargetInfo{}}
+			res := GenTargetsOut{Targets: []GenTargetInfo{}, Generated: generatedFiles(files, man)}
 			var probs []contract.Problem
 			for _, c := range cfgs {
 				pl, err := gen.PlanRun(files, p, out, []string{c.Target.Name})
@@ -549,4 +552,19 @@ func showCommand(s TraceSource) string {
 		return "rule show " + quote(name)
 	}
 	return "export"
+}
+
+// generatedFiles are the files the manifest lists, and the manifest.
+func generatedFiles(files Files, man *gen.Manifest) []string {
+	out := []string{}
+	if man != nil {
+		for _, e := range man.Files {
+			out = append(out, e.Path)
+		}
+	}
+	if _, err := fs.Stat(files, gen.ManifestFile); err == nil {
+		out = append(out, gen.ManifestFile)
+	}
+	slices.Sort(out)
+	return slices.Compact(out)
 }

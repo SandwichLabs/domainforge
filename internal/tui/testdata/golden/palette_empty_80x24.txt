@@ -4,18 +4,18 @@
 │▸│                                                                          │ │
 │ │ Commands                                                                 │ │
 ╰─│▸ Problems panel                                  !  domainforge validate │─│
-╭─│  Undo the last edit                   u  domainforge project restore --… │ │
-│▸│  Redo                            ctrl+r  domainforge project restore --… │ │
-│ │  Reload the project                                R  domainforge export │ │
-│ │  Toggle the command log                                                @ │ │
+╭─│  Reload the project                                R  domainforge export │ │
+│▸│  Toggle the command log                                                @ │ │
 │ │  Cycle screen mode                                                     + │ │
 │ │  Help                                                                  ? │ │
 │ │  Go to Domain                                                        g d │ │
-╰─│  Go to Schema                                                        g s │ │
-╭─│  Go to Generate                                                      g o │ │
-│▸│  New element in the focused list      n  domainforge object add '<Conte… │…│
-│ │  Edit the selection                   e  domainforge object edit '<Cont… │ │
-│ │  Rename the selection                 r  domainforge rename Ordering '<… │ │
+│ │  Go to Schema                                                        g s │ │
+│ │  Go to Generate                                                      g o │ │
+╰─│  New context                          n  domainforge context add '<Name… │ │
+╭─│  Edit context Ordering                e  domainforge context edit Order… │ │
+│▸│  Rename context Ordering              r  domainforge rename Ordering '<… │…│
+│ │  Delete context Ordering                d  domainforge rm Ordering --yes │ │
+│ │  Copy Ordering                                                         y │ │
 ╰─│                                                                          │ │
 ╭─│ enter run or go · tab preview · ↑↓ move · esc close                      │ │
 │▸╰──────────────────────────────────────────────────────────────────────────╯ │

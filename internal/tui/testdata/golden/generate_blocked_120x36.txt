@@ -33,4 +33,4 @@
 │ $ domainforge gen all --dry-run                                                                                      │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   x dry run  w off: 2 errors — press ! to view  c commit  t trace  J/K next/prev hunk  X dry run all    ? help 
+  NORMAL   x dry run  w off: 2 errors — press ! to view  c off: git is not available here  t trace               ? help 

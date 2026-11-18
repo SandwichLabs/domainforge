@@ -3,14 +3,16 @@
 package tui
 
 import (
+	"bytes"
 	"context"
-	"errors"
 	"fmt"
-	"io/fs"
+	"io"
+	"os"
 	"os/exec"
 	"slices"
 	"strconv"
 	"strings"
+	"sync"
 	"time"
 
 	"charm.land/bubbles/v2/key"
@@ -86,8 +88,12 @@ type genWS struct {
 	histDone bool
 	histBusy bool
 
-	written []string // the files the last write wrote, which c commits
-	summary string   // the commit message c starts from
+	runStamp, runGen string   // the model's and the generated files' stamps the dry run saw
+	runPaths         []string // the generated files runGen fingerprints
+	generated        []string // what gen/.manifest lists, and the manifest (gen targets)
+	touched          []string // every file a write here created, changed or removed
+	noRepo           string   // why c is off: not a git repository ("" when it is one, or not known yet)
+	committing       bool     // c is reading git status
 
 	focus, last      int
 	tCur, oCur, hCur int
@@ -115,7 +121,51 @@ func newGenWS() genWS {
 }
 
 // current reports whether the dry run shown is the current snapshot's.
-func (m *Model) genCurrent() bool { return !m.gw.running && m.gw.runSnap == m.snap.gen }
+func (m *Model) genCurrent() bool {
+	gw := &m.gw
+	return !gw.running && gw.runSnap == m.snap.gen && (m.genDisk == "" || gw.runGen == m.genDisk)
+}
+
+// genPaths are the generated files whose changes on disk make the dry run
+// stale: what the manifest lists, the manifest, and the dry run's files.
+func (m *Model) genPaths() []string {
+	paths := append([]string{gen.ManifestFile}, m.gw.generated...)
+	for _, f := range m.genFiles() {
+		paths = append(paths, f.Path)
+	}
+	slices.Sort(paths)
+	return slices.Compact(paths)
+}
+
+// stamped wraps an operation so it first records the stamps of the model
+// and of the generated files, under the same lock as the operation.
+func stamped[In, Out any](op core.Op[In, Out], paths []string, model, generated *string) core.Op[In, Out] {
+	run := op.Run
+	op.Run = func(ctx context.Context, d core.Deps, in In) (core.Result[Out], error) {
+		*model, _ = fingerprint(d)
+		*generated = genStamp(d, paths)
+		return run(ctx, d, in)
+	}
+	return op
+}
+
+// codeChangedSince refuses a write whose dry run is no longer what the
+// files are (TUI only).
+const codeChangedSince = "gen.changed_since_dry_run"
+
+// guarded wraps a write so it refuses when the model or the generated
+// files changed since the dry run shown: w writes exactly what was shown.
+func guarded[In any](op core.Op[In, core.GenOut], paths []string, model, generated string) core.Op[In, core.GenOut] {
+	run := op.Run
+	op.Run = func(ctx context.Context, d core.Deps, in In) (core.Result[core.GenOut], error) {
+		if now, _ := fingerprint(d); now != model || genStamp(d, paths) != generated {
+			return core.Result[core.GenOut]{}, contract.Fail(contract.ExitConflict, codeChangedSince,
+				"the model or the generated files changed since the dry run shown; nothing was written: review the new dry run, then write", "")
+		}
+		return run(ctx, d, in)
+	}
+	return op
+}
 
 // wants starts the reads the workspace on screen needs and does not have:
 // Generate's targets, dry run, history and traces, Domain's Trace tab. It
@@ -142,7 +192,7 @@ func (m *Model) genWants() tea.Cmd {
 	if quiet && gw.targetsSnap != m.snap.gen && !gw.targetsBusy {
 		cmds = append(cmds, m.loadTargets())
 	}
-	if quiet && gw.runSnap != m.snap.gen && !gw.running {
+	if quiet && !gw.running && !m.genCurrent() {
 		// The first run is logged; a run again after a change is not (x
 		// and X are).
 		gw.quietRun = gw.runSnap >= 0
@@ -174,7 +224,7 @@ func (m *Model) loadTargets() tea.Cmd {
 			gw.targets, gw.targetsErr = nil, contract.ProblemsOf(err)
 			return nil
 		}
-		gw.targets, gw.targetsErr = res.Data.Targets, nil
+		gw.targets, gw.targetsErr, gw.generated = res.Data.Targets, nil, res.Data.Generated
 		gw.tCur = min(gw.tCur, max(len(gw.targets)-1, 0))
 		return nil
 	})
@@ -195,12 +245,16 @@ func (m *Model) dryRun(only string) tea.Cmd {
 	gw.runSeq++
 	seq, snap, quiet := gw.runSeq, m.snap.gen, gw.quietRun
 	gw.quietRun = false
+	paths := m.genPaths()
+	var model, generated string
 	done := func(m *Model, res core.Result[core.GenOut], err error, line string) tea.Cmd {
 		gw := &m.gw
 		if seq != gw.runSeq {
 			return nil
 		}
 		gw.running, gw.runSnap = false, snap
+		gw.runStamp, gw.runGen, gw.runPaths = model, generated, paths
+		m.genDisk = generated // the latest look at the files
 		if !quiet {
 			m.logLine(line, err != nil, line)
 		}
@@ -213,12 +267,18 @@ func (m *Model) dryRun(only string) tea.Cmd {
 			gw.run, gw.runProbs, gw.runErr = &out, res.Problems, nil
 		}
 		m.syncOutputs()
+		if !gw.fingerprints(m.genPaths()) {
+			// The run shows files its stamp did not cover (the first one):
+			// run again, quietly, so an edit of them is noticed.
+			gw.runSnap, gw.quietRun = -1, true
+			return nil
+		}
 		return m.replay()
 	}
 	if only == "" {
-		return readOp(m, m.ctx, core.GenAll(), core.GenAllIn{DryRun: true}, done)
+		return readOp(m, m.ctx, stamped(core.GenAll(), paths, &model, &generated), core.GenAllIn{DryRun: true}, done)
 	}
-	return readOp(m, m.ctx, genOp(only), core.GenTargetIn{DryRun: true}, done)
+	return readOp(m, m.ctx, stamped(genOp(only), paths, &model, &generated), core.GenTargetIn{DryRun: true}, done)
 }
 
 // syncOutputs keeps the focused output on its path across runs (else the
@@ -789,24 +849,28 @@ func (m *Model) genWriteRun(yes bool) tea.Cmd {
 	spec := opSpec[core.GenOut]{
 		then: func(m *Model, out core.GenOut) tea.Cmd {
 			gw := &m.gw
-			gw.written, gw.targetsSnap = nil, -1
+			gw.targetsSnap = -1
 			n := 0
-			var parts []string
 			for _, f := range out.Files {
 				if f.Status == gen.StatusUnchanged {
 					continue
 				}
-				gw.written = append(gw.written, f.Path)
+				if !slices.Contains(gw.touched, f.Path) {
+					gw.touched = append(gw.touched, f.Path)
+				}
 				if f.Path != gen.ManifestFile {
 					n++
-					parts = append(parts, fmt.Sprintf("%s %s (+%d -%d)", statusWord(f.Status), f.Path, f.Added, f.Removed))
 				}
 			}
-			gw.summary = commitSummary(out, parts)
 			return m.say(fmt.Sprintf("%s Wrote %d file%s %s c commits them", m.g.check, n, plural(n), m.g.dot))
 		},
 		fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
-			if len(ps) > 0 && ps[0].Code == core.CodeConfirmRequired {
+			switch {
+			case len(ps) > 0 && ps[0].Code == codeChangedSince:
+				m.gw.runSnap = -1 // run it again, for review
+				m.fail(ps)
+				return true, m.say("The files changed since that dry run: review the new one, then w")
+			case len(ps) > 0 && ps[0].Code == core.CodeConfirmRequired:
 				var paths []string
 				for _, p := range ps[1:] {
 					if p.Location != "" {
@@ -819,153 +883,272 @@ func (m *Model) genWriteRun(yes bool) tea.Cmd {
 			return false, nil
 		},
 	}
+	paths := gw.runPaths
 	if gw.only == "" {
-		return runOp(m, core.GenAll(), core.GenAllIn{Yes: yes}, spec)
+		return runOp(m, guarded(core.GenAll(), paths, gw.runStamp, gw.runGen), core.GenAllIn{Yes: yes}, spec)
 	}
-	return runOp(m, genOp(gw.only), core.GenTargetIn{Yes: yes}, spec)
+	return runOp(m, guarded(genOp(gw.only), paths, gw.runStamp, gw.runGen), core.GenTargetIn{Yes: yes}, spec)
 }
 
-func statusWord(s string) string {
-	switch s {
-	case gen.StatusNew:
-		return "add"
-	case gen.StatusRemoved:
-		return "remove"
-	}
-	return "update"
+// gitChange is one generated file git reports as changed.
+type gitChange struct {
+	path   string
+	status string // add, update or remove
 }
 
-// commitSummary is the commit message c starts from.
-func commitSummary(out core.GenOut, parts []string) string {
-	var names []string
-	for _, t := range out.Targets {
-		names = append(names, t.Name)
+// commitOff is why c cannot commit, or "".
+func (m *Model) commitOff() string {
+	switch {
+	case m.o.GitRun == nil || m.o.GitCmd == nil:
+		return "git is not available here"
+	case m.gw.noRepo != "":
+		return m.gw.noRepo
 	}
-	head := "Regenerate " + strings.Join(names, " and ")
-	if len(parts) == 0 {
-		return head
+	return ""
+}
+
+// genCommit asks git which generated files differ from the last commit
+// (every file the manifest lists, the manifest, and anything a write here
+// removed), then opens the commit form for exactly those.
+func (m *Model) genCommit() tea.Cmd {
+	gw := &m.gw
+	if r := m.commitOff(); r != "" {
+		return m.say("Commit is off: " + r)
 	}
+	if gw.committing {
+		return nil
+	}
+	cands := append(slices.Clone(m.genPaths()), gw.touched...)
+	slices.Sort(cands)
+	cands = slices.Compact(cands)
+	gw.committing = true
+	ctx, stop := context.WithTimeout(m.rctx, 10*time.Second)
+	run := m.o.GitRun
+	m.reading++
+	return tea.Batch(func() tea.Msg {
+		defer stop()
+		out, err := run(ctx, append([]string{"--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", "--"}, cands...)...)
+		return readMsg{apply: func(m *Model) tea.Cmd {
+			m.gw.committing = false
+			if err != nil {
+				return m.say("git status failed: " + oneLine(err.Error()))
+			}
+			changes := parsePorcelain(out)
+			if len(changes) == 0 {
+				return m.say("Nothing to commit: the generated files are as last committed")
+			}
+			return m.openCommitForm(changes)
+		}}
+	}, m.spin())
+}
+
+// parsePorcelain reads git status --porcelain -z.
+func parsePorcelain(out string) []gitChange {
+	var changes []gitChange
+	parts := strings.Split(out, "\x00")
+	for i := 0; i < len(parts); i++ {
+		e := parts[i]
+		if len(e) < 4 {
+			continue
+		}
+		xy, path := e[:2], e[3:]
+		st := "update"
+		switch {
+		case xy == "??" || strings.Contains(xy, "A"):
+			st = "add"
+		case strings.Contains(xy, "D"):
+			st = "remove"
+		}
+		if xy[0] == 'R' || xy[0] == 'C' {
+			i++ // the source path follows
+		}
+		changes = append(changes, gitChange{path: path, status: st})
+	}
+	return changes
+}
+
+// openCommitForm opens the commit form for changes, its message built from
+// them.
+func (m *Model) openCommitForm(changes []gitChange) tea.Cmd {
+	var names, parts []string
+	for _, t := range m.gw.targets {
+		if t.Enabled {
+			names = append(names, t.Name)
+		}
+	}
+	for _, c := range changes {
+		if c.path != gen.ManifestFile {
+			parts = append(parts, c.status+" "+c.path)
+		}
+	}
+	msg := "Regenerate " + strings.Join(names, " and ")
 	if len(parts) > 3 {
 		parts = append(parts[:3], fmt.Sprintf("and %d more", len(parts)-3))
 	}
-	return head + ": " + strings.Join(parts, ", ")
-}
-
-// genCommit opens the commit form for the files the last write wrote.
-func (m *Model) genCommit() tea.Cmd {
-	gw := &m.gw
-	if len(gw.written) == 0 {
-		return m.say("Nothing to commit: c commits the files w wrote")
+	if len(parts) > 0 {
+		msg += ": " + strings.Join(parts, ", ")
 	}
-	if m.o.GitRun == nil {
-		return m.say("git is not available here")
-	}
-	files := slices.Clone(gw.written)
-	n := len(files)
-	m.form = &form{title: "Commit the generated files", fields: []*formField{textField("Message", gw.summary)},
-		hint: fmt.Sprintf("git add and commit %d file%s, nothing else %s enter commit %s esc cancel", n, plural(n), m.g.dot, m.g.dot),
+	n := len(changes)
+	m.form = &form{title: "Commit the generated files", fields: []*formField{textField("Message", msg)},
+		hint: fmt.Sprintf("git add and commit %d file%s, nothing else; git gets the terminal %s enter commit %s esc cancel", n, plural(n), m.g.dot, m.g.dot),
 		submit: func(m *Model, v []string) tea.Cmd {
 			if strings.TrimSpace(v[0]) == "" {
 				m.form.busy, m.form.err = false, "a commit needs a message"
 				return nil
 			}
-			return m.gitCommit(v[0], files)
+			return m.gitCommit(v[0], changes)
 		}}
 	return nil
 }
 
 // Codes of the commit (they never leave the TUI).
-const (
-	codeNotRepo      = "git.not_a_repo"
-	codeCommitFailed = "git.commit_failed"
+const codeCommitFailed = "git.commit_failed"
+
+type (
+	// commitStagedMsg: the files are staged; the commit runs next, with
+	// the terminal handed over.
+	commitStagedMsg struct {
+		formID int
+		line   string
+		paths  []string
+		msg    string
+		err    error
+	}
+	// commitDoneMsg: git commit returned.
+	commitDoneMsg struct {
+		formID int
+		line   string
+		err    error
+		out    *lockedBuffer
+	}
 )
 
-// gitCommit stages and commits exactly the given files (git add, then git
-// commit with them as the pathspec, so nothing else staged is swept in). It
-// never pushes. It is a write: busy, logged, serialised with the others.
-func (m *Model) gitCommit(msg string, paths []string) tea.Cmd {
-	quoted := make([]string, len(paths))
-	for i, p := range paths {
-		quoted[i] = cliform.Quote(p)
+// lockedBuffer collects a command's output, written from its goroutines.
+type lockedBuffer struct {
+	mu sync.Mutex
+	b  bytes.Buffer
+}
+
+func (l *lockedBuffer) Write(p []byte) (int, error) {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.Write(p)
+}
+
+func (l *lockedBuffer) String() string {
+	l.mu.Lock()
+	defer l.mu.Unlock()
+	return l.b.String()
+}
+
+// gitCommit stages exactly the given files, then runs git commit with them
+// as the pathspec (so nothing else staged is swept in) with the terminal
+// handed over, as $EDITOR is: hooks and a signing pinentry can ask. Its
+// output goes to the terminal and to the command log. It never pushes. It
+// is a write: busy until it finishes, logged, serialised with the others.
+func (m *Model) gitCommit(msg string, changes []gitChange) tea.Cmd {
+	var paths, quoted []string
+	for _, c := range changes {
+		paths = append(paths, c.path)
+		quoted = append(quoted, cliform.Quote(c.path))
 	}
 	line := "git add -- " + strings.Join(quoted, " ") + " && git commit -m " + cliform.Quote(msg) + " -- " + strings.Join(quoted, " ")
 	formID := 0
 	if m.form != nil {
 		formID = m.form.id
 	}
-	ctx, run, d, ex := m.ctx, m.o.GitRun, m.o.Deps, m.exec
+	ctx, run, ex := m.ctx, m.o.GitRun, m.exec
 	m.busy++
 	return func() tea.Msg {
-		out := opDoneMsg{formID: formID, op: "git.commit", line: line, fail: formFail}
-		var sha string
 		var err error
-		ex.do(func() { sha, err = commitFiles(ctx, run, d, msg, paths) })
-		if err != nil {
-			code := codeCommitFailed
-			if errors.Is(err, errNotRepo) {
-				code = codeNotRepo
-			}
-			out.failed, out.problems = true, []contract.Problem{{Code: code, Severity: contract.SeverityError, Message: err.Error()}}
-			return out
-		}
-		out.then = func(m *Model) tea.Cmd {
-			m.closeForm()
-			m.gw.written, m.gw.histDone = nil, false
-			return m.say(m.g.check + " Committed " + sha + " (not pushed)")
-		}
-		return out
+		ex.do(func() { err = stageFiles(ctx, run, changes) })
+		return commitStagedMsg{formID: formID, line: line, paths: paths, msg: msg, err: err}
 	}
 }
 
-var errNotRepo = errors.New("the project is not in a git repository, so there is nothing to commit to")
-
-// commitFiles is git add and git commit of paths; it returns the new
-// commit's short hash.
-func commitFiles(ctx context.Context, run func(context.Context, ...string) (string, error), d core.Deps, msg string, paths []string) (string, error) {
-	if out, err := run(ctx, "rev-parse", "--is-inside-work-tree"); err != nil || strings.TrimSpace(out) != "true" {
-		return "", errNotRepo
-	}
+// stageFiles is git add of the files there and git rm --cached of the
+// ones removed.
+func stageFiles(ctx context.Context, run func(context.Context, ...string) (string, error), changes []gitChange) error {
 	var present, gone []string
-	files, ferr := d.Files()
-	for _, p := range paths {
-		if ferr == nil {
-			if _, err := fs.Stat(files, p); err != nil {
-				gone = append(gone, p)
-				continue
-			}
+	for _, c := range changes {
+		if c.status == "remove" {
+			gone = append(gone, c.path)
+		} else {
+			present = append(present, c.path)
 		}
-		present = append(present, p)
 	}
-	commit := slices.Clone(present)
 	if len(present) > 0 {
-		if _, err := run(ctx, append([]string{"add", "--"}, present...)...); err != nil {
-			return "", fmt.Errorf("git add failed: %w", err)
+		if _, err := run(ctx, append([]string{"--literal-pathspecs", "add", "--"}, present...)...); err != nil {
+			return fmt.Errorf("git add failed: %w", err)
 		}
 	}
 	if len(gone) > 0 {
-		// A removed file is committed only if git knows it.
-		out, err := run(ctx, append([]string{"ls-files", "--"}, gone...)...)
+		if _, err := run(ctx, append([]string{"--literal-pathspecs", "rm", "--cached", "-q", "--ignore-unmatch", "--"}, gone...)...); err != nil {
+			return fmt.Errorf("git rm failed: %w", err)
+		}
+	}
+	return nil
+}
+
+// commitMsg handles the commit's steps after staging.
+func (m *Model) commitMsg(msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case commitStagedMsg:
+		if msg.err != nil {
+			return m.commitFinished(msg.formID, msg.line, msg.err, "")
+		}
+		c := m.o.GitCmd(append([]string{"--literal-pathspecs", "commit", "-m", msg.msg, "--"}, msg.paths...)...)
+		out := &lockedBuffer{}
+		c.Stdout = io.MultiWriter(orStd(c.Stdout, os.Stdout), out)
+		c.Stderr = io.MultiWriter(orStd(c.Stderr, os.Stderr), out)
+		formID, line := msg.formID, msg.line
+		return m.o.Exec(c, func(err error) tea.Msg { return commitDoneMsg{formID: formID, line: line, err: err, out: out} })
+	case commitDoneMsg:
+		return m.commitFinished(msg.formID, msg.line, msg.err, msg.out.String())
+	}
+	return nil
+}
+
+func orStd(w, std io.Writer) io.Writer {
+	if w != nil {
+		return w
+	}
+	return std
+}
+
+// commitFinished reports the commit as a write's outcome (opDoneMsg), its
+// output in the log.
+func (m *Model) commitFinished(formID int, line string, err error, output string) tea.Cmd {
+	ctx, run := m.ctx, m.o.GitRun
+	return func() tea.Msg {
+		done := opDoneMsg{formID: formID, op: "git.commit", line: line, fail: formFail}
 		if err != nil {
-			return "", fmt.Errorf("git ls-files failed: %w", err)
-		}
-		if tracked := strings.Fields(out); len(tracked) > 0 {
-			if _, err := run(ctx, append([]string{"rm", "--cached", "-q", "--ignore-unmatch", "--"}, tracked...)...); err != nil {
-				return "", fmt.Errorf("git rm failed: %w", err)
+			msg := "git commit failed: " + err.Error()
+			if o := strings.TrimSpace(output); o != "" {
+				msg += ": " + lastLines(o, 3)
 			}
-			commit = append(commit, tracked...)
+			done.failed, done.problems = true, []contract.Problem{{Code: codeCommitFailed, Severity: contract.SeverityError, Message: msg}}
+			return done
 		}
+		sha, _ := run(ctx, "rev-parse", "--short", "HEAD")
+		done.then = func(m *Model) tea.Cmd {
+			m.closeForm()
+			for _, l := range strings.Split(strings.TrimSpace(output), "\n") {
+				if l = strings.TrimSpace(l); l != "" {
+					m.logLine("  "+l, false, "")
+				}
+			}
+			m.gw.histDone = false
+			return m.say(m.g.check + " Committed " + strings.TrimSpace(sha) + " (not pushed)")
+		}
+		return done
 	}
-	if len(commit) == 0 {
-		return "", errors.New("none of the written files is there to commit")
-	}
-	if _, err := run(ctx, append([]string{"commit", "-q", "-m", msg, "--"}, commit...)...); err != nil {
-		return "", fmt.Errorf("git commit failed: %w", err)
-	}
-	sha, err := run(ctx, "rev-parse", "--short", "HEAD")
-	if err != nil {
-		return "", fmt.Errorf("git rev-parse failed: %w", err)
-	}
-	return strings.TrimSpace(sha), nil
+}
+
+// lastLines is the last n lines of s, joined.
+func lastLines(s string, n int) string {
+	ls := strings.Split(s, "\n")
+	return strings.Join(ls[max(len(ls)-n, 0):], " / ")
 }
 
 // loadHistory reads git log of the generated files: History. It is a read
@@ -988,13 +1171,22 @@ func (m *Model) loadHistory() tea.Cmd {
 	m.reading++
 	return tea.Batch(func() tea.Msg {
 		defer stop()
-		out, err := run(ctx, append([]string{"log", "-n", "20", "--format=%h%x1f%cr%x1f%s", "--"}, paths...)...)
+		inside, err := run(ctx, "rev-parse", "--is-inside-work-tree")
+		repo := err == nil && strings.TrimSpace(inside) == "true"
+		var out string
+		if repo {
+			out, err = run(ctx, append([]string{"--literal-pathspecs", "log", "-n", "20", "--format=%h%x1f%cr%x1f%s", "--"}, paths...)...)
+		}
 		return readMsg{apply: func(m *Model) tea.Cmd {
 			gw := &m.gw
 			gw.histBusy, gw.histDone = false, true
-			gw.history, gw.histNote = nil, ""
+			gw.history, gw.histNote, gw.noRepo = nil, "", ""
+			if !repo {
+				gw.histNote, gw.noRepo = "not a git repository", "not a git repository"
+				return nil
+			}
 			if err != nil {
-				gw.histNote = "not a git repository"
+				gw.histNote = "no commits yet"
 				return nil
 			}
 			for _, l := range strings.Split(strings.TrimSpace(out), "\n") {
@@ -1040,4 +1232,22 @@ func GitRunner(dir string) func(context.Context, ...string) (string, error) {
 		}
 		return string(out), nil
 	}
+}
+
+// GitExec is the native GitCmd seam: the git command the commit hands the
+// terminal to.
+func GitExec(dir string) func(args ...string) *exec.Cmd {
+	return func(args ...string) *exec.Cmd {
+		return exec.Command("git", append([]string{"-C", dir}, args...)...) //nolint:gosec // fixed git subcommands
+	}
+}
+
+// fingerprints reports whether the dry run's stamp covers every path.
+func (gw *genWS) fingerprints(paths []string) bool {
+	for _, p := range paths {
+		if _, ok := slices.BinarySearch(gw.runPaths, p); !ok {
+			return false
+		}
+	}
+	return true
 }

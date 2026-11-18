@@ -33,4 +33,4 @@
 │ $ domainforge object field add Ordering.Order notes text                                                             │
 │ $ domainforge gen all --dry-run                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   x dry run  w write files  c commit  t trace  X dry run all  [ ] tabs                                  ? help 
+  NORMAL   x dry run  w write files  c off: git is not available here  t trace  X dry run all  [ ] tabs          ? help 

@@ -70,7 +70,7 @@ Codes in use:
 | Mappings | `schema.wrong_kind` (exit 2: a property for an object, a type for a field), `schema.not_found` (exit 3), `model.schema_unchecked` (a warning: mapped with no database to check against), `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype) |
 | Config | `config.unknown_key`, `config.invalid` (exit 2: `config set` refuses a value `config.Load` would, an `embed.url` that is not an http(s) URL with a host, an `embed.api_key_env` that is not a variable name, and a file it cannot edit safely), `config.unsupported_file` (exit 2: the user file is not `.yaml`/`.yml`), `config.unavailable` (exit 4: no config files on this platform, the browser), `config.unreadable`, `config.write_failed` (exit 4), `config.overridden` (a warning from `config set`: an environment variable or the project file outranks the user file for that key) |
 | Agents | `agent.unknown_operation` (exit 3: `agent describe --op` names nothing), `agent.bad_markers` (exit 5: a file has the `domainforge:begin`/`end` marker lines other than once each, in order), `agent.not_text` (exit 5: the file is not UTF-8 text, e.g. UTF-16) |
-| Generation | `gen.blocked` (exit 1: the model has errors, so a run that writes generates nothing; a warning on a dry run), `gen.bad_config`, `gen.unknown_target` (exit 2: a `gen:` entry in `domainforge.yaml`, `--set` or `--output` that is not valid, located at the target's line), `gen.overwrites_edit` and `gen.not_generated` (warnings: a generated file edited by hand, or a file at a generated path the generators did not write; replacing or removing either needs `yes`, else `confirm.required`, exit 2), `gen.bad_manifest` (warning: `gen/.manifest` does not read), `gen.disabled` (info: `gen all` skipped a disabled target), `gen.not_found` (exit 3: `gen trace` of a file no target generates), `gen.bad_location` (exit 2: not `FILE[:LINE\|#POINTER]`, or past the end), `gen.trace_stale` (warning: the file on disk is not what the model generates now). `gen enable` and `gen disable` (CLI only) set `gen.<target>.enabled` in `domainforge.yaml` through the edit path, so they report `action` (`unchanged` when the target already is so) and dry-run like any edit; `gen locate ELEMENT` (CLI only, read-only) is `gen trace` the other way round: every run of generated lines whose source is the element or an element inside it (`direct: false`, a field of the object), by file then line. Findings, what a target cannot express natively: `gen.rule_extension`, `gen.rule_docs` (info), `gen.unresolved_type`, `gen.no_identity`, `gen.constraint_dropped`, `gen.pattern_dialect`, `gen.lifecycle_unbound`, `gen.unknown_event`, `gen.renamed_operation` (an operationId or path another operation has; this one gets a longer name), `gen.patch_transition` (with `transitions: patch`, a guard or an event payload a PATCH cannot carry) (warnings). `generate`'s diffs are capped: none for a new file, at most 8 KiB per file (`truncated: true`). See [project-format.md](project-format.md#generation) |
+| Generation | `gen.blocked` (exit 1: the model has errors, so a run that writes generates nothing; a warning on a dry run), `gen.bad_config`, `gen.unknown_target` (exit 2: a `gen:` entry in `domainforge.yaml`, `--set` or `--output` that is not valid, located at the target's line), `gen.overwrites_edit` and `gen.not_generated` (warnings: a generated file edited by hand, or a file at a generated path the generators did not write; replacing or removing either needs `yes`, else `confirm.required`, exit 2), `gen.bad_manifest` (warning: `gen/.manifest` does not read), `gen.disabled` (info: `gen all` skipped a disabled target), `gen.not_found` (exit 3: `gen trace` of a file no target generates), `gen.bad_location` (exit 2: not `FILE[:LINE\|#POINTER]`, or past the end), `gen.trace_stale` (warning: the file on disk is not what the model generates now). `gen enable` and `gen disable` (CLI only) set `gen.<target>.enabled` in `domainforge.yaml` through the edit path, so they report `action` (`unchanged` when the target already is so) and dry-run like any edit; `gen targets` also lists `generated`: every file `gen/.manifest` lists, and the manifest. `gen locate ELEMENT` (CLI only, read-only) is `gen trace` the other way round: every run of generated lines whose source is the element or an element inside it (`direct: false`, a field of the object), by file then line. Findings, what a target cannot express natively: `gen.rule_extension`, `gen.rule_docs` (info), `gen.unresolved_type`, `gen.no_identity`, `gen.constraint_dropped`, `gen.pattern_dialect`, `gen.lifecycle_unbound`, `gen.unknown_event`, `gen.renamed_operation` (an operationId or path another operation has; this one gets a longer name), `gen.patch_transition` (with `transitions: patch`, a guard or an event payload a PATCH cannot carry) (warnings). `generate`'s diffs are capped: none for a new file, at most 8 KiB per file (`truncated: true`). See [project-format.md](project-format.md#generation) |
 | Edit info | `model.pending_fmt` (info: other files await `fmt`; the edit left them alone), `model.normalised` (info: the edit also wrote pending layout changes, listed) |
 
 ## Exit codes
@@ -320,7 +320,12 @@ The Generate workspace runs `gen all --dry-run` (a read: it never holds
 input) when shown and again after any change; writing is `gen all` or `gen
 <target>`, `--yes` only after a confirm that lists the hand-edited files;
 committing is `git add -- FILES && git commit -m MSG -- FILES` of exactly
-the files the write wrote (never a push), refused outside a repository.
+the generated files git reports changed (the manifest's files, the
+manifest, and anything a write removed), with `--literal-pathspecs`; the
+commit gets the terminal (hooks, a signing pinentry), and is never pushed.
+Outside a repository it is off. A write refuses when the model or the
+generated files changed since the dry run shown, and the dry run runs
+again for review.
 Undo and redo (`u`, `ctrl+r`) restore the bytes a model write replaced
 through `project restore`, logged as `(undo: restore N files: …)`; they
 cover model files only, not generated ones.
@@ -348,8 +353,9 @@ result is loaded in memory first and refused (`model.conflict`) if it would
 not load or would gain a structural problem the files do not have now;
 then the files are written as every edit writes them (a temporary file
 renamed over each, writes before removals, empty directories removed).
-`--dry-run` shows the diffs. The result is an edit result (`files`,
-`totals`).
+`--dry-run` shows the diffs. A document over 16 MiB is
+`project.bad_restore`. The result is an edit result (`files`, `totals`).
+Content is written byte for byte, never normalised.
 
 ## Schema search
 

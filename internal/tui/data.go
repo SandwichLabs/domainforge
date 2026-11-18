@@ -377,14 +377,40 @@ func fingerprint(d core.Deps) (string, map[string]string) {
 type stampMsg struct {
 	stamp string
 	files map[string]string
+	gen   string // the generated files' stamp (genStamp)
+}
+
+// genStamp fingerprints the generated files (sizes and modification
+// times), so a hand edit of one makes the dry run stale, as a model edit
+// does. Missing files count too.
+func genStamp(d core.Deps, paths []string) string {
+	if d.Files == nil {
+		return ""
+	}
+	files, err := d.Files()
+	if err != nil {
+		return ""
+	}
+	h := fnv.New64a()
+	for _, p := range paths {
+		if info, err := fs.Stat(files, p); err == nil {
+			_, _ = fmt.Fprintf(h, "%s %d %d\n", p, info.Size(), info.ModTime().UnixNano())
+		} else {
+			_, _ = fmt.Fprintf(h, "%s -\n", p)
+		}
+	}
+	return fmt.Sprintf("%016x", h.Sum64())
 }
 
 // pollCmd fingerprints the project off the Update loop.
 func (m *Model) pollCmd() tea.Cmd {
-	d, ex := m.o.Deps, m.exec
+	d, ex, paths := m.o.Deps, m.exec, m.gw.runPaths
 	return func() tea.Msg {
 		var msg stampMsg
-		ex.read(func() { msg.stamp, msg.files = fingerprint(d) })
+		ex.read(func() {
+			msg.stamp, msg.files = fingerprint(d)
+			msg.gen = genStamp(d, paths)
+		})
 		return msg
 	}
 }

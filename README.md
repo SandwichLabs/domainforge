@@ -280,8 +280,8 @@ the source of the line under the cursor.
 | Generate key | Action |
 |---|---|
 | `x`, `X` | dry run the focused target; every enabled one |
-| `w` | write the files the dry run shows (off while the model has errors: the footer says how many, `!` lists them); hand-edited files are listed and asked about first |
-| `c` | commit the written files: `git add` and `git commit` of those files only, with a message from the change (never pushes; refused outside a repository) |
+| `w` | write the files the dry run shows (off while the model has errors: the footer says how many, `!` lists them); hand-edited files are listed and asked about first; if anything changed since the dry run it runs again for review instead |
+| `c` | commit the generated files git reports changed (every write since the last commit), nothing else, with a message from the change; `git commit` gets the terminal, so hooks and signing can ask; never pushes; off outside a repository |
 | `space` | enable or disable the target under the cursor (`gen enable`, `gen disable`) |
 | `t`, `enter` | trace the line under the cursor; in Trace, go to its source in Domain (`esc` comes back) |
 | `J`/`K`, `s` | next or previous hunk; side by side (140+ columns) |

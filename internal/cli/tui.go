@@ -61,7 +61,7 @@ func openTUI(a *app, cmd *cobra.Command, workspace string) error {
 	}
 	err := tui.Run(cmd.Context(), tui.Options{
 		Deps: deps, Theme: a.cfg.TUI.Theme, Glyphs: a.cfg.TUI.Glyphs, Mouse: a.cfg.TUI.Mouse,
-		Workspace: workspace, Dir: a.dir, Git: tui.GitCommand(a.dir), GitRun: tui.GitRunner(a.dir), ProjectFlag: a.projectFlag(),
+		Workspace: workspace, Dir: a.dir, Git: tui.GitCommand(a.dir), GitRun: tui.GitRunner(a.dir), GitCmd: tui.GitExec(a.dir), ProjectFlag: a.projectFlag(),
 	}, nil, cmd.OutOrStdout())
 	if err != nil {
 		return &contract.Error{Exit: contract.ExitInternal, Err: err, Problems: []contract.Problem{{

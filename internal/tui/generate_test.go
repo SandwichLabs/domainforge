@@ -4,11 +4,11 @@ package tui
 
 import (
 	"context"
+	"io"
 	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
-	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -48,7 +48,20 @@ func (h *harness) write(rel, data string) {
 	require.NoError(h.t, os.WriteFile(filepath.Join(h.dir, filepath.FromSlash(rel)), []byte(data), 0o644))
 }
 
-func withGit(o *Options) { o.GitRun = GitRunner(o.Dir) }
+// withGit uses the real git in the project directory, and runs the commit
+// it hands the terminal to.
+func withGit(o *Options) {
+	o.GitRun = GitRunner(o.Dir)
+	exe := GitExec(o.Dir)
+	o.GitCmd = func(args ...string) *exec.Cmd {
+		c := exe(args...)
+		c.Stdout, c.Stderr = io.Discard, io.Discard
+		return c
+	}
+	o.Exec = func(c *exec.Cmd, done func(error) tea.Msg) tea.Cmd {
+		return func() tea.Msg { return done(c.Run()) }
+	}
+}
 
 func statuses(files []core.GenFile) map[string]string {
 	out := map[string]string{}
@@ -111,8 +124,8 @@ func TestGenerate_Journey(t *testing.T) {
 	for p, s := range statuses(h.m.gw.run.Files) {
 		assert.Equal(t, gen.StatusUnchanged, s, "%s after the write", p)
 	}
-	assert.Contains(t, h.m.gw.written, "gen/openapi.yaml")
-	assert.Contains(t, h.m.gw.written, gen.ManifestFile)
+	assert.Contains(t, h.m.gw.touched, "gen/openapi.yaml")
+	assert.Contains(t, h.m.gw.touched, gen.ManifestFile)
 }
 
 // x runs one target alone; X runs them all again.
@@ -184,50 +197,6 @@ func git(t *testing.T, dir string, args ...string) string {
 	out, err := exec.Command("git", append([]string{"-C", dir}, args...)...).CombinedOutput()
 	require.NoError(t, err, "git %v: %s", args, out)
 	return string(out)
-}
-
-// c commits exactly the files w wrote, with a message prefilled from the
-// change; nothing else staged goes in, and nothing is pushed.
-func TestGenerate_Commit(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	h := newHarness(t, "checkout", 120, 36, withGit)
-	gitIn(t, h.dir)
-	h.write("README.md", "staged, not generated\n")
-	git(t, h.dir, "add", "README.md")
-	genDiff(h)
-	h.press("w")
-	h.press("c")
-	require.NotNil(t, h.m.form)
-	msg := h.m.form.fields[0].in.String()
-	assert.Contains(t, msg, "Regenerate openapi and jsonschema: update gen/openapi.yaml (+8 -0)")
-	h.press("enter")
-	require.Nil(t, h.m.form, h.m.opProbs)
-	assert.Contains(t, h.m.toast, "Committed")
-	assert.True(t, slices.ContainsFunc(h.m.log, func(e logEntry) bool {
-		return strings.HasPrefix(e.line, "git add -- gen/openapi.yaml gen/schemas/Order.json gen/.manifest && git commit -m ")
-	}), "the log has the git commands: %v", h.m.log)
-	files := git(t, h.dir, "show", "--name-only", "--format=", "HEAD")
-	assert.Equal(t, "gen/.manifest\ngen/openapi.yaml\ngen/schemas/Order.json\n", files)
-	assert.Contains(t, git(t, h.dir, "status", "--porcelain"), "A  README.md", "the staged file stays staged")
-	require.NotEmpty(t, h.m.gw.history)
-	assert.Equal(t, strings.SplitN(msg, ":", 2)[0], strings.SplitN(h.m.gw.history[0].subject, ":", 2)[0])
-	h.press("c")
-	assert.Contains(t, h.m.toast, "Nothing to commit")
-}
-
-func TestGenerate_CommitRefusedOutsideARepository(t *testing.T) {
-	if _, err := exec.LookPath("git"); err != nil {
-		t.Skip("no git")
-	}
-	t.Setenv("GIT_CEILING_DIRECTORIES", filepath.Dir(t.TempDir()))
-	h := newHarness(t, "checkout", 120, 36, withGit)
-	genDiff(h)
-	assert.Contains(t, h.frame(), "not a git repository")
-	h.press("w", "c", "enter")
-	require.NotNil(t, h.m.form, "the form stays open with the reason")
-	assert.Contains(t, h.m.form.err, "not in a git repository")
 }
 
 // space disables a target in domainforge.yaml; the dry run then skips it.

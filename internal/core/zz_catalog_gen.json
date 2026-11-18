@@ -7716,10 +7716,21 @@
             "additionalProperties": false
           },
           "description": "every target, in the order gen all runs them"
+        },
+        "generated": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "every file gen/.manifest lists, and the manifest itself when it exists, in path order"
         }
       },
       "required": [
-        "targets"
+        "targets",
+        "generated"
       ],
       "additionalProperties": false
     },
