@@ -79,8 +79,11 @@ tasks:
     desc: "The generic property tests in full: every hostile input on every field, 24 random-edit seeds, links at every written file"
     env:
       DF_PROPERTY: full
+      # Hostile inputs allocate hundreds of MiB each; with full parallelism under
+      # -race a CI runner ran out of memory and was shut down. Cap both.
+      GOMEMLIMIT: 3GiB
     cmds:
-      - go test -race -timeout 40m -run 'TestProperty_' ./internal/cli
+      - go test -race -timeout 40m -parallel 2 -run 'TestProperty_' ./internal/cli
 
   tui:smoke:
     desc: "Phase 6 exit test: the real binary in a pseudo-terminal, driven keyboard-only through the TUI journey at 120x36 and 80x24"
