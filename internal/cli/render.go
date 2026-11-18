@@ -345,9 +345,9 @@ func renderGen(w io.Writer, d core.GenOut) error {
 	}
 	_ = tw.Flush()
 	for _, f := range d.Files {
-		if f.Diff != "" {
+		if f.FullDiff != "" {
 			b.WriteString("\n")
-			b.WriteString(f.Diff)
+			b.WriteString(f.FullDiff)
 		}
 	}
 	_, err := io.WriteString(w, b.String())

@@ -69,6 +69,7 @@
         "from": "Draft",
         "to": "Placed",
         "event": "OrderPlaced",
+        "command": "place",
         "guard": "",
         "actions": [
           "Request payment"
@@ -81,6 +82,7 @@
         "from": "Placed",
         "to": "Paid",
         "event": "PaymentReceived",
+        "command": "pay",
         "guard": "event.amount == total",
         "actions": [],
         "description": "",
@@ -91,6 +93,7 @@
         "from": "Paid",
         "to": "Shipped",
         "event": "OrderShipped",
+        "command": "ship",
         "guard": "",
         "actions": [],
         "description": "",
@@ -101,6 +104,7 @@
         "from": "Shipped",
         "to": "Delivered",
         "event": "OrderDelivered",
+        "command": "deliver",
         "guard": "",
         "actions": [],
         "description": "",
@@ -111,6 +115,7 @@
         "from": "Draft",
         "to": "Cancelled",
         "event": "OrderCancelled",
+        "command": "cancel",
         "guard": "",
         "actions": [],
         "description": "",
@@ -121,6 +126,7 @@
         "from": "Placed",
         "to": "Cancelled",
         "event": "OrderCancelled",
+        "command": "cancel",
         "guard": "",
         "actions": [],
         "description": "",
@@ -131,6 +137,7 @@
         "from": "Paid",
         "to": "Refunded",
         "event": "OrderRefunded",
+        "command": "refund",
         "guard": "",
         "actions": [
           "Refund the payment"

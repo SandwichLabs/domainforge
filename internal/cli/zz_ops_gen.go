@@ -1033,6 +1033,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.Event, "event", "", "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event")
+		cmd.Flags().StringVar(&in.Command, "command", "", "the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's")
 		cmd.Flags().StringVar(&in.Guard, "guard", "", "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total")
 		cmd.Flags().StringArrayVar(&in.Action, "action", nil, "what the system does as it fires (repeat the flag for more)")
 		cmd.Flags().StringVar(&in.Description, "description", "", "what it means")
@@ -1043,18 +1044,22 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	{ // machine.transition.edit
 		var in core.MachineTransitionEditIn
 		var flagEvent string
+		var flagCommand string
 		var flagGuard string
 		var flagAction []string
 		var flagDescription string
 		cmd := &cobra.Command{
 			Use:         "edit <transition>",
-			Short:       "Change a transition's event, guard, actions or description",
+			Short:       "Change a transition's event, command, guard, actions or description",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "machine.transition.edit", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Transition = args[0]
 				if cmd.Flags().Changed("event") {
 					in.Event = &flagEvent
+				}
+				if cmd.Flags().Changed("command") {
+					in.Command = &flagCommand
 				}
 				if cmd.Flags().Changed("guard") {
 					in.Guard = &flagGuard
@@ -1069,6 +1074,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&flagEvent, "event", "", "the event that fires it (created when it does not exist yet)")
+		cmd.Flags().StringVar(&flagCommand, "command", "", "the verb that asks for it (cancel), naming its generated operation; empty clears")
 		cmd.Flags().StringVar(&flagGuard, "guard", "", "a CEL condition that must hold; empty clears")
 		cmd.Flags().StringArrayVar(&flagAction, "action", nil, "what the system does as it fires (repeat; replaces the list; empty clears)")
 		cmd.Flags().StringVar(&flagDescription, "description", "", "what it means; empty clears")

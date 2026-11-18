@@ -22,6 +22,7 @@ import (
 type readOnlyFiles struct{ fs.ReadFileFS }
 
 func (readOnlyFiles) WriteFile(string, []byte) error { return errors.New("read only") }
+func (readOnlyFiles) WriteNew(string, []byte) error  { return errors.New("read only") }
 func (readOnlyFiles) Rename(string, string) error    { return errors.New("read only") }
 func (readOnlyFiles) Remove(string) error            { return errors.New("read only") }
 

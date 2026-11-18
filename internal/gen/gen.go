@@ -10,6 +10,7 @@
 package gen
 
 import (
+	"fmt"
 	"slices"
 	"strings"
 
@@ -62,15 +63,35 @@ type Output struct {
 // Generate runs each configured target on p (all of them, enabled or not:
 // the caller picks). p should be validated first: generation is total, and
 // a model with errors still generates, with findings for what it skipped.
-func Generate(p *model.Project, cfgs []*Config) *Output {
+// An error is a bug: two values or two files generated under one name.
+func Generate(p *model.Project, cfgs []*Config) (out *Output, err error) {
+	defer func() {
+		if r := recover(); r != nil {
+			k, ok := r.(duplicateKey)
+			if !ok {
+				panic(r)
+			}
+			out, err = nil, contract.Fail(contract.ExitInternal, "internal",
+				fmt.Sprintf("generating wrote %q twice in one document; this is a bug in DomainForge", string(k)), "")
+		}
+	}()
 	g := newGenerator(p)
-	out := &Output{Configs: cfgs}
+	out = &Output{Configs: cfgs}
 	for _, cfg := range cfgs {
 		out.Files = append(out.Files, cfg.Target.generate(g, cfg)...)
 	}
 	slices.SortFunc(out.Files, func(a, b *File) int { return strings.Compare(a.Path, b.Path) })
+	seen := map[string]bool{}
+	for _, f := range out.Files {
+		if k := strings.ToLower(f.Path); seen[k] {
+			return nil, contract.Fail(contract.ExitInternal, "internal",
+				fmt.Sprintf("generating made %s twice; this is a bug in DomainForge", f.Path), "")
+		} else {
+			seen[k] = true
+		}
+	}
 	out.Findings = g.findings
-	return out
+	return out, nil
 }
 
 // generator holds what every target shares: the model, its resolution, one
@@ -103,14 +124,34 @@ func newGenerator(p *model.Project) *generator {
 		}
 	}
 	// A name two contexts share is qualified by its context (OrderingMoney),
-	// so schema names, files and operation IDs stay unique.
+	// so schema names, files and operation IDs stay unique. Names are
+	// allocated through one set, compared ignoring case (file names on
+	// macOS): unique names first, then the qualified ones, which take a
+	// number when an object already has that name (PaymentsMoney2).
+	used := map[string]bool{}
 	for _, x := range g.objects {
-		g.names[x.o] = x.o.Name
-		if count[x.o.Name] > 1 {
-			g.names[x.o] = x.c.Name + x.o.Name
+		if count[x.o.Name] == 1 && !used[strings.ToLower(x.o.Name)] {
+			g.names[x.o] = x.o.Name
+			used[strings.ToLower(x.o.Name)] = true
+		}
+	}
+	for _, x := range g.objects {
+		if g.names[x.o] == "" {
+			g.names[x.o] = allocate(used, x.c.Name+x.o.Name)
 		}
 	}
 	return g
+}
+
+// allocate takes name from used, or name2, name3… when it is taken
+// (ignoring case).
+func allocate(used map[string]bool, name string) string {
+	out := name
+	for i := 2; used[strings.ToLower(out)]; i++ {
+		out = fmt.Sprintf("%s%d", name, i)
+	}
+	used[strings.ToLower(out)] = true
+	return out
 }
 
 // find records a finding once (by code, element and message).

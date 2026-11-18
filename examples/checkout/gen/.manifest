@@ -5,22 +5,22 @@
     {
       "path": "gen/openapi.yaml",
       "target": "openapi",
-      "sha256": "bb0c69a1e2318c2c689b982b98e1a4f8af426749fdac237a4a5dfb198f4a259f"
+      "sha256": "d0a23e63c0db7c5745188e2952efbfd591d33ae0d5c133c1e449c7ef3feff8c5"
     },
     {
       "path": "gen/schemas/Customer.json",
       "target": "jsonschema",
-      "sha256": "14a588cf44b1175369a88ba69b3807799774d6689296d1ee97aae114d3565b02"
+      "sha256": "c4e6422598e37b9e2c860d7cc356bd51e7a090d19cdc0d6d6344af9965bb5c84"
     },
     {
       "path": "gen/schemas/Money.json",
       "target": "jsonschema",
-      "sha256": "f03a052b08d3aa3e64ea5a21d413f8a193ac24343ac73c8f7fcffc0008a34a54"
+      "sha256": "4c96a3b766386bd140baa761807c63631ed94a003497e7dbbe8facaca9d35e86"
     },
     {
       "path": "gen/schemas/Order.json",
       "target": "jsonschema",
-      "sha256": "8a94ed15a2f3ce44fcf37f6ed2f8db3cbd56ea29574f681639628c325958523a"
+      "sha256": "39c011d7e339481a3b186047896c5af5c410781b37f0547656130c4bcabf7f44"
     },
     {
       "path": "gen/schemas/OrderCancelled.json",
@@ -55,7 +55,7 @@
     {
       "path": "gen/schemas/Payment.json",
       "target": "jsonschema",
-      "sha256": "3641249142d1b51fd95de8fe2ef218481f1d1e05d8824cd653153743cbb2d8e2"
+      "sha256": "ddff541fb606194be359ad4ccb2f3bfd021eb9ba801410e80ba5d75d0d844ef5"
     },
     {
       "path": "gen/schemas/PaymentReceived.json",

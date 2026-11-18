@@ -20,7 +20,7 @@
       "code": "machine.unknown_state",
       "severity": "error",
       "message": "Paid:OrderShipped:Shipped: the to state Shipped is not a state of Order#lifecycle",
-      "location": "contexts/ordering/objects/order.yaml:55 (Order#lifecycle/Paid:OrderShipped:Shipped)",
+      "location": "contexts/ordering/objects/order.yaml:57 (Order#lifecycle/Paid:OrderShipped:Shipped)",
       "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Shipped",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB"
     },
@@ -28,7 +28,7 @@
       "code": "machine.unknown_state",
       "severity": "error",
       "message": "Shipped:OrderDelivered:Delivered: the from state Shipped is not a state of Order#lifecycle",
-      "location": "contexts/ordering/objects/order.yaml:58 (Order#lifecycle/Shipped:OrderDelivered:Delivered)",
+      "location": "contexts/ordering/objects/order.yaml:61 (Order#lifecycle/Shipped:OrderDelivered:Delivered)",
       "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Shipped",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270"
     },

@@ -54,7 +54,7 @@ machine edit             -                 Change a state machine's status field
 machine state add        -                 Add a state to a state machine
 machine state edit       -                 Mark a state initial or terminal, or change its description
 machine transition add   -                 Add a transition between two states, fired by an event (created when new), with an optional guard
-machine transition edit  -                 Change a transition's event, guard, actions or description
+machine transition edit  -                 Change a transition's event, command, guard, actions or description
 machine analyze          -                 Analyse a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards
 machine simulate         machine_simulate  Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail
 flow add                 -                 Add a flow (a use case of ordered steps) to a context

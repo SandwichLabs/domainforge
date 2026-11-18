@@ -40,12 +40,14 @@ machines:
       - from: Never
         to: UpToDate
         event: Generated
+        command: generate
       - from: UpToDate
         to: Stale
         event: ModelChanged
       - from: Stale
         to: UpToDate
         event: Generated
+        command: generate
       - from: UpToDate
         to: Edited
         event: OutputEdited
@@ -55,6 +57,7 @@ machines:
       - from: Edited
         to: UpToDate
         event: Generated
+        command: generate
         description: 'Only with yes: the hand edits are replaced.'
 rules:
   - id: R-002

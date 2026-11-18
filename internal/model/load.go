@@ -485,11 +485,12 @@ func decodeMachine(d decoder, n *yaml.Node) *Machine {
 		})
 	}
 	for _, tn := range d.seq(v["transitions"], "transitions") {
-		tv := d.mapping(tn, "a transition", "from", "to", "event", "guard", "actions", "description")
+		tv := d.mapping(tn, "a transition", "from", "to", "event", "command", "guard", "actions", "description")
 		m.Transitions = append(m.Transitions, &Transition{
 			From:        d.str(tv["from"], "from"),
 			To:          d.str(tv["to"], "to"),
 			Event:       d.str(tv["event"], "event"),
+			Command:     d.str(tv["command"], "command"),
 			Guard:       d.str(tv["guard"], "guard"),
 			Actions:     d.strs(tv["actions"], "actions"),
 			Description: d.str(tv["description"], "description"),

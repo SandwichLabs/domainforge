@@ -33,17 +33,21 @@ machines:
       - from: Draft
         to: Accepted
         event: RequirementAccepted
+        command: accept
       - from: Accepted
         to: Done
         event: SliceLanded
+        command: complete
         actions:
           - Accept the next slice's requirement
       - from: Draft
         to: Dropped
         event: RequirementDropped
+        command: drop
       - from: Accepted
         to: Dropped
         event: RequirementDropped
+        command: drop
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/modelling/Requirement#01M7NJCZBBNM40XXC1Q9CGD3SD
   fields:

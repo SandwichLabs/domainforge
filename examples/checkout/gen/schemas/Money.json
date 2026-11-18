@@ -7,8 +7,9 @@
   "x-schema-org": "https://schema.org/MonetaryAmount",
   "properties": {
     "amount": {
-      "type": "number",
+      "type": "string",
       "format": "decimal",
+      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
       "x-schema-org": "https://schema.org/value"
     },
     "currency": {

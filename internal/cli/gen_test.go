@@ -102,8 +102,8 @@ func TestGen_RemovesWhatTheModelNoLongerMakes(t *testing.T) {
 	status := map[string]string{}
 	for _, f := range genOut(t, r).Files {
 		status[f.Path] = f.Status
-		if f.Status != "unchanged" {
-			assert.NotEmpty(t, f.Diff, f.Path)
+		if f.Status == "changed" || f.Status == "removed" {
+			assert.NotEmpty(t, f.Diff, f.Path) // new files have none: added counts their lines
 		}
 	}
 	assert.Equal(t, "removed", status["gen/schemas/OrderShipped.json"])
@@ -248,4 +248,65 @@ func TestGen_DryRunOfABrokenModel(t *testing.T) {
 	assert.Equal(t, 3, out.Totals.Changed) // Order.json, openapi.yaml and the manifest
 	r = p.run("gen", "all", "--json")
 	assert.Equal(t, contract.ExitInvalid, r.code)
+}
+
+// Symbolic links planted at the old temporary names, or a generated
+// directory that is a link, cannot carry a generated write onto a model
+// file or anything outside gen/.
+func TestGen_PlantedLinksCannotRedirectWrites(t *testing.T) {
+	p := example(t)
+	outside := filepath.Join(t.TempDir(), "outside.txt")
+	require.NoError(t, os.WriteFile(outside, []byte("outside\n"), 0o644))
+	require.NoError(t, os.Symlink("../contexts/ordering/objects/customer.yaml", filepath.Join(p.dir, "gen", ".openapi.yaml.tmp")))
+	require.NoError(t, os.Symlink(outside, filepath.Join(p.dir, "gen", "schemas", ".Order.json.tmp")))
+	require.Equal(t, contract.ExitOK, p.run("object", "field", "add", "Ordering.Order", "note", "text").code)
+	before := readDir(t, filepath.Join(p.dir, "contexts"))
+	r := p.run("gen", "all", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, before, readDir(t, filepath.Join(p.dir, "contexts")))
+	got, err := os.ReadFile(outside)
+	require.NoError(t, err)
+	assert.Equal(t, "outside\n", string(got))
+	assert.Contains(t, readDir(t, filepath.Join(p.dir, "gen"))["/openapi.yaml"], "note")
+
+	// A generated directory that is a link is refused.
+	q := example(t)
+	require.NoError(t, os.RemoveAll(filepath.Join(q.dir, "gen", "schemas")))
+	require.NoError(t, os.Symlink("../contexts/ordering/objects", filepath.Join(q.dir, "gen", "schemas")))
+	before = readDir(t, filepath.Join(q.dir, "contexts"))
+	r = q.run("gen", "jsonschema", "--yes", "--json")
+	assert.Equal(t, contract.ExitUnavailable, r.code, r.stdout)
+	assert.Equal(t, before, readDir(t, filepath.Join(q.dir, "contexts")))
+}
+
+// generate's result stays small: no diff for a new file (added counts its
+// lines), and each diff at most 8 KiB, marked truncated. The CLI's text
+// output still shows whole diffs.
+func TestGen_DiffsAreBounded(t *testing.T) {
+	p := example(t)
+	require.NoError(t, os.Remove(filepath.Join(p.dir, "gen", "schemas", "Money.json")))
+	require.Equal(t, contract.ExitOK, p.run("object", "rename", "Ordering.Order", "Purchase").code)
+	deps := core.Deps{Build: testBuild, Log: discard(), Files: func() (core.Files, error) { return store.Open(p.dir) }}
+	res := callTool(t, deps, "generate", map[string]any{})
+	require.False(t, res.IsError)
+	raw, err := json.Marshal(res.StructuredContent)
+	require.NoError(t, err)
+	var env struct {
+		Data core.GenOut `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal(raw, &env))
+	truncated := false
+	for _, f := range env.Data.Files {
+		assert.LessOrEqual(t, len(f.Diff), core.MaxGenDiff, f.Path)
+		truncated = truncated || f.Truncated
+		if f.Status == "new" {
+			assert.Empty(t, f.Diff, f.Path)
+			assert.Positive(t, f.Added, f.Path)
+		}
+	}
+	assert.True(t, truncated, "renaming Order rewrites most of openapi.yaml")
+	text := p.run("gen", "diff")
+	require.Equal(t, contract.ExitOK, text.code)
+	assert.Contains(t, text.stdout, "+++ b/gen/schemas/Money.json", "text shows new files' diffs")
+	assert.Greater(t, strings.Count(text.stdout, "\n"), 400)
 }

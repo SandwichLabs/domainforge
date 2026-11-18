@@ -29,7 +29,9 @@ func generate(t *testing.T, p *model.Project, ov map[string]Override) *Output {
 	t.Helper()
 	cfgs, err := Resolve(p, ov)
 	require.NoError(t, err)
-	return Generate(p, cfgs)
+	out, err := Generate(p, cfgs)
+	require.NoError(t, err)
+	return out
 }
 
 // dirFS is a model.FS on a directory, for the tests.
@@ -48,6 +50,21 @@ func (d dirFS) WriteFile(name string, data []byte) error {
 		return err
 	}
 	return os.WriteFile(p, data, 0o644)
+}
+func (d dirFS) WriteNew(name string, data []byte) error {
+	p := filepath.Join(d.dir, filepath.FromSlash(name))
+	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
+		return err
+	}
+	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
+	if err != nil {
+		return err
+	}
+	_, err = f.Write(data)
+	if cerr := f.Close(); err == nil {
+		err = cerr
+	}
+	return err
 }
 func (d dirFS) Rename(o, n string) error {
 	return os.Rename(filepath.Join(d.dir, filepath.FromSlash(o)), filepath.Join(d.dir, filepath.FromSlash(n)))

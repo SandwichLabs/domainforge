@@ -63,13 +63,13 @@ contexts:
               - {name: Cancelled, terminal: true}
               - {name: Refunded, terminal: true}
             transitions:
-              - {from: Draft, to: Placed, event: OrderPlaced, actions: [Request payment]}
-              - {from: Placed, to: Paid, event: PaymentReceived, guard: event.amount == total}
-              - {from: Paid, to: Shipped, event: OrderShipped}
-              - {from: Shipped, to: Delivered, event: OrderDelivered}
-              - {from: Draft, to: Cancelled, event: OrderCancelled}
-              - {from: Placed, to: Cancelled, event: OrderCancelled}
-              - {from: Paid, to: Refunded, event: OrderRefunded, actions: [Refund the payment]}
+              - {from: Draft, to: Placed, event: OrderPlaced, command: place, actions: [Request payment]}
+              - {from: Placed, to: Paid, event: PaymentReceived, command: pay, guard: event.amount == total}
+              - {from: Paid, to: Shipped, event: OrderShipped, command: ship}
+              - {from: Shipped, to: Delivered, event: OrderDelivered, command: deliver}
+              - {from: Draft, to: Cancelled, event: OrderCancelled, command: cancel}
+              - {from: Placed, to: Cancelled, event: OrderCancelled, command: cancel}
+              - {from: Paid, to: Refunded, event: OrderRefunded, command: refund, actions: [Refund the payment]}
         rules:
           - id: R-001
             expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()

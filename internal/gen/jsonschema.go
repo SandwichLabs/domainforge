@@ -16,7 +16,7 @@ func genJSONSchema(g *generator, cfg *Config) []*File {
 	var out []*File
 	for _, x := range g.objects {
 		name := g.names[x.o] + ".json"
-		body := g.objectSchema(x.c, x.o, opt, false)
+		body := g.objectSchema(x.c, x.o, opt, shape{kind: shapeRead})
 		root := obj(body.src).
 			set("$schema", str(JSONSchemaDialect).from(g.src.project)).
 			set("$id", str(base+name)).

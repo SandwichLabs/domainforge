@@ -77,7 +77,7 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 
 ### Lifecycles, rules and flows
 
-- A machine lives in its object (`machines:`), bound to a status field; one state is `initial`, end states are `terminal`. Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard`.
+- A machine lives in its object (`machines:`), bound to a status field; one state is `initial`, end states are `terminal`. Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard` and `command` (the verb that asks for it, `cancel`: it names the generated `POST /orders/{id}/cancel`).
 - Rules live in their object (`rules:`): an `id` (R-nnn), a CEL `expression` over the object's fields by name (and `self`), a `message`, and `tests`: sample payloads that should `pass` or `fail`. A guard also sees `event`, the event's payload.
 - Field constraints (`min`, `max`, `min_length`, `max_length`, `pattern`, `format`) sit on the field.
 - `domainforge rule test R-001 --json` runs a rule's cases (MCP: `rule_test`); `domainforge machine simulate Ctx.Object --event Name --event 'Name={…}' --json` steps a lifecycle (MCP: `machine_simulate`). `validate` reports unreachable states, dead ends, ill-typed expressions and failing cases.

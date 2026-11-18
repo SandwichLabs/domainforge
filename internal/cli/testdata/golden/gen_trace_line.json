@@ -4,8 +4,8 @@
     "file": "gen/openapi.yaml",
     "target": "openapi",
     "line": 301,
-    "pointer": "/paths/~1orders~1{id}~1payment-received/post/operationId",
-    "text": "      operationId: orderPaymentReceived",
+    "pointer": "/paths/~1orders~1{id}~1place/post/summary",
+    "text": "      summary: Place an order (OrderPlaced)",
     "sources": [
       {
         "kind": "machine",

@@ -3025,6 +3025,12 @@
           "usage": "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"
         },
         {
+          "name": "command",
+          "property": "command",
+          "type": "string",
+          "usage": "the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's"
+        },
+        {
           "name": "guard",
           "property": "guard",
           "type": "string",
@@ -3075,6 +3081,10 @@
             "type": "string",
             "description": "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"
           },
+          "command": {
+            "type": "string",
+            "description": "the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's"
+          },
           "guard": {
             "type": "string",
             "description": "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"
@@ -3117,7 +3127,7 @@
       "command": "machine transition edit",
       "usage": "domainforge machine transition edit <transition> [flags]",
       "tool": null,
-      "summary": "Change a transition's event, guard, actions or description",
+      "summary": "Change a transition's event, command, guard, actions or description",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -3132,6 +3142,12 @@
           "property": "event",
           "type": "string",
           "usage": "the event that fires it (created when it does not exist yet)"
+        },
+        {
+          "name": "command",
+          "property": "command",
+          "type": "string",
+          "usage": "the verb that asks for it (cancel), naming its generated operation; empty clears"
         },
         {
           "name": "guard",
@@ -3172,6 +3188,13 @@
               "string"
             ],
             "description": "the event that fires it (created when it does not exist yet)"
+          },
+          "command": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the verb that asks for it (cancel), naming its generated operation; empty clears"
           },
           "guard": {
             "type": [
@@ -6288,6 +6311,12 @@
                                 "event": {
                                   "type": "string"
                                 },
+                                "command": {
+                                  "type": [
+                                    "null",
+                                    "string"
+                                  ]
+                                },
                                 "guard": {
                                   "type": [
                                     "null",
@@ -7143,7 +7172,11 @@
               },
               "diff": {
                 "type": "string",
-                "description": "dry runs: the unified diff (a/ old, b/ new, /dev/null for none); empty when unchanged"
+                "description": "dry runs: the unified diff (a/ old, b/ new), at most 8 KiB (see truncated); empty when unchanged and for a new file (added counts its lines)"
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "true when diff was cut at 8 KiB; gen trace or the file itself has the rest"
               }
             },
             "required": [
@@ -7649,6 +7682,10 @@
                 "type": "string",
                 "description": "the domain event that fires it"
               },
+              "command": {
+                "type": "string",
+                "description": "the verb that asks for it (cancel), naming its generated operation; empty when it has none"
+              },
               "guard": {
                 "type": "string",
                 "description": "a CEL condition that must hold, if any"
@@ -7677,6 +7714,7 @@
               "from",
               "to",
               "event",
+              "command",
               "guard",
               "actions",
               "description",

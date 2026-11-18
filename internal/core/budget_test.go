@@ -40,6 +40,12 @@ func (f rootFiles) WriteFile(name string, data []byte) error {
 	}
 	return f.root.WriteFile(name, data, 0o644)
 }
+func (f rootFiles) WriteNew(name string, data []byte) error {
+	if _, err := f.root.Lstat(name); err == nil {
+		return fs.ErrExist
+	}
+	return f.WriteFile(name, data)
+}
 func (f rootFiles) Rename(oldname, newname string) error { return f.root.Rename(oldname, newname) }
 func (f rootFiles) Remove(name string) error             { return f.root.Remove(name) }
 

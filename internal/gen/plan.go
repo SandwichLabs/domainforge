@@ -109,9 +109,12 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 		listed[e.Path] = e
 	}
 	next := &Manifest{GeneratedBy: "domainforge", Model: model.URIScheme + p.Namespace, Files: []ManifestEntry{}}
+	// Entries of targets that do not run stay, unless their file is gone.
 	for _, e := range old.Files {
 		if !slices.Contains(ran, e.Target) {
-			next.Files = append(next.Files, e)
+			if cur, err := readOptional(fsys, e.Path); err != nil || cur != nil {
+				next.Files = append(next.Files, e)
+			}
 		}
 	}
 	generated := map[string]bool{}
@@ -143,29 +146,8 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 		pl.Files = append(pl.Files, pf)
 		next.Files = append(next.Files, ManifestEntry{Path: f.Path, Target: f.Target, SHA256: hashOf(f.Data)})
 	}
-	for _, e := range old.Files {
-		if !slices.Contains(ran, e.Target) || generated[e.Path] {
-			continue
-		}
-		if !writesTo(out.Configs, e) {
-			// Not where its target writes now (an output moved, or a
-			// one-off --output): left alone, and still listed.
-			next.Files = append(next.Files, e)
-			continue
-		}
-		cur, err := readOptional(fsys, e.Path)
-		if err != nil {
-			return nil, err
-		}
-		if cur == nil {
-			continue // already gone: it just leaves the manifest
-		}
-		pf := Planned{Path: e.Path, Target: e.Target, Status: StatusRemoved, Old: cur}
-		if hashOf(cur) != e.SHA256 {
-			pf.Edited = true
-			pl.Problems = append(pl.Problems, editedProblem(e.Path, "removing it (the model no longer generates it)"))
-		}
-		pl.Files = append(pl.Files, pf)
+	if err := pl.removals(fsys, out, old, next, ran, generated); err != nil {
+		return nil, err
 	}
 	slices.SortFunc(next.Files, func(a, b ManifestEntry) int { return strings.Compare(a.Path, b.Path) })
 	slices.SortFunc(pl.Files, func(a, b Planned) int { return strings.Compare(a.Path, b.Path) })
@@ -183,6 +165,36 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 	}
 	pl.Files = append(pl.Files, mf)
 	return pl, nil
+}
+
+// removals plans the listed files of the targets that ran which they no
+// longer generate: removed where the target writes now, else kept listed.
+func (pl *Plan) removals(fsys fs.FS, out *Output, old, next *Manifest, ran []string, generated map[string]bool) error {
+	for _, e := range old.Files {
+		if !slices.Contains(ran, e.Target) || generated[e.Path] {
+			continue
+		}
+		cur, err := readOptional(fsys, e.Path)
+		if err != nil {
+			return err
+		}
+		if cur == nil {
+			continue // already gone: it just leaves the manifest
+		}
+		if !writesTo(out.Configs, e) {
+			// Not where its target writes now (an output moved, or a
+			// one-off --output): left alone, and still listed.
+			next.Files = append(next.Files, e)
+			continue
+		}
+		pf := Planned{Path: e.Path, Target: e.Target, Status: StatusRemoved, Old: cur}
+		if hashOf(cur) != e.SHA256 {
+			pf.Edited = true
+			pl.Problems = append(pl.Problems, editedProblem(e.Path, "removing it (the model no longer generates it)"))
+		}
+		pl.Files = append(pl.Files, pf)
+	}
+	return nil
 }
 
 // writesTo reports whether e's path is one its target writes now: its
@@ -301,6 +313,9 @@ func Apply(fsys model.FS, pl *Plan) error {
 	}
 	for _, f := range pl.Files {
 		if f.Status == StatusRemoved {
+			if err := linkedDir(fsys, f.Path); err != nil {
+				return writeFailed(f.Path, err)
+			}
 			if err := fsys.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
 				return writeFailed(f.Path, err)
 			}
@@ -312,14 +327,37 @@ func Apply(fsys model.FS, pl *Plan) error {
 	return nil
 }
 
+// writeAtomic writes data to a new, randomly named temporary file beside
+// name (created exclusively, so a planted file or link there is never
+// written through) and renames it over name; a symbolic link at name is
+// replaced, not followed. A directory on the way that is a symbolic link
+// is refused: it would carry the write out of the output directory.
 func writeAtomic(fsys model.FS, name string, data []byte) error {
-	tmp := path.Join(path.Dir(name), "."+path.Base(name)+".tmp")
-	if err := fsys.WriteFile(tmp, data); err != nil {
+	if err := linkedDir(fsys, name); err != nil {
+		return writeFailed(name, err)
+	}
+	tmp, err := model.WriteTemp(fsys, name, data)
+	if err != nil {
 		return writeFailed(name, err)
 	}
 	if err := fsys.Rename(tmp, name); err != nil {
 		_ = fsys.Remove(tmp)
 		return writeFailed(name, err)
+	}
+	return nil
+}
+
+// linkedDir refuses a name whose directory, or one above it, is a symbolic
+// link (where the FS can tell).
+func linkedDir(fsys fs.FS, name string) error {
+	lfs, ok := fsys.(fs.ReadLinkFS)
+	if !ok {
+		return nil
+	}
+	for d := path.Dir(name); d != "." && d != "/"; d = path.Dir(d) {
+		if info, err := lfs.Lstat(d); err == nil && info.Mode()&fs.ModeSymlink != 0 {
+			return fmt.Errorf("%s is a symbolic link; generated files are written and removed only in real directories", d)
+		}
 	}
 	return nil
 }

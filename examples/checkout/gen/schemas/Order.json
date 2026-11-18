@@ -47,8 +47,10 @@
     }
   },
   "required": [
+    "id",
     "customer",
-    "lines"
+    "lines",
+    "status"
   ],
   "additionalProperties": false,
   "x-domainforge-rules": [

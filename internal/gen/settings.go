@@ -64,7 +64,8 @@ func Targets() []*Target {
 				{Key: "path_style", Doc: "how path segments are written: kebab (order-lines) or snake (order_lines)", Values: []string{"kebab", "snake"}, def: fixed("kebab")},
 				{Key: "errors", Doc: "error responses: problem, RFC 9457 problem details as application/problem+json", Values: []string{"problem"}, def: fixed("problem")},
 				{Key: "pagination", Doc: "how list operations page: cursor (cursor, limit; next_cursor) or offset (offset, limit; total)", Values: []string{"cursor", "offset"}, def: fixed("cursor")},
-				{Key: "transitions", Doc: "how lifecycle transitions are exposed: actions (POST /orders/{id}/<event>) or patch (PATCH the status field)", Values: []string{"actions", "patch"}, def: fixed("actions")},
+				{Key: "transitions", Doc: "how lifecycle transitions are exposed: actions (POST /orders/{id}/<command>) or patch (PATCH the status field)", Values: []string{"actions", "patch"}, def: fixed("actions")},
+				{Key: "strict_responses", Doc: "response schemas with additionalProperties: false (true), or open so a server may add members such as links (false); request schemas are always closed", Values: []string{"false", "true"}, def: fixed("false")},
 			}, schemaSettings...),
 			generate: genOpenAPI,
 		},
@@ -82,7 +83,7 @@ func Targets() []*Target {
 // schemaSettings shape the schemas both targets write.
 var schemaSettings = []Setting{
 	{Key: "ids", Doc: "identity schemas (identity fields, ref fields, {id} parameters): model (from the identity field's type), uuid, ulid or opaque (a string)", Values: []string{"model", "uuid", "ulid", "opaque"}, def: fixed("model")},
-	{Key: "decimal", Doc: "decimal fields: number (format decimal) or string (format decimal, with a pattern; min and max then cannot be expressed)", Values: []string{"number", "string"}, def: fixed("number")},
+	{Key: "decimal", Doc: "decimal fields: string (format decimal, with a pattern: exact, though min and max cannot be keywords) or number (format decimal: code generators read it as a float, which loses money)", Values: []string{"string", "number"}, def: fixed("string")},
 }
 
 // TargetNamed returns the target called name, or nil.
@@ -281,6 +282,8 @@ func checkSetting(s Setting, v string) string {
 // model files: domainforge.yaml comes with whatever repository was cloned,
 // so its gen: section must not be able to point a write anywhere else.
 func checkOutput(p string, dir bool) string {
+	// Compared ignoring case: on macOS Contexts/ is contexts/.
+	lp := strings.ToLower(p)
 	switch {
 	case p == "":
 		return "is empty"
@@ -288,13 +291,13 @@ func checkOutput(p string, dir bool) string {
 		return "must be a relative, slash-separated path"
 	case path.Clean(p) != p || p == "." || p == ".." || strings.HasPrefix(p, "../"):
 		return "must be a clean path inside the project (no .., no trailing /)"
-	case p == model.ProjectFile || p == model.GlossaryFile || p == model.RequirementsFile ||
-		p == model.ContextsDir || strings.HasPrefix(p, model.ContextsDir+"/") ||
-		p == ManifestFile:
+	case lp == model.ProjectFile || lp == model.GlossaryFile || lp == model.RequirementsFile ||
+		lp == model.ContextsDir || strings.HasPrefix(lp, model.ContextsDir+"/") ||
+		lp == ManifestFile:
 		return "would overwrite the model or the generators' manifest"
 	case slices.ContainsFunc(strings.Split(p, "/"), func(seg string) bool { return strings.HasPrefix(seg, ".") }):
 		return "must not be or be in a hidden file or directory"
-	case !dir && !slices.Contains([]string{".yaml", ".yml", ".json"}, path.Ext(p)):
+	case !dir && !slices.Contains([]string{".yaml", ".yml", ".json"}, path.Ext(lp)):
 		return "must end in .yaml, .yml or .json"
 	}
 	return ""
@@ -306,8 +309,10 @@ func overlaps(cfgs []*Config) []contract.Problem {
 	var out []contract.Problem
 	for i, a := range cfgs {
 		for _, b := range cfgs[i+1:] {
-			inside := func(x, y *Config) bool { return y.Target.Dir && strings.HasPrefix(x.Output, y.Output+"/") }
-			if a.Output == b.Output || inside(a, b) || inside(b, a) {
+			inside := func(x, y *Config) bool {
+				return y.Target.Dir && strings.HasPrefix(strings.ToLower(x.Output), strings.ToLower(y.Output)+"/")
+			}
+			if strings.EqualFold(a.Output, b.Output) || inside(a, b) || inside(b, a) {
 				out = append(out, contract.Problem{Code: CodeBadConfig, Severity: contract.SeverityError,
 					Message: fmt.Sprintf("the %s output %q and the %s output %q overlap; give each its own place",
 						a.Target.Name, a.Output, b.Target.Name, b.Output),

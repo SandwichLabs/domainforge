@@ -37,6 +37,9 @@ type schemaOpts struct {
 	ids     string // model, uuid, ulid, opaque
 	decimal string // number, string
 	refTo   func(o *model.Object) string
+	// patchRefTo names the merge-patch schema of an embedded object
+	// (OpenAPI only; nil elsewhere).
+	patchRefTo func(o *model.Object) string
 }
 
 func optsOf(cfg *Config, refTo func(*model.Object) string) schemaOpts {
@@ -51,55 +54,111 @@ func SchemaOrgIRI(curie string) string {
 	return curie
 }
 
-// objectSchema is o's schema. A patch schema (a JSON merge patch body) has
-// the same properties, none required, and no extensions.
-func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOpts, patch bool) *Node {
+// Shapes of an object's schema.
+type shapeKind uint8
+
+const (
+	// shapeRead is the object as it is: every field, with the extensions.
+	// An aggregate root's identity and lifecycle fields are required, as
+	// every stored one has them.
+	shapeRead shapeKind = iota
+	// shapeWrite is a request body: no identity field (the server
+	// assigns it) and, when lifecycle fields change only through
+	// operations, none of those either.
+	shapeWrite
+	// shapePatch is a JSON merge patch (RFC 7396) of the write shape:
+	// nothing required, an optional field may be null (removing it), and
+	// an embedded object is itself a patch.
+	shapePatch
+)
+
+type shape struct {
+	kind  shapeKind
+	title string
+	// open leaves additionalProperties out (a response a server may add
+	// to); otherwise it is false.
+	open bool
+	// dropStatus leaves out the machines' status fields (write, patch).
+	dropStatus bool
+	// dropFields leaves out these fields (an event request's reference to
+	// the aggregate its path names).
+	dropFields map[string]bool
+	desc       string
+}
+
+// statusFields are the fields o's machines are bound to.
+func statusFields(o *model.Object) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range o.Machines {
+		out[m.Field] = true
+	}
+	return out
+}
+
+// keeps reports whether field f is in the shape.
+func (sh shape) keeps(o *model.Object, f *model.Field) bool {
+	switch {
+	case sh.dropFields[f.Name]:
+		return false
+	case sh.kind == shapeRead:
+		return true
+	case f.Identity:
+		return false
+	case sh.dropStatus && statusFields(o)[f.Name]:
+		return false
+	}
+	return true
+}
+
+// objectSchema is o's schema in a shape (shapeRead is the domain shape,
+// what the jsonschema target writes).
+func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOpts, sh shape) *Node {
 	src := g.src.object(c, o)
 	n := obj(src)
-	title := o.Name
-	desc := o.Description
-	if patch {
-		title = g.names[o] + " patch"
-		desc = "A JSON merge patch (RFC 7396) of " + o.Name + ": the fields to change, none required."
+	title, desc := o.Name, o.Description
+	if sh.title != "" {
+		title = sh.title
+	}
+	if sh.desc != "" {
+		desc = sh.desc
 	}
 	n.set("title", str(title))
-	if !patch {
-		var docs []string
-		for _, r := range o.Rules {
-			if r.Expression == "" && r.Message != "" {
-				docs = append(docs, r.ID+": "+r.Message)
-				g.find(CodeRuleDocs, contract.SeverityInfo, g.src.rule(c, o, r),
-					fmt.Sprintf("rule %s has no expression: the schemas carry its message as documentation, and code must enforce it", r.ID))
-			}
-		}
-		if len(docs) > 0 {
-			if desc != "" {
-				desc += "\n\n"
-			}
-			desc += "Rules (documentation only):\n- " + strings.Join(docs, "\n- ")
-		}
+	if sh.kind == shapeRead {
+		desc = g.withDocRules(c, o, desc)
 	}
 	if desc != "" {
 		n.set("description", str(desc))
 	}
 	n.set("type", str("object"))
-	if o.Schema != "" && !patch {
+	if o.Schema != "" && sh.kind == shapeRead {
 		n.set("x-schema-org", str(SchemaOrgIRI(o.Schema)))
 	}
 	props := obj(nil)
-	var required []string
+	required := list(nil)
+	root := o.Kind == model.KindAggregate
+	status := statusFields(o)
 	for _, f := range o.Fields {
-		props.set(f.Name, g.fieldSchema(c, o, f, opt))
-		if f.Required {
-			required = append(required, f.Name)
+		if !sh.keeps(o, f) {
+			continue
+		}
+		fs := g.fieldSchema(c, o, f, opt)
+		if sh.kind == shapePatch {
+			fs = g.patchField(c, o, f, fs, opt)
+		}
+		props.set(f.Name, fs)
+		need := f.Required || (sh.kind == shapeRead && root && (f.Identity || status[f.Name]))
+		if need && sh.kind != shapePatch {
+			required.add(str(f.Name).from(g.src.field(c, o, f)))
 		}
 	}
 	n.set("properties", props)
-	if len(required) > 0 && !patch {
-		n.set("required", strs(required...))
+	if !required.empty() {
+		n.set("required", required)
 	}
-	n.set("additionalProperties", boolean(false))
-	if patch {
+	if !sh.open {
+		n.set("additionalProperties", boolean(false))
+	}
+	if sh.kind != shapeRead {
 		return n
 	}
 	if rules := g.rulesExtension(c, o); rules != nil {
@@ -109,6 +168,52 @@ func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOp
 		n.set("x-domainforge-lifecycle", lc)
 	}
 	return n
+}
+
+// withDocRules appends o's prose rules to its description.
+func (g *generator) withDocRules(c *model.Context, o *model.Object, desc string) string {
+	var docs []string
+	for _, r := range o.Rules {
+		if r.Expression == "" && r.Message != "" {
+			docs = append(docs, r.ID+": "+r.Message)
+			g.find(CodeRuleDocs, contract.SeverityInfo, g.src.rule(c, o, r),
+				fmt.Sprintf("rule %s has no expression: the schemas carry its message as documentation, and code must enforce it", r.ID))
+		}
+	}
+	if len(docs) == 0 {
+		return desc
+	}
+	if desc != "" {
+		desc += "\n\n"
+	}
+	return desc + "Rules (documentation only):\n- " + strings.Join(docs, "\n- ")
+}
+
+// patchField turns a field's schema into its merge-patch form: an
+// embedded object refers to its own patch schema, and an optional field
+// may also be null, which removes it. A list is replaced whole.
+func (g *generator) patchField(c *model.Context, o *model.Object, f *model.Field, fs *Node, opt schemaOpts) *Node {
+	t, err := model.ParseType(f.Type)
+	if err == nil && !t.List && !t.Ref && t.Primitive == "" && opt.patchRefTo != nil {
+		if target := g.r.Object(o, t.Target()); target != nil && g.names[target] != "" {
+			fs.replace("$ref", str(opt.patchRefTo(target)))
+		}
+	}
+	if f.Required {
+		return fs
+	}
+	if ref := fs.take("$ref"); ref != nil {
+		// anyOf around the reference; the field's other keywords stay.
+		fs.set("anyOf", list(nil, obj(nil).set("$ref", ref), obj(nil).set("type", str("null"))))
+		return fs
+	}
+	if typ := fs.take("type"); typ != nil {
+		fs.insertAfter("description", "type", list(nil, typ, str("null")))
+	}
+	if enum := fs.get("enum"); enum != nil {
+		enum.add(&Node{kind: kindNull})
+	}
+	return fs
 }
 
 // fieldSchema is a field's schema. A list is an array whose items carry
@@ -187,7 +292,7 @@ func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *m
 		g.primitive(n, t.Primitive, opt)
 	}
 	if f.Format != "" {
-		n.set("format", str(f.Format))
+		n.replace("format", str(f.Format))
 	}
 	enum := f.Enum
 	if len(enum) == 0 {
@@ -225,7 +330,7 @@ func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *m
 		}
 	}
 	if f.Pattern != "" {
-		n.set("pattern", str(f.Pattern))
+		n.replace("pattern", str(f.Pattern))
 		if re2Only(f.Pattern) {
 			g.find(CodePatternDialect, contract.SeverityWarning, src,
 				fmt.Sprintf("%s.%s's pattern uses RE2 syntax ((?flags), \\A, \\z, \\Q, [[:class:]]) that JSON Schema's ECMA-262 patterns may read differently", o.Name, f.Name))
@@ -298,7 +403,7 @@ func (g *generator) identity(n *Node, c *model.Context, o *model.Object, opt sch
 	}
 	g.primitive(n, t.Primitive, opt)
 	if id.Format != "" {
-		n.set("format", str(id.Format))
+		n.replace("format", str(id.Format))
 	}
 }
 

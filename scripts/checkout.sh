@@ -99,15 +99,15 @@ df machine state add Ordering.Order#lifecycle Shipped
 df machine state add Ordering.Order#lifecycle Delivered --terminal
 df machine state add Ordering.Order#lifecycle Cancelled --terminal
 df machine state add Ordering.Order#lifecycle Refunded --terminal
-df machine transition add Ordering.Order#lifecycle Draft Placed --event OrderPlaced --action "Request payment"
-df machine transition add Ordering.Order#lifecycle Placed Paid --event PaymentReceived --guard "event.amount == total"
+df machine transition add Ordering.Order#lifecycle Draft Placed --event OrderPlaced --command place --action "Request payment"
+df machine transition add Ordering.Order#lifecycle Placed Paid --event PaymentReceived --command pay --guard "event.amount == total"
 df object field add Ordering.PaymentReceived orderId "ref Order" --required
 df object field add Ordering.PaymentReceived amount Money --required
-df machine transition add Ordering.Order#lifecycle Paid Shipped --event OrderShipped
-df machine transition add Ordering.Order#lifecycle Shipped Delivered --event OrderDelivered
-df machine transition add Ordering.Order#lifecycle Draft Cancelled --event OrderCancelled
-df machine transition add Ordering.Order#lifecycle Placed Cancelled --event OrderCancelled
-df machine transition add Ordering.Order#lifecycle Paid Refunded --event OrderRefunded --action "Refund the payment"
+df machine transition add Ordering.Order#lifecycle Paid Shipped --event OrderShipped --command ship
+df machine transition add Ordering.Order#lifecycle Shipped Delivered --event OrderDelivered --command deliver
+df machine transition add Ordering.Order#lifecycle Draft Cancelled --event OrderCancelled --command cancel
+df machine transition add Ordering.Order#lifecycle Placed Cancelled --event OrderCancelled --command cancel
+df machine transition add Ordering.Order#lifecycle Paid Refunded --event OrderRefunded --command refund --action "Refund the payment"
 df rule add Ordering.Order --expression "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()" --message "The order total equals the sum of its lines." --requirement REQ-001
 df rule case add R-001 --name "lines add up" --expect pass --payload '{"total": {"amount": 25.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.0, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 5.0, "currency": "EUR"}}]}'
 df rule case add R-001 --name "total too low" --expect fail --payload '{"total": {"amount": 20.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.5, "currency": "EUR"}}]}'

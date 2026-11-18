@@ -323,7 +323,14 @@ machines:
 
 - **Keys:** a machine has `name`, `field`, `description`, `states`,
   `transitions`; a state `name`, `initial`, `terminal`, `description`; a
-  transition `from`, `to`, `event`, `guard`, `actions`, `description`.
+  transition `from`, `to`, `event`, `command`, `guard`, `actions`,
+  `description`.
+- **`command`** (optional) is the verb that asks for the transition
+  (`cancel`, `pay`): an identifier, which names the generated action
+  operation (`POST /orders/{id}/cancel`). Transitions with one command must
+  fire one event (`Draft → Cancelled` and `Placed → Cancelled` on
+  `OrderCancelled` may both be `cancel`); otherwise, or when it is not an
+  identifier, it is `machine.bad_command` (error, semantic).
   (`event`, not `on`: YAML 1.1 readers take `on` for a boolean.)
 - **A transition is named `From:Event:To`** (`Placed:PaymentReceived:Paid`):
   that is its key in `meta.machines.<name>.transitions` and in references.
@@ -645,7 +652,8 @@ compared with the model before anything is written; a mismatch is
 A write changes only what it must, and never loses work:
 
 - **Only changed files are written**, each to a temporary file in the same
-  directory (`.order.yaml.tmp`) that is then renamed over the real one, so a
+  directory, with a random name created exclusively (`.order.yaml.3f9a….tmp`,
+  so a link planted at a temporary name is never written through), that is then renamed over the real one, so a
   crash leaves the old file or the new one. All writes happen before any
   removal The replacement keeps the old file's permissions, and a symbolic link
   (a `domainforge.yaml` shared between projects) is written through in
@@ -919,7 +927,7 @@ is in [contract.md](contract.md#edits): `--dry-run`, `--if-not-exists`,
 | `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]` |
 | `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD]` |
 | `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]` |
-| `machine transition` | `add M FROM TO --event E [--guard CEL] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--guard] [--action …] [--description]` |
+| `machine transition` | `add M FROM TO --event E [--command VERB] [--guard CEL] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--command] [--guard] [--action …] [--description]` |
 | `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW` |
 | `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--event] [--policy]`, `failure add FLOW/COMMAND --when T [--event] [--compensation]`, `failure rm FLOW/COMMAND WHEN` (its text or number) |
 | `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `test R [--payload] [--expect] [--expression]` |
@@ -1092,6 +1100,7 @@ fragment whatever its line is now. The checks (phase 2, and phase 4 for machines
 | `machine.no_initial`, `machine.multiple_initial` | error | semantic | a machine has no initial state, or more than one |
 | `machine.unknown_state` | error | semantic | a transition names a state its machine does not have (or none) |
 | `machine.unknown_event` | error | semantic | a transition has no event, or names an object that does not exist |
+| `machine.bad_command` | error | semantic | a transition's command is not an identifier, or one command names two events in a machine |
 | `machine.unknown_field` | error | semantic | a machine is bound to no field, or to one its object does not have |
 | `machine.not_an_event` | warning | | a transition's event is not an `event` object |
 | `machine.state_mismatch` | warning | | the status field's enum and the machine's states differ |
@@ -1191,7 +1200,8 @@ gen:
 | openapi | `pagination` | `cursor`, `offset` | list operations take `cursor` and `limit` and return `next_cursor`, or `offset` and `limit` and return `total` |
 | openapi | `transitions` | `actions`, `patch` | lifecycle transitions as event operations (`POST /orders/{id}/cancelled`), or a PATCH of the status field that lists the allowed transitions |
 | both | `ids` | `model`, `uuid`, `ulid`, `opaque` | identity schemas (identity fields, `ref` fields, `{id}`): the identity field's own type, or `format: uuid`, a ULID pattern, or a plain string |
-| both | `decimal` | `number`, `string` | `decimal` fields: `type: number, format: decimal`, or `type: string, format: decimal` with a pattern (then `min` and `max` cannot be keywords: `gen.constraint_dropped`) |
+| both | `decimal` | `string`, `number` | `decimal` fields: `type: string, format: decimal` with a pattern (exact: `"10.50"`; `min` and `max` then cannot be keywords: `gen.constraint_dropped`), or `type: number, format: decimal`. The default is a string because code generators read a JSON number as a binary float (`float64`, `double`), which cannot hold `0.1` and loses money |
+| openapi | `strict_responses` | `false`, `true` | response schemas open (a server may add members, such as links) or `additionalProperties: false`; request schemas are always closed |
 | jsonschema | `base_uri` | `https://` + the namespace reversed + `/schemas/` | each schema's `$id` is this and its file name |
 
 Settings resolve flag (this run), then `gen:` in `domainforge.yaml`, then
@@ -1252,8 +1262,15 @@ header stays the same whatever changes, ownership survives a file being
 replaced by someone else's, and `gen targets` can report each target's
 last run (`hash`) without reading every file.
 
-Each file a run touches is written to a temporary file renamed over it;
-removals follow, then the manifest. Because the operation removes files
+Each file a run touches is written to a new temporary file beside it,
+with a random name, created exclusively (`Files.WriteNew`: a file or a
+symbolic link already there, planted to redirect the write, is never
+written through), then renamed over it; a link at the file's own path is
+replaced, not followed, and a directory on the way that is a symbolic link
+is refused. Removals follow, then the manifest. A manifest entry whose
+file is gone is dropped. Commit `gen/` with LF line endings (this
+repository's `.gitattributes` has `gen/** text eol=lf`): a CRLF checkout
+would not match the manifest's hashes and would read as edited. Because the operation removes files
 (and, with yes, replaces hand edits), it is `Destructive`: `generate`
 carries `destructiveHint`.
 
@@ -1268,10 +1285,14 @@ carries `destructiveHint`.
 ```
 
 `status` is `new` (+), `changed` (~), `unchanged` (=) or `removed` (−);
-`diff` is present on dry runs, a unified diff as for model writes. The
-problems are the generator's findings (below), then any `gen.blocked`,
-`gen.overwrites_edit` and `gen.not_generated`, and `gen.disabled` (info)
-for a target `gen all` skipped.
+`diff` is present on dry runs, a unified diff as for model writes, except
+for a new file (`added` counts its lines), and at most 8 KiB per file, cut
+at a line with `truncated: true`, so `generate`'s first run on a large
+model stays small for an agent; the CLI's text output shows whole diffs.
+The problems come in this order: `gen.disabled` (info) for a target `gen
+all` skipped, `gen.blocked` (a warning on a dry run), the comparison's
+`gen.bad_manifest`, `gen.overwrites_edit` and `gen.not_generated`, then
+the generator's findings (below).
 
 `gen targets` reports each target's `state`: `up_to_date` (generating
 changes nothing), `stale` (it would create, change or remove files),
@@ -1288,11 +1309,11 @@ twice). A name two contexts share is qualified with its context
 
 | Model | JSON Schema |
 |---|---|
-| object | `title` (its name), `description`, `type: object`, `properties`, `required` (its required fields), `additionalProperties: false` |
+| object | `title` (its name), `description`, `type: object`, `properties`, `required` (its required fields; an aggregate root's identity and lifecycle fields too), `additionalProperties: false` |
 | `string`, `text` | `type: string` |
 | `integer` | `type: integer` |
 | `number` | `type: number` |
-| `decimal` | `type: number, format: decimal` (setting `decimal: string`: `type: string, format: decimal`, `pattern` `^-?(0\|[1-9][0-9]*)(\.[0-9]+)?$`) |
+| `decimal` | `type: string, format: decimal`, `pattern` `^-?(0\|[1-9][0-9]*)(\.[0-9]+)?$` (setting `decimal: number`: `type: number, format: decimal`) |
 | `boolean` | `type: boolean` |
 | `date`, `datetime`, `duration` | `type: string`, `format: date`, `date-time`, `duration` (ISO 8601 on the wire: `PT1H30M`) |
 | `uuid`, `uri`, `email` | `type: string`, `format: uuid`, `uri`, `email` |
@@ -1330,6 +1351,9 @@ status field's `value` for it, `initial`, `terminal`) and `transitions`
 (`from` and `to` as status values, `event`, `guard`). A machine bound to no
 field of its object is `gen.lifecycle_unbound` (warning).
 
+**Trace of `required`.** Each entry of an object's `required` list traces
+to its field.
+
 **Totality.** A model with errors still generates on a dry run: a type that
 names no object accepts any value (`gen.unresolved_type`), an object held by
 `ref` or exposed by path without an identity field has a plain string
@@ -1343,49 +1367,93 @@ no operation (`gen.unknown_event`), each a warning.
   `server` setting; **`tags`**: one per bounded context with an aggregate
   root, with its description.
 - **Paths, per aggregate root** (not entities, value objects or events),
-  tagged with its context. The collection is the name's English plural in
-  the path style (`/orders`, `/order-lines`); when two contexts would share
-  one, both get their context first (`/ordering/orders`).
+  tagged with its context. The collection is the name's regular English
+  plural (`Order` is `orders`, `Category` `categories`, `Address`
+  `addresses`; irregular plurals are not known) in the path style
+  (`/orders`, `/order-lines`); when two contexts would share one, both get
+  their context first (`/ordering/orders`).
+- **Three schemas per root.** `Order` is the read shape (responses): every
+  field, with the identity and lifecycle fields required (a stored order
+  has them), and open (no `additionalProperties`) so a server may add
+  members such as links, unless `strict_responses: true`. `OrderInput` is
+  the write shape (create and replace): no identity field (the server
+  assigns it), no lifecycle field with `transitions: actions` (its
+  operations change it), and closed. `OrderPatch` is a JSON merge patch
+  (RFC 7396) of the input: nothing required, an optional field may be
+  `null` (`type: [string, "null"]`, or `anyOf` with `null` around a `$ref`)
+  to remove it, a required one may not, an embedded object is its own
+  patch schema (`MoneyPatch`), and a list is replaced whole. The JSON
+  Schema files (`gen/schemas/Order.json`) are the read shape, closed: the
+  domain object; the write and patch shapes are OpenAPI's only.
 
 | Path | Operation | `operationId` | Body | Responses |
 |---|---|---|---|---|
 | `/orders` | GET | `listOrders` | | 200 `OrderPage`, 400 |
-| `/orders` | POST | `createOrder` | `Order` | 201 `Order`, 400, 409 |
+| `/orders` | POST | `createOrder` | `OrderInput` | 201 `Order` with a `Location` header (`uri-reference`), 400, 409 |
 | `/orders/{id}` | GET | `getOrder` | | 200 `Order`, 404 |
-| `/orders/{id}` | PUT | `replaceOrder` | `Order` | 200, 400, 404 |
-| `/orders/{id}` | PATCH | `updateOrder` | `OrderPatch` as `application/merge-patch+json` (RFC 7396: every field, none required) | 200, 400, 404 (and 409 with `transitions: patch`) |
-| `/orders/{id}` | DELETE | `deleteOrder` | | 204, 404 |
-| `/orders/{id}/<event>` | POST | `order<Event>` | the event's schema (required when it has a required field) | 200 `Order`, 400, 404, 409 |
+| `/orders/{id}` | PUT | `replaceOrder` | `OrderInput` | 200 `Order`, 400, 404 |
+| `/orders/{id}` | PATCH | `updateOrder` | `OrderPatch` as `application/merge-patch+json` | 200 `Order`, 400, 404 (and 409 with `transitions: patch`) |
+| `/orders/{id}` | DELETE | `deleteOrder` | | 204, 404, and 409 when it has a lifecycle (its state may not allow it) |
+| `/orders/{id}/<command>` | POST | `<command>Order` | the event's schema, less its reference to the order (required when a required field is left) | 200 `Order`, 400, 404, 409 |
 
-- **`{id}`** is the root's identity schema (the `ids` setting).
+  Every operation also has a `default` response: problem details.
+- **`{id}`** is the root's identity schema (the `ids` setting). It names
+  the aggregate: an event operation's body leaves out the event's fields
+  that hold a `ref` to that aggregate (`PaymentReceived.orderId`), as an
+  `<Event>Request` schema, so the body cannot disagree with the path.
 - **Transitions** (`transitions: actions`, the default): one operation per
-  event the root's machines take, named by the event less the object's own
-  name when it starts with it (`OrderCancelled` on `Order` is
-  `/orders/{id}/cancelled`, `orderCancelled`; `PaymentReceived` is
-  `/orders/{id}/payment-received`), unless that leaves nothing or two
-  events one name (then the whole event name). Its description lists the
-  transitions it fires and their guards, and `x-domainforge-transitions`
-  carries them (`machine`, `field`, `from`, `to`, `event`, `guard`); from
-  any other state, or when no guard holds, it is a 409. PUT and PATCH say
-  the lifecycle field changes only through these. With `transitions:
-  patch` there are no event operations: PATCH may change the status field,
-  its description lists the allowed transitions, and it carries
-  `x-domainforge-transitions` and a 409.
-- **Events are not paths** (that is AsyncAPI, later); their schemas are
-  under `components.schemas`, and an event operation's body refers to one.
-- **Components**: `schemas` (every object in model order, then each root's
-  `<Name>Page` and `<Name>Patch`, then `Problem`; a helper whose name an
-  object has gets a number), `parameters` (`Cursor` or `Offset`, and
-  `Limit`: 1 to 100, default 20) and `responses` (`BadRequest`, `NotFound`,
-  `Conflict`, each `application/problem+json` with the `Problem` schema:
-  RFC 9457's `type`, `title`, `status`, `detail` and `instance`, open to
-  more members).
-- **Lint.** The checkout example's `gen/openapi.yaml` passes Redocly CLI's
-  `recommended` ruleset (`task lint:openapi`, pinned, and a CI job) with
-  one rule off, `security-defined`: authentication is not in the model, so
-  no operation declares security (see `scripts/redocly.yaml`). Its two
-  warnings are expected: no `info.license`, and a server on
-  `example.com` (the namespace's).
+  action, named by the transitions' `command` (a verb: `cancel` is
+  `POST /orders/{id}/cancel`, `cancelOrder`); transitions with one command
+  are one operation (Draft → Cancelled and Placed → Cancelled). A
+  transition without a command is grouped by its event and named by it,
+  less the object's own name when it starts with it (`OrderCancelled` on
+  `Order` is `/orders/{id}/cancelled`, `orderCancelled`). Its description
+  lists the transitions it fires and their guards, and
+  `x-domainforge-transitions` carries them (`machine`, `field`, `from`,
+  `to`, `event`, `command`, `guard`); from any other state, or when no
+  guard holds, it is a 409. PUT and PATCH say the lifecycle field is not in
+  their body. With `transitions: patch` there are no event operations:
+  PATCH may change the status field, its description lists the allowed
+  transitions, and it carries `x-domainforge-transitions` and a 409. A
+  PATCH has no event payload, so each guarded transition and each event
+  with a required field is a `gen.patch_transition` warning: prefer
+  `actions`.
+- **Names are allocated once per document.** Schema names (and JSON Schema
+  file names) ignore case when they are compared: a name two contexts share
+  takes its context (`PaymentsMoney`), then a number if an object already
+  has that (`PaymentsMoney2`); helper schemas (`Page`, `Input`, `Patch`,
+  `Request`, `Problem`) give way the same way. An operationId or path that
+  another already has takes the whole event name, then a number, with a
+  `gen.renamed_operation` warning. Two values under one key, or two files
+  at one path, are a bug (exit 70), never a silent overwrite.
+- **Events are not paths** (that is AsyncAPI, later). Every event has its
+  JSON Schema file; under `components.schemas` an event is only when an
+  operation takes it as it is, so the document has no unused components
+  (with `transitions: patch` it has no events). An event with no fields is
+  `type: object, properties: {}, additionalProperties: false`: an empty
+  object.
+- **Components**: `schemas` (objects in model order, as read schemas, then
+  each root's `<Name>Page`, `<Name>Input` and `<Name>Patch`, then the
+  nested patch and event request schemas they need, then `Problem`),
+  `parameters` (`Cursor` or `Offset`, and `Limit`: 1 to 100, default 20)
+  and `responses` (`BadRequest`, `NotFound`, `Conflict` and `Error`, each
+  `application/problem+json` with the `Problem` schema: RFC 9457's `type`,
+  `title`, `status`, `detail` and `instance`, open to more members). A page
+  is `items` and `nextCursor` (cursor), or `items`, `total`, `offset` and
+  `limit` (offset): camelCase, like the model's field names.
+- **Lint.** The checkout example's `gen/openapi.yaml`, and the same
+  model generated with each other setting (`path_style: snake`,
+  `pagination: offset`, `transitions: patch`, `ids: ulid`, `decimal:
+  number`, `strict_responses: true` with `version: 3.1.1`), pass Redocly
+  CLI's `recommended` ruleset (`scripts/lint-openapi.sh`, `task
+  lint:openapi`, pinned, a CI job) with one rule off, `security-defined`:
+  authentication is not in the model, so no operation declares security
+  (see `scripts/redocly.yaml`). The warnings left are expected: no
+  `info.license`, and a server on `example.com` (the namespace's).
+- **Other validators.** The documents use `x-` keywords (`x-schema-org`,
+  `x-domainforge-rules`, …) and `format: decimal`, which JSON Schema allows
+  as annotations; a validator in a strict mode refuses unknown keywords, so
+  run Ajv with `strict: false` (or register the keywords).
 
 ### Trace
 
@@ -1438,8 +1506,8 @@ playground will bundle it. A test loads it, validates it
 with no errors, and saves it into a fresh directory byte for byte.
 Phase 4 (S5) adds the Order lifecycle (Draft → Placed → Paid → Shipped →
 Delivered, Cancelled from Draft or Placed, Refunded from Paid, with the
-guard `event.amount == total` on Placed → Paid and an event object per
-transition), the rules R-001 (the total is the sum of the lines; an
+guard `event.amount == total` on Placed → Paid, an event object per
+transition and the commands place, pay, ship, deliver, cancel and refund), the rules R-001 (the total is the sum of the lines; an
 invariant) and R-002 (one currency) with passing and failing cases, the
 constraint `OrderLine.quantity` 1–99, and the `PlaceOrder` flow; the script
 builds those with `machine`, `rule` and `flow` commands too, and validate

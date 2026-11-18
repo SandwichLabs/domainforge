@@ -5,7 +5,7 @@
     {
       "code": "gen.bad_location",
       "severity": "error",
-      "message": "gen/schemas/Money.json has 24 lines, not 999",
+      "message": "gen/schemas/Money.json has 25 lines, not 999",
       "hint": "domainforge gen trace gen/schemas/Money.json"
     }
   ],

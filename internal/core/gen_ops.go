@@ -36,8 +36,17 @@ type GenFile struct {
 	Edited  bool   `json:"edited" jsonschema:"true when replacing or removing it loses bytes the generators did not write (a hand edit, or a file that is not theirs); a write then needs yes"`
 	Added   int    `json:"added" jsonschema:"lines added"`
 	Removed int    `json:"removed" jsonschema:"lines removed"`
-	Diff    string `json:"diff,omitempty" jsonschema:"dry runs: the unified diff (a/ old, b/ new, /dev/null for none); empty when unchanged"`
+	Diff    string `json:"diff,omitempty" jsonschema:"dry runs: the unified diff (a/ old, b/ new), at most 8 KiB (see truncated); empty when unchanged and for a new file (added counts its lines)"`
+	// Truncated is set when Diff was cut at MaxGenDiff bytes.
+	Truncated bool `json:"truncated,omitempty" jsonschema:"true when diff was cut at 8 KiB; gen trace or the file itself has the rest"`
+	// FullDiff is the whole diff, new files included, for the CLI's text
+	// output; it is not part of the JSON.
+	FullDiff string `json:"-"`
 }
+
+// MaxGenDiff caps each file's diff in a generation's result (JSON, MCP),
+// so a first run over a large model stays small enough for an agent.
+const MaxGenDiff = 8 << 10
 
 // GenRun is one target as it ran.
 type GenRun struct {
@@ -205,7 +214,10 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 	for _, c := range run {
 		names = append(names, c.Target.Name)
 	}
-	out := gen.Generate(p, run)
+	out, err := gen.Generate(p, run)
+	if err != nil {
+		return Result[GenOut]{}, err
+	}
 	pl, err := gen.PlanRun(files, p, out, names)
 	if err != nil {
 		return Result[GenOut]{}, err
@@ -271,8 +283,17 @@ func genFile(f gen.Planned, withDiff bool) GenFile {
 	}
 	df := diff.Compute(oldName, newName, f.Old, f.New)
 	out.Added, out.Removed = df.Added, df.Removed
-	if withDiff {
-		out.Diff = df.Unified()
+	if !withDiff {
+		return out
+	}
+	out.FullDiff = df.Unified()
+	if f.Status == gen.StatusNew {
+		return out
+	}
+	out.Diff = out.FullDiff
+	if len(out.Diff) > MaxGenDiff {
+		cut := strings.LastIndexByte(out.Diff[:MaxGenDiff], '\n') + 1
+		out.Diff, out.Truncated = out.Diff[:cut], true
 	}
 	return out
 }
@@ -320,7 +341,10 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 			if err != nil {
 				return Result[GenTargetsOut]{}, err
 			}
-			out := gen.Generate(p, cfgs)
+			out, err := gen.Generate(p, cfgs)
+			if err != nil {
+				return Result[GenTargetsOut]{}, err
+			}
 			man := gen.ReadManifest(files)
 			res := GenTargetsOut{Targets: []GenTargetInfo{}}
 			var probs []contract.Problem
@@ -445,7 +469,10 @@ func runTrace(_ context.Context, d Deps, in TraceIn) (Result[TraceOut], error) {
 	if err != nil {
 		return Result[TraceOut]{}, err
 	}
-	out := gen.Generate(p, cfgs)
+	out, err := gen.Generate(p, cfgs)
+	if err != nil {
+		return Result[TraceOut]{}, err
+	}
 	i := slices.IndexFunc(out.Files, func(f *gen.File) bool { return f.Path == file })
 	if i < 0 {
 		return Result[TraceOut]{}, contract.Fail(contract.ExitNotFound, CodeGenNotFound,

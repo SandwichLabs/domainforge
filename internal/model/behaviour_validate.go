@@ -33,6 +33,7 @@ const (
 	CodeDeadEnd            = "machine.dead_end"
 	CodeTerminalExit       = "machine.terminal_exit"
 	CodeOverlappingGuards  = "machine.overlapping_guards"
+	CodeBadCommand         = "machine.bad_command" // a transition's command is not an identifier, or names two events in one machine
 	CodeRuleTypeError      = "rule.type_error"
 	CodeRuleTestFailed     = "rule.test_failed"
 	CodeRuleUnchecked      = "rule.unchecked"
@@ -102,7 +103,7 @@ func (b *blocker) behaviour(c *Context, o *Object) {
 				b.dup(tloc, "%s has two transitions from %s to %s on %s; keep one (join their guards with ||)", MachineRef(o, m), t.From, t.To, t.Event)
 			}
 			keys[t.Key()] = true
-			b.text(tloc, "transition "+t.Key(), append([]string{t.From, t.To, t.Event, t.Guard, t.Description}, t.Actions...)...)
+			b.text(tloc, "transition "+t.Key(), append([]string{t.From, t.To, t.Event, t.Command, t.Guard, t.Description}, t.Actions...)...)
 		}
 	}
 	for _, r := range o.Rules {
@@ -373,8 +374,20 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 			"%s has %d initial states (%s); a machine starts in one", MachineRef(o, m), len(initial), strings.Join(initial, ", "))
 	}
 	outgoing := map[string]int{}
+	commandEvent := map[string]string{} // a command names one event
 	for _, t := range m.Transitions {
 		tloc := transitionLoc(c, o, m, t)
+		switch ev, seen := commandEvent[t.Command]; {
+		case t.Command == "":
+		case !IsIdentifier(t.Command):
+			v.add(CodeBadCommand, contract.SeverityError, tloc, "domainforge machine transition edit "+shellQuote(mref+"/"+t.Key())+" --command <verb>",
+				"%s: the command %q is not an identifier (a verb such as cancel)", t.Key(), t.Command)
+		case seen && ev != t.Event:
+			v.add(CodeBadCommand, contract.SeverityError, tloc, "domainforge machine transition edit "+shellQuote(mref+"/"+t.Key())+" --command <verb>",
+				"%s: the command %s already names the event %s in %s; one command fires one event", t.Key(), t.Command, ev, MachineRef(o, m))
+		default:
+			commandEvent[t.Command] = t.Event
+		}
 		for _, end := range []struct{ which, name string }{{"from", t.From}, {"to", t.To}} {
 			switch {
 			case end.name == "":

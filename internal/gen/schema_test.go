@@ -5,6 +5,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"slices"
 	"strings"
 	"testing"
 
@@ -139,7 +140,9 @@ func TestNativeConstraints_AgreeWithTheModel(t *testing.T) {
 	edit("Ordering", "Money", "amount", func(f *model.Field) { f.Min = &zero })
 	edit("Ordering", "Order", "lines", func(f *model.Field) { f.MinLength, f.MaxLength = &one, &two })
 
-	out := generate(t, p, nil)
+	// decimal: number, so Money.amount's min is a keyword (as a string it
+	// cannot be one: gen.constraint_dropped).
+	out := generate(t, p, map[string]Override{TargetJSONSchema: {Set: map[string]string{"decimal": "number"}}})
 	c, ids := schemaFiles(t, out)
 	sc, err := model.NewScope(expr.New(), p, model.Resolve(p))
 	require.NoError(t, err)
@@ -276,15 +279,36 @@ func TestTrace_EveryLineResolves(t *testing.T) {
 	assert.Equal(t, "field Ordering.OrderLine.quantity", at(find("gen/schemas/OrderLine.json"), `"minimum": 1`).Label)
 	assert.Equal(t, "rule R-001", at(api, "expression: \"total.amount").Label)
 	assert.Equal(t, "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", at(api, `guard: "event.amount == total"`).Label)
-	assert.Equal(t, "machine Ordering.Order#lifecycle", at(api, "/orders/{id}/cancelled:").Label)
+	assert.Equal(t, "machine Ordering.Order#lifecycle", at(api, "/orders/{id}/cancel:").Label)
 	assert.Equal(t, "project Checkout", at(api, "openapi:").Label)
 	assert.Equal(t, "context Ordering", at(api, "description: Taking and tracking").Label)
+	// The right element, by its URI: a field's line, a rule's, a
+	// transition's, and a required: entry, which is its field's.
+	p2 := loadExample(t)
+	var order *model.Object
+	for _, o := range p2.Contexts[0].Objects {
+		if o.Name == "Order" {
+			order = o
+		}
+	}
+	require.NotNil(t, order)
+	orderJSON := find("gen/schemas/Order.json")
+	lines := strings.Split(string(orderJSON.Data), "\n")
+	required := slices.Index(lines, `  "required": [`)
+	require.Positive(t, required)
+	_, reqSrc, _ := orderJSON.Line(required + 3) // id, customer, lines, status: the second
+	assert.Equal(t, model.FieldURI(p2, p2.Contexts[0], order, model.FieldNamed(order, "customer")), reqSrc.URI)
+	assert.Equal(t, model.FieldURI(p2, p2.Contexts[0], order, model.FieldNamed(order, "placedAt")), at(orderJSON, `"format": "date-time"`).URI)
+	assert.Equal(t, model.RuleURI(p2, p2.Contexts[0], order, order.Rules[1]), at(orderJSON, `"id": "R-002"`).URI)
+	m := order.Machines[0]
+	assert.Equal(t, model.TransitionURI(p2, p2.Contexts[0], order, m, m.Transitions[1]), at(orderJSON, `"guard": "event.amount == total"`).URI)
+
 	src := at(find("gen/schemas/Order.json"), `"customer": {`)
 	assert.Equal(t, []string{"field", "object", "context", "project"}, kinds(src.Chain()))
 	assert.Equal(t, "contexts/ordering/objects/order.yaml", src.File)
 	assert.Positive(t, src.Line)
 	// A JSON pointer resolves too.
-	s, line, ok := api.Pointer("/paths/~1orders~1{id}~1cancelled/post/x-domainforge-transitions/1")
+	s, line, ok := api.Pointer("/paths/~1orders~1{id}~1cancel/post/x-domainforge-transitions/1")
 	require.True(t, ok)
 	assert.Equal(t, "transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled", s.Label)
 	assert.Positive(t, line)
@@ -448,4 +472,173 @@ contexts:
 			require.NotNil(t, src, "%s:%d", f.Path, n)
 		}
 	}
+}
+
+// projectFrom builds a project in memory from an apply document.
+func projectFrom(t *testing.T, doc string) *model.Project {
+	t.Helper()
+	parsed, err := model.ParseDocument([]byte(doc))
+	require.NoError(t, err)
+	p := &model.Project{Name: "Test", Namespace: "com.example.test"}
+	_, err = model.ApplyDocument(p, parsed)
+	require.NoError(t, err)
+	return p
+}
+
+func openAPIDoc(t *testing.T, out *Output) map[string]any {
+	t.Helper()
+	for _, f := range out.Files {
+		if f.Target == TargetOpenAPI {
+			return object(t, yamlDoc(t, f.Data))
+		}
+	}
+	t.Fatal("no openapi file")
+	return nil
+}
+
+func operationIDs(t *testing.T, doc map[string]any) []string {
+	t.Helper()
+	var ids []string
+	for _, item := range object(t, doc["paths"]) {
+		for k, op := range object(t, item) {
+			if k != "parameters" {
+				id, ok := object(t, op)["operationId"].(string)
+				require.True(t, ok)
+				ids = append(ids, id)
+			}
+		}
+	}
+	return ids
+}
+
+// Names are allocated once per document: an event-named operation that
+// would repeat another's operationId, and a context-qualified schema name
+// an object already has, each get another name, and a second run gives the
+// same bytes.
+func TestNames_CollisionsGetOtherNames(t *testing.T) {
+	p := projectFrom(t, `
+contexts:
+  - name: Ordering
+    objects:
+      - name: Order
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Open, initial: true}, {name: Done, terminal: true}]
+            transitions: [{from: Open, to: Done, event: ItemAdded}]
+      - name: OrderItem
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: price, type: Money}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Open, initial: true}, {name: Done, terminal: true}]
+            transitions: [{from: Open, to: Done, event: Added}]
+      - {name: ItemAdded, kind: event}
+      - {name: Added, kind: event}
+      - {name: Money, kind: value_object, fields: [{name: amount, type: decimal}]}
+  - name: Payments
+    objects:
+      - {name: Money, kind: value_object, fields: [{name: cents, type: integer}]}
+      - {name: PaymentsMoney, kind: value_object, fields: [{name: x, type: string}]}
+`)
+	out := generate(t, p, nil)
+	ids := operationIDs(t, openAPIDoc(t, out))
+	assert.Len(t, ids, len(slices.Compact(slices.Sorted(slices.Values(ids)))), "unique operationIds: %v", ids)
+	assert.Contains(t, ids, "orderItemAdded")
+	assert.Contains(t, ids, "orderItemAdded2", "the whole event name is the same here, so a number")
+	var renamed []string
+	for _, f := range out.Findings {
+		if f.Code == CodeRenamedOperation {
+			renamed = append(renamed, f.Message)
+		}
+	}
+	assert.NotEmpty(t, renamed)
+
+	var files []string
+	for _, f := range out.Files {
+		files = append(files, f.Path)
+	}
+	assert.Subset(t, files, []string{"gen/schemas/PaymentsMoney.json", "gen/schemas/PaymentsMoney2.json", "gen/schemas/OrderingMoney.json"})
+	schemas := object(t, object(t, openAPIDoc(t, out)["components"])["schemas"])
+	assert.Contains(t, schemas, "PaymentsMoney2")
+
+	// Converges: a second run, and a run on the plan's result, change nothing.
+	dir := newDirFS(t.TempDir())
+	pl, err := PlanRun(dir, p, out, TargetNames())
+	require.NoError(t, err)
+	require.NoError(t, Apply(dir, pl))
+	pl, err = PlanRun(dir, p, generate(t, p, nil), TargetNames())
+	require.NoError(t, err)
+	for _, f := range pl.Files {
+		assert.Equal(t, StatusUnchanged, f.Status, f.Path)
+	}
+}
+
+// The write and patch schemas take what a client sends: create without
+// an identity, a merge patch with null for an optional field and a partial
+// embedded object; the read schema requires the identity and status.
+func TestOpenAPI_ReadWriteAndPatchSchemas(t *testing.T) {
+	out := generate(t, loadExample(t), nil)
+	doc := openAPIDoc(t, out)
+	c := jsonschema.NewCompiler()
+	require.NoError(t, c.AddResource("https://example.test/openapi.json", doc))
+	compile := func(name string) *jsonschema.Schema {
+		s, err := c.Compile("https://example.test/openapi.json#/components/schemas/" + name)
+		require.NoError(t, err, name)
+		return s
+	}
+	valid := func(s *jsonschema.Schema, payload string) error { return s.Validate(jsonDoc(t, []byte(payload))) }
+	line := `{"id": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f00", "sku": "ABC-1", "quantity": 1, "price": {"amount": "10.00", "currency": "EUR"}}`
+	create := `{"customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [` + line + `]}`
+	input, read, patch := compile("OrderInput"), compile("Order"), compile("OrderPatch")
+	assert.NoError(t, valid(input, create), "create needs no identity")
+	assert.Error(t, valid(input, `{"customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [], "status": "paid"}`),
+		"in actions mode the status is not in the body")
+	assert.Error(t, valid(read, create), "a response has the identity and status")
+	assert.NoError(t, valid(read, `{"id": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f02", "status": "draft", "customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [], "_links": {}}`),
+		"responses are open: a server may add members")
+	for _, ok := range []string{`{"placedAt": null}`, `{"total": {"amount": "5.00"}}`, `{"total": null}`, `{}`} {
+		assert.NoError(t, valid(patch, ok), ok)
+	}
+	for _, bad := range []string{`{"customer": null}`, `{"lines": null}`, `{"total": {"amount": 5}}`, `{"status": "paid"}`, `{"id": "x"}`} {
+		assert.Error(t, valid(patch, bad), bad)
+	}
+	// An event operation's body does not repeat the path's id.
+	req := compile("PaymentReceivedRequest")
+	assert.NoError(t, valid(req, `{"amount": {"amount": "25.00", "currency": "EUR"}}`))
+	assert.Error(t, valid(req, `{"orderId": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f00", "amount": {"amount": "25.00", "currency": "EUR"}}`))
+	// strict_responses closes them.
+	strict := openAPIDoc(t, generate(t, loadExample(t), map[string]Override{TargetOpenAPI: {Set: map[string]string{"strict_responses": "true"}}}))
+	assert.Equal(t, false, object(t, object(t, object(t, strict["components"])["schemas"])["Order"])["additionalProperties"])
+}
+
+// transitions: patch warns about what a PATCH of the status cannot carry.
+func TestOpenAPI_PatchModeWarns(t *testing.T) {
+	out := generate(t, loadExample(t), map[string]Override{TargetOpenAPI: {Set: map[string]string{"transitions": "patch"}}})
+	n := 0
+	for _, f := range out.Findings {
+		if f.Code == CodePatchTransition {
+			n++
+		}
+	}
+	assert.Equal(t, 3, n, "the guard of Placed:PaymentReceived:Paid, and the payloads of OrderPlaced and PaymentReceived")
+}
+
+// Output paths are compared with the model's files ignoring case.
+func TestResolve_CaseVariantPaths(t *testing.T) {
+	p := loadExample(t)
+	for _, out := range []string{"Domainforge.yaml", "Contexts/ordering/api.yaml", "GEN/.MANIFEST", "Glossary.YAML"} {
+		_, err := Resolve(p, map[string]Override{TargetOpenAPI: {Output: out}})
+		assert.Error(t, err, out)
+	}
+	_, err := Resolve(p, map[string]Override{TargetOpenAPI: {Output: "gen/Schemas/api.json"}})
+	assert.ErrorContains(t, err, "overlap")
 }

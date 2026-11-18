@@ -69,6 +69,11 @@ type Deps struct {
 type Files interface {
 	fs.ReadFileFS
 	WriteFile(name string, data []byte) error
+	// WriteNew creates name (and its parent directories) only if nothing
+	// is there: an existing file, directory or symbolic link, even a
+	// dangling one, is fs.ErrExist, so a planted link is never written
+	// through. Temporary files are written with it.
+	WriteNew(name string, data []byte) error
 	Rename(oldname, newname string) error
 	Remove(name string) error
 }

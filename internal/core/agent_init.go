@@ -297,7 +297,7 @@ const agentGuide = "## DomainForge\n\n" +
 	"- A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.\n\n" +
 	"### Lifecycles, rules and flows\n\n" +
 	"- A machine lives in its object (`machines:`), bound to a status field; one state is `initial`, end states are `terminal`. " +
-	"Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard`.\n" +
+	"Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard` and `command` (the verb that asks for it, `cancel`: it names the generated `POST /orders/{id}/cancel`).\n" +
 	"- Rules live in their object (`rules:`): an `id` (R-nnn), a CEL `expression` over the object's fields by name (and `self`), " +
 	"a `message`, and `tests`: sample payloads that should `pass` or `fail`. A guard also sees `event`, the event's payload.\n" +
 	"- Field constraints (`min`, `max`, `min_length`, `max_length`, `pattern`, `format`) sit on the field.\n" +

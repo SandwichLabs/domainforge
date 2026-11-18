@@ -46,6 +46,7 @@ type TransitionView struct {
 	From        string   `json:"from" jsonschema:"the state it leaves"`
 	To          string   `json:"to" jsonschema:"the state it enters"`
 	Event       string   `json:"event" jsonschema:"the domain event that fires it"`
+	Command     string   `json:"command" jsonschema:"the verb that asks for it (cancel), naming its generated operation; empty when it has none"`
 	Guard       string   `json:"guard" jsonschema:"a CEL condition that must hold, if any"`
 	Actions     []string `json:"actions" jsonschema:"what the system does as it fires"`
 	Description string   `json:"description" jsonschema:"what it means"`
@@ -77,7 +78,7 @@ func machineShow(p *model.Project, el element) MachineShowOut {
 			Description: s.Description, URI: model.StateURI(p, el.ctx, el.obj, m, s)})
 	}
 	for _, t := range m.Transitions {
-		out.Transitions = append(out.Transitions, TransitionView{Transition: t.Key(), From: t.From, To: t.To, Event: t.Event,
+		out.Transitions = append(out.Transitions, TransitionView{Transition: t.Key(), From: t.From, To: t.To, Event: t.Event, Command: t.Command,
 			Guard: t.Guard, Actions: nonNilStrings(t.Actions), Description: t.Description, URI: model.TransitionURI(p, el.ctx, el.obj, m, t)})
 	}
 	return out
@@ -416,6 +417,7 @@ type MachineTransitionAddIn struct {
 	From        string   `json:"from" arg:"from" jsonschema:"the state it leaves"`
 	To          string   `json:"to" arg:"to" jsonschema:"the state it enters"`
 	Event       string   `json:"event" flag:"event" jsonschema:"the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"`
+	Command     string   `json:"command,omitempty" flag:"command" jsonschema:"the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's"`
 	Guard       string   `json:"guard,omitempty" flag:"guard" jsonschema:"a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"`
 	Action      []string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires (repeat the flag for more)"`
 	Description string   `json:"description,omitempty" flag:"description" jsonschema:"what it means"`
@@ -443,7 +445,7 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 				}
 				el.kind = KindTransition
 				ev := model.CanonicalEvent(el.ctx, ev)
-				t := &model.Transition{From: strings.TrimSpace(in.From), To: strings.TrimSpace(in.To), Event: ev,
+				t := &model.Transition{From: strings.TrimSpace(in.From), To: strings.TrimSpace(in.To), Event: ev, Command: strings.TrimSpace(in.Command),
 					Guard: strings.TrimSpace(in.Guard), Actions: cleanList(in.Action), Description: strings.TrimSpace(in.Description)}
 				if el.tr = model.TransitionKeyed(el.mach, t.Key()); el.tr != nil {
 					if in.IfNotExists {
@@ -482,6 +484,7 @@ func ensureEvent(p *model.Project, c *model.Context, o *model.Object, name strin
 type MachineTransitionEditIn struct {
 	Transition  string    `json:"transition" arg:"transition" jsonschema:"the transition: Ordering.Order#lifecycle/Placed:PaymentReceived:Paid (or Placed:Paid when unique)"`
 	Event       *string   `json:"event,omitempty" flag:"event" jsonschema:"the event that fires it (created when it does not exist yet)"`
+	Command     *string   `json:"command,omitempty" flag:"command" jsonschema:"the verb that asks for it (cancel), naming its generated operation; empty clears"`
 	Guard       *string   `json:"guard,omitempty" flag:"guard" jsonschema:"a CEL condition that must hold; empty clears"`
 	Action      *[]string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires (repeat; replaces the list; empty clears)"`
 	Description *string   `json:"description,omitempty" flag:"description" jsonschema:"what it means; empty clears"`
@@ -492,10 +495,10 @@ type MachineTransitionEditIn struct {
 // description.
 func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 	return Op[MachineTransitionEditIn, EditOut]{
-		Meta: Meta{Name: "machine.transition.edit", Path: []string{"machine", "transition", "edit"}, Summary: "Change a transition's event, guard, actions or description"},
+		Meta: Meta{Name: "machine.transition.edit", Path: []string{"machine", "transition", "edit"}, Summary: "Change a transition's event, command, guard, actions or description"},
 		Run: func(ctx context.Context, d Deps, in MachineTransitionEditIn) (Result[EditOut], error) {
-			if in.Event == nil && in.Guard == nil && in.Action == nil && in.Description == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of event, guard, action, description", "")
+			if in.Event == nil && in.Command == nil && in.Guard == nil && in.Action == nil && in.Description == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of event, command, guard, action, description", "")
 			}
 			if in.Event != nil && strings.TrimSpace(*in.Event) == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a transition needs the event that fires it", "")
@@ -513,6 +516,7 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 						also = append(also, objEl(el.ctx, created).ref(p))
 					}
 				}
+				setPtr(&el.tr.Command, in.Command)
 				setPtr(&el.tr.Guard, in.Guard)
 				if in.Action != nil {
 					el.tr.Actions = cleanList(*in.Action)

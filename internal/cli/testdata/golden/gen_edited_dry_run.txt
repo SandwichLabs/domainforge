@@ -14,7 +14,7 @@ Would generate: 0 new, 1 changed, 11 unchanged, 0 removed.
 
 --- a/gen/schemas/Money.json
 +++ b/gen/schemas/Money.json
-@@ -22,4 +22,3 @@
+@@ -23,4 +23,3 @@
    ],
    "additionalProperties": false
  }

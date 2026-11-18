@@ -46,20 +46,25 @@
             "source": "default"
           },
           {
+            "key": "strict_responses",
+            "value": "false",
+            "source": "default"
+          },
+          {
             "key": "ids",
             "value": "model",
             "source": "default"
           },
           {
             "key": "decimal",
-            "value": "number",
+            "value": "string",
             "source": "default"
           }
         ],
         "state": "up_to_date",
         "files": 1,
         "changes": 0,
-        "hash": "f0c09957b1ec"
+        "hash": "21543b586750"
       },
       {
         "name": "jsonschema",
@@ -81,14 +86,14 @@
           },
           {
             "key": "decimal",
-            "value": "number",
+            "value": "string",
             "source": "default"
           }
         ],
         "state": "up_to_date",
         "files": 11,
         "changes": 0,
-        "hash": "087136c44acb"
+        "hash": "527142d886cf"
       }
     ]
   },

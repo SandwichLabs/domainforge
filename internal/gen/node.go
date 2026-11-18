@@ -23,6 +23,7 @@ const (
 	kindString
 	kindNumber
 	kindBool
+	kindNull
 )
 
 // Node is one value of a generated document.
@@ -68,20 +69,72 @@ func (n *Node) from(src *Source) *Node {
 	return n
 }
 
-// set puts key in mapping n (replacing its value in place when present) and
-// returns n. A nil value is left out.
+// set adds key to mapping n and returns n; a nil value is left out. A key
+// set twice is a bug (two things generated under one name), so it panics,
+// and Generate turns that into an internal error: use replace to change a
+// value on purpose.
 func (n *Node) set(key string, v *Node) *Node {
 	if v == nil {
 		return n
 	}
+	if n.get(key) != nil {
+		panic(duplicateKey(key))
+	}
+	n.keys = append(n.keys, key)
+	n.vals = append(n.vals, v)
+	return n
+}
+
+// duplicateKey is the panic of a key set twice.
+type duplicateKey string
+
+// replace sets key's value, in place when present, else at the end.
+func (n *Node) replace(key string, v *Node) *Node {
 	for i, k := range n.keys {
 		if k == key {
 			n.vals[i] = v
 			return n
 		}
 	}
-	n.keys = append(n.keys, key)
-	n.vals = append(n.vals, v)
+	return n.set(key, v)
+}
+
+// get returns the value of key in mapping n, or nil.
+func (n *Node) get(key string) *Node {
+	for i, k := range n.keys {
+		if k == key {
+			return n.vals[i]
+		}
+	}
+	return nil
+}
+
+// take removes key from mapping n and returns its value, or nil.
+func (n *Node) take(key string) *Node {
+	for i, k := range n.keys {
+		if k == key {
+			v := n.vals[i]
+			n.keys = append(n.keys[:i], n.keys[i+1:]...)
+			n.vals = append(n.vals[:i], n.vals[i+1:]...)
+			return v
+		}
+	}
+	return nil
+}
+
+// insertAfter puts key right after the key after (first when n has none).
+func (n *Node) insertAfter(after, key string, v *Node) *Node {
+	if n.get(key) != nil {
+		panic(duplicateKey(key))
+	}
+	at := 0
+	for i, k := range n.keys {
+		if k == after {
+			at = i + 1
+		}
+	}
+	n.keys = append(n.keys[:at], append([]string{key}, n.keys[at:]...)...)
+	n.vals = append(n.vals[:at], append([]*Node{v}, n.vals[at:]...)...)
 	return n
 }
 
@@ -152,6 +205,8 @@ func scalarJSON(n *Node) string {
 		return n.text
 	case kindBool:
 		return strconv.FormatBool(n.b)
+	case kindNull:
+		return "null"
 	case kindMap:
 		return "{}"
 	}

@@ -27,6 +27,7 @@
     }
   },
   "required": [
+    "id",
     "orderId",
     "amount"
   ],

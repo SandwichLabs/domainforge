@@ -60,7 +60,7 @@ Would write 6 files:
      custom: true
    - name: status
      type: string
-@@ -144,7 +144,7 @@
+@@ -151,7 +151,7 @@
    refs:
      Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
      OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN

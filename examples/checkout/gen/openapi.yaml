@@ -30,6 +30,8 @@ paths:
                 $ref: "#/components/schemas/CustomerPage"
         "400":
           $ref: "#/components/responses/BadRequest"
+        default:
+          $ref: "#/components/responses/Error"
     post:
       operationId: createCustomer
       summary: Create a customer
@@ -40,10 +42,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Customer"
+              $ref: "#/components/schemas/CustomerInput"
       responses:
         "201":
           description: The new customer.
+          headers:
+            Location:
+              description: Where the new customer is.
+              schema:
+                type: string
+                format: uri-reference
           content:
             application/json:
               schema:
@@ -52,6 +60,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
   /customers/{id}:
     parameters:
       - name: id
@@ -75,6 +85,8 @@ paths:
                 $ref: "#/components/schemas/Customer"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     put:
       operationId: replaceCustomer
       summary: Replace a customer
@@ -85,7 +97,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Customer"
+              $ref: "#/components/schemas/CustomerInput"
       responses:
         "200":
           description: The customer, replaced.
@@ -97,6 +109,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     patch:
       operationId: updateCustomer
       summary: Change some fields of a customer
@@ -119,6 +133,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     delete:
       operationId: deleteCustomer
       summary: Delete a customer
@@ -129,6 +145,8 @@ paths:
           description: Deleted.
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
   /orders:
     get:
       operationId: listOrders
@@ -147,6 +165,8 @@ paths:
                 $ref: "#/components/schemas/OrderPage"
         "400":
           $ref: "#/components/responses/BadRequest"
+        default:
+          $ref: "#/components/responses/Error"
     post:
       operationId: createOrder
       summary: Create an order
@@ -157,10 +177,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Order"
+              $ref: "#/components/schemas/OrderInput"
       responses:
         "201":
           description: The new order.
+          headers:
+            Location:
+              description: Where the new order is.
+              schema:
+                type: string
+                format: uri-reference
           content:
             application/json:
               schema:
@@ -169,6 +195,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
   /orders/{id}:
     parameters:
       - name: id
@@ -192,18 +220,20 @@ paths:
                 $ref: "#/components/schemas/Order"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     put:
       operationId: replaceOrder
       summary: Replace an order
       tags:
         - Ordering
-      description: "The lifecycle field changes only through its event operations (POST /orders/{id}/…)."
+      description: "The lifecycle field is not in the body: it changes only through its operations (POST /orders/{id}/…)."
       requestBody:
         required: true
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Order"
+              $ref: "#/components/schemas/OrderInput"
       responses:
         "200":
           description: The order, replaced.
@@ -215,12 +245,14 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     patch:
       operationId: updateOrder
       summary: Change some fields of an order
       tags:
         - Ordering
-      description: "The lifecycle field changes only through its event operations (POST /orders/{id}/…)."
+      description: "The lifecycle field is not in the body: it changes only through its operations (POST /orders/{id}/…)."
       requestBody:
         required: true
         content:
@@ -238,17 +270,24 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     delete:
       operationId: deleteOrder
       summary: Delete an order
       tags:
         - Ordering
+      description: A 409 when its lifecycle state does not allow it to go.
       responses:
         "204":
           description: Deleted.
         "404":
           $ref: "#/components/responses/NotFound"
-  /orders/{id}/placed:
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+  /orders/{id}/place:
     parameters:
       - name: id
         in: path
@@ -258,9 +297,9 @@ paths:
           type: string
           format: uuid
     post:
-      operationId: orderPlaced
-      summary: OrderPlaced (order)
-      description: "Records the event OrderPlaced on an order, which fires its lifecycle: Draft → Placed. From any other state, or when no guard holds, it is a 409."
+      operationId: placeOrder
+      summary: Place an order (OrderPlaced)
+      description: "Records the event OrderPlaced on an order, which fires its lifecycle: Draft → Placed. From any other state, or when no guard holds, it is a 409. The path's id names the order."
       tags:
         - Ordering
       requestBody:
@@ -268,7 +307,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/OrderPlaced"
+              $ref: "#/components/schemas/OrderPlacedRequest"
       responses:
         "200":
           description: The order, in its new state.
@@ -282,13 +321,16 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
       x-domainforge-transitions:
         - machine: lifecycle
           field: status
           from: draft
           to: placed
           event: OrderPlaced
-  /orders/{id}/payment-received:
+          command: place
+  /orders/{id}/pay:
     parameters:
       - name: id
         in: path
@@ -298,9 +340,9 @@ paths:
           type: string
           format: uuid
     post:
-      operationId: orderPaymentReceived
-      summary: PaymentReceived (order)
-      description: "Records the event PaymentReceived on an order, which fires its lifecycle: Placed → Paid when event.amount == total. From any other state, or when no guard holds, it is a 409."
+      operationId: payOrder
+      summary: Pay an order (PaymentReceived)
+      description: "Records the event PaymentReceived on an order, which fires its lifecycle: Placed → Paid when event.amount == total. From any other state, or when no guard holds, it is a 409. The path's id names the order."
       tags:
         - Ordering
       requestBody:
@@ -308,7 +350,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/PaymentReceived"
+              $ref: "#/components/schemas/PaymentReceivedRequest"
       responses:
         "200":
           description: The order, in its new state.
@@ -322,14 +364,17 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
       x-domainforge-transitions:
         - machine: lifecycle
           field: status
           from: placed
           to: paid
           event: PaymentReceived
+          command: pay
           guard: "event.amount == total"
-  /orders/{id}/shipped:
+  /orders/{id}/ship:
     parameters:
       - name: id
         in: path
@@ -339,9 +384,9 @@ paths:
           type: string
           format: uuid
     post:
-      operationId: orderShipped
-      summary: OrderShipped (order)
-      description: "Records the event OrderShipped on an order, which fires its lifecycle: Paid → Shipped. From any other state, or when no guard holds, it is a 409."
+      operationId: shipOrder
+      summary: Ship an order (OrderShipped)
+      description: "Records the event OrderShipped on an order, which fires its lifecycle: Paid → Shipped. From any other state, or when no guard holds, it is a 409. The path's id names the order."
       tags:
         - Ordering
       requestBody:
@@ -363,13 +408,16 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
       x-domainforge-transitions:
         - machine: lifecycle
           field: status
           from: paid
           to: shipped
           event: OrderShipped
-  /orders/{id}/delivered:
+          command: ship
+  /orders/{id}/deliver:
     parameters:
       - name: id
         in: path
@@ -379,9 +427,9 @@ paths:
           type: string
           format: uuid
     post:
-      operationId: orderDelivered
-      summary: OrderDelivered (order)
-      description: "Records the event OrderDelivered on an order, which fires its lifecycle: Shipped → Delivered. From any other state, or when no guard holds, it is a 409."
+      operationId: deliverOrder
+      summary: Deliver an order (OrderDelivered)
+      description: "Records the event OrderDelivered on an order, which fires its lifecycle: Shipped → Delivered. From any other state, or when no guard holds, it is a 409. The path's id names the order."
       tags:
         - Ordering
       requestBody:
@@ -403,13 +451,16 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
       x-domainforge-transitions:
         - machine: lifecycle
           field: status
           from: shipped
           to: delivered
           event: OrderDelivered
-  /orders/{id}/cancelled:
+          command: deliver
+  /orders/{id}/cancel:
     parameters:
       - name: id
         in: path
@@ -419,9 +470,9 @@ paths:
           type: string
           format: uuid
     post:
-      operationId: orderCancelled
-      summary: OrderCancelled (order)
-      description: "Records the event OrderCancelled on an order, which fires its lifecycle: Draft → Cancelled; Placed → Cancelled. From any other state, or when no guard holds, it is a 409."
+      operationId: cancelOrder
+      summary: Cancel an order (OrderCancelled)
+      description: "Records the event OrderCancelled on an order, which fires its lifecycle: Draft → Cancelled; Placed → Cancelled. From any other state, or when no guard holds, it is a 409. The path's id names the order."
       tags:
         - Ordering
       requestBody:
@@ -443,18 +494,22 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
       x-domainforge-transitions:
         - machine: lifecycle
           field: status
           from: draft
           to: cancelled
           event: OrderCancelled
+          command: cancel
         - machine: lifecycle
           field: status
           from: placed
           to: cancelled
           event: OrderCancelled
-  /orders/{id}/refunded:
+          command: cancel
+  /orders/{id}/refund:
     parameters:
       - name: id
         in: path
@@ -464,9 +519,9 @@ paths:
           type: string
           format: uuid
     post:
-      operationId: orderRefunded
-      summary: OrderRefunded (order)
-      description: "Records the event OrderRefunded on an order, which fires its lifecycle: Paid → Refunded. From any other state, or when no guard holds, it is a 409."
+      operationId: refundOrder
+      summary: Refund an order (OrderRefunded)
+      description: "Records the event OrderRefunded on an order, which fires its lifecycle: Paid → Refunded. From any other state, or when no guard holds, it is a 409. The path's id names the order."
       tags:
         - Ordering
       requestBody:
@@ -488,12 +543,15 @@ paths:
           $ref: "#/components/responses/NotFound"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
       x-domainforge-transitions:
         - machine: lifecycle
           field: status
           from: paid
           to: refunded
           event: OrderRefunded
+          command: refund
   /payments:
     get:
       operationId: listPayments
@@ -512,6 +570,8 @@ paths:
                 $ref: "#/components/schemas/PaymentPage"
         "400":
           $ref: "#/components/responses/BadRequest"
+        default:
+          $ref: "#/components/responses/Error"
     post:
       operationId: createPayment
       summary: Create a payment
@@ -522,10 +582,16 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Payment"
+              $ref: "#/components/schemas/PaymentInput"
       responses:
         "201":
           description: The new payment.
+          headers:
+            Location:
+              description: Where the new payment is.
+              schema:
+                type: string
+                format: uri-reference
           content:
             application/json:
               schema:
@@ -534,6 +600,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "409":
           $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
   /payments/{id}:
     parameters:
       - name: id
@@ -557,6 +625,8 @@ paths:
                 $ref: "#/components/schemas/Payment"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     put:
       operationId: replacePayment
       summary: Replace a payment
@@ -567,7 +637,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: "#/components/schemas/Payment"
+              $ref: "#/components/schemas/PaymentInput"
       responses:
         "200":
           description: The payment, replaced.
@@ -579,6 +649,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     patch:
       operationId: updatePayment
       summary: Change some fields of a payment
@@ -601,6 +673,8 @@ paths:
           $ref: "#/components/responses/BadRequest"
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
     delete:
       operationId: deletePayment
       summary: Delete a payment
@@ -611,6 +685,8 @@ paths:
           description: Deleted.
         "404":
           $ref: "#/components/responses/NotFound"
+        default:
+          $ref: "#/components/responses/Error"
 components:
   schemas:
     Customer:
@@ -629,17 +705,18 @@ components:
           format: email
           x-schema-org: "https://schema.org/email"
       required:
+        - id
         - name
         - email
-      additionalProperties: false
     Money:
       title: Money
       type: object
       x-schema-org: "https://schema.org/MonetaryAmount"
       properties:
         amount:
-          type: number
+          type: string
           format: decimal
+          pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
           x-schema-org: "https://schema.org/value"
         currency:
           type: string
@@ -679,20 +756,6 @@ components:
         - sku
         - quantity
         - price
-      additionalProperties: false
-    OrderPlaced:
-      title: OrderPlaced
-      type: object
-      properties:
-        orderId:
-          type: string
-          format: uuid
-          x-domainforge-ref: Ordering.Order
-        total:
-          $ref: "#/components/schemas/Money"
-      required:
-        - orderId
-        - total
       additionalProperties: false
     OrderRefunded:
       title: OrderRefunded
@@ -741,9 +804,10 @@ components:
           format: date-time
           x-schema-org: "https://schema.org/orderDate"
       required:
+        - id
         - customer
         - lines
-      additionalProperties: false
+        - status
       x-domainforge-rules:
         - id: R-001
           severity: error
@@ -801,20 +865,6 @@ components:
             - from: paid
               to: refunded
               event: OrderRefunded
-    PaymentReceived:
-      title: PaymentReceived
-      type: object
-      properties:
-        orderId:
-          type: string
-          format: uuid
-          x-domainforge-ref: Ordering.Order
-        amount:
-          $ref: "#/components/schemas/Money"
-      required:
-        - orderId
-        - amount
-      additionalProperties: false
     Payment:
       title: Payment
       type: object
@@ -835,9 +885,9 @@ components:
             - card
             - bank_transfer
       required:
+        - id
         - orderId
         - amount
-      additionalProperties: false
     CustomerPage:
       title: CustomerPage
       description: A page of customers.
@@ -847,20 +897,32 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Customer"
-        next_cursor:
+        nextCursor:
           description: Pass it as cursor for the next page; absent on the last page.
           type: string
       required:
         - items
+    CustomerInput:
+      title: CustomerInput
+      description: "The fields of a customer a client sends: no identity (the server assigns it)."
+      type: object
+      properties:
+        name:
+          type: string
+          x-schema-org: "https://schema.org/name"
+        email:
+          type: string
+          format: email
+          x-schema-org: "https://schema.org/email"
+      required:
+        - name
+        - email
       additionalProperties: false
     CustomerPatch:
       title: CustomerPatch
-      description: "A JSON merge patch (RFC 7396) of Customer: the fields to change, none required."
+      description: "A JSON merge patch (RFC 7396) of CustomerInput: the fields to change. null removes an optional field; an embedded object is itself a patch; a list is replaced whole."
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
         name:
           type: string
           x-schema-org: "https://schema.org/name"
@@ -878,20 +940,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Order"
-        next_cursor:
+        nextCursor:
           description: Pass it as cursor for the next page; absent on the last page.
           type: string
       required:
         - items
-      additionalProperties: false
-    OrderPatch:
-      title: OrderPatch
-      description: "A JSON merge patch (RFC 7396) of Order: the fields to change, none required."
+    OrderInput:
+      title: OrderInput
+      description: "The fields of an order a client sends: no identity (the server assigns it) and no lifecycle field (its operations change it)."
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
         customer:
           type: string
           format: uuid
@@ -904,19 +962,37 @@ components:
           x-schema-org: "https://schema.org/orderedItem"
         total:
           $ref: "#/components/schemas/Money"
-        status:
-          type: string
-          enum:
-            - draft
-            - placed
-            - paid
-            - shipped
-            - delivered
-            - cancelled
-            - refunded
-          x-schema-org: "https://schema.org/orderStatus"
         placedAt:
           type: string
+          format: date-time
+          x-schema-org: "https://schema.org/orderDate"
+      required:
+        - customer
+        - lines
+      additionalProperties: false
+    OrderPatch:
+      title: OrderPatch
+      description: "A JSON merge patch (RFC 7396) of OrderInput: the fields to change. null removes an optional field; an embedded object is itself a patch; a list is replaced whole."
+      type: object
+      properties:
+        customer:
+          type: string
+          format: uuid
+          x-domainforge-ref: Ordering.Customer
+          x-schema-org: "https://schema.org/customer"
+        lines:
+          type: array
+          items:
+            $ref: "#/components/schemas/OrderLine"
+          x-schema-org: "https://schema.org/orderedItem"
+        total:
+          anyOf:
+            - $ref: "#/components/schemas/MoneyPatch"
+            - type: "null"
+        placedAt:
+          type:
+            - string
+            - "null"
           format: date-time
           x-schema-org: "https://schema.org/orderDate"
       additionalProperties: false
@@ -929,20 +1005,16 @@ components:
           type: array
           items:
             $ref: "#/components/schemas/Payment"
-        next_cursor:
+        nextCursor:
           description: Pass it as cursor for the next page; absent on the last page.
           type: string
       required:
         - items
-      additionalProperties: false
-    PaymentPatch:
-      title: PaymentPatch
-      description: "A JSON merge patch (RFC 7396) of Payment: the fields to change, none required."
+    PaymentInput:
+      title: PaymentInput
+      description: "The fields of a payment a client sends: no identity (the server assigns it)."
       type: object
       properties:
-        id:
-          type: string
-          format: uuid
         orderId:
           type: string
           format: uuid
@@ -954,6 +1026,63 @@ components:
           enum:
             - card
             - bank_transfer
+      required:
+        - orderId
+        - amount
+      additionalProperties: false
+    PaymentPatch:
+      title: PaymentPatch
+      description: "A JSON merge patch (RFC 7396) of PaymentInput: the fields to change. null removes an optional field; an embedded object is itself a patch; a list is replaced whole."
+      type: object
+      properties:
+        orderId:
+          type: string
+          format: uuid
+          x-domainforge-ref: Ordering.Order
+        amount:
+          $ref: "#/components/schemas/MoneyPatch"
+        method:
+          type:
+            - string
+            - "null"
+          enum:
+            - card
+            - bank_transfer
+            - null
+      additionalProperties: false
+    MoneyPatch:
+      title: MoneyPatch
+      description: A JSON merge patch (RFC 7396) of Money, as part of a larger one.
+      type: object
+      properties:
+        amount:
+          type: string
+          format: decimal
+          pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+          x-schema-org: "https://schema.org/value"
+        currency:
+          type: string
+          x-schema-org: "https://schema.org/currency"
+      additionalProperties: false
+    OrderPlacedRequest:
+      title: OrderPlacedRequest
+      description: "The event OrderPlaced as a request: without orderId, which the path's id gives."
+      type: object
+      properties:
+        total:
+          $ref: "#/components/schemas/Money"
+      required:
+        - total
+      additionalProperties: false
+    PaymentReceivedRequest:
+      title: PaymentReceivedRequest
+      description: "The event PaymentReceived as a request: without orderId, which the path's id gives."
+      type: object
+      properties:
+        amount:
+          $ref: "#/components/schemas/Money"
+      required:
+        - amount
       additionalProperties: false
     Problem:
       title: Problem
@@ -984,7 +1113,7 @@ components:
     Cursor:
       name: cursor
       in: query
-      description: "Where to continue: the next_cursor of the page before; absent for the first page."
+      description: "Where to continue: the nextCursor of the page before; absent for the first page."
       schema:
         type: string
     Limit:
@@ -1011,6 +1140,12 @@ components:
             $ref: "#/components/schemas/Problem"
     Conflict:
       description: "The request conflicts with the resource's state: a lifecycle transition its state does not allow, or one whose guard does not hold."
+      content:
+        application/problem+json:
+          schema:
+            $ref: "#/components/schemas/Problem"
+    Error:
+      description: Any other error, as problem details.
       content:
         application/problem+json:
           schema:
