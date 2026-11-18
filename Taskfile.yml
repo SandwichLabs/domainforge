@@ -80,7 +80,7 @@ tasks:
     env:
       DF_PROPERTY: full
     cmds:
-      - go test -race -timeout 20m -run 'TestProperty_' ./internal/cli
+      - go test -race -timeout 40m -run 'TestProperty_' ./internal/cli
 
   example:
     desc: "Phase 2 exit check: build examples/checkout from scratch with CRUD commands only (needs jq)"

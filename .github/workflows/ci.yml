@@ -53,18 +53,42 @@ jobs:
       - name: test
         env:
           CGO_ENABLED: "1" # the race detector needs cgo; the shipped binary does not
-        run: task test -- -skip 'TestProperty_' # the property tests run in full in the next step
-
-      - name: property tests (full)
-        env:
-          CGO_ENABLED: "1"
-        run: task test:property
+        run: task test -- -skip 'TestProperty_' # the property tests have their own job
 
       # Blocking. A finding means a reachable vulnerability: bump the module or the Go patch.
       - name: govulncheck
         run: |
           go install golang.org/x/vuln/cmd/govulncheck@v1.9.0
           govulncheck ./...
+
+  # The generic property tests (internal/cli/property_*_test.go). Pull
+  # requests run the default subset; pushes to main and manual runs run the
+  # full seeds (DF_PROPERTY=full), which take far longer under -race.
+  property:
+    name: property
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: property tests (default subset)
+        if: github.event_name == 'pull_request'
+        env:
+          CGO_ENABLED: "1"
+        run: go test -race -timeout 30m -run 'TestProperty_' ./internal/cli
+
+      - name: property tests (full)
+        if: github.event_name != 'pull_request'
+        env:
+          CGO_ENABLED: "1"
+        run: task test:property
 
   build-smoke:
     name: build-smoke (${{ matrix.os }})
