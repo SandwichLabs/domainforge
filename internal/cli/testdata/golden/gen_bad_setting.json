@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "gen.bad_config",
+      "severity": "error",
+      "message": "openapi setting pagination is \"pages\", not one of cursor, offset",
+      "hint": "domainforge gen targets"
+    }
+  ],
+  "next": []
+}

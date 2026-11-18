@@ -1,0 +1,21 @@
+Would generate: 0 new, 1 changed, 11 unchanged, 0 removed.
+  = gen/schemas/Customer.json         +0 -0
+  ~ gen/schemas/Money.json            +0 -1  edited by hand
+  = gen/schemas/Order.json            +0 -0
+  = gen/schemas/OrderCancelled.json   +0 -0
+  = gen/schemas/OrderDelivered.json   +0 -0
+  = gen/schemas/OrderLine.json        +0 -0
+  = gen/schemas/OrderPlaced.json      +0 -0
+  = gen/schemas/OrderRefunded.json    +0 -0
+  = gen/schemas/OrderShipped.json     +0 -0
+  = gen/schemas/Payment.json          +0 -0
+  = gen/schemas/PaymentReceived.json  +0 -0
+  = gen/.manifest                     +0 -0
+
+--- a/gen/schemas/Money.json
++++ b/gen/schemas/Money.json
+@@ -22,4 +22,3 @@
+   ],
+   "additionalProperties": false
+ }
+-

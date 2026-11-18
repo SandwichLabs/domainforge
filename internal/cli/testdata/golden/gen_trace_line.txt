@@ -1,0 +1,5 @@
+gen/schemas/OrderLine.json:20  "x-schema-org": "https://schema.org/orderQuantity"
+  field Ordering.OrderLine.quantity  contexts/ordering/objects/order-line.yaml:13
+    object Ordering.OrderLine  contexts/ordering/objects/order-line.yaml:1
+      context Ordering  contexts/ordering/context.yaml:1
+        project Checkout  domainforge.yaml:2

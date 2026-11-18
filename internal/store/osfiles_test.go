@@ -6,6 +6,7 @@ import (
 	"io/fs"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -68,7 +69,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 	assert.Len(t, ch.Files, 17)
 
 	require.NoError(t, fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || name == "model.yaml" {
+		if err != nil || d.IsDir() || name == "model.yaml" || strings.HasPrefix(name, "gen/") {
 			return err
 		}
 		want, err := src.ReadFile(name)

@@ -126,6 +126,7 @@ func writeProblems(w io.Writer, ps []contract.Problem) {
 		msg := p.Message
 		if p.Code == core.CodeConfirmRequired {
 			msg = strings.Replace(msg, "confirm the removal", "confirm the removal (--yes)", 1)
+			msg = strings.Replace(msg, "confirm the overwrite", "confirm the overwrite (--yes)", 1)
 		}
 		_, _ = fmt.Fprintf(w, "%s: %s\n", p.Severity, printable(msg))
 		if p.Location != "" {
@@ -182,6 +183,15 @@ func renderText(w io.Writer, data any) error {
 			head = fmt.Sprintf("%s %d stale %s.\n", wouldBe(d.DryRun, "Rewrote", "Would rewrite"), d.Renamed, plural(d.Renamed, "name", "names"))
 		}
 		return renderChanges(w, head, nil, d.Files, d.DryRun)
+	case core.GenOut:
+		return renderGen(w, d)
+	case core.GenTargetsOut:
+		return table(w, "TARGET\tENABLED\tOUTPUT\tFILES\tSTATE", len(d.Targets), func(i int) string {
+			t := d.Targets[i]
+			return fmt.Sprintf("%s\t%t\t%s\t%d\t%s", t.Name, t.Enabled, printable(t.Output), t.Files, strings.ReplaceAll(t.State, "_", " "))
+		})
+	case core.TraceOut:
+		return renderTrace(w, d)
 	case core.ValidateOut:
 		_, err := fmt.Fprintf(w, "OK: %d files checked, %d %s, %d info.\n",
 			d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)
@@ -313,6 +323,62 @@ func plural(n int, one, many string) string {
 		return one
 	}
 	return many
+}
+
+// genMarks are the TUI's file statuses.
+var genMarks = map[string]string{"new": "+", "changed": "~", "unchanged": "=", "removed": "-"}
+
+// renderGen writes a generation: a summary, one line per file and, for a
+// dry run, the diffs.
+func renderGen(w io.Writer, d core.GenOut) error {
+	var b strings.Builder
+	t := d.Totals
+	fmt.Fprintf(&b, "%s: %d new, %d changed, %d unchanged, %d removed.\n",
+		wouldBe(d.DryRun, "Generated", "Would generate"), t.New, t.Changed, t.Unchanged, t.Removed)
+	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	for _, f := range d.Files {
+		note := ""
+		if f.Edited {
+			note = "\tedited by hand"
+		}
+		_, _ = fmt.Fprintf(tw, "  %s %s\t+%d -%d%s\n", genMarks[f.Status], printable(f.Path), f.Added, f.Removed, note)
+	}
+	_ = tw.Flush()
+	for _, f := range d.Files {
+		if f.Diff != "" {
+			b.WriteString("\n")
+			b.WriteString(f.Diff)
+		}
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// renderTrace writes where a generated line comes from: the element and
+// each enclosing one, with its file and line; or, for a whole file, each
+// run of lines.
+func renderTrace(w io.Writer, d core.TraceOut) error {
+	var b strings.Builder
+	if d.Line > 0 {
+		fmt.Fprintf(&b, "%s:%d  %s\n", printable(d.File), d.Line, printable(strings.TrimSpace(d.Text)))
+	}
+	for i, s := range d.Sources {
+		fmt.Fprintf(&b, "%s%s  %s\n", strings.Repeat("  ", i+1), printable(s.Label), sourceAt(s.File, s.Line))
+	}
+	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	for _, r := range d.Ranges {
+		_, _ = fmt.Fprintf(tw, "%d-%d\t%s\t%s\n", r.From, r.To, printable(r.Label), sourceAt(r.File, r.Line))
+	}
+	_ = tw.Flush()
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func sourceAt(file string, line int) string {
+	if line > 0 {
+		return fmt.Sprintf("%s:%d", printable(file), line)
+	}
+	return printable(file)
 }
 
 // renderChanges writes a summary line, any extra sections, the files a
@@ -555,7 +621,7 @@ func renderCatalog(w io.Writer, c core.Catalog) error {
 	case op.ReadOnly:
 		b.WriteString("  Read-only.\n")
 	case op.Destructive:
-		b.WriteString("  Destructive: needs --yes.\n")
+		b.WriteString("  Destructive: its removals (and overwrites of hand edits) need --yes.\n")
 	}
 	if len(op.Flags) > 0 {
 		b.WriteString("\nFlags:\n")

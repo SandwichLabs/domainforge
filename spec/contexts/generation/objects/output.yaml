@@ -1,22 +1,30 @@
 name: Output
 kind: entity
 aggregate: Target
-description: A generated file under gen/, read-only.
+description: A generated file, read-only, listed in gen/.manifest with its target and the SHA-256 of the bytes written.
 fields:
   - name: path
     type: string
     identity: true
+    description: relative to the project root, e.g. gen/schemas/Order.json
   - name: sha256
     type: string
     required: true
-  - name: traces
-    type: list Trace
+    description: the hash recorded when it was written; bytes that no longer match were edited by hand
+    pattern: ^[0-9a-f]{64}$
+  - name: status
+    type: string
+    description: 'what a run does to it: + ~ = -'
+    enum: [new, changed, unchanged, removed]
+  - name: edited
+    type: boolean
+    description: replacing or removing it loses bytes the generators did not write
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/generation/Output#01M7NJCZBB4S8AM09VPHXFFH77
   fields:
     path: df://dev.sandwichlabs.domainforge/generation/Output/path#01M7NJCZBB3ECJN95YQJ2F95K4
     sha256: df://dev.sandwichlabs.domainforge/generation/Output/sha256#01M7NJCZBB2MWW0N2ENH9BZNAC
-    traces: df://dev.sandwichlabs.domainforge/generation/Output/traces#01M7NJCZBBXWHB38R2W9T0F1YX
+    status: df://dev.sandwichlabs.domainforge/generation/Output/status#01M7P0DK65DA30GR459WNVQZAW
+    edited: df://dev.sandwichlabs.domainforge/generation/Output/edited#01M7P0DK6544JRJXGYJEGKQ0MS
   refs:
     Target: df://dev.sandwichlabs.domainforge/generation/Target#01M7NJCZBBZV64N956JNBGXYZM
-    Trace: df://dev.sandwichlabs.domainforge/generation/Trace#01M7NJCZBB2VM7SPK5KZKEX0V5

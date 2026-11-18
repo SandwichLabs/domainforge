@@ -1,0 +1,358 @@
+package gen
+
+import (
+	"fmt"
+	"net/url"
+	"path"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// Target names.
+const (
+	TargetOpenAPI    = "openapi"
+	TargetJSONSchema = "jsonschema"
+)
+
+// ManifestFile records every file the generators wrote, with its hash, so a
+// run knows which files it owns (and may replace or remove) and which were
+// edited by hand since.
+const ManifestFile = "gen/.manifest"
+
+// Setting is one setting a target takes.
+type Setting struct {
+	Key    string
+	Doc    string
+	Values []string // the values it may take; nil: free text, checked by check
+	// def is the default, from the project (a URL from its namespace, say).
+	def   func(p *model.Project) string
+	check func(v string) error
+}
+
+// Default is the setting's value when nothing sets it.
+func (s Setting) Default(p *model.Project) string { return s.def(p) }
+
+func fixed(v string) func(*model.Project) string { return func(*model.Project) string { return v } }
+
+// Target is one generator: what it is called, where it writes by default,
+// and its settings. AsyncAPI and docs targets are added here.
+type Target struct {
+	Name          string
+	Summary       string
+	DefaultOutput string
+	// Dir is set when the output is a directory of files (one per object)
+	// rather than one file.
+	Dir      bool
+	Settings []Setting
+	generate func(g *generator, cfg *Config) []*File
+}
+
+// Targets lists every target, in the order they run.
+func Targets() []*Target {
+	return []*Target{
+		{
+			Name: TargetOpenAPI, Summary: "OpenAPI 3.1: schemas, and paths for every aggregate root",
+			DefaultOutput: "gen/openapi.yaml",
+			Settings: append([]Setting{
+				{Key: "version", Doc: "the OpenAPI version written in openapi:", Values: []string{"3.1.0", "3.1.1"}, def: fixed("3.1.0")},
+				{Key: "api_version", Doc: "info.version: the API's own version", def: fixed("0.1.0"), check: checkText},
+				{Key: "server", Doc: "servers[0].url (default https:// and the namespace reversed: checkout.example.com)", def: defaultServer, check: checkURL},
+				{Key: "path_style", Doc: "how path segments are written: kebab (order-lines) or snake (order_lines)", Values: []string{"kebab", "snake"}, def: fixed("kebab")},
+				{Key: "errors", Doc: "error responses: problem, RFC 9457 problem details as application/problem+json", Values: []string{"problem"}, def: fixed("problem")},
+				{Key: "pagination", Doc: "how list operations page: cursor (cursor, limit; next_cursor) or offset (offset, limit; total)", Values: []string{"cursor", "offset"}, def: fixed("cursor")},
+				{Key: "transitions", Doc: "how lifecycle transitions are exposed: actions (POST /orders/{id}/<event>) or patch (PATCH the status field)", Values: []string{"actions", "patch"}, def: fixed("actions")},
+			}, schemaSettings...),
+			generate: genOpenAPI,
+		},
+		{
+			Name: TargetJSONSchema, Summary: "JSON Schema 2020-12: one file per object",
+			DefaultOutput: "gen/schemas", Dir: true,
+			Settings: append([]Setting{
+				{Key: "base_uri", Doc: "the $id of each schema is this followed by its file name (default https:// and the namespace reversed, then /schemas/)", def: defaultBaseURI, check: checkBaseURI},
+			}, schemaSettings...),
+			generate: genJSONSchema,
+		},
+	}
+}
+
+// schemaSettings shape the schemas both targets write.
+var schemaSettings = []Setting{
+	{Key: "ids", Doc: "identity schemas (identity fields, ref fields, {id} parameters): model (from the identity field's type), uuid, ulid or opaque (a string)", Values: []string{"model", "uuid", "ulid", "opaque"}, def: fixed("model")},
+	{Key: "decimal", Doc: "decimal fields: number (format decimal) or string (format decimal, with a pattern; min and max then cannot be expressed)", Values: []string{"number", "string"}, def: fixed("number")},
+}
+
+// TargetNamed returns the target called name, or nil.
+func TargetNamed(name string) *Target {
+	for _, t := range Targets() {
+		if t.Name == name {
+			return t
+		}
+	}
+	return nil
+}
+
+// TargetNames lists the targets' names.
+func TargetNames() []string {
+	var out []string
+	for _, t := range Targets() {
+		out = append(out, t.Name)
+	}
+	return out
+}
+
+// Sources of a resolved value.
+const (
+	FromDefault = "default"
+	FromProject = "project" // domainforge.yaml gen:
+	FromFlag    = "flag"    // this run's options
+)
+
+// Value is a resolved setting.
+type Value struct {
+	Key    string `json:"key" jsonschema:"the setting"`
+	Value  string `json:"value" jsonschema:"its value for this run"`
+	Source string `json:"source" jsonschema:"where it came from: default, project (domainforge.yaml gen:) or flag (this run)"`
+}
+
+// Config is a target as configured for one run.
+type Config struct {
+	Target       *Target
+	Enabled      bool
+	Output       string
+	OutputSource string
+	Settings     []Value
+	values       map[string]string
+}
+
+// Get returns a setting's value.
+func (c *Config) Get(key string) string { return c.values[key] }
+
+// Override is what one run sets for a target, over domainforge.yaml.
+type Override struct {
+	Output string
+	Set    map[string]string
+}
+
+// Codes of the generators (docs/contract.md).
+const (
+	CodeBadConfig     = "gen.bad_config"     // a gen: entry or a run option that is not valid (exit 2)
+	CodeUnknownTarget = "gen.unknown_target" // no such target (exit 2)
+)
+
+// Resolve configures every target from the defaults, p's gen: section and
+// the run's overrides, and checks the result: known targets and settings,
+// values in their vocabularies, and output paths that stay inside the
+// project, away from its model files and from each other. Problems are a
+// *contract.Error, exit 2.
+func Resolve(p *model.Project, overrides map[string]Override) ([]*Config, error) {
+	r := &resolver{p: p}
+	byName := map[string]*model.GenTarget{}
+	for _, t := range p.Gen {
+		byName[t.Name] = t
+		if TargetNamed(t.Name) == nil {
+			r.bad(CodeUnknownTarget, posLoc(t.Pos), fmt.Sprintf("gen: has an entry for %q, which is not a target; targets: %s",
+				t.Name, strings.Join(TargetNames(), ", ")))
+		}
+	}
+	for name := range overrides {
+		if TargetNamed(name) == nil {
+			r.bad(CodeUnknownTarget, "", fmt.Sprintf("there is no target %q; targets: %s", name, strings.Join(TargetNames(), ", ")))
+		}
+	}
+	var out []*Config
+	for _, t := range Targets() {
+		out = append(out, r.target(t, byName[t.Name], overrides[t.Name]))
+	}
+	if len(r.probs) == 0 {
+		r.probs = append(r.probs, overlaps(out)...)
+	}
+	if len(r.probs) > 0 {
+		return nil, &contract.Error{Exit: contract.ExitUsage, Problems: r.probs}
+	}
+	return out, nil
+}
+
+type resolver struct {
+	p     *model.Project
+	probs []contract.Problem
+}
+
+func (r *resolver) bad(code, loc, msg string) {
+	r.probs = append(r.probs, contract.Problem{Code: code, Severity: contract.SeverityError, Message: msg, Location: loc,
+		Hint: "domainforge gen targets"})
+}
+
+// target configures one target: its gen: entry (pt, nil when none) over
+// the defaults, and the run's override over both.
+func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
+	cfg := &Config{Target: t, Enabled: true, Output: t.DefaultOutput, OutputSource: FromDefault, values: map[string]string{}}
+	loc := ""
+	project := map[string]string{}
+	if pt != nil {
+		loc, project = posLoc(pt.Pos), pt.Settings
+		if pt.Enabled != nil {
+			cfg.Enabled = *pt.Enabled
+		}
+		if pt.Output != "" {
+			cfg.Output, cfg.OutputSource = pt.Output, FromProject
+		}
+	}
+	if ov.Output != "" {
+		cfg.Output, cfg.OutputSource = ov.Output, FromFlag
+	}
+	if msg := checkOutput(cfg.Output, t.Dir); msg != "" {
+		r.bad(CodeBadConfig, locFor(cfg.OutputSource, loc), fmt.Sprintf("%s output %q %s", t.Name, cfg.Output, msg))
+	}
+	for _, s := range t.Settings {
+		v, src := s.Default(r.p), FromDefault
+		if pv, ok := project[s.Key]; ok {
+			v, src = pv, FromProject
+		}
+		if fv, ok := ov.Set[s.Key]; ok {
+			v, src = fv, FromFlag
+		}
+		if msg := checkSetting(s, v); msg != "" {
+			r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s setting %s %s", t.Name, s.Key, msg))
+		}
+		cfg.values[s.Key] = v
+		cfg.Settings = append(cfg.Settings, Value{Key: s.Key, Value: v, Source: src})
+	}
+	r.unknownKeys(t, project, FromProject, loc)
+	r.unknownKeys(t, ov.Set, FromFlag, loc)
+	return cfg
+}
+
+// unknownKeys refuses settings t does not have.
+func (r *resolver) unknownKeys(t *Target, set map[string]string, src, loc string) {
+	var keys []string
+	for k := range set {
+		if !slices.ContainsFunc(t.Settings, func(s Setting) bool { return s.Key == k }) {
+			keys = append(keys, k)
+		}
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s has no setting %q; its settings: %s", t.Name, k, settingKeys(t)))
+	}
+}
+
+func settingKeys(t *Target) string {
+	var ks []string
+	for _, s := range t.Settings {
+		ks = append(ks, s.Key)
+	}
+	return strings.Join(ks, ", ")
+}
+
+func posLoc(pos model.Pos) string {
+	if pos.Line > 0 {
+		return pos.File + ":" + strconv.Itoa(pos.Line)
+	}
+	return pos.File
+}
+
+func locFor(src, loc string) string {
+	if src == FromProject {
+		return loc
+	}
+	return ""
+}
+
+func checkSetting(s Setting, v string) string {
+	if s.Values != nil {
+		if !slices.Contains(s.Values, v) {
+			return fmt.Sprintf("is %q, not one of %s", v, strings.Join(s.Values, ", "))
+		}
+		return ""
+	}
+	if s.check != nil {
+		if err := s.check(v); err != nil {
+			return fmt.Sprintf("is %q: %v", v, err)
+		}
+	}
+	return ""
+}
+
+// checkOutput keeps an output path inside the project and away from its
+// model files: domainforge.yaml comes with whatever repository was cloned,
+// so its gen: section must not be able to point a write anywhere else.
+func checkOutput(p string, dir bool) string {
+	switch {
+	case p == "":
+		return "is empty"
+	case strings.Contains(p, `\`) || strings.HasPrefix(p, "/") || (len(p) > 1 && p[1] == ':'):
+		return "must be a relative, slash-separated path"
+	case path.Clean(p) != p || p == "." || p == ".." || strings.HasPrefix(p, "../"):
+		return "must be a clean path inside the project (no .., no trailing /)"
+	case p == model.ProjectFile || p == model.GlossaryFile || p == model.RequirementsFile ||
+		p == model.ContextsDir || strings.HasPrefix(p, model.ContextsDir+"/") ||
+		p == ManifestFile:
+		return "would overwrite the model or the generators' manifest"
+	case slices.ContainsFunc(strings.Split(p, "/"), func(seg string) bool { return strings.HasPrefix(seg, ".") }):
+		return "must not be or be in a hidden file or directory"
+	case !dir && !slices.Contains([]string{".yaml", ".yml", ".json"}, path.Ext(p)):
+		return "must end in .yaml, .yml or .json"
+	}
+	return ""
+}
+
+// overlaps refuses two targets writing into one place: a file inside
+// another target's directory, or two targets with the same output.
+func overlaps(cfgs []*Config) []contract.Problem {
+	var out []contract.Problem
+	for i, a := range cfgs {
+		for _, b := range cfgs[i+1:] {
+			inside := func(x, y *Config) bool { return y.Target.Dir && strings.HasPrefix(x.Output, y.Output+"/") }
+			if a.Output == b.Output || inside(a, b) || inside(b, a) {
+				out = append(out, contract.Problem{Code: CodeBadConfig, Severity: contract.SeverityError,
+					Message: fmt.Sprintf("the %s output %q and the %s output %q overlap; give each its own place",
+						a.Target.Name, a.Output, b.Target.Name, b.Output),
+					Hint: "domainforge gen targets"})
+			}
+		}
+	}
+	return out
+}
+
+func checkText(v string) error {
+	switch {
+	case strings.TrimSpace(v) == "":
+		return fmt.Errorf("it is empty")
+	case len(v) > 64:
+		return fmt.Errorf("it is longer than 64 characters")
+	case strings.ContainsFunc(v, func(r rune) bool { return r < ' ' || r == 0x7f }):
+		return fmt.Errorf("it has control characters")
+	}
+	return nil
+}
+
+func checkURL(v string) error {
+	u, err := url.Parse(v)
+	if err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil ||
+		u.RawQuery != "" || u.Fragment != "" || strings.HasSuffix(v, "/") {
+		return fmt.Errorf("give an http(s) URL with a host, no query, no user and no trailing /")
+	}
+	return nil
+}
+
+func checkBaseURI(v string) error {
+	if !strings.HasSuffix(v, "/") {
+		return fmt.Errorf("give an http(s) URL ending in /")
+	}
+	return checkURL(strings.TrimSuffix(v, "/"))
+}
+
+// host is the namespace as a host name: com.example.checkout is
+// checkout.example.com.
+func host(p *model.Project) string {
+	parts := strings.Split(strings.ToLower(p.Namespace), ".")
+	slices.Reverse(parts)
+	return strings.Join(parts, ".")
+}
+
+func defaultServer(p *model.Project) string  { return "https://" + host(p) }
+func defaultBaseURI(p *model.Project) string { return "https://" + host(p) + "/schemas/" }

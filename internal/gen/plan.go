@@ -1,0 +1,332 @@
+package gen
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io/fs"
+	"path"
+	"slices"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// A run compares what the targets generate with what the project holds:
+//
+//   - gen/.manifest lists every file the generators wrote, with its target
+//     and the SHA-256 of the bytes written. It is how a run knows a file is
+//     its own: only files it lists are ever replaced without asking, or
+//     removed.
+//   - A listed file whose bytes no longer match its hash was edited by
+//     hand; a file at a generated path that the manifest does not list is
+//     someone else's. Replacing or removing either needs confirmation
+//     (gen.overwrites_edit, gen.not_generated).
+//   - A listed file of a target that runs, which the target no longer
+//     generates (an object removed or renamed), is removed.
+//
+// The manifest is written last, after every file, so a run that fails
+// part way is simply run again.
+
+// Manifest is gen/.manifest.
+type Manifest struct {
+	GeneratedBy string          `json:"generated_by"`
+	Model       string          `json:"model"`
+	Files       []ManifestEntry `json:"files"`
+}
+
+// ManifestEntry is one generated file.
+type ManifestEntry struct {
+	Path   string `json:"path"`
+	Target string `json:"target"`
+	SHA256 string `json:"sha256"`
+}
+
+// File statuses: the TUI's + ~ = −.
+const (
+	StatusNew       = "new"
+	StatusChanged   = "changed"
+	StatusUnchanged = "unchanged"
+	StatusRemoved   = "removed"
+)
+
+// Codes of a run's comparison with the project.
+const (
+	CodeOverwritesEdit = "gen.overwrites_edit" // a generated file was edited by hand since; replacing or removing it needs confirmation
+	CodeNotGenerated   = "gen.not_generated"   // a file at a generated path that the generators did not write
+	CodeBadManifest    = "gen.bad_manifest"    // gen/.manifest does not read; every existing file counts as not generated
+)
+
+// Planned is one file a run would write, keep or remove.
+type Planned struct {
+	Path   string
+	Target string // empty for the manifest
+	Status string
+	// Edited is set when replacing or removing the file loses bytes the
+	// generators did not write: a hand edit, or a file that is not theirs.
+	Edited bool
+	Old    []byte // nil: no such file
+	New    []byte // nil: removed
+}
+
+// Plan is a run: every file of the targets that ran, the manifest last.
+type Plan struct {
+	Files []Planned
+	// Problems are gen.overwrites_edit, gen.not_generated and
+	// gen.bad_manifest: what needs confirmation, and why.
+	Problems []contract.Problem
+}
+
+// NeedsConfirmation reports whether the plan replaces or removes a file
+// the generators did not write as it is now.
+func (pl *Plan) NeedsConfirmation() bool {
+	return slices.ContainsFunc(pl.Files, func(f Planned) bool { return f.Edited && f.Status != StatusUnchanged })
+}
+
+// PlanRun compares out (the files of the targets named in ran) with fsys.
+func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, error) {
+	pl := &Plan{}
+	old, oldBytes, err := readManifest(fsys)
+	if err != nil {
+		return nil, err
+	}
+	if old == nil && oldBytes != nil {
+		pl.Problems = append(pl.Problems, contract.Problem{
+			Code: CodeBadManifest, Severity: contract.SeverityWarning, Location: ManifestFile,
+			Message: ManifestFile + " does not read as a generators' manifest, so no existing file counts as generated; replacing any needs confirmation",
+		})
+		old = &Manifest{}
+	}
+	if old == nil {
+		old = &Manifest{}
+	}
+	listed := map[string]ManifestEntry{}
+	for _, e := range old.Files {
+		listed[e.Path] = e
+	}
+	next := &Manifest{GeneratedBy: "domainforge", Model: model.URIScheme + p.Namespace, Files: []ManifestEntry{}}
+	for _, e := range old.Files {
+		if !slices.Contains(ran, e.Target) {
+			next.Files = append(next.Files, e)
+		}
+	}
+	generated := map[string]bool{}
+	for _, f := range out.Files {
+		if !slices.Contains(ran, f.Target) {
+			continue
+		}
+		generated[f.Path] = true
+		cur, err := readOptional(fsys, f.Path)
+		if err != nil {
+			return nil, err
+		}
+		pf := Planned{Path: f.Path, Target: f.Target, Old: cur, New: f.Data}
+		e, mine := listed[f.Path]
+		switch {
+		case cur == nil:
+			pf.Status = StatusNew
+		case bytes.Equal(cur, f.Data):
+			pf.Status = StatusUnchanged
+		case mine && e.SHA256 == hashOf(cur):
+			pf.Status = StatusChanged
+		case mine:
+			pf.Status, pf.Edited = StatusChanged, true
+			pl.Problems = append(pl.Problems, editedProblem(f.Path, "replacing it"))
+		default:
+			pf.Status, pf.Edited = StatusChanged, true
+			pl.Problems = append(pl.Problems, foreignProblem(f.Path))
+		}
+		pl.Files = append(pl.Files, pf)
+		next.Files = append(next.Files, ManifestEntry{Path: f.Path, Target: f.Target, SHA256: hashOf(f.Data)})
+	}
+	for _, e := range old.Files {
+		if !slices.Contains(ran, e.Target) || generated[e.Path] {
+			continue
+		}
+		if !writesTo(out.Configs, e) {
+			// Not where its target writes now (an output moved, or a
+			// one-off --output): left alone, and still listed.
+			next.Files = append(next.Files, e)
+			continue
+		}
+		cur, err := readOptional(fsys, e.Path)
+		if err != nil {
+			return nil, err
+		}
+		if cur == nil {
+			continue // already gone: it just leaves the manifest
+		}
+		pf := Planned{Path: e.Path, Target: e.Target, Status: StatusRemoved, Old: cur}
+		if hashOf(cur) != e.SHA256 {
+			pf.Edited = true
+			pl.Problems = append(pl.Problems, editedProblem(e.Path, "removing it (the model no longer generates it)"))
+		}
+		pl.Files = append(pl.Files, pf)
+	}
+	slices.SortFunc(next.Files, func(a, b ManifestEntry) int { return strings.Compare(a.Path, b.Path) })
+	slices.SortFunc(pl.Files, func(a, b Planned) int { return strings.Compare(a.Path, b.Path) })
+	data, err := json.MarshalIndent(next, "", "  ")
+	if err != nil {
+		return nil, fmt.Errorf("encode the manifest: %w", err)
+	}
+	data = append(data, '\n')
+	mf := Planned{Path: ManifestFile, Old: oldBytes, New: data, Status: StatusUnchanged}
+	switch {
+	case oldBytes == nil:
+		mf.Status = StatusNew
+	case !bytes.Equal(oldBytes, data):
+		mf.Status = StatusChanged
+	}
+	pl.Files = append(pl.Files, mf)
+	return pl, nil
+}
+
+// writesTo reports whether e's path is one its target writes now: its
+// output file, or a .json file directly in its output directory.
+func writesTo(cfgs []*Config, e ManifestEntry) bool {
+	for _, c := range cfgs {
+		if c.Target.Name != e.Target {
+			continue
+		}
+		if c.Target.Dir {
+			return path.Dir(e.Path) == c.Output && path.Ext(e.Path) == ".json"
+		}
+		return e.Path == c.Output
+	}
+	return false
+}
+
+func editedProblem(p, doing string) contract.Problem {
+	return contract.Problem{
+		Code: CodeOverwritesEdit, Severity: contract.SeverityWarning, Location: p,
+		Message: p + " was edited by hand since it was generated; " + doing + " loses those edits. Put the change in the model instead",
+	}
+}
+
+func foreignProblem(p string) contract.Problem {
+	return contract.Problem{
+		Code: CodeNotGenerated, Severity: contract.SeverityWarning, Location: p,
+		Message: p + " is not a file the generators wrote (" + ManifestFile + " does not list it); generating replaces it",
+	}
+}
+
+// readManifest reads gen/.manifest: nil and nil bytes when there is none;
+// nil with the bytes when it does not read.
+func readManifest(fsys fs.FS) (*Manifest, []byte, error) {
+	data, err := readOptional(fsys, ManifestFile)
+	if err != nil || data == nil {
+		return nil, nil, err
+	}
+	var m Manifest
+	dec := json.NewDecoder(bytes.NewReader(data))
+	dec.DisallowUnknownFields()
+	if err := dec.Decode(&m); err != nil || m.GeneratedBy != "domainforge" {
+		return nil, data, nil
+	}
+	// The manifest comes with whatever repository was cloned: every path
+	// must be one a target could write (inside the project, never a model
+	// file), so a hostile one cannot make a run remove anything else.
+	for _, e := range m.Files {
+		if TargetNamed(e.Target) == nil || len(e.SHA256) != 64 || checkOutput(e.Path, false) != "" {
+			return nil, data, nil
+		}
+	}
+	return &m, data, nil
+}
+
+// ReadManifest reads the manifest for a summary: nil when there is none or
+// it does not read.
+func ReadManifest(fsys fs.FS) *Manifest {
+	m, _, _ := readManifest(fsys)
+	return m
+}
+
+func readOptional(fsys fs.FS, name string) ([]byte, error) {
+	data, err := fs.ReadFile(fsys, name)
+	switch {
+	case errors.Is(err, fs.ErrNotExist):
+		return nil, nil
+	case err != nil:
+		return nil, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable, fmt.Sprintf("cannot read %s: %v", name, err), "")
+	case data == nil:
+		data = []byte{}
+	}
+	return data, nil
+}
+
+func hashOf(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:])
+}
+
+// Hash is a short fingerprint of a target's files in a manifest: what it
+// last generated. Empty when the manifest lists none.
+func (m *Manifest) Hash(target string) string {
+	if m == nil {
+		return ""
+	}
+	h := sha256.New()
+	n := 0
+	for _, e := range m.Files {
+		if e.Target == target {
+			fmt.Fprintf(h, "%s %s\n", e.SHA256, e.Path)
+			n++
+		}
+	}
+	if n == 0 {
+		return ""
+	}
+	return hex.EncodeToString(h.Sum(nil))[:12]
+}
+
+// Apply writes a plan: every new or changed file (to a temporary file
+// renamed over it), then removals, then the manifest.
+func Apply(fsys model.FS, pl *Plan) error {
+	var manifest *Planned
+	for i := range pl.Files {
+		f := &pl.Files[i]
+		if f.Path == ManifestFile {
+			manifest = f
+			continue
+		}
+		if f.Status == StatusNew || f.Status == StatusChanged {
+			if err := writeAtomic(fsys, f.Path, f.New); err != nil {
+				return err
+			}
+		}
+	}
+	for _, f := range pl.Files {
+		if f.Status == StatusRemoved {
+			if err := fsys.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return writeFailed(f.Path, err)
+			}
+		}
+	}
+	if manifest != nil && manifest.Status != StatusUnchanged {
+		return writeAtomic(fsys, manifest.Path, manifest.New)
+	}
+	return nil
+}
+
+func writeAtomic(fsys model.FS, name string, data []byte) error {
+	tmp := path.Join(path.Dir(name), "."+path.Base(name)+".tmp")
+	if err := fsys.WriteFile(tmp, data); err != nil {
+		return writeFailed(name, err)
+	}
+	if err := fsys.Rename(tmp, name); err != nil {
+		_ = fsys.Remove(tmp)
+		return writeFailed(name, err)
+	}
+	return nil
+}
+
+func writeFailed(name string, err error) error {
+	return &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
+		Code: model.CodeWriteFailed, Severity: contract.SeverityError, Location: name,
+		Message: fmt.Sprintf("cannot write %s: %v", name, err),
+	}}}
+}

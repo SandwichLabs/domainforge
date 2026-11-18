@@ -1,0 +1,66 @@
+{
+  "generated_by": "domainforge",
+  "model": "df://com.example.checkout",
+  "files": [
+    {
+      "path": "gen/openapi.yaml",
+      "target": "openapi",
+      "sha256": "bb0c69a1e2318c2c689b982b98e1a4f8af426749fdac237a4a5dfb198f4a259f"
+    },
+    {
+      "path": "gen/schemas/Customer.json",
+      "target": "jsonschema",
+      "sha256": "14a588cf44b1175369a88ba69b3807799774d6689296d1ee97aae114d3565b02"
+    },
+    {
+      "path": "gen/schemas/Money.json",
+      "target": "jsonschema",
+      "sha256": "f03a052b08d3aa3e64ea5a21d413f8a193ac24343ac73c8f7fcffc0008a34a54"
+    },
+    {
+      "path": "gen/schemas/Order.json",
+      "target": "jsonschema",
+      "sha256": "8a94ed15a2f3ce44fcf37f6ed2f8db3cbd56ea29574f681639628c325958523a"
+    },
+    {
+      "path": "gen/schemas/OrderCancelled.json",
+      "target": "jsonschema",
+      "sha256": "dc6fabce2101f01123843d1472c67cde83ea9c8dacb81a0eda4852d3583599d6"
+    },
+    {
+      "path": "gen/schemas/OrderDelivered.json",
+      "target": "jsonschema",
+      "sha256": "d003d44052379aac9d26e0a9c1930852944f6017ed8427796087622a7f53a540"
+    },
+    {
+      "path": "gen/schemas/OrderLine.json",
+      "target": "jsonschema",
+      "sha256": "b4d210df928760555f2c6346b9c41c684bb77a2be280c865d9a4aae0ff026f18"
+    },
+    {
+      "path": "gen/schemas/OrderPlaced.json",
+      "target": "jsonschema",
+      "sha256": "6b5b1781609f31cb2b0dc3ffb5c3cc7ac653daec2426d8c8414382fcb7532f55"
+    },
+    {
+      "path": "gen/schemas/OrderRefunded.json",
+      "target": "jsonschema",
+      "sha256": "bdef155d91cee5e68306e056f7a7b6024bc659ebe44b4986a78317379b86681f"
+    },
+    {
+      "path": "gen/schemas/OrderShipped.json",
+      "target": "jsonschema",
+      "sha256": "2748286740b3aee0e20c652371c6eecf937861c6ad9bf9a0f4ca629f5ab08b11"
+    },
+    {
+      "path": "gen/schemas/Payment.json",
+      "target": "jsonschema",
+      "sha256": "3641249142d1b51fd95de8fe2ef218481f1d1e05d8824cd653153743cbb2d8e2"
+    },
+    {
+      "path": "gen/schemas/PaymentReceived.json",
+      "target": "jsonschema",
+      "sha256": "61aaaca88ea19433bc9dc90cfdbd1bd96db3b9c0e3ab99558c74b43f887bdf59"
+    }
+  ]
+}

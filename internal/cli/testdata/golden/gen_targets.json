@@ -1,0 +1,100 @@
+{
+  "ok": true,
+  "data": {
+    "targets": [
+      {
+        "name": "openapi",
+        "summary": "OpenAPI 3.1: schemas, and paths for every aggregate root",
+        "enabled": true,
+        "output": "gen/openapi.yaml",
+        "output_source": "default",
+        "dir": false,
+        "settings": [
+          {
+            "key": "version",
+            "value": "3.1.0",
+            "source": "default"
+          },
+          {
+            "key": "api_version",
+            "value": "0.1.0",
+            "source": "default"
+          },
+          {
+            "key": "server",
+            "value": "https://checkout.example.com",
+            "source": "default"
+          },
+          {
+            "key": "path_style",
+            "value": "kebab",
+            "source": "default"
+          },
+          {
+            "key": "errors",
+            "value": "problem",
+            "source": "default"
+          },
+          {
+            "key": "pagination",
+            "value": "cursor",
+            "source": "default"
+          },
+          {
+            "key": "transitions",
+            "value": "actions",
+            "source": "default"
+          },
+          {
+            "key": "ids",
+            "value": "model",
+            "source": "default"
+          },
+          {
+            "key": "decimal",
+            "value": "number",
+            "source": "default"
+          }
+        ],
+        "state": "up_to_date",
+        "files": 1,
+        "changes": 0,
+        "hash": "f0c09957b1ec"
+      },
+      {
+        "name": "jsonschema",
+        "summary": "JSON Schema 2020-12: one file per object",
+        "enabled": true,
+        "output": "gen/schemas",
+        "output_source": "default",
+        "dir": true,
+        "settings": [
+          {
+            "key": "base_uri",
+            "value": "https://checkout.example.com/schemas/",
+            "source": "default"
+          },
+          {
+            "key": "ids",
+            "value": "model",
+            "source": "default"
+          },
+          {
+            "key": "decimal",
+            "value": "number",
+            "source": "default"
+          }
+        ],
+        "state": "up_to_date",
+        "files": 11,
+        "changes": 0,
+        "hash": "087136c44acb"
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge gen diff",
+    "domainforge gen all"
+  ]
+}

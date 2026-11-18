@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io/fs"
 	"path"
+	"slices"
 	"strings"
 
 	"go.yaml.in/yaml/v3"
@@ -131,7 +132,51 @@ func decodeProject(d decoder, top map[string]*yaml.Node) *Project {
 		Pos:              Pos{File: d.file, Line: lineOf(pn)},
 	}
 	p.ID = idOf(p.URI)
+	p.Gen = decodeGen(d, top["gen"])
 	return p
+}
+
+// decodeGen reads domainforge.yaml's gen: section: one mapping per target,
+// keyed by its name, with enabled, output and settings. The model checks
+// only the shape; internal/gen knows the targets and their settings.
+func decodeGen(d decoder, n *yaml.Node) []*GenTarget {
+	var out []*GenTarget
+	targets := d.mapping(n, "gen")
+	if len(targets) == 0 {
+		return nil
+	}
+	// In the file's order, so problems are too; then sorted by name.
+	n = deref(n)
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k := n.Content[i]
+		name := k.Value
+		v, ok := targets[name]
+		if !ok || v != n.Content[i+1] {
+			continue // a repeated key, reported by mapping
+		}
+		what := "gen." + name
+		tv := d.mapping(v, what, "enabled", "output", "settings")
+		t := &GenTarget{Name: name, Output: d.str(tv["output"], what+".output"), Pos: Pos{File: d.file, Line: k.Line}}
+		if e := tv["enabled"]; e != nil && !isNull(deref(e)) {
+			b := d.boolean(e, what+".enabled")
+			t.Enabled = &b
+		}
+		if sn := deref(tv["settings"]); sn != nil {
+			sv := d.mapping(sn, what+".settings")
+			for j := 0; j+1 < len(sn.Content); j += 2 {
+				key := sn.Content[j].Value
+				if val, ok := sv[key]; ok && val == sn.Content[j+1] {
+					if t.Settings == nil {
+						t.Settings = map[string]string{}
+					}
+					t.Settings[key] = d.str(val, what+".settings."+key)
+				}
+			}
+		}
+		out = append(out, t)
+	}
+	slices.SortFunc(out, func(a, b *GenTarget) int { return strings.Compare(a.Name, b.Name) })
+	return out
 }
 
 // idOf is a URI's fragment when it is a ULID. Any other fragment counts as

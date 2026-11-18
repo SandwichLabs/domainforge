@@ -127,7 +127,8 @@ func TestParity_BehaviourTools(t *testing.T) {
 }
 
 // The MCP tool list stays small: agents add machines, flows and rules with
-// model_apply, and get only rule_test and machine_simulate besides.
+// model_apply, and get only rule_test and machine_simulate besides; phase 5
+// adds generate and trace (22: the plan's two, which no other tool does).
 func TestMCP_ToolCount(t *testing.T) {
 	var tools []string
 	for _, d := range core.Operations() {
@@ -135,7 +136,7 @@ func TestMCP_ToolCount(t *testing.T) {
 			tools = append(tools, m.Tool)
 		}
 	}
-	assert.LessOrEqual(t, len(tools), 20, strings.Join(tools, ", "))
+	assert.LessOrEqual(t, len(tools), 22, strings.Join(tools, ", "))
 	assert.Contains(t, tools, "rule_test")
 	assert.Contains(t, tools, "machine_simulate")
 }

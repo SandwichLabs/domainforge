@@ -42,7 +42,7 @@ func readTree(t *testing.T, fsys fs.FS) map[string]string {
 	t.Helper()
 	out := map[string]string{}
 	require.NoError(t, fs.WalkDir(fsys, ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || p == "model.yaml" {
+		if err != nil || d.IsDir() || p == "model.yaml" || strings.HasPrefix(p, "gen/") {
 			return err
 		}
 		data, err := fs.ReadFile(fsys, p)

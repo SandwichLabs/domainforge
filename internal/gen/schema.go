@@ -1,0 +1,448 @@
+package gen
+
+import (
+	"fmt"
+	"strconv"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// The JSON Schema mapping, shared by the jsonschema target (one file per
+// object) and the openapi target (components.schemas). The two differ only
+// in how a schema names another (refTo) and in their settings.
+
+// Finding codes (docs/contract.md; the TUI's lint tab lists them).
+const (
+	CodeRuleExtension    = "gen.rule_extension"     // info: a CEL rule or guard is carried as an x-domainforge extension only
+	CodeRuleDocs         = "gen.rule_docs"          // info: a prose rule is only documentation
+	CodeUnresolvedType   = "gen.unresolved_type"    // warning: a field type names no object; its schema accepts anything
+	CodeNoIdentity       = "gen.no_identity"        // warning: an object held by ref, or exposed by path, has no identity field
+	CodeConstraintLost   = "gen.constraint_dropped" // warning: a constraint the chosen mapping cannot express
+	CodePatternDialect   = "gen.pattern_dialect"    // warning: an RE2 pattern construct JSON Schema's ECMA-262 patterns may not read the same
+	CodeLifecycleUnbound = "gen.lifecycle_unbound"  // warning: a machine's status field is not a field of its object
+	CodeUnknownEvent     = "gen.unknown_event"      // warning: a transition's event names no object; it gets no operation
+)
+
+// ULIDPattern is the schema pattern of a ULID (ids: ulid).
+const ULIDPattern = "^[0-9A-HJKMNP-TV-Z]{26}$"
+
+// DecimalPattern is the pattern of a decimal written as a string
+// (decimal: string).
+const DecimalPattern = `^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`
+
+// schemaOpts is one target's mapping choices.
+type schemaOpts struct {
+	ids     string // model, uuid, ulid, opaque
+	decimal string // number, string
+	refTo   func(o *model.Object) string
+}
+
+func optsOf(cfg *Config, refTo func(*model.Object) string) schemaOpts {
+	return schemaOpts{ids: cfg.Get("ids"), decimal: cfg.Get("decimal"), refTo: refTo}
+}
+
+// SchemaOrgIRI writes a schema: CURIE as the schema.org IRI.
+func SchemaOrgIRI(curie string) string {
+	if rest, ok := strings.CutPrefix(curie, "schema:"); ok {
+		return "https://schema.org/" + rest
+	}
+	return curie
+}
+
+// objectSchema is o's schema. A patch schema (a JSON merge patch body) has
+// the same properties, none required, and no extensions.
+func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOpts, patch bool) *Node {
+	src := g.src.object(c, o)
+	n := obj(src)
+	title := o.Name
+	desc := o.Description
+	if patch {
+		title = g.names[o] + " patch"
+		desc = "A JSON merge patch (RFC 7396) of " + o.Name + ": the fields to change, none required."
+	}
+	n.set("title", str(title))
+	if !patch {
+		var docs []string
+		for _, r := range o.Rules {
+			if r.Expression == "" && r.Message != "" {
+				docs = append(docs, r.ID+": "+r.Message)
+				g.find(CodeRuleDocs, contract.SeverityInfo, g.src.rule(c, o, r),
+					fmt.Sprintf("rule %s has no expression: the schemas carry its message as documentation, and code must enforce it", r.ID))
+			}
+		}
+		if len(docs) > 0 {
+			if desc != "" {
+				desc += "\n\n"
+			}
+			desc += "Rules (documentation only):\n- " + strings.Join(docs, "\n- ")
+		}
+	}
+	if desc != "" {
+		n.set("description", str(desc))
+	}
+	n.set("type", str("object"))
+	if o.Schema != "" && !patch {
+		n.set("x-schema-org", str(SchemaOrgIRI(o.Schema)))
+	}
+	props := obj(nil)
+	var required []string
+	for _, f := range o.Fields {
+		props.set(f.Name, g.fieldSchema(c, o, f, opt))
+		if f.Required {
+			required = append(required, f.Name)
+		}
+	}
+	n.set("properties", props)
+	if len(required) > 0 && !patch {
+		n.set("required", strs(required...))
+	}
+	n.set("additionalProperties", boolean(false))
+	if patch {
+		return n
+	}
+	if rules := g.rulesExtension(c, o); rules != nil {
+		n.set("x-domainforge-rules", rules)
+	}
+	if lc := g.lifecycleExtension(c, o); lc != nil {
+		n.set("x-domainforge-lifecycle", lc)
+	}
+	return n
+}
+
+// fieldSchema is a field's schema. A list is an array whose items carry
+// the element's type, format and value constraints; its lengths are the
+// array's minItems and maxItems.
+func (g *generator) fieldSchema(c *model.Context, o *model.Object, f *model.Field, opt schemaOpts) *Node {
+	src := g.src.field(c, o, f)
+	n := obj(src)
+	t, err := model.ParseType(f.Type)
+	if err != nil {
+		if f.Description != "" {
+			n.set("description", str(f.Description))
+		}
+		g.find(CodeUnresolvedType, contract.SeverityWarning, src,
+			fmt.Sprintf("%s.%s has the type %q, which does not parse; its schema accepts any value", o.Name, f.Name, f.Type))
+		return n
+	}
+	if t.List {
+		if f.Description != "" {
+			n.set("description", str(f.Description))
+		}
+		n.set("type", str("array"))
+		item := obj(nil)
+		t.List = false
+		g.valueSchema(item, c, o, f, t, opt, false)
+		n.set("items", item)
+		if f.MinLength != nil {
+			n.set("minItems", integer(int64(*f.MinLength)))
+		}
+		if f.MaxLength != nil {
+			n.set("maxItems", integer(int64(*f.MaxLength)))
+		}
+	} else {
+		if f.Description != "" {
+			n.set("description", str(f.Description))
+		}
+		g.valueSchema(n, c, o, f, t, opt, true)
+	}
+	if f.Schema != "" {
+		n.set("x-schema-org", str(SchemaOrgIRI(f.Schema)))
+	}
+	return n
+}
+
+// valueSchema fills n with the schema of one value of f's type t (not a
+// list). lengths says whether f's min_length and max_length apply to it
+// (they apply to the array instead for a list).
+func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *model.Field, t model.FieldType, opt schemaOpts, lengths bool) {
+	src := g.src.field(c, o, f)
+	switch {
+	case t.Ref:
+		target := g.r.Object(o, t.Target())
+		if target == nil {
+			n.set("type", str("string"))
+			g.find(CodeUnresolvedType, contract.SeverityWarning, src,
+				fmt.Sprintf("%s.%s holds ref %s, which names no object; its schema is a plain string", o.Name, f.Name, t.Target()))
+			return
+		}
+		tc := g.r.ContextOf(target)
+		g.identity(n, tc, target, opt, src)
+		n.set("x-domainforge-ref", str(tc.Name+"."+target.Name))
+		return
+	case t.Primitive == "":
+		target := g.r.Object(o, t.Target())
+		if target == nil || g.names[target] == "" {
+			g.find(CodeUnresolvedType, contract.SeverityWarning, src,
+				fmt.Sprintf("%s.%s has the type %s, which names no object with a schema; its schema accepts any value", o.Name, f.Name, t.Target()))
+			return
+		}
+		n.set("$ref", str(opt.refTo(target)))
+		return
+	}
+	if f.Identity && opt.ids != "model" {
+		g.identity(n, c, o, opt, src)
+	} else {
+		g.primitive(n, t.Primitive, opt)
+	}
+	if f.Format != "" {
+		n.set("format", str(f.Format))
+	}
+	enum := f.Enum
+	if len(enum) == 0 {
+		enum = statusValues(o, f)
+	}
+	if len(enum) > 0 {
+		vals := list(nil)
+		for _, v := range enum {
+			vals.add(enumValue(t.Primitive, v))
+		}
+		n.set("enum", vals)
+	}
+	numeric := t.Primitive == "integer" || t.Primitive == "number" || (t.Primitive == "decimal" && opt.decimal == "number")
+	bound := func(key, name string, v *float64) {
+		switch {
+		case v == nil:
+		case numeric && t.Primitive == "integer" && *v == float64(int64(*v)):
+			n.set(key, integer(int64(*v)))
+		case numeric:
+			n.set(key, number(*v))
+		default:
+			g.find(CodeConstraintLost, contract.SeverityWarning, src,
+				fmt.Sprintf("%s.%s is a decimal written as a string (decimal: string), so its %s cannot be a JSON Schema keyword; it is not enforced",
+					o.Name, f.Name, name))
+		}
+	}
+	bound("minimum", "min", f.Min)
+	bound("maximum", "max", f.Max)
+	if lengths {
+		if f.MinLength != nil {
+			n.set("minLength", integer(int64(*f.MinLength)))
+		}
+		if f.MaxLength != nil {
+			n.set("maxLength", integer(int64(*f.MaxLength)))
+		}
+	}
+	if f.Pattern != "" {
+		n.set("pattern", str(f.Pattern))
+		if re2Only(f.Pattern) {
+			g.find(CodePatternDialect, contract.SeverityWarning, src,
+				fmt.Sprintf("%s.%s's pattern uses RE2 syntax ((?flags), \\A, \\z, \\Q, [[:class:]]) that JSON Schema's ECMA-262 patterns may read differently", o.Name, f.Name))
+		}
+	}
+}
+
+// primitive fills n with a primitive's type and format.
+func (g *generator) primitive(n *Node, prim string, opt schemaOpts) {
+	typ, format := "string", ""
+	switch prim {
+	case "integer":
+		typ = "integer"
+	case "number":
+		typ = "number"
+	case "decimal":
+		format = "decimal"
+		if opt.decimal == "number" {
+			typ = "number"
+		}
+	case "boolean":
+		typ = "boolean"
+	case "date":
+		format = "date"
+	case "datetime":
+		format = "date-time"
+	case "duration":
+		format = "duration"
+	case "uuid":
+		format = "uuid"
+	case "uri":
+		format = "uri"
+	case "email":
+		format = "email"
+	}
+	n.set("type", str(typ))
+	if format != "" {
+		n.set("format", str(format))
+	}
+	if prim == "decimal" && opt.decimal == "string" {
+		n.set("pattern", str(DecimalPattern))
+	}
+}
+
+// identity fills n with the schema of o's identity: its identity field's
+// type (ids: model), or the strategy the target sets.
+func (g *generator) identity(n *Node, c *model.Context, o *model.Object, opt schemaOpts, at *Source) {
+	switch opt.ids {
+	case "uuid":
+		n.set("type", str("string")).set("format", str("uuid"))
+		return
+	case "ulid":
+		n.set("type", str("string")).set("pattern", str(ULIDPattern))
+		return
+	case "opaque":
+		n.set("type", str("string"))
+		return
+	}
+	id := identityField(o)
+	if id == nil {
+		n.set("type", str("string"))
+		g.find(CodeNoIdentity, contract.SeverityWarning, g.src.object(c, o),
+			fmt.Sprintf("%s has no identity field, so its identity (in refs and {id} parameters) is a plain string", o.Name))
+		return
+	}
+	t, err := model.ParseType(id.Type)
+	if err != nil || t.Primitive == "" || t.List {
+		n.set("type", str("string"))
+		return
+	}
+	g.primitive(n, t.Primitive, opt)
+	if id.Format != "" {
+		n.set("format", str(id.Format))
+	}
+}
+
+func identityField(o *model.Object) *model.Field {
+	for _, f := range o.Fields {
+		if f.Identity {
+			return f
+		}
+	}
+	return nil
+}
+
+// statusValues are the values of a machine's status field without an enum:
+// its states' names.
+func statusValues(o *model.Object, f *model.Field) []string {
+	for _, m := range o.Machines {
+		if m.Field == f.Name {
+			var out []string
+			for _, s := range m.States {
+				out = append(out, s.Name)
+			}
+			return out
+		}
+	}
+	return nil
+}
+
+func enumValue(prim, v string) *Node {
+	switch prim {
+	case "integer":
+		if i, err := strconv.ParseInt(v, 10, 64); err == nil {
+			return integer(i)
+		}
+	case "number", "decimal":
+		if f, err := strconv.ParseFloat(v, 64); err == nil {
+			return number(f)
+		}
+	case "boolean":
+		if b, err := strconv.ParseBool(v); err == nil {
+			return boolean(b)
+		}
+	}
+	return str(v)
+}
+
+// re2Only spots RE2 constructs ECMA-262 does not share.
+func re2Only(p string) bool {
+	for _, s := range []string{"(?i", "(?m", "(?s", "(?U", "(?P<", `\A`, `\z`, `\Q`, "[[:"} {
+		if strings.Contains(p, s) {
+			return true
+		}
+	}
+	return false
+}
+
+// rulesExtension is x-domainforge-rules: o's rules with an expression,
+// which JSON Schema cannot express; only aware tools honour them.
+func (g *generator) rulesExtension(c *model.Context, o *model.Object) *Node {
+	var out *Node
+	for _, r := range o.Rules {
+		if r.Expression == "" {
+			continue
+		}
+		src := g.src.rule(c, o, r)
+		sev := r.Severity
+		if sev == "" {
+			sev = "error"
+		}
+		e := obj(src).set("id", str(r.ID)).set("severity", str(sev)).set("expression", str(r.Expression))
+		if r.Message != "" {
+			e.set("message", str(r.Message))
+		}
+		if len(r.Requirements) > 0 {
+			e.set("requirements", strs(r.Requirements...))
+		}
+		if out == nil {
+			out = list(nil)
+		}
+		out.add(e)
+		g.find(CodeRuleExtension, contract.SeverityInfo, src,
+			fmt.Sprintf("rule %s is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it", r.ID))
+	}
+	return out
+}
+
+// lifecycleExtension is x-domainforge-lifecycle: o's machines, with states
+// as the status field's values (its enum's spellings when it has one) and
+// transitions with their events and guards.
+func (g *generator) lifecycleExtension(c *model.Context, o *model.Object) *Node {
+	if len(o.Machines) == 0 {
+		return nil
+	}
+	out := list(nil)
+	for _, m := range o.Machines {
+		msrc := g.src.machine(c, o, m)
+		f := model.FieldNamed(o, m.Field)
+		if f == nil {
+			g.find(CodeLifecycleUnbound, contract.SeverityWarning, msrc,
+				fmt.Sprintf("machine %s is bound to %q, which is not a field of %s; the lifecycle is described but no field carries it", m.Name, m.Field, o.Name))
+		}
+		wire := func(state string) string { return StateValue(f, state) }
+		mn := obj(msrc).set("name", str(m.Name)).set("field", str(m.Field))
+		if m.Description != "" {
+			mn.set("description", str(m.Description))
+		}
+		states := list(nil)
+		for _, s := range m.States {
+			sn := obj(g.src.state(c, o, m, s)).set("name", str(s.Name)).set("value", str(wire(s.Name)))
+			if s.Initial {
+				sn.set("initial", boolean(true))
+			}
+			if s.Terminal {
+				sn.set("terminal", boolean(true))
+			}
+			states.add(sn)
+		}
+		mn.set("states", states)
+		trs := list(nil)
+		for _, t := range m.Transitions {
+			tsrc := g.src.transition(c, o, m, t)
+			tn := obj(tsrc).set("from", str(wire(t.From))).set("to", str(wire(t.To))).set("event", str(t.Event))
+			if t.Guard != "" {
+				tn.set("guard", str(t.Guard))
+				g.find(CodeRuleExtension, contract.SeverityInfo, tsrc,
+					fmt.Sprintf("the guard of %s is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce", t.Key()))
+			}
+			trs.add(tn)
+		}
+		mn.set("transitions", trs)
+		out.add(mn)
+	}
+	return out
+}
+
+// StateValue is how a state is written in its status field: the field's
+// enum value that names it (ignoring case, _ and -), else its name.
+func StateValue(f *model.Field, state string) string {
+	if f != nil {
+		norm := func(s string) string { return strings.ToLower(strings.NewReplacer("_", "", "-", "").Replace(s)) }
+		for _, v := range f.Enum {
+			if norm(v) == norm(state) {
+				return v
+			}
+		}
+	}
+	return state
+}

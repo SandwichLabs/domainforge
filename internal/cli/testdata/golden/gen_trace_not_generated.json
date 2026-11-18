@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "gen.not_found",
+      "severity": "error",
+      "message": "gen/nope.yaml is not a file the generators make from this model",
+      "hint": "domainforge gen targets"
+    }
+  ],
+  "next": []
+}

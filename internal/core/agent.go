@@ -36,7 +36,7 @@ type CatalogOp struct {
 	Tool        *string       `json:"tool" jsonschema:"the MCP tool name; null when the operation is CLI only"`
 	Summary     string        `json:"summary" jsonschema:"what it does"`
 	ReadOnly    bool          `json:"read_only" jsonschema:"true when it never changes state"`
-	Destructive bool          `json:"destructive" jsonschema:"true when it removes model elements; it needs --yes (yes over MCP)"`
+	Destructive bool          `json:"destructive" jsonschema:"true when it removes model elements, or generated files (gen); a removal, or replacing a file edited by hand, needs --yes (yes over MCP)"`
 	Args        []CatalogArg  `json:"args" jsonschema:"positional arguments, in order"`
 	Flags       []CatalogFlag `json:"flags" jsonschema:"the command's own flags"`
 	InputSchema any           `json:"input_schema" jsonschema:"the input's JSON Schema, as MCP tools take it"`

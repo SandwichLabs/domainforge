@@ -1,0 +1,5 @@
+name: Generated
+kind: event
+description: A run wrote the target's files.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/Generated#01M7P0DK656DHPV9QE5ZF5VMAA

@@ -101,6 +101,11 @@ tasks:
     cmds:
       - golangci-lint run ./...
 
+  lint:openapi:
+    desc: "Lint the checkout example's generated OpenAPI with Redocly, a third-party linter (needs node and the network; not in check)"
+    cmds:
+      - npx -y @redocly/cli@2.72.1 lint --config scripts/redocly.yaml examples/checkout/gen/openapi.yaml
+
   tidy:
     desc: Fail if go.mod/go.sum are not tidy
     cmds:

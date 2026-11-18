@@ -69,6 +69,7 @@ Codes in use:
 | Mappings | `schema.wrong_kind` (exit 2: a property for an object, a type for a field), `schema.not_found` (exit 3), `model.schema_unchecked` (a warning: mapped with no database to check against), `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype) |
 | Config | `config.unknown_key`, `config.invalid` (exit 2: `config set` refuses a value `config.Load` would, an `embed.url` that is not an http(s) URL with a host, an `embed.api_key_env` that is not a variable name, and a file it cannot edit safely), `config.unsupported_file` (exit 2: the user file is not `.yaml`/`.yml`), `config.unavailable` (exit 4: no config files on this platform, the browser), `config.unreadable`, `config.write_failed` (exit 4), `config.overridden` (a warning from `config set`: an environment variable or the project file outranks the user file for that key) |
 | Agents | `agent.unknown_operation` (exit 3: `agent describe --op` names nothing), `agent.bad_markers` (exit 5: a file has the `domainforge:begin`/`end` marker lines other than once each, in order), `agent.not_text` (exit 5: the file is not UTF-8 text, e.g. UTF-16) |
+| Generation | `gen.blocked` (exit 1: the model has errors, so a run that writes generates nothing; a warning on a dry run), `gen.bad_config`, `gen.unknown_target` (exit 2: a `gen:` entry in `domainforge.yaml`, `--set` or `--output` that is not valid, located at the target's line), `gen.overwrites_edit` and `gen.not_generated` (warnings: a generated file edited by hand, or a file at a generated path the generators did not write; replacing or removing either needs `yes`, else `confirm.required`, exit 2), `gen.bad_manifest` (warning: `gen/.manifest` does not read), `gen.disabled` (info: `gen all` skipped a disabled target), `gen.not_found` (exit 3: `gen trace` of a file no target generates), `gen.bad_location` (exit 2: not `FILE[:LINE\|#POINTER]`, or past the end), `gen.trace_stale` (warning: the file on disk is not what the model generates now). Findings, what a target cannot express natively: `gen.rule_extension`, `gen.rule_docs` (info), `gen.unresolved_type`, `gen.no_identity`, `gen.constraint_dropped`, `gen.pattern_dialect`, `gen.lifecycle_unbound`, `gen.unknown_event` (warnings). See [project-format.md](project-format.md#generation) |
 | Edit info | `model.pending_fmt` (info: other files await `fmt`; the edit left them alone), `model.normalised` (info: the edit also wrote pending layout changes, listed) |
 
 ## Exit codes
@@ -96,20 +97,31 @@ missing required argument, an unknown property), the tool result is a
 plain-text error with no envelope.
 
 Each tool's annotations carry `readOnlyHint`. `destructiveHint` is set
-(true) only on removals (`model_rm`); other writes leave it unset, since
-`apply`, `rename`, `fmt` and the rest change what is there and are not
-promised to be additive.
+(true) only on removals: `model_rm`, and `generate`, whose writes remove
+the generated files the model no longer makes and, with `yes`, replace
+files edited by hand. Other writes leave it unset, since `apply`, `rename`,
+`fmt` and the rest change what is there and are not promised to be
+additive.
 
-Tools today (20; the plan keeps the list under about 20): `version`,
+Tools today (22; the plan keeps the list to about 20, and phase 5 adds its
+two): `version`,
 `schema_search`, `schema_show`, `schema_tree`, `db_status`, `db_pull`,
 `model_status`, `model_pull`, `project_init`, `validate`, `model_get` (CLI
 `export`), `model_apply` (CLI `apply`), `model_fmt` (CLI `fmt`), `model_rm`
 (CLI `rm`), `model_rename` (CLI `rename`), `schema_map`, `schema_unmap`,
 `schema_suggest`, `rule_test` (CLI `rule test`) and `machine_simulate` (CLI
-`machine simulate`). The last two are read-only and exist because an agent
-cannot run a rule's cases on a payload of its choosing, or step a lifecycle
-through events, with the others; machines, rules and flows themselves are
-added and changed through `model_apply`.
+`machine simulate`), `generate` (CLI `gen diff`) and `trace` (CLI `gen
+trace`). `rule_test` and `machine_simulate` are read-only and exist because
+an agent cannot run a rule's cases on a payload of its choosing, or step a
+lifecycle through events, with the others; machines, rules and flows
+themselves are added and changed through `model_apply`. `generate` is a
+dry run (every file's diff) unless `dry_run` is `false`, and takes the
+`targets` to run (default every enabled one); `trace` takes a `location`
+(`gen/openapi.yaml:42`, `gen/schemas/Order.json#/properties/total`) and
+returns the model element it comes from, then each enclosing one, with the
+project file and line that hold each. The CLI's `gen openapi`, `gen
+jsonschema`, `gen all` (which write by default) and `gen targets` are CLI
+only.
 
 The fine-grained edit commands (`context …`, `object …`, `object field …`,
 `term …`, `req …`, `machine …`, `flow …`, `rule …` but `rule test` and

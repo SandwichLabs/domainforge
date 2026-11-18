@@ -1,7 +1,7 @@
 domainforge rm <ref> [flags]
   Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes
   MCP tool: model_rm
-  Destructive: needs --yes.
+  Destructive: its removals (and overwrites of hand edits) need --yes.
 
 Flags:
   --kind     string  narrow the reference to one kind: context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step

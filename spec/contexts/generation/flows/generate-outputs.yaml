@@ -1,0 +1,22 @@
+name: GenerateOutputs
+description: A developer or an agent generates the API and schemas from the model.
+requirements: [REQ-008]
+steps:
+  - command: Generate
+    actor: Developer or agent
+    aggregate: Target
+    event: Generated
+    policy: When the files are written, the manifest records each one's hash, last.
+    failures:
+      - when: The model has validation errors
+        compensation: Nothing is written (gen.blocked); fix them with validate
+      - when: A generated file was edited by hand
+        compensation: Nothing is written (confirm.required); put the change in the model, or confirm with yes
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/generation/flow:GenerateOutputs#01M7P0DK65HCAT8XKWJE9F5DPX
+  steps:
+    Generate: df://dev.sandwichlabs.domainforge/generation/flow:GenerateOutputs/Generate#01M7P0DK656EB5K64ZWT59PTNQ
+  refs:
+    Target: df://dev.sandwichlabs.domainforge/generation/Target#01M7NJCZBBZV64N956JNBGXYZM
+    Generated: df://dev.sandwichlabs.domainforge/generation/Generated#01M7P0DK656DHPV9QE5ZF5VMAA
+    REQ-008: df://dev.sandwichlabs.domainforge/requirements/REQ-008

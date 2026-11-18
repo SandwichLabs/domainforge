@@ -1,0 +1,9 @@
+# Redocly CLI config for linting generated OpenAPI (task lint:openapi, CI).
+# The recommended ruleset, failing on errors; warnings are reported only.
+extends:
+  - recommended
+rules:
+  # Authentication is not part of the DomainForge model, so the generator
+  # declares no security schemes. Turn this back on once a gen setting can
+  # add them; until then every operation would fail it.
+  security-defined: off

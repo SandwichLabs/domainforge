@@ -10,6 +10,12 @@ func Clone(p *Project) *Project {
 	q := *p
 	q.loaded = maps.Clone(p.loaded)
 	q.notes = slices.Clone(p.notes)
+	q.Gen = slices.Clone(p.Gen)
+	for i, t := range q.Gen {
+		tt := *t
+		tt.Settings = maps.Clone(t.Settings)
+		q.Gen[i] = &tt
+	}
 	q.Contexts = make([]*Context, len(p.Contexts))
 	for i, c := range p.Contexts {
 		cc := *c

@@ -1,0 +1,516 @@
+package core
+
+import (
+	"bytes"
+	"context"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/diff"
+	"github.com/SandwichLabs/domainforge/internal/gen"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// The generators (docs/project-format.md, Generation): gen openapi,
+// jsonschema and all write (CLI); gen diff, which is the MCP tool generate,
+// dry-runs unless told otherwise; gen trace maps a generated line back to
+// the model; gen targets reports each target's configuration and state.
+
+// Codes the gen commands add (docs/contract.md).
+const (
+	CodeGenBlocked    = "gen.blocked"      // the model has errors: nothing is generated (exit 1); a warning on a dry run
+	CodeGenDisabled   = "gen.disabled"     // info: gen all skipped a target its gen: entry disables
+	CodeGenNotFound   = "gen.not_found"    // trace: no target generates that file (exit 3)
+	CodeGenBadPlace   = "gen.bad_location" // trace: not file[:line] or file#pointer, or past the end (exit 2)
+	CodeGenTraceStale = "gen.trace_stale"  // trace: the file on disk is not what the model generates now
+)
+
+// GenFile is one file a run writes, keeps or removes.
+type GenFile struct {
+	Path    string `json:"path" jsonschema:"the file, relative to the project root"`
+	Target  string `json:"target" jsonschema:"the target that generates it; empty for the manifest (gen/.manifest)"`
+	Status  string `json:"status" jsonschema:"new (+), changed (~), unchanged (=) or removed (-: the model no longer generates it)"`
+	Edited  bool   `json:"edited" jsonschema:"true when replacing or removing it loses bytes the generators did not write (a hand edit, or a file that is not theirs); a write then needs yes"`
+	Added   int    `json:"added" jsonschema:"lines added"`
+	Removed int    `json:"removed" jsonschema:"lines removed"`
+	Diff    string `json:"diff,omitempty" jsonschema:"dry runs: the unified diff (a/ old, b/ new, /dev/null for none); empty when unchanged"`
+}
+
+// GenRun is one target as it ran.
+type GenRun struct {
+	Name     string      `json:"name" jsonschema:"the target: openapi or jsonschema"`
+	Output   string      `json:"output" jsonschema:"where it writes: a file (openapi) or a directory (jsonschema)"`
+	Settings []gen.Value `json:"settings" jsonschema:"its settings for this run, each with where it came from"`
+}
+
+// GenTotals counts a run's files by status.
+type GenTotals struct {
+	New       int `json:"new" jsonschema:"files created"`
+	Changed   int `json:"changed" jsonschema:"files replaced"`
+	Unchanged int `json:"unchanged" jsonschema:"files already up to date"`
+	Removed   int `json:"removed" jsonschema:"files removed"`
+}
+
+// GenOut is what a generation returns.
+type GenOut struct {
+	DryRun  bool      `json:"dry_run" jsonschema:"true when nothing was written"`
+	Targets []GenRun  `json:"targets" jsonschema:"the targets that ran"`
+	Files   []GenFile `json:"files" jsonschema:"every file of those targets, and the manifest, in path order"`
+	Totals  GenTotals `json:"totals" jsonschema:"files by status"`
+}
+
+// GenTargetIn is the input to gen openapi and gen jsonschema.
+type GenTargetIn struct {
+	Output string   `json:"output,omitempty" flag:"output" jsonschema:"write here instead (a path in the project; a directory for jsonschema)"`
+	Set    []string `json:"set,omitempty" flag:"set" jsonschema:"a setting for this run, KEY=VALUE (repeat; see gen targets)"`
+	DryRun bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show each file's diff without writing"`
+	Yes    bool     `json:"yes,omitempty" flag:"yes" jsonschema:"replace or remove generated files edited by hand since"`
+}
+
+// GenAllIn is the input to gen all.
+type GenAllIn struct {
+	DryRun bool `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show each file's diff without writing"`
+	Yes    bool `json:"yes,omitempty" flag:"yes" jsonschema:"replace or remove generated files edited by hand since"`
+}
+
+// GenerateIn is the input to gen diff, the MCP tool generate.
+type GenerateIn struct {
+	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema"`
+	DryRun  *bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report each file's diff without writing (the default); false writes"`
+	Yes     bool     `json:"yes,omitempty" flag:"yes" jsonschema:"when writing, replace or remove generated files edited by hand since"`
+}
+
+const genDestructive = true // a run removes the generated files the model no longer makes, and with yes replaces hand edits
+
+// GenOpenapi generates the OpenAPI document.
+func GenOpenapi() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetOpenAPI) }
+
+// GenJsonschema generates one JSON Schema per object.
+func GenJsonschema() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetJSONSchema) }
+
+func genTargetOp(name string) Op[GenTargetIn, GenOut] {
+	t := gen.TargetNamed(name)
+	return Op[GenTargetIn, GenOut]{
+		Meta: Meta{Name: "gen." + name, Path: []string{"gen", name}, Destructive: genDestructive,
+			Summary: "Generate " + t.Summary + " (default " + t.DefaultOutput + ")"},
+		Run: func(ctx context.Context, d Deps, in GenTargetIn) (Result[GenOut], error) {
+			ov := gen.Override{Output: strings.TrimSpace(in.Output), Set: map[string]string{}}
+			for _, s := range in.Set {
+				k, v, ok := strings.Cut(s, "=")
+				if !ok || strings.TrimSpace(k) == "" {
+					return Result[GenOut]{}, usage(gen.CodeBadConfig,
+						fmt.Sprintf("%q is not KEY=VALUE", s), "domainforge gen targets")
+				}
+				ov.Set[strings.TrimSpace(k)] = strings.TrimSpace(v)
+			}
+			return runGen(ctx, d, genRequest{targets: []string{name}, overrides: map[string]gen.Override{name: ov},
+				dryRun: in.DryRun, yes: in.Yes, again: "domainforge gen " + name})
+		},
+	}
+}
+
+// GenAll runs every enabled target.
+func GenAll() Op[GenAllIn, GenOut] {
+	return Op[GenAllIn, GenOut]{
+		Meta: Meta{Name: "gen.all", Path: []string{"gen", "all"}, Destructive: genDestructive,
+			Summary: "Generate every enabled target (openapi, jsonschema) into gen/"},
+		Run: func(ctx context.Context, d Deps, in GenAllIn) (Result[GenOut], error) {
+			return runGen(ctx, d, genRequest{dryRun: in.DryRun, yes: in.Yes, again: "domainforge gen all"})
+		},
+	}
+}
+
+// GenDiff reports what generating would change, and over MCP (generate)
+// writes it when dry_run is false.
+func GenDiff() Op[GenerateIn, GenOut] {
+	return Op[GenerateIn, GenOut]{
+		Meta: Meta{Name: "gen.diff", Path: []string{"gen", "diff"}, Tool: "generate", Destructive: genDestructive,
+			Summary: "Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false"},
+		Run: func(ctx context.Context, d Deps, in GenerateIn) (Result[GenOut], error) {
+			dry := in.DryRun == nil || *in.DryRun
+			var names []string
+			for _, t := range in.Targets {
+				if t = strings.TrimSpace(t); t != "" && !slices.Contains(names, t) {
+					names = append(names, t)
+				}
+			}
+			for _, t := range names {
+				if gen.TargetNamed(t) == nil {
+					return Result[GenOut]{}, usage(gen.CodeUnknownTarget,
+						fmt.Sprintf("there is no target %q; targets: %s", t, strings.Join(gen.TargetNames(), ", ")), "domainforge gen targets")
+				}
+			}
+			again := "domainforge gen all"
+			if len(names) > 0 {
+				again = "domainforge gen diff --target " + strings.Join(names, ",") + " --dry-run=false"
+			}
+			return runGen(ctx, d, genRequest{targets: names, dryRun: dry, yes: in.Yes, again: again})
+		},
+	}
+}
+
+type genRequest struct {
+	targets   []string // nil: every enabled target
+	overrides map[string]gen.Override
+	dryRun    bool
+	yes       bool
+	again     string // the command that runs it for real
+}
+
+// runGen is every generation: load and validate the model (errors refuse a
+// write), resolve the targets' settings, generate in memory, compare with
+// the files (gen/.manifest says which are the generators'), refuse to
+// replace or remove a file edited by hand without yes, then write or
+// return the diffs.
+func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error) {
+	p, files, err := loadProject(d)
+	if err != nil {
+		return Result[GenOut]{}, err
+	}
+	cfgs, err := gen.Resolve(p, req.overrides)
+	if err != nil {
+		return Result[GenOut]{}, err
+	}
+	var run []*gen.Config
+	var probs []contract.Problem
+	for _, c := range cfgs {
+		switch {
+		case req.targets != nil && slices.Contains(req.targets, c.Target.Name):
+			run = append(run, c)
+		case req.targets == nil && c.Enabled:
+			run = append(run, c)
+		case req.targets == nil:
+			probs = append(probs, contract.Problem{Code: CodeGenDisabled, Severity: contract.SeverityInfo,
+				Message:  c.Target.Name + " is disabled in " + model.ProjectFile + " (gen." + c.Target.Name + ".enabled), so it was not run",
+				Location: model.ProjectFile, Hint: "domainforge gen " + c.Target.Name})
+		}
+	}
+	var blocked *contract.Problem
+	valid := validateProject(ctx, d, p)
+	if n, _, _ := countSeverities(valid); n > 0 {
+		first := valid[slices.IndexFunc(valid, func(p contract.Problem) bool { return p.Severity == contract.SeverityError })]
+		msg := fmt.Sprintf("the model has %d %s, so nothing was generated; the first: %s", n, plural(n, "error", "errors"), first.Message)
+		blocked = &contract.Problem{Code: CodeGenBlocked, Severity: contract.SeverityError, Message: msg,
+			Location: first.Location, URI: first.URI, Hint: "domainforge validate"}
+		if !req.dryRun {
+			return Result[GenOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: []contract.Problem{*blocked}}
+		}
+		blocked.Severity = contract.SeverityWarning
+		blocked.Message = strings.Replace(blocked.Message, "so nothing was generated", "so a real run would generate nothing", 1)
+	}
+	names := []string{}
+	for _, c := range run {
+		names = append(names, c.Target.Name)
+	}
+	out := gen.Generate(p, run)
+	pl, err := gen.PlanRun(files, p, out, names)
+	if err != nil {
+		return Result[GenOut]{}, err
+	}
+	if pl.NeedsConfirmation() && !req.yes && !req.dryRun {
+		n := 0
+		for _, f := range pl.Files {
+			if f.Edited && f.Status != gen.StatusUnchanged {
+				n++
+			}
+		}
+		msg := fmt.Sprintf("replacing or removing %d %s edited by hand needs confirmation: confirm the overwrite to go ahead; the files are listed after this one",
+			n, plural(n, "file", "files"))
+		return Result[GenOut]{}, &contract.Error{Exit: contract.ExitUsage, Problems: append([]contract.Problem{{
+			Code: CodeConfirmRequired, Severity: contract.SeverityError, Message: msg, Hint: req.again + " --yes",
+		}}, pl.Problems...)}
+	}
+	if !req.dryRun {
+		if err := gen.Apply(files, pl); err != nil {
+			return Result[GenOut]{}, err
+		}
+	}
+	res := GenOut{DryRun: req.dryRun, Targets: []GenRun{}, Files: []GenFile{}}
+	for _, c := range run {
+		res.Targets = append(res.Targets, GenRun{Name: c.Target.Name, Output: c.Output, Settings: c.Settings})
+	}
+	for _, f := range pl.Files {
+		res.Files = append(res.Files, genFile(f, req.dryRun))
+		switch f.Status {
+		case gen.StatusNew:
+			res.Totals.New++
+		case gen.StatusChanged:
+			res.Totals.Changed++
+		case gen.StatusUnchanged:
+			res.Totals.Unchanged++
+		case gen.StatusRemoved:
+			res.Totals.Removed++
+		}
+	}
+	if blocked != nil {
+		probs = append(probs, *blocked)
+	}
+	probs = append(probs, pl.Problems...)
+	probs = append(probs, out.Findings...)
+	next := []string{"domainforge gen targets"}
+	if req.dryRun {
+		next = []string{req.again}
+	}
+	return Result[GenOut]{Data: res, Problems: probs, Next: next}, nil
+}
+
+func genFile(f gen.Planned, withDiff bool) GenFile {
+	oldName, newName := "a/"+f.Path, "b/"+f.Path
+	if f.Old == nil {
+		oldName = "/dev/null"
+	}
+	if f.New == nil {
+		newName = "/dev/null"
+	}
+	out := GenFile{Path: f.Path, Target: f.Target, Status: f.Status, Edited: f.Edited && f.Status != gen.StatusUnchanged}
+	if f.Status == gen.StatusUnchanged {
+		return out
+	}
+	df := diff.Compute(oldName, newName, f.Old, f.New)
+	out.Added, out.Removed = df.Added, df.Removed
+	if withDiff {
+		out.Diff = df.Unified()
+	}
+	return out
+}
+
+// Target states, as gen targets reports them.
+const (
+	StateUpToDate = "up_to_date" // every file is what the model generates now
+	StateStale    = "stale"      // generating would change, add or remove files
+	StateEdited   = "edited"     // a generated file was edited by hand since
+	StateNever    = "never"      // nothing generated yet
+)
+
+// GenTargetInfo is one target's configuration and state.
+type GenTargetInfo struct {
+	Name         string      `json:"name" jsonschema:"the target"`
+	Summary      string      `json:"summary" jsonschema:"what it generates"`
+	Enabled      bool        `json:"enabled" jsonschema:"whether gen all runs it (gen.<name>.enabled in domainforge.yaml)"`
+	Output       string      `json:"output" jsonschema:"where it writes"`
+	OutputSource string      `json:"output_source" jsonschema:"default or project (domainforge.yaml)"`
+	Dir          bool        `json:"dir" jsonschema:"true when the output is a directory of files"`
+	Settings     []gen.Value `json:"settings" jsonschema:"its settings, each with its value and where it came from"`
+	State        string      `json:"state" jsonschema:"up_to_date, stale (generating would change files), edited (a generated file was edited by hand) or never (nothing generated yet)"`
+	Files        int         `json:"files" jsonschema:"how many files it generates now"`
+	Changes      int         `json:"changes" jsonschema:"how many of them generating would create, replace or remove"`
+	Hash         string      `json:"hash" jsonschema:"a fingerprint of the files it last wrote, from gen/.manifest; empty when never"`
+}
+
+// GenTargetsOut lists the targets.
+type GenTargetsOut struct {
+	Targets []GenTargetInfo `json:"targets" jsonschema:"every target, in the order gen all runs them"`
+}
+
+// GenTargets reports every target's settings and whether its files are up
+// to date. It writes nothing and works on a model with errors.
+func GenTargets() Op[EmptyIn, GenTargetsOut] {
+	return Op[EmptyIn, GenTargetsOut]{
+		Meta: Meta{Name: "gen.targets", Path: []string{"gen", "targets"}, ReadOnly: true,
+			Summary: "List the generators' targets: enabled, output, settings, and whether their files are up to date"},
+		Run: func(_ context.Context, d Deps, _ EmptyIn) (Result[GenTargetsOut], error) {
+			p, files, err := loadProject(d)
+			if err != nil {
+				return Result[GenTargetsOut]{}, err
+			}
+			cfgs, err := gen.Resolve(p, nil)
+			if err != nil {
+				return Result[GenTargetsOut]{}, err
+			}
+			out := gen.Generate(p, cfgs)
+			man := gen.ReadManifest(files)
+			res := GenTargetsOut{Targets: []GenTargetInfo{}}
+			var probs []contract.Problem
+			for _, c := range cfgs {
+				pl, err := gen.PlanRun(files, p, out, []string{c.Target.Name})
+				if err != nil {
+					return Result[GenTargetsOut]{}, err
+				}
+				info := GenTargetInfo{Name: c.Target.Name, Summary: c.Target.Summary, Enabled: c.Enabled, Output: c.Output,
+					OutputSource: c.OutputSource, Dir: c.Target.Dir, Settings: c.Settings, Hash: man.Hash(c.Target.Name)}
+				targetState(&info, pl)
+				for _, pr := range pl.Problems {
+					if !slices.ContainsFunc(probs, func(q contract.Problem) bool { return q.Message == pr.Message }) {
+						probs = append(probs, pr)
+					}
+				}
+				res.Targets = append(res.Targets, info)
+			}
+			return Result[GenTargetsOut]{Data: res, Problems: probs, Next: []string{"domainforge gen diff", "domainforge gen all"}}, nil
+		},
+	}
+}
+
+// targetState counts a target's files and changes in its plan, and says
+// whether it is up to date, stale, edited or never generated.
+func targetState(info *GenTargetInfo, pl *gen.Plan) {
+	exists, edited := false, false
+	for _, f := range pl.Files {
+		if f.Path == gen.ManifestFile {
+			continue
+		}
+		if f.Status != gen.StatusRemoved {
+			info.Files++
+		}
+		if f.Status != gen.StatusUnchanged {
+			info.Changes++
+		}
+		exists = exists || f.Old != nil
+		edited = edited || (f.Edited && f.Status != gen.StatusUnchanged)
+	}
+	switch {
+	case edited:
+		info.State = StateEdited
+	case info.Hash == "" && !exists:
+		info.State = StateNever
+	case info.Changes > 0:
+		info.State = StateStale
+	default:
+		info.State = StateUpToDate
+	}
+}
+
+// TraceIn is the input to gen trace.
+type TraceIn struct {
+	Location string `json:"location" arg:"location" jsonschema:"a generated file, with :LINE (gen/openapi.yaml:42) or #POINTER (gen/schemas/Order.json#/properties/total); the file alone lists every line's source"`
+}
+
+// TraceSource is a model element a generated line comes from.
+type TraceSource struct {
+	Kind  string `json:"kind" jsonschema:"project, context, object, field, machine, state, transition or rule"`
+	Label string `json:"label" jsonschema:"how the commands name it: object Ordering.Order"`
+	URI   string `json:"uri" jsonschema:"its meta URI; its fragment finds it whatever its name"`
+	File  string `json:"file" jsonschema:"the project file that holds it"`
+	Line  int    `json:"line" jsonschema:"its line in that file; 0 when not known"`
+}
+
+// TraceRange is a run of lines from one element.
+type TraceRange struct {
+	From  int    `json:"from" jsonschema:"first line"`
+	To    int    `json:"to" jsonschema:"last line"`
+	Kind  string `json:"kind" jsonschema:"the element's kind"`
+	Label string `json:"label" jsonschema:"the element"`
+	URI   string `json:"uri" jsonschema:"its meta URI"`
+	File  string `json:"file" jsonschema:"the project file that holds it"`
+	Line  int    `json:"line" jsonschema:"its line there"`
+}
+
+// TraceOut is where generated output comes from.
+type TraceOut struct {
+	File    string        `json:"file" jsonschema:"the generated file"`
+	Target  string        `json:"target" jsonschema:"the target that generates it"`
+	Line    int           `json:"line" jsonschema:"the line asked about (for a pointer, the line it starts on); 0 for the whole file"`
+	Pointer string        `json:"pointer" jsonschema:"the JSON pointer of the value on that line"`
+	Text    string        `json:"text" jsonschema:"the line as the model generates it now"`
+	Sources []TraceSource `json:"sources" jsonschema:"the element it comes from, then each enclosing one out to the project"`
+	Ranges  []TraceRange  `json:"ranges" jsonschema:"for the whole file: each run of lines and the element it comes from"`
+	Stale   bool          `json:"stale" jsonschema:"true when the file on disk is not what the model generates now, so its lines may not match"`
+}
+
+// GenTrace maps a line (or JSON pointer) of a generated file back to the
+// model. It regenerates in memory, so it needs nothing stored beyond the
+// files' header.
+func GenTrace() Op[TraceIn, TraceOut] {
+	return Op[TraceIn, TraceOut]{
+		Meta: Meta{Name: "gen.trace", Path: []string{"gen", "trace"}, Tool: "trace", ReadOnly: true,
+			Summary: "Trace a line of a generated file back to the model element it comes from"},
+		Run: runTrace,
+	}
+}
+
+func runTrace(_ context.Context, d Deps, in TraceIn) (Result[TraceOut], error) {
+	loc := strings.TrimSpace(in.Location)
+	file, pointer, line := loc, "", 0
+	if f, ptr, ok := strings.Cut(loc, "#"); ok {
+		file, pointer = f, ptr
+	} else if i := strings.LastIndexByte(loc, ':'); i >= 0 {
+		n, err := strconv.Atoi(loc[i+1:])
+		if err != nil || n < 1 {
+			return Result[TraceOut]{}, usage(CodeGenBadPlace, fmt.Sprintf("%q is not FILE, FILE:LINE or FILE#POINTER", loc), "domainforge gen trace gen/openapi.yaml:1")
+		}
+		file, line = loc[:i], n
+	}
+	file = strings.TrimPrefix(file, "./")
+	if file == "" {
+		return Result[TraceOut]{}, usage(CodeGenBadPlace, "give a generated file: gen/openapi.yaml:42", "domainforge gen trace gen/openapi.yaml:1")
+	}
+	p, files, err := loadProject(d)
+	if err != nil {
+		return Result[TraceOut]{}, err
+	}
+	cfgs, err := gen.Resolve(p, nil)
+	if err != nil {
+		return Result[TraceOut]{}, err
+	}
+	out := gen.Generate(p, cfgs)
+	i := slices.IndexFunc(out.Files, func(f *gen.File) bool { return f.Path == file })
+	if i < 0 {
+		return Result[TraceOut]{}, contract.Fail(contract.ExitNotFound, CodeGenNotFound,
+			file+" is not a file the generators make from this model", "domainforge gen targets")
+	}
+	f := out.Files[i]
+	res := TraceOut{File: f.Path, Target: f.Target, Sources: []TraceSource{}, Ranges: []TraceRange{}}
+	var probs []contract.Problem
+	if cur, err := files.ReadFile(f.Path); err != nil || !bytes.Equal(cur, f.Data) {
+		res.Stale = true
+		probs = append(probs, contract.Problem{Code: CodeGenTraceStale, Severity: contract.SeverityWarning, Location: f.Path,
+			Message: f.Path + " is not what the model generates now (missing, stale or edited), so its lines may not be the ones traced",
+			Hint:    "domainforge gen " + f.Target})
+	}
+	lines := strings.Split(string(f.Data), "\n")
+	var src *gen.Source
+	switch {
+	case pointer != "":
+		s, l, ok := f.Pointer(pointer)
+		if !ok {
+			return Result[TraceOut]{}, usage(CodeGenBadPlace, fmt.Sprintf("%s has no value at #%s", f.Path, pointer), "domainforge gen trace "+f.Path)
+		}
+		src, res.Line, res.Pointer = s, l, pointer
+	case line > 0:
+		ptr, s, ok := f.Line(line)
+		if !ok {
+			return Result[TraceOut]{}, usage(CodeGenBadPlace, fmt.Sprintf("%s has %d lines, not %d", f.Path, f.Lines(), line), "domainforge gen trace "+f.Path)
+		}
+		src, res.Line, res.Pointer = s, line, ptr
+	default:
+		for n := 1; n <= f.Lines(); n++ {
+			_, s, _ := f.Line(n)
+			if k := len(res.Ranges); k > 0 && res.Ranges[k-1].URI == s.URI && res.Ranges[k-1].Label == s.Label {
+				res.Ranges[k-1].To = n
+				continue
+			}
+			res.Ranges = append(res.Ranges, TraceRange{From: n, To: n, Kind: s.Kind, Label: s.Label, URI: s.URI, File: s.File, Line: s.Line})
+		}
+	}
+	if res.Line > 0 && res.Line <= len(lines) {
+		res.Text = lines[res.Line-1]
+	}
+	for _, s := range src.Chain() {
+		res.Sources = append(res.Sources, TraceSource{Kind: s.Kind, Label: s.Label, URI: s.URI, File: s.File, Line: s.Line})
+	}
+	next := []string{}
+	if len(res.Sources) > 0 && res.Sources[0].Kind != "project" {
+		next = append(next, "domainforge "+showCommand(res.Sources[0]))
+	}
+	return Result[TraceOut]{Data: res, Problems: probs, Next: next}, nil
+}
+
+// showCommand is the command that shows a traced element.
+func showCommand(s TraceSource) string {
+	name := strings.TrimPrefix(s.Label, s.Kind+" ")
+	switch s.Kind {
+	case "context", "object":
+		return s.Kind + " show " + quote(name)
+	case "field":
+		return "object show " + quote(name[:strings.LastIndexByte(name, '.')])
+	case "machine", "state", "transition":
+		m, _, _ := strings.Cut(name, "/")
+		return "machine show " + quote(m)
+	case "rule":
+		return "rule show " + quote(name)
+	}
+	return "export"
+}
