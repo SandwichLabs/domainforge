@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                schema.org 30.1 · semantic on  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Search ─────────────────────────── 3/20 ╮╭──────────────────────────────────────────────────────────────────────╮
+│ ❯ type: order placed                         ││ Order  type                                                          │
+│ hybrid · for: Ordering.OrderPlaced · types   ││ Thing › Intangible › Order · for Ordering.OrderPlaced                │
+│  OrderItem         StructuredValue █████ K S ││  Definition   Properties   Examples   Used by                        │
+│  OrderStatus     StatusEnumeration █████ K S ││──────────────────────────────────────────────────────────────────────│
+│▸ Order                  Intangible █████ K S ││ An order is a confirmation of a transaction (a receipt), which can   │
+│    why: keyword order · K #1 · S #3          ││ contain multiple line items, each represented by an Offer that has   │
+│    "An order is a confirmation of a          ││ been accepted by the cu...                                           │
+│    transaction (a receipt), which can        ││                                                                      │
+│  Action                      Thing ████░ · S ││ Parents      Intangible                                              │
+│  Boolean                           ████░ · S ││ Subtypes     0                                                       │
+│  Date                              ████░ · S ││ Section      core                                                    │
+│  DateTime                          ████░ · S ││ Properties   20 own, 13 inherited ([ ] Properties)                   │
+│  Enumeration            Intangible ████░ · S ││ schema.org   https://schema.org/Order  o opens it                    │
+│  Intangible                  Thing ████░ · S ││                                                                      │
+│ 20 of 26 · 0 ms                              ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [2] Hierarchy ─────────────────────── 0 sub ╮│                                                                      │
+│  Thing                                       ││                                                                      │
+│  └ Intangible                                ││                                                                      │
+│    └ Order                                   ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [3] In this project ────────────── 5 mapped ╮│                                                                      │
+│  schema:MonetaryAmount               ⇄ Money ││                                                                      │
+│  schema:Order                        ⇄ Order ││                                                                      │
+│  schema:OrderItem                ⇄ OrderLine ││                                                                      │
+│  schema:PayAction                  ⇄ Payment ││                                                                      │
+│  schema:Person                    ⇄ Customer ││                                                                      │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge schema search 'order placed' --limit 20 --for Ordering.OrderPlaced --scope type --why                  │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   / query  enter open  m map  w why matched  c create object  p pending  o schema.org                   ? help 

@@ -90,7 +90,15 @@ requirements:
       - Every TUI change goes through a core operation and its command log shows the equivalent command line, which parses back to the same input.
   - id: REQ-019
     title: TUI Schema workspace and the mapping flow
-    status: accepted
+    status: done
     body: 'Phase 6, slice S8: the Schema workspace - hybrid search as you type, the hierarchy, why matched, and the mapping flow from Domain (s on an object, m to map, field suggestions with space, a and x) - through the schema search, suggest, map and unmap operations.'
     acceptance:
       - s on an object in Domain opens Schema with the query pre-filled and returns to the object, now mapped.
+  - id: REQ-020
+    title: TUI Generate workspace, trace, palette and undo
+    status: accepted
+    body: 'Phase 6, slice S9: the Generate workspace (gen all dry run as a diff, write, gen diff), trace from a generated line back to its model element and from Domain to the spec lines, the command palette over commands, objects and schema types, and a session undo and redo stack over the TUI''s own writes.'
+    acceptance:
+      - The Generate workspace shows what gen all would change as a diff before writing, and writes on confirm.
+      - t on a generated line jumps to the element that produced it, and back.
+      - The command palette lists each command's key and CLI form, and u undoes the TUI's last write.

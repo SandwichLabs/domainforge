@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "schema.search.conflict",
+      "severity": "error",
+      "message": "the query asks for mode semantic but the mode option says keyword"
+    }
+  ],
+  "next": []
+}

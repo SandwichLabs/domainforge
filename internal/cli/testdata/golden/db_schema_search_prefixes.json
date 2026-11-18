@@ -1,0 +1,67 @@
+{
+  "ok": true,
+  "data": {
+    "mode": "keyword",
+    "schemaorg_version": "0.test",
+    "total": 4,
+    "results": [
+      {
+        "id": "schema:orderStatus",
+        "kind": "property",
+        "label": "orderStatus",
+        "parent": "Order",
+        "section": "core",
+        "score": 1,
+        "signals": [
+          "exact",
+          "keyword"
+        ],
+        "keyword_rank": 1,
+        "semantic_rank": 0,
+        "matched_terms": [
+          "order",
+          "status"
+        ],
+        "closest_sentence": "The current status of the order."
+      },
+      {
+        "id": "schema:orderedItem",
+        "kind": "property",
+        "label": "orderedItem",
+        "parent": "Order",
+        "section": "core",
+        "score": 0.984,
+        "signals": [
+          "keyword"
+        ],
+        "keyword_rank": 2,
+        "semantic_rank": 0,
+        "matched_terms": [
+          "ordered"
+        ],
+        "closest_sentence": "The item ordered."
+      },
+      {
+        "id": "schema:billingAddress",
+        "kind": "property",
+        "label": "billingAddress",
+        "parent": "Order",
+        "section": "core",
+        "score": 0.968,
+        "signals": [
+          "keyword"
+        ],
+        "keyword_rank": 3,
+        "semantic_rank": 0,
+        "matched_terms": [
+          "order"
+        ],
+        "closest_sentence": "The billing address for the order."
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema show schema:orderStatus"
+  ]
+}

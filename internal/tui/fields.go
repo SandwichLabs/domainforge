@@ -71,11 +71,20 @@ func (m *Model) editCell() tea.Cmd {
 	case colCard:
 		return m.say("Card follows the type and Req: list T is 0..* or 1..*, otherwise 0..1 or 1")
 	case colSchema:
-		cell(textField("schema.org", deref(f.Schema)), func(m *Model, v string) tea.Cmd {
+		fl := textField("schema.org", deref(f.Schema))
+		cell(fl, func(m *Model, v string) tea.Cmd {
 			return runOp(m, core.ObjectFieldEdit(), core.FieldEditIn{Field: ref, Schema: &v},
 				opSpec[core.EditOut]{then: m.edited("Mapped "+ref, nil), fail: formFail})
 		})
-		m.form.hint = "a property (schema:orderDate); empty clears · suggestions arrive with the Schema workspace"
+		m.form.hint = "a property (schema:orderDate); empty clears · s finds a type for the object first"
+		if _, o := m.selObject(); deref(o.Schema) != "" {
+			// Suggestions from schema suggest against the object's type.
+			complete, load := m.propertySuggestions(objRef(c, o), f.Name, deref(f.Schema))
+			fl.complete = complete
+			fl.sugg = complete("")
+			m.form.hint = "↑↓ pick a suggested property of " + deref(o.Schema) + " · empty clears · enter save · esc cancel"
+			return load
+		}
 	case colRules:
 		return m.say("Constraints: domainforge object field edit " + ref + " --min/--max/--enum/--pattern; rules are CLI only in v1")
 	}

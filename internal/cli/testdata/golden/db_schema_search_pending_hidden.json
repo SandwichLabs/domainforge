@@ -1,0 +1,51 @@
+{
+  "ok": true,
+  "data": {
+    "mode": "hybrid",
+    "schemaorg_version": "0.test",
+    "total": 5,
+    "results": [
+      {
+        "id": "schema:streetAddress",
+        "kind": "property",
+        "label": "streetAddress",
+        "parent": "PostalAddress",
+        "section": "core",
+        "score": 0.909,
+        "signals": [
+          "semantic"
+        ],
+        "keyword_rank": 0,
+        "semantic_rank": 1,
+        "matched_terms": [],
+        "closest_sentence": "The street address."
+      },
+      {
+        "id": "schema:customer",
+        "kind": "property",
+        "label": "customer",
+        "parent": "Invoice",
+        "section": "core",
+        "score": 0.894,
+        "signals": [
+          "semantic"
+        ],
+        "keyword_rank": 0,
+        "semantic_rank": 2,
+        "matched_terms": [],
+        "closest_sentence": "Party placing the order or paying the invoice."
+      }
+    ]
+  },
+  "problems": [
+    {
+      "code": "search.pending_hidden",
+      "severity": "info",
+      "message": "schema:paymentDueDate is pending (a proposal not yet in schema.org's core), so it is left out",
+      "hint": "domainforge schema search \"payment due date\" --pending"
+    }
+  ],
+  "next": [
+    "domainforge schema show schema:streetAddress"
+  ]
+}

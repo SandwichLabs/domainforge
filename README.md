@@ -9,7 +9,7 @@ It is one Go core behind four front ends:
 
 - a Cobra CLI;
 - an MCP server for agents;
-- a Bubble Tea TUI (`domainforge tui`; the Domain workspace is built);
+- a Bubble Tea TUI (`domainforge tui`; the Domain and Schema workspaces are built);
 - a browser playground that runs the same core as WebAssembly.
 
 > **Status: phase 1 (schema database and search).** `schema search`, `show`
@@ -35,8 +35,8 @@ It is one Go core behind four front ends:
 > trace` maps any generated line back to the model element it came from.
 > `examples/checkout/gen/` is the example's output.
 >
-> Phase 6 (the TUI) is under way: the frame and the Domain workspace are
-> built (below); Schema and Generate arrive next.
+> Phase 6 (the TUI) is under way: the frame and the Domain and Schema
+> workspaces are built (below); Generate arrives next.
 
 ## Build
 
@@ -207,9 +207,8 @@ is in flight, keys wait (the header says "busy") and replay in order when
 it lands, so typing ahead is safe. A file changed on disk
 reloads by itself; with a form open a banner offers `ctrl+l` (reload,
 dropping the form), and saving over the changed file asks first. Outside a
-project it opens on Projects, where `n` creates one. Schema and Generate
-arrive in the next slices; Projects, Flows and Rules are CLI and MCP only in
-v1.
+project it opens on Projects, where `n` creates one. Generate arrives in
+the next slice; Projects, Flows and Rules are CLI and MCP only in v1.
 
 | Key | Action |
 |---|---|
@@ -224,6 +223,32 @@ v1.
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
 | `!`, `@`, `+`, `R` | problems (`enter` goes to the element, `.` applies a quick fix), command log, screen mode (normal, half, full), reload |
 | `?`, `q`, `ctrl+z` | help, quit (it waits for a write in flight), suspend (from a job-control shell) |
+
+The Schema workspace (`g s`, or `s` on an object in Domain) searches
+schema.org as you type: `[1]` Search (the query line, then each hit's
+name, parent, fused score bar and its `K` keyword and `S` semantic
+signals; `N of M · T ms` below), `[2]` Hierarchy (the focused type's
+ancestors and subtypes) and `[3]` In this project (the terms the project
+maps to, and what maps to them). The main pane's tabs are Definition,
+Properties (own and inherited, `/` filters), Examples and Used by for a
+type, Definition and Domain/Range for a property. Searches are debounced
+(150 ms), paint keyword results first and merge the semantic ones when
+they land; a newer query cancels the one in flight, and a search never
+holds the keys. The header shows `schema.org <version> · semantic on|off`
+(`?` says how to fix semantic search when it is off). Schema never
+downloads a database: without one it shows `domainforge db pull`.
+
+| Schema key | Action |
+|---|---|
+| `/` or `i` | edit the query; prefixes narrow it: `k:` keyword, `s:` semantic, `type:` or `prop:`, `sub:Intangible` one branch |
+| `w`, `p`, `o`, `y` | why matched (matched words and the closest sentence), include pending terms, open on schema.org, copy the id |
+| `m` | map the object Schema was opened for to the focused type (asks before replacing a mapping), then open the mapping view |
+| `c` | create a domain object from the type (context, name and kind), and map it |
+| mapping view | `space` accepts the row's suggestion (or unmaps), `←`/`→` other candidates, `a` accepts every one scoring 0.6 or more, `x` marks the field custom, `r` sets its type to the object mapped to the property's expected type, `esc` back to the object in Domain |
+
+`s` on an object pre-fills the query with `type:`, its name and its
+description; the Fields table's schema.org cell then suggests the mapped
+type's properties for the field.
 
 At 120×36 and up the full frame shows; from 80 columns the left stack
 narrows and the command log hides (`@` shows it); under 80×24 one pane

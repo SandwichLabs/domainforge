@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●        schema.org 30.1 · semantic on  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Search ─────── 3/20 ╮╭──────────────────────────────────────────────────╮
+│ ❯ type: order A customer…││ Order  mapping Ordering.Order                    │
+│ hybrid · for: Ordering.… ││ Thing › Intangible › Order · for Ordering.Order  │
+│  OrderItem     █████ K S ││  Fields → properties   ⇄ schema:Order            │
+│  OrderStatus   █████ K S ││──────────────────────────────────────────────────│
+│▸ Order         █████ K S ││     Field             Property              Match│
+│  Product       █████ K S ││ [ ] id                identifier             0.35│
+│  TradeAction   █████ K S ││ [ ] customer          customer               0.57│
+│  StructuredVa… █████ K S ││ [ ] lines             orderedItem            0.35│
+│ 20 of 26 · 0 ms          ││ [-] total             custom                     │
+╰──────────────────────────╯│ [ ] status            orderStatus            0.59│
+╭─ [2] Hierarchy ─── 0 sub ╮│ [✓] placedAt          orderDate              0.24│
+│  Thing                   ││                                                  │
+│  └ Intangible            ││                                                  │
+│    └ Order               ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [3] In this …─ 5 mapped ╮│                                                  │
+│  schema:Monetar… ⇄ Money ││ placedAt · → schema:orderDate (Date | DateTime)… │
+│  schema:Order    ⇄ Order ││ 1 of 6 fields mapped · 1 left as custom, which … │
+│  schema:Ord… ⇄ OrderLine ││ space accept · a accept all ≥ 0.6 · x custom · … │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   space accept  a accept all  x custom  ←→ candidate  r relate  ? help 

@@ -56,8 +56,8 @@ Codes in use:
 | Area | Codes |
 |---|---|
 | General | `usage`, `internal`, `config.invalid` (exit 2; hint `domainforge config path`), `project.not_found`, `project.unavailable` (no project storage on this platform), `offline`, `file.not_found` (exit 3), `file.unreadable` (exit 4): a file named by `-f` |
-| Schema | `schema.bad_id`, `schema.not_found`, `schema.search.empty_query`, `schema.search.bad_limit`, `schema.search.bad_mode`, `schema.tree.bad_depth` |
-| Search warnings | `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it |
+| Schema | `schema.bad_id`, `schema.not_found`, `schema.search.empty_query`, `schema.search.bad_limit`, `schema.search.bad_mode`, `schema.search.bad_scope`, `schema.search.conflict` (a query prefix and an option disagree), `schema.tree.bad_depth` |
+| Search warnings | `search.semantic_disabled`: hybrid search fell back to keyword; `hint` says how to fix it. `search.pending_hidden` (info): a pending term's label is the query, but pending terms are left out; `hint` adds `--pending` |
 | Database | `db.unavailable`, `db.no_source`, `db.invalid`, `db.bad_manifest`, `db.version_not_found` |
 | Embedding | `embed.unavailable` (no server, or it failed), `embed.model_mismatch` (its vectors fail the parity check), `embed.bad_url` (embed.url is not an http(s) URL, or a key would go over plain http to another host) |
 | Downloads | `download.failed`, `download.checksum` |
@@ -307,7 +307,12 @@ with the real command tree and checks it yields the same input. Without a
 terminal (stdin and stdout) `tui` fails with `tui.no_terminal` (exit 2). The
 command log adds `--project <dir>` when the TUI was opened on a directory
 other than the current one. Quitting (q, ctrl+c, SIGINT, SIGTERM, SIGHUP)
-waits for a write in flight; a second request does not.
+waits for a write in flight; a second request does not. Reads it starts
+for you are logged too: a search (refined as you type, it replaces the
+previous search line), and `schema suggest` when the mapping view opens.
+The Schema workspace runs `db status` before any search, show, tree or
+suggest and, with no database installed, shows `domainforge db pull`
+instead of searching: it never downloads one (even with `db.auto_pull`).
 
 ## Schema search
 
@@ -327,6 +332,36 @@ address" is `schema:PostalAddress`), is placed first with score 1 and signal
 used: hybrid falls back to `keyword` with a `search.semantic_disabled`
 warning when the model is missing or does not match the database. Asking
 for `--mode semantic` then fails with exit 4 instead.
+
+Only current core and extension terms are searched by default: superseded
+terms never, pending ones (proposals not yet in schema.org's core) with
+`--pending`. `--scope type` keeps types, enumerations and data types,
+`--scope property` properties; `--sub schema:Intangible` keeps that type,
+its subtypes (and an enumeration's members) and the properties defined on
+any of them (`schema.not_found` when the type is not in the database).
+Every filter applies inside both searches, before the pool and the limit.
+
+The query text takes the same as prefixes, a word of their own or the
+start of one: `k:` (keyword), `s:` (semantic), `type:`, `prop:`, `sub:Type`
+(or `sub: Type`) and `p:` (pending); `k: prop:date sub:Order` is
+`date --mode keyword --scope property --sub schema:Order`. A prefix and an
+option that disagree are `schema.search.conflict` (exit 2). The TUI's
+query line parses prefixes into options (`core.ParseSearchQuery`), so its
+command log shows the options.
+
+Each result carries, besides `id`, `kind`, `label`, `score` and `signals`:
+
+| Field | Meaning |
+|---|---|
+| `parent` | label of the first supertype (types) or of the first type the property is defined on; empty for `schema:Thing` |
+| `section` | `core`, `pending` or the extension's name |
+| `keyword_rank`, `semantic_rank` | the term's rank in each search, from 1; 0 when that search did not find it or did not run (the TUI's `K` and `S`) |
+| `matched_terms` | the words of the label and description the keyword query matched, as FTS5 stemmed them (`items` matches `item`), lower case, in order; `[]` when none |
+| `closest_sentence` | the description sentence closest to the query: with `--why`, the one whose embedding is nearest the query's (one more embedding call; falls back silently); otherwise the one with the most matched words, or the first |
+
+The output also has `schemaorg_version` (the database's release) and
+`total`: the distinct terms the searches found before the limit (each
+search reads a pool of `max(3 × limit, 50)`, so `total` is bounded by it).
 
 `--for Context.Object` (or `Context.Object.field`) names what the search is
 for: the target must exist (`model.not_found`, exit 3), it is recorded in

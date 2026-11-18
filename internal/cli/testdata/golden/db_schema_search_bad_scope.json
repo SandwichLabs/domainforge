@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "schema.search.bad_scope",
+      "severity": "error",
+      "message": "scope must be type or property, got \"thing\""
+    }
+  ],
+  "next": []
+}

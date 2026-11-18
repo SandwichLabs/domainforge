@@ -1,36 +1,36 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ Schema ─────────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ The Schema workspace arrives in the next slice.                                                                      │
-│                                                                                                                      │
-│ for: Ordering.Order                                                                                                  │
-│                                                                                                                      │
-│ Meanwhile, on the command line:                                                                                      │
-│   domainforge schema suggest Ordering.Order                                                                          │
-│   domainforge schema search <query> --for Ordering.Order                                                             │
-│                                                                                                                      │
-│ { } or g + letter switches workspace; g d returns to Domain.                                                         │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ [1] Search ─────────────────────────────────╮╭──────────────────────────────────────────────────────────────────────╮
+│ ❯ type: order A customer's purchase of one o…││ The focused term's definition, properties and users show here.       │
+│ hybrid · for: Ordering.Order · types         ││                                                                      │
+│ No match for that — try fewer words, s: to s…││ enter focuses it · [ ] switch tabs · o opens it on schema.org        │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+│                                              ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [2] Hierarchy ──────────────────────────────╮│                                                                      │
+│ Pick a term in [1].                          ││                                                                      │
+╰──────────────────────────────────────────────╯│                                                                      │
+╭─ [3] In this project ────────────── 5 mapped ╮│                                                                      │
+│  schema:MonetaryAmount               ⇄ Money ││                                                                      │
+│  schema:Order                        ⇄ Order ││                                                                      │
+│  schema:OrderItem                ⇄ OrderLine ││                                                                      │
+│  schema:PayAction                  ⇄ Payment ││                                                                      │
+│  schema:Person                    ⇄ Customer ││                                                                      │
+╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ Every change shows its CLI command here.                                                                             │
-│                                                                                                                      │
+│ $ domainforge schema search 'order A customer'\''s purchase of one or more products.' --limit 20 --for               │
+│   Ordering.Order --scope type --why                                                                                  │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   { } workspace  g go-to  q quit                                                                        ? help 
+  NORMAL   / query  enter open  m map  w why matched  c create object  p pending  o schema.org                   ? help 

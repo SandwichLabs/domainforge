@@ -182,13 +182,7 @@ type opSpec[Out any] struct {
 // runOp runs a core operation off the Update loop and reports it as an
 // opDoneMsg carrying its command line (internal/cliform).
 func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) tea.Cmd {
-	line := op.Name
-	if args, err := cliform.Args(op.Name, in); err == nil {
-		if m.o.ProjectFlag != "" {
-			args = append(args, "--project", m.o.ProjectFlag)
-		}
-		line = cliform.Line(args)
-	}
+	line := m.cliLine(op.Name, in)
 	formID := 0
 	if m.form != nil {
 		formID = m.form.id
@@ -219,6 +213,57 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 			msg.then = func(m *Model) tea.Cmd { return spec.then(m, out) }
 		}
 		return msg
+	}
+}
+
+// readMsg is the outcome of a read: apply runs on the Update loop and
+// decides, by the generation it captured, whether the result still counts.
+type readMsg struct{ apply func(m *Model) tea.Cmd }
+
+// readOp runs a read-only core operation off the Update loop, through the
+// executor like every operation, but outside the busy rule: a read never
+// holds input, never reloads the snapshot, and is not logged unless done
+// logs it (line is its command line). A read whose ctx was cancelled before
+// its turn (a superseded search) does not run; done still gets the error.
+func readOp[In, Out any](m *Model, ctx context.Context, op core.Op[In, Out], in In,
+	done func(m *Model, res core.Result[Out], err error, line string) tea.Cmd) tea.Cmd {
+	line := m.cliLine(op.Name, in)
+	d, ex := m.o.Deps, m.exec
+	m.reading++
+	return tea.Batch(func() tea.Msg {
+		var res core.Result[Out]
+		var err error
+		ex.do(func() {
+			if err = ctx.Err(); err == nil {
+				res, err = safeRun(ctx, d, op, in)
+			}
+		})
+		return readMsg{apply: func(m *Model) tea.Cmd { return done(m, res, err, line) }}
+	}, m.spin())
+}
+
+// cliLine is an operation's command line, for the log.
+func (m *Model) cliLine(op string, in any) string {
+	args, err := cliform.Args(op, in)
+	if err != nil {
+		return op
+	}
+	if m.o.ProjectFlag != "" {
+		args = append(args, "--project", m.o.ProjectFlag)
+	}
+	return cliform.Line(args)
+}
+
+// logLine appends a command to the log; with coalesce, it replaces the
+// last entry when that is the same command (a search refined as you type).
+func (m *Model) logLine(line string, failed bool, coalesce string) {
+	if n := len(m.log); n > 0 && coalesce != "" && strings.HasPrefix(m.log[n-1].line, coalesce) {
+		m.log[n-1] = logEntry{line: line, failed: failed}
+		return
+	}
+	m.log = append(m.log, logEntry{line: line, failed: failed})
+	if len(m.log) > 50 {
+		m.log = m.log[len(m.log)-50:]
 	}
 }
 

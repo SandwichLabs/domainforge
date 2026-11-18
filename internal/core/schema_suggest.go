@@ -158,7 +158,7 @@ func suggestTypes(ctx context.Context, d Deps, o *model.Object, limit int, out S
 	for _, f := range o.Fields {
 		words = append(words, splitWords(f.Name))
 	}
-	res, err := d.Schema.Search(ctx, SearchQuery{Text: strings.Join(words, " "), Limit: min(limit*5, maxSearchLimit), Mode: ModeHybrid})
+	res, err := d.Schema.Search(ctx, SearchQuery{Text: strings.Join(words, " "), Limit: min(limit*5, maxSearchLimit), Mode: ModeHybrid, Scope: ScopeType})
 	if err != nil {
 		return Result[SchemaSuggestOut]{}, err
 	}

@@ -2,25 +2,39 @@
   "ok": true,
   "data": {
     "mode": "hybrid",
+    "schemaorg_version": "",
+    "total": 2,
     "results": [
       {
         "id": "schema:Order",
         "kind": "type",
         "label": "Order",
+        "parent": "",
+        "section": "",
         "score": 0.91,
         "signals": [
           "keyword",
           "semantic"
-        ]
+        ],
+        "keyword_rank": 0,
+        "semantic_rank": 0,
+        "matched_terms": [],
+        "closest_sentence": ""
       },
       {
         "id": "schema:OrderItem",
         "kind": "type",
         "label": "OrderItem",
+        "parent": "",
+        "section": "",
         "score": 0.84,
         "signals": [
           "keyword"
-        ]
+        ],
+        "keyword_rank": 0,
+        "semantic_rank": 0,
+        "matched_terms": [],
+        "closest_sentence": ""
       }
     ]
   },

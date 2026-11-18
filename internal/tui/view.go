@@ -116,7 +116,13 @@ func (m *Model) header(w int) string {
 	if m.snap.errors > 0 {
 		errs = st.er.Render(g.errG + " " + strconv.Itoa(m.snap.errors))
 	}
-	return spread(left, warn+"  "+errs+" ", w, g.ellipsis)
+	right := warn + "  " + errs + " "
+	if m.ws == wsSchema {
+		if chip := m.schemaChip(); chip != "" {
+			right = chip + "  " + right
+		}
+	}
+	return spread(left, right, w, g.ellipsis)
 }
 
 // wsTabs is the workspace tab row.
@@ -142,6 +148,8 @@ func (m *Model) body(w, h, y int) []string {
 		return m.domainBody(w, h, y)
 	case wsProjects:
 		return m.projectsBody(w, h)
+	case wsSchema:
+		return m.schemaBody(w, h, y)
 	}
 	return m.placeholder(w, h)
 }
@@ -517,16 +525,6 @@ func (m *Model) placeholder(w, h int) []string {
 	name := workspaceNames[m.ws]
 	var lines []string
 	switch m.ws {
-	case wsSchema:
-		lines = []string{" " + st.bold.Render("The Schema workspace arrives in the next slice.")}
-		if m.schemaFor != "" {
-			lines = append(lines, "", " "+st.muted.Render("for: ")+st.text.Render(m.schemaFor), "",
-				" "+st.muted.Render("Meanwhile, on the command line:"),
-				" "+st.text.Render("  domainforge schema suggest "+m.schemaFor),
-				" "+st.text.Render("  domainforge schema search <query> --for "+m.schemaFor))
-		} else {
-			lines = append(lines, "", " "+st.muted.Render("Meanwhile: domainforge schema search <query>, schema map, schema suggest."))
-		}
 	case wsGenerate:
 		lines = []string{" " + st.bold.Render("The Generate workspace arrives in a later slice."), "",
 			" " + st.muted.Render("Meanwhile: domainforge gen all --dry-run, gen diff, gen trace.")}
@@ -1307,7 +1305,9 @@ func (m *Model) hints() [][2]string {
 		return [][2]string{{"tab", "switch"}, {"enter", "choose"}, {"esc", "cancel"}}
 	case m.form != nil:
 		return [][2]string{{"enter", "commit"}, {"tab", "next"}, {"esc", "cancel"}}
-	case m.filtering:
+	case m.sch.editingInput(m.ws) != nil && m.sch.editing:
+		return [][2]string{{"type", "query"}, {"enter", "run"}, {m.g.updown, "results"}, {"esc", "done"}, {"k: s: type: prop: sub:", "narrow"}}
+	case m.filtering, m.sch.editingInput(m.ws) != nil:
 		return [][2]string{{"type", "filter"}, {"enter", "keep"}, {"esc", "clear"}}
 	case m.overlay == overlayProblems:
 		return [][2]string{{"j/k", "select"}, {"enter", "go to"}, {".", "quick fix"}, {"esc", "close"}}
@@ -1315,6 +1315,8 @@ func (m *Model) hints() [][2]string {
 		return [][2]string{{"j/k", "scroll"}, {"esc", "close"}}
 	}
 	switch m.ws {
+	case wsSchema:
+		return m.schemaHints()
 	case wsProjects:
 		if m.snap.state == stateNoProject {
 			return [][2]string{{"n", "new project"}, {"}", "next workspace"}, {"q", "quit"}}
@@ -1455,6 +1457,7 @@ func (m *Model) helpLines() []string {
 	lines = append(lines, " "+st.bold.Render("Fields table")+st.muted.Render("  (enter on an object, Fields tab)"),
 		"   "+st.text.Render("n adds a row, e or enter edits a cell, tab moves between cells, space toggles Req,"),
 		"   "+st.text.Render(". marks a field custom, E edits its description, d deletes, r renames"), "")
+	lines = append(lines, m.schemaHelp()...)
 	lines = append(lines, section("Later slices", m.keys.laterHelp(), "  (arrives later)")...)
 	lines = append(lines, " "+st.muted.Render("Every change is written at once and shows its CLI command in the log (@)."),
 		" "+st.muted.Render("Mouse: click to focus, wheel to scroll; shift+drag selects text in most terminals."))

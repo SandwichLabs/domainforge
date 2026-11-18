@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●        schema.org 30.1 · semantic on  ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Search ─────── 3/20 ╮╭──────────────────────────────────────────────────╮
+│ ❯ type: order placed     ││ Order  type                                      │
+│ hybrid · for: Ordering.… ││ Thing › Intangible › Order · for Ordering.OrderP…│
+│  OrderItem     █████ K S ││  Definition   Properties   Examples   Used by    │
+│  OrderStatus   █████ K S ││──────────────────────────────────────────────────│
+│▸ Order         █████ K S ││ An order is a confirmation of a transaction (a   │
+│    why: keyword order ·… ││ receipt), which can contain multiple line items, │
+│    "An order is a        ││ each represented by an Offer that has been       │
+│    confirmation of a     ││ accepted by the cu...                            │
+│ 20 of 26 · 0 ms          ││                                                  │
+╰──────────────────────────╯│ Parents      Intangible                          │
+╭─ [2] Hierarchy ─── 0 sub ╮│ Subtypes     0                                   │
+│  Thing                   ││ Section      core                                │
+│  └ Intangible            ││ Properties   20 own, 13 inherited ([ ] Propertie…│
+│    └ Order               ││ schema.org   https://schema.org/Order  o opens it│
+╰──────────────────────────╯│                                                  │
+╭─ [3] In this …─ 5 mapped ╮│                                                  │
+│  schema:Monetar… ⇄ Money ││                                                  │
+│  schema:Order    ⇄ Order ││                                                  │
+│  schema:Ord… ⇄ OrderLine ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   / query  enter open  m map  w why matched  c create object    ? help 

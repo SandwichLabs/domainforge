@@ -1,0 +1,53 @@
+{
+  "ok": true,
+  "data": {
+    "mode": "hybrid",
+    "schemaorg_version": "0.test",
+    "total": 20,
+    "results": [
+      {
+        "id": "schema:paymentDueDate",
+        "kind": "property",
+        "label": "paymentDueDate",
+        "parent": "Invoice",
+        "section": "pending",
+        "score": 1,
+        "signals": [
+          "exact",
+          "keyword",
+          "semantic"
+        ],
+        "keyword_rank": 1,
+        "semantic_rank": 1,
+        "matched_terms": [
+          "payment",
+          "due",
+          "date"
+        ],
+        "closest_sentence": "The date that payment is due."
+      },
+      {
+        "id": "schema:Invoice",
+        "kind": "type",
+        "label": "Invoice",
+        "parent": "Intangible",
+        "section": "core",
+        "score": 0.984,
+        "signals": [
+          "keyword",
+          "semantic"
+        ],
+        "keyword_rank": 2,
+        "semantic_rank": 2,
+        "matched_terms": [
+          "due"
+        ],
+        "closest_sentence": "A statement of the money due for goods or services; a bill."
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema show schema:paymentDueDate"
+  ]
+}

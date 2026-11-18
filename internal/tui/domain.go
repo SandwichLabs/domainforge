@@ -558,13 +558,15 @@ func (m *Model) copyRef(ref string) tea.Cmd {
 	return tea.Batch(tea.SetClipboard(ref), m.say("Copied "+ref))
 }
 
+// findSchema opens Schema for the selected object: the query is its name
+// and description, scoped to types (objects map to types; the prefix is
+// there to delete), and m maps it to the type picked.
 func (m *Model) findSchema() tea.Cmd {
 	if m.selKind() != kindObject {
 		return m.say("Select an object to find its schema.org type")
 	}
-	m.schemaFor = m.selRef()
-	m.ws = wsSchema
-	return nil
+	_, o := m.selObject()
+	return m.schemaFor(m.selRef(), "type: "+objectQuery(o))
 }
 
 // edited is what a successful write does next: say so, and keep the

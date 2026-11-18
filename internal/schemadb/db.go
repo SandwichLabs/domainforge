@@ -50,8 +50,8 @@ type DB struct {
 }
 
 type idVec struct {
-	id  string
-	vec []float32
+	id, kind, section string
+	vec               []float32
 }
 
 var _ core.SchemaDB = (*DB)(nil)
@@ -117,14 +117,19 @@ const rrfK = 60
 // Search implements core.SchemaDB.
 func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult, error) {
 	pool := max(q.Limit*3, 50)
-	res := core.SearchResult{Mode: q.Mode}
+	res := core.SearchResult{Mode: q.Mode, Version: db.meta[MetaSchemaOrg]}
+	f, err := db.filterFor(ctx, q)
+	if err != nil {
+		return res, err
+	}
 	lists := map[string][]string{}
 
+	var query *queryVec
 	if q.Mode != core.ModeKeyword {
-		ids, err := db.semantic(ctx, q.Text, pool)
+		ids, qv, err := db.semantic(ctx, q.Text, pool, f)
 		switch {
 		case err == nil:
-			lists[signalSemantic] = ids
+			lists[signalSemantic], query = ids, qv
 		case q.Mode == core.ModeSemantic:
 			return res, err
 		default:
@@ -137,43 +142,62 @@ func (db *DB) Search(ctx context.Context, q core.SearchQuery) (core.SearchResult
 		}
 	}
 	if q.Mode != core.ModeSemantic {
-		ids, err := db.keyword(ctx, q.Text, pool)
+		ids, err := db.keyword(ctx, q.Text, pool, f)
 		if err != nil {
 			return res, err
 		}
 		lists[signalKeyword] = ids
 	}
 
-	hits, err := db.fuse(ctx, lists, q.Limit)
+	hits, total := fuse(lists, q.Limit)
+	hits, total, probs, err := db.pinExact(ctx, q, f, hits, total)
 	if err != nil {
 		return res, err
 	}
-	res.Hits, err = db.pinExact(ctx, q.Text, hits, q.Limit)
-	return res, err
+	res.Problems = append(res.Problems, probs...)
+	if err := db.explain(ctx, q, hits, query); err != nil {
+		return res, err
+	}
+	res.Hits, res.Total = hits, total
+	return res, nil
 }
 
 // pinExact puts a term whose label is the query (ignoring case and spaces:
 // "postal address" is PostalAddress) first, with score 1 and signal exact.
-func (db *DB) pinExact(ctx context.Context, text string, hits []core.SchemaHit, limit int) ([]core.SchemaHit, error) {
-	key := strings.ToLower(strings.Join(strings.Fields(text), ""))
-	rows, err := db.sql.QueryContext(ctx,
-		`SELECT id FROM terms WHERE lower(label) = ? AND superseded_by = '' ORDER BY id`, key)
+// A pending term left out by the filter is named in an info problem.
+func (db *DB) pinExact(ctx context.Context, q core.SearchQuery, f filter, hits []core.SchemaHit, total int) ([]core.SchemaHit, int, []contract.Problem, error) {
+	key := strings.ToLower(strings.Join(strings.Fields(q.Text), ""))
+	exact, err := db.exact(ctx, key, f)
 	if err != nil {
-		return nil, fmt.Errorf("exact match: %w", err)
+		return nil, 0, nil, err
 	}
-	exact, err := scanIDs(rows)
-	if err != nil || len(exact) == 0 {
-		return hits, err
-	}
-	out := make([]core.SchemaHit, 0, limit)
-	for _, id := range exact {
-		ref, err := db.ref(ctx, id)
-		if err != nil {
-			return nil, err
+	if len(exact) == 0 {
+		var probs []contract.Problem
+		if !f.pending {
+			wide := f
+			wide.pending = true
+			hidden, err := db.exact(ctx, key, wide)
+			if err != nil {
+				return nil, 0, nil, err
+			}
+			for _, id := range hidden {
+				probs = append(probs, contract.Problem{
+					Code: "search.pending_hidden", Severity: contract.SeverityInfo,
+					Message: id + " is pending (a proposal not yet in schema.org's core), so it is left out",
+					Hint:    "domainforge schema search " + strconv.Quote(q.Text) + " --pending",
+				})
+			}
 		}
-		h := core.SchemaHit{ID: ref.ID, Kind: ref.Kind, Label: ref.Label, Score: 1, Signals: []string{signalExact}}
+		return hits, total, probs, nil
+	}
+	out := make([]core.SchemaHit, 0, q.Limit)
+	for _, id := range exact {
+		h := core.SchemaHit{ID: id, Score: 1, Signals: []string{signalExact}}
 		if i := slices.IndexFunc(hits, func(x core.SchemaHit) bool { return x.ID == id }); i >= 0 {
 			h.Signals = append(h.Signals, hits[i].Signals...)
+			h.KeywordRank, h.SemanticRank = hits[i].KeywordRank, hits[i].SemanticRank
+		} else {
+			total++
 		}
 		out = append(out, h)
 	}
@@ -182,7 +206,17 @@ func (db *DB) pinExact(ctx context.Context, text string, hits []core.SchemaHit, 
 			out = append(out, h)
 		}
 	}
-	return out[:min(limit, len(out))], nil
+	return out[:min(q.Limit, len(out))], total, nil, nil
+}
+
+func (db *DB) exact(ctx context.Context, key string, f filter) ([]string, error) {
+	cond, args := f.sql()
+	rows, err := db.sql.QueryContext(ctx,
+		`SELECT t.id FROM terms t WHERE lower(t.label) = ? AND `+cond+` ORDER BY t.id`, append([]any{key}, args...)...)
+	if err != nil {
+		return nil, fmt.Errorf("exact match: %w", err)
+	}
+	return scanIDs(rows)
 }
 
 const (
@@ -197,15 +231,17 @@ const (
 // breaks ties. Retune with the plan's labelled test set.
 var fusionWeight = map[string]float64{signalKeyword: 0.1, signalSemantic: 1}
 
-func (db *DB) keyword(ctx context.Context, text string, limit int) ([]string, error) {
+func (db *DB) keyword(ctx context.Context, text string, limit int, f filter) ([]string, error) {
 	match := ftsQuery(text)
 	if match == "" {
 		return nil, nil
 	}
+	cond, args := f.sql()
+	args = append(append([]any{match}, args...), limit)
 	rows, err := db.sql.QueryContext(ctx, `
 		SELECT f.id FROM terms_fts f JOIN terms t ON t.id = f.id
-		WHERE terms_fts MATCH ? AND t.superseded_by = ''
-		ORDER BY bm25(terms_fts, 0.0, 10.0, 5.0, 1.0) LIMIT ?`, match, limit)
+		WHERE terms_fts MATCH ? AND `+cond+`
+		ORDER BY bm25(terms_fts, 0.0, 10.0, 5.0, 1.0) LIMIT ?`, args...)
 	if err != nil {
 		return nil, fmt.Errorf("keyword search: %w", err)
 	}
@@ -235,38 +271,47 @@ var stopwords = func() map[string]bool {
 	return m
 }()
 
-func (db *DB) semantic(ctx context.Context, text string, limit int) ([]string, error) {
+// queryVec is a semantic search's query vector and the embedder that made
+// it, for scoring description sentences against the query.
+type queryVec struct {
+	emb embed.Embedder
+	vec []float32
+}
+
+func (db *DB) semantic(ctx context.Context, text string, limit int, f filter) ([]string, *queryVec, error) {
 	want := db.Model()
 	if want.Dims == 0 {
-		return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
+		return nil, nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable",
 			"this database was built without vectors", "domainforge db pull")
 	}
 	emb, err := db.embedder(ctx, want)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	vecs, err := db.vectors(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	qv, err := emb.Embed(ctx, []string{embed.Query(text)})
 	if err != nil {
 		// The server may have restarted with another model: drop it, so the
 		// next search runs the parity check again.
 		db.dropEmbedder(emb)
-		return nil, embedFailed(ctx, err)
+		return nil, nil, embedFailed(ctx, err)
 	}
 	if len(qv) != 1 || len(qv[0]) != want.Dims {
-		return nil, fmt.Errorf("embed query: got a vector of the wrong size")
+		return nil, nil, fmt.Errorf("embed query: got a vector of the wrong size")
 	}
 	embed.Normalize(qv[0])
 	type scored struct {
 		id    string
 		score float32
 	}
-	all := make([]scored, len(vecs))
-	for i, v := range vecs {
-		all[i] = scored{v.id, embed.Dot(qv[0], v.vec)}
+	all := make([]scored, 0, len(vecs))
+	for _, v := range vecs {
+		if f.allows(v) {
+			all = append(all, scored{v.id, embed.Dot(qv[0], v.vec)})
+		}
 	}
 	slices.SortFunc(all, func(a, b scored) int {
 		return cmp.Or(cmp.Compare(b.score, a.score), strings.Compare(a.id, b.id))
@@ -275,7 +320,7 @@ func (db *DB) semantic(ctx context.Context, text string, limit int) ([]string, e
 	for _, s := range all[:min(limit, len(all))] {
 		ids = append(ids, s.id)
 	}
-	return ids, nil
+	return ids, &queryVec{emb: emb, vec: qv[0]}, nil
 }
 
 // failureTTL is how long a failure to load the embedder is reused, so a
@@ -447,19 +492,20 @@ func (db *DB) vectors(ctx context.Context) ([]idVec, error) {
 	// Only success is cached: a cancelled first load must not poison the
 	// session.
 	rows, err := db.sql.QueryContext(ctx,
-		`SELECT id, vector FROM terms WHERE vector IS NOT NULL AND superseded_by = '' ORDER BY id`)
+		`SELECT id, kind, section, vector FROM terms WHERE vector IS NOT NULL AND superseded_by = '' ORDER BY id`)
 	if err != nil {
 		return nil, fmt.Errorf("load vectors: %w", err)
 	}
 	defer func() { _ = rows.Close() }()
 	vecs := []idVec{}
 	for rows.Next() {
-		var id string
+		var v idVec
 		var b []byte
-		if err := rows.Scan(&id, &b); err != nil {
+		if err := rows.Scan(&v.id, &v.kind, &v.section, &b); err != nil {
 			return nil, fmt.Errorf("load vectors: %w", err)
 		}
-		vecs = append(vecs, idVec{id, decodeVector(b)})
+		v.vec = decodeVector(b)
+		vecs = append(vecs, v)
 	}
 	if err := rows.Err(); err != nil {
 		return nil, fmt.Errorf("load vectors: %w", err)
@@ -468,20 +514,25 @@ func (db *DB) vectors(ctx context.Context) ([]idVec, error) {
 	return vecs, nil
 }
 
-// fuse merges ranked lists with reciprocal rank fusion and fills in labels.
-// Scores are in (0, 1], rounded to three places.
-func (db *DB) fuse(ctx context.Context, lists map[string][]string, limit int) ([]core.SchemaHit, error) {
+// fuse merges ranked lists with reciprocal rank fusion, keeping each
+// list's rank. Scores are in (0, 1], rounded to three places; total is the
+// number of distinct terms the lists hold.
+func fuse(lists map[string][]string, limit int) ([]core.SchemaHit, int) {
 	scores := map[string]float64{}
 	signals := map[string][]string{}
+	ranks := map[string][2]int{}
 	// Scale so 1.0 means ranked first by every search that ran.
 	var best float64
 	for signal := range lists {
 		best += fusionWeight[signal] / (rrfK + 1)
 	}
-	for _, signal := range []string{signalKeyword, signalSemantic} {
+	for li, signal := range []string{signalKeyword, signalSemantic} {
 		for rank, id := range lists[signal] {
 			scores[id] += fusionWeight[signal] / float64(rrfK+rank+1) / best
 			signals[id] = append(signals[id], signal)
+			r := ranks[id]
+			r[li] = rank + 1
+			ranks[id] = r
 		}
 	}
 	ids := make([]string, 0, len(scores))
@@ -491,20 +542,18 @@ func (db *DB) fuse(ctx context.Context, lists map[string][]string, limit int) ([
 	slices.SortFunc(ids, func(a, b string) int {
 		return cmp.Or(cmp.Compare(scores[b], scores[a]), strings.Compare(a, b))
 	})
+	total := len(ids)
 	ids = ids[:min(limit, len(ids))]
 	hits := make([]core.SchemaHit, 0, len(ids))
 	for _, id := range ids {
-		ref, err := db.ref(ctx, id)
-		if err != nil {
-			return nil, err
-		}
 		hits = append(hits, core.SchemaHit{
-			ID: ref.ID, Kind: ref.Kind, Label: ref.Label,
-			Score:   math.Round(scores[id]*1e3) / 1e3,
-			Signals: signals[id],
+			ID:          id,
+			Score:       math.Round(scores[id]*1e3) / 1e3,
+			Signals:     signals[id],
+			KeywordRank: ranks[id][0], SemanticRank: ranks[id][1],
 		})
 	}
-	return hits, nil
+	return hits, total
 }
 
 func (db *DB) ref(ctx context.Context, id string) (core.TermRef, error) {
