@@ -927,13 +927,21 @@ func (m *Model) genCommit() tea.Cmd {
 	m.reading++
 	return tea.Batch(func() tea.Msg {
 		defer stop()
-		out, err := run(ctx, append([]string{"--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", "--"}, cands...)...)
+		// git runs in the project directory, which may be below the
+		// repository's root: pathspecs are relative to it, but status
+		// reports paths from the root, so its prefix comes off them.
+		prefix, err := run(ctx, "rev-parse", "--show-prefix")
+		var out string
+		if err == nil {
+			out, err = run(ctx, append([]string{"--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", "--"}, cands...)...)
+		}
+		prefix = strings.TrimSpace(prefix)
 		return readMsg{apply: func(m *Model) tea.Cmd {
 			m.gw.committing = false
 			if err != nil {
 				return m.say("git status failed: " + oneLine(err.Error()))
 			}
-			changes := parsePorcelain(out)
+			changes := parsePorcelain(out, prefix)
 			if len(changes) == 0 {
 				return m.say("Nothing to commit: the generated files are as last committed")
 			}
@@ -943,7 +951,7 @@ func (m *Model) genCommit() tea.Cmd {
 }
 
 // parsePorcelain reads git status --porcelain -z.
-func parsePorcelain(out string) []gitChange {
+func parsePorcelain(out, prefix string) []gitChange {
 	var changes []gitChange
 	parts := strings.Split(out, "\x00")
 	for i := 0; i < len(parts); i++ {
@@ -952,15 +960,20 @@ func parsePorcelain(out string) []gitChange {
 			continue
 		}
 		xy, path := e[:2], e[3:]
+		if xy[0] == 'R' || xy[0] == 'C' {
+			i++ // the source path follows
+		}
+		rel, ok := strings.CutPrefix(path, prefix)
+		if !ok {
+			continue // outside the project (a rename's other side)
+		}
+		path = rel
 		st := "update"
 		switch {
 		case xy == "??" || strings.Contains(xy, "A"):
 			st = "add"
 		case strings.Contains(xy, "D"):
 			st = "remove"
-		}
-		if xy[0] == 'R' || xy[0] == 'C' {
-			i++ // the source path follows
 		}
 		changes = append(changes, gitChange{path: path, status: st})
 	}

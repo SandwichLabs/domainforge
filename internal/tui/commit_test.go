@@ -4,7 +4,9 @@ package tui
 
 import (
 	"context"
+	"os"
 	"os/exec"
+	"path/filepath"
 	"slices"
 	"strconv"
 	"strings"
@@ -14,7 +16,9 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/gen"
+	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
 // addField adds a text field to an object through its Fields table.
@@ -65,6 +69,39 @@ func TestGenerate_Commit(t *testing.T) {
 	assert.Contains(t, h.m.toast, "Nothing to commit")
 }
 
+// The project one level below the repository's root: status reports
+// paths from the root, the commit takes them from the project.
+func TestGenerate_CommitInASubdirectory(t *testing.T) {
+	if _, err := exec.LookPath("git"); err != nil {
+		t.Skip("no git")
+	}
+	root := t.TempDir()
+	var dir string
+	h := newHarness(t, "checkout", 120, 36, func(o *Options) {
+		dir = filepath.Join(root, "checkout")
+		require.NoError(t, os.Rename(o.Dir, dir))
+		o.Dir = dir
+		o.Deps.Files = func() (core.Files, error) { return store.Open(dir) }
+		withGit(o)
+	})
+	h.dir = dir
+	gitIn(t, root)
+	h.write("README.md", "staged, not generated\n")
+	git(t, root, "add", "checkout/README.md")
+	genDiff(h)
+	h.press("w", "g", "d")
+	addField(h, "Ordering", "Customer", "nickname")
+	h.press("g", "o", "w", "c")
+	require.NotNil(t, h.m.form, h.m.toast)
+	assert.Contains(t, h.m.form.fields[0].in.String(), "update gen/schemas/Customer.json, update gen/schemas/Order.json")
+	h.press("enter")
+	require.Nil(t, h.m.form, h.m.opProbs)
+	files := git(t, root, "show", "--name-only", "--format=", "HEAD")
+	assert.Equal(t, "checkout/gen/.manifest\ncheckout/gen/openapi.yaml\ncheckout/gen/schemas/Customer.json\ncheckout/gen/schemas/Order.json\n", files)
+	assert.Contains(t, git(t, root, "status", "--porcelain"), "A  checkout/README.md")
+	require.NotEmpty(t, h.m.gw.history, "history reads from the project directory too")
+}
+
 // fakeGit records the git commands; status reports two changed files.
 type fakeGit struct {
 	runs, handed [][]string
@@ -78,6 +115,8 @@ func (f *fakeGit) opts(o *Options) {
 			return "true\n", nil
 		case slices.Contains(args, "status"):
 			return " M gen/openapi.yaml\x00?? gen/schemas/New.json\x00", nil
+		case slices.Contains(args, "--show-prefix"):
+			return "\n", nil
 		case slices.Contains(args, "--short"):
 			return "abc1234\n", nil
 		}
