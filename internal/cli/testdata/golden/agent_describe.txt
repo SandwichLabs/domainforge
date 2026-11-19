@@ -94,6 +94,7 @@ gen all                  -                 Generate every enabled target (openap
 gen diff                 generate          Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false
 gen trace                trace             Trace a line of a generated file back to the model element it comes from
 gen targets              -                 List the generators' targets: enabled, output, settings, and whether their files are up to date
+gen settings             -                 List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve
 gen enable               -                 Make gen all run a target (gen.<target>.enabled: true in domainforge.yaml)
 gen disable              -                 Make gen all skip a target (gen.<target>.enabled: false in domainforge.yaml)
 gen set                  -                 Set a target's output or setting (gen.<target>.output or .settings.<key> in domainforge.yaml)

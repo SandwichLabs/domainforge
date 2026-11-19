@@ -33,7 +33,7 @@ const (
 type GenFile struct {
 	Path    string `json:"path" jsonschema:"the file, relative to the project root"`
 	Target  string `json:"target" jsonschema:"the target that generates it; empty for the manifest (gen/.manifest)"`
-	Status  string `json:"status" jsonschema:"new (+), changed (~), unchanged (=) or removed (-: the model no longer generates it)"`
+	Status  string `json:"status" jsonschema:"new (+), changed (~), unchanged (=), removed (-: the model no longer generates it) or stale (!: a file gen/.manifest lists for the target outside where it writes now, as after its output moved; never written or removed: remove it by hand)"`
 	Edited  bool   `json:"edited" jsonschema:"true when replacing or removing it loses bytes the generators did not write (a hand edit, or a file that is not theirs); a write then needs yes"`
 	Added   int    `json:"added" jsonschema:"lines added"`
 	Removed int    `json:"removed" jsonschema:"lines removed"`
@@ -67,6 +67,7 @@ type GenTotals struct {
 	Changed   int `json:"changed" jsonschema:"files replaced"`
 	Unchanged int `json:"unchanged" jsonschema:"files already up to date"`
 	Removed   int `json:"removed" jsonschema:"files removed"`
+	Stale     int `json:"stale" jsonschema:"generated files left alone outside where their target writes now"`
 }
 
 // GenOut is what a generation returns.
@@ -261,6 +262,8 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 			res.Totals.Unchanged++
 		case gen.StatusRemoved:
 			res.Totals.Removed++
+		case gen.StatusStale:
+			res.Totals.Stale++
 		}
 	}
 	if blocked != nil {
@@ -287,7 +290,7 @@ func genFile(f gen.Planned, withDiff bool) GenFile {
 	if withDiff {
 		out.Data = f.New
 	}
-	if f.Status == gen.StatusUnchanged {
+	if f.Status == gen.StatusUnchanged || f.Status == gen.StatusStale {
 		return out
 	}
 	df := diff.Compute(oldName, newName, f.Old, f.New)
@@ -349,22 +352,17 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 			if err != nil {
 				return Result[GenTargetsOut]{}, err
 			}
-			cfgs, err := gen.Resolve(p, nil)
-			if err != nil {
-				return Result[GenTargetsOut]{}, err
-			}
-			out, err := gen.Generate(p, cfgs)
+			// gen set and gen unset refuse a change after which this fails
+			// (targetPlans), so a value they take never breaks it.
+			cfgs, plans, err := targetPlans(p, files)
 			if err != nil {
 				return Result[GenTargetsOut]{}, err
 			}
 			man := gen.ReadManifest(files)
 			res := GenTargetsOut{Targets: []GenTargetInfo{}, Generated: generatedFiles(files, man)}
 			var probs []contract.Problem
-			for _, c := range cfgs {
-				pl, err := gen.PlanRun(files, p, out, []string{c.Target.Name})
-				if err != nil {
-					return Result[GenTargetsOut]{}, err
-				}
+			for i, c := range cfgs {
+				pl := plans[i]
 				info := GenTargetInfo{Name: c.Target.Name, Summary: c.Target.Summary, Enabled: c.Enabled, Output: c.Output,
 					OutputSource: c.OutputSource, Dir: c.Target.Dir, Settings: c.Settings, Hash: man.Hash(c.Target.Name)}
 				targetState(&info, pl)
@@ -385,8 +383,8 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 func targetState(info *GenTargetInfo, pl *gen.Plan) {
 	exists, edited := false, false
 	for _, f := range pl.Files {
-		if f.Path == gen.ManifestFile {
-			continue
+		if f.Path == gen.ManifestFile || f.Status == gen.StatusStale {
+			continue // a stale file is not the target's now, and a run leaves it
 		}
 		if f.Status != gen.StatusRemoved {
 			info.Files++

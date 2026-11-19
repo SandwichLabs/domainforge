@@ -551,6 +551,12 @@ func journey(t *testing.T, s *screen, dir string) {
 	s.waitFor("the Settings tab", lineWith("pagination", "cursor", "default"))
 	s.press("j", "j", "j", "j", "j", "j", "j", "e", "down", "enter") // burst
 	s.waitFor("the setting, from the file", lineWith("pagination", "offset", "file"))
+	// x unsets it (gen unset), u undoes that: offset again, from the file
+	// (checkJourneyFiles reads domainforge.yaml).
+	s.press("x")
+	s.waitFor("unset: the default again", lineWith("pagination", "cursor", "default"))
+	s.press("u")
+	s.waitFor("the unset undone", lineWith("pagination", "offset", "file"))
 	s.waitFor("openapi stale", lineWith("OpenAPI", "stale"))
 	s.press("w")
 	s.waitFor("openapi written", lineWith("OpenAPI", "up to date"))

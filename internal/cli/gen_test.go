@@ -322,3 +322,20 @@ func TestGen_DiffsAreBounded(t *testing.T) {
 	assert.Contains(t, text.stdout, "+++ b/gen/schemas/Money.json", "text shows new files' diffs")
 	assert.Greater(t, strings.Count(text.stdout, "\n"), 400)
 }
+
+// A gen command that leaves gen: as it was but writes the project's
+// pending normalisation (a hand rename moves a file) says it updated
+// something and lists the move.
+func TestGen_NoOpThatNormalisesListsTheMove(t *testing.T) {
+	for _, args := range [][]string{{"gen", "enable", "openapi"}, {"gen", "unset", "openapi", "version"}} {
+		p := handEdited(t, [][3]string{{"contexts/ordering/objects/money.yaml", "name: Money\n", "name: Cash\n"}})
+		r := p.run(args...)
+		require.Equal(t, contract.ExitOK, r.code, r.stdout+r.stderr)
+		assert.NotContains(t, r.stdout, "Unchanged", args)
+		assert.Contains(t, r.stdout, "Updated", args)
+		assert.Contains(t, r.stdout, "move", args)
+		assert.Contains(t, r.stdout, "contexts/ordering/objects/cash.yaml", args)
+		again := p.run(args...)
+		assert.Contains(t, again.stdout, "Unchanged", "a second time: nothing (%v)", args)
+	}
+}

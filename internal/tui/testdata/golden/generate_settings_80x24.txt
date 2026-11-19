@@ -1,10 +1,10 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Targets ─ 2 of 2 on ╮╭──────────────────────────────────────────────────╮
-│ [x] OpenAPI 3.1 ·… stale ││ ~ gen/openapi.yaml  openapi  +8 −0               │
+│ [x] OpenAPI 3.1 ·… stale ││ Settings of openapi                              │
 │ [x] JSON Schema 2… stale ││  Diff   Preview   Trace   Lint   Settings        │
 ╰──────────────────────────╯│──────────────────────────────────────────────────│
-╭─ [2] Outputs · dr…─ 1/13 ╮│ OpenAPI 3.1: schemas, and paths for every aggreg…│
+╭─ [2] Outputs · dr…─ 1/13 ╮│ openapi  OpenAPI 3.1: schemas, and paths for ev… │
 │▸~ gen/openapi.yaml    +8 ││                                                  │
 │ = gen/schemas/Customer.… ││ ▸ enabled           [✓] true                     │
 │ = gen/schemas/Money.json ││   output            gen/openapi.yaml     default │

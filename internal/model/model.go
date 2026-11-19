@@ -91,6 +91,10 @@ type GenTarget struct {
 	Enabled  *bool             // nil: enabled
 	Output   string            // a path relative to the project root; empty: the target's default
 	Settings map[string]string // the target's settings, as written
+	// BoolKeys are the settings that are yes/no: written as YAML booleans
+	// when set to true or false (any other setting is written as a
+	// string). Not read from the file; gen set fills it in.
+	BoolKeys []string
 	Pos      Pos
 }
 

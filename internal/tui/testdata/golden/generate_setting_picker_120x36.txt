@@ -1,10 +1,10 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
-│ [x] OpenAPI 3.1 · gen/open… up to date ││ = gen/openapi.yaml  openapi                                                │
+│ [x] OpenAPI 3.1 · gen/open… up to date ││ Settings of openapi                                                        │
 │ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
-╭─ [2] Outputs · dry run ────────── 1/13 ╮│ OpenAPI 3.1: schemas, and paths for every aggregate root                   │
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
 │▸= gen/openapi.yaml                     ││                                                                            │
 │ = gen/schemas/Customer.json            ││   enabled           [✓] true                                               │
 │ = gen/schemas/Money.json               ││   output            gen/openapi.yaml                               default │
@@ -14,7 +14,7 @@
 │ = gen/schemas/OrderLine.json           ││   path_style        kebab                                          default │
 │ = gen/schemas/OrderPlaced.json         ││   errors            problem                                        default │
 │ = gen/schemas/OrderRefunded.json       ││   pagination        cursor                                         default │
-│ = gen/schemas/OrderShipped.json        ││ ▸ transitions       ‹ patch ›                                      default │
+│ = gen/schemas/OrderShipped.json        ││ ▸ transitions       ‹ patch ›                                              │
 │ = gen/schemas/Payment.json             ││                     actions · patch                                        │
 │ = gen/schemas/PaymentReceived.json     ││                     ↑↓ choose · enter set · esc cancel                     │
 │ = gen/.manifest                        ││   strict_responses  [ ] false                                      default │

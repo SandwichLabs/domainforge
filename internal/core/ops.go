@@ -100,6 +100,7 @@ func Operations() []Describer {
 		GenDiff(),
 		GenTrace(),
 		GenTargets(),
+		GenSettings(),
 		GenEnable(),
 		GenDisable(),
 		GenSet(),

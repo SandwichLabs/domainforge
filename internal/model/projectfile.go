@@ -5,6 +5,7 @@ import (
 	"maps"
 	"slices"
 	"strconv"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 
@@ -161,7 +162,9 @@ func setScalar(m *yaml.Node, key, val string) {
 	i := keyIndex(m, key)
 	switch {
 	case val == "" && i >= 0:
-		m.Content = append(m.Content[:i], m.Content[i+2:]...)
+		if carry := removePair(m, i, ""); carry != "" {
+			m.FootComment = joinComments(m.FootComment, carry)
+		}
 	case val == "":
 	case i >= 0:
 		v := m.Content[i+1]
@@ -246,55 +249,127 @@ func syncGen(root *yaml.Node, targets []*GenTarget) {
 			ti = len(g.Content) - 2
 		}
 		tm := ensureMapping(g, ti)
-		removed := false
-		if t.Enabled != nil && (f.Enabled == nil || *f.Enabled != *t.Enabled) {
-			n := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(*t.Enabled)}
-			if ei := keyIndex(tm, "enabled"); ei >= 0 {
-				keepComments(n, tm.Content[ei+1])
-				tm.Content[ei+1] = n
-			} else {
-				tm.Content = append([]*yaml.Node{strNode("enabled"), n}, tm.Content...)
+		removed, carry := syncGenTarget(tm, t, f)
+		if removed && len(tm.Content) == 0 {
+			// The entry, then gen:, go with their comments: carried to a
+			// neighbouring key.
+			carry = removePair(g, ti, carry)
+			if len(g.Content) == 0 {
+				carry = removePair(root, gi, carry)
 			}
 		}
-		if t.Output != f.Output {
-			removed = removed || t.Output == ""
-			setScalar(tm, "output", t.Output)
-		}
-		if !maps.Equal(t.Settings, f.Settings) {
-			removed = syncSettings(tm, t.Settings) || removed
-		}
-		if removed && len(tm.Content) == 0 {
-			g.Content = append(g.Content[:ti], g.Content[ti+2:]...)
-			if len(g.Content) == 0 {
-				root.Content = append(root.Content[:gi], root.Content[gi+2:]...)
+		if carry != "" {
+			// Nothing left to carry them to below: the end of the file.
+			if n := len(root.Content); n > 0 {
+				k := root.Content[n-2]
+				k.FootComment = joinComments(k.FootComment, carry)
+			} else {
+				root.FootComment = joinComments(root.FootComment, carry)
 			}
 		}
 	}
 }
 
+// syncGenTarget writes what t says into its entry's mapping tm, where the
+// file says f: enabled, output and settings, only what differs. It reports
+// whether it removed anything, and the comments of what it removed that
+// found no neighbour (removePair).
+func syncGenTarget(tm *yaml.Node, t, f *GenTarget) (removed bool, carry string) {
+	if t.Enabled != nil && (f.Enabled == nil || *f.Enabled != *t.Enabled) {
+		n := &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: strconv.FormatBool(*t.Enabled)}
+		if ei := keyIndex(tm, "enabled"); ei >= 0 {
+			keepComments(n, tm.Content[ei+1])
+			tm.Content[ei+1] = n
+		} else {
+			tm.Content = append([]*yaml.Node{strNode("enabled"), n}, tm.Content...)
+		}
+	}
+	if oi := keyIndex(tm, "output"); t.Output != f.Output && t.Output == "" && oi >= 0 {
+		carry, removed = removePair(tm, oi, ""), true
+	} else if t.Output != f.Output && t.Output != "" {
+		setScalar(tm, "output", t.Output)
+	}
+	if !maps.Equal(t.Settings, f.Settings) {
+		rm, c := syncSettings(tm, t.Settings, t.BoolKeys)
+		removed, carry = removed || rm, joinComments(carry, c)
+	}
+	return removed, carry
+}
+
+// removePair removes the key at index i of mapping m and its value,
+// carrying every comment on them and under them (with carry, comments of
+// nodes removed below) to a neighbour: the next key's head comment, else
+// the previous key's foot comment, so the file's other comments (one
+// above the key, one at the end of the file) survive. When m has no other
+// key it returns them, for the caller to carry on (with m's own removal).
+func removePair(m *yaml.Node, i int, carry string) string {
+	k, v := m.Content[i], m.Content[i+1]
+	cs := joinComments(k.HeadComment, k.LineComment, v.HeadComment, v.LineComment)
+	for _, c := range v.Content {
+		cs = joinComments(cs, subtreeComments(c))
+	}
+	cs = joinComments(cs, carry, v.FootComment, k.FootComment)
+	m.Content = append(m.Content[:i], m.Content[i+2:]...)
+	switch {
+	case cs == "":
+	case i < len(m.Content):
+		next := m.Content[i]
+		next.HeadComment = joinComments(cs, next.HeadComment)
+	case i >= 2:
+		prev := m.Content[i-2]
+		prev.FootComment = joinComments(prev.FootComment, cs)
+	default:
+		return cs
+	}
+	return ""
+}
+
+// subtreeComments are the comments of n and of every node under it, in
+// document order.
+func subtreeComments(n *yaml.Node) string {
+	cs := joinComments(n.HeadComment, n.LineComment)
+	for _, c := range n.Content {
+		cs = joinComments(cs, subtreeComments(c))
+	}
+	return joinComments(cs, n.FootComment)
+}
+
+// joinComments joins comment texts, one per line, leaving out empty ones.
+func joinComments(cs ...string) string {
+	var out []string
+	for _, c := range cs {
+		if c != "" {
+			out = append(out, c)
+		}
+	}
+	return strings.Join(out, "\n")
+}
+
 // syncSettings makes a target's settings: mapping hold want, changing
-// only the keys that differ; it reports whether it removed anything.
-func syncSettings(tm *yaml.Node, want map[string]string) bool {
+// only the keys that differ, a yes/no (bools) written as a YAML boolean;
+// it reports whether it removed anything, and the comments of what it
+// removed that found no neighbour to go to (removePair).
+func syncSettings(tm *yaml.Node, want map[string]string, bools []string) (bool, string) {
 	si := keyIndex(tm, "settings")
 	if si < 0 {
 		if len(want) == 0 {
-			return false
+			return false, ""
 		}
 		tm.Content = append(tm.Content, strNode("settings"), mapNode())
 		si = len(tm.Content) - 2
 	}
 	sm := ensureMapping(tm, si)
-	removed := false
+	removed, carry := false, ""
 	for i := 0; i+1 < len(sm.Content); {
 		k := sm.Content[i].Value
 		v, ok := want[k]
 		switch {
 		case !ok:
-			sm.Content = append(sm.Content[:i], sm.Content[i+2:]...)
+			carry = joinComments(carry, removePair(sm, i, ""))
 			removed = true
 			continue
 		case !scalarIs(sm.Content[i+1], v):
-			n := settingNode(v)
+			n := settingNode(v, slices.Contains(bools, k))
 			keepComments(n, sm.Content[i+1])
 			sm.Content[i+1] = n
 		}
@@ -302,21 +377,22 @@ func syncSettings(tm *yaml.Node, want map[string]string) bool {
 	}
 	for _, k := range slices.Sorted(maps.Keys(want)) {
 		if keyIndex(sm, k) < 0 {
-			put(sm, k, settingNode(want[k]))
+			put(sm, k, settingNode(want[k], slices.Contains(bools, k)))
 		}
 	}
 	if len(sm.Content) == 0 {
-		tm.Content = append(tm.Content[:si], tm.Content[si+2:]...)
+		carry = removePair(tm, si, carry)
 		removed = true
 	}
-	return removed
+	return removed, carry
 }
 
 // settingNode is a setting's value as written: true and false as YAML
-// booleans (the bool settings, as enabled is), anything else a string,
-// quoted when YAML would read it as something else.
-func settingNode(v string) *yaml.Node {
-	if v == "true" || v == "false" {
+// booleans for a yes/no setting (bool; as enabled is), anything else a
+// string, quoted when YAML would read it as something else (free text
+// "true" stays a string).
+func settingNode(v string, isBool bool) *yaml.Node {
+	if isBool && (v == "true" || v == "false") {
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: v}
 	}
 	return strNode(v)

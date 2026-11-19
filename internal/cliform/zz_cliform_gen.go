@@ -583,6 +583,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
 		}
 		return argsGenTargets(v), nil
+	case "gen.settings":
+		v, ok := in.(core.EmptyIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
+		}
+		return argsGenSettings(v), nil
 	case "gen.enable":
 		v, ok := in.(core.GenToggleIn)
 		if !ok {
@@ -1670,6 +1676,12 @@ func argsGenTrace(in core.TraceIn) []string {
 // argsGenTargets renders a gen.targets input.
 func argsGenTargets(in core.EmptyIn) []string {
 	b := builder{path: []string{"gen", "targets"}}
+	return b.done()
+}
+
+// argsGenSettings renders a gen.settings input.
+func argsGenSettings(in core.EmptyIn) []string {
+	b := builder{path: []string{"gen", "settings"}}
 	return b.done()
 }
 

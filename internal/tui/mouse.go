@@ -297,7 +297,7 @@ func (m *Model) generateHits() {
 				m.genFocus(p)
 				switch p {
 				case gTargets:
-					if i, ok := listRow(r, y, 0, len(gw.targets)); ok {
+					if i, ok := listRow(r, y, 0, m.targetRows()); ok {
 						return m.genMove(i - gw.tCur)
 					}
 				case gOutputs:

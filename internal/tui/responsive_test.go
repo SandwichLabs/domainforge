@@ -56,6 +56,8 @@ func TestResponsive_EveryWorkspaceFitsEverySize(t *testing.T) {
 		{"projects", "checkout", nil, func(h *harness) { h.press("g", "p") }},
 		{"generate", "checkout", nil, genDiff},
 		{"generate-settings", "checkout", nil, func(h *harness) { genDiff(h); h.press("enter", "[") }},
+		{"generate-settings-broken", "checkout", nil, brokenGen},
+		{"generate-stale-output", "checkout", nil, staleOutput},
 		{"generate-setting-picker", "checkout", nil, func(h *harness) { genDiff(h); h.press("enter", "[", "j", "j", "e") }},
 		{"generate-setting-text", "checkout", nil, func(h *harness) { genDiff(h); h.press("enter", "[", "j", "j", "j", "e") }},
 		{"help", "checkout", nil, func(h *harness) { h.press("?") }},

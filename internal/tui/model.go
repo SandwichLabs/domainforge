@@ -724,6 +724,8 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		return m.altKey(msg.k)
 	case heldVerb:
 		return m.replayVerb(msg)
+	case aimedKey:
+		return m.replayAimed(msg)
 	case tea.KeyPressMsg:
 		return m.altKey(msg)
 	}

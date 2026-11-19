@@ -149,7 +149,19 @@ func TestGenSet_Refuses(t *testing.T) {
 		{"C1 control", "openapi", "api_version", "1\u0085", gen.CodeBadConfig, "control characters"},
 		{"line separator", "openapi", "api_version", "1\u20282", gen.CodeBadConfig, "control characters"},
 		{"not utf-8", "openapi", "api_version", "\xff", gen.CodeBadConfig, "not UTF-8"},
-		{"over 4 KiB", "openapi", "api_version", strings.Repeat("x", MaxGenValue+1), model.CodeTooLarge, "at most 4096 bytes"},
+		{"over 1 KiB", "openapi", "api_version", strings.Repeat("x", MaxGenValue+1), model.CodeTooLarge, "at most 1024 bytes"},
+		{"server over 1 KiB", "openapi", "server", "https://x.example/" + strings.Repeat("x", MaxGenValue), model.CodeTooLarge, "at most 1024 bytes"},
+		{"byte order mark", "openapi", "api_version", "\ufeff1.0", gen.CodeBadConfig, "byte order mark"},
+		{"bidi override", "openapi", "api_version", "1.0\u202e", gen.CodeBadConfig, "bidirectional"},
+		{"bidi isolate", "openapi", "output", "gen/\u2066a.yaml", gen.CodeBadConfig, "bidirectional"},
+		{"url with a space", "openapi", "server", "https://x.example/a b", gen.CodeBadConfig, "no spaces"},
+		{"url with a space in the host", "openapi", "server", "https://x .example", gen.CodeBadConfig, "http(s) URL"},
+		{"output segment over 255", "openapi", "output", "gen/" + strings.Repeat("a", 256) + ".yaml", gen.CodeBadConfig, "longer than 255 bytes"},
+		{"output segment with a space", "openapi", "output", "gen /api.yaml", gen.CodeBadConfig, "starts or ends with a space"},
+		{"output leading space", "openapi", "output", " gen/api.yaml", gen.CodeBadConfig, "starts or ends with a space"},
+		{"output inside a model file", "openapi", "output", "glossary.yaml/x.yaml", gen.CodeBadConfig, "inside a model file"},
+		{"output inside a model file, any case", "openapi", "output", "Requirements.YAML/x.yaml", gen.CodeBadConfig, "inside a model file"},
+		{"output inside a file", "openapi", "output", "gen/openapi.yaml/x.yaml", gen.CodeBadConfig, "which is a file"},
 		{"output escapes", "openapi", "output", "../elsewhere.yaml", gen.CodeBadConfig, "clean path inside the project"},
 		{"output absolute", "openapi", "output", "/etc/openapi.yaml", gen.CodeBadConfig, "relative"},
 		{"output over the model", "openapi", "output", "contexts/x.yaml", gen.CodeBadConfig, "would overwrite the model"},
@@ -157,7 +169,7 @@ func TestGenSet_Refuses(t *testing.T) {
 		{"output hidden", "jsonschema", "output", "gen/.schemas", gen.CodeBadConfig, "hidden"},
 		{"output extension", "openapi", "output", "gen/api.txt", gen.CodeBadConfig, "must end in"},
 		{"outputs overlap", "openapi", "output", "gen/schemas/api.yaml", gen.CodeBadConfig, "overlap"},
-		{"same output", "jsonschema", "output", "gen/openapi.yaml", gen.CodeBadConfig, "overlap"},
+		{"same output", "jsonschema", "output", "gen/openapi.yaml", gen.CodeBadConfig, "is a file; this target writes a directory"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -193,7 +205,7 @@ func TestGenUnset_RefusesAnOverlap(t *testing.T) {
 	d := storeDeps(t, dir)
 	_, err := GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "output", Value: "api/openapi.yaml"})
 	require.NoError(t, err)
-	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "jsonschema", Key: "output", Value: "gen/openapi.yaml"})
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "jsonschema", Key: "output", Value: "gen"})
 	require.NoError(t, err)
 	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "output"})
 	require.Error(t, err)
@@ -217,10 +229,157 @@ func TestGenSet_RepairsAHandEdit(t *testing.T) {
 	require.NoError(t, err)
 	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "version", Value: "3.1.1"})
 	require.NoError(t, err)
-	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "colour"})
-	require.Error(t, err, "colour is no key gen unset takes")
 	got, _ := os.ReadFile(path)
 	assert.Equal(t, string(orig)+"gen:\n  openapi:\n    settings:\n      version: 3.1.1 # by hand\n      colour: red\n      pagination: offset\n", string(got))
+
+	// gen settings shows every key, the undeclared one with its problem,
+	// where gen targets fails.
+	res, err := GenSettings().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	require.NotEmpty(t, res.Problems)
+	keys := res.Data.Targets[0].Keys
+	colour := keys[len(keys)-1]
+	assert.Equal(t, GenSettingInfo{Key: "colour", Value: "red", Source: gen.FromProject, Values: []string{},
+		Problem: colour.Problem}, colour)
+	assert.Contains(t, colour.Problem, "is not a setting of openapi")
+	assert.Equal(t, "output", keys[0].Key)
+	assert.Equal(t, gen.KindPath, keys[0].Kind)
+
+	// gen unset removes a key the target does not declare (only one the
+	// file sets): then gen targets works again.
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "nope"})
+	require.Error(t, err, "nope is not in the file")
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, `openapi has no setting "nope"`)
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "colour"})
+	require.NoError(t, err)
+	got, _ = os.ReadFile(path)
+	assert.Equal(t, string(orig)+"gen:\n  openapi:\n    settings:\n      version: 3.1.1 # by hand\n      pagination: offset\n", string(got))
+	_, err = GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	res, err = GenSettings().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	assert.Empty(t, res.Problems)
+	for _, k := range res.Data.Targets[0].Keys {
+		assert.Empty(t, k.Problem, k.Key)
+		assert.True(t, k.Declared, k.Key)
+	}
+}
+
+// Unsetting one of two broken keys is not refused for the other one.
+func TestGenUnset_OneOfTwoBrokenKeys(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	path := filepath.Join(dir, model.ProjectFile)
+	orig, _ := os.ReadFile(path)
+	require.NoError(t, os.WriteFile(path, append(orig, "gen:\n  openapi:\n    settings:\n      version: \"2.0\"\n      colour: red\n"...), 0o644))
+	_, err := GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "version"})
+	require.NoError(t, err)
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "colour"})
+	require.NoError(t, err)
+	got, _ := os.ReadFile(path)
+	assert.Equal(t, string(orig), string(got))
+}
+
+// Every output gen set accepts leaves gen targets and a dry run working.
+func TestGenSet_AcceptedOutputKeepsGenTargetsWorking(t *testing.T) {
+	ctx := context.Background()
+	for _, c := range []struct {
+		target, out string
+		ok          bool
+	}{
+		{"openapi", "api/openapi.yaml", true}, {"openapi", "gen/v2/api.json", true}, {"openapi", "openapi.yml", true},
+		{"openapi", "gen/schemas2/api.yaml", true}, {"openapi", "a b/api.yaml", true}, {"jsonschema", "schemas", true},
+		{"jsonschema", "gen/json/v1", true}, {"jsonschema", "gen/api", true},
+		{"openapi", "gen/" + strings.Repeat("a", 250) + ".yaml", true},
+		{"jsonschema", strings.Repeat("d/", 384), true}, // 768 bytes: its files still fit 1 KiB
+		{"jsonschema", strings.Repeat("d/", 384) + "x", false},
+		{"jsonschema", "gen/openapi.yaml/s", false}, // under openapi's file
+		{"openapi", "gen/schemas/x/api.yaml", false},
+	} {
+		c.out = strings.TrimSuffix(c.out, "/")
+		dir := copyTree(t)
+		d := storeDeps(t, dir)
+		_, err := GenSet().Run(ctx, d, GenSetIn{Target: c.target, Key: "output", Value: c.out})
+		if !c.ok {
+			assert.Error(t, err, "%s output %s is refused", c.target, c.out)
+			continue
+		}
+		require.NoError(t, err, "%s output %s is accepted", c.target, c.out)
+		_, err = GenTargets().Run(ctx, d, EmptyIn{})
+		assert.NoError(t, err, "%s output %s", c.target, c.out)
+		_, err = GenAll().Run(ctx, d, GenAllIn{DryRun: true})
+		assert.NoError(t, err, "%s output %s", c.target, c.out)
+	}
+}
+
+// The files are checked too: a link on the output's way, at the output,
+// and a change after which gen targets could not plan (a directory the
+// default output needs is a file now) are refused.
+func TestGenSetUnset_OutputAgainstTheFiles(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	outside := t.TempDir()
+	require.NoError(t, os.Symlink(outside, filepath.Join(dir, "linked")))
+	require.NoError(t, os.Symlink(filepath.Join(outside, "api.yaml"), filepath.Join(dir, "api.yaml")))
+	for _, out := range []string{"linked/api.yaml", "linked", "api.yaml"} {
+		target := "openapi"
+		if out == "linked" {
+			target = "jsonschema"
+		}
+		_, err := GenSet().Run(ctx, d, GenSetIn{Target: target, Key: "output", Value: out})
+		require.Error(t, err, out)
+		assert.Contains(t, contract.ProblemsOf(err)[0].Message, "symbolic link", out)
+	}
+
+	// A directory where the openapi file would go, a file where the
+	// jsonschema directory would.
+	require.NoError(t, os.MkdirAll(filepath.Join(dir, "gen", "dir.yaml"), 0o755))
+	_, err := GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "output", Value: "gen/dir.yaml"})
+	require.Error(t, err)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "is a directory; this target writes a file")
+
+	// jsonschema writes elsewhere; then its default directory becomes a
+	// file: unsetting the output would make gen targets fail.
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "jsonschema", Key: "output", Value: "gen/json"})
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(filepath.Join(dir, "gen", "schemas")))
+	require.NoError(t, os.Remove(filepath.Join(dir, "gen", ".manifest"))) // it lists files in there
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gen", "schemas"), []byte("x"), 0o644))
+	_, err = GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err, "it works before")
+	before, _ := os.ReadFile(filepath.Join(dir, model.ProjectFile))
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "jsonschema", Key: "output"})
+	require.Error(t, err)
+	assert.Equal(t, gen.CodeBadConfig, contract.ProblemsOf(err)[0].Code)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "gen targets would fail")
+	after, _ := os.ReadFile(filepath.Join(dir, model.ProjectFile))
+	assert.Equal(t, string(before), string(after), "nothing written")
+}
+
+// A gen set or unset that changes nothing in gen: but still writes the
+// project's pending normalisation (a hand rename moves a file) says it
+// changed something, and lists the move.
+func TestGenUnset_NoOpThatNormalises(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	money := filepath.Join(dir, "contexts", "ordering", "objects", "money.yaml")
+	data, _ := os.ReadFile(money)
+	require.NoError(t, os.WriteFile(money, []byte(strings.Replace(string(data), "name: Money\n", "name: Cash\n", 1)), 0o644))
+	res, err := GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "version"})
+	require.NoError(t, err)
+	assert.Equal(t, ActionUpdated, res.Data.Action, "it wrote something")
+	assert.True(t, slices.ContainsFunc(res.Data.Files, func(f FileChange) bool { return f.Op == "move" }), "%+v", res.Data.Files)
+	assert.False(t, slices.ContainsFunc(res.Data.Files, func(f FileChange) bool { return f.Path == model.ProjectFile }))
+	assert.True(t, slices.ContainsFunc(res.Problems, func(p contract.Problem) bool { return p.Code == CodeNormalised }))
+	res, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "version"})
+	require.NoError(t, err)
+	assert.Equal(t, ActionUnchanged, res.Data.Action, "a second time: nothing")
+	res2, err := GenEnable().Run(ctx, d, GenToggleIn{Target: "openapi"})
+	require.NoError(t, err)
+	assert.Equal(t, ActionUnchanged, res2.Data.Action)
 }
 
 // The rest of domainforge.yaml (tool config, comments, other targets'
@@ -304,5 +463,84 @@ func TestGenSet_AnchoredValue(t *testing.T) {
 	assert.Equal(t, hand, now, "nothing written")
 	// A key no alias depends on still changes.
 	_, err = GenSet().Run(ctx, storeDeps(t, dir), GenSetIn{Target: "openapi", Key: "pagination", Value: "offset"})
+	require.NoError(t, err)
+}
+
+// After the output moves, the file the target wrote before is stale: a
+// dry run lists it (never removed, gen.stale_output says to remove it by
+// hand), a run leaves it, and gen targets does not count it.
+func TestGenSet_MovedOutputLeavesAStaleFile(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	_, err := GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "output", Value: "api/openapi.yaml"})
+	require.NoError(t, err)
+	dry, err := GenAll().Run(ctx, d, GenAllIn{DryRun: true})
+	require.NoError(t, err)
+	i := slices.IndexFunc(dry.Data.Files, func(f GenFile) bool { return f.Path == "gen/openapi.yaml" })
+	require.GreaterOrEqual(t, i, 0)
+	assert.Equal(t, gen.StatusStale, dry.Data.Files[i].Status)
+	assert.Empty(t, dry.Data.Files[i].Diff)
+	assert.Equal(t, 1, dry.Data.Totals.Stale)
+	j := slices.IndexFunc(dry.Problems, func(p contract.Problem) bool { return p.Code == gen.CodeStaleOutput })
+	require.GreaterOrEqual(t, j, 0)
+	assert.Equal(t, "gen/openapi.yaml", dry.Problems[j].Location)
+	assert.Contains(t, dry.Problems[j].Hint, "by hand")
+
+	run, err := GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	assert.Equal(t, 1, run.Data.Totals.Stale)
+	_, err = os.Stat(filepath.Join(dir, "gen", "openapi.yaml"))
+	require.NoError(t, err, "never removed")
+	tg, err := GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	assert.Equal(t, StateUpToDate, tg.Data.Targets[0].State, "the stale file is not the target's now")
+	again, err := GenAll().Run(ctx, d, GenAllIn{DryRun: true})
+	require.NoError(t, err)
+	assert.Zero(t, again.Data.Totals.New+again.Data.Totals.Changed+again.Data.Totals.Removed, "a second run changes nothing")
+}
+
+// Without gen/ on disk, an output under another target's file path is
+// still refused: no file is there to trip on, but no run could write it.
+func TestGenSet_OutputUnderAFileOutput(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	require.NoError(t, os.RemoveAll(filepath.Join(dir, "gen")))
+	d := storeDeps(t, dir)
+	_, err := GenSet().Run(ctx, d, GenSetIn{Target: "jsonschema", Key: "output", Value: "gen/openapi.yaml/s"})
+	require.Error(t, err)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "overlap")
+	_, err = GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	_, err = GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+}
+
+// Keys a hand edit put under settings: that clash with a target's own
+// (enabled, output: indented a level too deep), or that have edge spaces
+// or control characters, are removed with gen unset TARGET settings.KEY;
+// output alone still means the output.
+func TestGenUnset_SettingsPrefix(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	path := filepath.Join(dir, model.ProjectFile)
+	orig, _ := os.ReadFile(path)
+	require.NoError(t, os.WriteFile(path, append(orig, "gen:\n  openapi:\n    output: gen/api.yaml\n    settings:\n      enabled: false\n      output: x.yaml\n      \" sp \": a\n      \"c\\x1bd\": b\n"...), 0o644))
+	_, err := GenTargets().Run(ctx, d, EmptyIn{})
+	require.Error(t, err)
+
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "enabled"})
+	require.Error(t, err)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "settings.enabled")
+	for _, k := range []string{"settings.enabled", "settings.output", "settings. sp ", "settings.c\x1bd"} {
+		_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: k})
+		require.NoError(t, err, k)
+	}
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "settings.enabled"})
+	require.Error(t, err, "gone now")
+	got, _ := os.ReadFile(path)
+	assert.Equal(t, string(orig)+"gen:\n  openapi:\n    output: gen/api.yaml\n", string(got), "the output stays")
+	_, err = GenTargets().Run(ctx, d, EmptyIn{})
 	require.NoError(t, err)
 }

@@ -2,11 +2,12 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 	"unicode"
-	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/gen"
@@ -64,8 +65,9 @@ func genToggleOp(on bool) Op[GenToggleIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			// gen: is not part of the model's JSON, so edit cannot tell.
-			e.changed = changed
+			// gen: is not part of the model's JSON, so edit cannot tell; a
+			// write that only normalised other files changed them.
+			e.changed = changed || len(e.files) > 0
 			el := ElementRef{Kind: "target", Label: "target " + name, URI: "", Paths: []string{model.ProjectFile}}
 			return e.result(in.DryRun, ActionUpdated, el, nil, []string{"domainforge gen targets"}), nil
 		},
@@ -75,12 +77,16 @@ func genToggleOp(on bool) Op[GenToggleIn, EditOut] {
 // gen set and gen unset write gen.<target>.output and
 // gen.<target>.settings.<key> in domainforge.yaml (model.renderProjectFile
 // edits only the keys that change), through edit like every other write.
-// A value is checked as gen.Resolve checks it, and the whole gen: section
-// must still resolve after the change (two outputs must not overlap): a
-// change may leave problems a hand edit made, but adds none.
+// A value is checked as gen.Resolve checks it, more strictly (gen.Target
+// Check: caps, no hidden characters), an output also against the files
+// (no link on its way, no file where a directory must be), and after the
+// change gen targets must still work: gen: resolves (two outputs must not
+// overlap) and every target generates and plans. A change may leave
+// problems a hand edit made, but adds none; so gen unset may remove any
+// key the file sets, declared or not, to repair one.
 
 // MaxGenValue is the longest value gen set takes.
-const MaxGenValue = 4096
+const MaxGenValue = gen.MaxValue
 
 // GenSetIn is the input to gen set.
 type GenSetIn struct {
@@ -93,7 +99,7 @@ type GenSetIn struct {
 // GenUnsetIn is the input to gen unset.
 type GenUnsetIn struct {
 	Target string `json:"target" arg:"target" jsonschema:"the target: openapi or jsonschema"`
-	Key    string `json:"key" arg:"key" jsonschema:"the setting: output, or one of the target's settings (gen targets lists them)"`
+	Key    string `json:"key" arg:"key" jsonschema:"the setting: output, one of the target's settings (gen targets lists them), or any other key domainforge.yaml sets under the target's settings"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the change to domainforge.yaml without writing it"`
 }
 
@@ -103,7 +109,7 @@ func GenSet() Op[GenSetIn, EditOut] {
 		Meta: Meta{Name: "gen.set", Path: []string{"gen", "set"},
 			Summary: "Set a target's output or setting (gen.<target>.output or .settings.<key> in domainforge.yaml)"},
 		Run: func(ctx context.Context, d Deps, in GenSetIn) (Result[EditOut], error) {
-			t, key, err := genKey(in.Target, in.Key)
+			t, key, err := genKey(in.Target, in.Key, false)
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
@@ -115,11 +121,18 @@ func GenSet() Op[GenSetIn, EditOut] {
 			case v == "":
 				return Result[EditOut]{}, usage(gen.CodeBadConfig, fmt.Sprintf("%s %s cannot be empty", t.Name, key),
 					"domainforge gen unset "+t.Name+" "+key)
-			case strings.ContainsFunc(v, func(r rune) bool { return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' }) || !utf8.ValidString(v):
-				return Result[EditOut]{}, usage(gen.CodeBadConfig, fmt.Sprintf("%s %s has control characters or is not UTF-8", t.Name, key), "")
 			}
 			if msg := t.Check(key, v); msg != "" {
 				return Result[EditOut]{}, usage(gen.CodeBadConfig, msg, "domainforge gen targets")
+			}
+			if key == gen.OutputKey {
+				files, err := needFiles(d)
+				if err != nil {
+					return Result[EditOut]{}, err
+				}
+				if msg := outputOnDisk(files, v, t.Dir); msg != "" {
+					return Result[EditOut]{}, usage(gen.CodeBadConfig, fmt.Sprintf("%s output %q %s", t.Name, v, msg), "domainforge gen targets")
+				}
 			}
 			return genWrite(ctx, d, t, key, &v, in.DryRun)
 		},
@@ -132,7 +145,7 @@ func GenUnset() Op[GenUnsetIn, EditOut] {
 		Meta: Meta{Name: "gen.unset", Path: []string{"gen", "unset"},
 			Summary: "Return a target's output or setting to its default (remove it from domainforge.yaml)"},
 		Run: func(ctx context.Context, d Deps, in GenUnsetIn) (Result[EditOut], error) {
-			t, key, err := genKey(in.Target, in.Key)
+			t, key, err := genKey(in.Target, in.Key, true)
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
@@ -141,37 +154,119 @@ func GenUnset() Op[GenUnsetIn, EditOut] {
 	}
 }
 
-// genKey resolves gen set's and gen unset's target and key. Neither is
-// echoed when it is long or has control characters.
-func genKey(target, key string) (*gen.Target, string, error) {
+// genKey resolves gen set's and gen unset's target and key; any (unset)
+// takes a key the target does not declare too: genWrite then removes it
+// if the file sets it. Neither is echoed when it is long or has control
+// characters.
+func genKey(target, key string, anyKey bool) (*gen.Target, string, error) {
+	// settings.<key> names a key as written: only the space before the
+	// prefix goes, so a name with edge spaces can be removed.
+	raw := strings.TrimLeftFunc(key, unicode.IsSpace)
 	name, key := strings.TrimSpace(target), strings.TrimSpace(key)
 	t := gen.TargetNamed(name)
 	if t == nil {
-		if len(name) > 64 || strings.ContainsFunc(name, func(r rune) bool { return r < ' ' || r == 0x7f }) {
-			name = "(not shown)"
-		}
 		return nil, "", usage(gen.CodeUnknownTarget,
-			fmt.Sprintf("there is no target %q; targets: %s", name, strings.Join(gen.TargetNames(), ", ")), "domainforge gen targets")
+			fmt.Sprintf("there is no target %q; targets: %s", shownName(name), strings.Join(gen.TargetNames(), ", ")), "domainforge gen targets")
+	}
+	if sk, ok := strings.CutPrefix(raw, SettingsPrefix); ok && anyKey && sk != "" && len(sk) <= gen.MaxValue {
+		return t, raw, nil // a key of the settings: mapping, whatever it is
 	}
 	if key == "enabled" {
-		return nil, "", usage(gen.CodeBadConfig, "enabled is set by gen enable and gen disable", "domainforge gen enable|disable "+t.Name)
-	}
-	if _, ok := t.Key(key); !ok {
-		if len(key) > 64 || strings.ContainsFunc(key, func(r rune) bool { return r < ' ' || r == 0x7f }) {
-			key = "(not shown)"
+		msg := "enabled is set by gen enable and gen disable"
+		if anyKey {
+			msg += " (an enabled: under settings: is removed with gen unset " + t.Name + " " + SettingsPrefix + "enabled)"
 		}
-		return nil, "", usage(gen.CodeBadConfig, fmt.Sprintf("%s has no setting %q; its settings: %s", t.Name, key, t.KeyNames()),
-			"domainforge gen targets")
+		return nil, "", usage(gen.CodeBadConfig, msg, "domainforge gen enable|disable "+t.Name)
+	}
+	if _, ok := t.Key(key); !ok && (!anyKey || key == "" || len(key) > gen.MaxValue) {
+		return nil, "", noKey(t, key)
 	}
 	return t, key, nil
 }
 
+// SettingsPrefix makes gen unset's key a key of the target's settings:
+// mapping as written, whatever it is: settings.enabled or settings.output
+// (a hand edit indented one level too deep), or a name with edge spaces.
+const SettingsPrefix = "settings."
+
+// noKey is the error for a key t has not got.
+func noKey(t *gen.Target, key string) error {
+	return usage(gen.CodeBadConfig, fmt.Sprintf("%s has no setting %q; its settings: %s", t.Name, shownName(key), t.KeyNames()),
+		"domainforge gen targets")
+}
+
+// shownName is a name as an error echoes it: "(not shown)" when it is
+// long or has hidden characters.
+func shownName(s string) string {
+	if len(s) > 64 || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f || unicode.Is(unicode.Cf, r) }) {
+		return "(not shown)"
+	}
+	return s
+}
+
+// outputOnDisk checks an output against the files: nothing on its way
+// may be a symbolic link (the output itself included), a directory on its
+// way must not be a file, and the output must be a directory (jsonschema)
+// or a file (openapi) when it exists. Where the FS cannot tell links
+// (fs.ReadLinkFS), only what Stat sees is checked.
+func outputOnDisk(files Files, out string, dir bool) string {
+	lstat := func(name string) (fs.FileInfo, error) { return fs.Stat(files, name) }
+	if l, ok := files.(fs.ReadLinkFS); ok {
+		lstat = l.Lstat
+	}
+	segs := strings.Split(out, "/")
+	for i := range segs {
+		p := strings.Join(segs[:i+1], "/")
+		info, err := lstat(p)
+		if errors.Is(err, fs.ErrNotExist) {
+			return ""
+		}
+		last := i == len(segs)-1
+		switch {
+		case err != nil:
+			return fmt.Sprintf("cannot be checked: %s does not read (%v)", p, err)
+		case info.Mode()&fs.ModeSymlink != 0:
+			return "has a symbolic link on its way (" + p + "); generated files are written only in real directories"
+		case !last && !info.IsDir():
+			return "is inside " + p + ", which is a file"
+		case last && dir && !info.IsDir():
+			return "is a file; this target writes a directory"
+		case last && !dir && info.IsDir():
+			return "is a directory; this target writes a file"
+		}
+	}
+	return ""
+}
+
 // genWrite sets key of t to *v, or removes it (nil), in domainforge.yaml.
 func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string, dryRun bool) (Result[EditOut], error) {
+	files, err := needFiles(d)
+	if err != nil {
+		return Result[EditOut]{}, err
+	}
 	changed := false
+	var bools []string
+	for _, s := range t.Keys() {
+		if s.Kind() == gen.KindBool {
+			bools = append(bools, s.Key)
+		}
+	}
 	e, err := edit(ctx, d, editOpts{dryRun: dryRun}, func(p *model.Project) error {
 		_, before := gen.Resolve(p, nil)
+		beforePlan := planTargets(p, files)
 		i := slices.IndexFunc(p.Gen, func(g *model.GenTarget) bool { return g.Name == t.Name })
+		if sk, ok := strings.CutPrefix(key, SettingsPrefix); ok && v == nil {
+			if i < 0 || !hasKey(p.Gen[i].Settings, sk) {
+				return noKey(t, key)
+			}
+			delete(p.Gen[i].Settings, sk)
+			changed = true
+			return genChangeProblems(p, files, before, beforePlan)
+		}
+		_, declared := t.Key(key)
+		if !declared && (i < 0 || !hasKey(p.Gen[i].Settings, key)) {
+			return noKey(t, key) // unset: not a setting, and not in the file
+		}
 		if i < 0 {
 			if v == nil {
 				return nil // nothing set: the default already
@@ -180,50 +275,118 @@ func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string,
 			slices.SortFunc(p.Gen, func(a, b *model.GenTarget) int { return strings.Compare(a.Name, b.Name) })
 			i = slices.IndexFunc(p.Gen, func(g *model.GenTarget) bool { return g.Name == t.Name })
 		}
-		g := p.Gen[i]
-		if key == gen.OutputKey {
-			want := ""
-			if v != nil {
-				want = *v
-			}
-			if g.Output == want {
-				return nil
-			}
-			g.Output, changed = want, true
-		} else {
-			old, set := g.Settings[key]
-			switch {
-			case v == nil && !set, v != nil && set && old == *v:
-				return nil
-			case v == nil:
-				delete(g.Settings, key)
-			default:
-				if g.Settings == nil {
-					g.Settings = map[string]string{}
-				}
-				g.Settings[key] = *v
-			}
-			changed = true
+		p.Gen[i].BoolKeys = bools
+		if changed = setGenKey(p.Gen[i], key, v); !changed {
+			return nil
 		}
-		_, after := gen.Resolve(p, nil)
-		if added := newGenProblems(before, after); len(added) > 0 {
-			return &contract.Error{Exit: contract.ExitUsage, Problems: added}
-		}
-		return nil
+		return genChangeProblems(p, files, before, beforePlan)
 	})
 	if err != nil {
 		return Result[EditOut]{}, err
 	}
-	// gen: is not part of the model's JSON, so edit cannot tell.
-	e.changed = changed
+	// gen: is not part of the model's JSON, so edit cannot tell; a write
+	// that only normalised other files (a pending move) changed them.
+	e.changed = changed || len(e.files) > 0
 	el := ElementRef{Kind: "setting", Label: "setting " + t.Name + "." + key, URI: "", Paths: []string{model.ProjectFile}}
 	return e.result(dryRun, ActionUpdated, el, nil, []string{"domainforge gen targets", "domainforge gen diff"}), nil
+}
+
+func hasKey(m map[string]string, k string) bool { _, ok := m[k]; return ok }
+
+// setGenKey sets key of g to *v, or removes it (nil): the output, else a
+// setting (a settings key named output, which no target has, when only
+// it is set); it reports whether anything changed.
+func setGenKey(g *model.GenTarget, key string, v *string) bool {
+	if key == gen.OutputKey && (v != nil || g.Output != "" || !hasKey(g.Settings, key)) {
+		want := ""
+		if v != nil {
+			want = *v
+		}
+		if g.Output == want {
+			return false
+		}
+		g.Output = want
+		return true
+	}
+	old, set := g.Settings[key]
+	switch {
+	case v == nil && !set, v != nil && set && old == *v:
+		return false
+	case v == nil:
+		delete(g.Settings, key)
+	default:
+		if g.Settings == nil {
+			g.Settings = map[string]string{}
+		}
+		g.Settings[key] = *v
+	}
+	return true
+}
+
+// genChangeProblems refuses a gen: change that adds problems: Resolve's
+// (before is its error on the project before the change), then, when gen:
+// resolves, what gen targets would fail on (beforePlan likewise).
+func genChangeProblems(p *model.Project, files Files, before, beforePlan error) error {
+	_, after := gen.Resolve(p, nil)
+	if added := newGenProblems(before, after); len(added) > 0 {
+		return &contract.Error{Exit: contract.ExitUsage, Problems: added}
+	}
+	if after != nil {
+		return nil
+	}
+	// gen targets and a dry run must still work: every target generates
+	// and plans against the files.
+	added := newGenProblems(beforePlan, planTargets(p, files))
+	if len(added) == 0 {
+		return nil
+	}
+	probs := make([]contract.Problem, len(added))
+	for j, pr := range added {
+		probs[j] = contract.Problem{Code: gen.CodeBadConfig, Severity: contract.SeverityError, Location: pr.Location,
+			Message: "with this change gen targets would fail: " + pr.Message, Hint: "domainforge gen targets"}
+	}
+	return &contract.Error{Exit: contract.ExitUsage, Problems: probs}
+}
+
+// planTargets is what gen targets does with p: resolve, generate and plan
+// every target against the files; nil when it works.
+func planTargets(p *model.Project, files Files) error {
+	_, _, err := targetPlans(p, files)
+	return err
+}
+
+// targetPlans resolves, generates and plans every target alone, as gen
+// targets reports them.
+func targetPlans(p *model.Project, files Files) ([]*gen.Config, []*gen.Plan, error) {
+	cfgs, err := gen.Resolve(p, nil)
+	if err != nil {
+		return nil, nil, err
+	}
+	out, err := gen.Generate(p, cfgs)
+	if err != nil {
+		return nil, nil, err
+	}
+	var pls []*gen.Plan
+	for _, c := range cfgs {
+		pl, err := gen.PlanRun(files, p, out, []string{c.Target.Name})
+		if err != nil {
+			return nil, nil, err
+		}
+		pls = append(pls, pl)
+	}
+	return cfgs, pls, nil
 }
 
 // newGenProblems are the problems of after (a gen.Resolve error) that
 // before did not have.
 func newGenProblems(before, after error) []contract.Problem {
+	if after == nil {
+		return nil
+	}
 	was := contract.ProblemsOf(before)
+	if before == nil {
+		was = nil
+	}
 	var out []contract.Problem
 	for _, p := range contract.ProblemsOf(after) {
 		if !slices.ContainsFunc(was, func(q contract.Problem) bool { return q.Code == p.Code && q.Message == p.Message }) {
@@ -231,6 +394,66 @@ func newGenProblems(before, after error) []contract.Problem {
 		}
 	}
 	return out
+}
+
+// GenSettingInfo is one key of a target as domainforge.yaml has it.
+type GenSettingInfo struct {
+	Key      string   `json:"key" jsonschema:"output, a setting, or a key the file sets that the target does not have"`
+	Value    string   `json:"value" jsonschema:"its value: what the file sets, else the default"`
+	Source   string   `json:"source" jsonschema:"default or project (domainforge.yaml)"`
+	Kind     string   `json:"kind" jsonschema:"path (the output), bool, enum (one of values), url or string; empty for a key the target does not have"`
+	Values   []string `json:"values" jsonschema:"the values a choice takes; empty for any other kind"`
+	Doc      string   `json:"doc" jsonschema:"what it does"`
+	Declared bool     `json:"declared" jsonschema:"false for a key the file sets that the target does not have (gen unset removes it)"`
+	Problem  string   `json:"problem,omitempty" jsonschema:"why the value does not resolve; absent when it does"`
+}
+
+// GenTargetSettings is one target's keys.
+type GenTargetSettings struct {
+	Name    string           `json:"name" jsonschema:"the target"`
+	Summary string           `json:"summary" jsonschema:"what it generates"`
+	Enabled bool             `json:"enabled" jsonschema:"whether gen all runs it (gen enable, gen disable)"`
+	Keys    []GenSettingInfo `json:"keys" jsonschema:"output, then its settings, then keys the file sets that it does not have"`
+}
+
+// GenSettingsOut is every target's keys.
+type GenSettingsOut struct {
+	Targets []GenTargetSettings `json:"targets" jsonschema:"every target, in the order gen all runs them"`
+}
+
+// GenSettings lists every target's keys as domainforge.yaml sets them,
+// each with its problem: unlike gen targets it works when gen: does not
+// resolve (the problems are returned as data, exit 0), so the section can
+// be repaired with gen set and gen unset. It generates nothing.
+func GenSettings() Op[EmptyIn, GenSettingsOut] {
+	return Op[EmptyIn, GenSettingsOut]{
+		Meta: Meta{Name: "gen.settings", Path: []string{"gen", "settings"}, ReadOnly: true,
+			Summary: "List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve"},
+		Run: func(_ context.Context, d Deps, _ EmptyIn) (Result[GenSettingsOut], error) {
+			p, _, err := loadProject(d)
+			if err != nil {
+				return Result[GenSettingsOut]{}, err
+			}
+			views, probs := gen.Inspect(p)
+			res := GenSettingsOut{Targets: []GenTargetSettings{}}
+			for _, v := range views {
+				ts := GenTargetSettings{Name: v.Target.Name, Summary: v.Target.Summary, Enabled: v.Enabled, Keys: []GenSettingInfo{}}
+				for _, k := range v.Keys {
+					info := GenSettingInfo{Key: k.Key, Value: k.Value, Source: k.Source, Doc: k.Doc, Declared: k.Declared,
+						Values: []string{}, Problem: k.Problem}
+					if k.Declared {
+						info.Kind = k.Kind()
+						if info.Kind == gen.KindEnum {
+							info.Values = slices.Clone(k.Values)
+						}
+					}
+					ts.Keys = append(ts.Keys, info)
+				}
+				res.Targets = append(res.Targets, ts)
+			}
+			return Result[GenSettingsOut]{Data: res, Problems: probs, Next: []string{"domainforge gen targets"}}, nil
+		},
+	}
 }
 
 // GenLocateIn is the input to gen locate.

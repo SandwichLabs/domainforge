@@ -1797,6 +1797,19 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		group(root, "gen").AddCommand(cmd)
 	}
+	{ // gen.settings
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "settings",
+			Short:       "List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.settings", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenSettings(), in)
+			},
+		}
+		group(root, "gen").AddCommand(cmd)
+	}
 	{ // gen.enable
 		var in core.GenToggleIn
 		cmd := &cobra.Command{

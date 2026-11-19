@@ -315,13 +315,13 @@ func (m *Model) paletteCommands() []palItem {
 	if m.commitOff() == "" {
 		list = append(list, palCmd{"Commit the generated files", "c", wsGenerate, "git add -- <files> && git commit -m <message> -- <files>"})
 	}
-	if t := m.genTarget(); t != nil && m.gw.focus == gTargets {
+	if name, on := m.genTargetName(); name != "" && m.gw.focus == gTargets {
 		// space toggles the target under [1]'s cursor only there.
 		verb, op := "Disable", "gen.disable"
-		if !t.Enabled {
+		if !on {
 			verb, op = "Enable", "gen.enable"
 		}
-		list = append(list, palCmd{verb + " " + t.Name, "space", wsGenerate, cli(op, core.GenToggleIn{Target: t.Name})})
+		list = append(list, palCmd{verb + " " + name, "space", wsGenerate, cli(op, core.GenToggleIn{Target: name})})
 	}
 	if m.ws == wsGenerate {
 		list = append(list, m.settingsCommands()...)
@@ -329,30 +329,46 @@ func (m *Model) paletteCommands() []palItem {
 	list = append(list, palCmd{"Trace the line under the cursor", "t", wsGenerate, cli("gen.trace", core.TraceIn{Location: file + ":<line>"})})
 	out := make([]palItem, 0, len(list))
 	for _, x := range list {
-		x := x
-		it := palItem{group: grpCommands, id: "cmd:" + strconv.Itoa(x.ws) + ":" + x.key, label: x.label, key: x.key, cli: x.cli}
-		it.run = func(m *Model) tea.Cmd {
-			if x.ws >= 0 {
-				m.ws = x.ws
-			}
-			if strings.HasPrefix(x.key, "g ") {
-				return nil
-			}
-			k := pressOf(x.key)
-			if m.mustHold(k) {
-				return m.hold(k) // the same gates as the key itself
-			}
-			return m.dispatch(k)
-		}
-		it.preview = func(*Model) string {
-			if x.cli == "" {
-				return x.label + ": press " + x.key
-			}
-			return x.cli
-		}
-		out = append(out, it)
+		out = append(out, m.commandItem(x))
 	}
 	return out
+}
+
+// commandItem is a palette command's row: it runs as its key does, in its
+// workspace, through the same gates.
+func (m *Model) commandItem(x palCmd) palItem {
+	it := palItem{group: grpCommands, id: "cmd:" + strconv.Itoa(x.ws) + ":" + x.key, label: x.label, key: x.key, cli: x.cli}
+	// A flip (space in Generate) is labelled with the value it sets: it
+	// runs only if space still aims at that value when it lands (it may
+	// wait for a write or a read first), so it never sets the opposite of
+	// what the label said.
+	aim := ""
+	if x.key == "space" && x.ws == wsGenerate {
+		aim = m.spaceAim()
+	}
+	it.run = func(m *Model) tea.Cmd {
+		if x.ws >= 0 {
+			m.ws = x.ws
+		}
+		if strings.HasPrefix(x.key, "g ") {
+			return nil
+		}
+		var msg tea.Msg = pressOf(x.key)
+		if aim != "" {
+			msg = aimedKey{k: pressOf(x.key), aim: aim, label: x.label}
+		}
+		if m.mustHold(msg) {
+			return m.hold(msg) // the same gates as the key itself
+		}
+		return m.dispatch(msg)
+	}
+	it.preview = func(*Model) string {
+		if x.cli == "" {
+			return x.label + ": press " + x.key
+		}
+		return x.cli
+	}
+	return it
 }
 
 // domainCommands are Domain's verbs for the element each would act on
@@ -796,4 +812,39 @@ func (m *Model) projectsCommands() []palCmd {
 	add("Delete "+name+" (remove from list or delete files)", "d", cliLineAt("project.delete", core.ProjectDeleteIn{Dir: dir, ConfirmName: name, Yes: true}, ""))
 	add("Remove "+name+" from the list", "x", cliLineAt("project.forget", core.ProjectRegIn{Dir: dir}, ""))
 	return out
+}
+
+// aimedKey is a palette command's key that acts on a value shown in its
+// label (space in Generate flips one): dispatched only while what it
+// aims at is still as the label said (spaceAim).
+type aimedKey struct {
+	k          tea.KeyPressMsg
+	aim, label string
+}
+
+// spaceAim is what space in Generate acts on now: the Settings row under
+// the cursor with its value, or [1]'s target with its enabled state; ""
+// when neither.
+func (m *Model) spaceAim() string {
+	if m.inSettings() {
+		if t, rows, i := m.setCur(); t != nil {
+			return t.Name + "." + rows[i].id + "=" + rows[i].value
+		}
+		return ""
+	}
+	if m.gw.focus == gTargets {
+		if name, on := m.genTargetName(); name != "" {
+			return name + ".enabled=" + strconv.FormatBool(on)
+		}
+	}
+	return ""
+}
+
+// replayAimed dispatches an aimedKey, or says why not: what it aimed at
+// changed since the palette showed it.
+func (m *Model) replayAimed(a aimedKey) tea.Cmd {
+	if m.ws == wsGenerate && m.mode() == modeNormal && m.spaceAim() != a.aim {
+		return m.say("Not done: " + a.label + " " + m.g.dash + " the value changed since the palette showed it")
+	}
+	return m.altKey(a.k)
 }

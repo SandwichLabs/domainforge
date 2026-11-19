@@ -281,6 +281,7 @@ var fixtures = map[string][]fixture{
 	"gen.diff":       {{prep: modelChanged, in: map[string]any{"dry_run": false}}},
 	"gen.trace":      {{in: map[string]any{"location": "gen/openapi.yaml:12"}}},
 	"gen.targets":    {{}},
+	"gen.settings":   {{}},
 	"gen.enable":     {{prep: disableJSONSchema, in: map[string]any{"target": "jsonschema"}}},
 	"gen.disable":    {{in: map[string]any{"target": "jsonschema"}}},
 	"gen.set": {{in: map[string]any{"target": "openapi", "key": "version", "value": "3.1.1"}},

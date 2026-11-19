@@ -4,6 +4,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"unicode"
@@ -38,7 +39,11 @@ func (m *Model) generateBody(w, h, y int) []string {
 	}
 	lw := m.leftWidth(w)
 	var hs [numGenPanels]int
-	hs[gTargets] = min(max(len(gw.targets), 1)+2, h/3)
+	n := len(gw.targets)
+	if len(gw.targetsErr) > 0 {
+		n = len(gw.cfg) + 1 // gen settings' targets, then the error
+	}
+	hs[gTargets] = min(max(n, 1)+2, h/3)
 	hs[gHistory] = min(max(len(gw.history), 1)+2, h/4)
 	if gw.focus == gHistory {
 		hs[gHistory] = min(max(len(gw.history), 1)+2, h/2)
@@ -108,7 +113,24 @@ func (m *Model) targetsPanel(w, h int) []string {
 	}
 	switch {
 	case len(gw.targetsErr) > 0:
-		rows = []string{" " + st.er.Render(fit(g.errG+" "+oneLine(gw.targetsErr[0].Message), iw-2, g.ellipsis))}
+		// gen targets failed (gen: does not resolve): the targets as gen
+		// settings read them, so [1] still reaches each one's Settings.
+		rows = nil
+		for i, t := range gw.cfg {
+			cur := focused && i == gw.tCur
+			box := "[ ]"
+			if t.Enabled {
+				box = "[x]"
+			}
+			name, _, _ := strings.Cut(t.Summary, ":")
+			left := st.on(st.accent, cur).Render(box) + st.on(st.text, cur).Render(" "+oneLine(name))
+			state := ""
+			if slices.ContainsFunc(t.Keys, func(k core.GenSettingInfo) bool { return k.Problem != "" }) {
+				state = st.on(st.er, cur).Render(g.errG + " settings")
+			}
+			rows = append(rows, " "+m.row(left, state, iw-2, cur))
+		}
+		rows = append(rows, " "+st.er.Render(fit(g.errG+" "+oneLine(gw.targetsErr[0].Message), iw-2, g.ellipsis)))
 	case len(rows) == 0:
 		rows = []string{" " + st.muted.Render("Loading the targets"+g.ellipsis)}
 	}
@@ -144,6 +166,8 @@ func (m *Model) fileGlyph(status string, cur bool) string {
 		return st.on(st.warning, cur).Render("~")
 	case gen.StatusRemoved:
 		return st.on(st.er, cur).Render(g.dropped)
+	case gen.StatusStale:
+		return st.on(st.warning, cur).Render("!")
 	}
 	return st.on(st.muted, cur).Render("=")
 }
@@ -169,6 +193,9 @@ func (m *Model) outputsPanel(w, h int) []string {
 			left = " " + left
 		}
 		right := ""
+		if f.Status == gen.StatusStale {
+			right = st.on(st.muted, curBG).Render("stale")
+		}
 		if f.Added > 0 {
 			right += st.on(st.success, curBG).Render("+" + strconv.Itoa(f.Added))
 		}
@@ -181,7 +208,11 @@ func (m *Model) outputsPanel(w, h int) []string {
 		rows = append(rows, m.row(left, right, iw-1, curBG))
 	}
 	vh := h - 3
-	legend := st.muted.Render(g.text("~ changed + new = unchanged " + g.dropped + " removed"))
+	legendText := "~ changed + new = unchanged " + g.dropped + " removed"
+	if slices.ContainsFunc(files, func(f core.GenFile) bool { return f.Status == gen.StatusStale }) {
+		legendText += " ! stale"
+	}
+	legend := st.muted.Render(g.text(legendText))
 	switch {
 	case len(gw.runErr) > 0:
 		rows = nil
@@ -258,19 +289,7 @@ func (m *Model) genMain(w, h int) []string {
 		return panel{lines: lines, focused: true}.render(st, g, w, h)
 	}
 	f := m.genFile()
-	head := st.muted.Render("No output selected")
-	if f != nil {
-		head = m.fileGlyph(f.Status, false) + " " + st.bold.Render(oneLine(f.Path))
-		if f.Target != "" {
-			head += "  " + st.muted.Render(oneLine(f.Target))
-		}
-		if f.Status != gen.StatusUnchanged {
-			head += "  " + st.success.Render("+"+strconv.Itoa(f.Added)) + " " + st.er.Render(g.dropped+strconv.Itoa(f.Removed))
-		}
-		if f.Edited {
-			head += "  " + st.warning.Render(g.warn+" edited by hand")
-		}
-	}
+	head := m.genHead(f)
 	if gw.running {
 		head += "  " + st.accent.Render(m.spinGlyph())
 	}
@@ -285,6 +304,10 @@ func (m *Model) genMain(w, h int) []string {
 	avail := max(ih-len(lines)-len(strip), 0)
 	var body []string
 	switch {
+	case gw.tab == tabSettings:
+		// The rows come from gen settings, not the dry run: they show
+		// (and repair) a gen: section the dry run fails on.
+		body = m.settingsBody(iw, avail, len(lines))
 	case gw.run == nil && len(gw.runErr) > 0:
 		for _, p := range gw.runErr {
 			for _, l := range wrap(g.errG+" "+p.Message, iw-3) {
@@ -303,8 +326,6 @@ func (m *Model) genMain(w, h int) []string {
 			body = m.traceView(iw)
 		case tabLint:
 			body = m.lintView(iw, avail)
-		case tabSettings:
-			body = m.settingsBody(iw, avail, len(lines))
 		}
 	}
 	if len(body) > avail {
@@ -318,6 +339,36 @@ func (m *Model) genMain(w, h int) []string {
 		lines = append(lines, strip...)
 	}
 	return panel{lines: lines, focused: focused}.render(st, g, w, h)
+}
+
+// genHead is the main pane's first line: the focused output (glyph,
+// path, target, +/− counts, stale, edited), or on the Settings tab the
+// target it shows, never another target's file.
+func (m *Model) genHead(f *core.GenFile) string {
+	st, g := m.st, m.g
+	if m.gw.tab == tabSettings {
+		if t := m.genSetTarget(); t != nil {
+			return st.muted.Render("Settings of ") + st.bold.Render(oneLine(t.Name))
+		}
+		return st.muted.Render("Settings")
+	}
+	if f == nil {
+		return st.muted.Render("No output selected")
+	}
+	head := m.fileGlyph(f.Status, false) + " " + st.bold.Render(oneLine(f.Path))
+	if f.Target != "" {
+		head += "  " + st.muted.Render(oneLine(f.Target))
+	}
+	if writes(*f) {
+		head += "  " + st.success.Render("+"+strconv.Itoa(f.Added)) + " " + st.er.Render(g.dropped+strconv.Itoa(f.Removed))
+	}
+	if f.Status == gen.StatusStale {
+		head += "  " + st.warning.Render("stale: left alone")
+	}
+	if f.Edited {
+		head += "  " + st.warning.Render(g.warn+" edited by hand")
+	}
+	return head
 }
 
 func (m *Model) genTabRow(iw int) string {
@@ -351,8 +402,15 @@ func (m *Model) diffView(f *core.GenFile, iw, ih int) []string {
 	}
 	if len(f.Hunks) == 0 {
 		msg := "Unchanged: the file on disk is what the model generates now."
-		if f.Status == gen.StatusRemoved {
+		switch f.Status {
+		case gen.StatusRemoved:
 			msg = "Removed: the model no longer generates this file."
+		case gen.StatusStale:
+			var out []string
+			for _, l := range wrap(g.text("Stale: "+f.Target+" wrote this file, but writes elsewhere now (its output moved). A run leaves it alone: remove it by hand when nothing needs it."), iw-3) {
+				out = append(out, " "+st.warning.Render(l))
+			}
+			return out
 		}
 		return []string{" " + st.muted.Render(msg), " " + st.muted.Render("[ ] Preview shows the whole file.")}
 	}
@@ -622,44 +680,53 @@ func (m *Model) settingsBody(iw, avail, top int) []string {
 }
 
 // settingsView draws the Settings tab for the target it shows
-// (genSetTarget): enabled, the output and each setting with its value and
-// source, the row under the cursor marked and its doc under the rows. A
-// Settings cell form is drawn in its row. keys names the row each line
-// draws ("" for others), cur the cursor's line.
+// (genSetTarget): its name, then enabled, the output, each setting and
+// any key the file sets that the target does not have, with its value,
+// source and problem; the row under the cursor marked and its doc under
+// the rows. A Settings cell form is drawn in its row. keys names the row
+// each line draws ("" for others), cur the cursor's line.
 func (m *Model) settingsView(iw int) (lines, keys []string, cur int) {
 	st, g := m.st, m.g
 	gw := &m.gw
 	t, rows, ci := m.setCur()
 	if t == nil {
-		if len(gw.targetsErr) > 0 {
-			for _, l := range wrap(g.errG+" "+gw.targetsErr[0].Message, iw-3) {
+		if len(gw.cfgErr) > 0 {
+			for _, l := range wrap(g.errG+" "+gw.cfgErr[0].Message, iw-3) {
 				lines = append(lines, " "+st.er.Render(g.text(l)))
 			}
 			return lines, make([]string, len(lines)), 0
 		}
-		return []string{" " + st.muted.Render("Select a target or an output to see its settings.")}, []string{""}, 0
+		return []string{" " + st.muted.Render(m.noSettings())}, []string{""}, 0
 	}
 	add := func(l, k string) {
 		lines, keys = append(lines, l), append(keys, k)
 	}
-	add(" "+st.bold.Render(oneLine(t.Summary)), "")
+	add(" "+fitStyled(st.bold.Render(oneLine(t.Name))+"  "+st.muted.Render(oneLine(t.Summary)), iw-2, g.ellipsis), "")
+	for _, l := range m.unknownTargetLines(iw) {
+		add(l, "")
+	}
 	add("", "")
 	kw := 8
 	for _, r := range rows {
-		kw = max(kw, width(r.key)+2)
+		kw = max(kw, min(width(r.key), 24)+2)
 	}
 	vw := max(iw-3-kw-9, 6) // 9: the source column ("default") and a space
 	var f *form
-	if m.isGenSetForm() && m.form.at == genSetAt+t.Name+"/"+rows[ci].key {
+	if m.isGenSetForm() && m.form.at == genSetAt+t.Name+"/"+rows[ci].id {
 		f = m.form
 	}
 	for i, r := range rows {
 		if i == ci {
 			cur = len(lines)
 		}
-		add(m.settingRow(r, i == ci && gw.focus == focusMain, f, kw, vw, iw), r.key)
+		add(m.settingRow(r, i == ci && gw.focus == focusMain, f, kw, vw, iw), r.id)
 		if f != nil && i == ci {
 			for _, l := range m.settingFormLines(f, kw, iw) {
+				add(l, "")
+			}
+		}
+		if f == nil || i != ci {
+			for _, l := range m.problemLines(r.problem, kw, iw) {
 				add(l, "")
 			}
 		}
@@ -671,19 +738,47 @@ func (m *Model) settingsView(iw int) (lines, keys []string, cur int) {
 	return lines, keys, cur
 }
 
+// unknownTargetLines are gen targets' problems no row shows: an entry for
+// a target that does not exist (fixed by hand).
+func (m *Model) unknownTargetLines(iw int) []string {
+	var out []string
+	for _, p := range m.gw.targetsErr {
+		if p.Code == gen.CodeUnknownTarget {
+			for _, l := range wrap(m.g.errG+" "+p.Message, iw-3) {
+				out = append(out, " "+m.st.er.Render(m.g.text(l)))
+			}
+		}
+	}
+	return out
+}
+
+// problemLines are a row's problem, under its value.
+func (m *Model) problemLines(problem string, kw, iw int) []string {
+	if problem == "" {
+		return nil
+	}
+	var out []string
+	for _, l := range wrap(m.g.errG+" "+problem, iw-5-kw) {
+		out = append(out, pad(3+kw)+m.st.er.Render(m.g.text(l)))
+	}
+	return out
+}
+
 // settingRow draws one Settings row: the cursor mark, the key, the value
-// (a box for a yes/no; the form's field while one edits it) and the
-// source.
+// (a box for a yes/no; the form's field while one edits it, over the
+// source column too, scrolled around its cursor) and the source.
 func (m *Model) settingRow(r setRow, on bool, f *form, kw, vw, iw int) string {
 	st, g := m.st, m.g
 	mark := "  "
 	if on {
 		mark = st.accent.Render(g.cursor) + " "
 	}
+	src := sourceWord(r.source)
 	val := st.on(st.text, on).Render(fit(oneLine(r.value), vw, g.ellipsis))
 	switch {
 	case f != nil && on:
-		val = fit(f.field().view(st, g, true, vw), vw, "")
+		w := iw - 4 - kw
+		val, src = fit(f.field().view(st, g, true, w), w, ""), ""
 	case r.kind == enabledKey || r.kind == gen.KindBool:
 		box := "[ ]"
 		if r.value == "true" {
@@ -691,8 +786,12 @@ func (m *Model) settingRow(r setRow, on bool, f *form, kw, vw, iw int) string {
 		}
 		val = st.on(st.accent, on).Render(box) + st.on(st.text, on).Render(fit(" "+r.value, vw-3, g.ellipsis))
 	}
-	left := mark + st.on(st.muted, on).Render(fit(oneLine(r.key), kw, "")) + val
-	return " " + m.row(left, st.on(st.muted, on).Render(sourceWord(r.source)), iw-2, on)
+	keyStyle := st.muted
+	if r.problem != "" {
+		keyStyle = st.er
+	}
+	left := mark + st.on(keyStyle, on).Render(fit(oneLine(r.key), kw-1, g.ellipsis)+" ") + val
+	return " " + m.row(left, st.on(st.muted, on).Render(src), iw-2, on)
 }
 
 // settingFormLines are the lines under a row a cell form edits: its
@@ -719,10 +818,14 @@ func (m *Model) settingFormLines(f *form, kw, iw int) []string {
 }
 
 // settingsFooter is the row under the cursor's doc and the tab's keys.
-func (m *Model) settingsFooter(t *core.GenTargetInfo, r setRow, iw int) []string {
+func (m *Model) settingsFooter(t *core.GenTargetSettings, r setRow, iw int) []string {
 	st, g := m.st, m.g
 	var out []string
-	for _, l := range wrap(g.text(r.key+": "+r.doc), iw-3) {
+	doc := r.doc
+	if !r.declared {
+		doc = "set in domainforge.yaml, but not a setting of " + t.Name + ": x removes it"
+	}
+	for _, l := range wrap(g.text(oneLine(r.key)+": "+doc), iw-3) {
 		out = append(out, " "+st.muted.Render(l))
 	}
 	help := "enter or e edits " + g.dot + " space flips yes/no " + g.dot + " x unsets (back to the default)"

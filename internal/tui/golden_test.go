@@ -302,6 +302,8 @@ func goldenCases() []goldenCase {
 			h.press("e", "down", "enter", "j", "j")
 		}},
 		{"generate_settings_70x20", "checkout", 70, 20, nil, func(h *harness) { toSettings(h, "pagination") }},
+		{"generate_settings_broken_80x24", "checkout", 80, 24, nil, brokenGen},
+		{"generate_stale_output_80x24", "checkout", 80, 24, nil, staleOutput},
 		{"generate_setting_picker_120x36", "checkout", 120, 36, nil, func(h *harness) { toSettings(h, "transitions"); h.press("e", "down") }},
 		{"generate_setting_text_80x24", "checkout", 80, 24, nil, func(h *harness) {
 			toSettings(h, "server")
