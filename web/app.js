@@ -1,9 +1,13 @@
-// The playground page: a project picker, the workspaces (W2: Domain, and
-// Command, whose output is exactly what a terminal shows: stdout, then
+// The playground page: a project picker, the workspaces (Domain, Schema,
+// and Command, whose output is exactly what a terminal shows: stdout, then
 // stderr, then the exit code when it is not 0) and the command bar that
-// runs the real CLI in the worker.
+// runs the real CLI in the worker. Domain and Schema share one session
+// (session.js): the snapshot, the undo stack, the write gate and the busy
+// rule of the open project.
 import { Bridge } from "./bridge.js";
+import { createSession } from "./session.js";
 import { createDomain } from "./domain.js";
+import { createSchema } from "./schema.js";
 import { anyOpen } from "./forms.js";
 
 const $ = (id) => document.getElementById(id);
@@ -73,7 +77,7 @@ function showStatus(s) {
     $("engine").textContent = "engine ready · " + s.load_ms + " ms";
   }
   if (s.project !== undefined) {
-    if (s.project !== page.project) domain.reset(); // another project: nothing carries over
+    if (s.project !== page.project) session.reset(); // another project: nothing carries over
     page.project = s.project;
     page.writable = !!s.writable;
     $("project-button").textContent = (s.project || "no project") + " ▾";
@@ -100,9 +104,9 @@ function showStatus(s) {
   }
   // The lock came to this tab (writes wait until the snapshot is current),
   // or the tab holding it wrote: the snapshot and counts may have changed.
-  if (s.changed) domain.reload("foreign", { hold: true });
+  if (s.changed) session.reload("foreign");
   else if (s.files === "changed") refreshCounts();
-  domain.render();
+  session.renderAll();
 }
 bridge.onstatus = showStatus;
 
@@ -146,7 +150,7 @@ function setCounts(warnings, errors) {
 // (a burst of the other tab's writes). The command bar's writes are not the
 // Domain's own, so they may have changed files on its undo stack.
 function refreshCounts() {
-  return domain.reload("foreign");
+  return session.reload("foreign");
 }
 
 // run sends one command line and records what came back. The line goes to
@@ -207,11 +211,21 @@ function log(e) {
   out.scrollTop = out.scrollHeight;
 }
 
-// switchTo shows a workspace (domain or command).
-function switchTo(ws) {
+const WORKSPACES = ["domain", "schema", "command"];
+
+// backWS is the workspace a jump came from (Schema's c, Domain's s):
+// esc there goes back; any other switch forgets it.
+let backWS = "";
+
+// switchTo shows a workspace (domain, schema or command). back: the
+// workspace to return to with esc.
+function switchTo(ws, back = "") {
+  if (!WORKSPACES.includes(ws)) ws = "domain";
+  const was = page.workspace;
   page.workspace = ws;
+  page.back = backWS = back;
   store.set("workspace", ws);
-  for (const w of ["domain", "command"]) {
+  for (const w of WORKSPACES) {
     $("ws-" + w).hidden = w !== ws;
     $("keys-" + w).hidden = w !== ws;
     const tab = $("ws-tab-" + w);
@@ -219,7 +233,22 @@ function switchTo(ws) {
     if (w === ws) tab.setAttribute("aria-current", "page");
     else tab.removeAttribute("aria-current");
   }
+  $("schema-info").hidden = ws !== "schema";
+  // Toasts go to the workspace on screen; Command keeps the last one.
+  if (ws === "domain") session.activate(domain.view);
+  else if (ws === "schema") session.activate(schema.view);
+  if (was === "schema" && ws !== "schema") schema.left();
   if (ws === "domain") domain.render();
+  if (ws === "schema") schema.shown();
+}
+
+// goBack returns to the workspace a jump came from.
+function goBack() {
+  const to = backWS;
+  if (!to) return false;
+  switchTo(to);
+  if (to === "schema") schema.focus();
+  return true;
 }
 
 // quote is cliform.Quote: one shell word, single-quoted when it needs to
@@ -229,14 +258,14 @@ function quote(s) {
   return "'" + s.replaceAll("'", "'\\''") + "'";
 }
 
+const session = createSession({ bridge, page, say, setLast, log, setCounts });
+page.session = session;
+
 const domain = createDomain({
   bridge,
   page,
   say,
   notice,
-  setLast,
-  log,
-  setCounts,
   switchTo,
   focusBar: () => $("cmd").focus(),
   prefill: (argv) => {
@@ -247,8 +276,34 @@ const domain = createDomain({
     switchTo("command");
     run(line);
   },
-});
+  // s: Schema for this object; esc there comes back.
+  openSchema: (co) => {
+    switchTo("schema", "domain");
+    schema.openFor(co);
+  },
+}, session);
 page.domain = domain;
+
+const schema = createSchema({
+  bridge,
+  page,
+  say,
+  focusBar: () => $("cmd").focus(),
+  switchTo,
+  // c: Domain's new-object form, prefilled from the type; esc in Domain
+  // comes back.
+  createObject: (o) => {
+    switchTo("domain", "schema");
+    domain.newObjectFrom(o);
+  },
+  // Used by: the object in Domain; esc there comes back.
+  showObject: (c, o) => {
+    switchTo("domain", "schema");
+    domain.jumpObject(c, o);
+  },
+}, session);
+page.schema = schema;
+session.activate(domain.view);
 
 // Cancel stops the command in flight (or drops it if it has not started):
 // it ends run.cancelled, exit 4.
@@ -381,6 +436,19 @@ function gDone() {
   gPending = false;
   clearTimeout(gTimer);
   $("g-pending").hidden = true;
+  $("g-pending-s").hidden = true;
+}
+
+// NOT_TEXT are the input types whose keys are the workspace's: a checkbox
+// (the Properties table's; space is the workspace's toggle). Every other
+// input keeps its keys (the file picker's enter and space open it).
+const NOT_TEXT = new Set(["checkbox"]);
+
+// current is the workspace whose keys apply (null: Command).
+function current() {
+  if (page.workspace === "domain") return domain;
+  if (page.workspace === "schema") return schema;
+  return null;
 }
 // swallow is the key the workspace just acted on: the keypress that may
 // follow it (a test driver sends the character apart from the keydown we
@@ -394,7 +462,9 @@ document.addEventListener("keypress", (ev) => {
 }, true);
 document.addEventListener("keydown", (ev) => {
   const t = ev.target;
-  const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
+  // A checkbox is not text: the workspace's keys act on it (space is the
+  // workspace's toggle, under the busy rule, never the box's own).
+  const typing = (t instanceof HTMLInputElement && !NOT_TEXT.has(t.type)) || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
   if (typing || anyOpen() || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || ev.keyCode === 229) return;
   const onButton = t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement;
   // enter and space on a button press it; they are not the list's keys. A
@@ -406,9 +476,12 @@ document.addEventListener("keydown", (ev) => {
     }
     return;
   }
-  // While the Domain workspace is busy, the keys it would handle (a g
-  // prefix and its argument too) are ignored, not queued.
-  if (page.workspace === "domain" && domain.ignore(ev, gPending)) {
+  // While a workspace is busy, the keys it would handle (a g prefix and
+  // its argument too) are ignored, not queued.
+  // esc goes back where a jump came from (goBack) when the workspace has
+  // no use for it: then it is the workspace's key too, so busy ignores it.
+  const ws = current();
+  if (ws && ws.ignore(ev, gPending || (ev.key === "Escape" && !!backWS))) {
     if (gPending) gDone();
     ev.preventDefault();
     swallow = ev.key;
@@ -426,7 +499,10 @@ function dispatch(ev) {
   if (gPending) {
     gDone();
     if (ev.key === "d") switchTo("domain");
-    else if (ev.key === "c") switchTo("command");
+    else if (ev.key === "s") {
+      switchTo("schema");
+      schema.focus();
+    } else if (ev.key === "c") switchTo("command");
     else if (ev.key !== "Escape") say("g " + ev.key + ": that workspace arrives in a later slice");
     return true;
   }
@@ -434,10 +510,15 @@ function dispatch(ev) {
     gPending = true;
     clearTimeout(gTimer);
     gTimer = setTimeout(gDone, 1500);
-    $("g-pending").hidden = page.workspace !== "domain";
+    for (const id of ["g-pending", "g-pending-s"]) $(id).hidden = page.workspace === "command";
     return true;
   }
-  if (page.workspace === "domain") return domain.key(ev);
+  const ws = current();
+  if (ws) {
+    if (ws.key(ev)) return true;
+    // esc that the workspace has no use for goes back where a jump came from.
+    return ev.key === "Escape" && goBack();
+  }
   if (ev.key === ":") {
     $("cmd").focus();
     return true;
@@ -445,7 +526,7 @@ function dispatch(ev) {
   return false;
 }
 
-for (const w of ["domain", "command"]) {
+for (const w of WORKSPACES) {
   $("ws-tab-" + w).addEventListener("click", () => switchTo(w));
 }
 
@@ -512,10 +593,11 @@ if (!window.isSecureContext) {
 }
 
 (async () => {
-  switchTo(store.get("workspace", "domain") === "command" ? "command" : "domain");
+  switchTo(store.get("workspace", "domain"));
   await loadProjects();
   const last = store.get("project", "");
   if (last && page.projects.includes(last)) await openProject(last);
   if (page.workspace === "domain" && page.project) $("l-contexts").focus();
+  else if (page.workspace === "schema") schema.focus();
   else $("cmd").focus();
 })();

@@ -20,6 +20,7 @@
   --sel-fg: #FAFAF5;
   --sel-dim: #E8E5DD;
   --sel-accent: #FFD700;
+  --sel-track: #444444; /* the score bar's track on the selected row (the board's) */
   --sel-error: #FF8A80;
   --on-error: #FFFFFF;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Courier New", monospace;
@@ -39,6 +40,7 @@
     --grid: rgba(255, 255, 255, .05);
     --bar-ground: #000000;
     --sel-bg: #F2EFE6; --sel-fg: #12110E; --sel-dim: #4D4436; --sel-accent: #5C4A00; --sel-error: #A30000; --on-error: #000000;
+    --sel-track: #CFC8B8;
     color-scheme: dark;
   }
 }
@@ -46,6 +48,7 @@
   --ground: #12110E; --surface: #1C1A16; --ink: #F2EFE6; --muted: #BBAA90; --paper: #2E2810;
   --good: #6FD08A; --error: #FF8A80; --rule: #3A362E; --grid: rgba(255, 255, 255, .05); color-scheme: dark;
   --sel-bg: #F2EFE6; --sel-fg: #12110E; --sel-dim: #4D4436; --sel-accent: #5C4A00; --sel-error: #A30000; --on-error: #000000;
+  --sel-track: #CFC8B8;
 }
 
 * { box-sizing: border-box; }
@@ -235,4 +238,46 @@ dl.help dd { margin: 0; }
   .work { padding: 16px; }
   .kv { grid-template-columns: 1fr; gap: 2px; }
   .palette .row .cli, .palette .row .grp { display: none; }
+}
+
+/* The Schema workspace (W3, WebSchema board): the Search panel and the
+   type's main pane; flex-wrap stacks them on a phone. */
+.work.schema { flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.search-panel { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; }
+.search-panel.on .panel-head { background: var(--accent); color: var(--on-accent); }
+.search-box { padding: 12px; display: flex; flex-direction: column; gap: 10px; }
+.search-box input[type="search"] { min-height: 44px; padding: 0 12px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); width: 100%; }
+.modes { display: flex; flex-wrap: wrap; }
+.modes .btn { box-shadow: none; }
+.modes .btn + .btn { border-left: 0; }
+.modes .btn.on { background: var(--ink); color: var(--surface); font-weight: 700; }
+.sch-msg { font-size: 13px; overflow-wrap: anywhere; }
+.sch-msg p { margin: 0 0 6px; }
+.results { border-top: 2px solid var(--ink); font-family: var(--mono); font-size: 13px; line-height: 20px; max-height: 50vh; }
+.results.stale { opacity: .6; }
+.results .row .name { flex: 0 1 120px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results .row .parent { flex: 0 1 96px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.results .row .bar { flex: 1 1 40px; height: 10px; background: var(--rule); display: flex; min-width: 24px; }
+.results .row .fillbar { background: var(--ink); height: 100%; }
+.results .row .pct { flex: none; width: 40px; text-align: right; }
+.results .row .sig { flex: none; width: 12px; font-weight: 700; color: var(--muted); opacity: .45; }
+.results .row .sig.yes { color: var(--ink); opacity: 1; }
+.results .row.on .bar { background: var(--sel-track); }
+.results .row.on .fillbar { background: var(--sel-accent); }
+.results .row.on .sig { color: var(--sel-dim); }
+.results .row.on .sig.yes { color: var(--sel-fg); }
+.why { padding: 12px; background: var(--paper); font-size: 14px; border-top: 2px solid var(--ink); overflow-wrap: anywhere; }
+.crumb { font-size: 13px; overflow-wrap: anywhere; }
+table.props { min-width: 620px; }
+table.props tbody tr { height: 40px; cursor: pointer; }
+table.props tr.sel { background: var(--paper); }
+table.props tr.on td:first-child { box-shadow: inset 4px 0 0 var(--ink); }
+table.props tr.changed td:nth-child(4) { text-decoration: underline; }
+table.props td.box { width: 40px; padding-left: 8px; }
+table.props td.box input { width: 18px; height: 18px; margin: 0; accent-color: var(--ink); }
+.mapbar { display: flex; flex-wrap: wrap; gap: 12px; align-items: center; padding: 14px 0 4px; }
+.mapbar .key { font-weight: 400; text-transform: none; letter-spacing: 0; }
+#sc-props:focus-visible, #sc-body:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+@media (max-width: 640px) {
+  .results .row .parent { display: none; }
 }

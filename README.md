@@ -472,6 +472,17 @@ edit is one CLI command, shown on the "Last:" line, so the page teaches the
 CLI as you click; the command bar still runs anything (`g c` shows its
 output).
 
+The Schema workspace (`g s`, or `s` on an object in Domain) searches
+schema.org as you type: Hybrid, Keyword or Semantic, the CLI's query
+prefixes (`type:`, `prop:`, `k:`, `s:`, `sub:Type`), each result with its
+score, K/S match markers and why it matched (`w`). The selected type shows
+its definition, breadcrumb, properties and the project's objects mapped to
+it (Used by). Opened from an object, `m` maps the object to the type and the
+Properties tab maps its fields: `space` checks a suggested row and `m` maps
+the checked ones, `a` accepts every suggestion scoring 0.60 or more; each is
+one `schema map` (or `unmap`) on the "Last:" line, undoable from either
+workspace. `c` creates an object from the type in Domain's form.
+
 Schema search, show, tree, suggest and validation's term checks go to the
 server's `/api/schema/*`, backed by your local database (`domainforge db
 pull` first) and your `embed.*` settings; the browser downloads nothing.

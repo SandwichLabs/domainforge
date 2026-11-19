@@ -169,7 +169,7 @@ requirements:
     body: 'W2: the Domain workspace in HTML with the TUI''s panels and keymap: contexts, objects, language, requirements and the object''s tabs, editing through the same operations, with undo from the in-process fields.'
   - id: REQ-029
     title: Playground Schema workspace
-    status: accepted
+    status: done
     body: 'W3: the Schema workspace in HTML: hybrid search on the playground server, term detail, tree and mapping suggestions.'
   - id: REQ-030
     title: Playground Generate workspace, zip import and export, examples

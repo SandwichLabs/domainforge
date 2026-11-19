@@ -426,11 +426,15 @@ func TestBrowser_DomainJourney(t *testing.T) {
 	one.idle()
 	assert.Equal(t, "Ordering.Order", one.state().Ref)
 
-	// s puts a schema search into the command bar (Schema arrives in W3);
-	// ? and ! open the keys and the problems; g c and g d switch.
+	// s opens Schema for the object (W3), esc comes back; ? and ! open the
+	// keys and the problems; g c and g d switch.
 	one.keys("s")
-	assert.Equal(t, "schema search type:Order --for Ordering.Order", eval[string](one, `document.getElementById("cmd").value`))
-	assert.Equal(t, "cmd", eval[string](one, `document.activeElement.id`))
+	assert.Equal(t, "schema", eval[string](one, `dfPage.workspace`))
+	assert.Equal(t, "Ordering.Order", eval[string](one, `dfPage.schema.state.forRef`))
+	assert.Equal(t, "type: order", eval[string](one, `dfPage.schema.state.query`))
+	poll[bool](one, `dfPage.schema.state.settled`, wait)
+	one.keys(kb.Escape)
+	assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`))
 	one.do(chromedp.Focus(chromedp.ID("l-objects")))
 	one.keys("?")
 	one.dialog("Keys: Domain")
