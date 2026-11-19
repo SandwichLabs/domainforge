@@ -118,7 +118,12 @@ export function createSchema(ctx, P) {
   // answer another.
   // Without a database there are no results to be stale: the keys say so.
   const stale = () => SC.status !== "missing" && SC.status !== "failed" && (!!SC.deb || !!SC.run || SC.ranKey !== keyOf());
-  const hit = () => SC.res[SC.cur] || null;
+  // hit is the selected result: none when a re-run of the same query left
+  // the selected term out (the TUI's: nothing until the cursor moves).
+  const hit = () => {
+    const x = SC.res[SC.cur];
+    return x && x.id === SC.sel ? x : null;
+  };
   const doc = () => P.doc();
 
   function env(res) {
@@ -182,6 +187,12 @@ export function createSchema(ctx, P) {
   // startSearch cancels the search in flight and runs the current query
   // (latest wins: a reply for any other run is dropped).
   function startSearch() {
+    // The current query's search is already in flight: let it land.
+    if (SC.run && SC.run.key === keyOf()) {
+      clearTimeout(SC.deb);
+      SC.deb = 0;
+      return render();
+    }
     cancelSearch();
     SC.redo = false;
     SC.resume = false;
@@ -236,10 +247,16 @@ export function createSchema(ctx, P) {
     SC.ranQuery = q;
     SC.installs.push(key);
     if (SC.installs.length > 50) SC.installs.splice(0, SC.installs.length - 50);
-    let i = same && SC.sel ? SC.res.findIndex((r) => r.id === SC.sel) : -1;
-    if (i < 0) i = 0;
-    SC.cur = i;
-    SC.sel = SC.res[i] ? SC.res[i].id : "";
+    if (same && SC.sel) {
+      // A re-run of the same query: the cursor follows the selected term;
+      // when it left, nothing is selected until the cursor moves.
+      const i = SC.res.findIndex((r) => r.id === SC.sel);
+      if (i >= 0) SC.cur = i;
+      else SC.sel = "";
+    } else {
+      SC.cur = 0;
+      SC.sel = SC.res[0] ? SC.res[0].id : "";
+    }
     // A failed term read gets another try with the new results.
     for (const [k, v] of SC.terms) if (!v.data) SC.terms.delete(k);
   }
@@ -389,17 +406,10 @@ export function createSchema(ctx, P) {
 
   // ---- writes ------------------------------------------------------------
 
-  // mapWrite runs one mapping op through the session's gate; core asking
-  // first (confirm.required) gets one confirm and the same op with --yes.
-  async function mapWrite(argv, chained) {
-    let r = await P.write(argv, { chained });
-    if (!r.ok && !r.refused && (r.problems || []).some((p) => p.code === "confirm.required")) {
-      const yes = await confirm({ title: "Go ahead?", lines: r.problems.map((p) => p.message), action: "Go ahead" });
-      if (!yes) return { ...r, declined: true };
-      r = await P.write([...argv, "--yes"], { chained });
-    }
-    return r;
-  }
+  // mapWrite runs one mapping op through the session's gate. schema map and
+  // unmap never ask first (they take no --yes: core cannot answer
+  // confirm.required for them), so there is no confirm path here.
+  const mapWrite = (argv, chained) => P.write(argv, { chained });
 
   // gone refuses an action whose for: object left the snapshot.
   function goneFor() {
@@ -427,34 +437,42 @@ export function createSchema(ctx, P) {
           stopped = r.refused;
           break;
         }
-        if (r.declined) {
-          stopped = "declined";
-          break;
-        }
         if (r.ok) ok++;
-        else failed.push(j.what + ": " + problemText(r.problems));
+        else {
+          failed.push(j.what + ": " + problemText(r.problems));
+          // The fields' maps need the object's: when it fails, the rest
+          // would map properties of a type the object is not mapped to.
+          if (j.first) {
+            stopped = "failed";
+            break;
+          }
+        }
       }
     });
     return { ok, failed, stopped, n: jobs.length };
   }
 
   function report(what, out) {
-    if (out.stopped && out.stopped !== "declined") toast(what + ": " + out.ok + " of " + out.n + " done, then refused: " + oneLine(out.stopped));
-    else if (out.failed.length) toast(what + ": " + out.ok + " of " + out.n + " done; failed: " + oneLine(out.failed.join("; "), 400));
-    else if (out.stopped === "declined") toast(what + ": " + out.ok + " of " + out.n + " done, then cancelled");
+    if (out.stopped === "failed") toast(what + ": " + out.failed[0] + "; stopped, nothing else written");
+    else if (out.stopped) toast(what + ": " + out.ok + " of " + out.n + " done, then refused: " + out.stopped);
+    else if (out.failed.length) toast(what + ": " + out.ok + " of " + out.n + " done; failed: " + out.failed.join("; "));
     else toast("✓ " + what + ": " + plural(out.ok, "write"));
   }
 
   // fieldJob maps (term) or unmaps (term "") one field of the for: object,
   // re-resolved by identity when it runs.
+  // The capture is taken when the job is built, not when it fires: a write
+  // earlier in the chain gives a copy its own fragment, and a fragment that
+  // was shared must still be told apart by name.
   function fieldJob(field, fieldId, term) {
+    const sel = { id: fieldId, name: field, shared: P.shared(fieldId) };
     return {
       what: field,
       argv: () => {
         const r = forObj();
         if (!r) return null;
         const fs = r.o.fields || [];
-        const i = pick(fs, { id: fieldId, name: field, shared: P.shared(fieldId) }, (f) => frag(f.meta), (f) => f.name);
+        const i = pick(fs, sel, (f) => frag(f.meta), (f) => f.name);
         if (i < 0) return null;
         const ref = r.ref + "." + fs[i].name;
         return term ? cmd(["schema", "map"], [ref, term]) : cmd(["schema", "unmap"], [ref]);
@@ -465,6 +483,7 @@ export function createSchema(ctx, P) {
   function objectJob(type) {
     return {
       what: "the object",
+      first: true,
       argv: () => {
         const r = forObj();
         return r ? cmd(["schema", "map"], [r.ref, type]) : null;
@@ -522,9 +541,10 @@ export function createSchema(ctx, P) {
     const r = await mapWrite(argv, false);
     if (r.refused || r.declined) return;
     if (r.ok) {
-      SC.want.clear();
+      // Boxes checked on the preview stay checked: m maps them next.
+      const kept = [...SC.want.values()].filter(Boolean).length;
       SC.tab.type = TYPE_TABS.indexOf("Properties");
-      toast("✓ Mapped " + oneLine(what) + ": the Properties tab maps its fields");
+      toast("✓ Mapped " + what + ": the Properties tab maps its fields" + (kept ? "; " + plural(kept, "checked row") + " kept: m maps them" : ""));
     } else toast("Can't map " + oneLine(what) + ": " + oneLine(problemText(r.problems)));
     render();
   }
@@ -629,7 +649,10 @@ export function createSchema(ctx, P) {
 
   // ---- rendering ------------------------------------------------------------
 
+  // toast escapes what it shows as rows do (oneLine): its text interpolates
+  // model and database strings.
   function toast(text) {
+    text = oneLine(text, 600);
     SC.toast = text;
     const el = $("sc-toast");
     if (el) el.textContent = text;
@@ -722,7 +745,7 @@ export function createSchema(ctx, P) {
     for (let i = start; i < end; i++) rows.push(resultRow(SC.res[i], i));
     if (!n) rows.push(h("li", { class: "empty", role: "presentation" }, SC.status !== "ready" ? "No database" : SC.query.trim() ? (st ? "…" : "Nothing found") : "No query yet"));
     fill(ul, ...rows);
-    ul.setAttribute("aria-activedescendant", n ? "r-" + SC.cur : "");
+    ul.setAttribute("aria-activedescendant", hit() ? "r-" + SC.cur : "");
     if (SC.focus === "search" && n && document.activeElement === ul) ul.querySelector("#r-" + SC.cur)?.scrollIntoView({ block: "nearest" });
     const up = $("u-results");
     const down = $("m-results");
@@ -734,7 +757,7 @@ export function createSchema(ctx, P) {
   }
 
   function resultRow(x, i) {
-    const on = i === SC.cur;
+    const on = i === SC.cur && x.id === SC.sel;
     const pct = Math.round(Math.max(0, Math.min(1, Number(x.score) || 0)) * 100);
     const k = (x.keyword_rank || 0) > 0;
     const s = (x.semantic_rank || 0) > 0;
@@ -799,7 +822,8 @@ export function createSchema(ctx, P) {
 
   // The Properties table is one element for the session, focusable, with
   // the row under the cursor as its aria-activedescendant.
-  const propsEl = h("table", { id: "sc-props", role: "grid", tabindex: "0", "aria-readonly": "true", class: "grid props" });
+  // aria-readonly only while nothing in it toggles (no for: object).
+  const propsEl = h("table", { id: "sc-props", role: "grid", tabindex: "0", class: "grid props" });
 
   function renderMain() {
     const body = $("sc-body");
@@ -961,7 +985,7 @@ export function createSchema(ctx, P) {
         return null;
       };
       const fieldText = row.custom ? "custom" : row.field ? row.field + (row.mapped ? "" : " ?") : "—";
-      const tr = h("tr", { id: "pr-" + i, "aria-rowindex": String(i + 2), class: (i === SC.prow ? "sel" : "") + (i === SC.prow && SC.focus === "main" ? " on" : "") + (changed ? " changed" : ""), "aria-selected": i === SC.prow ? "true" : "false", "data-field": row.field || null, "data-prop": row.prop },
+      const tr = h("tr", { id: "pr-" + i, "aria-rowindex": String(i + 2), class: (i === SC.prow ? "sel" : "") + (i === SC.prow && SC.focus === "main" ? " on" : "") + (changed ? " changed" : ""), "aria-selected": i === SC.prow ? "true" : "false", "aria-checked": row.checkable ? (want ? "true" : "false") : null, "data-field": row.field || null, "data-prop": row.prop },
         h("td", { class: "box" }, box),
         h("td", {}, cell(row.label, "strong")),
         h("td", {}, cell(shortList(row.range) + (row.from ? " · from " + row.from : ""), "dim")),
@@ -977,6 +1001,8 @@ export function createSchema(ctx, P) {
       return tr;
     });
     propsEl.setAttribute("aria-label", "Properties of " + oneLine(x.id));
+    if (mappable) propsEl.removeAttribute("aria-readonly");
+    else propsEl.setAttribute("aria-readonly", "true");
     propsEl.setAttribute("aria-rowcount", String(n + 1));
     if (n) propsEl.setAttribute("aria-activedescendant", "pr-" + SC.prow);
     else propsEl.removeAttribute("aria-activedescendant");
@@ -1100,8 +1126,16 @@ export function createSchema(ctx, P) {
   function key(ev) {
     const a = action(ev.key, ev.target);
     if (!a) return false;
+    // A key on a focused Properties box acts on that box's row: the
+    // cursor goes there first (space toggles the box focused, not another).
+    const t = ev.target;
+    if (t instanceof HTMLInputElement && t.type === "checkbox" && /^pc-\d+$/.test(t.id) && propsEl.contains(t)) {
+      SC.prow = Number(t.id.slice(3));
+      SC.focus = "main";
+    }
     if (a.write && ev.repeat) return true; // a held key writes once per press
-    if (RESULT_KEYS.has(ev.key) && stale()) {
+    const onResult = RESULT_KEYS.has(ev.key) || ((ev.key === "l" || ev.key === "ArrowRight") && SC.focus === "search");
+    if (onResult && stale()) {
       toast(UPDATING);
       return true;
     }
@@ -1178,8 +1212,16 @@ export function createSchema(ctx, P) {
       out.push({ group: "Commands", text: a.title(), key: a.key, cli: a.cli(), off, run: a.run });
     }
     const st = stale();
-    SC.res.forEach((x, i) => out.push({ group: "Results", text: x.id, cli: x.parent ? "under " + x.parent : "", off: st ? UPDATING : "", run: () => clickResult(i) }));
-    palette({ entries: out, why, toast });
+    // A result is chosen by id when it runs: the results may have changed
+    // since the palette opened.
+    for (const x of SC.res) {
+      const id = x.id;
+      out.push({ group: "Results", text: id, cli: x.parent ? "under " + x.parent : "", off: st ? UPDATING : "", run: () => {
+        const i = SC.res.findIndex((y) => y.id === id);
+        return i < 0 ? toast(id + " is no longer in the results") : clickResult(i);
+      } });
+    }
+    palette({ entries: out, why, toast, busy: () => P.busy() && (P.ignoreOne(), true) });
   }
 
   function setMode(m) {
@@ -1253,6 +1295,7 @@ export function createSchema(ctx, P) {
     key,
     ignore,
     render,
+    toast,
     // shown: Schema is on screen: db status once, then the search a leave
     // cancelled (or that never ran).
     shown() {
@@ -1290,6 +1333,9 @@ export function createSchema(ctx, P) {
       SC.ranKey = null;
       SC.res = [];
       SC.sel = "";
+      // Hidden (app.js shows Schema after this): shown() runs the one
+      // search, or db status first.
+      if (!visible()) return;
       if (SC.status === "ready") startSearch();
       else if (SC.status !== "checking") checkDB();
       render();

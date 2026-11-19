@@ -508,7 +508,7 @@ func TestBrowser_SchemaLatestWins(t *testing.T) {
 	poll[bool](one, `dfPage.schema.state.searching && !dfPage.schema.state.debouncing && dfPage.schema.state.runs === `+fmt.Sprint(runs+2), wait)
 	one.press(kb.Escape)
 	require.Equal(t, "l-results", eval[string](one, `document.activeElement.id`))
-	for _, k := range []string{"m", "a", "c", "w", kb.Enter, " "} {
+	for _, k := range []string{"m", "a", "c", "w", kb.Enter, " ", "l", kb.ArrowRight} {
 		one.press(k)
 		assert.Contains(t, one.sch().Toast, "results are updating", "%q while stale", k)
 	}

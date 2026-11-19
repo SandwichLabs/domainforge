@@ -278,8 +278,9 @@ const domain = createDomain({
   },
   // s: Schema for this object; esc there comes back.
   openSchema: (co) => {
+    schema.openFor(co); // first, so showing Schema runs its one search
     switchTo("schema", "domain");
-    schema.openFor(co);
+    schema.focus();
   },
 }, session);
 page.domain = domain;

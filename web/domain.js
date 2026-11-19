@@ -382,7 +382,10 @@ export function createDomain(ctx, P) {
 
   // ---- rendering ------------------------------------------------------
 
+  // toast escapes what it shows as rows do (oneLine): its text interpolates
+  // model strings.
   function toast(text) {
+    text = oneLine(text, 600);
     S.toast = text;
     const el = $("d-toast");
     if (el) el.textContent = text;
@@ -1347,7 +1350,7 @@ export function createDomain(ctx, P) {
     }
     for (const t of d.glossary) out.push({ group: "Terms", text: t.name, run: () => jumpTo({ p: "terms", sel: { id: frag(t.meta), name: t.name } }) });
     for (const q of d.requirements) out.push({ group: "Requirements", text: q.id + " " + (q.title || ""), run: () => jumpTo({ p: "reqs", sel: { id: q.id, name: q.id } }) });
-    palette({ entries: out, why, toast });
+    palette({ entries: out, why, toast, busy: () => P.busy() && (P.ignoreOne(), true) });
   }
 
   // ---- keys -------------------------------------------------------------

@@ -22,8 +22,11 @@ export function score(q, text, extra) {
 
 // openPalette opens the palette over entries: [{group, text, key, cli,
 // off (why it cannot run now: a string, or true with why), run}]. toast
-// reports a disabled entry.
-export function openPalette({ entries, why = "", toast }) {
+// reports a disabled entry. busy() is the workspace's busy rule, asked when
+// an entry is chosen (the palette may have opened before the workspace
+// got busy): true means the choice is ignored (and counted), and the
+// palette stays open.
+export function openPalette({ entries, why = "", toast, busy = () => false }) {
   panel("Command palette", (dlg, close) => {
     const input = h("input", { type: "text", id: "palette-q", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list", "aria-autocomplete": "list", spellcheck: "false", autocomplete: "off", "aria-label": "Search commands and elements" });
     const ul = h("ul", { id: "palette-list", role: "listbox", class: "list palette", "aria-label": "Results" });
@@ -47,6 +50,7 @@ export function openPalette({ entries, why = "", toast }) {
     const choose = (i) => {
       const e = rows[i];
       if (!e) return;
+      if (busy()) return;
       if (e.off) {
         toast(typeof e.off === "string" ? e.off : why);
         return;
