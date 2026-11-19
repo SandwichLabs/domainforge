@@ -297,7 +297,7 @@ func (m *Model) generateHits() {
 				m.genFocus(p)
 				switch p {
 				case gTargets:
-					if i, ok := listRow(r, y, 0, len(gw.targets)); ok {
+					if i, ok := listRow(r, y, 0, m.targetRows()); ok {
 						return m.genMove(i - gw.tCur)
 					}
 				case gOutputs:
@@ -334,6 +334,16 @@ func (m *Model) generateHits() {
 			m.genFocus(focusMain)
 			return nil
 		})
+		// The Settings rows drawn (genMain records where): a click
+		// selects one.
+		for _, sh := range gw.setHits {
+			k := sh.key
+			m.addHit(hit{r: rect{r.x + 1, r.y + 1 + sh.y, r.w - 2, 1}, click: func(m *Model, _, _ int) tea.Cmd {
+				m.genFocus(focusMain)
+				m.gw.setKey = k
+				return nil
+			}})
+		}
 	}
 }
 

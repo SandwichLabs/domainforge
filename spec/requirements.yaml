@@ -113,7 +113,7 @@ requirements:
       - Every theme role meets its WCAG contrast ratio on the ground and on the cursor row (TestThemes_Contrast).
   - id: REQ-022
     title: 'TUI after v1: Flows, Rules and Projects workspaces, settings editing'
-    status: accepted
+    status: done
     body: 'Post-v1 TUI work: a Flows workspace (state machines with analysis and simulation, flows and their steps), a Rules workspace (every rule across the project, with its classification and test runs), a Projects workspace (recent projects, open and create), editing Generate settings in place, a post-generate hook once gen has a hook setting, and Duplicate (D).'
     acceptance:
       - Each workspace edits through the same core operations as the CLI, with the command log, undo and the busy rule as in Domain.
@@ -149,7 +149,9 @@ requirements:
       - task tui:smoke creates a project from the commerce template in Projects and opens it before the journey.
   - id: REQ-026
     title: TUI Generate settings
-    status: accepted
+    status: done
     body: 'Part of REQ-022, slice S14: the Generate workspace''s Settings tab edits the generators in place (enable and disable a target, its output and settings) through the same core operations as the CLI, with the command log, undo and the busy rule; the Projects workspace''s Settings tab points there.'
     acceptance:
       - A target is enabled, disabled and its settings changed from Generate's Settings tab, each one logged write and one undo step.
+      - gen set and gen unset (CLI) write gen.<target>.output and settings in domainforge.yaml in place, checked as a run checks them; a value that would not resolve is refused.
+      - task tui:smoke changes a setting in Generate's Settings tab and writes the files again.

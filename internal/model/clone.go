@@ -14,6 +14,7 @@ func Clone(p *Project) *Project {
 	for i, t := range q.Gen {
 		tt := *t
 		tt.Settings = maps.Clone(t.Settings)
+		tt.BoolKeys = slices.Clone(t.BoolKeys)
 		q.Gen[i] = &tt
 	}
 	q.Contexts = make([]*Context, len(p.Contexts))

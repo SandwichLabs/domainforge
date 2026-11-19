@@ -63,6 +63,12 @@ func TestGen_Golden(t *testing.T) {
 		{"edited_dry_run.txt", edited, []string{"gen", "jsonschema", "--dry-run"}, contract.ExitOK},
 		{"bad_setting.json", example, []string{"gen", "openapi", "--set", "pagination=pages", "--json"}, contract.ExitUsage},
 		{"unknown_target.json", example, []string{"gen", "diff", "--target", "asyncapi", "--json"}, contract.ExitUsage},
+		{"set.json", example, []string{"gen", "set", "openapi", "pagination", "offset", "--json"}, contract.ExitOK},
+		{"set_dry_run.txt", example, []string{"gen", "set", "openapi", "strict_responses", "true", "--dry-run"}, contract.ExitOK},
+		{"set_bad_value.json", example, []string{"gen", "set", "openapi", "pagination", "pages", "--json"}, contract.ExitUsage},
+		{"set_enabled.json", example, []string{"gen", "set", "openapi", "enabled", "false", "--json"}, contract.ExitUsage},
+		{"set_output_escapes.json", example, []string{"gen", "set", "openapi", "output", "../api.yaml", "--json"}, contract.ExitUsage},
+		{"unset.txt", with([]string{"gen", "set", "jsonschema", "ids", "ulid"}), []string{"gen", "unset", "jsonschema", "ids"}, contract.ExitOK},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -315,4 +321,28 @@ func TestGen_DiffsAreBounded(t *testing.T) {
 	require.Equal(t, contract.ExitOK, text.code)
 	assert.Contains(t, text.stdout, "+++ b/gen/schemas/Money.json", "text shows new files' diffs")
 	assert.Greater(t, strings.Count(text.stdout, "\n"), 400)
+}
+
+// A gen command that leaves gen: as it was but writes the project's
+// pending normalisation (a hand rename moves a file) says it updated
+// something and lists the move.
+func TestGen_NoOpThatNormalisesListsTheMove(t *testing.T) {
+	for _, args := range [][]string{{"gen", "enable", "openapi"}, {"gen", "unset", "openapi", "version"}} {
+		p := handEdited(t, [][3]string{{"contexts/ordering/objects/money.yaml", "name: Money\n", "name: Cash\n"}})
+		r := p.run(args...)
+		require.Equal(t, contract.ExitOK, r.code, r.stdout+r.stderr)
+		assert.NotContains(t, r.stdout, "Unchanged", args)
+		assert.Contains(t, r.stdout, "Normalised ", args)
+		assert.Contains(t, r.stdout, "unchanged.", args)
+		assert.Contains(t, r.stdout, "move", args)
+		assert.Contains(t, r.stdout, "contexts/ordering/objects/cash.yaml", args)
+		again := p.run(args...)
+		assert.Contains(t, again.stdout, "Unchanged", "a second time: nothing (%v)", args)
+	}
+}
+
+// Text output shows format characters escaped.
+func TestPrintable_EscapesFormatCharacters(t *testing.T) {
+	assert.Equal(t, `a\u202eb\u200bc`, printable("a\u202eb\u200bc"))
+	assert.Equal(t, "ünïcode", printable("ünïcode"))
 }

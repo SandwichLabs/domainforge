@@ -297,6 +297,21 @@ func goldenCases() []goldenCase {
 		{"generate_trace_120x36", "checkout", 120, 36, nil, func(h *harness) { genDiff(h); h.press("enter", "j", "j", "j", "t") }},
 		{"generate_lint_120x36", "checkout", 120, 36, nil, func(h *harness) { genDiff(h); h.press("enter", "]", "]", "]") }},
 		{"generate_settings_80x24", "checkout", 80, 24, nil, func(h *harness) { genDiff(h); h.press("enter", "[") }},
+		{"generate_settings_120x36", "checkout", 120, 36, nil, func(h *harness) {
+			toSettings(h, "path_style")
+			h.press("e", "down", "enter", "j", "j")
+		}},
+		{"generate_settings_70x20", "checkout", 70, 20, nil, func(h *harness) { toSettings(h, "pagination") }},
+		{"generate_settings_broken_80x24", "checkout", 80, 24, nil, brokenGen},
+		{"generate_stale_output_80x24", "checkout", 80, 24, nil, staleOutput},
+		{"generate_setting_picker_120x36", "checkout", 120, 36, nil, func(h *harness) { toSettings(h, "transitions"); h.press("e", "down") }},
+		{"generate_setting_text_80x24", "checkout", 80, 24, nil, func(h *harness) {
+			toSettings(h, "server")
+			h.press("e", "ctrl+u")
+			h.typ("ftp://nope")
+			h.press("enter")
+		}},
+		{"generate_setting_text_70x20", "checkout", 70, 20, nil, func(h *harness) { toSettings(h, "api_version"); h.press("e") }},
 		{"generate_blocked_120x36", "checkout", 120, 36, nil, func(h *harness) {
 			h.write("contexts/ordering/objects/money.yaml", strings.Replace(h.read("contexts/ordering/objects/money.yaml"), "type: decimal", "type: Nope", 1))
 			h.press("R", "g", "o")

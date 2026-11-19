@@ -348,8 +348,12 @@ func printable(s string) string {
 	return b.String()
 }
 
+// isControl reports a rune text output escapes: a control character, a
+// line or paragraph separator, or a format character (Cf: bidirectional
+// controls, zero-width characters, a byte order mark) that would make a
+// hand-written name read as something else.
 func isControl(r rune) bool {
-	return unicode.IsControl(r) || r == 0x2028 || r == 0x2029
+	return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Cf, r)
 }
 
 func wouldBe(dryRun bool, done, would string) string {
@@ -367,20 +371,27 @@ func plural(n int, one, many string) string {
 }
 
 // genMarks are the TUI's file statuses.
-var genMarks = map[string]string{"new": "+", "changed": "~", "unchanged": "=", "removed": "-"}
+var genMarks = map[string]string{"new": "+", "changed": "~", "unchanged": "=", "removed": "-", "stale": "!"}
 
 // renderGen writes a generation: a summary, one line per file and, for a
 // dry run, the diffs.
 func renderGen(w io.Writer, d core.GenOut) error {
 	var b strings.Builder
 	t := d.Totals
-	fmt.Fprintf(&b, "%s: %d new, %d changed, %d unchanged, %d removed.\n",
-		wouldBe(d.DryRun, "Generated", "Would generate"), t.New, t.Changed, t.Unchanged, t.Removed)
+	stale := ""
+	if t.Stale > 0 {
+		stale = fmt.Sprintf(", %d stale (left alone: remove by hand)", t.Stale)
+	}
+	fmt.Fprintf(&b, "%s: %d new, %d changed, %d unchanged, %d removed%s.\n",
+		wouldBe(d.DryRun, "Generated", "Would generate"), t.New, t.Changed, t.Unchanged, t.Removed, stale)
 	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
 	for _, f := range d.Files {
 		note := ""
-		if f.Edited {
+		switch {
+		case f.Edited:
 			note = "\tedited by hand"
+		case f.Status == "stale":
+			note = "\tstale: its target writes elsewhere now; left alone"
 		}
 		_, _ = fmt.Fprintf(tw, "  %s %s\t+%d -%d%s\n", genMarks[f.Status], printable(f.Path), f.Added, f.Removed, note)
 	}
@@ -585,6 +596,14 @@ func renderEdit(w io.Writer, d core.EditOut, problems int) error {
 		head = fmt.Sprintf("%s %s, with %d %s to resolve (shown above).\n", wouldBe(d.DryRun, v[0], v[1]), printable(d.Element),
 			problems, plural(problems, "error", "errors"))
 	}
+	if normalisedOnly(d) {
+		// gen enable|disable|set|unset that left domainforge.yaml as it
+		// was but wrote the project's pending normalisation (a hand
+		// rename moves a file).
+		n := len(d.Files)
+		head = fmt.Sprintf("%s %d %s; %s unchanged.\n", wouldBe(d.DryRun, "Normalised", "Would normalise"), n, plural(n, "file", "files"),
+			printable(d.Element))
+	}
 	var b strings.Builder
 	for i, e := range d.Also {
 		rel := ""
@@ -598,6 +617,20 @@ func renderEdit(w io.Writer, d core.EditOut, problems int) error {
 		return err
 	}
 	return renderChanges(w, head, []string{b.String()}, d.Files, d.DryRun)
+}
+
+// normalisedOnly reports whether a gen: write left domainforge.yaml as it
+// was and wrote only other files.
+func normalisedOnly(d core.EditOut) bool {
+	if d.Action == core.ActionUnchanged || (d.ElementRef.Kind != "setting" && d.ElementRef.Kind != "target") || len(d.Files) == 0 {
+		return false
+	}
+	for _, f := range d.Files {
+		if f.Path == "domainforge.yaml" || f.From == "domainforge.yaml" {
+			return false
+		}
+	}
+	return true
 }
 
 func renderSuggest(w io.Writer, d core.SchemaSuggestOut) error {

@@ -192,12 +192,18 @@ config layer (`config.Load` already reads this file). Changing
 
 DomainForge edits this file in place, through its YAML node tree. It
 changes only the values under `project:` and `meta:` (inserting `meta:`
-right after `project:` when it is missing) and a `gen:` target's `enabled`
-(`gen enable`, `gen disable`: adding `gen:` and the target's entry when
-missing), and keeps every other key and comment, including comments on the
-values it changes. When neither has
+right after `project:` when it is missing) and a `gen:` target's
+`enabled` (`gen enable`, `gen disable`), `output` and `settings` keys
+(`gen set`, `gen unset`), adding `gen:`, the target's entry and its
+`settings:` when missing and removing a `settings:`, entry or `gen:` that
+an unset leaves empty; it keeps every other key and comment, including
+comments on the values it changes, and the comments of a key it removes
+(above it, on its line, after it, and those that end the file after it)
+move to the next key, else to the end of the key before it. When nothing has
 changed, the file is not written at all; when one has, the rest of the file
-is re-encoded, so blank lines and odd indentation are normalised. Unknown
+is re-encoded, so blank lines and odd indentation are normalised, CRLF
+line endings become LF and a byte order mark is dropped (any write of
+this file, `gen enable` and `gen set` included). Unknown
 keys under `project:`, `meta:` or a `gen:` target are a
 `model.parse_error`; other top-level keys are not the model's business.
 
@@ -1205,6 +1211,8 @@ files), so adding one changes nothing else.
 | `gen diff [--target T,…]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes |
 | `gen trace FILE[:LINE\|#POINTER]` | `trace` | The model element a generated line or JSON pointer comes from |
 | `gen targets` | (CLI only) | Every target: enabled, output, settings with their source, files, and state |
+| `gen settings` | (CLI only) | Every target's keys as `domainforge.yaml` sets them (else the default), each with its problem; works when `gen:` does not resolve |
+| `gen set`, `gen unset`, `gen enable`, `gen disable` | (CLI only) | Change `gen:` in `domainforge.yaml` (below) |
 
 ### Output and settings
 
@@ -1217,10 +1225,49 @@ gen/
 
 `domainforge.yaml` may configure each target under `gen:`, keyed by its
 name. It is model data, read strictly (an unknown key or a value of the
-wrong shape is a `model.parse_error`), and DomainForge rewrites only one
-value of it: `gen enable <target>` and `gen disable <target>` set
-`enabled` (the file is edited in place; everything else is kept as
-written). It is not part of the `export` document. There is no
+wrong shape is a `model.parse_error`), and DomainForge writes it only
+through four commands: `gen enable <target>` and `gen disable <target>`
+set `enabled`; `gen set <target> <key> <value>` sets `output` (key
+`output`) or one of the target's `settings` (`gen targets` lists them), and
+`gen unset <target> <key>` removes it, back to its default. The file is
+edited in place, only the keys that change (see
+[domainforge.yaml](#domainforgeyaml)). `gen set` checks the value as a
+run does, and more strictly: a choice from its list; `true` or `false`
+for a yes/no, written as a YAML boolean (only a yes/no is: text that
+reads `true` is written as a string); an http(s) URL with no spaces for
+`server` and `base_uri`; text as the setting says; at most 1 KiB, never
+empty, no control characters or Unicode format characters (Cf: a byte
+order mark, bidirectional controls, zero-width characters, the soft
+hyphen). Messages repeat at most 64 bytes of a value. A target's
+`settings:` may hold at most 64 keys: more is one `gen.bad_config`
+problem, and `gen settings` lists the first 64 keys the target does not
+have, naming its own settings once, in the target's `problem`. An output is a path inside the
+project: at most 1 KiB (768 bytes for a directory, so a file in it fits
+1 KiB too), each name at most 255 bytes and none starting or
+ending with a space, not a model file, nor inside one
+(`glossary.yaml/x.yaml`), and, against the files, no symbolic link on its
+way or at it, no file where a directory must be, and a directory for
+`jsonschema` or a file for `openapi` if something is already there. It
+refuses a change after which `gen:` would not resolve (two outputs
+overlapping) or `gen targets` would fail (every target generates and
+plans against the files); problems a hand edit left are not its to
+refuse, so `gen set` and `gen unset` can repair them. `enabled` is not a
+key of `gen set`. A hand-written setting the target does not declare
+still loads (`gen` and `gen targets` refuse it, `gen.bad_config`); `gen
+unset <target> <key>` removes it (it takes any key the file sets under
+the target's `settings:`), and `gen unset <target> settings.<key>` removes
+the key of `settings:` exactly as written, for one named like a target
+key (`enabled:` or `output:` indented a level too deep, where `output`
+alone means the output) or with spaces at its edges. `gen settings` lists every target's keys as the
+file sets them, each with its problem, even when `gen:` does not resolve
+(the TUI's Generate › Settings tab is drawn from it, so a broken section
+can be repaired there). What `gen set` and `gen unset` cannot reach is
+repaired by hand: an entry for a target that does not exist
+(`gen.unknown_target`), and an unknown key directly under a target or a
+value of the wrong shape, which are `model.parse_error` (the project does
+not load). A set or unset that leaves `gen:` as it was but writes the
+project's pending normalisation (a hand rename moves a file) reports
+`updated` and lists the files. It is not part of the `export` document. There is no
 post-generate hook setting yet: running a code generator after `gen` is up
 to you.
 
@@ -1254,7 +1301,8 @@ the default; `gen targets` shows each value's source. Output paths are
 checked because `domainforge.yaml` comes with whatever repository was
 cloned: relative, clean, inside the project, not a model file, not
 `contexts/`, nothing hidden on the way (`.github/…`), `.yaml`, `.yml` or
-`.json` for a file, and no two targets overlapping. An unknown target or setting, a value outside its
+`.json` for a file, and no two targets overlapping (the same output,
+or one under the other's, a file's path included: `gen/openapi.yaml/s`). An unknown target or setting, a value outside its
 vocabulary or a bad path is `gen.bad_config` or `gen.unknown_target`
 (exit 2), located at the target's line in `domainforge.yaml`.
 
@@ -1293,8 +1341,14 @@ knows which files are its own:
   `edited: true` on the file;
 - a file the manifest does not list is never removed, and neither is a
   listed file outside where its target writes now (its output file, or a
-  `.json` file directly in its output directory): after an output moves,
-  or a one-off `--output`, the old file stays, still listed;
+  `.json` file directly in its output directory): after an output moves
+  (`gen set <target> output …`), or a one-off `--output`, the old file
+  stays, still listed. After the configured output moves, every run of
+  that target lists its old files as `stale` (one `gen.stale_output` info
+  per target, naming them): never written or removed; remove them by hand
+  when nothing needs them. A one-off `--output` is not a move: its files
+  are recorded with `one_off: true` in the manifest, and neither they nor
+  the configured output's files are stale or removed because of it;
 - a manifest that does not read is `gen.bad_manifest` (warning): nothing
   counts as the generators' until a run writes a new one. The manifest
   comes with whatever repository was cloned, so an entry for an unknown
@@ -1331,14 +1385,18 @@ carries `destructiveHint`.
  "edited": false, "added": 3, "removed": 1, "diff": "--- a/gen/schemas/Order.json\n…"}
 ```
 
-`status` is `new` (+), `changed` (~), `unchanged` (=) or `removed` (−);
+`status` is `new` (+), `changed` (~), `unchanged` (=), `removed` (−) or
+`stale` (!: a file the target generated before, outside where it writes
+now; left alone, counted in `totals.stale`, not in `gen targets`'
+`files` or `changes`);
 `diff` is present on dry runs, a unified diff as for model writes, except
 for a new file (`added` counts its lines), and at most 8 KiB per file, cut
 at a line with `truncated: true`, so `generate`'s first run on a large
 model stays small for an agent; the CLI's text output shows whole diffs.
 The problems come in this order: `gen.disabled` (info) for a target `gen
 all` skipped, `gen.blocked` (a warning on a dry run), the comparison's
-`gen.bad_manifest`, `gen.overwrites_edit` and `gen.not_generated`, then
+`gen.bad_manifest`, `gen.overwrites_edit`, `gen.not_generated` and
+`gen.stale_output`, then
 the generator's findings (below).
 
 `gen targets` reports each target's `state`: `up_to_date` (generating

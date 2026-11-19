@@ -37,6 +37,7 @@ import (
 // and Generate runs it again when shown. Writing (w) is gen all (or gen
 // <target> after x), a write like any other: runOp, the busy rule. A
 // post-generate hook (H) is not configurable yet: gen: has no hook key.
+// The Settings tab edits the targets' settings (gensettings.go).
 
 // Generate panels.
 const (
@@ -64,6 +65,14 @@ type genWS struct {
 	targetsErr  []contract.Problem
 	targetsSnap int // the snapshot generation the targets are for; -1: none
 	targetsBusy bool
+
+	// The Settings tab's rows: gen settings, which reads gen: as the file
+	// has it, so a section that does not resolve (gen targets fails) can
+	// still be shown and repaired.
+	cfg     []core.GenTargetSettings
+	cfgErr  []contract.Problem
+	cfgSnap int // the snapshot generation cfg is for; -1: none
+	cfgBusy bool
 
 	run      *core.GenOut
 	runProbs []contract.Problem
@@ -105,6 +114,15 @@ type genWS struct {
 	side             bool
 	lintRow          int
 	want             *genWant // a jump to Preview that waits for the dry run
+	setKey           string   // the Settings tab's row, by key (gensettings.go)
+	setTarget        string   // the target the Settings tab shows (followTarget)
+	setHits          []setHit // the Settings rows drawn: where, for the mouse
+}
+
+// setHit is a Settings row as drawn: its line in the main pane and key.
+type setHit struct {
+	y   int
+	key string
 }
 
 // genWant is a line of a generated file to show (Domain's Trace tab).
@@ -116,7 +134,7 @@ type genWant struct {
 type histEntry struct{ sha, when, subject string }
 
 func newGenWS() genWS {
-	return genWS{targetsSnap: -1, runSnap: -1, ranges: map[string][]core.TraceRange{}, rangeBusy: map[string]bool{},
+	return genWS{targetsSnap: -1, cfgSnap: -1, runSnap: -1, ranges: map[string][]core.TraceRange{}, rangeBusy: map[string]bool{},
 		focus: gOutputs, last: gOutputs}
 }
 
@@ -199,6 +217,9 @@ func (m *Model) genWants() tea.Cmd {
 	if quiet && gw.targetsSnap != m.snap.gen && !gw.targetsBusy {
 		cmds = append(cmds, m.loadTargets())
 	}
+	if quiet && gw.cfgSnap != m.snap.gen && !gw.cfgBusy {
+		cmds = append(cmds, m.loadSettings())
+	}
 	if quiet && !gw.running && !m.genCurrent() {
 		// The first run is logged; a run again after a change is not (x
 		// and X are).
@@ -208,7 +229,8 @@ func (m *Model) genWants() tea.Cmd {
 	if !gw.histDone && !gw.histBusy {
 		cmds = append(cmds, m.loadHistory())
 	}
-	if f := m.genFile(); f != nil && m.genCurrent() && f.Status != gen.StatusRemoved && gw.ranges[f.Path] == nil && !gw.rangeBusy[f.Path] {
+	if f := m.genFile(); f != nil && m.genCurrent() && f.Status != gen.StatusRemoved && f.Status != gen.StatusStale &&
+		gw.ranges[f.Path] == nil && !gw.rangeBusy[f.Path] {
 		cmds = append(cmds, m.loadRanges(f.Path))
 	}
 	if gw.tab == tabTrace && m.genCurrent() {
@@ -229,11 +251,37 @@ func (m *Model) loadTargets() tea.Cmd {
 		gw.targetsBusy, gw.targetsSnap = false, snap
 		if err != nil {
 			gw.targets, gw.targetsErr = nil, contract.ProblemsOf(err)
-			return nil
+			return m.replay()
 		}
 		gw.targets, gw.targetsErr, gw.generated = res.Data.Targets, nil, res.Data.Generated
 		gw.tCur = min(gw.tCur, max(len(gw.targets)-1, 0))
-		return nil
+		if gw.setTarget == "" {
+			m.followTarget() // pinned: a run landing later does not retarget Settings
+		}
+		return m.replay() // keys on the targets waited for them (genWait)
+	})
+}
+
+// loadSettings runs gen settings: the Settings tab's rows.
+func (m *Model) loadSettings() tea.Cmd {
+	gw := &m.gw
+	gw.cfgBusy = true
+	snap := m.snap.gen
+	return readOp(m, m.ctx, core.GenSettings(), core.EmptyIn{}, func(m *Model, res core.Result[core.GenSettingsOut], err error, _ string) tea.Cmd {
+		gw := &m.gw
+		gw.cfgBusy, gw.cfgSnap = false, snap
+		if err != nil {
+			gw.cfg, gw.cfgErr = nil, contract.ProblemsOf(err)
+			return m.replay()
+		}
+		gw.cfg, gw.cfgErr = res.Data.Targets, nil
+		if len(gw.targets) == 0 {
+			gw.tCur = min(gw.tCur, max(len(gw.cfg)-1, 0))
+		}
+		if gw.setTarget == "" {
+			m.followTarget()
+		}
+		return m.replay() // keys on the Settings rows waited for them (genWait)
 	})
 }
 
@@ -302,7 +350,7 @@ func (m *Model) syncOutputs() {
 	}
 	i := slices.IndexFunc(files, func(f core.GenFile) bool { return f.Path == gw.outSel })
 	if i < 0 {
-		i = max(slices.IndexFunc(files, func(f core.GenFile) bool { return f.Status != gen.StatusUnchanged }), 0)
+		i = max(slices.IndexFunc(files, func(f core.GenFile) bool { return writes(f) }), 0)
 		gw.row, gw.off = 0, 0
 	}
 	gw.oCur = i
@@ -311,6 +359,12 @@ func (m *Model) syncOutputs() {
 		gw.outSel = files[i].Path
 	}
 	m.clampGenRow()
+}
+
+// writes reports whether a run writes or removes f: not when it is
+// unchanged, nor stale (left alone outside where its target writes now).
+func writes(f core.GenFile) bool {
+	return f.Status != gen.StatusUnchanged && f.Status != gen.StatusStale
 }
 
 // genFiles are the dry run's files.
@@ -336,6 +390,28 @@ func (m *Model) genTarget() *core.GenTargetInfo {
 		return &m.gw.targets[t]
 	}
 	return nil
+}
+
+// genTargetName is the name of the target under [1]'s cursor: from gen
+// targets, else (when it fails: gen: does not resolve) from gen settings,
+// which [1] then lists; "" when neither has read.
+func (m *Model) genTargetName() (string, bool) {
+	gw := &m.gw
+	if t := m.genTarget(); t != nil {
+		return t.Name, t.Enabled
+	}
+	if len(gw.targets) == 0 && gw.tCur < len(gw.cfg) {
+		return gw.cfg[gw.tCur].Name, gw.cfg[gw.tCur].Enabled
+	}
+	return "", false
+}
+
+// targetRows is how many rows [1] lists.
+func (m *Model) targetRows() int {
+	if len(m.gw.targets) > 0 {
+		return len(m.gw.targets)
+	}
+	return len(m.gw.cfg)
 }
 
 // loadRanges runs gen trace FILE: every line's source, for the trace strip.
@@ -385,7 +461,7 @@ func (m *Model) loadChain(at string) tea.Cmd {
 // file).
 func (m *Model) genTraceAt() string {
 	f := m.genFile()
-	if f == nil || f.Status == gen.StatusRemoved {
+	if f == nil || f.Status == gen.StatusRemoved || f.Status == gen.StatusStale {
 		return ""
 	}
 	line := m.genCursorLine()
@@ -556,6 +632,11 @@ func (m *Model) generateKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.snap.state != stateReady {
 		return nil
 	}
+	if m.inSettings() {
+		if cmd, ok := m.settingsKey(k); ok {
+			return cmd
+		}
+	}
 	if cmd, ok := m.genNavKey(k); ok {
 		return cmd
 	}
@@ -696,6 +777,7 @@ func (m *Model) genFocus(p int) {
 	gw.focus = p
 	if p != focusMain {
 		gw.last = p
+		m.followTarget() // Settings shows [1]'s target or the output's
 	}
 }
 
@@ -713,6 +795,7 @@ func (m *Model) genSetTab(t int) {
 	}
 	gw.tab = t
 	m.clampGenRow()
+	m.followTarget()
 }
 
 // genMove moves the cursor of the focused panel, or of the main pane.
@@ -721,13 +804,15 @@ func (m *Model) genMove(d int) tea.Cmd {
 	clamp := func(v, n int) int { return min(max(v, 0), max(n-1, 0)) }
 	switch gw.focus {
 	case gTargets:
-		gw.tCur = clamp(gw.tCur+d, len(gw.targets))
+		gw.tCur = clamp(gw.tCur+d, m.targetRows())
+		m.followTarget()
 	case gOutputs:
 		files := m.genFiles()
 		gw.oCur = clamp(gw.oCur+d, len(files))
 		if gw.oCur < len(files) && files[gw.oCur].Path != gw.outSel {
 			gw.outSel, gw.row, gw.off = files[gw.oCur].Path, 0, 0
 		}
+		m.followTarget()
 	case gHistory:
 		gw.hCur = clamp(gw.hCur+d, len(gw.history))
 	case focusMain:
@@ -739,7 +824,9 @@ func (m *Model) genMove(d int) tea.Cmd {
 		case tabLint:
 			gw.lintRow = clamp(gw.lintRow+d, len(m.lintProblems()))
 		case tabSettings:
-			gw.off = max(gw.off+d, 0)
+			if _, rows, i := m.setCur(); len(rows) > 0 {
+				gw.setKey = rows[min(max(i+d, 0), len(rows)-1)].key
+			}
 		default:
 			gw.row += d
 			m.clampGenRow()
@@ -785,23 +872,11 @@ func (m *Model) traceJump() tea.Cmd {
 // toggleTarget enables or disables the focused target in domainforge.yaml
 // (gen enable|disable).
 func (m *Model) toggleTarget() tea.Cmd {
-	t := m.genTarget()
-	if t == nil {
+	name, on := m.genTargetName()
+	if name == "" {
 		return nil
 	}
-	name := t.Name
-	spec := opSpec[core.EditOut]{then: func(m *Model, _ core.EditOut) tea.Cmd {
-		m.gw.targetsSnap = -1
-		state := "enabled"
-		if t.Enabled {
-			state = "disabled"
-		}
-		return m.say(m.g.check + " " + name + " " + state + " in domainforge.yaml")
-	}}
-	if t.Enabled {
-		return runOp(m, core.GenDisable(), core.GenToggleIn{Target: name}, spec)
-	}
-	return runOp(m, core.GenEnable(), core.GenToggleIn{Target: name}, spec)
+	return m.toggleTargetNamed(name, on)
 }
 
 // genWrite writes what the dry run showed: gen all, or gen <target> after
@@ -818,7 +893,7 @@ func (m *Model) genWrite() tea.Cmd {
 	changes := 0
 	var edited []string
 	for _, f := range gw.run.Files {
-		if f.Status != gen.StatusUnchanged {
+		if writes(f) {
 			changes++
 		}
 		if f.Edited {
@@ -859,7 +934,7 @@ func (m *Model) genWriteRun(yes bool) tea.Cmd {
 			gw.targetsSnap = -1
 			n := 0
 			for _, f := range out.Files {
-				if f.Status == gen.StatusUnchanged {
+				if !writes(f) {
 					continue
 				}
 				if !slices.Contains(gw.touched, f.Path) {

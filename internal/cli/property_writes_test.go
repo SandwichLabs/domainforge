@@ -154,7 +154,8 @@ func TestProperty_SecondRunChangesNothing(t *testing.T) {
 		assert.Empty(t, describe(genned.diff(snapshot(t, s.root))), "gen all twice: the second wrote: %s", trimmed(g.stdout))
 		for _, pf := range listedFiles(t, decodeEnvelope(t, g.stdout).Data) {
 			if pf.Status != "" {
-				assert.Equal(t, "unchanged", pf.Status, "gen all twice: %s", pf.Path)
+				// stale: left alone outside where its target writes now.
+				assert.Contains(t, []string{"unchanged", "stale"}, pf.Status, "gen all twice: %s", pf.Path)
 			}
 		}
 	})

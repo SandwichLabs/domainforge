@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "gen.bad_config",
+      "severity": "error",
+      "message": "enabled is set by gen enable and gen disable",
+      "hint": "domainforge gen enable|disable openapi"
+    }
+  ],
+  "next": []
+}

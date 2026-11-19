@@ -367,7 +367,12 @@ func (m *Model) pjSettings(e core.ProjectInfo, iw int) []string {
 		gens = append(gens, mark+" "+st.text.Render(gn.Name))
 	}
 	lines = append(lines, m.kv("Generators", strings.Join(gens, "  ")), "")
-	hint := "e edits name, namespace and schema.org (project edit); a new namespace rewrites every meta URI. Generators are switched in Generate (g o)."
+	hint := "e edits name, namespace and schema.org (project edit); a new namespace rewrites every meta URI."
+	pointer := "Generators, their output and settings: Generate's Settings tab (g o, then ] to Settings) edits them in place."
+	if m.absDir(e.Path) != m.pj.here {
+		pointer = "Generators, their output and settings: o opens this project, then Generate's Settings tab (g o, then ]) edits them."
+	}
+	hint += " " + pointer
 	if e.Archived {
 		hint = "Archived: a brings it back to edit its settings."
 	}

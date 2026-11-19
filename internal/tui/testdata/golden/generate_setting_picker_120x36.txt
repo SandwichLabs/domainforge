@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ [x] OpenAPI 3.1 · gen/open… up to date ││ Settings of openapi                                                        │
+│ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
+│▸= gen/openapi.yaml                     ││                                                                            │
+│ = gen/schemas/Customer.json            ││   enabled           [✓] true                                               │
+│ = gen/schemas/Money.json               ││   output            gen/openapi.yaml                               default │
+│ = gen/schemas/Order.json               ││   version           3.1.0                                          default │
+│ = gen/schemas/OrderCancelled.json      ││   api_version       0.1.0                                          default │
+│ = gen/schemas/OrderDelivered.json      ││   server            https://checkout.example.com                   default │
+│ = gen/schemas/OrderLine.json           ││   path_style        kebab                                          default │
+│ = gen/schemas/OrderPlaced.json         ││   errors            problem                                        default │
+│ = gen/schemas/OrderRefunded.json       ││   pagination        cursor                                         default │
+│ = gen/schemas/OrderShipped.json        ││ ▸ transitions       ‹ patch ›                                              │
+│ = gen/schemas/Payment.json             ││                     actions · patch                                        │
+│ = gen/schemas/PaymentReceived.json     ││                     ↑↓ choose · enter set · esc cancel                     │
+│ = gen/.manifest                        ││   strict_responses  [ ] false                                      default │
+│                                        ││   ids               model                                          default │
+│                                        ││   decimal           string                                         default │
+│                                        ││                                                                            │
+│                                        ││ transitions: how lifecycle transitions are exposed: actions (POST          │
+│                                        ││ /orders/{id}/<command>) or patch (PATCH the status field)                  │
+│                                        ││ enter or e edits · space flips yes/no · x unsets (back to the default)     │
+│ ~ changed + new = unchanged − removed  ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] History ──────────────────────────╮│                                                                            │
+│ git is not available here              ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge gen all --dry-run                                                                                      │
+│ $ domainforge gen trace gen/openapi.yaml:1                                                                           │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                                                                    ? help 

@@ -99,14 +99,8 @@ func (in *input) view(st styles, focused bool, w int) string {
 	if w <= 0 {
 		return ""
 	}
-	start := 0
-	if in.pos >= w {
-		start = in.pos - w + 1
-	}
-	vis := in.val[start:]
-	if len(vis) > w {
-		vis = vis[:w]
-	}
+	start, end := in.span(focused, w)
+	vis := in.val[start:end]
 	if !focused {
 		return fit(st.text.Render(oneLine(string(vis))), w, "")
 	}
@@ -120,6 +114,33 @@ func (in *input) view(st styles, focused bool, w int) string {
 	}
 	cursor := st.cursor.Reverse(true)
 	return fit(st.text.Render(before)+cursor.Render(cur)+st.text.Render(after), w, "")
+}
+
+// span is the part of the value shown in w cells: from the start, or,
+// focused, scrolled so the cursor and as much before it as fits show (a
+// long value is seen whole by moving the cursor through it), measured in
+// cells (a wide character takes two).
+func (in *input) span(focused bool, w int) (start, end int) {
+	cw := func(r rune) int { return max(width(string(r)), 1) }
+	if focused {
+		// Back from the cursor until the text before it and the cursor's
+		// cell fill w.
+		used := 1
+		if in.pos < len(in.val) {
+			used = cw(in.val[in.pos])
+		}
+		start = in.pos
+		for start > 0 && used+cw(in.val[start-1]) <= w {
+			start--
+			used += cw(in.val[start])
+		}
+	}
+	end, used := start, 0
+	for end < len(in.val) && used+cw(in.val[end]) <= w {
+		used += cw(in.val[end])
+		end++
+	}
+	return start, end
 }
 
 // formField is one field of an inline form: free text, or a choice among

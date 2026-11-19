@@ -189,26 +189,7 @@ func (in *input) viewExpr(st styles, focused bool, w int) string {
 		return ""
 	}
 	roles := exprRoles(in.val)
-	cw := func(r rune) int { return max(width(string(r)), 1) }
-	start := 0
-	if focused {
-		// Back from the cursor until the text before it and the cursor's
-		// cell fill w.
-		used := 1
-		if in.pos < len(in.val) {
-			used = cw(in.val[in.pos])
-		}
-		start = in.pos
-		for start > 0 && used+cw(in.val[start-1]) <= w {
-			start--
-			used += cw(in.val[start])
-		}
-	}
-	end, used := start, 0
-	for end < len(in.val) && used+cw(in.val[end]) <= w {
-		used += cw(in.val[end])
-		end++
-	}
+	start, end := in.span(focused, w)
 	vis, vr := in.val[start:end], roles[start:end]
 	if !focused {
 		return fit(st.runs(vis, vr, -1), w, "")

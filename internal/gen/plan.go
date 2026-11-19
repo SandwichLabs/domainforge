@@ -27,7 +27,9 @@ import (
 //     someone else's. Replacing or removing either needs confirmation
 //     (gen.overwrites_edit, gen.not_generated).
 //   - A listed file of a target that runs, which the target no longer
-//     generates (an object removed or renamed), is removed.
+//     generates (an object removed or renamed), is removed where the
+//     target writes now; elsewhere (its output moved, or a one-off
+//     --output) it is stale: left alone, still listed, reported.
 //
 // The manifest is written last, after every file, so a run that fails
 // part way is simply run again.
@@ -44,6 +46,10 @@ type ManifestEntry struct {
 	Path   string `json:"path"`
 	Target string `json:"target"`
 	SHA256 string `json:"sha256"`
+	// OneOff marks a file written to a one-off output (gen <target>
+	// --output): not where the target writes, so a later run neither
+	// removes it nor calls it stale.
+	OneOff bool `json:"one_off,omitempty"`
 }
 
 // File statuses: the TUI's + ~ = −.
@@ -52,6 +58,10 @@ const (
 	StatusChanged   = "changed"
 	StatusUnchanged = "unchanged"
 	StatusRemoved   = "removed"
+	// StatusStale is a listed file of a target that ran, outside where it
+	// writes now (its output moved): never written or removed, reported
+	// so it can be removed by hand.
+	StatusStale = "stale"
 )
 
 // Codes of a run's comparison with the project.
@@ -59,6 +69,7 @@ const (
 	CodeOverwritesEdit = "gen.overwrites_edit" // a generated file was edited by hand since; replacing or removing it needs confirmation
 	CodeNotGenerated   = "gen.not_generated"   // a file at a generated path that the generators did not write
 	CodeBadManifest    = "gen.bad_manifest"    // gen/.manifest does not read; every existing file counts as not generated
+	CodeStaleOutput    = "gen.stale_output"    // info: a generated file outside where its target writes now, left alone
 )
 
 // Planned is one file a run would write, keep or remove.
@@ -144,7 +155,8 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 			pl.Problems = append(pl.Problems, foreignProblem(f.Path))
 		}
 		pl.Files = append(pl.Files, pf)
-		next.Files = append(next.Files, ManifestEntry{Path: f.Path, Target: f.Target, SHA256: hashOf(f.Data)})
+		next.Files = append(next.Files, ManifestEntry{Path: f.Path, Target: f.Target, SHA256: hashOf(f.Data),
+			OneOff: oneOffRun(out.Configs, f.Target)})
 	}
 	if err := pl.removals(fsys, out, old, next, ran, generated); err != nil {
 		return nil, err
@@ -168,8 +180,13 @@ func PlanRun(fsys fs.FS, p *model.Project, out *Output, ran []string) (*Plan, er
 }
 
 // removals plans the listed files of the targets that ran which they no
-// longer generate: removed where the target writes now, else kept listed.
+// longer generate: removed where the target writes now, else kept
+// listed. Those outside it are stale (reported, one problem per target)
+// when the target's configured output moved; a run to a one-off output
+// (--output), and a one-off output's own files, leave them quietly.
 func (pl *Plan) removals(fsys fs.FS, out *Output, old, next *Manifest, ran []string, generated map[string]bool) error {
+	stale := map[string][]string{}
+	var order []string
 	for _, e := range old.Files {
 		if !slices.Contains(ran, e.Target) || generated[e.Path] {
 			continue
@@ -182,9 +199,16 @@ func (pl *Plan) removals(fsys fs.FS, out *Output, old, next *Manifest, ran []str
 			continue // already gone: it just leaves the manifest
 		}
 		if !writesTo(out.Configs, e) {
-			// Not where its target writes now (an output moved, or a
-			// one-off --output): left alone, and still listed.
+			// Not where its target writes now: left alone, still listed.
 			next.Files = append(next.Files, e)
+			if e.OneOff || oneOffRun(out.Configs, e.Target) {
+				continue
+			}
+			pl.Files = append(pl.Files, Planned{Path: e.Path, Target: e.Target, Status: StatusStale, Old: cur, New: cur})
+			if stale[e.Target] == nil {
+				order = append(order, e.Target)
+			}
+			stale[e.Target] = append(stale[e.Target], e.Path)
 			continue
 		}
 		pf := Planned{Path: e.Path, Target: e.Target, Status: StatusRemoved, Old: cur}
@@ -194,7 +218,39 @@ func (pl *Plan) removals(fsys fs.FS, out *Output, old, next *Manifest, ran []str
 		}
 		pl.Files = append(pl.Files, pf)
 	}
+	for _, t := range order {
+		pl.Problems = append(pl.Problems, staleProblem(t, stale[t]))
+	}
 	return nil
+}
+
+// staleProblem is one target's stale files, listed (the first ten).
+func staleProblem(target string, paths []string) contract.Problem {
+	list := paths
+	more := ""
+	if len(list) > 10 {
+		list, more = list[:10], fmt.Sprintf(" and %d more", len(paths)-10)
+	}
+	n := "a file"
+	if len(paths) > 1 {
+		n = fmt.Sprintf("%d files", len(paths))
+	}
+	return contract.Problem{
+		Code: CodeStaleOutput, Severity: contract.SeverityInfo, Location: paths[0],
+		Message: target + " generated " + n + " where it no longer writes (its output moved): " + strings.Join(list, ", ") + more +
+			"; a run leaves them alone",
+		Hint: "remove them by hand when nothing needs them",
+	}
+}
+
+// oneOffRun reports whether target runs to a one-off output (a flag).
+func oneOffRun(cfgs []*Config, target string) bool {
+	for _, c := range cfgs {
+		if c.Target.Name == target {
+			return c.OutputSource == FromFlag
+		}
+	}
+	return false
 }
 
 // writesTo reports whether e's path is one its target writes now: its
@@ -263,6 +319,11 @@ func readOptional(fsys fs.FS, name string) ([]byte, error) {
 	case errors.Is(err, fs.ErrNotExist):
 		return nil, nil
 	case err != nil:
+		// The path as the project names it, never the OS's (absolute).
+		var pe *fs.PathError
+		if errors.As(err, &pe) {
+			err = pe.Err
+		}
 		return nil, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable, fmt.Sprintf("cannot read %s: %v", name, err), "")
 	case data == nil:
 		data = []byte{}
@@ -300,7 +361,7 @@ func (m *Manifest) Hash(target string) string {
 func Apply(fsys model.FS, pl *Plan) error {
 	// Every path first, so a refused one leaves nothing half written.
 	for _, f := range pl.Files {
-		if f.Status != StatusUnchanged {
+		if f.Status != StatusUnchanged && f.Status != StatusStale {
 			if err := linkedDir(fsys, f.Path); err != nil {
 				return writeFailed(f.Path, err)
 			}

@@ -1,0 +1,14 @@
+Would update setting openapi.strict_responses.
+Would write 1 file:
+  update  domainforge.yaml  +4 -0
+
+--- a/domainforge.yaml
++++ b/domainforge.yaml
+@@ -4,3 +4,7 @@
+   schemaorg_version: "30.1"
+ meta: # written by DomainForge; do not edit
+   uri: df://com.example.checkout#01M7N59SS6VRP4VDZM64HVR4P1
++gen:
++  openapi:
++    settings:
++      strict_responses: true

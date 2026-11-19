@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "gen.bad_config",
+      "severity": "error",
+      "message": "openapi output \"../api.yaml\" must be a clean path inside the project (no .., no trailing /)",
+      "hint": "domainforge gen targets"
+    }
+  ],
+  "next": []
+}

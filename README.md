@@ -125,8 +125,10 @@ domainforge gen diff                        # what would change, as diffs (MCP: 
 domainforge gen all                         # gen/openapi.yaml and gen/schemas/<Object>.json
 domainforge gen trace gen/openapi.yaml:120  # which model element that line comes from (MCP: trace)
 domainforge gen targets                     # each target's settings and whether it is up to date
+domainforge gen settings                    # each target's keys as domainforge.yaml sets them, with problems (works when gen: is broken)
 domainforge gen locate Ordering.Order       # every generated line that comes from it
 domainforge gen disable jsonschema          # gen all skips it (gen.jsonschema.enabled in domainforge.yaml)
+domainforge gen set openapi pagination offset  # a target's setting or output, checked; gen unset goes back to the default
 ```
 
 Generation refuses while `validate` reports errors, and never overwrites a
@@ -422,8 +424,10 @@ changed, `=` unchanged, `−` removed, with line counts) and `[3]` History
 output's Diff (unified; side by side from 140 columns), Preview (the whole
 file, numbered and highlighted), Trace (the model elements the line under
 the cursor comes from), Lint (the generators' findings) and Settings (the
-target's resolved settings, read-only in v1: edit `gen:` in
-`domainforge.yaml` or use `gen enable`/`gen disable`). A strip under the diff names
+target's enabled, output and settings with where each comes from, edited
+in place: `enter` or `e` edits one, a picker for a choice; `space` flips a
+yes/no or enabled; `x` unsets, back to the default; each is `gen
+set`/`unset`/`enable`/`disable`, logged and undoable). A strip under the diff names
 the source of the line under the cursor.
 
 | Generate key | Action |

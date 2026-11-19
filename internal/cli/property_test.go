@@ -267,22 +267,26 @@ var fixtures = map[string][]fixture{
 	"rule.edit":               {{in: map[string]any{"rule": "R-002", "severity": "error"}}},
 	"rule.case.add": {{in: map[string]any{"rule": "R-001", "expect": "pass", "name": "empty order",
 		"payload": `{"total": {"amount": 0, "currency": "EUR"}, "lines": []}`}}},
-	"rule.case.edit":  {{in: map[string]any{"rule": "R-001", "case": "lines add up", "name": "sums match"}}},
-	"rule.case.rm":    {{in: map[string]any{"rule": "R-002", "case": "one currency", "yes": true}}},
-	"rule.test":       {{in: map[string]any{"rule": "R-001"}}},
-	"rule.check":      {{in: map[string]any{"object": "Ordering.Order", "expr": "event.amount == total", "event": "PaymentReceived"}}},
-	"rule.report":     {{}, {in: map[string]any{"rule": "R-001"}}},
-	"rule.scaffold":   {{in: map[string]any{"rule": "R-001"}}},
-	"rule.link":       {{in: map[string]any{"rule": "R-002", "id": "REQ-001"}}},
-	"rule.unlink":     {{in: map[string]any{"rule": "R-001", "id": "REQ-001"}}},
-	"gen.openapi":     {{prep: modelChanged, in: map[string]any{}}},
-	"gen.jsonschema":  {{prep: modelChanged, in: map[string]any{}}},
-	"gen.all":         {{prep: modelChanged, in: map[string]any{}}},
-	"gen.diff":        {{prep: modelChanged, in: map[string]any{"dry_run": false}}},
-	"gen.trace":       {{in: map[string]any{"location": "gen/openapi.yaml:12"}}},
-	"gen.targets":     {{}},
-	"gen.enable":      {{prep: disableJSONSchema, in: map[string]any{"target": "jsonschema"}}},
-	"gen.disable":     {{in: map[string]any{"target": "jsonschema"}}},
+	"rule.case.edit": {{in: map[string]any{"rule": "R-001", "case": "lines add up", "name": "sums match"}}},
+	"rule.case.rm":   {{in: map[string]any{"rule": "R-002", "case": "one currency", "yes": true}}},
+	"rule.test":      {{in: map[string]any{"rule": "R-001"}}},
+	"rule.check":     {{in: map[string]any{"object": "Ordering.Order", "expr": "event.amount == total", "event": "PaymentReceived"}}},
+	"rule.report":    {{}, {in: map[string]any{"rule": "R-001"}}},
+	"rule.scaffold":  {{in: map[string]any{"rule": "R-001"}}},
+	"rule.link":      {{in: map[string]any{"rule": "R-002", "id": "REQ-001"}}},
+	"rule.unlink":    {{in: map[string]any{"rule": "R-001", "id": "REQ-001"}}},
+	"gen.openapi":    {{prep: modelChanged, in: map[string]any{}}},
+	"gen.jsonschema": {{prep: modelChanged, in: map[string]any{}}},
+	"gen.all":        {{prep: modelChanged, in: map[string]any{}}},
+	"gen.diff":       {{prep: modelChanged, in: map[string]any{"dry_run": false}}},
+	"gen.trace":      {{in: map[string]any{"location": "gen/openapi.yaml:12"}}},
+	"gen.targets":    {{}},
+	"gen.settings":   {{}},
+	"gen.enable":     {{prep: disableJSONSchema, in: map[string]any{"target": "jsonschema"}}},
+	"gen.disable":    {{in: map[string]any{"target": "jsonschema"}}},
+	"gen.set": {{in: map[string]any{"target": "openapi", "key": "version", "value": "3.1.1"}},
+		{in: map[string]any{"target": "jsonschema", "key": "output", "value": "gen/json"}}},
+	"gen.unset":       {{prep: setOpenAPIVersion, in: map[string]any{"target": "openapi", "key": "version"}}},
 	"gen.locate":      {{in: map[string]any{"element": "Ordering.Order"}}},
 	"rename":          {{in: map[string]any{"ref": "Ordering.Customer", "new_name": "Client"}}},
 	"rm":              {{in: map[string]any{"ref": "Ordering.Money", "yes": true}}},
@@ -386,6 +390,12 @@ func modelChanged(t *testing.T, dir string) {
 func disableJSONSchema(t *testing.T, dir string) {
 	t.Helper()
 	r := cliRun(t, dir, "gen.disable", map[string]any{"target": "jsonschema"}, nil)
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+}
+
+func setOpenAPIVersion(t *testing.T, dir string) {
+	t.Helper()
+	r := cliRun(t, dir, "gen.set", map[string]any{"target": "openapi", "key": "version", "value": "3.1.1"}, nil)
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 }
 

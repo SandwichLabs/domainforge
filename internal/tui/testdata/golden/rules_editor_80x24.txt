@@ -8,7 +8,7 @@
 ╰──────────────────────────╯│ Edit rule R-001 of Ordering.Order                │
 ╭─ [2] Rules · Order…─ 2/4 ╮│                                                  │
 │  ✓ OrderLine.qua…  error ││ Expression  antity)).sum() && total.amont > 0.0  │
-│▸ ~ R-001 Order to… error ││ Message      total equals the sum of its lines.  │
+│▸ ~ R-001 Order to… error ││ Message     The order total equals the sum of it │
 │  ~ R-002 Order … warning ││ Severity    error                                │
 │  ~ Placed:Paymen…  error ││             ✖ undefined field 'amont' · col 81   │
 │                          ││                                                  │

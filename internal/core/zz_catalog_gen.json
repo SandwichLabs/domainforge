@@ -5514,6 +5514,22 @@
       "output_type": "GenTargetsOut"
     },
     {
+      "name": "gen.settings",
+      "command": "gen settings",
+      "usage": "domainforge gen settings",
+      "tool": null,
+      "summary": "List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [],
+      "input_schema": {
+        "type": "object",
+        "additionalProperties": false
+      },
+      "output_type": "GenSettingsOut"
+    },
+    {
       "name": "gen.enable",
       "command": "gen enable",
       "usage": "domainforge gen enable <target> [flags]",
@@ -5590,6 +5606,115 @@
         },
         "required": [
           "target"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "gen.set",
+      "command": "gen set",
+      "usage": "domainforge gen set <target> <key> <value> [flags]",
+      "tool": null,
+      "summary": "Set a target's output or setting (gen.<target>.output or .settings.<key> in domainforge.yaml)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "target",
+          "property": "target"
+        },
+        {
+          "name": "key",
+          "property": "key"
+        },
+        {
+          "name": "value",
+          "property": "value"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the change to domainforge.yaml without writing it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "the target: openapi or jsonschema"
+          },
+          "key": {
+            "type": "string",
+            "description": "the setting: output, or one of the target's settings (gen targets lists them)"
+          },
+          "value": {
+            "type": "string",
+            "description": "its value: true or false for a yes/no setting, one of the listed values for a choice"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the change to domainforge.yaml without writing it"
+          }
+        },
+        "required": [
+          "target",
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "gen.unset",
+      "command": "gen unset",
+      "usage": "domainforge gen unset <target> <key> [flags]",
+      "tool": null,
+      "summary": "Return a target's output or setting to its default (remove it from domainforge.yaml)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "target",
+          "property": "target"
+        },
+        {
+          "name": "key",
+          "property": "key"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the change to domainforge.yaml without writing it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "the target: openapi or jsonschema"
+          },
+          "key": {
+            "type": "string",
+            "description": "the setting: output, one of the target's settings (gen targets lists them), or any other key domainforge.yaml sets under the target's settings"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the change to domainforge.yaml without writing it"
+          }
+        },
+        "required": [
+          "target",
+          "key"
         ],
         "additionalProperties": false
       },
@@ -8235,7 +8360,7 @@
               },
               "status": {
                 "type": "string",
-                "description": "new (+), changed (~), unchanged (=) or removed (-: the model no longer generates it)"
+                "description": "new (+), changed (~), unchanged (=), removed (-: the model no longer generates it) or stale (!: a file gen/.manifest lists for the target outside where it writes now, as after its output moved; never written or removed: remove it by hand)"
               },
               "edited": {
                 "type": "boolean",
@@ -8288,6 +8413,10 @@
             "removed": {
               "type": "integer",
               "description": "files removed"
+            },
+            "stale": {
+              "type": "integer",
+              "description": "generated files left alone outside where their target writes now"
             }
           },
           "description": "files by status",
@@ -8295,7 +8424,8 @@
             "new",
             "changed",
             "unchanged",
-            "removed"
+            "removed",
+            "stale"
           ],
           "additionalProperties": false
         }
@@ -8305,6 +8435,110 @@
         "targets",
         "files",
         "totals"
+      ],
+      "additionalProperties": false
+    },
+    "GenSettingsOut": {
+      "type": "object",
+      "properties": {
+        "targets": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "the target"
+              },
+              "summary": {
+                "type": "string",
+                "description": "what it generates"
+              },
+              "enabled": {
+                "type": "boolean",
+                "description": "whether gen all runs it (gen enable, gen disable)"
+              },
+              "keys": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "key": {
+                      "type": "string",
+                      "description": "output, a setting, or a key the file sets that the target does not have"
+                    },
+                    "value": {
+                      "type": "string",
+                      "description": "its value: what the file sets, else the default"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "default or project (domainforge.yaml)"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "path (the output), bool, enum (one of values), url or string; empty for a key the target does not have"
+                    },
+                    "values": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the values a choice takes; empty for any other kind"
+                    },
+                    "doc": {
+                      "type": "string",
+                      "description": "what it does"
+                    },
+                    "declared": {
+                      "type": "boolean",
+                      "description": "false for a key the file sets that the target does not have (gen unset removes it)"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "description": "why the value does not resolve; absent when it does"
+                    }
+                  },
+                  "required": [
+                    "key",
+                    "value",
+                    "source",
+                    "kind",
+                    "values",
+                    "doc",
+                    "declared"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "output, then its settings, then keys the file sets that it does not have (at most 64 of those)"
+              },
+              "problem": {
+                "type": "string",
+                "description": "how many keys the file sets that the target does not have, with the settings it does have; absent when none"
+              }
+            },
+            "required": [
+              "name",
+              "summary",
+              "enabled",
+              "keys"
+            ],
+            "additionalProperties": false
+          },
+          "description": "every target, in the order gen all runs them"
+        }
+      },
+      "required": [
+        "targets"
       ],
       "additionalProperties": false
     },

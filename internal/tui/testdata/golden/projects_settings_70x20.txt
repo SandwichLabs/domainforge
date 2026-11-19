@@ -11,9 +11,9 @@
 │ Generators   ✓ openapi  ✓ jsonschema                               │
 │                                                                    │
 │ e edits name, namespace and schema.org (project edit); a new       │
-│ namespace rewrites every meta URI. Generators are switched in      │
-│ Generate (g o).                                                    │
-│                                                                    │
+│ namespace rewrites every meta URI. Generators, their output and    │
+│ settings: Generate's Settings tab (g o, then ] to Settings) edits  │
+│ them in place.                                                     │
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯

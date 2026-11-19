@@ -1797,6 +1797,19 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		group(root, "gen").AddCommand(cmd)
 	}
+	{ // gen.settings
+		var in core.EmptyIn
+		cmd := &cobra.Command{
+			Use:         "settings",
+			Short:       "List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.settings", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenSettings(), in)
+			},
+		}
+		group(root, "gen").AddCommand(cmd)
+	}
 	{ // gen.enable
 		var in core.GenToggleIn
 		cmd := &cobra.Command{
@@ -1822,6 +1835,39 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Target = args[0]
 				return runOp(cmd, a, core.GenDisable(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the change to domainforge.yaml without writing it")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.set
+		var in core.GenSetIn
+		cmd := &cobra.Command{
+			Use:         "set <target> <key> <value>",
+			Short:       "Set a target's output or setting (gen.<target>.output or .settings.<key> in domainforge.yaml)",
+			Args:        usageArgs(cobra.ExactArgs(3)),
+			Annotations: map[string]string{"operation": "gen.set", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Target = args[0]
+				in.Key = args[1]
+				in.Value = args[2]
+				return runOp(cmd, a, core.GenSet(), in)
+			},
+		}
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the change to domainforge.yaml without writing it")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.unset
+		var in core.GenUnsetIn
+		cmd := &cobra.Command{
+			Use:         "unset <target> <key>",
+			Short:       "Return a target's output or setting to its default (remove it from domainforge.yaml)",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "gen.unset", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Target = args[0]
+				in.Key = args[1]
+				return runOp(cmd, a, core.GenUnset(), in)
 			},
 		}
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the change to domainforge.yaml without writing it")

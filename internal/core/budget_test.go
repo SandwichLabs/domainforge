@@ -49,6 +49,11 @@ func (f rootFiles) WriteNew(name string, data []byte) error {
 func (f rootFiles) Rename(oldname, newname string) error { return f.root.Rename(oldname, newname) }
 func (f rootFiles) Remove(name string) error             { return f.root.Remove(name) }
 
+// Lstat and ReadLink make rootFiles an fs.ReadLinkFS, as the native store
+// is.
+func (f rootFiles) Lstat(name string) (fs.FileInfo, error) { return f.root.Lstat(name) }
+func (f rootFiles) ReadLink(name string) (string, error)   { return f.root.Readlink(name) }
+
 // slowEngine's first fast evaluations pass at once; later ones run until
 // the validation's budget is spent.
 type slowEngine struct {
