@@ -9277,6 +9277,16 @@
           "type": "string",
           "description": "a digest of the files and their contents; give it to expect so the delete removes exactly what the dry run listed"
         },
+        "left_behind": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "string"
+          },
+          "description": "files outside gen/ the manifest lists that are not what generating this project gives now (edited, or never ours): left where they are"
+        },
         "forgotten": {
           "type": "boolean",
           "description": "it was removed from the list of projects"
@@ -9289,6 +9299,7 @@
         "files",
         "dirs",
         "digest",
+        "left_behind",
         "forgotten"
       ],
       "additionalProperties": false

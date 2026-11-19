@@ -1040,7 +1040,11 @@ func (m *Model) deleteFiles(e core.ProjectInfo, st *deleteState, typed string) t
 			m.pjInvalidate(e.Path)
 			m.pj.list = slices.DeleteFunc(m.pj.list, func(x core.ProjectInfo) bool { return x.Path == e.Path })
 			m.pjRestore()
-			return m.say(fmt.Sprintf("%s Deleted %s: %d %s", m.g.check, out.Name, len(out.Files), plurals(len(out.Files), "file", "files")))
+			msg := fmt.Sprintf("%s Deleted %s: %d %s", m.g.check, out.Name, len(out.Files), plurals(len(out.Files), "file", "files"))
+			if n := len(out.LeftBehind); n > 0 {
+				msg += fmt.Sprintf("; %d listed outside gen/ left in place", n)
+			}
+			return m.say(msg)
 		},
 		fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
 			if m.owned && slices.ContainsFunc(ps, func(p contract.Problem) bool { return p.Code == core.CodeChangedSinceDryRun }) {

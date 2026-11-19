@@ -539,24 +539,41 @@ func addOutput(t *testing.T, dir, p, content, listed string) {
 	require.NoError(t, os.WriteFile(mf, data, 0o644))
 }
 
-// A generated file is the project's only while it is as generated: listed
-// files outside gen/ go too, an edited one refuses the delete.
+// outputAt points the openapi target at out (outside gen/) and generates,
+// so the manifest lists it with the bytes generating gives.
+func outputAt(t *testing.T, dir string, d Deps, out string) {
+	t.Helper()
+	pf := filepath.Join(dir, model.ProjectFile)
+	data, err := os.ReadFile(pf)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(pf, append(data, []byte("gen:\n  openapi:\n    output: "+out+"\n")...), 0o644))
+	_, err = GenAll().Run(context.Background(), d, GenAllIn{Yes: true})
+	require.NoError(t, err)
+	_, err = os.Stat(filepath.Join(dir, filepath.FromSlash(out)))
+	require.NoError(t, err)
+}
+
+// A generated file under gen/ is the project's while it is as generated
+// (manifest and hash); one outside gen/ only when generating the project
+// now gives exactly it. Anything else listed outside gen/ is left in
+// place and reported, never refused.
 func TestProjectDelete_GeneratedFiles(t *testing.T) {
 	ctx := context.Background()
 	t.Run("outside gen", func(t *testing.T) {
 		dir, d := checkoutDeps(t, nil)
-		addOutput(t, dir, "api/v1/openapi.yaml", "openapi: 3.1.0\n", "openapi: 3.1.0\n")
+		outputAt(t, dir, d, "api/v1/openapi.yaml")
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("keep\n"), 0o644))
 		res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
 		require.NoError(t, err)
 		assert.Contains(t, paths(res.Data.Files), "delete api/v1/openapi.yaml")
 		assert.Contains(t, res.Data.Dirs, "api")
 		assert.Contains(t, res.Data.Dirs, "api/v1")
+		assert.Empty(t, res.Data.LeftBehind)
 		assert.Equal(t, map[string]string{"README.md": "keep\n"}, relTree(t, dir))
 	})
 	t.Run("a directory with other files stays, and the dry run says so", func(t *testing.T) {
 		dir, d := checkoutDeps(t, nil)
-		addOutput(t, dir, "docs/api/openapi.yaml", "openapi: 3.1.0\n", "openapi: 3.1.0\n")
+		outputAt(t, dir, d, "docs/api/openapi.yaml")
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "docs", "README.md"), []byte("keep\n"), 0o644))
 		dry, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
 		require.NoError(t, err)
@@ -567,32 +584,72 @@ func TestProjectDelete_GeneratedFiles(t *testing.T) {
 		assert.Equal(t, dry.Data.Dirs, res.Data.Dirs, "the dry run's directories are the real run's")
 		assert.Equal(t, map[string]string{"docs/README.md": "keep\n"}, relTree(t, dir))
 	})
-	for name, p := range map[string]string{"outside gen": "api/openapi.yaml", "in gen": "gen/extra.json"} {
-		t.Run("edited "+name, func(t *testing.T) {
-			dir, d := checkoutDeps(t, nil)
-			addOutput(t, dir, p, "edited\n", "as generated\n")
-			before := relTree(t, dir)
-			_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
-			require.Error(t, err)
-			assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
-			ps := contract.ProblemsOf(err)
-			require.Len(t, ps, 1)
-			assert.Equal(t, CodeChangedFiles, ps[0].Code)
-			assert.Equal(t, p, ps[0].Location)
-			assert.Contains(t, ps[0].Hint, "gen all")
-			_, err = ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
-			assert.Equal(t, CodeChangedFiles, codeOf(err))
-			assert.Equal(t, before, relTree(t, dir), "nothing removed")
-		})
-	}
-	t.Run("a listed file through a link", func(t *testing.T) {
+	t.Run("a repository's file the manifest vouches for stays", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		const pkg = "{\"name\": \"shop\"}\n"
+		addOutput(t, dir, "package.json", pkg, pkg) // listed, with its true hash
+		res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"package.json"}, res.Data.LeftBehind)
+		assert.NotContains(t, paths(res.Data.Files), "delete package.json")
+		assert.Equal(t, map[string]string{"package.json": pkg}, relTree(t, dir))
+	})
+	t.Run("an edited output outside gen stays", func(t *testing.T) {
+		for name, rehash := range map[string]bool{"manifest stale": false, "manifest rewritten": true} {
+			t.Run(name, func(t *testing.T) {
+				dir, d := checkoutDeps(t, nil)
+				outputAt(t, dir, d, "api/openapi.yaml")
+				f := filepath.Join(dir, "api", "openapi.yaml")
+				data, err := os.ReadFile(f)
+				require.NoError(t, err)
+				edited := string(data) + "# mine\n"
+				if rehash {
+					require.NoError(t, os.Remove(f))
+					addOutput(t, dir, "api/openapi.yaml", edited, edited)
+				} else {
+					require.NoError(t, os.WriteFile(f, []byte(edited), 0o644))
+				}
+				res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+				require.NoError(t, err, "outside gen/ it is left, never refused")
+				assert.Equal(t, []string{"api/openapi.yaml"}, res.Data.LeftBehind)
+				assert.Equal(t, map[string]string{"api/openapi.yaml": edited}, relTree(t, dir))
+			})
+		}
+	})
+	t.Run("edited in gen", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		addOutput(t, dir, "gen/extra.json", "edited\n", "as generated\n")
+		before := relTree(t, dir)
+		_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
+		require.Error(t, err)
+		assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
+		ps := contract.ProblemsOf(err)
+		require.Len(t, ps, 1)
+		assert.Equal(t, CodeChangedFiles, ps[0].Code)
+		assert.Equal(t, "gen/extra.json", ps[0].Location)
+		assert.Contains(t, ps[0].Hint, "gen all")
+		_, err = ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		assert.Equal(t, CodeChangedFiles, codeOf(err))
+		assert.Equal(t, before, relTree(t, dir), "nothing removed")
+	})
+	t.Run("a model that does not load whole owns nothing outside gen", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		outputAt(t, dir, d, "api/openapi.yaml")
+		require.NoError(t, os.Remove(filepath.Join(dir, "contexts", "payments", "context.yaml")))
+		res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"api/openapi.yaml"}, res.Data.LeftBehind)
+		assert.Contains(t, relTree(t, dir), "api/openapi.yaml")
+	})
+	t.Run("a listed file through a link stays, its target untouched", func(t *testing.T) {
 		dir, d := checkoutDeps(t, nil)
 		outside := t.TempDir()
 		require.NoError(t, os.WriteFile(filepath.Join(outside, "openapi.yaml"), []byte("x\n"), 0o644))
 		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "api")))
 		addOutput(t, dir, "api/openapi.yaml", "x\n", "x\n")
-		_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
-		assert.Equal(t, CodeLinkedFiles, codeOf(err), "%v", contract.ProblemsOf(err))
+		res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"api/openapi.yaml"}, res.Data.LeftBehind)
 		got, err := os.ReadFile(filepath.Join(outside, "openapi.yaml"))
 		require.NoError(t, err)
 		assert.Equal(t, "x\n", string(got))

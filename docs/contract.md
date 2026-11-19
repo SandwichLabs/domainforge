@@ -431,15 +431,21 @@ kept when it is rewritten.
 - `project delete DIR --yes --confirm-name NAME [--expect DIGEST] [--dry-run]`
   removes only DomainForge's own files: those `validate` reads
   (`domainforge.yaml`, the glossary, the requirements, `contexts/**`), and
-  the generated files: each file `gen/.manifest` lists (vetted like a
-  generator's output: inside the project, not hidden, never a model file),
-  in `gen/` or elsewhere, while its bytes still hash to what the manifest
-  records, and the manifest itself; then the directories left empty.
+  the generated files: each file under `gen/` that `gen/.manifest` lists
+  (vetted like a generator's output: inside the project, not hidden, never
+  a model file) while its bytes still hash to what the manifest records,
+  each listed file outside `gen/` that also holds exactly the bytes
+  generating the project now gives at that path (every target, with its
+  `gen:` settings; the manifest comes with the repository, so its hash
+  alone proves nothing there), and the manifest itself; then the
+  directories left empty. A listed file outside `gen/` that is not that
+  (edited, a link, never generated here, or the model does not load whole)
+  is left where it is and listed in `left_behind`, never a refusal.
   `domainforge.yaml` that holds other settings keeps them (only `project:`,
   `meta:` and `gen:` go). Anything else in `contexts/` or `gen/` refuses it
   (`project.foreign_files`), as does a listed file edited since it was
-  generated (`project.changed_files`, exit 5; hint: `gen all`, or remove it
-  by hand), a symbolic link at or along any of those paths
+  generated under `gen/` (`project.changed_files`, exit 5; hint: `gen all`,
+  or remove it by hand), a symbolic link at or along any of those paths
   (`project.linked_files`) and a project that does not load. The name must
   be the project's (`project.confirm_name`). The dry run lists every file
   and directory it would remove and a `digest` of the files and their

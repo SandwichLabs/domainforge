@@ -1,6 +1,7 @@
 package core
 
 import (
+	"bytes"
 	"context"
 	"crypto/sha256"
 	"encoding/hex"
@@ -666,13 +667,14 @@ type ProjectDeleteIn struct {
 
 // ProjectDeleteOut reports a deleted project.
 type ProjectDeleteOut struct {
-	Path      string       `json:"path" jsonschema:"the project directory, as given"`
-	Name      string       `json:"name" jsonschema:"the project's name"`
-	DryRun    bool         `json:"dry_run" jsonschema:"true when nothing was removed"`
-	Files     []FileChange `json:"files" jsonschema:"the files removed (domainforge.yaml updated instead when it holds other settings), or that would be"`
-	Dirs      []string     `json:"dirs" jsonschema:"directories removed because they were left empty, or that would be"`
-	Digest    string       `json:"digest" jsonschema:"a digest of the files and their contents; give it to expect so the delete removes exactly what the dry run listed"`
-	Forgotten bool         `json:"forgotten" jsonschema:"it was removed from the list of projects"`
+	Path       string       `json:"path" jsonschema:"the project directory, as given"`
+	Name       string       `json:"name" jsonschema:"the project's name"`
+	DryRun     bool         `json:"dry_run" jsonschema:"true when nothing was removed"`
+	Files      []FileChange `json:"files" jsonschema:"the files removed (domainforge.yaml updated instead when it holds other settings), or that would be"`
+	Dirs       []string     `json:"dirs" jsonschema:"directories removed because they were left empty, or that would be"`
+	Digest     string       `json:"digest" jsonschema:"a digest of the files and their contents; give it to expect so the delete removes exactly what the dry run listed"`
+	LeftBehind []string     `json:"left_behind" jsonschema:"files outside gen/ the manifest lists that are not what generating this project gives now (edited, or never ours): left where they are"`
+	Forgotten  bool         `json:"forgotten" jsonschema:"it was removed from the list of projects"`
 }
 
 // ProjectDelete removes a project's files: only those DomainForge owns.
@@ -688,10 +690,11 @@ func ProjectDelete() Op[ProjectDeleteIn, ProjectDeleteOut] {
 // does not go through edit: it removes the project rather than changing
 // the model. It removes only what DomainForge owns: the files model.Load
 // read (domainforge.yaml, the glossary, the requirements, contexts/**),
-// and the generated files: each file gen/.manifest lists (vetted like a
-// generator's output: inside the project, not hidden, never a model file),
-// under gen/ or elsewhere, whose bytes still hash to what the manifest
-// records, and the manifest itself; then the directories that left empty.
+// and the generated files: each file under gen/ that gen/.manifest lists
+// (vetted like a generator's output) whose bytes still hash to what the
+// manifest records, each listed file outside gen/ that also holds exactly
+// what generating the project now gives at that path (anything else listed
+// there is left in place and reported, left_behind), and the manifest; then the directories that left empty.
 // domainforge.yaml loses only project:, meta: and gen: when it holds other
 // settings. It refuses, listing them, when contexts/ or gen/ hold anything
 // else (project.foreign_files), when a listed file was edited since it was
@@ -749,7 +752,7 @@ func runProjectDelete(_ context.Context, d Deps, in ProjectDeleteIn) (Result[Pro
 			"domainforge project delete "+quote(in.Dir)+" --dry-run")
 	}
 	dirs := slices.Sorted(slices.Values(pl.dirs))
-	out := ProjectDeleteOut{Path: in.Dir, Name: p.Name, DryRun: in.DryRun, Files: pl.changes, Dirs: dirs, Digest: pl.digest}
+	out := ProjectDeleteOut{Path: in.Dir, Name: p.Name, DryRun: in.DryRun, Files: pl.changes, Dirs: dirs, Digest: pl.digest, LeftBehind: pl.left}
 	if in.DryRun {
 		return Result[ProjectDeleteOut]{Data: out, Next: []string{confirm}}, nil
 	}
@@ -784,6 +787,7 @@ type deletePlan struct {
 	changes []FileChange // the removals, and domainforge.yaml's update when it keeps other settings, by path
 	dirs    []string     // directories that may be left empty (contexts/, gen/, outputs' parents), deepest first
 	digest  string       // the changes' paths and contents
+	left    []string     // manifest-listed files outside gen/ that are not ours: left in place
 	stage   map[string]int
 }
 
@@ -815,7 +819,12 @@ func planDelete(files Files, p *model.Project, orphans []string) (*deletePlan, e
 	if err := sc.orphanFiles(orphans, owned); err != nil {
 		return nil, err
 	}
+	sc.regen = regenerated(p, orphans)
 	sc.generated(pl)
+	pl.left = slices.Compact(slices.Sorted(slices.Values(sc.left)))
+	if pl.left == nil {
+		pl.left = []string{}
+	}
 	if err := sc.walk(pl, owned); err != nil {
 		return nil, err
 	}
@@ -856,7 +865,9 @@ type deleteScan struct {
 	present                 map[string]bool        // files to remove
 	listed                  map[string]bool        // every file the manifest lists
 	outDirs                 map[string]bool        // the directories of outputs outside gen/
+	regen                   map[string][]byte      // what generating gives now, by path; nil: nothing outside gen/ is owned
 	links, foreign, changed []string
+	left                    []string // listed outside gen/, not ours: left in place
 }
 
 // orphanFiles owns, in each context directory left without its
@@ -899,6 +910,10 @@ func (sc *deleteScan) generated(pl *deletePlan) {
 	pl.stage[gen.ManifestFile] = stageManifest
 	for _, e := range man.Files {
 		sc.listed[e.Path] = true
+		if !strings.HasPrefix(e.Path, "gen/") {
+			sc.outside(pl, e)
+			continue
+		}
 		if link := linkAlong(sc.files, e.Path); link != "" {
 			sc.links = append(sc.links, link)
 			continue
@@ -922,14 +937,61 @@ func (sc *deleteScan) generated(pl *deletePlan) {
 		}
 		sc.present[e.Path] = true
 		pl.stage[e.Path] = stageGenerated
-		if !strings.HasPrefix(e.Path, "gen/") {
-			for dir := path.Dir(e.Path); dir != "."; dir = path.Dir(dir) {
-				sc.outDirs[dir] = true // an output's own directories: removed when left empty
-			}
-		}
 	}
 	slices.Sort(sc.links)
 	sc.links = slices.Compact(sc.links)
+}
+
+// outside decides a listed file outside gen/: the manifest comes with
+// whatever repository was cloned, so a hash it records proves nothing
+// there. The file is the project's only when it also holds exactly the
+// bytes generating this project now gives at that path (regenerated);
+// anything else (edited, a link, never generated here) is left where it
+// is and reported, never refused: it is outside the project's own folders.
+func (sc *deleteScan) outside(pl *deletePlan, e gen.ManifestEntry) {
+	info, err := lstat(sc.files, e.Path)
+	if errors.Is(err, fs.ErrNotExist) {
+		return // gone already
+	}
+	want, ok := sc.regen[e.Path]
+	owned := err == nil && ok && info.Mode().IsRegular() && linkAlong(sc.files, e.Path) == ""
+	if owned {
+		data, err := fs.ReadFile(sc.files, e.Path)
+		sum := sha256.Sum256(data)
+		owned = err == nil && bytes.Equal(data, want) && hex.EncodeToString(sum[:]) == e.SHA256
+	}
+	if !owned {
+		sc.left = append(sc.left, e.Path)
+		return
+	}
+	sc.present[e.Path] = true
+	pl.stage[e.Path] = stageGenerated
+	for dir := path.Dir(e.Path); dir != "."; dir = path.Dir(dir) {
+		sc.outDirs[dir] = true // an output's own directories: removed when left empty
+	}
+}
+
+// regenerated is what generating p gives now (every target, enabled or
+// not, with its gen: settings), by path; nil when p did not load whole (a
+// retry after a partial failure: orphans) or does not generate, and then
+// nothing outside gen/ is the project's.
+func regenerated(p *model.Project, orphans []string) map[string][]byte {
+	if len(orphans) > 0 {
+		return nil
+	}
+	cfgs, err := gen.Resolve(p, nil)
+	if err != nil {
+		return nil
+	}
+	out, err := gen.Generate(p, cfgs)
+	if err != nil {
+		return nil
+	}
+	files := make(map[string][]byte, len(out.Files))
+	for _, f := range out.Files {
+		files[f.Path] = f.Data
+	}
+	return files
 }
 
 // walk scans the project's own top-level paths and walks contexts/ and
