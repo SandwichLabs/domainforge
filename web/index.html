@@ -17,6 +17,7 @@
   <span class="chip">Playground</span>
   <button type="button" id="project-button" class="btn plain mono" aria-haspopup="dialog">no project ▾</button>
   <span class="grow"></span>
+  <span id="schema-info" class="mono muted small" hidden></span>
   <span id="lock-state" class="chip lock" hidden></span>
   <button type="button" id="warnings" class="btn count warn" aria-label="0 warnings: show the problems" title="Show the problems (validate)">⚠ 0</button>
   <button type="button" id="errors" class="btn count err" aria-label="0 errors: show the problems" title="Show the problems (validate)">✖ 0</button>
@@ -27,7 +28,7 @@
 <nav class="tabs" aria-label="Workspaces">
   <button type="button" disabled title="arrives in a later slice">Projects <span class="key">g p</span></button>
   <button type="button" id="ws-tab-domain" data-ws="domain">Domain <span class="key">g d</span></button>
-  <button type="button" disabled title="arrives in a later slice">Schema <span class="key">g s</span></button>
+  <button type="button" id="ws-tab-schema" data-ws="schema">Schema <span class="key">g s</span></button>
   <button type="button" disabled title="arrives in a later slice">Flows <span class="key">g f</span></button>
   <button type="button" disabled title="arrives in a later slice">Rules <span class="key">g r</span></button>
   <button type="button" disabled title="arrives in a later slice">Generate <span class="key">g o</span></button>
@@ -86,6 +87,39 @@
   </section>
 </main>
 
+<main class="work schema" id="ws-schema" aria-label="Schema workspace" hidden>
+  <section class="panel search-panel" id="s-search" aria-labelledby="h-search">
+    <div class="panel-head"><span class="grow" id="h-search">1 · Search</span><span id="n-search"></span></div>
+    <div class="search-box">
+      <label for="q" id="q-label" class="strong">Search schema.org</label>
+      <input id="q" type="search" spellcheck="false" autocomplete="off" placeholder="customer purchase with line items  ·  type: order  ·  k: invoice" aria-describedby="sch-msg">
+      <div role="group" aria-label="Search mode" class="modes" id="modes">
+        <button type="button" class="btn mode" data-mode="hybrid" aria-pressed="true">Hybrid</button>
+        <button type="button" class="btn mode" data-mode="keyword" aria-pressed="false">Keyword</button>
+        <button type="button" class="btn mode" data-mode="semantic" aria-pressed="false">Semantic</button>
+      </div>
+      <div id="sch-msg" class="sch-msg mono"></div>
+    </div>
+    <button type="button" class="btn plain more" id="u-results" hidden></button>
+    <ul class="rows results" role="listbox" id="l-results" tabindex="0" aria-labelledby="h-search"></ul>
+    <button type="button" class="btn plain more" id="m-results" hidden></button>
+    <div id="why" class="why" hidden></div>
+  </section>
+  <section class="panel mainpane" id="sc-main" aria-labelledby="sc-title">
+    <div class="d-head">
+      <h1 id="sc-title">Schema</h1>
+      <span id="sc-crumb" class="crumb mono muted"></span>
+      <span id="sc-chips" class="chips"></span>
+      <span class="grow"></span>
+      <span id="sc-busy" class="chip busy" hidden>busy</span>
+    </div>
+    <div id="sc-toolbar" class="toolbar" role="toolbar" aria-label="Schema actions"></div>
+    <div id="sc-toast" class="toast mono"></div>
+    <div role="tablist" id="sc-tabs" class="views" aria-label="Type views"></div>
+    <div role="tabpanel" id="sc-body" class="d-body" tabindex="0"></div>
+  </section>
+</main>
+
 <main class="work" id="ws-command" aria-label="Command workspace">
   <section class="panel output-panel" aria-label="Output">
     <div class="panel-head"><span class="grow">Output</span><span id="engine">loading the engine…</span><button type="button" id="clear" class="btn plain">Clear</button></div>
@@ -112,10 +146,13 @@
 </div>
 
 <footer class="keys" id="keys-command">
-  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>g d</b> Domain</span><span><b>--help</b> every command</span>
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>--help</b> every command</span>
 </footer>
 <footer class="keys" id="keys-domain" hidden>
-  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>:</b> command palette</span><span><b>u U</b> undo redo</span><span><b>?</b> help</span><span id="g-pending" hidden><b>g</b> … d Domain · c Command</span>
+  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>:</b> command palette</span><span><b>u U</b> undo redo</span><span><b>?</b> help</span><span id="g-pending" hidden><b>g</b> … d Domain · s Schema · c Command</span>
+</footer>
+<footer class="keys" id="keys-schema" hidden>
+  <span><b>/</b> edit query</span><span><b>m</b> map</span><span><b>space</b> accept</span><span><b>w</b> why matched</span><span><b>c</b> create object</span><span><b>?</b> help</span><span id="g-pending-s" hidden><b>g</b> … d Domain · s Schema · c Command</span>
 </footer>
 
 </div>

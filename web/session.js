@@ -1,0 +1,492 @@
+// The open project as every workspace sees it (W3: shared by Domain and
+// Schema; CLAUDE.md, Browser playground): one snapshot, one undo stack, one
+// write gate and one busy rule per open project. A workspace registers a
+// view ({loaded, render, chrome, reset, toast, idle}) and acts through this
+// session; it never loads the snapshot, writes or undoes on its own.
+//
+//   - The snapshot is three runs through the worker, sent together so they
+//     queue back to back: export, validate and term list --usage.
+//   - Every write is one core op sent as argv with --json and inproc, so the
+//     reply carries the files' bytes for undo; every write goes through
+//     write and its gate() (read-only, busy, the project loads).
+//   - Busy: a write and the reload after it, any outside reload, a chain of
+//     writes (one action that writes several times) and a command-bar run.
+//     While busy, the workspaces ignore their keys and clicks (ignore and
+//     ignoreOne count them); nothing is queued.
+//   - Identity: pick finds a captured element by URI fragment, kind and
+//     name (a copied file shares a fragment until a write gives the copy
+//     its own).
+import { oneLine } from "./dom.js";
+import { problemText } from "./forms.js";
+import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js";
+
+export const WIN = 100; // list rows rendered at once
+export const BUSY = "Busy: a write is in flight";
+export const IGNORED = "Busy — input ignored";
+
+// frag is the identity part of a meta URI (after #), or "".
+export function frag(meta) {
+  return uriFrag(meta && meta.uri);
+}
+export function uriFrag(u) {
+  if (typeof u !== "string") return "";
+  const i = u.indexOf("#");
+  return i < 0 ? "" : u.slice(i + 1);
+}
+
+// cmd mirrors cliform's builder: path, positionals, then flags; a
+// positional that looks like a flag goes after "--".
+export function cmd(path, args, flags = []) {
+  const out = [...path];
+  const f = [];
+  for (const x of flags) {
+    if (x.length === 1) f.push(x[0]);
+    else f.push(x[0], String(x[1]));
+  }
+  if (args.some((a) => a.startsWith("-"))) return [...out, ...f, "--", ...args];
+  return [...out, ...args, ...f];
+}
+
+export function plural(n, word) {
+  return n + " " + word + (n === 1 ? "" : "s");
+}
+
+// summary is a write's result in a few words: "updated object Ordering.Order".
+export function summary(data) {
+  if (!data) return "";
+  const what = [data.action, data.element].filter(Boolean).join(" ");
+  const also = (data.also || []).length ? " (also " + data.also.length + ")" : "";
+  return what + also;
+}
+
+// windowStart is the first row of a window of size rows over n rows that
+// keeps cur in view, moving start as little as possible: lists render only
+// that window, so 500 objects (or 3,000 fields) stay bounded.
+export function windowStart(cur, start, n, size = WIN) {
+  if (cur < start) start = cur;
+  if (cur >= start + size) start = cur - size + 1;
+  return Math.max(0, Math.min(start, Math.max(n - size, 0)));
+}
+
+// An identity is the URI fragment, the kind (the list it is in) and the
+// name. A copied file makes two elements share a fragment until a write
+// gives the copy its own (meta.duplicate_id), so a fragment alone names an
+// element only when exactly one has it. pick finds sel ({id, name, shared}:
+// shared says the fragment was shared when sel was captured) among xs and
+// returns its index, -1 when it is gone, AMBIG when it cannot tell which:
+//   - one element has the fragment and it was not shared: that one (a
+//     rename follows it);
+//   - several have it: the one with the name too; several, or none: AMBIG;
+//   - it was shared, and now one element has it: that one if the name
+//     matches; else the copy got its own fragment since, so by name;
+//   - none has it: gone, unless byName (cursor restore) or it was shared.
+export const AMBIG = -2;
+export function pick(xs, sel, idf, namef, byName = false) {
+  const all = (pred) => xs.reduce((a, x, i) => (pred(x) ? (a.push(i), a) : a), []);
+  const one = (is) => (is.length === 1 ? is[0] : is.length > 1 ? AMBIG : -1);
+  if (sel.id) {
+    const ids = all((x) => idf(x) === sel.id);
+    if (ids.length === 1 && !sel.shared) return ids[0];
+    if (ids.length > 1) {
+      const named = ids.filter((i) => namef(xs[i]) === sel.name);
+      return named.length === 1 ? named[0] : AMBIG;
+    }
+    if (ids.length === 1 && namef(xs[ids[0]]) === sel.name) return ids[0];
+    if (!sel.shared && !byName) return -1;
+  }
+  if (!sel.name) return -1;
+  return one(all((x) => namef(x) === sel.name));
+}
+
+// createSession is the open project's shared state. ctx: bridge, page,
+// setCounts, setLast, log, say.
+export function createSession(ctx) {
+  const { bridge, page } = ctx;
+  const stack = new Stack();
+  const S = {
+    snap: null, // {doc, problems, usage, failed}
+    gen: 0, // snapshots loaded
+    writing: false, // a write, or the snapshot after it, is in flight
+    hold: 0, // other reasons writes wait (an outside reload)
+    chain: 0, // an action that writes several times is running
+    lastFailed: [], // the last failed write's problems
+  };
+  const views = [];
+  let active = null; // the workspace last shown: never cleared, so a toast always lands
+
+  const each = (hook) => {
+    for (const v of views) if (v[hook]) v[hook]();
+  };
+  const renderAll = () => each("render");
+  const chromeAll = () => each("chrome");
+
+  // toast goes to the workspace on screen (the one whose key or click
+  // started what is being reported).
+  function toast(text) {
+    if (active && active.toast) active.toast(text);
+    else ctx.say(text);
+  }
+
+  // ---- snapshot -------------------------------------------------------
+
+  let loading = null;
+  let again = false;
+  let foreign = false;
+  let holdOnLoad = false;
+
+  // reload loads the snapshot: one at a time; asks meanwhile make one more
+  // after it (however many), and the promise resolves after a load that
+  // started after the ask. reason "own" is the reload after this tab's
+  // write; anything else may have changed files on the undo stack.
+  function reload(reason = "foreign") {
+    // Every reload but the one after this tab's own write holds writes,
+    // and the workspaces ignore input until it lands (busy).
+    if (reason !== "own") foreign = true;
+    if (reason !== "own" && !holdOnLoad) {
+      holdOnLoad = true;
+      S.hold++;
+      chromeAll();
+    }
+    if (loading) {
+      again = true;
+      return loading;
+    }
+    page.busy++;
+    each("writing");
+    loading = (async () => {
+      do {
+        again = false;
+        await loadOnce();
+      } while (again);
+    })().finally(() => {
+      loading = null;
+      page.busy--;
+      if (holdOnLoad) {
+        holdOnLoad = false;
+        S.hold--;
+      }
+      renderAll();
+    });
+    return loading;
+  }
+
+  async function loadOnce() {
+    if (!page.project) {
+      S.snap = null;
+      ctx.setCounts(0, 0);
+      renderAll();
+      return;
+    }
+    page.counts++;
+    const wasForeign = foreign;
+    foreign = false;
+    const runs = [["export", "--json"], ["validate", "--json"], ["term", "list", "--usage", "--json"]]
+      .map((argv) => bridge.send("run", { argv, files: {} }));
+    const [ex, va, tl] = await Promise.all(runs);
+    const env = (r) => {
+      try { return JSON.parse(r.stdout); } catch { return null; }
+    };
+    const e1 = env(ex);
+    const e2 = env(va);
+    const e3 = env(tl);
+    const problems = (e2 && e2.problems) || (e1 && e1.problems) || [];
+    let warnings = 0;
+    let errors = 0;
+    for (const p of problems) {
+      if (p.severity === "error") errors++;
+      else if (p.severity === "warning") warnings++;
+    }
+    ctx.setCounts(warnings, errors);
+    const doc = e1 && e1.ok && e1.data ? e1.data : null;
+    S.snap = {
+      doc: doc || { contexts: [], glossary: [], requirements: [] },
+      failed: doc ? null : (e1 && e1.problems) || [{ code: "engine", severity: "error", message: ex.error || ex.stderr || "export failed" }],
+      problems,
+      usage: new Map(((e3 && e3.data && e3.data.usage) || []).map((u) => [u.term, u])),
+    };
+    for (const k of ["contexts", "glossary", "requirements"]) S.snap.doc[k] = S.snap.doc[k] || [];
+    countFrags();
+    S.gen++;
+    each("loaded");
+    if (wasForeign && !stack.empty) await checkStack();
+    renderAll();
+  }
+
+  // checkStack clears undo and redo when a stacked file changed behind
+  // this tab's back (a command-bar write, another tab's write before the
+  // lock came here): what they would restore is no longer what was there.
+  async function checkStack() {
+    const res = await bridge.send("files");
+    if (!res.ok) return;
+    const enc = new TextEncoder();
+    const hashes = new Map();
+    for (const path of stack.known.keys()) {
+      if (typeof res.files[path] === "string") hashes.set(path, await sha256(enc.encode(res.files[path])));
+    }
+    const path = stack.stale(hashes);
+    if (path) {
+      stack.clear();
+      toast(oneLine(path) + " changed outside the workspaces: undo history cleared");
+    }
+  }
+
+  const doc = () => (S.snap ? S.snap.doc : { contexts: [], glossary: [], requirements: [] });
+
+  // fragCount counts each fragment in the snapshot (every kind), so a
+  // capture can say whether its fragment was shared.
+  let fragCount = new Map();
+  function countFrags() {
+    fragCount = new Map();
+    const add = (m) => {
+      const f = frag(m);
+      if (f) fragCount.set(f, (fragCount.get(f) || 0) + 1);
+    };
+    const d = doc();
+    for (const c of d.contexts) {
+      add(c.meta);
+      for (const o of c.objects || []) {
+        add(o.meta);
+        for (const f of o.fields || []) add(f.meta);
+      }
+    }
+    for (const t of d.glossary) add(t.meta);
+    for (const q of d.requirements) if (q.id) fragCount.set("req:" + q.id, (fragCount.get("req:" + q.id) || 0) + 1);
+  }
+  const shared = (id, req = false) => !!id && (fragCount.get(req ? "req:" + id : id) || 0) > 1;
+
+  // objectOf captures an object ({c, o} of the snapshot) by identity;
+  // findObject resolves such a capture now (null: gone; ambiguous sets
+  // missed), with its CLI reference.
+  function objectOf(c, o) {
+    const id = frag(o.meta);
+    return { kind: "object", id, name: o.name, shared: shared(id), ctxName: c.name };
+  }
+  let missed = "";
+  function findObject(t) {
+    missed = "";
+    if (!t) return null;
+    const objs = [];
+    for (const c of doc().contexts) for (const o of c.objects || []) objs.push({ c, o });
+    const i = pick(objs, { id: t.id, name: t.ctxName + "." + t.name, shared: t.shared }, (x) => frag(x.o.meta), (x) => x.c.name + "." + x.o.name);
+    if (i === AMBIG) missed = "ambiguous";
+    if (i < 0) return null;
+    const { c, o } = objs[i];
+    return { ref: c.name + "." + o.name, c, o };
+  }
+
+  // ---- writes ---------------------------------------------------------
+
+  // blocked says why a write cannot run now ("" when it can). chained: the
+  // write is the next of a chain already running (chain), which holds the
+  // other writes but not its own.
+  function blocked(chained = false) {
+    if (!page.project) return "Open a project first";
+    if (page.error) return "The engine failed: reload the page";
+    if (!page.writable) return "Read-only: this project is open in another tab";
+    if (S.writing || S.hold > 0 || page.running || (S.chain > 0 && !chained)) return BUSY;
+    if (!S.snap || S.snap.failed) return "The project does not load; fix it from the command bar";
+    return "";
+  }
+
+  // gate says why a write cannot run now ("" when it can): every write
+  // the workspaces send goes through write, and write through gate, so no
+  // path (a key, the palette, the toolbar, a click, a dialog's submit)
+  // writes while busy or read-only; each action resolves its captured
+  // target by identity right before it calls write.
+  function gate(chained = false) {
+    return blocked(chained);
+  }
+
+  // write runs one operation (argv without --json) and, when it wrote,
+  // reloads the snapshot before it returns. opts: label (shown after the
+  // line), stdin, noUndo, dryRun (a removal's dry run: no reload, no log),
+  // chained (the next write of a chain).
+  async function write(argv, opts = {}) {
+    const why = gate(!!opts.chained);
+    if (why) {
+      toast(why);
+      return { ok: false, refused: why, problems: [] };
+    }
+    S.writing = true;
+    page.busy++;
+    each("writing"); // the workspaces' reads in flight would delay it in the worker's queue
+    chromeAll();
+    try {
+      // --json goes first: after a "--" (a name that looks like a flag) it
+      // would be a positional; first, it is also exactly what to strip
+      // from the line shown.
+      const req = { argv: ["--json", ...argv], inproc: !opts.dryRun && !opts.noUndo, files: {} };
+      if (opts.stdin !== undefined) req.stdin = opts.stdin;
+      const res = await bridge.send("run", req);
+      if (res.ok === false) {
+        toast("The engine failed: " + oneLine(res.error));
+        return { ok: false, problems: [{ severity: "error", message: res.error || "the engine failed" }] };
+      }
+      const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
+      let env = null;
+      try { env = JSON.parse(res.stdout); } catch { /* not an envelope */ }
+      const ok = res.exit === 0 && !!env && env.ok === true;
+      const problems = (env && env.problems) || (res.stderr ? [{ severity: "error", message: res.stderr.trim() }] : []);
+      if (!opts.dryRun) {
+        ctx.setLast(shown + (opts.label ? "  " + opts.label : ""));
+        ctx.log({ shown, exit: res.exit, summary: ok ? summary(env.data) : problemText(problems) });
+        S.lastFailed = ok ? [] : problems;
+      }
+      if (ok && !opts.noUndo && !opts.dryRun && env.data && !env.data.dry_run && res.inproc) {
+        try {
+          const e = await entryOf(shown, JSON.parse(res.inproc).files);
+          if (e) stack.push(e);
+        } catch {
+          stack.clear();
+          toast("This edit wrote a file that is not UTF-8 text, so it cannot be undone: undo history cleared");
+        }
+      }
+      if (res.wrote) await reload("own");
+      return { ok, env, data: env && env.data, problems, exit: res.exit, line: shown };
+    } finally {
+      S.writing = false;
+      page.busy--;
+      renderAll();
+    }
+  }
+
+  // chain runs fn, an action that writes several times (write with
+  // chained: true for each), as one busy span: input is ignored from its
+  // first write to the reload after its last, never in between.
+  async function chain(fn) {
+    S.chain++;
+    chromeAll();
+    try {
+      return await fn();
+    } finally {
+      S.chain--;
+      renderAll();
+    }
+  }
+
+  // ---- undo -----------------------------------------------------------
+
+  // undoRedo puts back the files of the last write (or undo) on the one
+  // stack every workspace shares: a mapping made in Schema undoes from
+  // Domain and the other way round.
+  async function undoRedo(redo) {
+    const verb = redo ? "redo" : "undo";
+    const list = redo ? stack.redo : stack.undo;
+    if (!page.writable) return toast("Read-only: this tab has no undo");
+    if (list.length === 0) return toast("Nothing to " + verb);
+    const e = list[list.length - 1];
+    const lbl = undoLine(e, verb);
+    const r = await write(["project", "restore", "-f", "-", "--yes"], { stdin: restoreDoc(e, redo), noUndo: true, label: lbl });
+    if (r.refused) return;
+    if (r.ok) {
+      stack.moved(redo);
+      toast("✓ " + (redo ? "Redid" : "Undid") + ": " + oneLine(e.label.replace(/^domainforge /, "")));
+    } else if (r.problems.some((p) => p.code === "model.conflict")) {
+      stack.clear();
+      toast("Can't " + verb + ": " + oneLine(r.problems[0].message) + " (undo history cleared)");
+    } else {
+      toast("Can't " + verb + ": " + oneLine(problemText(r.problems)));
+    }
+    renderAll();
+  }
+
+  // ---- busy -----------------------------------------------------------
+
+  // busy: the workspaces ignore their input (CLAUDE.md, Domain workspace,
+  // Busy and targets): their write, the reload after it, any outside
+  // reload, a chain of writes, a command-bar run.
+  const busy = () => S.writing || S.hold > 0 || !!loading || !!page.running || S.chain > 0;
+  let ignoredN = 0;
+  let idleTimer = 0;
+
+  // ignoreOne counts an ignored key or click and says so.
+  function ignoreOne() {
+    ignoredN++;
+    toast(IGNORED + " (" + ignoredN + ")");
+    watchIdle();
+  }
+
+  // watchIdle clears the count once idle (a command-bar run ends without
+  // a render here, so it looks again shortly).
+  function watchIdle() {
+    if (idleTimer) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = 0;
+      if (busy()) return watchIdle();
+      ignoredN = 0;
+      each("idle");
+    }, 100);
+  }
+
+  // ignoreKey is a workspace's busy rule for a key outside fields and
+  // dialogs (app.js asks it before the g prefix): true when the key is the
+  // workspace's (mine(ev)) and it is busy, so it is ignored (and its
+  // default prevented). gArg: a g prefix is pending, so this key would be
+  // its argument.
+  function ignoreKey(ev, gArg, mine) {
+    if (!busy()) return false;
+    if (!gArg && ev.key !== "g" && !mine(ev)) return false; // not the workspace's: its default stays
+    ignoreOne();
+    return true;
+  }
+
+  // guard makes el's clicks follow the busy rule: a click the workspace
+  // would act on (handled(target)) is ignored while busy, and so is the
+  // press before it (it would focus a list, changing what a verb acts on);
+  // a checkbox's click is cancelled, so it does not toggle either.
+  function guard(el, handled) {
+    el.addEventListener("mousedown", (ev) => {
+      if (busy() && handled(ev.target)) ev.preventDefault();
+    }, true);
+    el.addEventListener("click", (ev) => {
+      if (!busy() || !handled(ev.target)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+      ignoreOne();
+    }, true);
+    el.addEventListener("dblclick", (ev) => {
+      if (!busy() || !handled(ev.target)) return;
+      ev.preventDefault();
+      ev.stopPropagation();
+    }, true);
+  }
+
+  // reset forgets everything about the project: another one opened, or
+  // none. The undo stack is the project's.
+  function reset() {
+    stack.clear();
+    S.snap = null;
+    S.lastFailed = [];
+    ignoredN = 0;
+    each("reset");
+  }
+
+  return {
+    S,
+    stack,
+    doc,
+    reload,
+    get loading() { return !!loading; },
+    blocked,
+    gate,
+    write,
+    chain,
+    undoRedo,
+    busy,
+    ignoreOne,
+    ignoreKey,
+    guard,
+    get ignored() { return ignoredN; },
+    reset,
+    toast,
+    shared,
+    objectOf,
+    findObject,
+    get missed() { return missed; },
+    renderAll,
+    chromeAll,
+    // view registers a workspace's hooks; activate says which is on screen.
+    view(v) { views.push(v); return v; },
+    activate(v) { active = v; },
+  };
+}

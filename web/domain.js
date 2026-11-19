@@ -19,7 +19,9 @@
 //     cannot be told apart from a copy.
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { openForm as openFormRaw, confirm, panel, anyOpen, problemText } from "./forms.js";
-import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js";
+import { line as undoLine } from "./undo.js";
+import { WIN, IGNORED, frag, uriFrag, cmd, plural, summary, pick, AMBIG, windowStart } from "./session.js";
+import { openPalette as palette } from "./palette.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
 const TITLES = { contexts: "Contexts", objects: "Objects", terms: "Language", reqs: "Requirements" };
@@ -30,49 +32,18 @@ const TABS = {
   term: ["Definition", "Usage"],
   req: ["Body", "Links"],
 };
-const KINDS = ["aggregate", "entity", "value_object", "event", "service"];
+export const KINDS = ["aggregate", "entity", "value_object", "event", "service"];
 // Lookups keyed by model data are Maps: a kind or status named
 // "__proto__" or "constructor" is just an unknown one.
-const KIND_GLYPH = new Map([["aggregate", ["◆", "AR"]], ["entity", ["●", "E"]], ["value_object", ["○", "VO"]], ["event", ["↯", "EV"]], ["service", ["⚙", "SVC"]]]);
+export const KIND_GLYPH = new Map([["aggregate", ["◆", "AR"]], ["entity", ["●", "E"]], ["value_object", ["○", "VO"]], ["event", ["↯", "EV"]], ["service", ["⚙", "SVC"]]]);
 const KIND_LABEL = new Map([["aggregate", "Aggregate root"], ["entity", "Entity"], ["value_object", "Value object"], ["event", "Domain event"], ["service", "Domain service"]]);
 const STATUSES = ["draft", "accepted", "done", "dropped"];
 const STATUS_GLYPH = new Map([["done", "✓"], ["accepted", "~"], ["draft", "·"], ["dropped", "−"]]);
-const glyphOf = (kind) => KIND_GLYPH.get(kind) || ["?", "?"];
-const kindLabel = (kind) => KIND_LABEL.get(kind) || "Unknown kind";
+export const glyphOf = (kind) => KIND_GLYPH.get(kind) || ["?", "?"];
+export const kindLabel = (kind) => KIND_LABEL.get(kind) || "Unknown kind";
 const statusGlyph = (st) => STATUS_GLYPH.get(st) || "?";
 const PRIMITIVES = ["string", "text", "integer", "number", "decimal", "boolean", "date", "datetime", "duration", "uuid", "uri", "email"];
 const CARDS = ["1", "0..1", "1..*", "0..*"];
-const WIN = 100; // list rows rendered at once
-
-// frag is the identity part of a meta URI (after #), or "".
-function frag(meta) {
-  const u = meta && meta.uri;
-  if (typeof u !== "string") return "";
-  const i = u.indexOf("#");
-  return i < 0 ? "" : u.slice(i + 1);
-}
-function uriFrag(u) {
-  if (typeof u !== "string") return "";
-  const i = u.indexOf("#");
-  return i < 0 ? "" : u.slice(i + 1);
-}
-
-// cmd mirrors cliform's builder: path, positionals, then flags; a
-// positional that looks like a flag goes after "--".
-function cmd(path, args, flags = []) {
-  const out = [...path];
-  const f = [];
-  for (const x of flags) {
-    if (x.length === 1) f.push(x[0]);
-    else f.push(x[0], String(x[1]));
-  }
-  if (args.some((a) => a.startsWith("-"))) return [...out, ...f, "--", ...args];
-  return [...out, ...args, ...f];
-}
-
-function plural(n, word) {
-  return n + " " + word + (n === 1 ? "" : "s");
-}
 
 function cardOf(f) {
   const list = (f.type || "").startsWith("list ");
@@ -98,16 +69,20 @@ function rulesOf(f, machines) {
   return out.join(" · ") || "—";
 }
 
-export function createDomain(ctx) {
+export function createDomain(ctx, P) {
   const { bridge, page } = ctx;
-  const stack = new Stack();
+  const stack = P.stack;
   const wsEl = $("ws-domain");
   // A form that wrote gives the focus to the element's row (its list, or
   // the Fields grid), not back to the button that opened it.
   const openForm = (o) => openFormRaw({ onDone: () => focusSelection(), ...o });
   const S = {
-    snap: null, // {doc, problems, usage, failed}
-    gen: 0, // snapshots loaded
+    // The project's, shared with the other workspaces (session.js).
+    get snap() { return P.S.snap; },
+    get gen() { return P.S.gen; },
+    get writing() { return P.S.writing; },
+    get hold() { return P.S.hold; },
+    get lastFailed() { return P.S.lastFailed; },
     focus: "contexts", // a list, or "main"
     last: "contexts", // the list the main pane describes
     sel: { contexts: {}, objects: {}, terms: {}, reqs: {} }, // {id, name}
@@ -119,117 +94,18 @@ export function createDomain(ctx) {
     fieldRow: 0,
     fieldWin: 0, // the first Fields row rendered
     fieldObj: "", // the object S.field belongs to (objKey)
-    writing: false, // a write, or the snapshot after it, is in flight
-    hold: 0, // other reasons writes wait (the lock just came here)
     details: new Map(), // lazy reads: key -> {gen, data | error}
     reading: null, // {key, id}: the lazy read in flight
     toast: "",
     gpending: false,
-    lastFailed: [], // the last failed write's problems
   };
 
-  // ---- snapshot -------------------------------------------------------
-
-  let loading = null;
-  let again = false;
-  let foreign = false;
-  let holdOnLoad = false;
-
-  // reload loads the snapshot: one at a time; asks meanwhile make one more
-  // after it (however many), and the promise resolves after a load that
-  // started after the ask. reason "own" is the reload after this tab's
-  // write; anything else may have changed files on the undo stack.
-  function reload(reason = "foreign") {
-    // Every reload but the one after this tab's own write holds writes,
-    // and the workspace ignores input until it lands (busy).
-    if (reason !== "own") foreign = true;
-    if (reason !== "own" && !holdOnLoad) {
-      holdOnLoad = true;
-      S.hold++;
-      chrome();
-    }
-    if (loading) {
-      again = true;
-      return loading;
-    }
-    page.busy++;
-    loading = (async () => {
-      do {
-        again = false;
-        await loadOnce();
-      } while (again);
-    })().finally(() => {
-      loading = null;
-      page.busy--;
-      if (holdOnLoad) {
-        holdOnLoad = false;
-        S.hold--;
-      }
-      render();
-    });
-    return loading;
-  }
-
-  async function loadOnce() {
-    if (!page.project) {
-      S.snap = null;
-      ctx.setCounts(0, 0);
-      render();
-      return;
-    }
-    page.counts++;
-    const wasForeign = foreign;
-    foreign = false;
-    const runs = [["export", "--json"], ["validate", "--json"], ["term", "list", "--usage", "--json"]]
-      .map((argv) => bridge.send("run", { argv, files: {} }));
-    const [ex, va, tl] = await Promise.all(runs);
-    const env = (r) => {
-      try { return JSON.parse(r.stdout); } catch { return null; }
-    };
-    const e1 = env(ex);
-    const e2 = env(va);
-    const e3 = env(tl);
-    const problems = (e2 && e2.problems) || (e1 && e1.problems) || [];
-    let warnings = 0;
-    let errors = 0;
-    for (const p of problems) {
-      if (p.severity === "error") errors++;
-      else if (p.severity === "warning") warnings++;
-    }
-    ctx.setCounts(warnings, errors);
-    const doc = e1 && e1.ok && e1.data ? e1.data : null;
-    S.snap = {
-      doc: doc || { contexts: [], glossary: [], requirements: [] },
-      failed: doc ? null : (e1 && e1.problems) || [{ code: "engine", severity: "error", message: ex.error || ex.stderr || "export failed" }],
-      problems,
-      usage: new Map(((e3 && e3.data && e3.data.usage) || []).map((u) => [u.term, u])),
-    };
-    for (const k of ["contexts", "glossary", "requirements"]) S.snap.doc[k] = S.snap.doc[k] || [];
+  // loaded runs after each snapshot load (session.js): problems by
+  // element, the lazy reads' cache, and the cursors put back by identity.
+  function loaded() {
     indexProblems();
-    countFrags();
-    S.gen++;
     S.details.clear();
     restore();
-    if (wasForeign && !stack.empty) await checkStack();
-    render();
-  }
-
-  // checkStack clears undo and redo when a stacked file changed behind
-  // this tab's back (a command-bar write, another tab's write before the
-  // lock came here): what they would restore is no longer what was there.
-  async function checkStack() {
-    const res = await bridge.send("files");
-    if (!res.ok) return;
-    const enc = new TextEncoder();
-    const hashes = new Map();
-    for (const path of stack.known.keys()) {
-      if (typeof res.files[path] === "string") hashes.set(path, await sha256(enc.encode(res.files[path])));
-    }
-    const path = stack.stale(hashes);
-    if (path) {
-      stack.clear();
-      toast(oneLine(path) + " changed outside the Domain workspace: undo history cleared");
-    }
   }
 
   // Problems by element identity (URI fragment): the worst severity.
@@ -281,58 +157,9 @@ export function createDomain(ctx) {
     return xs[S.cur[p]] || null;
   }
 
-  // An identity is the URI fragment, the kind (the list it is in) and the
-  // name. A copied file makes two elements share a fragment until a write
-  // gives the copy its own (meta.duplicate_id), so a fragment alone names
-  // an element only when exactly one has it. pick finds sel ({id, name,
-  // shared}: shared says the fragment was shared when sel was captured)
-  // among xs and returns its index, -1 when it is gone, AMBIG when it
-  // cannot tell which:
-  //   - one element has the fragment and it was not shared: that one (a
-  //     rename follows it);
-  //   - several have it: the one with the name too; several, or none: AMBIG;
-  //   - it was shared, and now one element has it: that one if the name
-  //     matches; else the copy got its own fragment since, so by name;
-  //   - none has it: gone, unless byName (cursor restore) or it was shared.
-  const AMBIG = -2;
-  function pick(xs, sel, idf, namef, byName = false) {
-    const all = (pred) => xs.reduce((a, x, i) => (pred(x) ? (a.push(i), a) : a), []);
-    const one = (is) => (is.length === 1 ? is[0] : is.length > 1 ? AMBIG : -1);
-    if (sel.id) {
-      const ids = all((x) => idf(x) === sel.id);
-      if (ids.length === 1 && !sel.shared) return ids[0];
-      if (ids.length > 1) {
-        const named = ids.filter((i) => namef(xs[i]) === sel.name);
-        return named.length === 1 ? named[0] : AMBIG;
-      }
-      if (ids.length === 1 && namef(xs[ids[0]]) === sel.name) return ids[0];
-      if (!sel.shared && !byName) return -1;
-    }
-    if (!sel.name) return -1;
-    return one(all((x) => namef(x) === sel.name));
-  }
+  // Identities (URI fragment, kind and name) are found by pick (session.js).
 
-  // fragCount counts each fragment in the snapshot (every kind), so a
-  // capture can say whether its fragment was shared.
-  let fragCount = new Map();
-  function countFrags() {
-    fragCount = new Map();
-    const add = (m) => {
-      const f = frag(m);
-      if (f) fragCount.set(f, (fragCount.get(f) || 0) + 1);
-    };
-    const d = doc();
-    for (const c of d.contexts) {
-      add(c.meta);
-      for (const o of c.objects || []) {
-        add(o.meta);
-        for (const f of o.fields || []) add(f.meta);
-      }
-    }
-    for (const t of d.glossary) add(t.meta);
-    for (const q of d.requirements) if (q.id) fragCount.set("req:" + q.id, (fragCount.get("req:" + q.id) || 0) + 1);
-  }
-  const shared = (id, req = false) => !!id && (fragCount.get(req ? "req:" + id : id) || 0) > 1;
+  const shared = P.shared;
   const selOf = (p, x) => (x ? { id: idOf(p, x), name: nameOf(p, x), shared: shared(idOf(p, x), p === "reqs") } : {});
 
   // restore puts each cursor back on its element by identity (then name)
@@ -501,87 +328,11 @@ export function createDomain(ctx) {
 
   // ---- writes ---------------------------------------------------------
 
-  const BUSY = "Busy: a write is in flight";
-
-  // gate says why a write cannot run now ("" when it can): every write
-  // the workspace sends goes through write, and write through gate, so no
-  // path (a key, the palette, the toolbar, a click, a dialog's submit)
-  // writes while busy or read-only; each action resolves its captured
+  // Every write goes through the session's write and its gate() (busy,
+  // read-only, the project loads); each action resolves its captured
   // target by identity right before it calls write (resolve, gone).
-  function gate() {
-    return blocked();
-  }
-
-  // blocked says why a write cannot run now ("" when it can).
-  function blocked() {
-    if (!page.project) return "Open a project first";
-    if (page.error) return "The engine failed: reload the page";
-    if (!page.writable) return "Read-only: this project is open in another tab";
-    if (S.writing || S.hold > 0 || page.running) return BUSY;
-    if (!S.snap || S.snap.failed) return "The project does not load; fix it from the command bar";
-    return "";
-  }
-
-  // write runs one operation (argv without --json) and, when it wrote,
-  // reloads the snapshot before it returns. opts: label (shown after the
-  // line), stdin, noUndo, dryRun (a removal's dry run: no reload, no log).
-  // Every write the workspace sends goes through here (keys, the palette,
-  // the toolbar, clicks, a dialog's submit), so gate is the one place that
-  // decides whether it may run.
-  async function write(argv, opts = {}) {
-    const why = gate();
-    if (why) {
-      toast(why);
-      return { ok: false, refused: why, problems: [] };
-    }
-    S.writing = true;
-    page.busy++;
-    chrome();
-    try {
-      // --json goes first: after a "--" (a name that looks like a flag) it
-      // would be a positional; first, it is also exactly what to strip
-      // from the line shown.
-      const req = { argv: ["--json", ...argv], inproc: !opts.dryRun && !opts.noUndo, files: {} };
-      if (opts.stdin !== undefined) req.stdin = opts.stdin;
-      const res = await bridge.send("run", req);
-      if (res.ok === false) {
-        toast("The engine failed: " + oneLine(res.error));
-        return { ok: false, problems: [{ severity: "error", message: res.error || "the engine failed" }] };
-      }
-      const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
-      let env = null;
-      try { env = JSON.parse(res.stdout); } catch { /* not an envelope */ }
-      const ok = res.exit === 0 && !!env && env.ok === true;
-      const problems = (env && env.problems) || (res.stderr ? [{ severity: "error", message: res.stderr.trim() }] : []);
-      if (!opts.dryRun) {
-        ctx.setLast(shown + (opts.label ? "  " + opts.label : ""));
-        ctx.log({ shown, exit: res.exit, summary: ok ? summary(env.data) : problemText(problems) });
-        S.lastFailed = ok ? [] : problems;
-      }
-      if (ok && !opts.noUndo && !opts.dryRun && env.data && !env.data.dry_run && res.inproc) {
-        try {
-          const e = await entryOf(shown, JSON.parse(res.inproc).files);
-          if (e) stack.push(e);
-        } catch {
-          stack.clear();
-          toast("This edit wrote a file that is not UTF-8 text, so it cannot be undone: undo history cleared");
-        }
-      }
-      if (res.wrote) await reload("own");
-      return { ok, env, data: env && env.data, problems, exit: res.exit };
-    } finally {
-      S.writing = false;
-      page.busy--;
-      render();
-    }
-  }
-
-  function summary(data) {
-    if (!data) return "";
-    const what = [data.action, data.element].filter(Boolean).join(" ");
-    const also = (data.also || []).length ? " (also " + data.also.length + ")" : "";
-    return what + also;
-  }
+  const blocked = () => P.blocked();
+  const write = (argv, opts) => P.write(argv, opts);
 
   // edit runs a form's write: closes on success and puts the cursor on
   // what the write names (select), or keeps the form with its problems.
@@ -597,26 +348,8 @@ export function createDomain(ctx) {
 
   // ---- undo -----------------------------------------------------------
 
-  async function undoRedo(redo) {
-    const verb = redo ? "redo" : "undo";
-    const list = redo ? stack.redo : stack.undo;
-    if (!page.writable) return toast("Read-only: this tab has no undo");
-    if (list.length === 0) return toast("Nothing to " + verb);
-    const e = list[list.length - 1];
-    const lbl = undoLine(e, verb);
-    const r = await write(["project", "restore", "-f", "-", "--yes"], { stdin: restoreDoc(e, redo), noUndo: true, label: lbl });
-    if (r.refused) return;
-    if (r.ok) {
-      stack.moved(redo);
-      toast("✓ " + (redo ? "Redid" : "Undid") + ": " + oneLine(e.label.replace(/^domainforge /, "")));
-    } else if (r.problems.some((p) => p.code === "model.conflict")) {
-      stack.clear();
-      toast("Can't " + verb + ": " + oneLine(r.problems[0].message) + " (undo history cleared)");
-    } else {
-      toast("Can't " + verb + ": " + oneLine(problemText(r.problems)));
-    }
-    render();
-  }
+  // One stack per open project, shared with Schema (session.js).
+  const undoRedo = (redo) => P.undoRedo(redo);
 
   // ---- lazy reads -----------------------------------------------------
 
@@ -649,7 +382,10 @@ export function createDomain(ctx) {
 
   // ---- rendering ------------------------------------------------------
 
+  // toast escapes what it shows as rows do (oneLine): its text interpolates
+  // model strings.
   function toast(text) {
+    text = oneLine(text, 600);
     S.toast = text;
     const el = $("d-toast");
     if (el) el.textContent = text;
@@ -693,7 +429,7 @@ export function createDomain(ctx) {
       if (b && !b.disabled) quietFocus(b);
       else focusSelection();
     }
-    $("d-busy").hidden = !(S.writing || S.hold > 0);
+    $("d-busy").hidden = !(S.writing || S.hold > 0 || P.S.chain > 0);
     $("d-toast").textContent = S.toast;
   }
 
@@ -702,9 +438,7 @@ export function createDomain(ctx) {
     const xs = items(p);
     const n = xs.length;
     const cur = S.cur[p];
-    if (cur < S.win[p]) S.win[p] = cur;
-    if (cur >= S.win[p] + WIN) S.win[p] = cur - WIN + 1;
-    S.win[p] = Math.max(0, Math.min(S.win[p], Math.max(n - WIN, 0)));
+    S.win[p] = windowStart(cur, S.win[p], n);
     const start = S.win[p];
     const end = Math.min(n, start + WIN);
     const head = $("n-" + p);
@@ -990,9 +724,7 @@ export function createDomain(ctx) {
     const fs = o.fields || [];
     const machines = o.machines || [];
     const n = fs.length;
-    if (S.fieldRow < S.fieldWin) S.fieldWin = S.fieldRow;
-    if (S.fieldRow >= S.fieldWin + WIN) S.fieldWin = S.fieldRow - WIN + 1;
-    S.fieldWin = Math.max(0, Math.min(S.fieldWin, Math.max(n - WIN, 0)));
+    S.fieldWin = windowStart(S.fieldRow, S.fieldWin, n);
     const start = S.fieldWin;
     const end = Math.min(n, start + WIN);
     const head = h("tr", { "aria-rowindex": "1" }, ["Field", "Type", "Req", "Card", "schema.org", "Rules"].map((s) => h("th", { scope: "col" }, s)));
@@ -1431,14 +1163,45 @@ export function createDomain(ctx) {
     return toast("Select an object or a requirement to link them");
   }
 
-  // findSchema: the Schema workspace arrives in W3. Until then s puts a
-  // schema search for the object into the command bar (not run).
+  // findSchema opens the Schema workspace for the selected object (s): its
+  // for: target is the object, captured by identity there.
   function findSchema() {
     const t = target("object");
     if (selKind() !== "object" || !t) return toast("Select an object to find its schema.org type");
-    ctx.prefill(cmd(["schema", "search"], ["type:" + t.name], [["--for", t.ctxName + "." + t.name]]));
-    toast("The Schema workspace arrives later: the search is in the command bar; enter runs it");
+    const r = resolve(t);
+    if (!r) return gone(t);
+    ctx.openSchema({ c: r.c, o: r.o });
     return null;
+  }
+
+  // newObjectFrom is Schema's c: the new-object form, prefilled from a
+  // schema.org type (its name and the mapping), in a context chosen by
+  // identity. One object add with --schema.
+  function newObjectFrom({ ctxName, name, schema }) {
+    const cs = doc().contexts;
+    if (!cs.length) return toast("Add a context first: press 1, then n");
+    const caps = cs.map((c) => ({ id: frag(c.meta), name: c.name, shared: shared(frag(c.meta)) }));
+    let def = cs.findIndex((c) => c.name === ctxName);
+    if (def < 0) def = Math.max(cs.findIndex((c) => c.name === S.sel.contexts.name), 0);
+    return openForm({ title: "New object from " + oneLine(schema), submitLabel: "Add", note: "Creates the object mapped to " + schema + ".",
+      fields: [{ name: "ctx", label: "Context", type: "select", value: String(def), options: cs.map((c, i) => [String(i), oneLine(c.name)]) },
+        { name: "name", label: "Name", required: true, value: name, focus: true },
+        { name: "kind", label: "Kind", type: "select", value: "aggregate", options: KINDS.map((x) => [x, kindLabel(x)]) },
+        { name: "schema", label: "schema.org type", value: schema, hint: "empty: no mapping" },
+        { name: "desc", label: "Description", type: "textarea" }],
+      onSubmit: (v) => {
+        const cap = caps[Number(v.ctx)];
+        const i = cap ? pick(doc().contexts, cap, (x) => frag(x.meta), (x) => x.name) : -1;
+        if (i < 0) return { error: "context " + oneLine(cap ? cap.name : "") + " is gone (removed or changed since the form opened): nothing was changed" };
+        const c = doc().contexts[i];
+        const flags = [["--kind", v.kind]];
+        if (v.schema.trim()) flags.push(["--schema", v.schema.trim()]);
+        if (v.desc) flags.push(["--description", v.desc]);
+        return edit(cmd(["object", "add"], [c.name + "." + v.name], flags), () => {
+          S.sel.contexts = { id: frag(c.meta), name: c.name };
+          selectAfter("objects", v.name)();
+        });
+      } });
   }
 
   // ---- problems, help, palette ------------------------------------------
@@ -1527,7 +1290,7 @@ export function createDomain(ctx) {
     ["1 2 3 4", "focus Contexts, Objects, Language, Requirements"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "drill into the details"], ["esc h", "back to the list; esc clears a filter"],
     ["[ ]", "previous, next tab"], ["n", "new (in Fields: a field)"], ["e", "edit"], ["r", "rename (references follow)"], ["d", "delete (asks first)"],
     ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["space", "Fields: toggle Req"], ["J K", "Fields: move the field down, up"],
-    ["s", "find a schema.org type (into the command bar)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], ["g d  g c", "Domain, Command"], ["?", "this help"],
+    ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], ["g d  g s  g c", "Domain, Schema, Command"], ["esc", "back to Schema, when it sent you here"], ["?", "this help"],
   ];
 
   function openHelp() {
@@ -1558,7 +1321,7 @@ export function createDomain(ctx) {
       { id: "down", key: "J", write: true, palette: true, title: () => "Move field down", cli: () => "domainforge object field mv " + oneLine(ref) + " --after FIELD", enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: () => moveField(1) },
       { id: "undo", key: "u", write: true, title: () => "Undo", cli: () => (stack.undo.length ? undoLine(stack.undo.at(-1), "undo") : "nothing to undo"), enabled: () => (stack.undo.length ? "" : "Nothing to undo"), run: () => undoRedo(false) },
       { id: "redo", key: "U", write: true, title: () => "Redo", cli: () => (stack.redo.length ? undoLine(stack.redo.at(-1), "redo") : "nothing to redo"), enabled: () => (stack.redo.length ? "" : "Nothing to redo"), run: () => undoRedo(true) },
-      { id: "schema", key: "s", palette: true, title: () => "Find schema.org type", cli: () => (k === "object" ? "domainforge schema search 'type:" + oneLine(t.name) + "' --for " + oneLine(ref) : ""), enabled: () => (k === "object" ? "" : "Select an object"), run: findSchema },
+      { id: "schema", key: "s", palette: true, title: () => "Find schema.org type", cli: () => (k === "object" ? "domainforge schema suggest " + oneLine(ref) : ""), enabled: () => (k === "object" ? "" : "Select an object"), run: findSchema },
       { id: "filter", key: "/", palette: true, title: () => "Filter the list", cli: () => "", run: () => startFilter() },
       { id: "problems", key: "!", palette: true, title: () => "Problems", cli: () => "domainforge validate", run: openProblems },
       { id: "help", key: "?", palette: true, title: () => "Help: keys", cli: () => "", run: openHelp },
@@ -1571,80 +1334,23 @@ export function createDomain(ctx) {
     return actions().filter((a) => !a.palette || (inFields() && ["required", "up", "down"].includes(a.id)) || (a.id === "move" && selKind() === "object" && !inFields()));
   }
 
-  // score ranks a palette entry for a query: an exact name, then a prefix,
-  // then a substring, then the letters in order (fuzzy); -1 is no match.
-  function score(q, text, extra) {
-    q = q.toLowerCase();
-    const s = text.toLowerCase();
-    if (!q) return 0;
-    if (s === q) return 4;
-    if (s.startsWith(q)) return 3;
-    if (s.includes(q)) return 2;
-    const all = (s + " " + extra.toLowerCase());
-    let i = 0;
-    for (const ch of all) if (ch === q[i]) i++;
-    return i === q.length ? 1 : -1;
-  }
-
+  // openPalette is the shared palette (palette.js) over Domain's commands
+  // and elements.
   function openPalette() {
-    panel("Command palette", (dlg, close) => {
-      const input = h("input", { type: "text", id: "palette-q", role: "combobox", "aria-expanded": "true", "aria-controls": "palette-list", "aria-autocomplete": "list", spellcheck: "false", autocomplete: "off", "aria-label": "Search commands and elements" });
-      const ul = h("ul", { id: "palette-list", role: "listbox", class: "list palette", "aria-label": "Results" });
-      let cur = 0;
-      let rows = [];
-      const why = blocked();
-      const entries = () => {
-        const out = [];
-        for (const a of actions()) {
-          const off = (a.write && why) || (a.enabled && a.enabled());
-          out.push({ group: "Commands", text: a.title(), key: a.key, cli: a.cli(), off, run: a.run });
-        }
-        const d = doc();
-        for (const c of d.contexts) {
-          out.push({ group: "Contexts", text: c.name, run: () => jumpTo({ p: "contexts", sel: { id: frag(c.meta), name: c.name } }) });
-          for (const o of c.objects || []) out.push({ group: "Objects", text: c.name + "." + o.name, run: () => jumpTo({ p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name } }) });
-        }
-        for (const t of d.glossary) out.push({ group: "Terms", text: t.name, run: () => jumpTo({ p: "terms", sel: { id: frag(t.meta), name: t.name } }) });
-        for (const q of d.requirements) out.push({ group: "Requirements", text: q.id + " " + (q.title || ""), run: () => jumpTo({ p: "reqs", sel: { id: q.id, name: q.id } }) });
-        return out;
-      };
-      const all = entries();
-      const draw = () => {
-        const q = input.value.trim();
-        rows = all.map((e, i) => ({ e, i, sc: score(q, e.text, e.cli || "") })).filter((x) => x.sc >= 0)
-          .sort((a, b) => b.sc - a.sc || a.i - b.i).slice(0, 60).map((x) => x.e);
-        cur = Math.min(cur, Math.max(rows.length - 1, 0));
-        fill(ul, ...rows.map((e, i) => {
-          const li = h("li", { role: "option", id: "pal-" + i, "aria-selected": i === cur ? "true" : "false", "aria-disabled": e.off ? "true" : null, class: "row" + (i === cur ? " on" : "") + (e.off ? " off" : "") },
-            h("span", { class: "dim grp" }, e.group), cell(e.text, "grow", 120), e.cli ? cell(e.cli, "dim cli", 80) : null, e.key ? h("span", { class: "key" }, e.key) : null);
-          li.onclick = () => choose(i);
-          return li;
-        }));
-        if (!rows.length) put(ul, h("li", { class: "empty" }, "Nothing matches"));
-        input.setAttribute("aria-activedescendant", rows.length ? "pal-" + cur : "");
-      };
-      const choose = (i) => {
-        const e = rows[i];
-        if (!e) return;
-        if (e.off) {
-          toast(typeof e.off === "string" ? e.off : why);
-          return;
-        }
-        close();
-        e.run();
-      };
-      input.addEventListener("input", () => { cur = 0; draw(); });
-      input.addEventListener("keydown", (ev) => {
-        if (ev.isComposing || ev.keyCode === 229) return; // an IME is composing: its keys are not ours
-        if (ev.key === "ArrowDown") { cur = Math.min(cur + 1, rows.length - 1); draw(); ev.preventDefault(); }
-        else if (ev.key === "ArrowUp") { cur = Math.max(cur - 1, 0); draw(); ev.preventDefault(); }
-        else if (ev.key === "Enter") { choose(cur); ev.preventDefault(); }
-      });
-      put(dlg, h("div", { class: "fields" }, h("label", { for: "palette-q", class: "sr-only" }, "Search commands and elements"), input, ul));
-      draw();
-      setTimeout(() => input.focus(), 0);
-    }, "palette-dialog");
-    $("palette-q")?.focus();
+    const why = blocked();
+    const out = [];
+    for (const a of actions()) {
+      const off = (a.write && why) || (a.enabled && a.enabled());
+      out.push({ group: "Commands", text: a.title(), key: a.key, cli: a.cli(), off, run: a.run });
+    }
+    const d = doc();
+    for (const c of d.contexts) {
+      out.push({ group: "Contexts", text: c.name, run: () => jumpTo({ p: "contexts", sel: { id: frag(c.meta), name: c.name } }) });
+      for (const o of c.objects || []) out.push({ group: "Objects", text: c.name + "." + o.name, run: () => jumpTo({ p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name } }) });
+    }
+    for (const t of d.glossary) out.push({ group: "Terms", text: t.name, run: () => jumpTo({ p: "terms", sel: { id: frag(t.meta), name: t.name } }) });
+    for (const q of d.requirements) out.push({ group: "Requirements", text: q.id + " " + (q.title || ""), run: () => jumpTo({ p: "reqs", sel: { id: q.id, name: q.id } }) });
+    palette({ entries: out, why, toast, busy: () => P.busy() && (P.ignoreOne(), true) });
   }
 
   // ---- keys -------------------------------------------------------------
@@ -1785,39 +1491,10 @@ export function createDomain(ctx) {
   // included, is ignored: not queued, so nothing typed or clicked then has
   // any effect afterwards. A status counts them ("Busy — input ignored
   // (N)") and clears when the workspace is idle again.
-  const busy = () => S.writing || S.hold > 0 || !!loading || !!page.running;
-  let ignoredN = 0;
-  let idleTimer = 0;
-  const IGNORED = "Busy — input ignored";
-
-  function ignoreOne() {
-    ignoredN++;
-    toast(IGNORED + " (" + ignoredN + ")");
-    watchIdle();
-  }
-
-  // watchIdle clears the count once the workspace is idle (a command-bar
-  // run ends without a render here, so it looks again shortly).
-  function watchIdle() {
-    if (idleTimer) return;
-    idleTimer = setTimeout(() => {
-      idleTimer = 0;
-      if (busy()) return watchIdle();
-      ignoredN = 0;
-      if (S.toast.startsWith(IGNORED)) toast("");
-    }, 100);
-  }
-
   // ignore is asked by app.js for every key outside fields and dialogs
-  // (before the g prefix): true when the key is the workspace's and it is
-  // busy, so it is ignored (and its default prevented). gArg: a g prefix
-  // is pending, so this key would be its argument.
-  function ignore(ev, gArg) {
-    if (!busy()) return false;
-    if (!gArg && ev.key !== "g" && !action(ev.key, ev.target)) return false; // not the workspace's: its default stays
-    ignoreOne();
-    return true;
-  }
+  // (the session's ignoreKey): the workspace's keys, a g prefix and its
+  // argument are ignored while busy.
+  const ignore = (ev, gArg) => P.ignoreKey(ev, gArg, (e) => !!action(e.key, e.target));
 
   // handled reports a click the workspace would act on: a row, a Fields
   // row, a view tab, a button of the pane.
@@ -1831,22 +1508,8 @@ export function createDomain(ctx) {
   // ---- wiring -------------------------------------------------------------
 
   // Clicks the workspace would act on are ignored while busy, and so is
-  // the press before them (it would focus a list, changing what the
-  // toolbar acts on).
-  wsEl.addEventListener("mousedown", (ev) => {
-    if (busy() && handledClick(ev.target)) ev.preventDefault();
-  }, true);
-  wsEl.addEventListener("click", (ev) => {
-    if (!busy() || !handledClick(ev.target)) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-    ignoreOne();
-  }, true);
-  wsEl.addEventListener("dblclick", (ev) => {
-    if (!busy() || !handledClick(ev.target)) return;
-    ev.preventDefault();
-    ev.stopPropagation();
-  }, true);
+  // the press before them (session.js, guard).
+  P.guard(wsEl, handledClick);
 
   // pointerDown is a press in progress; it ends with the pointer up, a
   // cancelled pointer, a lost capture or the window losing focus (a press
@@ -1941,14 +1604,10 @@ export function createDomain(ctx) {
     ev.stopPropagation();
   });
 
-  // The read-only view for the exit test (internal/playground/browser_test.go).
-  // reset forgets everything about the project: another one opened, or
-  // none. The undo stack is the project's.
+  // reset forgets the workspace's state of the project: another one
+  // opened, or none (the session clears the snapshot and the undo stack).
   function reset() {
-    stack.clear();
-    S.snap = null;
     S.details.clear();
-    S.lastFailed = [];
     S.toast = "";
     for (const p of LISTS) {
       S.sel[p] = {};
@@ -1961,15 +1620,29 @@ export function createDomain(ctx) {
     S.fieldWin = 0;
     S.fieldObj = "";
     fieldBy.clear();
-    ignoredN = 0;
     S.focus = "contexts";
     S.last = "contexts";
   }
 
-  const api = {
-    reload,
-    reset,
+  // The hooks the session calls (session.js).
+  const view = P.view({
+    loaded,
     render,
+    chrome,
+    reset,
+    toast,
+    idle() { if (S.toast.startsWith(IGNORED)) toast(""); },
+  });
+
+  const api = {
+    view,
+    render,
+    newObjectFrom,
+    toast,
+    // jump selects an object (Schema's Used by): its context, then it.
+    jumpObject(c, o) {
+      jumpTo({ p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name } });
+    },
     key,
     ignore,
     // locate for the exit test: where a problem would jump, as a ref.
@@ -1983,7 +1656,7 @@ export function createDomain(ctx) {
       const t = target();
       return {
         gen: S.gen, focus: S.focus, last: S.last, kind: selKind(), tab: curTab(), ref: t ? (resolve(t) || {}).ref || "" : "",
-        field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length, ignored: ignoredN,
+        field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length, ignored: P.ignored,
         filter: { ...S.filter },
       };
     },
