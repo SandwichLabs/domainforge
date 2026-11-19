@@ -115,7 +115,7 @@ func TestDescribe_FileField(t *testing.T) {
 	src, err := renderCLI(ops)
 	require.NoError(t, err)
 	assert.Contains(t, string(src), `var pathDoc string`)
-	assert.Contains(t, string(src), `if err := readFileFlag(cmd, "file", pathDoc, &in.Doc); err != nil {`)
+	assert.Contains(t, string(src), `if err := readFileFlag(cmd, a, "file", pathDoc, &in.Doc); err != nil {`)
 	assert.Contains(t, string(src), `cmd.Flags().StringVarP(&pathDoc, "file", "f", "", "read the document from this file (- for stdin)")`)
 	assert.Contains(t, string(src), `cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "y")`)
 }

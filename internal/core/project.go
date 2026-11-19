@@ -24,8 +24,8 @@ type FileChange struct {
 	// Old and New are the file's bytes before and after (nil: absent; for
 	// a move Old is From's), for front ends in process (the TUI's undo).
 	// They are not part of the JSON.
-	Old []byte `json:"-"`
-	New []byte `json:"-"`
+	Old []byte `json:"-" inproc:"old"`
+	New []byte `json:"-" inproc:"new"`
 }
 
 // needFiles opens the project directory, or reports a platform without

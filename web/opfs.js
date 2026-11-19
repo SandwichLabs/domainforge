@@ -1,0 +1,322 @@
+// The OPFS half of the browser's core.Files (internal/store/opfs_js.go
+// calls these; each returns a promise the Go side awaits) and the project
+// directories the picker manages. Projects live in OPFS projects/<name>/.
+// Semantics (W1's spike, Chrome): createWritable + close replaces a file
+// atomically (abort keeps the old bytes); move() replaces its target; names
+// are case-sensitive; there are no links.
+"use strict";
+
+const MAX_ENTRIES = 10000; // store.MaxBrowserEntries: files and directories
+const MAX_DEPTH = 32; // store.MaxBrowserDepth: directories along a path
+const MAX_BYTES = 256 * 1024 * 1024; // store.MaxBrowserBytes
+const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+// model.WriteTemp's names: .<base>.<16 hex>.tmp next to the file.
+const TEMP = /^\..+\.[0-9a-f]{16}\.tmp$/;
+
+// LoadError is a load failure with the code the Go side maps to a problem
+// (store.NotFound, store.TooLarge, store.Unreadable).
+class LoadError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
+
+function segments(path) {
+  const parts = String(path).split("/").filter((s) => s !== "");
+  for (const s of parts) {
+    if (s === "." || s === "..") throw new TypeError("bad path: " + path);
+  }
+  return parts;
+}
+
+async function dirAt(path, create) {
+  let d = await navigator.storage.getDirectory();
+  for (const s of segments(path)) d = await d.getDirectoryHandle(s, { create });
+  return d;
+}
+
+// parentOf returns the directory holding name (under dir) and its base name.
+async function parentOf(dir, name, create) {
+  const parts = segments(name);
+  if (parts.length === 0) throw new TypeError("bad path: " + name);
+  const base = parts.pop();
+  let d = await dirAt(dir, false);
+  for (const s of parts) d = await d.getDirectoryHandle(s, { create });
+  return [d, base];
+}
+
+// walkTree visits every entry under dir, depth first, within the caps:
+// visit(path, handle, depth) for each file and directory. A missing dir is
+// not_found; anything over a cap is too_large.
+async function walkTree(dir, visit) {
+  let root;
+  try {
+    root = await dirAt(dir, false);
+  } catch (e) {
+    if (e && e.name === "NotFoundError") throw new LoadError("not_found", "no such project directory");
+    throw e;
+  }
+  let entries = 0;
+  async function walk(h, prefix, depth) {
+    for await (const [name, child] of h.entries()) {
+      if (++entries > MAX_ENTRIES) throw new LoadError("too_large", "over " + MAX_ENTRIES + " files and directories");
+      const p = prefix ? prefix + "/" + name : name;
+      if (child.kind === "directory") {
+        if (depth + 1 > MAX_DEPTH) throw new LoadError("too_large", "nested over " + MAX_DEPTH + " directories deep");
+        await visit(p, child, depth);
+        await walk(child, p, depth + 1);
+        continue;
+      }
+      await visit(p, child, depth);
+    }
+  }
+  await walk(root, "", 0);
+}
+
+// readTree reads every file (bytes, or text) and directory under dir.
+async function readTree(dir, { asText = false, skipTemp = false } = {}) {
+  const files = [];
+  const dirs = [];
+  let bytes = 0;
+  await walkTree(dir, async (p, h) => {
+    if (h.kind === "directory") {
+      dirs.push(p);
+      return;
+    }
+    if (skipTemp && TEMP.test(h.name)) return;
+    const f = await h.getFile();
+    bytes += f.size;
+    if (bytes > MAX_BYTES) throw new LoadError("too_large", "over 256 MiB");
+    files.push([p, asText ? await f.text() : new Uint8Array(await f.arrayBuffer())]);
+  });
+  return { files, dirs };
+}
+
+// readTreeOnce retries a walk that lost an entry (another tab removed it
+// while this one read: NotFoundError) once.
+async function readTreeOnce(dir, opts) {
+  try {
+    return await readTree(dir, opts);
+  } catch (e) {
+    if (e && e.name === "NotFoundError") return await readTree(dir, opts);
+    throw e;
+  }
+}
+
+// Leftovers: files a failed write created and could not remove at once.
+// They are recorded outside the projects (OPFS .domainforge-leftovers/,
+// one JSON list per project directory) and removed by the next sweep (a
+// lock-holder's open, and before each of its runs); a later write that
+// succeeds at the same path takes it off the list. Only the lock holder
+// writes, so its in-memory copy (loaded by each sweep) is current.
+const LEFTOVERS = ".domainforge-leftovers";
+const leftovers = new Map(); // dir -> Set of paths
+
+async function leftoverHandle(dir, create) {
+  const root = await navigator.storage.getDirectory();
+  const d = await root.getDirectoryHandle(LEFTOVERS, { create });
+  return [d, encodeURIComponent(dir) + ".json"];
+}
+
+async function loadLeftovers(dir) {
+  let set = new Set();
+  try {
+    const [d, name] = await leftoverHandle(dir, false);
+    const list = JSON.parse(await (await (await d.getFileHandle(name)).getFile()).text());
+    if (Array.isArray(list)) set = new Set(list.filter((p) => typeof p === "string").slice(0, MAX_ENTRIES));
+  } catch { /* none recorded */ }
+  leftovers.set(dir, set);
+  return set;
+}
+
+async function saveLeftovers(dir, set) {
+  const [d, name] = await leftoverHandle(dir, set.size > 0);
+  if (set.size === 0) {
+    try { await d.removeEntry(name); } catch { /* not there */ }
+    return;
+  }
+  const w = await (await d.getFileHandle(name, { create: true })).createWritable();
+  await w.write(JSON.stringify([...set]));
+  await w.close();
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// removeRetry removes base from d, trying again a few times: right after a
+// failed write Chrome may still hold the file until the stream lets go.
+// A file that is not there counts as removed.
+async function removeRetry(d, base) {
+  for (let i = 0; i < 6; i++) {
+    try {
+      await d.removeEntry(base);
+      return true;
+    } catch (e) {
+      if (e && e.name === "NotFoundError") return true;
+    }
+    await pause(10 << i);
+  }
+  return false;
+}
+
+// sweepLeftovers removes the recorded leftovers of dir; those that still
+// will not go stay recorded.
+async function sweepLeftovers(dir, fresh) {
+  const set = fresh || !leftovers.has(dir) ? await loadLeftovers(dir) : leftovers.get(dir);
+  if (set.size === 0) return 0;
+  let n = 0;
+  for (const p of [...set]) {
+    let gone = false;
+    try {
+      const [d, base] = await parentOf(dir, p, false);
+      // A failed write leaves the file it created empty (createWritable
+      // writes to a swap file). One with content was written since, by a
+      // write whose record update did not land: keep it.
+      const f = await (await d.getFileHandle(base)).getFile();
+      gone = f.size > 0 || (await removeRetry(d, base));
+    } catch (e) {
+      gone = !!e && e.name === "NotFoundError"; // its directory went
+    }
+    if (gone) {
+      set.delete(p);
+      n++;
+    }
+  }
+  try { await saveLeftovers(dir, set); } catch { /* tried again next time */ }
+  return n;
+}
+
+function asLoadError(e) {
+  if (e instanceof LoadError) return { code: e.code, message: e.message };
+  return { code: "unreadable", message: String((e && e.message) || e) };
+}
+
+self.dfOPFS = {
+  // load resolves {files, dirs}, or {error: {code, message}}: the Go side
+  // (internal/store/opfs_js.go) turns the code into its problem.
+  async load(dir) {
+    try {
+      return await readTreeOnce(dir, {});
+    } catch (e) {
+      return { error: asLoadError(e) };
+    }
+  },
+
+  // write creates or replaces name; a failed write removes a file it
+  // created, so no empty or partial file is left behind (or, when it will
+  // not go, records it for the next sweep and says so in the error).
+  async write(dir, name, bytes) {
+    const [d, base] = await parentOf(dir, name, true);
+    let existed = true;
+    try {
+      await d.getFileHandle(base);
+    } catch (e) {
+      if (!e || e.name !== "NotFoundError") throw e;
+      existed = false;
+    }
+    let w;
+    try {
+      const h = await d.getFileHandle(base, { create: true });
+      w = await h.createWritable();
+      await w.write(bytes);
+      await w.close();
+    } catch (e) {
+      if (w) {
+        // Let go of the file fully before removing it: abort, or close a
+        // stream that is already errored.
+        try {
+          await w.abort();
+        } catch {
+          try { await w.close(); } catch { /* the stream is done */ }
+        }
+      }
+      if (!existed && !(await removeRetry(d, base))) {
+        const set = leftovers.get(dir) || (await loadLeftovers(dir));
+        set.add(name);
+        try { await saveLeftovers(dir, set); } catch { /* still in memory: this tab's next sweep */ }
+        throw new Error(String((e && e.message) || e) + "; the write left an empty " + name +
+          ", removed the next time this project is opened or written");
+      }
+      throw e;
+    }
+    const set = leftovers.get(dir);
+    if (set && set.delete(name)) {
+      try { await saveLeftovers(dir, set); } catch { /* a stale record: the sweep keeps a file with content */ }
+    }
+  },
+
+  async rename(dir, from, to) {
+    const [fd, fb] = await parentOf(dir, from, false);
+    const [td, tb] = await parentOf(dir, to, true);
+    const h = await fd.getFileHandle(fb);
+    if (typeof h.move !== "function") throw new TypeError("this browser cannot move files in OPFS");
+    await h.move(td, tb);
+  },
+
+  async remove(dir, name) {
+    const [d, base] = await parentOf(dir, name, false);
+    await d.removeEntry(base);
+  },
+
+  // sweep removes the temp files an interrupted write left (model.WriteTemp's
+  // names). Only the tab holding the project's lock calls it: another
+  // tab's would be a write in flight. It returns how many went.
+  async sweep(dir) {
+    let n = await sweepLeftovers(dir, true);
+    const temps = [];
+    await walkTree(dir, async (p, h) => {
+      if (h.kind === "file" && TEMP.test(h.name)) temps.push(p);
+    });
+    for (const p of temps) {
+      try {
+        await this.remove(dir, p);
+        n++;
+      } catch { /* gone already, or busy: the next take tries again */ }
+    }
+    return n;
+  },
+
+  // sweepLeftovers removes what failed writes left (see above); the
+  // worker calls it before each run of the lock holder.
+  sweepLeftovers: (dir) => sweepLeftovers(dir, false),
+};
+
+// The picker's side.
+self.dfProjects = {
+  valid: (name) => NAME.test(String(name)),
+  dir: (name) => "/projects/" + name,
+
+  async list() {
+    const root = await dirAt("/projects", true);
+    const names = [];
+    for await (const [name, h] of root.entries()) {
+      if (h.kind === "directory" && NAME.test(name)) names.push(name);
+    }
+    return names.sort();
+  },
+
+  async exists(name) {
+    try {
+      await dirAt("/projects/" + name, false);
+      return true;
+    } catch {
+      return false;
+    }
+  },
+
+  async create(name) {
+    await dirAt("/projects/" + name, true);
+  },
+
+  async remove(name) {
+    const root = await dirAt("/projects", false);
+    await root.removeEntry(name, { recursive: true });
+  },
+
+  // files is the project's files as text, {path: content}, without the
+  // temp files of a write in flight or one that was interrupted.
+  async files(name) {
+    const { files } = await readTreeOnce("/projects/" + name, { asText: true, skipTemp: true });
+    return Object.fromEntries(files);
+  },
+};

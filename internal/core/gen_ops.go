@@ -42,12 +42,12 @@ type GenFile struct {
 	Truncated bool `json:"truncated,omitempty" jsonschema:"true when diff was cut at 8 KiB; gen trace or the file itself has the rest"`
 	// FullDiff is the whole diff, new files included, for the CLI's text
 	// output; it is not part of the JSON.
-	FullDiff string `json:"-"`
+	FullDiff string `json:"-" inproc:"full_diff"`
 	// Hunks are FullDiff's hunks, and Data the file as generated (nil when
 	// removed), for front ends in process (the TUI's diff viewer and
 	// preview); dry runs only. Neither is part of the JSON.
-	Hunks []diff.Hunk `json:"-"`
-	Data  []byte      `json:"-"`
+	Hunks []diff.Hunk `json:"-" inproc:"hunks"`
+	Data  []byte      `json:"-" inproc:"data"`
 }
 
 // MaxGenDiff caps each file's diff in a generation's result (JSON, MCP),

@@ -128,6 +128,21 @@ func runSchemaSearch(ctx context.Context, d Deps, in SchemaSearchIn) (Result[Sch
 		}
 		target = &el
 	}
+	return searchResult(ctx, d, q, target)
+}
+
+// SearchSeam runs a normalised query (SearchQuery.Validate) against
+// d.Schema and returns what schema.search returns for it without --for. The
+// playground's schema API answers with it, so the browser's seam and the
+// CLI share one envelope; the query is never parsed for prefixes again.
+func SearchSeam(ctx context.Context, d Deps, q SearchQuery) (Result[SchemaSearchOut], error) {
+	if err := q.Validate(); err != nil {
+		return Result[SchemaSearchOut]{}, err
+	}
+	return searchResult(ctx, d, q, nil)
+}
+
+func searchResult(ctx context.Context, d Deps, q SearchQuery, target *element) (Result[SchemaSearchOut], error) {
 	if d.Schema == nil {
 		return Result[SchemaSearchOut]{}, fmt.Errorf("schema.search: no SchemaDB in Deps")
 	}
@@ -194,31 +209,56 @@ func (in SchemaSearchIn) normalize() (SearchQuery, error) {
 	if q.Limit == 0 {
 		q.Limit = defaultSearchLimit
 	}
-	if q.Limit < 0 || q.Limit > maxSearchLimit {
-		return q, contract.Fail(contract.ExitUsage, "schema.search.bad_limit",
-			fmt.Sprintf("limit must be between 1 and %d, got %d", maxSearchLimit, q.Limit), "")
-	}
 	if q.Mode == "" {
 		q.Mode = ModeHybrid
+	}
+	// Sub is checked last, as a TermID (which also turns Order into
+	// schema:Order); Validate then wants the CURIE.
+	sub := q.Sub
+	q.Sub = ""
+	if err := q.Validate(); err != nil {
+		return q, err
+	}
+	if sub != "" {
+		if q.Sub, err = TermID(sub); err != nil {
+			return q, err
+		}
+	}
+	return q, nil
+}
+
+// Validate checks a query as the SchemaDB seam receives it: text, a limit
+// from 1 to 100, a known mode and scope, and sub as a CURIE.
+func (q SearchQuery) Validate() error {
+	if strings.TrimSpace(q.Text) == "" {
+		return contract.Fail(contract.ExitUsage, "schema.search.empty_query",
+			"a search query is required", `domainforge schema search "customer order"`)
+	}
+	if q.Limit < 1 || q.Limit > maxSearchLimit {
+		return contract.Fail(contract.ExitUsage, "schema.search.bad_limit",
+			fmt.Sprintf("limit must be between 1 and %d, got %d", maxSearchLimit, q.Limit), "")
 	}
 	switch q.Mode {
 	case ModeHybrid, ModeKeyword, ModeSemantic:
 	default:
-		return q, contract.Fail(contract.ExitUsage, "schema.search.bad_mode",
+		return contract.Fail(contract.ExitUsage, "schema.search.bad_mode",
 			fmt.Sprintf("mode must be hybrid, keyword or semantic, got %q", q.Mode), "")
 	}
 	switch q.Scope {
 	case "", ScopeType, ScopeProperty:
 	default:
-		return q, contract.Fail(contract.ExitUsage, "schema.search.bad_scope",
+		return contract.Fail(contract.ExitUsage, "schema.search.bad_scope",
 			fmt.Sprintf("scope must be type or property, got %q", q.Scope), "")
 	}
 	if q.Sub != "" {
-		if q.Sub, err = TermID(q.Sub); err != nil {
-			return q, err
+		if id, err := TermID(q.Sub); err != nil {
+			return err
+		} else if id != q.Sub {
+			return contract.Fail(contract.ExitUsage, "schema.search.bad_sub",
+				fmt.Sprintf("sub must be a CURIE such as %s, got %q", id, q.Sub), "")
 		}
 	}
-	return q, nil
+	return nil
 }
 
 // agree merges a flag and the query prefix that sets the same thing: either

@@ -51,8 +51,8 @@ requirements:
     body: 'Phase 6, slices S7 to S10: a Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal: the Domain, Schema and Generate workspaces (outputs, diffs, trace and problems from the gen commands), a palette and help, responsive from 80x24, mono and ASCII modes.'
   - id: REQ-010
     title: Browser playground
-    status: draft
-    body: The browser playground runs the same Cobra tree and core as WebAssembly, with OPFS for project files and hosted schema search.
+    status: accepted
+    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap).
   - id: REQ-011
     title: apply never deletes
     status: done
@@ -155,3 +155,23 @@ requirements:
       - A target is enabled, disabled and its settings changed from Generate's Settings tab, each one logged write and one undo step.
       - gen set and gen unset (CLI) write gen.<target>.output and settings in domainforge.yaml in place, checked as a run checks them; a value that would not resolve is refused.
       - task tui:smoke changes a setting in Generate's Settings tab and writes the files again.
+  - id: REQ-027
+    title: Playground plumbing and command bar
+    status: done
+    body: 'W1: the wasm bridge (a Promise per command, one at a time), OPFS behind core.Files with a Web Lock per project, the schema API (search, show, tree, lookup, match, status) served by domainforge serve on loopback, in-process fields beside stdout, and a command bar page; a headless Chrome exit test.'
+    acceptance:
+      - a project built through the command bar persists across a reload and validates unchanged with the native CLI
+      - a second tab on the same project reads but its writes are refused
+      - schema search in the browser prints what the CLI prints on the same database
+  - id: REQ-028
+    title: Playground Domain workspace
+    status: accepted
+    body: 'W2: the Domain workspace in HTML with the TUI''s panels and keymap: contexts, objects, language, requirements and the object''s tabs, editing through the same operations, with undo from the in-process fields.'
+  - id: REQ-029
+    title: Playground Schema workspace
+    status: accepted
+    body: 'W3: the Schema workspace in HTML: hybrid search on the playground server, term detail, tree and mapping suggestions.'
+  - id: REQ-030
+    title: Playground Generate workspace, zip import and export, examples
+    status: accepted
+    body: 'W4: the Generate workspace with previews and diffs, zip import and export that open unchanged in the CLI, and bundled example projects.'

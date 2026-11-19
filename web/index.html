@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>DomainForge Playground</title>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Space+Grotesk:wght@400;500;700&amp;display=swap">
+<link rel="stylesheet" href="style.css">
+<script type="module" src="app.js"></script>
+</head>
+<body>
+<div class="shell">
+
+<header class="top">
+  <span class="logo" aria-hidden="true">D</span>
+  <span class="product">DomainForge</span>
+  <span class="chip">Playground</span>
+  <button type="button" id="project-button" class="btn plain mono" aria-haspopup="dialog">no project ▾</button>
+  <span class="grow"></span>
+  <span id="lock-state" class="chip lock" hidden></span>
+  <button type="button" id="warnings" class="btn count warn" aria-label="0 warnings: show the problems" title="Show the problems (validate)">⚠ 0</button>
+  <button type="button" id="errors" class="btn count err" aria-label="0 errors: show the problems" title="Show the problems (validate)">✖ 0</button>
+  <button type="button" class="btn" disabled title="Import arrives with the Generate workspace">Import</button>
+  <button type="button" class="btn primary" disabled title="Export arrives with the Generate workspace">Export .zip</button>
+</header>
+
+<nav class="tabs" aria-label="Workspaces">
+  <button type="button" disabled title="coming soon">Projects <span class="key">g p</span></button>
+  <button type="button" disabled title="coming soon">Domain <span class="key">g d</span></button>
+  <button type="button" disabled title="coming soon">Schema <span class="key">g s</span></button>
+  <button type="button" disabled title="coming soon">Flows <span class="key">g f</span></button>
+  <button type="button" disabled title="coming soon">Rules <span class="key">g r</span></button>
+  <button type="button" disabled title="coming soon">Generate <span class="key">g o</span></button>
+  <button type="button" class="on" aria-current="page">Command <span class="key">:</span></button>
+</nav>
+
+<div class="banner" id="banner">This project is stored only in this browser. Export it to keep it or to open it in the CLI.</div>
+<div class="banner alert" id="notice" hidden><span id="notice-text" role="status"></span> <button type="button" id="notice-reload" class="btn plain" hidden>Reload the page</button></div>
+
+<main class="work">
+  <section class="panel output-panel" aria-label="Output">
+    <div class="panel-head"><span class="grow">Output</span><span id="engine">loading the engine…</span><button type="button" id="clear" class="btn plain">Clear</button></div>
+    <div id="output" class="output" role="group" tabindex="0" aria-label="Command output"></div>
+    <div id="run-status" class="sr-only" role="status" aria-live="polite"></div>
+  </section>
+</main>
+
+<div class="bar">
+  <form id="cmd-form" class="bar-row" autocomplete="off">
+    <label for="cmd" class="chip prompt">domainforge</label>
+    <input id="cmd" type="text" spellcheck="false" placeholder="version  ·  init Shop  ·  schema search 'customer order'  ·  --help">
+    <button type="button" id="stdin-toggle" class="btn plain" aria-expanded="false" aria-controls="stdin">Input</button>
+    <button type="submit" id="run" class="btn dark">Run</button>
+    <button type="button" id="cancel" class="btn" hidden>Cancel</button>
+  </form>
+  <div class="stdin-row" id="stdin-row" hidden>
+    <label for="stdin" class="muted">What <code>-f -</code> reads (the browser has no stdin). Or attach files that <code>-f NAME</code> reads:</label>
+    <textarea id="stdin" rows="6" spellcheck="false"></textarea>
+    <div class="files-row"><label for="attach">Attach files</label> <input id="attach" type="file" multiple aria-describedby="attach-error"> <span id="attached" class="muted"></span></div>
+    <div id="attach-error" class="error-text"></div>
+  </div>
+  <div class="last mono muted">Every command runs the real CLI in this tab. Last: <span id="last" class="ink">none yet</span></div>
+</div>
+
+<footer class="keys">
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>--help</b> every command</span>
+</footer>
+
+</div>
+
+<dialog id="projects" aria-label="Projects">
+  <div class="panel-head"><span class="grow">Projects in this browser</span><button type="button" class="btn plain small" id="projects-close">Close</button></div>
+  <ul id="project-list" class="list"></ul>
+  <form id="create-form" class="create">
+    <label for="project-name" class="muted">New project (lower case, digits, . _ -)</label>
+    <div class="bar-row">
+      <input id="project-name" type="text" spellcheck="false" placeholder="checkout" pattern="[a-z0-9][a-z0-9._\-]{0,63}" required>
+      <button type="submit" id="project-create" class="btn primary">Create</button>
+    </div>
+  </form>
+</dialog>
+</body>
+</html>

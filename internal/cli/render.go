@@ -2,6 +2,7 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -40,6 +41,9 @@ func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) 
 			env.Problems = env.Problems[:1]
 		}
 	}
+	if c := cancelled(err); c != nil {
+		err, env = c, contract.Failure[Out](c)
+	}
 	var ce *contract.Error
 	if err != nil && !errors.As(err, &ce) {
 		a.deps.Log.Error("operation failed", "operation", op.Name, "error", err)
@@ -51,6 +55,9 @@ func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) 
 	a.rendered = true
 	if rerr := a.render(cmd.OutOrStdout(), env, env.OK, env.Problems, data); rerr != nil {
 		return fmt.Errorf("render output: %w", rerr) // exit 70
+	}
+	if env.OK && a.opts.Results != nil {
+		a.opts.Results(op.Name, data)
 	}
 	return err
 }
@@ -119,6 +126,17 @@ func (a *app) render(w io.Writer, env any, ok bool, problems []contract.Problem,
 
 // renderError reports an error that no operation rendered: a usage error, or
 // a configuration error from setup.
+// cancelled is err as run.cancelled when it is an untyped context
+// cancellation: a cancelled run is not a bug (exit 70) and is not logged
+// as one. Nil otherwise.
+func cancelled(err error) *contract.Error {
+	var ce *contract.Error
+	if err == nil || errors.As(err, &ce) || !errors.Is(err, context.Canceled) {
+		return nil
+	}
+	return contract.Cancelled(err)
+}
+
 func (a *app) renderError(err error) {
 	env := contract.Failure[struct{}](err)
 	_ = a.render(a.stdout, env, false, env.Problems, nil)

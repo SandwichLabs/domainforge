@@ -167,6 +167,60 @@ jobs:
 
       - run: task tui:smoke
 
+  # The browser playground's exit test (W1): headless Chrome drives
+  # domainforge serve through the command bar, OPFS and the second-tab lock
+  # (internal/playground/browser_test.go). It runs the pinned
+  # chrome-headless-shell (Taskfile.yml's CHROME_VERSION and CHROME_SHA256,
+  # checked by task web:chrome), cached by version and sha256, never the
+  # runner's own google-chrome.
+  web-smoke:
+    name: web-smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: the pinned chrome-headless-shell
+        id: chrome
+        run: |
+          v=$(awk '$1 == "CHROME_VERSION:" {print $2}' Taskfile.yml)
+          sha=$(awk '$1 == "CHROME_SHA256:" {print $2}' Taskfile.yml)
+          test -n "$v" && test -n "$sha" || { echo "::error::CHROME_VERSION or CHROME_SHA256 missing from Taskfile.yml"; exit 1; }
+          echo "version=$v" >> "$GITHUB_OUTPUT"
+          echo "sha256=$sha" >> "$GITHUB_OUTPUT"
+
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ~/.cache/domainforge-chrome/${{ steps.chrome.outputs.version }}
+          key: chrome-headless-shell-linux64-${{ steps.chrome.outputs.version }}-${{ steps.chrome.outputs.sha256 }}
+
+      - run: task web:chrome
+
+      # Ubuntu 24.04 restricts unprivileged user namespaces through
+      # AppArmor, and Chrome's sandbox needs them: allow them for this job
+      # rather than run Chrome with --no-sandbox.
+      - name: allow Chrome's sandbox
+        run: |
+          if [ -e /proc/sys/kernel/apparmor_restrict_unprivileged_userns ]; then
+            sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          fi
+
+      - name: use it, or fail
+        run: |
+          p="$HOME/.cache/domainforge-chrome/${{ steps.chrome.outputs.version }}/chrome-headless-shell-linux64/chrome-headless-shell"
+          test -x "$p" || { echo "::error::no chrome-headless-shell at $p"; exit 1; }
+          "$p" --version
+          echo "DOMAINFORGE_CHROME=$p" >> "$GITHUB_ENV"
+
+      - run: task web:smoke
+
   # Phase 5 exit test: the generated OpenAPI passes a third-party linter.
   # examples/checkout/gen is committed, and a Go test fails if it is not
   # what the model generates, so this lints real output. Rules turned off
