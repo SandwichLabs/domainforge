@@ -2,6 +2,9 @@ package core
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
 	"io/fs"
 	"math/rand/v2"
 	"os"
@@ -265,6 +268,75 @@ func identities(t *testing.T, d Deps) map[string]string {
 
 // A duplicate gets the source's model with new identities, validates, and
 // never copies the generated files.
+// The copy keeps the source's generator settings and, unless one is
+// given, its namespace; the settings are in the dry run too.
+func TestProjectDuplicate_GenSettingsAndNamespace(t *testing.T) {
+	ctx := context.Background()
+	src, d := checkoutDeps(t, nil)
+	pf := filepath.Join(src, model.ProjectFile)
+	data, err := os.ReadFile(pf)
+	require.NoError(t, err)
+	genSection := "gen:\n  openapi:\n    enabled: false\n  jsonschema:\n    output: out/schemas\n"
+	require.NoError(t, os.WriteFile(pf, append(data, []byte(genSection)...), 0o644))
+	dest := filepath.Join(t.TempDir(), "copy")
+	dry, err := ProjectDuplicate().Run(ctx, d, ProjectDuplicateIn{Source: src, Dest: dest, Namespace: "org.acme.shop", DryRun: true})
+	require.NoError(t, err)
+	res, err := ProjectDuplicate().Run(ctx, d, ProjectDuplicateIn{Source: src, Dest: dest, Namespace: "org.acme.shop"})
+	require.NoError(t, err)
+	assert.Equal(t, "org.acme.shop", res.Data.Namespace)
+	got, err := os.ReadFile(filepath.Join(dest, model.ProjectFile))
+	require.NoError(t, err)
+	assert.Contains(t, string(got), genSection)
+	assert.Contains(t, string(got), "namespace: org.acme.shop")
+	var dryPF string
+	for _, f := range dry.Data.Files {
+		if f.Path == model.ProjectFile {
+			dryPF = f.Diff
+		}
+	}
+	assert.Contains(t, dryPF, "+    output: out/schemas", "the dry run shows the settings")
+
+	dd := regDeps(t, dest, nil)
+	show, err := ProjectShow().Run(ctx, dd, ProjectShowIn{})
+	require.NoError(t, err)
+	assert.Equal(t, []ProjectGenerator{{Name: "openapi", Enabled: false}, {Name: "jsonschema", Enabled: true}}, show.Data.Generators)
+
+	_, err = ProjectDuplicate().Run(ctx, d, ProjectDuplicateIn{Source: src, Dest: filepath.Join(t.TempDir(), "x"), Namespace: "not a namespace"})
+	assert.Equal(t, "project.bad_namespace", codeOf(err))
+}
+
+// A copy inside its source, or a source inside the copy's directory, is
+// refused before anything is made.
+func TestProjectDuplicate_RefusesNesting(t *testing.T) {
+	ctx := context.Background()
+	src, d := checkoutDeps(t, nil)
+	d.RealPath = func(dir string) string { a, _ := filepath.Abs(dir); return filepath.Clean(a) }
+	for _, dest := range []string{src, filepath.Join(src, "copy"), filepath.Join(src, "a", "b"), filepath.Dir(src)} {
+		before := relTree(t, src)
+		_, err := ProjectDuplicate().Run(ctx, d, ProjectDuplicateIn{Source: src, Dest: dest})
+		assert.Equal(t, "project.nested", codeOf(err), dest)
+		assert.Equal(t, before, relTree(t, src), "nothing made")
+	}
+	// A sibling whose name starts like the source is not inside it.
+	_, err := ProjectDuplicate().Run(ctx, d, ProjectDuplicateIn{Source: src, Dest: src + "c", DryRun: true})
+	require.NoError(t, err)
+}
+
+// A duplicate that fails makes no directory: it is checked first, and a
+// write that fails after removes the directories it made.
+func TestProjectDuplicate_FailureLeavesNoDirectories(t *testing.T) {
+	ctx := context.Background()
+	src, d := checkoutDeps(t, nil)
+	base := t.TempDir()
+	dest := filepath.Join(base, "a", "b")
+	_, err := ProjectDuplicate().Run(ctx, d, ProjectDuplicateIn{Source: src, Dest: dest, Name: "bad\nname"})
+	require.Error(t, err)
+	_, err = ProjectDuplicate().Run(ctx, d, ProjectDuplicateIn{Source: src, Dest: dest, Namespace: "nope"})
+	require.Error(t, err)
+	entries, _ := os.ReadDir(base)
+	assert.Empty(t, entries, "a refused copy makes no directory")
+}
+
 func TestProjectDuplicate_NewIdentities(t *testing.T) {
 	ctx := context.Background()
 	reg := &memProjects{}
@@ -279,7 +351,7 @@ func TestProjectDuplicate_NewIdentities(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, paths(dry.Data.Files), paths(res.Data.Files))
 	assert.Equal(t, "Checkout Copy", res.Data.Name)
-	assert.Equal(t, "com.example.checkout-copy", res.Data.Namespace)
+	assert.Equal(t, "com.example.checkout", res.Data.Namespace, "the namespace is the source's")
 	_, err = os.Stat(filepath.Join(dest, "gen"))
 	assert.ErrorIs(t, err, fs.ErrNotExist, "generated files are not copied")
 	require.Len(t, reg.entries, 1)
@@ -446,4 +518,203 @@ func relTree(t *testing.T, dir string) map[string]string {
 		return err
 	}))
 	return out
+}
+
+// addOutput writes a generated file at p (outside gen/ too) and lists it
+// in the manifest with the hash of listed (its bytes, unless edited).
+func addOutput(t *testing.T, dir, p, content, listed string) {
+	t.Helper()
+	abs := filepath.Join(dir, filepath.FromSlash(p))
+	require.NoError(t, os.MkdirAll(filepath.Dir(abs), 0o755))
+	require.NoError(t, os.WriteFile(abs, []byte(content), 0o644))
+	mf := filepath.Join(dir, "gen", ".manifest")
+	data, err := os.ReadFile(mf)
+	require.NoError(t, err)
+	var man gen.Manifest
+	require.NoError(t, json.Unmarshal(data, &man))
+	sum := sha256.Sum256([]byte(listed))
+	man.Files = append(man.Files, gen.ManifestEntry{Path: p, Target: "openapi", SHA256: hex.EncodeToString(sum[:])})
+	data, err = json.MarshalIndent(man, "", "  ")
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(mf, data, 0o644))
+}
+
+// A generated file is the project's only while it is as generated: listed
+// files outside gen/ go too, an edited one refuses the delete.
+func TestProjectDelete_GeneratedFiles(t *testing.T) {
+	ctx := context.Background()
+	t.Run("outside gen", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		addOutput(t, dir, "api/v1/openapi.yaml", "openapi: 3.1.0\n", "openapi: 3.1.0\n")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("keep\n"), 0o644))
+		res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		require.NoError(t, err)
+		assert.Contains(t, paths(res.Data.Files), "delete api/v1/openapi.yaml")
+		assert.Contains(t, res.Data.Dirs, "api")
+		assert.Contains(t, res.Data.Dirs, "api/v1")
+		assert.Equal(t, map[string]string{"README.md": "keep\n"}, relTree(t, dir))
+	})
+	t.Run("a directory with other files stays, and the dry run says so", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		addOutput(t, dir, "docs/api/openapi.yaml", "openapi: 3.1.0\n", "openapi: 3.1.0\n")
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "docs", "README.md"), []byte("keep\n"), 0o644))
+		dry, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
+		require.NoError(t, err)
+		assert.Contains(t, dry.Data.Dirs, "docs/api")
+		assert.NotContains(t, dry.Data.Dirs, "docs", "docs keeps its README")
+		res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout", Expect: dry.Data.Digest})
+		require.NoError(t, err)
+		assert.Equal(t, dry.Data.Dirs, res.Data.Dirs, "the dry run's directories are the real run's")
+		assert.Equal(t, map[string]string{"docs/README.md": "keep\n"}, relTree(t, dir))
+	})
+	for name, p := range map[string]string{"outside gen": "api/openapi.yaml", "in gen": "gen/extra.json"} {
+		t.Run("edited "+name, func(t *testing.T) {
+			dir, d := checkoutDeps(t, nil)
+			addOutput(t, dir, p, "edited\n", "as generated\n")
+			before := relTree(t, dir)
+			_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
+			require.Error(t, err)
+			assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
+			ps := contract.ProblemsOf(err)
+			require.Len(t, ps, 1)
+			assert.Equal(t, CodeChangedFiles, ps[0].Code)
+			assert.Equal(t, p, ps[0].Location)
+			assert.Contains(t, ps[0].Hint, "gen all")
+			_, err = ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+			assert.Equal(t, CodeChangedFiles, codeOf(err))
+			assert.Equal(t, before, relTree(t, dir), "nothing removed")
+		})
+	}
+	t.Run("a listed file through a link", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		outside := t.TempDir()
+		require.NoError(t, os.WriteFile(filepath.Join(outside, "openapi.yaml"), []byte("x\n"), 0o644))
+		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "api")))
+		addOutput(t, dir, "api/openapi.yaml", "x\n", "x\n")
+		_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		assert.Equal(t, CodeLinkedFiles, codeOf(err), "%v", contract.ProblemsOf(err))
+		got, err := os.ReadFile(filepath.Join(outside, "openapi.yaml"))
+		require.NoError(t, err)
+		assert.Equal(t, "x\n", string(got))
+	})
+}
+
+// The delete removes what its dry run listed, or nothing.
+func TestProjectDelete_Expect(t *testing.T) {
+	ctx := context.Background()
+	dir, d := checkoutDeps(t, nil)
+	dry, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
+	require.NoError(t, err)
+	require.NotEmpty(t, dry.Data.Digest)
+	again, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
+	require.NoError(t, err)
+	assert.Equal(t, dry.Data.Digest, again.Data.Digest, "the digest is stable")
+
+	g := filepath.Join(dir, "glossary.yaml")
+	data, err := os.ReadFile(g)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(g, append(data, []byte("# edited\n")...), 0o644))
+	before := relTree(t, dir)
+	_, err = ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout", Expect: dry.Data.Digest})
+	require.Error(t, err)
+	assert.Equal(t, CodeChangedSinceDryRun, codeOf(err))
+	assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
+	assert.Equal(t, before, relTree(t, dir), "nothing removed")
+
+	now, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
+	require.NoError(t, err)
+	assert.NotEqual(t, dry.Data.Digest, now.Data.Digest)
+	_, err = ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout", Expect: now.Data.Digest})
+	require.NoError(t, err)
+}
+
+// A delete that fails part way says what remains, keeps what a retry
+// needs to find the rest, and a retry finishes it.
+func TestProjectDelete_RetryAfterPartialFailure(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes files from a read-only directory")
+	}
+	ctx := context.Background()
+	reg := &memProjects{}
+	dir, d := checkoutDeps(t, reg)
+	_, _ = reg.Touch(dir, "Checkout")
+	objects := filepath.Join(dir, "contexts", "ordering", "objects")
+	require.NoError(t, os.Chmod(objects, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(objects, 0o755) })
+
+	_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+	require.Error(t, err)
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+	ps := contract.ProblemsOf(err)
+	require.NotEmpty(t, ps)
+	for _, p := range ps {
+		assert.Equal(t, CodeNotRemoved, p.Code)
+	}
+	assert.Contains(t, ps[len(ps)-1].Message, "contexts/ordering/context.yaml")
+	left := relTree(t, dir)
+	assert.Contains(t, left, model.ProjectFile, "domainforge.yaml goes last")
+	assert.Contains(t, left, "contexts/ordering/context.yaml", "kept while its objects remain")
+	assert.NotContains(t, left, "contexts/payments/context.yaml", "the other context went")
+	assert.NotContains(t, left, "gen/openapi.yaml", "generated files went first")
+	assert.Len(t, reg.entries, 1, "not forgotten until it completes")
+
+	require.NoError(t, os.Chmod(objects, 0o755))
+	res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+	require.NoError(t, err)
+	assert.True(t, res.Data.Forgotten)
+	assert.Empty(t, relTree(t, dir))
+}
+
+// A context left without its context.yaml (an older delete that failed
+// part way, or by hand) does not stop a delete; anything but the layout's
+// files there still does.
+func TestProjectDelete_OrphanedContext(t *testing.T) {
+	ctx := context.Background()
+	t.Run("finishes", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		require.NoError(t, os.Remove(filepath.Join(dir, "contexts", "ordering", "context.yaml")))
+		_, err := Validate().Run(ctx, d, EmptyIn{})
+		require.Error(t, err, "the project itself does not load")
+		_, err = ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		require.NoError(t, err)
+		assert.Empty(t, relTree(t, dir))
+	})
+	t.Run("foreign files still refuse", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		require.NoError(t, os.Remove(filepath.Join(dir, "contexts", "ordering", "context.yaml")))
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "contexts", "ordering", "objects", "notes.txt"), []byte("mine\n"), 0o644))
+		before := relTree(t, dir)
+		_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		assert.Equal(t, CodeForeignFiles, codeOf(err))
+		assert.Equal(t, before, relTree(t, dir))
+	})
+	t.Run("links still refuse", func(t *testing.T) {
+		dir, d := checkoutDeps(t, nil)
+		require.NoError(t, os.Remove(filepath.Join(dir, "contexts", "ordering", "context.yaml")))
+		outside := filepath.Join(t.TempDir(), "victim.yaml")
+		require.NoError(t, os.WriteFile(outside, []byte("name: V\n"), 0o644))
+		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "contexts", "ordering", "objects", "zz.yaml")))
+		_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+		require.Error(t, err)
+		_, err = os.Stat(outside)
+		assert.NoError(t, err)
+	})
+}
+
+// init --dry-run on a directory that does not exist lists what it would
+// write, like duplicate's dry run, and makes nothing.
+func TestInit_DryRunInAMissingDirectory(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new")
+	d := regDeps(t, dir, nil)
+	d.Files = func() (Files, error) {
+		return nil, contract.Fail(contract.ExitNotFound, "project.not_found", "cannot open "+dir, "")
+	}
+	res, err := Init().Run(context.Background(), d, InitIn{Name: "Shop", Template: "crud", DryRun: true})
+	require.NoError(t, err)
+	assert.True(t, res.Data.DryRun)
+	assert.Contains(t, paths(res.Data.Files), "create "+model.ProjectFile)
+	_, err = os.Stat(dir)
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+	_, err = Init().Run(context.Background(), d, InitIn{Name: "Shop"})
+	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err), "only a dry run")
 }

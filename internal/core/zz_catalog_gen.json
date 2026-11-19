@@ -788,7 +788,7 @@
       "command": "project duplicate",
       "usage": "domainforge project duplicate <source> <dest> [flags]",
       "tool": null,
-      "summary": "Copy a project's model into a new project with new identities (never its generated files)",
+      "summary": "Copy a project's model and generator settings into a new project with new identities (never its generated files)",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -806,7 +806,13 @@
           "name": "name",
           "property": "name",
           "type": "string",
-          "usage": "the copy's name (default: the source's name and Copy); its namespace is com.example.<name in kebab-case>"
+          "usage": "the copy's name (default: the source's name and Copy)"
+        },
+        {
+          "name": "namespace",
+          "property": "namespace",
+          "type": "string",
+          "usage": "the copy's reverse-DNS namespace (default: the source's; the copy's identities are new either way)"
         },
         {
           "name": "dry-run",
@@ -824,11 +830,15 @@
           },
           "dest": {
             "type": "string",
-            "description": "the directory for the copy: made if missing, and it must hold no project"
+            "description": "the directory for the copy: made if missing, and it must hold no project; not inside the source, nor the source inside it"
           },
           "name": {
             "type": "string",
-            "description": "the copy's name (default: the source's name and Copy); its namespace is com.example.\u003cname in kebab-case\u003e"
+            "description": "the copy's name (default: the source's name and Copy)"
+          },
+          "namespace": {
+            "type": "string",
+            "description": "the copy's reverse-DNS namespace (default: the source's; the copy's identities are new either way)"
           },
           "dry_run": {
             "type": "boolean",
@@ -865,6 +875,12 @@
           "usage": "the project's name, typed to confirm"
         },
         {
+          "name": "expect",
+          "property": "expect",
+          "type": "string",
+          "usage": "the digest a dry run reported: the delete refuses if the files to remove are no longer the ones it listed"
+        },
+        {
           "name": "dry-run",
           "property": "dry_run",
           "type": "bool",
@@ -887,6 +903,10 @@
           "confirm_name": {
             "type": "string",
             "description": "the project's name, typed to confirm"
+          },
+          "expect": {
+            "type": "string",
+            "description": "the digest a dry run reported: the delete refuses if the files to remove are no longer the ones it listed"
           },
           "dry_run": {
             "type": "boolean",
@@ -9253,6 +9273,10 @@
           },
           "description": "directories removed because they were left empty, or that would be"
         },
+        "digest": {
+          "type": "string",
+          "description": "a digest of the files and their contents; give it to expect so the delete removes exactly what the dry run listed"
+        },
         "forgotten": {
           "type": "boolean",
           "description": "it was removed from the list of projects"
@@ -9264,6 +9288,7 @@
         "dry_run",
         "files",
         "dirs",
+        "digest",
         "forgotten"
       ],
       "additionalProperties": false

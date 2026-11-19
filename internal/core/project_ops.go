@@ -98,7 +98,11 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 	}
 
 	files, err := needFiles(d)
-	if err != nil {
+	switch {
+	case err == nil:
+	case in.DryRun && contract.ExitCode(err) == contract.ExitNotFound:
+		files = noFiles{} // the directory does not exist yet: nothing in the way, and a dry run makes nothing
+	default:
 		return Result[InitOut]{}, err
 	}
 	switch existing, err := model.Load(files); {

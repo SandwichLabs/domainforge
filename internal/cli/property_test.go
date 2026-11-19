@@ -809,3 +809,10 @@ func listedFiles(t testing.TB, data json.RawMessage) []plannedFile {
 	walk(v)
 	return out
 }
+
+// outside reports whether path (relative to the sandbox) is the file the
+// fixture writes outside the project: the list of projects comes with its
+// lock file.
+func (fx fixture) outside(path string) bool {
+	return path == fx.writesOutside || (fx.writesOutside == registryFile && path == registryFile+".lock")
+}

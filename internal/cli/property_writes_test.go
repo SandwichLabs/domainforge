@@ -67,7 +67,7 @@ func TestProperty_DryRunEqualsTheRealRun(t *testing.T) {
 		if fx.writesOutside != "" {
 			require.Empty(t, planned)
 			for _, c := range actual {
-				assert.Equal(t, fx.writesOutside, c.path, "%s writes only %s", opName, fx.writesOutside)
+				assert.True(t, fx.outside(c.path), "%s writes only %s, not %s", opName, fx.writesOutside, c.path)
 			}
 			assert.Equal(t, comparable(t, inSandbox(real, decodeEnvelope(t, rr.stdout).Data)), comparable(t, inSandbox(dry, decodeEnvelope(t, rd.stdout).Data)),
 				"the dry run's data differs from the real run's (beyond dry_run)")

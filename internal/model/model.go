@@ -78,6 +78,9 @@ type Project struct {
 	// notes are findings from Load that are not errors (ignored files);
 	// Validate reports them.
 	notes []contract.Problem
+	// seed is domainforge.yaml as Plan renders it when there is none on
+	// disk (SeedProjectFile).
+	seed []byte
 }
 
 // GenTarget is one target's entry in domainforge.yaml's gen: section. The

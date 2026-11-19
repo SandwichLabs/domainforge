@@ -65,7 +65,14 @@ func Run(ctx context.Context, o Options, in io.Reader, out io.Writer) error {
 			}
 		}
 	}()
-	if _, err := p.Run(); err != nil && !errors.Is(err, tea.ErrProgramKilled) {
+	final, err := p.Run()
+	// The session opened last (Projects) holds its files and, when its
+	// configuration differed, a schema database of its own: release them
+	// once writes are done (under the executor's write lock).
+	if m, ok := final.(*Model); ok && m.close != nil {
+		m.exec.do(m.close)
+	}
+	if err != nil && !errors.Is(err, tea.ErrProgramKilled) {
 		return fmt.Errorf("run the TUI: %w", err)
 	}
 	return nil

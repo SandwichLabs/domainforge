@@ -264,3 +264,25 @@ func StripModelSections(current []byte) (rest []byte, err error) {
 	root.Content = kept
 	return encode(doc)
 }
+
+// GenSection is domainforge.yaml's gen: section alone, as a file of its
+// own (nil when there is none): what project duplicate seeds the copy's
+// domainforge.yaml with (SeedProjectFile).
+func GenSection(current []byte) ([]byte, error) {
+	doc, err := parseProjectFile(current)
+	if err != nil || len(doc.Content) == 0 {
+		return nil, err
+	}
+	root := doc.Content[0]
+	i := keyIndex(root, "gen")
+	if i < 0 {
+		return nil, nil
+	}
+	root.Content = []*yaml.Node{root.Content[i], root.Content[i+1]}
+	return encode(doc)
+}
+
+// SeedProjectFile makes Plan render domainforge.yaml on seed when the
+// directory has none: a new project that keeps another's settings (gen:),
+// in the same plan, so a dry run shows them.
+func (p *Project) SeedProjectFile(seed []byte) { p.seed = seed }

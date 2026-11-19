@@ -346,7 +346,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.ProjectDuplicateIn
 		cmd := &cobra.Command{
 			Use:         "duplicate <source> <dest>",
-			Short:       "Copy a project's model into a new project with new identities (never its generated files)",
+			Short:       "Copy a project's model and generator settings into a new project with new identities (never its generated files)",
 			Args:        usageArgs(cobra.ExactArgs(2)),
 			Annotations: map[string]string{"operation": "project.duplicate", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -355,7 +355,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.ProjectDuplicate(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Name, "name", "", "the copy's name (default: the source's name and Copy); its namespace is com.example.<name in kebab-case>")
+		cmd.Flags().StringVar(&in.Name, "name", "", "the copy's name (default: the source's name and Copy)")
+		cmd.Flags().StringVar(&in.Namespace, "namespace", "", "the copy's reverse-DNS namespace (default: the source's; the copy's identities are new either way)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the files the copy would write, without writing them")
 		group(root, "project").AddCommand(cmd)
 	}
@@ -372,6 +373,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.ConfirmName, "confirm-name", "", "the project's name, typed to confirm")
+		cmd.Flags().StringVar(&in.Expect, "expect", "", "the digest a dry run reported: the delete refuses if the files to remove are no longer the ones it listed")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "list the files it would remove, without removing them")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "confirm: the project's files are removed")
 		group(root, "project").AddCommand(cmd)

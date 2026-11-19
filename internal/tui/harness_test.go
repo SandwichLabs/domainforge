@@ -108,6 +108,7 @@ func newHarness(t *testing.T, project string, w, h int, opts ...opt) *harness {
 		},
 		Open: func(url string) error { hs.opened = append(hs.opened, url); return nil },
 		Now:  func() time.Time { return time.UnixMilli(1_790_000_000_000) },
+		Cwd:  "/work", // never made: a test that creates a project sets its own
 	}
 	for _, f := range opts {
 		f(&o)

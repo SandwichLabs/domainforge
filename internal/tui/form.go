@@ -290,7 +290,10 @@ type form struct {
 	err      string
 	busy     bool
 	hint     string
-	submit   func(m *Model, vals []string) tea.Cmd
+	// note, when set, is a line under the fields computed from their
+	// values (the new project's directory, resolved).
+	note   func(vals []string) string
+	submit func(m *Model, vals []string) tea.Cmd
 }
 
 func (f *form) field() *formField { return f.fields[f.cur] }
@@ -506,6 +509,11 @@ func (f *form) render(st styles, g glyphs, w int) []string {
 		}
 	}
 	lines = append(lines, f.checkLines(st, g, pad(lw+2), w-lw-2)...)
+	if f.note != nil {
+		if n := f.note(f.values()); n != "" {
+			lines = append(lines, pad(lw+2)+st.muted.Render(fit(oneLine(n), max(w-lw-2, 1), g.ellipsis)))
+		}
+	}
 	lines = append(lines, "")
 	if f.err != "" {
 		for i, l := range wrap(f.err, w-2) {

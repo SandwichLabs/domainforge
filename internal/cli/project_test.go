@@ -576,3 +576,32 @@ func TestProject_InitRejectsBadNamesAndVersions(t *testing.T) {
 		assert.Equal(t, contract.ExitUsage, r.code, "%q: %s", args, r.stdout)
 	}
 }
+
+// A duplicate whose write fails after its directory was made removes the
+// directories it made (and only those): here the new directory is made
+// read-only, so the write fails.
+func TestProject_DuplicateFailureRemovesMadeDirectories(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	src := copyExample(t)
+	base := t.TempDir()
+	require.NoError(t, os.Mkdir(filepath.Join(base, "kept"), 0o755))
+	dest := filepath.Join(base, "kept", "a", "b")
+	r := runWith(t, Options{
+		OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
+		MakeDir: func(dir string) error {
+			if err := os.MkdirAll(dir, 0o755); err != nil {
+				return err
+			}
+			return os.Chmod(dir, 0o555)
+		},
+		IDs: seededIDs(3),
+	}, "project", "duplicate", src, dest, "--project", src, "--json")
+	require.NotEqual(t, contract.ExitOK, r.code, r.stdout)
+	t.Cleanup(func() { _ = os.Chmod(dest, 0o755) })
+	_, err := os.Stat(filepath.Join(base, "kept", "a"))
+	assert.ErrorIs(t, err, fs.ErrNotExist, "the directories it made are gone")
+	_, err = os.Stat(filepath.Join(base, "kept"))
+	assert.NoError(t, err, "one that was there stays")
+}

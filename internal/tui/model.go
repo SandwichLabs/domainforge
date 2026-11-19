@@ -118,6 +118,9 @@ type Options struct {
 	Open func(url string) error
 	// Now is the clock for the search timings; nil is time.Now.
 	Now func() time.Time
+	// Cwd is the directory relative paths typed in Projects resolve
+	// against (where DomainForge was started); empty is the process's.
+	Cwd string
 	// Session opens the project in another directory (made first when
 	// create is set) for the Projects workspace: the Deps, directory and
 	// git seams of a session on it. nil: projects cannot be switched.
@@ -138,6 +141,10 @@ type Session struct {
 	ProjectFlag string
 	// Close releases the session's files; nil: nothing to release.
 	Close func()
+	// Discard removes the directories the factory made for it (create),
+	// deepest first and only while empty: for a new project whose init
+	// failed. Nil: none were made.
+	Discard func()
 }
 
 // readOnlyMsg explains an edit refused in an archived project.
@@ -322,6 +329,9 @@ func New(o Options) *Model {
 	if o.Now == nil {
 		o.Now = time.Now
 	}
+	if o.Cwd == "" {
+		o.Cwd, _ = os.Getwd()
+	}
 	if o.EditText == nil {
 		o.EditText = func(text string) (*exec.Cmd, func() (string, error), error) { return editTextCmd(o.Getenv, text) }
 	}
@@ -341,7 +351,7 @@ func New(o Options) *Model {
 	m.tickRaw = o.Tick
 	m.wrapTick()
 	m.pj = newProjWS()
-	m.pj.here = absDir(o.Dir)
+	m.pj.here = m.absDir(o.Dir)
 	if o.Workspace != "" {
 		m.ws = workspaceIndex(o.Workspace)
 	}

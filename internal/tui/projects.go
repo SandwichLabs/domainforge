@@ -4,6 +4,7 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"path/filepath"
 	"slices"
@@ -104,15 +105,34 @@ func newProjWS() projWS {
 	return projWS{shows: map[string]projShow{}, gits: map[string]projGit{}, logs: map[string]projLog{}}
 }
 
-// absDir is dir as the list keeps it: absolute and clean.
-func absDir(dir string) string {
+// absDir is dir as the list keeps it: ~ expanded, a relative path
+// resolved against where DomainForge was started (Options.Cwd), clean, and
+// canonical (Deps.RealPath: links resolved, so an alias of a listed
+// project is that project).
+func (m *Model) absDir(dir string) string {
 	if dir == "" {
 		return ""
 	}
-	if a, err := filepath.Abs(dir); err == nil {
-		return filepath.Clean(a)
+	if home := m.o.Getenv("HOME"); home != "" && (dir == "~" || strings.HasPrefix(dir, "~/")) {
+		dir = filepath.Join(home, dir[1:])
 	}
-	return filepath.Clean(dir)
+	if !filepath.IsAbs(dir) {
+		dir = filepath.Join(m.o.Cwd, dir)
+	}
+	dir = filepath.Clean(dir)
+	if m.o.Deps.RealPath != nil {
+		return m.o.Deps.RealPath(dir)
+	}
+	return dir
+}
+
+// pjListed is the listed entry for path, if any.
+func (m *Model) pjListed(path string) (core.ProjectInfo, bool) {
+	i := slices.IndexFunc(m.pj.list, func(e core.ProjectInfo) bool { return e.Path == path })
+	if i < 0 {
+		return core.ProjectInfo{}, false
+	}
+	return m.pj.list[i], true
 }
 
 // readOnly reports whether the session's project is archived: writes to
@@ -204,8 +224,11 @@ func (m *Model) pjRestore() {
 			pj.sel = ""
 		}
 	}
-	if e := slices.IndexFunc(pj.list, func(e core.ProjectInfo) bool { return e.Path == pj.here }); e >= 0 {
-		pj.hereArchived = pj.list[e].Archived
+	if e, ok := m.pjListed(pj.here); ok {
+		pj.hereArchived = e.Archived
+	} else if pj.listDone && !slices.ContainsFunc(pj.listProbs, func(p contract.Problem) bool { return p.Severity == contract.SeverityError }) {
+		// Not in the list (forgotten, or never there): nothing archives it.
+		pj.hereArchived = false
 	}
 }
 
@@ -415,13 +438,29 @@ func (m *Model) registerHere() tea.Cmd {
 			m.pjInvalidate()
 			return nil
 		},
+		fail: func(m *Model, _ []contract.Problem) (bool, tea.Cmd) { return true, m.learnArchived(m.o.Dir) }})
+}
+
+// learnArchived reads whether the project in dir is archived when it could
+// not be recorded as opened (a list a newer version wrote, a lock held
+// too long): project open as a dry run only reads the list, so an archived
+// project still opens read-only.
+func (m *Model) learnArchived(dir string) tea.Cmd {
+	in := core.ProjectRegIn{Dir: dir, DryRun: true}
+	return runOp(m, core.ProjectOpen(), in, opSpec[core.ProjectRegOut]{quiet: true, noReload: true,
+		then: func(m *Model, out core.ProjectRegOut) tea.Cmd {
+			if m.absDir(dir) == m.pj.here {
+				m.pj.hereArchived = out.Archived
+			}
+			return nil
+		},
 		fail: func(*Model, []contract.Problem) (bool, tea.Cmd) { return true, nil }})
 }
 
 // openProject switches the session to the project in dir; opening the
 // one the session is on only goes to Domain.
 func (m *Model) openProject(dir string) tea.Cmd {
-	if absDir(dir) == m.pj.here && m.snap.state != stateNoProject {
+	if m.absDir(dir) == m.pj.here && m.snap.state != stateNoProject {
 		m.ws = wsDomain
 		return nil
 	}
@@ -430,10 +469,20 @@ func (m *Model) openProject(dir string) tea.Cmd {
 	}
 	s, err := m.o.Session(dir, false)
 	if err != nil {
-		m.fail([]contract.Problem{{Code: "project.not_found", Severity: contract.SeverityError, Message: "cannot open " + dir + ": " + err.Error()}})
+		m.fail(sessionProblems(dir, err))
 		return nil
 	}
 	return m.switchTo(s, wsDomain)
+}
+
+// sessionProblems are why a session on dir could not open: its own
+// problems (an invalid project config), else one project.not_found.
+func sessionProblems(dir string, err error) []contract.Problem {
+	var ce *contract.Error
+	if errors.As(err, &ce) && len(ce.Problems) > 0 {
+		return ce.Problems
+	}
+	return []contract.Problem{{Code: "project.not_found", Severity: contract.SeverityError, Message: "cannot open " + dir + ": " + err.Error()}}
 }
 
 // switchTo rebuilds the model on session s, keeping what belongs to the
@@ -464,10 +513,10 @@ func (m *Model) switchTo(s Session, ws int) tea.Cmd {
 	fresh.keybuf = old.keybuf
 	fresh.epoch = old.epoch + 1
 	fresh.pj = old.pj
-	fresh.pj.here, fresh.pj.hereArchived = absDir(s.Dir), false
+	fresh.pj.here, fresh.pj.hereArchived = fresh.absDir(s.Dir), false
 	fresh.pj.showBusy, fresh.pj.gitBusy, fresh.pj.logBusy, fresh.pj.listBusy = "", "", "", false
 	fresh.pj.showStop = nil
-	fresh.pj.focus, fresh.pj.last, fresh.pj.sel = pjRecent, pjRecent, absDir(s.Dir) // back in Projects: on the open project
+	fresh.pj.focus, fresh.pj.last, fresh.pj.sel = pjRecent, pjRecent, fresh.pj.here // back in Projects: on the open project
 	fresh.started = true
 	fresh.ws = ws
 	fresh.close = s.Close
@@ -475,8 +524,8 @@ func (m *Model) switchTo(s Session, ws int) tea.Cmd {
 	m.wrapTick() // the timer wrapper must read this model's epoch, not fresh's
 	m.reloadW = true
 	m.pjInvalidate(m.pj.here)
-	if i := slices.IndexFunc(m.pj.list, func(e core.ProjectInfo) bool { return e.Path == m.pj.here }); i >= 0 {
-		m.pj.hereArchived = m.pj.list[i].Archived
+	if e, ok := m.pjListed(m.pj.here); ok {
+		m.pj.hereArchived = e.Archived
 	}
 	release := func() tea.Msg {
 		if oldClose != nil {
@@ -491,6 +540,15 @@ func (m *Model) switchTo(s Session, ws int) tea.Cmd {
 			then: func(m *Model, out core.ProjectRegOut) tea.Cmd {
 				m.pj.hereArchived = out.Archived
 				return nil
+			},
+			// A list that cannot be written (a newer version's, locked)
+			// is not the project's problem: say so, open it all the same.
+			fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
+				learn := m.learnArchived(m.o.Dir)
+				if len(ps) == 0 {
+					return true, learn
+				}
+				return true, tea.Batch(learn, m.say("The list of projects was not updated: "+ps[0].Message))
 			}}))
 	}
 	return tea.Batch(cmds...)
@@ -605,33 +663,52 @@ func (m *Model) pjOpen() tea.Cmd {
 	return m.openProject(e.Path)
 }
 
-// newProjectForm creates a project: name, directory (./spec by default,
-// relative to where DomainForge was started), template and schema.org
-// release; enter on the last field creates it and opens it.
+// newProjectForm creates a project: name, directory, template and
+// schema.org release; enter on the last field creates it and opens it.
+// The directory is shown absolute (~ for the home directory): the
+// session's own when it has no project, else spec/ where DomainForge was
+// started; a relative one typed resolves against where DomainForge was
+// started, and the line under the fields shows where it will be written.
 func (m *Model) newProjectForm(template string) *form {
 	tpl := choiceField("Template", core.Templates(), template)
-	dir := "./spec"
-	if m.snap.state == stateNoProject {
-		dir = "." // started where there is no project: create it here, as the landing always did
+	dir := filepath.Join(m.o.Cwd, "spec")
+	if m.snap.state == stateNoProject && m.pj.here != "" {
+		dir = m.pj.here // started where there is no project: create it here, as the landing always did
 	}
 	return &form{create: true, at: "project:new", title: "New project",
-		fields: []*formField{textField("Name", ""), textField("Directory", dir), tpl, textField("Schema.org", "")},
+		fields: []*formField{textField("Name", ""), textField("Directory", m.shortPath(dir)), tpl, textField("Schema.org", "")},
 		hint:   "schema.org empty: the installed database's release " + m.g.dot + " enter create and open " + m.g.dot + " esc cancel",
+		note: func(v []string) string {
+			if strings.TrimSpace(v[1]) == "" {
+				return "give the directory to create it in"
+			}
+			if at := m.shortPath(m.absDir(v[1])); at != strings.TrimSpace(v[1]) {
+				return "in " + at // what a relative or untidy path resolves to
+			}
+			return ""
+		},
 		submit: func(m *Model, v []string) tea.Cmd { return m.createProject(v[0], v[1], v[2], v[3]) }}
 }
 
-// createProject runs init in dir on a new session and, once it is
-// written, opens it.
+// createProject runs init in dir and, once it is written, opens it. dir
+// resolves like every directory typed here (absDir). Init is checked
+// first as a dry run, with no directory made; only then is the directory
+// made and the project written, and a write that fails removes the
+// directories made for it (Session.Discard).
 func (m *Model) createProject(name, dir, template, version string) tea.Cmd {
 	in := core.InitIn{Name: name, Template: template, SchemaorgVersion: version}
 	if template == "blank" {
 		in.Template = ""
 	}
-	if dir == "" || dir == "." || (m.o.Dir != "" && absDir(dir) == m.pj.here) {
+	if strings.TrimSpace(dir) == "" {
+		return m.formError("give the directory to create the project in")
+	}
+	abs := m.absDir(dir)
+	if abs == m.pj.here {
 		if m.snap.state != stateNoProject {
 			return m.formError("there is a project here already; give another directory")
 		}
-		// Here, the session's own directory: init it and stay.
+		// The session's own directory: init it and stay.
 		return runOp(m, core.Init(), in, opSpec[core.InitOut]{
 			then: func(m *Model, out core.InitOut) tea.Cmd {
 				m.closeForm()
@@ -645,20 +722,51 @@ func (m *Model) createProject(name, dir, template, version string) tea.Cmd {
 	if m.o.Session == nil {
 		return m.formError("creating a project in another directory is not available here")
 	}
-	s, err := m.o.Session(dir, true)
-	if err != nil {
-		return m.formError("cannot use " + dir + ": " + err.Error())
+	// The directory as it is: open it if it exists, else a dry run where
+	// nothing is there (init reads a missing directory as empty).
+	s, err := m.o.Session(abs, false)
+	exists := err == nil
+	if !exists {
+		d := m.o.Deps
+		d.ProjectDir = abs
+		d.Files = func() (core.Files, error) {
+			return nil, contract.Fail(contract.ExitNotFound, "project.not_found", abs+" does not exist yet", "")
+		}
+		s = Session{Deps: d, Dir: abs}
 	}
-	return runOp(m, core.Init(), in, opSpec[core.InitOut]{at: &s, noReload: true,
-		then: func(m *Model, out core.InitOut) tea.Cmd {
-			m.closeForm()
-			say := m.say(m.g.check + " Created project " + out.Name)
-			return tea.Batch(m.switchTo(s, wsDomain), say)
+	release := func(s Session, discard bool) {
+		if s.Close != nil {
+			s.Close()
+		}
+		if discard && s.Discard != nil {
+			s.Discard()
+		}
+	}
+	dry := in
+	dry.DryRun = true
+	return runOp(m, core.Init(), dry, opSpec[core.InitOut]{at: &s, quiet: true,
+		then: func(m *Model, _ core.InitOut) tea.Cmd {
+			at := s
+			if !exists {
+				made, err := m.o.Session(abs, true)
+				if err != nil {
+					return m.formError("cannot use " + m.shortPath(abs) + ": " + err.Error())
+				}
+				at = made
+			}
+			return runOp(m, core.Init(), in, opSpec[core.InitOut]{at: &at, noReload: true,
+				then: func(m *Model, out core.InitOut) tea.Cmd {
+					m.closeForm()
+					say := m.say(m.g.check + " Created project " + out.Name)
+					return tea.Batch(m.switchTo(at, wsDomain), say)
+				},
+				fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
+					release(at, !exists)
+					return formFail(m, ps)
+				}})
 		},
 		fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
-			if s.Close != nil {
-				s.Close()
-			}
+			release(s, false)
 			return formFail(m, ps)
 		}})
 }
@@ -676,17 +784,23 @@ func (m *Model) duplicateForm(e core.ProjectInfo) tea.Cmd {
 	if !e.Exists {
 		return m.say(oneLine(e.Path) + " no longer holds a project")
 	}
-	dest := e.Path + "-copy"
+	dest := m.shortPath(e.Path + "-copy")
 	m.form = &form{create: true, at: "project:duplicate", title: "Duplicate " + oneLine(e.Name),
 		fields: []*formField{textField("Destination", dest), textField("Name", e.Name+" Copy")},
-		hint:   "new identities; generated files are not copied " + m.g.dot + " enter duplicate " + m.g.dot + " esc cancel",
+		note: func(v []string) string {
+			if at := m.shortPath(m.absDir(v[0])); strings.TrimSpace(v[0]) != "" && at != strings.TrimSpace(v[0]) {
+				return "in " + at
+			}
+			return ""
+		},
+		hint: "new identities; generated files are not copied " + m.g.dot + " enter duplicate " + m.g.dot + " esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
-			in := core.ProjectDuplicateIn{Source: e.Path, Dest: v[0], Name: v[1]}
+			in := core.ProjectDuplicateIn{Source: e.Path, Dest: m.absDir(v[0]), Name: v[1]}
 			return runOp(m, core.ProjectDuplicate(), in, opSpec[core.ProjectDuplicateOut]{noReload: true,
 				then: func(m *Model, out core.ProjectDuplicateOut) tea.Cmd {
 					m.closeForm()
 					m.pjInvalidate()
-					m.pj.sel = absDir(out.Path)
+					m.pj.sel = m.absDir(out.Path)
 					return m.say(m.g.check + " Duplicated as " + out.Name + " " + m.g.dash + " o opens it")
 				}, fail: formFail})
 		}}
@@ -696,7 +810,7 @@ func (m *Model) duplicateForm(e core.ProjectInfo) tea.Cmd {
 // atProject is the session to run a write on project e: nil for the
 // session's own project (an ordinary write, undoable), else one on e.
 func (m *Model) atProject(e core.ProjectInfo) (*Session, error) {
-	if e.Path == m.pj.here {
+	if m.absDir(e.Path) == m.pj.here {
 		return nil, nil
 	}
 	if m.o.Session == nil {
@@ -712,7 +826,9 @@ func (m *Model) atProject(e core.ProjectInfo) (*Session, error) {
 // editProject runs project edit on e with in, then refreshes what shows
 // it.
 func (m *Model) editProject(e core.ProjectInfo, in core.ProjectEditIn, done string) tea.Cmd {
-	if e.Archived {
+	// Archived now, not when the form opened: the list may have changed
+	// since (a held a, another process).
+	if cur, ok := m.pjListed(m.absDir(e.Path)); ok && cur.Archived {
 		return m.formError("this project is archived, so it is read-only: a unarchives it")
 	}
 	at, err := m.atProject(e)
@@ -788,6 +904,22 @@ func (m *Model) settingsForm(e core.ProjectInfo) tea.Cmd {
 
 // archiveProject archives the project, or brings it back.
 func (m *Model) archiveProject(e core.ProjectInfo) tea.Cmd {
+	if _, ok := m.pjListed(e.Path); !ok && m.pj.listDone {
+		// The session's project, shown though the list lacks it (a list
+		// that could not be written, or forgotten): add it first, then
+		// archive it, one write after the other.
+		if !e.Exists {
+			return m.say(oneLine(e.Path) + " no longer holds a project")
+		}
+		open := core.ProjectRegIn{Dir: e.Path}
+		return runOp(m, core.ProjectOpen(), open, opSpec[core.ProjectRegOut]{noReload: true,
+			then: func(m *Model, out core.ProjectRegOut) tea.Cmd {
+				m.pj.list = append(m.pj.list, core.ProjectInfo{Path: e.Path, Name: out.Name, Archived: out.Archived, Exists: true})
+				m.pjInvalidate()
+				e.Archived = out.Archived
+				return m.archiveProject(e)
+			}})
+	}
 	in := core.ProjectRegIn{Dir: e.Path}
 	op, verb := core.ProjectArchive(), "Archived "
 	if e.Archived {
@@ -796,7 +928,7 @@ func (m *Model) archiveProject(e core.ProjectInfo) tea.Cmd {
 	return runOp(m, op, in, opSpec[core.ProjectRegOut]{noReload: true,
 		then: func(m *Model, out core.ProjectRegOut) tea.Cmd {
 			m.pjInvalidate()
-			if absDir(e.Path) == m.pj.here {
+			if m.absDir(e.Path) == m.pj.here {
 				m.pj.hereArchived = out.Archived
 			}
 			for i := range m.pj.list {
@@ -847,30 +979,76 @@ func (m *Model) deleteChoice(e core.ProjectInfo) tea.Cmd {
 }
 
 // deleteFilesStep runs project delete as a dry run for the file count,
-// then asks for the project's name.
+// then asks for the project's name. The delete passes the dry run's
+// digest (expect): if the files changed since, core refuses
+// (project.changed_since_dry_run) and the dry run runs again, so the form
+// shows the count of what would go now.
 func (m *Model) deleteFilesStep(e core.ProjectInfo) tea.Cmd {
+	return m.deleteDryRun(e, nil)
+}
+
+// deleteDryRun runs the dry run; with st, it refreshes that open form
+// (only the one it was for) instead of opening one.
+func (m *Model) deleteDryRun(e core.ProjectInfo, st *deleteState) tea.Cmd {
 	dry := core.ProjectDeleteIn{Dir: e.Path, DryRun: true}
 	return runOp(m, core.ProjectDelete(), dry, opSpec[core.ProjectDeleteOut]{quiet: true,
 		then: func(m *Model, out core.ProjectDeleteOut) tea.Cmd {
-			n := len(out.Files)
-			m.form = &form{create: true, at: "project:delete", title: fmt.Sprintf("Delete %d %s of %s: type its name", n, plurals(n, "file", "files"), oneLine(out.Name)),
+			if st != nil {
+				if !m.owned {
+					return nil // the form it was for is gone
+				}
+				st.out = out
+				m.form.title = st.title(m)
+				m.form.busy = false
+				m.form.err = fmt.Sprintf("the project's files changed since: it now removes %d %s; type its name again to delete them",
+					len(out.Files), plurals(len(out.Files), "file", "files"))
+				m.form.fields[0].in = newInput("")
+				return nil
+			}
+			st := &deleteState{out: out}
+			m.form = &form{create: true, at: "project:delete", title: st.title(m),
 				fields: []*formField{textField("Name", "")},
 				hint:   "other files in the directory stay " + m.g.dot + " enter delete " + m.g.dot + " esc cancel",
-				submit: func(m *Model, v []string) tea.Cmd {
-					if v[0] != out.Name {
-						return m.formError("type " + out.Name + " exactly to delete it, or esc to cancel")
-					}
-					in := core.ProjectDeleteIn{Dir: e.Path, Yes: true, ConfirmName: v[0]}
-					return runOp(m, core.ProjectDelete(), in, opSpec[core.ProjectDeleteOut]{
-						then: func(m *Model, out core.ProjectDeleteOut) tea.Cmd {
-							m.closeForm()
-							m.pjInvalidate(e.Path)
-							m.pj.list = slices.DeleteFunc(m.pj.list, func(x core.ProjectInfo) bool { return x.Path == e.Path })
-							m.pjRestore()
-							return m.say(fmt.Sprintf("%s Deleted %s: %d %s", m.g.check, out.Name, len(out.Files), plurals(len(out.Files), "file", "files")))
-						}, fail: formFail})
-				}}
+				submit: func(m *Model, v []string) tea.Cmd { return m.deleteFiles(e, st, v[0]) }}
 			return nil
+		},
+		fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
+			if st != nil {
+				return formFail(m, ps)
+			}
+			return false, nil
+		}})
+}
+
+// deleteState is what the delete form shows and passes: the dry run.
+type deleteState struct{ out core.ProjectDeleteOut }
+
+func (st *deleteState) title(m *Model) string {
+	n := len(st.out.Files)
+	return fmt.Sprintf("Delete %d %s of %s: type its name", n, plurals(n, "file", "files"), oneLine(st.out.Name))
+}
+
+// deleteFiles deletes the files the dry run listed (expect: its digest).
+func (m *Model) deleteFiles(e core.ProjectInfo, st *deleteState, typed string) tea.Cmd {
+	if typed != st.out.Name {
+		return m.formError("type " + st.out.Name + " exactly to delete it, or esc to cancel")
+	}
+	in := core.ProjectDeleteIn{Dir: e.Path, Yes: true, ConfirmName: typed, Expect: st.out.Digest}
+	return runOp(m, core.ProjectDelete(), in, opSpec[core.ProjectDeleteOut]{
+		then: func(m *Model, out core.ProjectDeleteOut) tea.Cmd {
+			m.closeForm()
+			m.pjInvalidate(e.Path)
+			m.pj.list = slices.DeleteFunc(m.pj.list, func(x core.ProjectInfo) bool { return x.Path == e.Path })
+			m.pjRestore()
+			return m.say(fmt.Sprintf("%s Deleted %s: %d %s", m.g.check, out.Name, len(out.Files), plurals(len(out.Files), "file", "files")))
+		},
+		fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
+			if m.owned && slices.ContainsFunc(ps, func(p contract.Problem) bool { return p.Code == core.CodeChangedSinceDryRun }) {
+				m.form.busy = true // until the new count arrives
+				return true, m.deleteDryRun(e, st)
+			}
+			m.pjInvalidate(e.Path) // a delete that failed part way changed the files
+			return formFail(m, ps)
 		}})
 }
 

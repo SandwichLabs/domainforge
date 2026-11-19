@@ -246,6 +246,9 @@ func render(p *Project, fsys fs.FS) ([]rendered, error) {
 	if err != nil {
 		return nil, err
 	}
+	if current == nil {
+		current = p.seed
+	}
 	pf, err := renderProjectFile(current, p)
 	if err != nil {
 		return nil, err

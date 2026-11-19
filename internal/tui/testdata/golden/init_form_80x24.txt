@@ -4,7 +4,7 @@
 │ No projects yet — n crea…││ New project                                      │
 │                          ││                                                  │
 │                          ││ Name        Shop                                 │
-│                          ││ Directory   .                                    │
+│                          ││ Directory   /work/new                            │
 │                          ││ Template    blank                                │
 │                          ││ Schema.org                                       │
 │                          ││                                                  │

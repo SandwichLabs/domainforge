@@ -365,10 +365,30 @@ func (m *Model) cliLine(op string, in any) string {
 	if err != nil {
 		return op
 	}
-	if m.o.ProjectFlag != "" {
+	if m.o.ProjectFlag != "" && !namesItsDir(op, in) {
 		args = append(args, "--project", m.o.ProjectFlag)
 	}
 	return cliform.Line(args)
+}
+
+// namesItsDir reports whether an operation's input names the directory
+// it acts on, so --project would add nothing: the list of projects' own
+// commands, and project show, duplicate and delete of a directory.
+func namesItsDir(op string, in any) bool {
+	if op == "project.list" {
+		return true // the list is the user's, not a project's
+	}
+	switch in := in.(type) {
+	case core.ProjectRegIn:
+		return in.Dir != ""
+	case core.ProjectShowIn:
+		return in.Dir != ""
+	case core.ProjectDeleteIn:
+		return in.Dir != ""
+	case core.ProjectDuplicateIn:
+		return true
+	}
+	return false
 }
 
 // logLine appends a command to the log; with coalesce, it replaces the

@@ -4,7 +4,7 @@
 │▸ Checkout · ~/shop             ✓ 2d ago││ New project                                                                │
 │  Rooms ~/rooms                 ✓ 2d ago││                                                                            │
 │  Old ~/old                     archived││ Name        Rooms                                                          │
-│                                        ││ Directory   ./spec                                                         │
+│                                        ││ Directory   ~/start/spec                                                   │
 │                                        ││ Template    blank                                                          │
 │                                        ││ Schema.org                                                                 │
 │                                        ││                                                                            │

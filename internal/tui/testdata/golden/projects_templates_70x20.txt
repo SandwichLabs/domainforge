@@ -4,7 +4,7 @@
 │ New project                                                        │
 │                                                                    │
 │ Name                                                               │
-│ Directory   .                                                      │
+│ Directory   ~/start                                                │
 │ Template    booking                                                │
 │ Schema.org                                                         │
 │                                                                    │

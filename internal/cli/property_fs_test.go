@@ -218,7 +218,7 @@ func TestProperty_ProjectInAGitRepository(t *testing.T) {
 		var got []string
 		for _, c := range filesOnly(before.diff(snapshot(t, s.root))) {
 			p, inProject := strings.CutPrefix(c.path, "proj/")
-			if fx.writesOutside != "" && c.path == fx.writesOutside {
+			if fx.writesOutside != "" && fx.outside(c.path) {
 				continue
 			}
 			assert.True(t, inProject, "a file outside the project changed: %s", c.path)

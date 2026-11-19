@@ -828,6 +828,7 @@ func argsProjectDuplicate(in core.ProjectDuplicateIn) []string {
 	b.arg(in.Source)
 	b.arg(in.Dest)
 	b.str("name", in.Name)
+	b.str("namespace", in.Namespace)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
@@ -837,6 +838,7 @@ func argsProjectDelete(in core.ProjectDeleteIn) []string {
 	b := builder{path: []string{"project", "delete"}}
 	b.arg(in.Dir)
 	b.str("confirm-name", in.ConfirmName)
+	b.str("expect", in.Expect)
 	b.boolean("dry-run", in.DryRun)
 	b.boolean("yes", in.Yes)
 	return b.done()

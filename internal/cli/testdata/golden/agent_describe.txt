@@ -20,7 +20,7 @@ project edit             -                 Change the project's name, namespace 
 project archive          -                 Archive a project in the list of projects: kept, dimmed and opened read-only in the TUI (reversible)
 project unarchive        -                 Bring an archived project back to the list's active projects
 project forget           -                 Remove a project from the list of projects; its files stay
-project duplicate        -                 Copy a project's model into a new project with new identities (never its generated files)
+project duplicate        -                 Copy a project's model and generator settings into a new project with new identities (never its generated files)
 project delete           -                 Delete a project's files (the model files, and the generated files its manifest lists), only if nothing else is among them
 context add              -                 Add a bounded context
 context list             -                 List the bounded contexts

@@ -42,6 +42,9 @@ type Options struct {
 	// created elsewhere (project duplicate, the TUI's new project). Nil
 	// means directories are never made: the target must exist.
 	MakeDir func(dir string) error
+	// RealPath is a directory's canonical name (core.Deps.RealPath): links
+	// resolved natively; nil is a lexical clean.
+	RealPath func(dir string) string
 	// Projects builds the list of known projects (the data directory's
 	// projects.json natively); nil means there is none (the browser, and
 	// tests that do not set one).
@@ -214,7 +217,7 @@ func (a *app) setup(cmd *cobra.Command) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
-	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir}
+	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath}
 	if store != nil {
 		a.deps.Config = store
 	}
@@ -232,15 +235,8 @@ func (a *app) setup(cmd *cobra.Command) error {
 	if a.opts.Projects != nil {
 		a.deps.Projects = a.opts.Projects(env)
 	}
-	if open := a.opts.OpenFiles; open != nil {
-		a.deps.OpenFiles = func(dir string, create bool) (core.Files, error) {
-			if create && a.opts.MakeDir != nil {
-				if err := a.opts.MakeDir(dir); err != nil {
-					return nil, fmt.Errorf("make the directory: %w", err)
-				}
-			}
-			return open(dir)
-		}
+	if a.opts.OpenFiles != nil {
+		a.deps.OpenFiles = a.openFiles
 	}
 	if a.opts.OpenFiles != nil {
 		a.deps.Files = sync.OnceValues(func() (core.Files, error) {
@@ -256,6 +252,25 @@ func (a *app) setup(cmd *cobra.Command) error {
 	}
 	log.Debug("configured", "command", cmd.CommandPath(), "output", cfg.Output)
 	return nil
+}
+
+// openFiles is core.Deps.OpenFiles: the files of dir, made first with
+// create; the directories made are removed again on a failed write
+// (madeFiles, core.DirMaker).
+func (a *app) openFiles(dir string, create bool) (core.Files, error) {
+	if !create || a.opts.MakeDir == nil {
+		return a.opts.OpenFiles(dir)
+	}
+	made, err := makeDir(a.opts.MakeDir, dir)
+	if err != nil {
+		return nil, fmt.Errorf("make the directory: %w", err)
+	}
+	files, err := a.opts.OpenFiles(dir)
+	if err != nil {
+		removeMade(made)
+		return nil, err
+	}
+	return madeFiles{Files: files, made: made}, nil
 }
 
 // usageArgs makes an argument validator's errors usage errors (exit 2).

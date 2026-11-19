@@ -7,6 +7,7 @@ import (
 	"errors"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strconv"
 	"strings"
 	"testing"
@@ -16,6 +17,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/projects"
@@ -30,6 +32,9 @@ type pjWorld struct {
 	t    *testing.T
 	root string
 	reg  *projects.Registry
+	// mkdir, when set, makes a new project's directory instead of
+	// OpenFiles (a test that makes it unwritable).
+	mkdir func(dir string) error
 }
 
 func (w *pjWorld) dir(name string) string { return filepath.Join(w.root, name) }
@@ -60,6 +65,45 @@ func newPJWorld(t *testing.T) *pjWorld {
 	_, _, err = w.reg.Update(w.dir("old"), func(e *core.ProjectEntry) { e.Archived = true })
 	require.NoError(t, err)
 	return w
+}
+
+// sessions is the world's Options.Session: base's seams on d, made first
+// with create (Discard removes what was made, deepest first).
+func (w *pjWorld) sessions(base core.Deps, git func(context.Context) (GitInfo, bool)) func(d string, create bool) (Session, error) {
+	return func(d string, create bool) (Session, error) {
+		var made []string // what create makes, deepest first, for Discard
+		if create {
+			for cur := d; ; cur = filepath.Dir(cur) {
+				if _, err := os.Lstat(cur); err == nil || cur == filepath.Dir(cur) {
+					break
+				}
+				made = append(made, cur)
+			}
+			if w.mkdir != nil {
+				if err := w.mkdir(d); err != nil {
+					return Session{}, err
+				}
+			}
+		}
+		files, err := base.OpenFiles(d, create)
+		if err != nil {
+			return Session{}, err
+		}
+		dd := base
+		dd.Files = func() (core.Files, error) { return files, nil }
+		dd.ProjectDir = d
+		return Session{Deps: dd, Dir: d, Git: git, ProjectFlag: d, Close: func() {
+			if c, ok := files.(*store.OSFiles); ok {
+				_ = c.Close()
+			}
+		}, Discard: func() {
+			for _, m := range made {
+				if os.Remove(m) != nil {
+					return
+				}
+			}
+		}}, nil
+	}
 }
 
 // git is the fake git of the world: shop is a repository with history,
@@ -98,25 +142,18 @@ func (w *pjWorld) at(dir string) opt {
 			}
 			return store.Open(d)
 		}
-		session := func(d string, create bool) (Session, error) {
-			files, err := base.OpenFiles(d, create)
-			if err != nil {
-				return Session{}, err
-			}
-			dd := base
-			dd.Files = func() (core.Files, error) { return files, nil }
-			dd.ProjectDir = d
-			return Session{Deps: dd, Dir: d, Git: o.Git, Close: func() {
-				if c, ok := files.(*store.OSFiles); ok {
-					_ = c.Close()
-				}
-			}}, nil
+		base.RealPath = func(d string) string {
+			c, err := projects.Canon(d)
+			require.NoError(w.t, err)
+			return c
 		}
+		session := w.sessions(base, o.Git)
 		first, err := session(dir, false)
 		require.NoError(w.t, err)
 		o.Deps = first.Deps
 		o.Session = session
 		o.GitIn = w.git
+		o.Cwd = w.dir("start")
 		o.Getenv = func(k string) string {
 			if k == "HOME" {
 				return w.root
@@ -239,8 +276,13 @@ func TestProjects_ASCII(t *testing.T) {
 			w := newPJWorld(t)
 			h := w.harness(tc.start, tc.w, tc.h, append(tc.opts, withTheme(ThemeDark, GlyphsASCII))...)
 			tc.drive(w, h)
-			for i, r := range h.frame() {
-				require.False(t, r > 0x7e || (r < 0x20 && r != '\n'), "non-ASCII %q at %d in:\n%s", r, i, h.frame())
+			// One frame, checked rune by rune: a message argument is
+			// evaluated on every call, so it must not render again.
+			f := h.frame()
+			for i, r := range f {
+				if r > 0x7e || (r < 0x20 && r != '\n') {
+					t.Fatalf("non-ASCII %q at %d in:\n%s", r, i, f)
+				}
 			}
 		})
 	}
@@ -510,7 +552,8 @@ func TestProjects_DeleteBothPaths(t *testing.T) {
 	require.NoError(t, err)
 	assert.Empty(t, entries, "the project's files are gone")
 	assert.NotContains(t, strings.Join(w.listed(), "\n"), "Old")
-	assert.Equal(t, "domainforge project delete "+w.dir("old")+" --confirm-name Old --yes", h.lastLog())
+	assert.Regexp(t, "^domainforge project delete "+regexp.QuoteMeta(w.dir("old"))+" --confirm-name Old --expect [0-9a-f]{16} --yes$", h.lastLog(),
+		"the delete names the dry run it confirms")
 
 	// x removes from the list at once.
 	h.toRecent(w.dir("shop"))
@@ -609,4 +652,271 @@ func TestProjects_WritesHoldInput(t *testing.T) {
 		_, err = os.Stat(filepath.Join(w.dir("rooms"), model.ProjectFile))
 		assert.ErrorIs(t, err, os.ErrNotExist)
 	})
+}
+
+// logLines is the command log.
+func (h *harness) logLines() []string {
+	var out []string
+	for _, l := range h.m.log {
+		out = append(out, l.line)
+	}
+	return out
+}
+
+// Forgetting the archived project the session is on lifts read-only; a
+// on the session's project when the list lacks it adds it first, then
+// archives it, with no core error.
+func TestProjects_ForgetArchivedSessionProject(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("old", 120, 36)
+	require.True(t, h.m.readOnly(), "old is archived")
+	h.press("g", "p")
+	h.toRecent(w.dir("old"))
+	h.press("x")
+	assert.NotContains(t, strings.Join(w.listed(), "\n"), "old Old")
+	assert.False(t, h.m.readOnly(), "a project no list archives is not read-only")
+
+	h.toRecent(w.dir("old")) // still shown: the session's project
+	h.press("a")
+	assert.False(t, h.m.opFailed, "no error: %v", h.m.opProbs)
+	assert.Contains(t, w.listed(), "old Old (archived)")
+	assert.True(t, h.m.readOnly())
+	assert.Equal(t, []string{"domainforge project open " + w.dir("old"), "domainforge project archive " + w.dir("old")},
+		h.logLines()[len(h.logLines())-2:])
+}
+
+// A relative directory for a new project resolves against where
+// DomainForge started, like every other; . is that directory, not the
+// session's; the form shows the path and the log names it.
+func TestProjects_NewProjectDirectoryResolves(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p", "n")
+	require.NotNil(t, h.m.form)
+	assert.Equal(t, "~/start/spec", h.m.form.fields[1].value(), "absolute, ~ for home")
+	h.typ("Two")
+	h.press("tab", "ctrl+u")
+	h.typ("../two")
+	assert.Contains(t, h.frame(), "in ~/two", "where it will be written")
+	h.press("enter", "enter", "enter")
+	require.Nil(t, h.m.form, "%v %v", h.m.opProbs, h.m.form)
+	assert.Equal(t, w.dir("two"), h.m.o.Dir)
+	assert.Contains(t, h.logLines(), "domainforge init Two --project "+w.dir("two"))
+
+	h.press("g", "p", "n")
+	h.typ("Three")
+	h.press("tab", "ctrl+u")
+	h.typ(".")
+	h.press("enter", "enter", "enter")
+	assert.Equal(t, w.dir("start"), h.m.o.Dir, ". is where DomainForge started, not the session's directory")
+}
+
+// A new project that fails leaves no directory: a bad name is caught by
+// the dry run before any is made, and a write that fails after (an
+// unwritable directory) removes the ones made for it.
+func TestProjects_FailedCreateLeavesNoDirectories(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p", "n")
+	h.typ("Bad")
+	h.press("tab", "ctrl+u")
+	h.typ(w.dir("a/b/c"))
+	h.press("enter", "enter")
+	h.typ("not-a-release")
+	h.press("enter")
+	require.NotNil(t, h.m.form)
+	assert.Contains(t, h.m.form.err, "not a schema.org release")
+	_, err := os.Stat(w.dir("a"))
+	assert.ErrorIs(t, err, os.ErrNotExist, "the dry run made nothing")
+	h.press("esc")
+
+	if os.Geteuid() == 0 {
+		t.Skip("root writes into a read-only directory")
+	}
+	w.mkdir = func(d string) error {
+		if err := os.MkdirAll(d, 0o755); err != nil {
+			return err
+		}
+		return os.Chmod(d, 0o555)
+	}
+	t.Cleanup(func() { _ = os.Chmod(w.dir("a/b/c"), 0o755) })
+	h.press("n")
+	h.typ("Good")
+	h.press("tab", "ctrl+u")
+	h.typ(w.dir("a/b/c"))
+	h.press("enter", "enter", "enter")
+	require.NotNil(t, h.m.form, "the write failed")
+	assert.NotEmpty(t, h.m.form.err)
+	_, err = os.Stat(w.dir("a"))
+	assert.ErrorIs(t, err, os.ErrNotExist, "the directories made for it are gone")
+	assert.Equal(t, w.dir("shop"), h.m.o.Dir, "still on shop")
+}
+
+// Settings and rename check the archived state when submitted, not when
+// the form opened.
+func TestProjects_EditChecksArchivedAtSubmit(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p")
+	h.toRecent(w.dir("rooms"))
+	h.press("r")
+	require.NotNil(t, h.m.form)
+	// rooms is archived meanwhile (another process; the list reloads).
+	_, _, err := w.reg.Update(w.dir("rooms"), func(e *core.ProjectEntry) { e.Archived = true })
+	require.NoError(t, err)
+	for i := range h.m.pj.list {
+		if h.m.pj.list[i].Path == w.dir("rooms") {
+			h.m.pj.list[i].Archived = true
+		}
+	}
+	before, err := os.ReadFile(filepath.Join(w.dir("rooms"), model.ProjectFile))
+	require.NoError(t, err)
+	h.press("ctrl+u")
+	h.typ("Halls")
+	h.press("enter")
+	require.NotNil(t, h.m.form)
+	assert.Contains(t, h.m.form.err, "archived")
+	after, err := os.ReadFile(filepath.Join(w.dir("rooms"), model.ProjectFile))
+	require.NoError(t, err)
+	assert.Equal(t, string(before), string(after))
+}
+
+// After a switch, the list's commands name their directory and nothing
+// else: no --project for the session's project.
+func TestProjects_ListCommandsLogNoProjectFlag(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("start", 120, 36)
+	h.toRecent(w.dir("rooms"))
+	h.press("o")
+	require.Equal(t, w.dir("rooms"), h.m.o.Dir)
+	require.NotEmpty(t, h.m.o.ProjectFlag)
+	h.press("g", "p")
+	h.toRecent(w.dir("rooms"))
+	h.press("a")
+	assert.Equal(t, "domainforge project archive "+w.dir("rooms"), h.lastLog())
+	h.press("a")
+	assert.Equal(t, "domainforge project unarchive "+w.dir("rooms"), h.lastLog())
+}
+
+// A link to an archived project is that project: it opens read-only.
+func TestProjects_AliasOfAnArchivedProjectIsReadOnly(t *testing.T) {
+	w := newPJWorld(t)
+	alias := filepath.Join(w.root, "alias")
+	require.NoError(t, os.Symlink(w.dir("old"), alias))
+	h := newHarness(t, "", 120, 36, w.at(alias))
+	assert.Equal(t, w.dir("old"), h.m.pj.here)
+	assert.True(t, h.m.readOnly())
+	h.press("g", "d", "1", "n")
+	h.typ("Shipping")
+	h.press("enter", "enter")
+	_, err := os.Stat(filepath.Join(w.dir("old"), "contexts", "shipping"))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// The delete removes what its dry run counted: files that change in
+// between refuse it, the count is read again, and the form says so; a
+// second confirmation deletes.
+func TestProjects_DeleteRefusesAStaleCount(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p")
+	h.toRecent(w.dir("rooms"))
+	h.press("d", "tab", "tab", "enter")
+	require.NotNil(t, h.m.form)
+	title := h.m.form.title
+	formID := h.m.form.id
+	// The project gains a file after the dry run (another process adds an
+	// object), so the count it showed is stale.
+	ctxs, err := os.ReadDir(filepath.Join(w.dir("rooms"), "contexts"))
+	require.NoError(t, err)
+	require.NotEmpty(t, ctxs)
+	extra := filepath.Join(w.dir("rooms"), "contexts", ctxs[0].Name(), "objects", "extra.yaml")
+	require.NoError(t, os.WriteFile(extra, []byte("name: Extra\nkind: value_object\n"), 0o644))
+	h.typ("Rooms")
+	h.hold()
+	h.press("enter")
+	h.press("x") // typed while the delete runs: lands in the form after
+	h.release()
+	require.NotNil(t, h.m.form, "refused: the form stays")
+	assert.Equal(t, formID, h.m.form.id)
+	assert.Contains(t, h.m.form.err, "changed since")
+	n := func(title string) int {
+		f := strings.Fields(title)
+		require.GreaterOrEqual(t, len(f), 2)
+		v, err := strconv.Atoi(f[1])
+		require.NoError(t, err, title)
+		return v
+	}
+	assert.Equal(t, n(title)+1, n(h.m.form.title), "the form counts the files as they are now")
+	_, err = os.Stat(filepath.Join(w.dir("rooms"), model.ProjectFile))
+	require.NoError(t, err, "nothing deleted")
+	assert.False(t, h.m.form.busy)
+	h.press("ctrl+u")
+	h.typ("Rooms")
+	h.press("enter")
+	assert.Nil(t, h.m.form)
+	_, err = os.Stat(filepath.Join(w.dir("rooms"), model.ProjectFile))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+	_, err = os.Stat(extra)
+	assert.ErrorIs(t, err, os.ErrNotExist, "the file counted the second time went too")
+}
+
+// a on the session's project when the list lacks it is two writes, open
+// then archive: keys typed meanwhile wait for both and land after.
+func TestProjects_ArchiveUnlistedHoldsKeys(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("rooms", 120, 36)
+	h.press("g", "p")
+	h.toRecent(w.dir("rooms"))
+	h.press("x") // forget it: the row stays, the session's project
+	require.NotContains(t, w.listed(), "rooms Rooms")
+	h.toRecent(w.dir("rooms"))
+	h.hold()
+	h.press("a")
+	h.press("j")
+	assert.False(t, h.m.readOnly(), "nothing archived yet")
+	h.release()
+	assert.Contains(t, w.listed(), "rooms Rooms (archived)")
+	assert.True(t, h.m.readOnly())
+	e := h.m.pjProject()
+	require.NotNil(t, e)
+	assert.NotEqual(t, w.dir("rooms"), e.Path, "the held j moved off the archived row after both writes")
+}
+
+// An archived project opens read-only even when the list cannot be
+// written (a newer version's): the archived state is read, not written.
+func TestProjects_ArchivedWithANewerList(t *testing.T) {
+	w := newPJWorld(t)
+	data, err := os.ReadFile(w.reg.Path())
+	require.NoError(t, err)
+	require.Contains(t, string(data), `"version": 1`)
+	require.NoError(t, os.WriteFile(w.reg.Path(), []byte(strings.Replace(string(data), `"version": 1`, `"version": 2`, 1)), 0o600))
+	h := w.harness("old", 120, 36)
+	assert.True(t, h.m.readOnly())
+	h.press("g", "d", "1", "n")
+	h.typ("Shipping")
+	h.press("enter", "enter")
+	_, err = os.Stat(filepath.Join(w.dir("old"), "contexts", "shipping"))
+	assert.ErrorIs(t, err, os.ErrNotExist)
+}
+
+// A project whose session does not open says why in its own words (an
+// invalid project config), not "not found".
+func TestProjects_SessionErrorShowsItsProblems(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36, func(o *Options) {
+		inner := o.Session
+		o.Session = func(d string, create bool) (Session, error) {
+			if d == w.dir("rooms") {
+				return Session{}, contract.Fail(contract.ExitUsage, "config.invalid", "embed.url cannot be set in a project file", "")
+			}
+			return inner(d, create)
+		}
+	})
+	h.press("g", "p")
+	h.toRecent(w.dir("rooms"))
+	h.press("o")
+	assert.Equal(t, w.dir("shop"), h.m.o.Dir, "still on shop")
+	require.NotEmpty(t, h.m.opProbs)
+	assert.Equal(t, "config.invalid", h.m.opProbs[0].Code)
 }

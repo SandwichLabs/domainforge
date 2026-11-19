@@ -53,6 +53,11 @@ type Deps struct {
 	// Projects is the user's list of known projects; nil where there is
 	// none (the browser).
 	Projects Projects
+	// RealPath is a directory's canonical name: absolute, clean and with
+	// symbolic links resolved (a missing tail kept as given), so two names
+	// of one directory compare equal. Nil is a lexical clean (the browser,
+	// and tests that do not set it).
+	RealPath func(dir string) string
 	// Config reads the resolved settings and writes the user config file
 	// (the config commands). It is nil where there are no config files
 	// (the browser).
