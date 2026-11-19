@@ -32,7 +32,15 @@ type domainTrace struct {
 // older dry run showed and t never traces a stale line.
 func (m *Model) genWait(msg tea.Msg) bool {
 	k, ok := msg.(tea.KeyPressMsg)
-	if !ok || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone || m.snap.state != stateReady || m.genCurrent() {
+	if !ok || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone || m.snap.state != stateReady {
+		return false
+	}
+	if m.setsTargets(k) {
+		// Settings and [1]'s space act on the targets shown: they wait for
+		// the current snapshot's, not for the dry run.
+		return !m.targetsCurrent()
+	}
+	if m.genCurrent() {
 		return false
 	}
 	switch k.String() {

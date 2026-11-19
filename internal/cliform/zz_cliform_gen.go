@@ -595,6 +595,18 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.GenToggleIn, not %T", op, in)
 		}
 		return argsGenDisable(v), nil
+	case "gen.set":
+		v, ok := in.(core.GenSetIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.GenSetIn, not %T", op, in)
+		}
+		return argsGenSet(v), nil
+	case "gen.unset":
+		v, ok := in.(core.GenUnsetIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.GenUnsetIn, not %T", op, in)
+		}
+		return argsGenUnset(v), nil
 	case "gen.locate":
 		v, ok := in.(core.GenLocateIn)
 		if !ok {
@@ -1673,6 +1685,25 @@ func argsGenEnable(in core.GenToggleIn) []string {
 func argsGenDisable(in core.GenToggleIn) []string {
 	b := builder{path: []string{"gen", "disable"}}
 	b.arg(in.Target)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsGenSet renders a gen.set input.
+func argsGenSet(in core.GenSetIn) []string {
+	b := builder{path: []string{"gen", "set"}}
+	b.arg(in.Target)
+	b.arg(in.Key)
+	b.arg(in.Value)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsGenUnset renders a gen.unset input.
+func argsGenUnset(in core.GenUnsetIn) []string {
+	b := builder{path: []string{"gen", "unset"}}
+	b.arg(in.Target)
+	b.arg(in.Key)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }

@@ -37,6 +37,7 @@ import (
 // and Generate runs it again when shown. Writing (w) is gen all (or gen
 // <target> after x), a write like any other: runOp, the busy rule. A
 // post-generate hook (H) is not configurable yet: gen: has no hook key.
+// The Settings tab edits the targets' settings (gensettings.go).
 
 // Generate panels.
 const (
@@ -105,6 +106,15 @@ type genWS struct {
 	side             bool
 	lintRow          int
 	want             *genWant // a jump to Preview that waits for the dry run
+	setKey           string   // the Settings tab's row, by key (gensettings.go)
+	setTarget        string   // the target the Settings tab shows (followTarget)
+	setHits          []setHit // the Settings rows drawn: where, for the mouse
+}
+
+// setHit is a Settings row as drawn: its line in the main pane and key.
+type setHit struct {
+	y   int
+	key string
 }
 
 // genWant is a line of a generated file to show (Domain's Trace tab).
@@ -229,11 +239,14 @@ func (m *Model) loadTargets() tea.Cmd {
 		gw.targetsBusy, gw.targetsSnap = false, snap
 		if err != nil {
 			gw.targets, gw.targetsErr = nil, contract.ProblemsOf(err)
-			return nil
+			return m.replay()
 		}
 		gw.targets, gw.targetsErr, gw.generated = res.Data.Targets, nil, res.Data.Generated
 		gw.tCur = min(gw.tCur, max(len(gw.targets)-1, 0))
-		return nil
+		if gw.setTarget == "" {
+			m.followTarget() // pinned: a run landing later does not retarget Settings
+		}
+		return m.replay() // keys on the targets waited for them (genWait)
 	})
 }
 
@@ -556,6 +569,11 @@ func (m *Model) generateKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.snap.state != stateReady {
 		return nil
 	}
+	if m.inSettings() {
+		if cmd, ok := m.settingsKey(k); ok {
+			return cmd
+		}
+	}
 	if cmd, ok := m.genNavKey(k); ok {
 		return cmd
 	}
@@ -713,6 +731,7 @@ func (m *Model) genSetTab(t int) {
 	}
 	gw.tab = t
 	m.clampGenRow()
+	m.followTarget()
 }
 
 // genMove moves the cursor of the focused panel, or of the main pane.
@@ -722,12 +741,14 @@ func (m *Model) genMove(d int) tea.Cmd {
 	switch gw.focus {
 	case gTargets:
 		gw.tCur = clamp(gw.tCur+d, len(gw.targets))
+		m.followTarget()
 	case gOutputs:
 		files := m.genFiles()
 		gw.oCur = clamp(gw.oCur+d, len(files))
 		if gw.oCur < len(files) && files[gw.oCur].Path != gw.outSel {
 			gw.outSel, gw.row, gw.off = files[gw.oCur].Path, 0, 0
 		}
+		m.followTarget()
 	case gHistory:
 		gw.hCur = clamp(gw.hCur+d, len(gw.history))
 	case focusMain:
@@ -739,7 +760,9 @@ func (m *Model) genMove(d int) tea.Cmd {
 		case tabLint:
 			gw.lintRow = clamp(gw.lintRow+d, len(m.lintProblems()))
 		case tabSettings:
-			gw.off = max(gw.off+d, 0)
+			if _, rows, i := m.setCur(); len(rows) > 0 {
+				gw.setKey = rows[min(max(i+d, 0), len(rows)-1)].key
+			}
 		default:
 			gw.row += d
 			m.clampGenRow()
@@ -789,19 +812,7 @@ func (m *Model) toggleTarget() tea.Cmd {
 	if t == nil {
 		return nil
 	}
-	name := t.Name
-	spec := opSpec[core.EditOut]{then: func(m *Model, _ core.EditOut) tea.Cmd {
-		m.gw.targetsSnap = -1
-		state := "enabled"
-		if t.Enabled {
-			state = "disabled"
-		}
-		return m.say(m.g.check + " " + name + " " + state + " in domainforge.yaml")
-	}}
-	if t.Enabled {
-		return runOp(m, core.GenDisable(), core.GenToggleIn{Target: name}, spec)
-	}
-	return runOp(m, core.GenEnable(), core.GenToggleIn{Target: name}, spec)
+	return m.toggleTargetNamed(t.Name, t.Enabled)
 }
 
 // genWrite writes what the dry run showed: gen all, or gen <target> after

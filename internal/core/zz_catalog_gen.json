@@ -5596,6 +5596,115 @@
       "output_type": "EditOut"
     },
     {
+      "name": "gen.set",
+      "command": "gen set",
+      "usage": "domainforge gen set <target> <key> <value> [flags]",
+      "tool": null,
+      "summary": "Set a target's output or setting (gen.<target>.output or .settings.<key> in domainforge.yaml)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "target",
+          "property": "target"
+        },
+        {
+          "name": "key",
+          "property": "key"
+        },
+        {
+          "name": "value",
+          "property": "value"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the change to domainforge.yaml without writing it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "the target: openapi or jsonschema"
+          },
+          "key": {
+            "type": "string",
+            "description": "the setting: output, or one of the target's settings (gen targets lists them)"
+          },
+          "value": {
+            "type": "string",
+            "description": "its value: true or false for a yes/no setting, one of the listed values for a choice"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the change to domainforge.yaml without writing it"
+          }
+        },
+        "required": [
+          "target",
+          "key",
+          "value"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "gen.unset",
+      "command": "gen unset",
+      "usage": "domainforge gen unset <target> <key> [flags]",
+      "tool": null,
+      "summary": "Return a target's output or setting to its default (remove it from domainforge.yaml)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "target",
+          "property": "target"
+        },
+        {
+          "name": "key",
+          "property": "key"
+        }
+      ],
+      "flags": [
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the change to domainforge.yaml without writing it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "target": {
+            "type": "string",
+            "description": "the target: openapi or jsonschema"
+          },
+          "key": {
+            "type": "string",
+            "description": "the setting: output, or one of the target's settings (gen targets lists them)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the change to domainforge.yaml without writing it"
+          }
+        },
+        "required": [
+          "target",
+          "key"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
       "name": "gen.locate",
       "command": "gen locate",
       "usage": "domainforge gen locate <element>",

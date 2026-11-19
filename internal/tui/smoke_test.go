@@ -308,7 +308,8 @@ func (s *screen) exit() int {
 // open the lifecycle in Flows, add a transition and simulate it, open the
 // state in Domain and come back; add a rule in Rules, scaffold its cases
 // and run every rule's tests;
-// dry run and write the generated files; trace a generated line back to
+// dry run and write the generated files, change a generator setting in
+// Generate's Settings tab and write again; trace a generated line back to
 // its element; quit. Two steps send their keys in one burst, as fast
 // typing does, while writes are in flight.
 func TestSmoke_Journey(t *testing.T) {
@@ -544,6 +545,16 @@ func journey(t *testing.T, s *screen, dir string) {
 	s.waitGone("never")
 	s.waitText("up to date", "= gen/openapi.yaml")
 
+	// Settings: openapi's pagination set to offset in place (a picker,
+	// one burst), which makes the dry run stale; w writes again.
+	s.press("enter", "[")
+	s.waitFor("the Settings tab", lineWith("pagination", "cursor", "default"))
+	s.press("j", "j", "j", "j", "j", "j", "j", "e", "down", "enter") // burst
+	s.waitFor("the setting, from the file", lineWith("pagination", "offset", "file"))
+	s.waitFor("openapi stale", lineWith("OpenAPI", "stale"))
+	s.press("w")
+	s.waitFor("openapi written", lineWith("OpenAPI", "up to date"))
+
 	// Trace: the object's spec lines (Domain › Trace), one opened in
 	// Generate's Preview, t traces it, enter goes back to its element.
 	s.press("g", "d")
@@ -604,6 +615,12 @@ func checkJourneyFiles(t *testing.T, e *smokeEnv, dir string) {
 		_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(f)))
 		require.NoError(t, err, f)
 	}
+	pf, err := os.ReadFile(filepath.Join(dir, "domainforge.yaml"))
+	require.NoError(t, err)
+	require.Contains(t, string(pf), "gen:\n  openapi:\n    settings:\n      pagination: offset\n", "the setting the journey made")
+	openapi, err := os.ReadFile(filepath.Join(dir, "gen", "openapi.yaml"))
+	require.NoError(t, err)
+	require.Contains(t, string(openapi), "name: offset", "generated with it")
 	out, code = e.run(t, dir, "gen", "all", "--dry-run", "--json")
 	require.Equal(t, 0, code, out)
 	require.Contains(t, out, `"unchanged"`)

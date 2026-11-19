@@ -63,6 +63,12 @@ func TestGen_Golden(t *testing.T) {
 		{"edited_dry_run.txt", edited, []string{"gen", "jsonschema", "--dry-run"}, contract.ExitOK},
 		{"bad_setting.json", example, []string{"gen", "openapi", "--set", "pagination=pages", "--json"}, contract.ExitUsage},
 		{"unknown_target.json", example, []string{"gen", "diff", "--target", "asyncapi", "--json"}, contract.ExitUsage},
+		{"set.json", example, []string{"gen", "set", "openapi", "pagination", "offset", "--json"}, contract.ExitOK},
+		{"set_dry_run.txt", example, []string{"gen", "set", "openapi", "strict_responses", "true", "--dry-run"}, contract.ExitOK},
+		{"set_bad_value.json", example, []string{"gen", "set", "openapi", "pagination", "pages", "--json"}, contract.ExitUsage},
+		{"set_enabled.json", example, []string{"gen", "set", "openapi", "enabled", "false", "--json"}, contract.ExitUsage},
+		{"set_output_escapes.json", example, []string{"gen", "set", "openapi", "output", "../api.yaml", "--json"}, contract.ExitUsage},
+		{"unset.txt", with([]string{"gen", "set", "jsonschema", "ids", "ulid"}), []string{"gen", "unset", "jsonschema", "ids"}, contract.ExitOK},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

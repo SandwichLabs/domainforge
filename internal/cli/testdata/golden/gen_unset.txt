@@ -1,0 +1,3 @@
+Updated setting jsonschema.ids.
+Wrote 1 file:
+  update  domainforge.yaml  +0 -4

@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Targets ─ 2 of 2 on ╮╭──────────────────────────────────────────────────╮
+│ [x] OpenAPI … up to date ││ = gen/openapi.yaml  openapi                      │
+│ [x] JSON Sch… up to date ││  Diff   Preview   Trace   Lint   Settings        │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] Outputs · dr…─ 1/13 ╮│ OpenAPI 3.1: schemas, and paths for every aggreg…│
+│▸= gen/openapi.yaml       ││                                                  │
+│ = gen/schemas/Customer.… ││   enabled           [✓] true                     │
+│ = gen/schemas/Money.json ││   output            gen/openapi.yaml     default │
+│ = gen/schemas/Order.json ││   version           3.1.0                default │
+│ = gen/schemas/OrderCanc… ││   api_version       0.1.0                default │
+│ = gen/schemas/OrderDeli… ││ ▸ server            ftp://nope           default │
+│ = gen/schemas/OrderLine… ││                     ✖ openapi setting server is  │
+│ = gen/schemas/OrderPlac… ││                       "ftp://nope": give an      │
+│ = gen/schemas/OrderRefu… ││                       http(s) URL with a host, no│
+│ = gen/schemas/OrderShip… ││                       query, no user and no      │
+│ = gen/schemas/Payment.j… ││                       trailing /                 │
+│ ~ changed + new = unchan…││                     enter set · esc cancel (x o… │
+╰──────────────────────────╯│   path_style        kebab                default │
+╭─ [3] History ────────────╮│   errors            problem              default │
+│ git is not available here││   pagination        cursor               default │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                            ? help 

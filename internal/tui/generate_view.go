@@ -26,6 +26,7 @@ func (m *Model) generateBody(w, h, y int) []string {
 		return m.stateBody(w, h)
 	}
 	gw := &m.gw
+	gw.setHits = nil
 	m.rects = [5]rect{}
 	defer m.generateHits()
 	if m.single() || m.screen == screenFull {
@@ -248,7 +249,8 @@ func (m *Model) genMain(w, h int) []string {
 	gw := &m.gw
 	iw, ih := w-2, h-2
 	focused := gw.focus == focusMain
-	if m.form != nil {
+	gw.setHits = nil
+	if m.form != nil && !m.isGenSetForm() {
 		var lines []string
 		for _, l := range m.form.render(st, g, iw-2) {
 			lines = append(lines, " "+l)
@@ -302,9 +304,7 @@ func (m *Model) genMain(w, h int) []string {
 		case tabLint:
 			body = m.lintView(iw, avail)
 		case tabSettings:
-			body = m.settingsView(iw)
-			gw.off = min(gw.off, max(len(body)-avail, 0))
-			body = body[gw.off:]
+			body = m.settingsBody(iw, avail, len(lines))
 		}
 	}
 	if len(body) > avail {
@@ -602,35 +602,140 @@ func (m *Model) sevGlyph(sev contract.Severity) (string, lipgloss.Style) {
 	return m.g.warn, m.st.warning
 }
 
-// settingsView shows the focused output's target's resolved settings
-// (read-only here: edit gen: in domainforge.yaml).
-func (m *Model) settingsView(iw int) []string {
+// settingsBody is the Settings tab scrolled to keep its cursor in avail
+// lines; it records where each row is drawn (top: the line the body starts
+// on in the main pane) for the mouse.
+func (m *Model) settingsBody(iw, avail, top int) []string {
+	gw := &m.gw
+	body, keys, cur := m.settingsView(iw)
+	gw.off = window(cur, gw.off, len(body), avail)
+	if cur < avail {
+		gw.off = 0 // the header shows whenever the cursor allows
+	}
+	body, keys = body[gw.off:], keys[gw.off:]
+	for i, k := range keys {
+		if k != "" && i < avail {
+			gw.setHits = append(gw.setHits, setHit{y: top + i, key: k})
+		}
+	}
+	return body
+}
+
+// settingsView draws the Settings tab for the target it shows
+// (genSetTarget): enabled, the output and each setting with its value and
+// source, the row under the cursor marked and its doc under the rows. A
+// Settings cell form is drawn in its row. keys names the row each line
+// draws ("" for others), cur the cursor's line.
+func (m *Model) settingsView(iw int) (lines, keys []string, cur int) {
 	st, g := m.st, m.g
 	gw := &m.gw
-	name := ""
-	if f := m.genFile(); f != nil && f.Target != "" {
-		name = f.Target
-	} else if t := m.genTarget(); t != nil {
-		name = t.Name
+	t, rows, ci := m.setCur()
+	if t == nil {
+		if len(gw.targetsErr) > 0 {
+			for _, l := range wrap(g.errG+" "+gw.targetsErr[0].Message, iw-3) {
+				lines = append(lines, " "+st.er.Render(g.text(l)))
+			}
+			return lines, make([]string, len(lines)), 0
+		}
+		return []string{" " + st.muted.Render("Select a target or an output to see its settings.")}, []string{""}, 0
 	}
-	for _, t := range gw.targets {
-		if t.Name != name {
-			continue
-		}
-		out := []string{" " + st.bold.Render(oneLine(t.Summary)),
-			m.kv("enabled", st.text.Render(strconv.FormatBool(t.Enabled))+st.muted.Render("  space in [1] toggles it")),
-			m.kv("output", st.text.Render(oneLine(t.Output))+st.muted.Render("  ("+oneLine(t.OutputSource)+")")), ""}
-		kw, vw := 8, 6
-		for _, s := range t.Settings {
-			kw, vw = max(kw, width(s.Key)+2), max(vw, width(oneLine(s.Value))+2)
-		}
-		vw = min(vw, max(iw-kw-12, 8))
-		for _, s := range t.Settings {
-			out = append(out, " "+st.muted.Render(fit(oneLine(s.Key), kw, ""))+st.text.Render(fit(oneLine(s.Value), vw, g.ellipsis))+st.muted.Render(oneLine(s.Source)))
-		}
-		return append(out, "", " "+st.muted.Render(fitStyled("Read-only here: set gen."+t.Name+".settings in domainforge.yaml, or --set KEY=VALUE for one run.", iw-2, g.ellipsis)))
+	add := func(l, k string) {
+		lines, keys = append(lines, l), append(keys, k)
 	}
-	return []string{" " + st.muted.Render("Select a target or an output to see its settings.")}
+	add(" "+st.bold.Render(oneLine(t.Summary)), "")
+	add("", "")
+	kw := 8
+	for _, r := range rows {
+		kw = max(kw, width(r.key)+2)
+	}
+	vw := max(iw-3-kw-9, 6) // 9: the source column ("default") and a space
+	var f *form
+	if m.isGenSetForm() && m.form.at == genSetAt+t.Name+"/"+rows[ci].key {
+		f = m.form
+	}
+	for i, r := range rows {
+		if i == ci {
+			cur = len(lines)
+		}
+		add(m.settingRow(r, i == ci && gw.focus == focusMain, f, kw, vw, iw), r.key)
+		if f != nil && i == ci {
+			for _, l := range m.settingFormLines(f, kw, iw) {
+				add(l, "")
+			}
+		}
+	}
+	add("", "")
+	for _, l := range m.settingsFooter(t, rows[ci], iw) {
+		add(l, "")
+	}
+	return lines, keys, cur
+}
+
+// settingRow draws one Settings row: the cursor mark, the key, the value
+// (a box for a yes/no; the form's field while one edits it) and the
+// source.
+func (m *Model) settingRow(r setRow, on bool, f *form, kw, vw, iw int) string {
+	st, g := m.st, m.g
+	mark := "  "
+	if on {
+		mark = st.accent.Render(g.cursor) + " "
+	}
+	val := st.on(st.text, on).Render(fit(oneLine(r.value), vw, g.ellipsis))
+	switch {
+	case f != nil && on:
+		val = fit(f.field().view(st, g, true, vw), vw, "")
+	case r.kind == enabledKey || r.kind == gen.KindBool:
+		box := "[ ]"
+		if r.value == "true" {
+			box = "[" + g.check + "]"
+		}
+		val = st.on(st.accent, on).Render(box) + st.on(st.text, on).Render(fit(" "+r.value, vw-3, g.ellipsis))
+	}
+	left := mark + st.on(st.muted, on).Render(fit(oneLine(r.key), kw, "")) + val
+	return " " + m.row(left, st.on(st.muted, on).Render(sourceWord(r.source)), iw-2, on)
+}
+
+// settingFormLines are the lines under a row a cell form edits: its
+// choices, its error and its hint.
+func (m *Model) settingFormLines(f *form, kw, iw int) []string {
+	st, g := m.st, m.g
+	out := f.field().extra(st, g, 3+kw, iw-1)
+	var errs []string
+	if f.err != "" {
+		errs = wrap(f.err, iw-5-kw)
+	}
+	for j, l := range errs {
+		lead := g.errG + " "
+		if j > 0 {
+			lead = pad(width(lead))
+		}
+		out = append(out, pad(3+kw)+st.er.Render(lead+l))
+	}
+	hint := f.hint
+	if f.busy {
+		hint = "working" + g.ellipsis
+	}
+	return append(out, pad(3+kw)+st.muted.Render(fitStyled(g.text(hint), iw-4-kw, g.ellipsis)))
+}
+
+// settingsFooter is the row under the cursor's doc and the tab's keys.
+func (m *Model) settingsFooter(t *core.GenTargetInfo, r setRow, iw int) []string {
+	st, g := m.st, m.g
+	var out []string
+	for _, l := range wrap(g.text(r.key+": "+r.doc), iw-3) {
+		out = append(out, " "+st.muted.Render(l))
+	}
+	help := "enter or e edits " + g.dot + " space flips yes/no " + g.dot + " x unsets (back to the default)"
+	switch {
+	case m.readOnly():
+		help = "Archived: read-only " + g.dash + " a in Projects brings it back"
+	case r.kind == enabledKey:
+		help = "space or enter enables or disables " + t.Name + " (gen enable|disable)"
+	}
+	for _, l := range wrap(g.text(help), iw-3) {
+		out = append(out, " "+st.muted.Render(l))
+	}
+	return out
 }
 
 // genHints are Generate's footer keys.
@@ -659,6 +764,15 @@ func (m *Model) genHints() [][2]string {
 	if gw.focus == gTargets {
 		h = append(h, [2]string{"space", "toggle target"})
 	}
+	if m.inSettings() {
+		h = [][2]string{{"enter/e", "edit"}, {"space", "flip yes/no"}, {"x", "unset"}, {"j/k", "select"}, {"u", "undo"}, {"[ ]", "tabs"}, {"esc", "back"}}
+		if m.readOnly() {
+			for i := range h[:3] {
+				h[i][0] = dimKey + h[i][0]
+			}
+		}
+		return h
+	}
 	h = append(h, [2]string{"X", "dry run all"}, [2]string{"[ ]", "tabs"})
 	if m.w >= 140 && gw.tab == tabDiff {
 		h = append(h, [2]string{"s", "side by side"})
@@ -674,6 +788,8 @@ func (m *Model) genHelp() []string {
 		{"w", "write the files the dry run shows (off while the model has errors)"},
 		{"c", "commit the files written: git add and git commit of those files only"},
 		{"space", "enable or disable the target under the cursor (gen enable|disable)"},
+		{"Settings", "the shown target's enabled, output and settings: enter or e edits one in place"},
+		{"", "(a picker for a choice), space flips yes/no, x or backspace unsets (gen set|unset)"},
 		{"t", "trace the line under the cursor; enter in Trace goes to its source"},
 		{"J / K", "next / previous hunk; s side by side from 140 columns"},
 		{"H", "post-generate hook: not configurable yet (gen: has no hook key)"},

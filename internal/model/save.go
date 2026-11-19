@@ -400,9 +400,12 @@ func verifyProject(p *Project) func([]byte) string {
 			return "project: or meta: reads back differently"
 		}
 		for _, t := range p.Gen {
-			i := slices.IndexFunc(got.Gen, func(g *GenTarget) bool { return g.Name == t.Name })
-			if t.Enabled != nil && (i < 0 || got.Gen[i].Enabled == nil || *got.Gen[i].Enabled != *t.Enabled) {
-				return "gen." + t.Name + ".enabled reads back differently"
+			var g *GenTarget
+			if i := slices.IndexFunc(got.Gen, func(g *GenTarget) bool { return g.Name == t.Name }); i >= 0 {
+				g = got.Gen[i]
+			}
+			if !genTargetEqual(t, g) {
+				return "gen." + t.Name + " reads back differently"
 			}
 		}
 		p.Pos.Line = got.Pos.Line

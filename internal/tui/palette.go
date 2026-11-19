@@ -306,18 +306,25 @@ func (m *Model) paletteCommands() []palItem {
 	}
 	list = append(list,
 		palCmd{"Search schema.org", "/", wsSchema, cli("schema.search", core.SchemaSearchIn{Query: "<words>"})},
-		palCmd{"Dry run every target", "X", wsGenerate, cli("gen.all", core.GenAllIn{DryRun: true})},
-		palCmd{"Dry run " + target, "x", wsGenerate, cli("gen."+target, core.GenTargetIn{DryRun: true})},
-		palCmd{"Write the generated files", "w", wsGenerate, cli("gen.all", core.GenAllIn{})})
+		palCmd{"Dry run every target", "X", wsGenerate, cli("gen.all", core.GenAllIn{DryRun: true})})
+	if !m.inSettings() {
+		// In the Settings tab x unsets: the palette lists that instead.
+		list = append(list, palCmd{"Dry run " + target, "x", wsGenerate, cli("gen."+target, core.GenTargetIn{DryRun: true})})
+	}
+	list = append(list, palCmd{"Write the generated files", "w", wsGenerate, cli("gen.all", core.GenAllIn{})})
 	if m.commitOff() == "" {
 		list = append(list, palCmd{"Commit the generated files", "c", wsGenerate, "git add -- <files> && git commit -m <message> -- <files>"})
 	}
-	if t := m.genTarget(); t != nil {
+	if t := m.genTarget(); t != nil && m.gw.focus == gTargets {
+		// space toggles the target under [1]'s cursor only there.
 		verb, op := "Disable", "gen.disable"
 		if !t.Enabled {
 			verb, op = "Enable", "gen.enable"
 		}
 		list = append(list, palCmd{verb + " " + t.Name, "space", wsGenerate, cli(op, core.GenToggleIn{Target: t.Name})})
+	}
+	if m.ws == wsGenerate {
+		list = append(list, m.settingsCommands()...)
 	}
 	list = append(list, palCmd{"Trace the line under the cursor", "t", wsGenerate, cli("gen.trace", core.TraceIn{Location: file + ":<line>"})})
 	out := make([]palItem, 0, len(list))

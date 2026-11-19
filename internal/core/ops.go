@@ -102,6 +102,8 @@ func Operations() []Describer {
 		GenTargets(),
 		GenEnable(),
 		GenDisable(),
+		GenSet(),
+		GenUnset(),
 		GenLocate(),
 		Rename(),
 		Rm(),

@@ -192,10 +192,12 @@ config layer (`config.Load` already reads this file). Changing
 
 DomainForge edits this file in place, through its YAML node tree. It
 changes only the values under `project:` and `meta:` (inserting `meta:`
-right after `project:` when it is missing) and a `gen:` target's `enabled`
-(`gen enable`, `gen disable`: adding `gen:` and the target's entry when
-missing), and keeps every other key and comment, including comments on the
-values it changes. When neither has
+right after `project:` when it is missing) and a `gen:` target's
+`enabled` (`gen enable`, `gen disable`), `output` and `settings` keys
+(`gen set`, `gen unset`), adding `gen:`, the target's entry and its
+`settings:` when missing and removing a `settings:`, entry or `gen:` that
+an unset leaves empty; it keeps every other key and comment, including
+comments on the values it changes. When nothing has
 changed, the file is not written at all; when one has, the rest of the file
 is re-encoded, so blank lines and odd indentation are normalised. Unknown
 keys under `project:`, `meta:` or a `gen:` target are a
@@ -1217,10 +1219,21 @@ gen/
 
 `domainforge.yaml` may configure each target under `gen:`, keyed by its
 name. It is model data, read strictly (an unknown key or a value of the
-wrong shape is a `model.parse_error`), and DomainForge rewrites only one
-value of it: `gen enable <target>` and `gen disable <target>` set
-`enabled` (the file is edited in place; everything else is kept as
-written). It is not part of the `export` document. There is no
+wrong shape is a `model.parse_error`), and DomainForge writes it only
+through four commands: `gen enable <target>` and `gen disable <target>`
+set `enabled`; `gen set <target> <key> <value>` sets `output` (key
+`output`) or one of the target's `settings` (`gen targets` lists them), and
+`gen unset <target> <key>` removes it, back to its default. The file is
+edited in place, only the keys that change (see
+[domainforge.yaml](#domainforgeyaml)). `gen set` checks the value as a
+run does (a choice from its list, `true` or `false` for a yes/no, which is
+written as a YAML boolean, a URL or text as the setting says, an output
+inside the project; at most 4 KiB, no control characters, never empty)
+and refuses a change after which `gen:` would not resolve (two outputs
+overlapping); problems a hand edit left are not its to refuse, so `gen
+set` and `gen unset` can repair them. `enabled` is not a key of `gen set`.
+A hand-written setting the target does not declare still loads (`gen`
+and `gen targets` refuse it). It is not part of the `export` document. There is no
 post-generate hook setting yet: running a code generator after `gen` is up
 to you.
 

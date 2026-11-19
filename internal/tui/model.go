@@ -513,9 +513,13 @@ func (m *Model) adopt() {
 		} else if !f.create {
 			// The form's values come from the snapshot, so the baseline is
 			// the snapshot's stamp of that file. Without the detail yet the
-			// file is filled in when it arrives (detailMsg).
-			f.key = m.selKey()
-			f.watch = m.selFile()
+			// file is filled in when it arrives (detailMsg). A form that
+			// names its file (Generate's Settings: domainforge.yaml) keeps
+			// it.
+			if f.watch == "" {
+				f.key = m.selKey()
+				f.watch = m.selFile()
+			}
 			f.watchStamp = m.snap.files[f.watch]
 			f.projectStamp = m.snap.stamp
 		}

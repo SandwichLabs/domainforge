@@ -96,6 +96,8 @@ gen trace                trace             Trace a line of a generated file back
 gen targets              -                 List the generators' targets: enabled, output, settings, and whether their files are up to date
 gen enable               -                 Make gen all run a target (gen.<target>.enabled: true in domainforge.yaml)
 gen disable              -                 Make gen all skip a target (gen.<target>.enabled: false in domainforge.yaml)
+gen set                  -                 Set a target's output or setting (gen.<target>.output or .settings.<key> in domainforge.yaml)
+gen unset                -                 Return a target's output or setting to its default (remove it from domainforge.yaml)
 gen locate               -                 List the generated lines an element is the source of (gen trace the other way round)
 rename                   model_rename      Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references
 rm                       model_rm          Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes

@@ -31,6 +31,29 @@ type Setting struct {
 	// def is the default, from the project (a URL from its namespace, say).
 	def   func(p *model.Project) string
 	check func(v string) error
+	path  bool // the output: a path inside the project (checkOutput)
+}
+
+// Kinds of setting value: how gen set types and checks one, and how the
+// TUI edits it.
+const (
+	KindBool   = "bool"   // true or false, written as a YAML boolean
+	KindEnum   = "enum"   // one of Values
+	KindString = "string" // free text, checked by the setting
+	KindPath   = "path"   // the output: a clean relative path inside the project
+)
+
+// Kind is how the setting's value is typed.
+func (s Setting) Kind() string {
+	switch {
+	case s.path:
+		return KindPath
+	case slices.Equal(s.Values, []string{"false", "true"}):
+		return KindBool
+	case s.Values != nil:
+		return KindEnum
+	}
+	return KindString
 }
 
 // Default is the setting's value when nothing sets it.
@@ -49,6 +72,57 @@ type Target struct {
 	Dir      bool
 	Settings []Setting
 	generate func(g *generator, cfg *Config) []*File
+}
+
+// OutputKey is the key gen set and gen unset take for a target's output.
+const OutputKey = "output"
+
+// Keys are the keys gen set and gen unset take for t, each with its kind
+// and default: the output, then the target's settings. enabled is not
+// one: gen enable and gen disable set it.
+func (t *Target) Keys() []Setting {
+	out := Setting{Key: OutputKey, Doc: "where it writes, relative to the project (default " + t.DefaultOutput + ")",
+		def: fixed(t.DefaultOutput), path: true}
+	return append([]Setting{out}, t.Settings...)
+}
+
+// Key returns t's key (Keys), or false.
+func (t *Target) Key(key string) (Setting, bool) {
+	for _, s := range t.Keys() {
+		if s.Key == key {
+			return s, true
+		}
+	}
+	return Setting{}, false
+}
+
+// KeyNames lists t's keys (Keys), comma-separated.
+func (t *Target) KeyNames() string {
+	var ks []string
+	for _, s := range t.Keys() {
+		ks = append(ks, s.Key)
+	}
+	return strings.Join(ks, ", ")
+}
+
+// Check checks v as the value of t's key (output or a setting) as Resolve
+// does: "" when it is valid, else a message saying why not. Resolve
+// still decides with the other targets (two outputs must not overlap).
+func (t *Target) Check(key, v string) string {
+	s, ok := t.Key(key)
+	switch {
+	case !ok:
+		return fmt.Sprintf("%s has no setting %q; its settings: %s", t.Name, key, t.KeyNames())
+	case s.path:
+		if msg := checkOutput(v, t.Dir); msg != "" {
+			return fmt.Sprintf("%s output %q %s", t.Name, v, msg)
+		}
+	default:
+		if msg := checkSetting(s, v); msg != "" {
+			return fmt.Sprintf("%s setting %s %s", t.Name, s.Key, msg)
+		}
+	}
+	return ""
 }
 
 // Targets lists every target, in the order they run.
