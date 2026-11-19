@@ -1,0 +1,85 @@
+# The event-sourced template: an aggregate whose state is the history of
+# its domain events, a lifecycle the events drive, and the flow that
+# raises them. init --template event-sourced applies it after writing the
+# project.
+glossary:
+  - name: Account
+    definition: A balance kept as the sum of the events that changed it.
+
+requirements:
+  - id: REQ-001
+    title: Keep an account's history
+    status: draft
+    body: The system shall record every change to an account as an event, and derive the balance from them.
+    acceptance:
+      - A withdrawal never takes the balance below zero.
+
+contexts:
+  - name: Accounts
+    description: Accounts and the events that change them.
+    objects:
+      - name: Account
+        kind: aggregate
+        description: A balance derived from its events.
+        requirements: [REQ-001]
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: owner, type: string, required: true}
+          - {name: balance, type: decimal, required: true}
+          - {name: status, type: string, enum: [open, frozen, closed]}
+        machines:
+          - name: lifecycle
+            field: status
+            description: An account from opening to closing, driven by its events.
+            states:
+              - {name: Open, initial: true}
+              - {name: Frozen}
+              - {name: Closed, terminal: true}
+            transitions:
+              - {from: Open, to: Open, event: MoneyDeposited, command: deposit}
+              - {from: Open, to: Open, event: MoneyWithdrawn, command: withdraw, guard: event.amount <= balance}
+              - {from: Open, to: Frozen, event: AccountFrozen, command: freeze}
+              - {from: Frozen, to: Open, event: AccountUnfrozen, command: unfreeze}
+              - {from: Open, to: Closed, event: AccountClosed, command: close}
+        rules:
+          - id: R-001
+            expression: balance >= 0.0
+            message: The balance is never below zero.
+            requirements: [REQ-001]
+            tests:
+              - name: in credit
+                expect: pass
+                payload: {balance: 10.0}
+              - name: overdrawn
+                expect: fail
+                payload: {balance: -1.0}
+      - name: AccountOpened
+        kind: event
+        fields:
+          - {name: accountId, type: ref Account, required: true}
+          - {name: owner, type: string, required: true}
+      - name: MoneyDeposited
+        kind: event
+        fields:
+          - {name: accountId, type: ref Account, required: true}
+          - {name: amount, type: decimal, required: true}
+      - name: MoneyWithdrawn
+        kind: event
+        fields:
+          - {name: accountId, type: ref Account, required: true}
+          - {name: amount, type: decimal, required: true}
+      - {name: AccountFrozen, kind: event}
+      - {name: AccountUnfrozen, kind: event}
+      - {name: AccountClosed, kind: event}
+    flows:
+      - name: WithdrawMoney
+        description: An owner takes money out of an open account.
+        requirements: [REQ-001]
+        steps:
+          - command: WithdrawMoney
+            actor: Owner
+            aggregate: Account
+            event: MoneyWithdrawn
+            policy: When money is withdrawn, the balance drops by the amount.
+            failures:
+              - {when: The amount is more than the balance, compensation: Refuse the withdrawal}

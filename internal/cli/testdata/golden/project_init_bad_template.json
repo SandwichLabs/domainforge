@@ -5,7 +5,7 @@
     {
       "code": "init.bad_template",
       "severity": "error",
-      "message": "there is no template \"ddd\"; templates: blank",
+      "message": "there is no template \"ddd\"; templates: blank, crud, commerce, booking, event-sourced",
       "hint": "domainforge init Checkout"
     }
   ],

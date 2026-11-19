@@ -41,6 +41,23 @@ type Deps struct {
 	// never touch a project (version, schema search) work anywhere. It is
 	// nil where the platform has no project storage yet.
 	Files func() (Files, error)
+	// ProjectDir is the directory Files opens, as the user named it (the
+	// current directory or --project); init registers it, and the project
+	// commands without a directory act on it. Empty where there is none.
+	ProjectDir string
+	// OpenFiles opens the project files of another directory, making it
+	// first when create is set (project show, duplicate, delete, and the
+	// TUI's other projects). The caller closes what it returns if it is an
+	// io.Closer. It is nil where there is no project storage (the browser).
+	OpenFiles func(dir string, create bool) (Files, error)
+	// Projects is the user's list of known projects; nil where there is
+	// none (the browser).
+	Projects Projects
+	// RealPath is a directory's canonical name: absolute, clean and with
+	// symbolic links resolved (a missing tail kept as given), so two names
+	// of one directory compare equal. Nil is a lexical clean (the browser,
+	// and tests that do not set it).
+	RealPath func(dir string) string
 	// Config reads the resolved settings and writes the user config file
 	// (the config commands). It is nil where there are no config files
 	// (the browser).

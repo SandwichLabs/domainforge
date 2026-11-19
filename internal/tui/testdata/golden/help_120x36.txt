@@ -1,6 +1,6 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Con╭─ Keys ──────────────────────────────────────────────────────────────────────────────────── 1/116 ╮─────────╮
+╭─ [1] Con╭─ Keys ──────────────────────────────────────────────────────────────────────────────────── 1/126 ╮─────────╮
 │▸ Orderin│ Everywhere                                                                                       │         │
 │  Payment│   j/↓        down                                                                                │         │
 │         │   k/↑        up                                                                                  │─────────│
@@ -28,9 +28,9 @@
 ╭─ [4] Req│   ?          help                                                                                │         │
 │▸ REQ-001│   q          quit                                                                                │         │
 │  REQ-002│                                                                                                  │         │
-╰─────────│ Domain                                                                                           │─────────╯
-╭─ Command│   n          new                                                                                 │─────────╮
-│ Every ch│   e          edit                                                                                │         │
+╰─────────│ Projects  (g p; where DomainForge opens outside a project)                                       │─────────╯
+╭─ Command│   o enter    open the project: the whole session switches to it (undo starts afresh)             │─────────╮
+│ Every ch│   n          new project: name, directory, template, schema.org release; enter on the last field…│         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NORMAL   j/k scroll  esc close                                                                                 ? help 

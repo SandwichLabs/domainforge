@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Recent projec…─ 2/3 ╮╭──────────────────────────────────────────────────╮
+│  Checkout ·      ✓ 2d ago││ Delete 9 files of Rooms: type its name           │
+│▸ Rooms ~/rooms   ✓ 2d ago││                                                  │
+│  Old ~/old       archived││ Name                                             │
+│                          ││                                                  │
+│                          ││ other files in the directory stay · enter delete…│
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [2] Templates ───── 1/5 ╮│                                                  │
+│▸ Blank  An empty project…││                                                  │
+│  CRUD service  One conte…││                                                  │
+│  Commerce  The checkout …││                                                  │
+│  Booking  Resources and …││                                                  │
+│  Event-sourced  An aggre…││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                            ? help 

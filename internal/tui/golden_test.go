@@ -117,9 +117,9 @@ type goldenCase struct {
 
 func goldenCases() []goldenCase {
 	return []goldenCase{
-		{"empty_project_120x36", "", 120, 36, nil, func(*harness) {}},
-		{"empty_project_80x24", "", 80, 24, nil, func(*harness) {}},
-		{"init_form_80x24", "", 80, 24, nil, func(h *harness) { h.press("n"); h.typ("Shop") }},
+		{"empty_project_120x36", "", 120, 36, []opt{withShownDir("/work/new")}, func(*harness) {}},
+		{"empty_project_80x24", "", 80, 24, []opt{withShownDir("/work/new")}, func(*harness) {}},
+		{"init_form_80x24", "", 80, 24, []opt{withShownDir("/work/new")}, func(h *harness) { h.press("n"); h.typ("Shop") }},
 		{"checkout_contexts_120x36", "checkout", 120, 36, nil, func(*harness) {}},
 		{"checkout_fields_120x36", "checkout", 120, 36, nil, orderFields},
 		{"checkout_fields_80x24", "checkout", 80, 24, nil, orderFields},
@@ -225,7 +225,7 @@ func goldenCases() []goldenCase {
 		{"projects_120x36", "checkout", 120, 36, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
 		{"projects_80x24", "checkout", 80, 24, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
 		{"projects_70x20", "checkout", 70, 20, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
-		{"empty_project_70x20", "", 70, 20, nil, func(*harness) {}},
+		{"empty_project_70x20", "", 70, 20, []opt{withShownDir("/work/new")}, func(*harness) {}},
 		{"too_small_39x10", "checkout", 39, 10, nil, func(*harness) {}},
 		{"too_small_60x9", "checkout", 60, 9, nil, func(*harness) {}},
 		{"minimum_40x10", "checkout", 40, 10, nil, orderFields},

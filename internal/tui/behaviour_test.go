@@ -289,10 +289,10 @@ func TestScreenModes(t *testing.T) {
 func TestEmptyProjectCreatesOne(t *testing.T) {
 	h := newHarness(t, "", 120, 36)
 	assert.Equal(t, wsProjects, h.m.ws, "outside a project the TUI opens on Projects")
-	assert.Contains(t, h.frame(), "No project here — press n to create one.")
+	assert.Contains(t, h.frame(), "No project selected — n creates one")
 	h.press("n")
 	h.typ("Shop")
-	h.press("enter", "enter")
+	h.press("enter", "enter", "enter", "enter")
 	assert.True(t, h.exists("domainforge.yaml"))
 	assert.Equal(t, wsDomain, h.m.ws)
 	assert.Equal(t, stateReady, h.m.snap.state)

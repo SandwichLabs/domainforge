@@ -286,6 +286,7 @@ func (m *Model) paletteCommands() []palItem {
 		palCmd{"Toggle the command log", "@", -1, ""},
 		palCmd{"Cycle screen mode", "+", -1, ""},
 		palCmd{"Help", "?", -1, ""},
+		palCmd{"Go to Projects", "g p", wsProjects, cli("project.list", core.EmptyIn{})},
 		palCmd{"Go to Domain", "g d", wsDomain, ""},
 		palCmd{"Go to Schema", "g s", wsSchema, ""},
 		palCmd{"Go to Flows", "g f", wsFlows, ""},
@@ -299,6 +300,9 @@ func (m *Model) paletteCommands() []palItem {
 	}
 	if m.ws == wsRules {
 		list = append(list, m.rulesWSCommands()...)
+	}
+	if m.ws == wsProjects {
+		list = append(list, m.projectsCommands()...)
 	}
 	list = append(list,
 		palCmd{"Search schema.org", "/", wsSchema, cli("schema.search", core.SchemaSearchIn{Query: "<words>"})},
@@ -747,5 +751,42 @@ func (m *Model) rulesWSCommands() []palCmd {
 		add("Edit the constraints of "+ref+" in Domain", "o", cli("object.field.edit", core.FieldEditIn{Field: ref, Min: strPtr("<n>")}))
 	}
 	add("Copy "+ref, "y", "")
+	return out
+}
+
+// projectsCommands are Projects' verbs for the project under [1]'s
+// cursor (listed while Projects is shown), each with its CLI form.
+func (m *Model) projectsCommands() []palCmd {
+	var out []palCmd
+	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsProjects, c}) }
+	tpl := "blank"
+	if m.pjShowsTemplate() {
+		tpl = m.pjTemplate().Name
+	}
+	in := core.InitIn{Name: "<name>", Template: tpl}
+	if tpl == "blank" {
+		in.Template = ""
+	}
+	add("New project", "n", cliLineAt("init", in, "<dir>"))
+	e := m.pjProject()
+	if e == nil || m.pjShowsTemplate() {
+		return out
+	}
+	dir, name := e.Path, e.Name
+	add("Open "+name, "o", cliLineAt("project.open", core.ProjectRegIn{Dir: dir}, ""))
+	add("Duplicate "+name, "D", cliLineAt("project.duplicate", core.ProjectDuplicateIn{Source: dir, Dest: "<dest>"}, ""))
+	newName := "<name>"
+	add("Rename "+name, "r", cliLineAt("project.edit", core.ProjectEditIn{Name: &newName}, dir))
+	if m.pj.tab == pjSettings {
+		ns := "<namespace>"
+		add("Edit the settings of "+name, "e", cliLineAt("project.edit", core.ProjectEditIn{Namespace: &ns}, dir))
+	}
+	if e.Archived {
+		add("Unarchive "+name, "a", cliLineAt("project.unarchive", core.ProjectRegIn{Dir: dir}, ""))
+	} else {
+		add("Archive "+name, "a", cliLineAt("project.archive", core.ProjectRegIn{Dir: dir}, ""))
+	}
+	add("Delete "+name+" (remove from list or delete files)", "d", cliLineAt("project.delete", core.ProjectDeleteIn{Dir: dir, ConfirmName: name, Yes: true}, ""))
+	add("Remove "+name+" from the list", "x", cliLineAt("project.forget", core.ProjectRegIn{Dir: dir}, ""))
 	return out
 }

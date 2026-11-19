@@ -216,22 +216,6 @@ func (m *Model) linkReq() tea.Cmd {
 	return nil
 }
 
-// initForm creates a project here (the Projects landing).
-func (m *Model) initForm() *form {
-	return &form{create: true, title: "New project", fields: []*formField{textField("Name", ""), textField("Namespace", "")},
-		hint: "namespace is optional (com.example.<name>) · enter create · esc cancel",
-		submit: func(m *Model, v []string) tea.Cmd {
-			return runOp(m, core.Init(), core.InitIn{Name: v[0], Namespace: v[1]}, opSpec[core.InitOut]{
-				then: func(m *Model, _ core.InitOut) tea.Cmd {
-					m.closeForm()
-					m.ws, m.focus, m.lastList = wsDomain, pContexts, pContexts
-					return m.say(m.g.check + " Created project " + v[0])
-				},
-				fail: formFail,
-			})
-		}}
-}
-
 // typeSuggestions completes the Type cell: primitives, the context's
 // objects (embedded), ref X for aggregates (here and in other contexts as
 // Context.Name), and list T.

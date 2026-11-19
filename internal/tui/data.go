@@ -81,7 +81,10 @@ type snapshot struct {
 	files    map[string]string // each file's stamp then
 }
 
-type snapshotMsg struct{ snap snapshot }
+type snapshotMsg struct {
+	epoch int
+	snap  snapshot
+}
 
 // loadSnapshot runs export, validate and term list --usage. A failure is data: it
 // becomes the snapshot's state and problems, never an error.
@@ -149,9 +152,10 @@ type detail struct {
 }
 
 type detailMsg struct {
-	gen int
-	key string
-	d   detail
+	epoch int
+	gen   int
+	key   string
+	d     detail
 }
 
 // loadDetail runs the show operation for key ("object:Ordering.Order").
@@ -186,6 +190,7 @@ func loadDetail(ctx context.Context, d core.Deps, key string) detail {
 
 // opDoneMsg is the outcome of a write.
 type opDoneMsg struct {
+	epoch    int
 	formID   int // the form the operation was started from, if any
 	op       string
 	line     string // its command line, for the log
@@ -199,6 +204,8 @@ type opDoneMsg struct {
 	// undo is what the write changed, for the undo stack: the bytes of
 	// every file before and after (an EditOut's files).
 	undo *undoEntry
+	// noReload: logged, but the snapshot is not reloaded after it.
+	noReload bool
 }
 
 // opSpec is how one write is run and what follows it.
@@ -211,12 +218,40 @@ type opSpec[Out any] struct {
 	line string
 	// noUndo keeps the write off the undo stack (undo and redo themselves).
 	noUndo bool
+	// noReload: the snapshot is not reloaded after it (opening a project
+	// loads it already).
+	noReload bool
+	// at runs the operation on another project (Projects: a rename of a
+	// listed project, a new project's init): its Deps, and its directory
+	// for the command line's --project. It is never undone here.
+	at *Session
+}
+
+// codeReadOnly is a write refused because the project is archived (TUI
+// only).
+const codeReadOnly = "tui.read_only"
+
+// writesProject reports whether a write changes the project the session
+// is on, which an archived project refuses: every write but the list of
+// projects' own (open, archive, unarchive, forget), a duplicate (it
+// writes elsewhere) and a delete (asked for in Projects).
+func writesProject(op string) bool {
+	switch op {
+	case "project.open", "project.archive", "project.unarchive", "project.forget", "project.duplicate", "project.delete", "init":
+		return false
+	}
+	return true
 }
 
 // runOp runs a core operation off the Update loop and reports it as an
 // opDoneMsg carrying its command line (internal/cliform).
 func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) tea.Cmd {
 	line := m.cliLine(op.Name, in)
+	d := m.o.Deps
+	if spec.at != nil {
+		d, spec.noUndo = spec.at.Deps, true
+		line = cliLineAt(op.Name, in, spec.at.Dir)
+	}
 	if spec.line != "" {
 		line = spec.line
 	}
@@ -224,18 +259,33 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 	if m.form != nil {
 		formID = m.form.id
 	}
+	epoch := m.epoch
+	if spec.at == nil && !op.ReadOnly && m.readOnly() && writesProject(op.Name) {
+		// The one gate for archived projects: every key, the palette, undo
+		// and the mouse reach writes through here.
+		m.busy++
+		return func() tea.Msg {
+			return opDoneMsg{epoch: epoch, formID: formID, op: op.Name, line: line, failed: true, fail: spec.fail, problems: []contract.Problem{{
+				Code: codeReadOnly, Severity: contract.SeverityError, Message: readOnlyMsg,
+			}}}
+		}
+	}
 	m.cancelProjectReads() // a write never waits behind a suggestion
-	ctx, d, ex := m.ctx, m.o.Deps, m.exec
+	ctx, ex := m.ctx, m.exec
 	m.busy++
 	return func() tea.Msg {
 		var res core.Result[Out]
 		var err error
 		var stamp string
+		elsewhere := spec.at != nil
 		ex.do(func() {
 			res, err = safeRun(ctx, d, op, in)
-			stamp, _ = fingerprint(d)
+			if !elsewhere { // another project's stamp is no baseline for this one
+				stamp, _ = fingerprint(d)
+			}
 		})
-		msg := opDoneMsg{formID: formID, op: op.Name, line: line, problems: res.Problems, stamp: stamp, fail: spec.fail, quiet: spec.quiet}
+		msg := opDoneMsg{epoch: epoch, formID: formID, op: op.Name, line: line, problems: res.Problems, stamp: stamp, fail: spec.fail,
+			quiet: spec.quiet, noReload: spec.noReload}
 		if err != nil {
 			msg.failed, msg.problems = true, contract.ProblemsOf(err)
 			if len(msg.problems) == 0 {
@@ -259,7 +309,10 @@ func runOp[In, Out any](m *Model, op core.Op[In, Out], in In, spec opSpec[Out]) 
 
 // readMsg is the outcome of a read: apply runs on the Update loop and
 // decides, by the generation it captured, whether the result still counts.
-type readMsg struct{ apply func(m *Model) tea.Cmd }
+type readMsg struct {
+	epoch int
+	apply func(m *Model) tea.Cmd
+}
 
 // readOp runs a read-only core operation off the Update loop, outside the
 // busy rule (sharing the executor only when it loads the project): a read never
@@ -279,6 +332,7 @@ func readOp[In, Out any](m *Model, ctx context.Context, op core.Op[In, Out], in 
 	ctx, stop := context.WithCancel(ctx)
 	unhook := context.AfterFunc(m.rctx, stop)
 	m.reading++
+	epoch := m.epoch
 	return tea.Batch(func() tea.Msg {
 		defer stop()
 		defer unhook()
@@ -289,8 +343,20 @@ func readOp[In, Out any](m *Model, ctx context.Context, op core.Op[In, Out], in 
 				res, err = safeRun(ctx, d, op, in)
 			}
 		})
-		return readMsg{apply: func(m *Model) tea.Cmd { return done(m, res, err, line) }}
+		return readMsg{epoch: epoch, apply: func(m *Model) tea.Cmd { return done(m, res, err, line) }}
 	}, m.spin())
+}
+
+// cliLineAt is an operation's command line run on the project in dir.
+func cliLineAt(op string, in any, dir string) string {
+	args, err := cliform.Args(op, in)
+	if err != nil {
+		return op
+	}
+	if dir != "" {
+		args = append(args, "--project", dir)
+	}
+	return cliform.Line(args)
 }
 
 // cliLine is an operation's command line, for the log.
@@ -299,10 +365,30 @@ func (m *Model) cliLine(op string, in any) string {
 	if err != nil {
 		return op
 	}
-	if m.o.ProjectFlag != "" {
+	if m.o.ProjectFlag != "" && !namesItsDir(op, in) {
 		args = append(args, "--project", m.o.ProjectFlag)
 	}
 	return cliform.Line(args)
+}
+
+// namesItsDir reports whether an operation's input names the directory
+// it acts on, so --project would add nothing: the list of projects' own
+// commands, and project show, duplicate and delete of a directory.
+func namesItsDir(op string, in any) bool {
+	if op == "project.list" {
+		return true // the list is the user's, not a project's
+	}
+	switch in := in.(type) {
+	case core.ProjectRegIn:
+		return in.Dir != ""
+	case core.ProjectShowIn:
+		return in.Dir != ""
+	case core.ProjectDeleteIn:
+		return in.Dir != ""
+	case core.ProjectDuplicateIn:
+		return true
+	}
+	return false
 }
 
 // logLine appends a command to the log; with coalesce, it replaces the
@@ -375,6 +461,7 @@ func fingerprint(d core.Deps) (string, map[string]string) {
 }
 
 type stampMsg struct {
+	epoch int
 	stamp string
 	files map[string]string
 	gen   string // the generated files' stamp (genStamp)
@@ -404,9 +491,9 @@ func genStamp(d core.Deps, paths []string) string {
 
 // pollCmd fingerprints the project off the Update loop.
 func (m *Model) pollCmd() tea.Cmd {
-	d, ex, paths := m.o.Deps, m.exec, m.gw.runPaths
+	d, ex, paths, epoch := m.o.Deps, m.exec, m.gw.runPaths, m.epoch
 	return func() tea.Msg {
-		var msg stampMsg
+		msg := stampMsg{epoch: epoch}
 		ex.read(func() {
 			msg.stamp, msg.files = fingerprint(d)
 			msg.gen = genStamp(d, paths)
@@ -419,11 +506,11 @@ func (m *Model) pollCmd() tea.Cmd {
 func (m *Model) loadCmd() tea.Cmd {
 	m.gen++
 	m.loading = true
-	ctx, d, ex, gen := m.ctx, m.o.Deps, m.exec, m.gen
+	ctx, d, ex, gen, epoch := m.ctx, m.o.Deps, m.exec, m.gen, m.epoch
 	return tea.Batch(func() tea.Msg {
 		var s snapshot
 		ex.read(func() { s = loadSnapshot(ctx, d, gen) })
-		return snapshotMsg{snap: s}
+		return snapshotMsg{epoch: epoch, snap: s}
 	}, m.spin())
 }
 
@@ -440,17 +527,18 @@ func (m *Model) detailCmd(key string) tea.Cmd {
 		return nil
 	}
 	m.pending[key] = true
-	ctx, d, ex, gen := m.ctx, m.o.Deps, m.exec, m.snap.gen
+	ctx, d, ex, gen, epoch := m.ctx, m.o.Deps, m.exec, m.snap.gen, m.epoch
 	return tea.Batch(func() tea.Msg {
 		var out detail
 		ex.read(func() { out = loadDetail(ctx, d, key) })
-		return detailMsg{gen: gen, key: key, d: out}
+		return detailMsg{epoch: epoch, gen: gen, key: key, d: out}
 	}, m.spin())
 }
 
 type gitMsg struct {
-	info GitInfo
-	ok   bool
+	epoch int
+	info  GitInfo
+	ok    bool
 }
 
 // gitCmd asks the git seam for the branch and dirty state.
@@ -458,9 +546,9 @@ func (m *Model) gitCmd() tea.Cmd {
 	if m.o.Git == nil {
 		return nil
 	}
-	ctx, git := m.ctx, m.o.Git
+	ctx, git, epoch := m.ctx, m.o.Git, m.epoch
 	return func() tea.Msg {
 		info, ok := git(ctx)
-		return gitMsg{info: info, ok: ok}
+		return gitMsg{epoch: epoch, info: info, ok: ok}
 	}
 }

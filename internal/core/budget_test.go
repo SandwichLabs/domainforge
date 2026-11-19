@@ -107,3 +107,55 @@ func TestEdit_RuleBudgetIsPaidOnceAndAgrees(t *testing.T) {
 	}
 	assert.Equal(t, 1, res.Data.Totals.Warnings, "the one rule.unchecked warning")
 }
+
+// cancellingExpr cancels the validation's caller after its first
+// evaluation, as a write does to a badge read (project show) on the TUI's
+// project lane.
+type cancellingEngine struct {
+	cancel context.CancelFunc
+	calls  *int
+}
+
+func (e cancellingEngine) NewScope(map[string][]model.ExprField) (model.ExprScope, error) {
+	return e, nil
+}
+func (e cancellingEngine) Compile([]model.ExprVar, string) (model.Expression, []model.ExprIssue) {
+	return cancellingExpr{e}, nil
+}
+
+type cancellingExpr struct{ e cancellingEngine }
+
+func (cancellingExpr) Fields() []string { return nil }
+func (cancellingExpr) Deep() bool       { return false }
+func (x cancellingExpr) Eval(context.Context, map[string]any) (bool, error) {
+	*x.e.calls++
+	x.e.cancel()
+	return true, nil
+}
+
+// A validation honours its caller's cancellation between rule cases: a
+// project show cancelled after one case runs no more, so a write never
+// waits behind the rule budget.
+func TestProjectShow_StopsRunningCasesWhenCancelled(t *testing.T) {
+	dir := t.TempDir()
+	files := openRoot(t, dir)
+	o := &model.Object{Name: "Item", Kind: model.KindAggregate, Fields: []*model.Field{{Name: "n", Type: "integer"}}}
+	r := &model.Rule{ID: "R-001", Expression: "n >= 0"}
+	for j := range 50 {
+		r.Tests = append(r.Tests, &model.RuleTest{Expect: model.ExpectPass, Payload: map[string]any{"n": int64(j)}})
+	}
+	o.Rules = append(o.Rules, r)
+	p := &model.Project{Name: "Big", Namespace: "com.example.big", Glossary: []*model.Term{{Name: "Item"}},
+		Contexts: []*model.Context{{Name: "Bulk", Objects: []*model.Object{o}}}}
+	_, err := model.Save(p, files, model.SystemULIDs())
+	require.NoError(t, err)
+
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	calls := 0
+	d := Deps{Files: func() (Files, error) { return files, nil }, Expressions: cancellingEngine{cancel: cancel, calls: &calls}}
+	res, err := ProjectShow().Run(ctx, d, ProjectShowIn{})
+	require.NoError(t, err)
+	assert.Equal(t, 1, calls, "no case runs after the cancellation")
+	assert.Equal(t, 1, res.Data.Problems.Warnings, "the cases not run are one rule.unchecked warning")
+}

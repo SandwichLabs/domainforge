@@ -1,0 +1,20 @@
+ DomainForge · no project · main ●                           ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭─ [1] Recent projects ───────────────────────────────────────── 1/3 ╮
+│▸ Checkout ~/shop                                           ✓ 2d ago│
+│  Rooms ~/rooms                                             ✓ 2d ago│
+│  Old ~/old                                                 archived│
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   o open  n new  D duplicate  r rename  a archive     ? help 

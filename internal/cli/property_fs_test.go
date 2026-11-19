@@ -60,8 +60,8 @@ func fsTargets(paths []string) []string {
 func TestProperty_LinksAreNeverWrittenThrough(t *testing.T) {
 	cleanEnv(t)
 	writeFixtures(t, func(t *testing.T, opName string, fx fixture) {
-		if fx.writesOutside {
-			t.Skip("config set writes the user config file, not the project")
+		if fx.writesOutside != "" {
+			t.Skip("it writes " + fx.writesOutside + ", not the project")
 		}
 		paths, ok := writtenFiles(t, opName, fx)
 		require.True(t, ok)
@@ -74,7 +74,11 @@ func TestProperty_LinksAreNeverWrittenThrough(t *testing.T) {
 					victim := filepath.Join(s.root, "outside", "victim.txt")
 					target := victim
 					if inside {
-						target = filepath.Join(s.dir, insideVictim(paths))
+						v := insideVictim(paths)
+						if v == "" {
+							t.Skip("it writes every project file: none is left to point at")
+						}
+						target = filepath.Join(s.dir, v)
 					} else {
 						old, err := os.ReadFile(filepath.Join(s.dir, w))
 						if err == nil {
@@ -132,7 +136,13 @@ func TestProperty_LinksAreNeverWrittenThrough(t *testing.T) {
 				outside := snapshot(t, filepath.Join(s.root, "outside"))
 				r := runFixture(t, s, opName, fx, in, nil)
 				checkEnvelope(t, opName+" with links at temporary names", r)
-				assert.Equal(t, contract.ExitOK, r.code, "a planted temporary name must not stop the write: %s", trimmed(r.stdout))
+				if fx.deletesProject {
+					// A link in contexts/ or gen/ stops it; one beside a file
+					// at the root is not among the project's files.
+					assert.Contains(t, []int{contract.ExitOK, contract.ExitConflict}, r.code, trimmed(r.stdout))
+				} else {
+					assert.Equal(t, contract.ExitOK, r.code, "a planted temporary name must not stop the write: %s", trimmed(r.stdout))
+				}
 				assert.Empty(t, describe(outside.diff(snapshot(t, filepath.Join(s.root, "outside")))))
 			})
 		}
@@ -147,7 +157,7 @@ func insideVictim(written []string) string {
 			return p
 		}
 	}
-	panic("no file to point at")
+	return "" // it writes them all (project delete)
 }
 
 func containsPath(ps []string, p string) bool {
@@ -191,7 +201,7 @@ func TestProperty_ProjectInAGitRepository(t *testing.T) {
 	cleanEnv(t)
 	writeFixtures(t, func(t *testing.T, opName string, fx fixture) {
 		var plain []string
-		if !fx.writesOutside {
+		if fx.writesOutside == "" {
 			var ok bool
 			plain, ok = writtenFiles(t, opName, fx)
 			require.True(t, ok)
@@ -208,13 +218,13 @@ func TestProperty_ProjectInAGitRepository(t *testing.T) {
 		var got []string
 		for _, c := range filesOnly(before.diff(snapshot(t, s.root))) {
 			p, inProject := strings.CutPrefix(c.path, "proj/")
-			if fx.writesOutside && c.path == "config/config.yaml" {
+			if fx.writesOutside != "" && fx.outside(c.path) {
 				continue
 			}
 			assert.True(t, inProject, "a file outside the project changed: %s", c.path)
 			got = append(got, p)
 		}
-		if fx.writesOutside {
+		if fx.writesOutside != "" {
 			return
 		}
 		assert.Equal(t, plain, got, "the files written differ from a plain directory's")
@@ -229,8 +239,8 @@ func TestProperty_ProjectInAGitRepository(t *testing.T) {
 func TestProperty_CaseFoldingDisk(t *testing.T) {
 	cleanEnv(t)
 	writeFixtures(t, func(t *testing.T, opName string, fx fixture) {
-		if fx.writesOutside || fx.project == "empty" {
-			t.Skip("no project directory to alias")
+		if fx.writesOutside != "" || fx.project == "empty" || fx.deletesProject {
+			t.Skip("no project directory to alias, or no model after it")
 		}
 		paths, ok := writtenFiles(t, opName, fx)
 		require.True(t, ok)

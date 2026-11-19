@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ Checkout  ~/shop                                                   │
+│ open now · g d goes to Domain                                      │
+│  Overview   Activity   Settings                                    │
+│────────────────────────────────────────────────────────────────────│
+│ Name         Checkout                                              │
+│ Namespace    com.example.checkout                                  │
+│ Schema.org   30.1                                                  │
+│ Generators   ✓ openapi  ✓ jsonschema                               │
+│                                                                    │
+│ e edits name, namespace and schema.org (project edit); a new       │
+│ namespace rewrites every meta URI. Generators are switched in      │
+│ Generate (g o).                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   [ ] tabs  e edit settings  o open  esc back         ? help 

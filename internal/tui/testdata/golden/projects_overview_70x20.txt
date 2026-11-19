@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ Checkout  ~/shop                                                   │
+│ open now · g d goes to Domain                                      │
+│  Overview   Activity   Settings                                    │
+│────────────────────────────────────────────────────────────────────│
+│ Last opened  2d ago                                                │
+│ Model        2 contexts · 11 objects · 1 flow · 2 rules            │
+│              1 lifecycle · 3 terms · 2 requirements                │
+│ Problems     ✓ none                                                │
+│ Generated    2026-01-02 03:04 (12 files)                           │
+│ Git          main ● uncommitted changes                            │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   [ ] tabs  o open  esc back  : palette               ? help 

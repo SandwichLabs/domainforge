@@ -1,0 +1,2119 @@
+Would delete the project Checkout: 30 files and 8 empty directories.
+Would write 30 files:
+  delete  contexts/ordering/context.yaml                   +0 -11
+  delete  contexts/ordering/flows/place-order.yaml         +0 -34
+  delete  contexts/ordering/objects/customer.yaml          +0 -21
+  delete  contexts/ordering/objects/money.yaml             +0 -17
+  delete  contexts/ordering/objects/order-cancelled.yaml   +0 -4
+  delete  contexts/ordering/objects/order-delivered.yaml   +0 -4
+  delete  contexts/ordering/objects/order-line.yaml        +0 -31
+  delete  contexts/ordering/objects/order-placed.yaml      +0 -19
+  delete  contexts/ordering/objects/order-refunded.yaml    +0 -4
+  delete  contexts/ordering/objects/order-shipped.yaml     +0 -4
+  delete  contexts/ordering/objects/order.yaml             +0 -161
+  delete  contexts/ordering/objects/payment-received.yaml  +0 -17
+  delete  contexts/payments/context.yaml                   +0 -11
+  delete  contexts/payments/objects/payment.yaml           +0 -29
+  delete  domainforge.yaml                                 +0 -6
+  delete  gen/.manifest                                    +0 -66
+  delete  gen/openapi.yaml                                 +0 -1150
+  delete  gen/schemas/Customer.json                        +0 -29
+  delete  gen/schemas/Money.json                           +0 -25
+  delete  gen/schemas/Order.json                           +0 -152
+  delete  gen/schemas/OrderCancelled.json                  +0 -9
+  delete  gen/schemas/OrderDelivered.json                  +0 -9
+  delete  gen/schemas/OrderLine.json                       +0 -32
+  delete  gen/schemas/OrderPlaced.json                     +0 -22
+  delete  gen/schemas/OrderRefunded.json                   +0 -9
+  delete  gen/schemas/OrderShipped.json                    +0 -9
+  delete  gen/schemas/Payment.json                         +0 -35
+  delete  gen/schemas/PaymentReceived.json                 +0 -22
+  delete  glossary.yaml                                    +0 -14
+  delete  requirements.yaml                                +0 -11
+
+--- a/contexts/ordering/context.yaml
++++ /dev/null
+@@ -1,11 +0,0 @@
+-name: Ordering
+-description: Taking and tracking customer orders.
+-relations:
+-  - to: Payments
+-    kind: customer_supplier
+-    role: downstream
+-    note: Ordering asks Payments to charge an order.
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
+-  refs:
+-    Payments: df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N
+
+--- a/contexts/ordering/flows/place-order.yaml
++++ /dev/null
+@@ -1,34 +0,0 @@
+-name: PlaceOrder
+-description: A customer checks out and pays for the order.
+-requirements: [REQ-001, REQ-002]
+-steps:
+-  - command: PlaceOrder
+-    actor: Customer
+-    aggregate: Order
+-    event: OrderPlaced
+-    policy: When an order is placed, request payment for its total.
+-    failures:
+-      - when: The order has no lines
+-        compensation: Keep the order in Draft
+-  - command: CapturePayment
+-    actor: Payments
+-    aggregate: Payments.Payment
+-    event: PaymentReceived
+-    policy: When the payment is received, the order is paid.
+-    failures:
+-      - when: The card is declined
+-        event: OrderCancelled
+-        compensation: Cancel the order
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
+-  steps:
+-    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
+-    CapturePayment: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
+-  refs:
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+-    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
+-    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+-    REQ-001: df://com.example.checkout/requirements/REQ-001
+-    REQ-002: df://com.example.checkout/requirements/REQ-002
+
+--- a/contexts/ordering/objects/customer.yaml
++++ /dev/null
+@@ -1,21 +0,0 @@
+-name: Customer
+-kind: aggregate
+-schema: schema:Person
+-fields:
+-  - name: id
+-    type: uuid
+-    identity: true
+-  - name: name
+-    type: string
+-    required: true
+-    schema: schema:name
+-  - name: email
+-    type: email
+-    required: true
+-    schema: schema:email
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
+-  fields:
+-    id: df://com.example.checkout/ordering/Customer/id#01M7N59SS652P7SJTTA6ZXJP5A
+-    name: df://com.example.checkout/ordering/Customer/name#01M7N59SS6B2HDDGZAMF6GCTEE
+-    email: df://com.example.checkout/ordering/Customer/email#01M7N59SS6F9K6AYEB7QRPACQ6
+
+--- a/contexts/ordering/objects/money.yaml
++++ /dev/null
+@@ -1,17 +0,0 @@
+-name: Money
+-kind: value_object
+-schema: schema:MonetaryAmount
+-fields:
+-  - name: amount
+-    type: decimal
+-    required: true
+-    schema: schema:value
+-  - name: currency
+-    type: string
+-    required: true
+-    schema: schema:currency
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-  fields:
+-    amount: df://com.example.checkout/ordering/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F
+-    currency: df://com.example.checkout/ordering/Money/currency#01M7N59SS65CMSFE5AVQRFE72R
+
+--- a/contexts/ordering/objects/order-cancelled.yaml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-name: OrderCancelled
+-kind: event
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+
+--- a/contexts/ordering/objects/order-delivered.yaml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-name: OrderDelivered
+-kind: event
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
+
+--- a/contexts/ordering/objects/order-line.yaml
++++ /dev/null
+@@ -1,31 +0,0 @@
+-name: OrderLine
+-kind: entity
+-aggregate: Order
+-schema: schema:OrderItem
+-fields:
+-  - name: id
+-    type: uuid
+-    identity: true
+-  - name: sku
+-    type: string
+-    required: true
+-    custom: true
+-  - name: quantity
+-    type: integer
+-    required: true
+-    schema: schema:orderQuantity
+-    min: 1
+-    max: 99
+-  - name: price
+-    type: Money
+-    required: true
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
+-  fields:
+-    id: df://com.example.checkout/ordering/OrderLine/id#01M7N59SS6WYQ8YQBPA4YQ54B9
+-    sku: df://com.example.checkout/ordering/OrderLine/sku#01M7N59SS6CM50104QGENBFQMN
+-    quantity: df://com.example.checkout/ordering/OrderLine/quantity#01M7N59SS63G1CPTJZQBWFDKPC
+-    price: df://com.example.checkout/ordering/OrderLine/price#01M7N59SS6TT8J6Y96E33J38DE
+-  refs:
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+
+--- a/contexts/ordering/objects/order-placed.yaml
++++ /dev/null
+@@ -1,19 +0,0 @@
+-name: OrderPlaced
+-kind: event
+-requirements: [REQ-002]
+-fields:
+-  - name: orderId
+-    type: ref Order
+-    required: true
+-  - name: total
+-    type: Money
+-    required: true
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+-  fields:
+-    orderId: df://com.example.checkout/ordering/OrderPlaced/orderId#01M7N59SS6PW1Z6ZNC09EN0JQS
+-    total: df://com.example.checkout/ordering/OrderPlaced/total#01M7N59SS6MKZ7SQY8Q5BMQJ29
+-  refs:
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-    REQ-002: df://com.example.checkout/requirements/REQ-002
+
+--- a/contexts/ordering/objects/order-refunded.yaml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-name: OrderRefunded
+-kind: event
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
+
+--- a/contexts/ordering/objects/order-shipped.yaml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-name: OrderShipped
+-kind: event
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
+
+--- a/contexts/ordering/objects/order.yaml
++++ /dev/null
+@@ -1,161 +0,0 @@
+-name: Order
+-kind: aggregate
+-description: A customer's purchase of one or more products.
+-schema: schema:Order
+-requirements: [REQ-001]
+-fields:
+-  - name: id
+-    type: uuid
+-    identity: true
+-  - name: customer
+-    type: ref Customer
+-    required: true
+-    schema: schema:customer
+-  - name: lines
+-    type: list OrderLine
+-    required: true
+-    schema: schema:orderedItem
+-  - name: total
+-    type: Money
+-    custom: true
+-  - name: status
+-    type: string
+-    schema: schema:orderStatus
+-    enum: [draft, placed, paid, shipped, delivered, cancelled, refunded]
+-  - name: placedAt
+-    type: datetime
+-    schema: schema:orderDate
+-machines:
+-  - name: lifecycle
+-    field: status
+-    description: An order from checkout to delivery.
+-    states:
+-      - name: Draft
+-        initial: true
+-        description: Being filled in; not yet placed.
+-      - name: Placed
+-      - name: Paid
+-      - name: Shipped
+-      - name: Delivered
+-        terminal: true
+-      - name: Cancelled
+-        terminal: true
+-      - name: Refunded
+-        terminal: true
+-    transitions:
+-      - from: Draft
+-        to: Placed
+-        event: OrderPlaced
+-        command: place
+-        actions:
+-          - Request payment
+-      - from: Placed
+-        to: Paid
+-        event: PaymentReceived
+-        command: pay
+-        guard: event.amount == total
+-      - from: Paid
+-        to: Shipped
+-        event: OrderShipped
+-        command: ship
+-      - from: Shipped
+-        to: Delivered
+-        event: OrderDelivered
+-        command: deliver
+-      - from: Draft
+-        to: Cancelled
+-        event: OrderCancelled
+-        command: cancel
+-      - from: Placed
+-        to: Cancelled
+-        event: OrderCancelled
+-        command: cancel
+-      - from: Paid
+-        to: Refunded
+-        event: OrderRefunded
+-        command: refund
+-        actions:
+-          - Refund the payment
+-rules:
+-  - id: R-001
+-    expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+-    message: The order total equals the sum of its lines.
+-    requirements: [REQ-001]
+-    tests:
+-      - name: lines add up
+-        expect: pass
+-        payload:
+-          lines:
+-            - price: {amount: 10, currency: EUR}
+-              quantity: 2
+-            - price: {amount: 5, currency: EUR}
+-              quantity: 1
+-          total: {amount: 25, currency: EUR}
+-      - name: total too low
+-        expect: fail
+-        payload:
+-          lines:
+-            - price: {amount: 10.5, currency: EUR}
+-              quantity: 2
+-          total: {amount: 20, currency: EUR}
+-  - id: R-002
+-    severity: warning
+-    expression: lines.all(l, l.price.currency == total.currency)
+-    message: Every line is priced in the order's currency.
+-    tests:
+-      - name: one currency
+-        expect: pass
+-        payload:
+-          lines:
+-            - price: {amount: 10, currency: EUR}
+-              quantity: 1
+-          total: {amount: 10, currency: EUR}
+-      - name: mixed currencies
+-        expect: fail
+-        payload:
+-          lines:
+-            - price: {amount: 10, currency: USD}
+-              quantity: 1
+-          total: {amount: 10, currency: EUR}
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-  fields:
+-    id: df://com.example.checkout/ordering/Order/id#01M7N59SS6J1AMK2X5K2TRCWZP
+-    customer: df://com.example.checkout/ordering/Order/customer#01M7N59SS6T2EQG6Z8637SAW3Z
+-    lines: df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W
+-    total: df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC
+-    status: df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F
+-    placedAt: df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP
+-  machines:
+-    lifecycle:
+-      uri: df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0
+-      states:
+-        Draft: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft#01M7NQ08M07V6CB5DBEPAPQ576
+-        Placed: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV
+-        Paid: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid#01M7NQ08MHHBTF41KJRMNSR9HN
+-        Shipped: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped#01M7NQ08MRRB4S3VJ9KXACQ7DE
+-        Delivered: df://com.example.checkout/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5
+-        Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Cancelled#01M7NQ08NB3C534TWM98T9H977
+-        Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Refunded#01M7NQ08NKPF2DDS0A56EK95Y2
+-      transitions:
+-        Draft:OrderPlaced:Placed: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0
+-        Placed:PaymentReceived:Paid: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0
+-        Paid:OrderShipped:Shipped: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB
+-        Shipped:OrderDelivered:Delivered: df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270
+-        Draft:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
+-        Placed:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
+-        Paid:OrderRefunded:Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
+-  rules:
+-    R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
+-    R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
+-  refs:
+-    Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
+-    OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
+-    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-    OrderShipped: df://com.example.checkout/ordering/OrderShipped#01M7NQ08Q7C1F8ZRHA458KFKSY
+-    OrderDelivered: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
+-    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+-    OrderRefunded: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
+-    REQ-001: df://com.example.checkout/requirements/REQ-001
+
+--- a/contexts/ordering/objects/payment-received.yaml
++++ /dev/null
+@@ -1,17 +0,0 @@
+-name: PaymentReceived
+-kind: event
+-fields:
+-  - name: orderId
+-    type: ref Order
+-    required: true
+-  - name: amount
+-    type: Money
+-    required: true
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-  fields:
+-    orderId: df://com.example.checkout/ordering/PaymentReceived/orderId#01M7NQ08PHTR4QZ92X4E0R34VX
+-    amount: df://com.example.checkout/ordering/PaymentReceived/amount#01M7NQ08PW91DV4KSAWHAJD9BH
+-  refs:
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+
+--- a/contexts/payments/context.yaml
++++ /dev/null
+@@ -1,11 +0,0 @@
+-name: Payments
+-description: Charging customers and recording the result.
+-relations:
+-  - to: Ordering
+-    kind: customer_supplier
+-    role: upstream
+-    note: Payments charges the orders Ordering places.
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/payments#01M7N59SS6FH7BVE5QFTJFVX4N
+-  refs:
+-    Ordering: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
+
+--- a/contexts/payments/objects/payment.yaml
++++ /dev/null
+@@ -1,29 +0,0 @@
+-name: Payment
+-kind: aggregate
+-schema: schema:PayAction
+-requirements: [REQ-002]
+-fields:
+-  - name: id
+-    type: uuid
+-    identity: true
+-  - name: orderId
+-    type: ref Ordering.Order
+-    required: true
+-  - name: amount
+-    type: Ordering.Money
+-    required: true
+-  - name: method
+-    type: string
+-    custom: true
+-    enum: [card, bank_transfer]
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
+-  fields:
+-    id: df://com.example.checkout/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR
+-    orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
+-    amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
+-    method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+-  refs:
+-    Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-    REQ-002: df://com.example.checkout/requirements/REQ-002
+
+--- a/domainforge.yaml
++++ /dev/null
+@@ -1,6 +0,0 @@
+-project:
+-  name: Checkout
+-  namespace: com.example.checkout
+-  schemaorg_version: "30.1"
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout#01M7N59SS6VRP4VDZM64HVR4P1
+
+--- a/gen/.manifest
++++ /dev/null
+@@ -1,66 +0,0 @@
+-{
+-  "generated_by": "domainforge",
+-  "model": "df://com.example.checkout",
+-  "files": [
+-    {
+-      "path": "gen/openapi.yaml",
+-      "target": "openapi",
+-      "sha256": "c1c8116915f0056a9fa8e4f179ee1271033197c0982edc1905203ff567b4b507"
+-    },
+-    {
+-      "path": "gen/schemas/Customer.json",
+-      "target": "jsonschema",
+-      "sha256": "c4e6422598e37b9e2c860d7cc356bd51e7a090d19cdc0d6d6344af9965bb5c84"
+-    },
+-    {
+-      "path": "gen/schemas/Money.json",
+-      "target": "jsonschema",
+-      "sha256": "fa29c75233a089c2545ec13b5ba91b28e846a67d6770fb9643690332a992a2c5"
+-    },
+-    {
+-      "path": "gen/schemas/Order.json",
+-      "target": "jsonschema",
+-      "sha256": "39c011d7e339481a3b186047896c5af5c410781b37f0547656130c4bcabf7f44"
+-    },
+-    {
+-      "path": "gen/schemas/OrderCancelled.json",
+-      "target": "jsonschema",
+-      "sha256": "dc6fabce2101f01123843d1472c67cde83ea9c8dacb81a0eda4852d3583599d6"
+-    },
+-    {
+-      "path": "gen/schemas/OrderDelivered.json",
+-      "target": "jsonschema",
+-      "sha256": "d003d44052379aac9d26e0a9c1930852944f6017ed8427796087622a7f53a540"
+-    },
+-    {
+-      "path": "gen/schemas/OrderLine.json",
+-      "target": "jsonschema",
+-      "sha256": "b4d210df928760555f2c6346b9c41c684bb77a2be280c865d9a4aae0ff026f18"
+-    },
+-    {
+-      "path": "gen/schemas/OrderPlaced.json",
+-      "target": "jsonschema",
+-      "sha256": "6b5b1781609f31cb2b0dc3ffb5c3cc7ac653daec2426d8c8414382fcb7532f55"
+-    },
+-    {
+-      "path": "gen/schemas/OrderRefunded.json",
+-      "target": "jsonschema",
+-      "sha256": "bdef155d91cee5e68306e056f7a7b6024bc659ebe44b4986a78317379b86681f"
+-    },
+-    {
+-      "path": "gen/schemas/OrderShipped.json",
+-      "target": "jsonschema",
+-      "sha256": "2748286740b3aee0e20c652371c6eecf937861c6ad9bf9a0f4ca629f5ab08b11"
+-    },
+-    {
+-      "path": "gen/schemas/Payment.json",
+-      "target": "jsonschema",
+-      "sha256": "ddff541fb606194be359ad4ccb2f3bfd021eb9ba801410e80ba5d75d0d844ef5"
+-    },
+-    {
+-      "path": "gen/schemas/PaymentReceived.json",
+-      "target": "jsonschema",
+-      "sha256": "61aaaca88ea19433bc9dc90cfdbd1bd96db3b9c0e3ab99558c74b43f887bdf59"
+-    }
+-  ]
+-}
+
+--- a/gen/openapi.yaml
++++ /dev/null
+@@ -1,1150 +0,0 @@
+-# Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen openapi`.
+-openapi: "3.1.0"
+-info:
+-  title: Checkout
+-  version: "0.1.0"
+-  description: "The Checkout API, generated from its DomainForge model (df://com.example.checkout)."
+-servers:
+-  - url: "https://checkout.example.com"
+-tags:
+-  - name: Ordering
+-    description: Taking and tracking customer orders.
+-  - name: Payments
+-    description: Charging customers and recording the result.
+-paths:
+-  /customers:
+-    get:
+-      operationId: listCustomers
+-      summary: List customers
+-      tags:
+-        - Ordering
+-      parameters:
+-        - $ref: "#/components/parameters/Cursor"
+-        - $ref: "#/components/parameters/Limit"
+-      responses:
+-        "200":
+-          description: A page of customers.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/CustomerPage"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    post:
+-      operationId: createCustomer
+-      summary: Create a customer
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/CustomerInput"
+-      responses:
+-        "201":
+-          description: The new customer.
+-          headers:
+-            Location:
+-              description: Where the new customer is.
+-              schema:
+-                type: string
+-                format: uri-reference
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Customer"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-  /customers/{id}:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The customer's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    get:
+-      operationId: getCustomer
+-      summary: Get a customer
+-      tags:
+-        - Ordering
+-      responses:
+-        "200":
+-          description: The customer.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Customer"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    put:
+-      operationId: replaceCustomer
+-      summary: Replace a customer
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/CustomerInput"
+-      responses:
+-        "200":
+-          description: The customer, replaced.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Customer"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    patch:
+-      operationId: updateCustomer
+-      summary: Change some fields of a customer
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: true
+-        content:
+-          application/merge-patch+json:
+-            schema:
+-              $ref: "#/components/schemas/CustomerPatch"
+-      responses:
+-        "200":
+-          description: The customer, changed.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Customer"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    delete:
+-      operationId: deleteCustomer
+-      summary: Delete a customer
+-      tags:
+-        - Ordering
+-      responses:
+-        "204":
+-          description: Deleted.
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-  /orders:
+-    get:
+-      operationId: listOrders
+-      summary: List orders
+-      tags:
+-        - Ordering
+-      parameters:
+-        - $ref: "#/components/parameters/Cursor"
+-        - $ref: "#/components/parameters/Limit"
+-      responses:
+-        "200":
+-          description: A page of orders.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/OrderPage"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    post:
+-      operationId: createOrder
+-      summary: Create an order
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/OrderInput"
+-      responses:
+-        "201":
+-          description: The new order.
+-          headers:
+-            Location:
+-              description: Where the new order is.
+-              schema:
+-                type: string
+-                format: uri-reference
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-  /orders/{id}:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The order's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    get:
+-      operationId: getOrder
+-      summary: Get an order
+-      tags:
+-        - Ordering
+-      responses:
+-        "200":
+-          description: The order.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    put:
+-      operationId: replaceOrder
+-      summary: Replace an order
+-      tags:
+-        - Ordering
+-      description: "The lifecycle field is not in the body: it changes only through its operations (POST /orders/{id}/…)."
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/OrderInput"
+-      responses:
+-        "200":
+-          description: The order, replaced.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    patch:
+-      operationId: updateOrder
+-      summary: Change some fields of an order
+-      tags:
+-        - Ordering
+-      description: "The lifecycle field is not in the body: it changes only through its operations (POST /orders/{id}/…)."
+-      requestBody:
+-        required: true
+-        content:
+-          application/merge-patch+json:
+-            schema:
+-              $ref: "#/components/schemas/OrderPatch"
+-      responses:
+-        "200":
+-          description: The order, changed.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    delete:
+-      operationId: deleteOrder
+-      summary: Delete an order
+-      tags:
+-        - Ordering
+-      description: A 409 when its lifecycle state does not allow it to go.
+-      responses:
+-        "204":
+-          description: Deleted.
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-  /orders/{id}/place:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The order's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: placeOrder
+-      summary: Place an order (OrderPlaced)
+-      description: "Records the event OrderPlaced on an order, which fires its lifecycle: Draft → Placed. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/OrderPlacedRequest"
+-      responses:
+-        "200":
+-          description: The order, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: draft
+-          to: placed
+-          event: OrderPlaced
+-          command: place
+-  /orders/{id}/pay:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The order's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: payOrder
+-      summary: Pay an order (PaymentReceived)
+-      description: "Records the event PaymentReceived on an order, which fires its lifecycle: Placed → Paid when event.amount == total. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/PaymentReceivedRequest"
+-      responses:
+-        "200":
+-          description: The order, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: placed
+-          to: paid
+-          event: PaymentReceived
+-          command: pay
+-          guard: "event.amount == total"
+-  /orders/{id}/ship:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The order's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: shipOrder
+-      summary: Ship an order (OrderShipped)
+-      description: "Records the event OrderShipped on an order, which fires its lifecycle: Paid → Shipped. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: false
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/OrderShipped"
+-      responses:
+-        "200":
+-          description: The order, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: paid
+-          to: shipped
+-          event: OrderShipped
+-          command: ship
+-  /orders/{id}/deliver:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The order's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: deliverOrder
+-      summary: Deliver an order (OrderDelivered)
+-      description: "Records the event OrderDelivered on an order, which fires its lifecycle: Shipped → Delivered. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: false
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/OrderDelivered"
+-      responses:
+-        "200":
+-          description: The order, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: shipped
+-          to: delivered
+-          event: OrderDelivered
+-          command: deliver
+-  /orders/{id}/cancel:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The order's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: cancelOrder
+-      summary: Cancel an order (OrderCancelled)
+-      description: "Records the event OrderCancelled on an order, which fires its lifecycle: Draft → Cancelled; Placed → Cancelled. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: false
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/OrderCancelled"
+-      responses:
+-        "200":
+-          description: The order, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: draft
+-          to: cancelled
+-          event: OrderCancelled
+-          command: cancel
+-        - machine: lifecycle
+-          field: status
+-          from: placed
+-          to: cancelled
+-          event: OrderCancelled
+-          command: cancel
+-  /orders/{id}/refund:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The order's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: refundOrder
+-      summary: Refund an order (OrderRefunded)
+-      description: "Records the event OrderRefunded on an order, which fires its lifecycle: Paid → Refunded. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: false
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/OrderRefunded"
+-      responses:
+-        "200":
+-          description: The order, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: paid
+-          to: refunded
+-          event: OrderRefunded
+-          command: refund
+-  /payments:
+-    get:
+-      operationId: listPayments
+-      summary: List payments
+-      tags:
+-        - Payments
+-      parameters:
+-        - $ref: "#/components/parameters/Cursor"
+-        - $ref: "#/components/parameters/Limit"
+-      responses:
+-        "200":
+-          description: A page of payments.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/PaymentPage"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    post:
+-      operationId: createPayment
+-      summary: Create a payment
+-      tags:
+-        - Payments
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/PaymentInput"
+-      responses:
+-        "201":
+-          description: The new payment.
+-          headers:
+-            Location:
+-              description: Where the new payment is.
+-              schema:
+-                type: string
+-                format: uri-reference
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Payment"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-  /payments/{id}:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The payment's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    get:
+-      operationId: getPayment
+-      summary: Get a payment
+-      tags:
+-        - Payments
+-      responses:
+-        "200":
+-          description: The payment.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Payment"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    put:
+-      operationId: replacePayment
+-      summary: Replace a payment
+-      tags:
+-        - Payments
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/PaymentInput"
+-      responses:
+-        "200":
+-          description: The payment, replaced.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Payment"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    patch:
+-      operationId: updatePayment
+-      summary: Change some fields of a payment
+-      tags:
+-        - Payments
+-      requestBody:
+-        required: true
+-        content:
+-          application/merge-patch+json:
+-            schema:
+-              $ref: "#/components/schemas/PaymentPatch"
+-      responses:
+-        "200":
+-          description: The payment, changed.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Payment"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-    delete:
+-      operationId: deletePayment
+-      summary: Delete a payment
+-      tags:
+-        - Payments
+-      responses:
+-        "204":
+-          description: Deleted.
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        default:
+-          $ref: "#/components/responses/Error"
+-components:
+-  schemas:
+-    Customer:
+-      title: Customer
+-      type: object
+-      x-schema-org: "https://schema.org/Person"
+-      properties:
+-        id:
+-          type: string
+-          format: uuid
+-        name:
+-          type: string
+-          x-schema-org: "https://schema.org/name"
+-        email:
+-          type: string
+-          format: email
+-          x-schema-org: "https://schema.org/email"
+-      required:
+-        - id
+-        - name
+-        - email
+-    Money:
+-      title: Money
+-      type: object
+-      x-schema-org: "https://schema.org/MonetaryAmount"
+-      properties:
+-        amount:
+-          type: string
+-          pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+-          x-domainforge-decimal: true
+-          x-schema-org: "https://schema.org/value"
+-        currency:
+-          type: string
+-          x-schema-org: "https://schema.org/currency"
+-      required:
+-        - amount
+-        - currency
+-    OrderCancelled:
+-      title: OrderCancelled
+-      type: object
+-      properties: {}
+-      additionalProperties: false
+-    OrderDelivered:
+-      title: OrderDelivered
+-      type: object
+-      properties: {}
+-      additionalProperties: false
+-    OrderLine:
+-      title: OrderLine
+-      type: object
+-      x-schema-org: "https://schema.org/OrderItem"
+-      properties:
+-        id:
+-          type: string
+-          format: uuid
+-        sku:
+-          type: string
+-        quantity:
+-          type: integer
+-          minimum: 1
+-          maximum: 99
+-          x-schema-org: "https://schema.org/orderQuantity"
+-        price:
+-          $ref: "#/components/schemas/Money"
+-      required:
+-        - sku
+-        - quantity
+-        - price
+-    OrderRefunded:
+-      title: OrderRefunded
+-      type: object
+-      properties: {}
+-      additionalProperties: false
+-    OrderShipped:
+-      title: OrderShipped
+-      type: object
+-      properties: {}
+-      additionalProperties: false
+-    Order:
+-      title: Order
+-      description: A customer's purchase of one or more products.
+-      type: object
+-      x-schema-org: "https://schema.org/Order"
+-      properties:
+-        id:
+-          type: string
+-          format: uuid
+-        customer:
+-          type: string
+-          format: uuid
+-          x-domainforge-ref: Ordering.Customer
+-          x-schema-org: "https://schema.org/customer"
+-        lines:
+-          type: array
+-          items:
+-            $ref: "#/components/schemas/OrderLine"
+-          x-schema-org: "https://schema.org/orderedItem"
+-        total:
+-          $ref: "#/components/schemas/Money"
+-        status:
+-          type: string
+-          enum:
+-            - draft
+-            - placed
+-            - paid
+-            - shipped
+-            - delivered
+-            - cancelled
+-            - refunded
+-          x-schema-org: "https://schema.org/orderStatus"
+-        placedAt:
+-          type: string
+-          format: date-time
+-          x-schema-org: "https://schema.org/orderDate"
+-      required:
+-        - id
+-        - customer
+-        - lines
+-        - status
+-      x-domainforge-rules:
+-        - id: R-001
+-          severity: error
+-          expression: "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()"
+-          message: The order total equals the sum of its lines.
+-          requirements:
+-            - REQ-001
+-        - id: R-002
+-          severity: warning
+-          expression: "lines.all(l, l.price.currency == total.currency)"
+-          message: Every line is priced in the order's currency.
+-      x-domainforge-lifecycle:
+-        - name: lifecycle
+-          field: status
+-          description: An order from checkout to delivery.
+-          states:
+-            - name: Draft
+-              value: draft
+-              initial: true
+-            - name: Placed
+-              value: placed
+-            - name: Paid
+-              value: paid
+-            - name: Shipped
+-              value: shipped
+-            - name: Delivered
+-              value: delivered
+-              terminal: true
+-            - name: Cancelled
+-              value: cancelled
+-              terminal: true
+-            - name: Refunded
+-              value: refunded
+-              terminal: true
+-          transitions:
+-            - from: draft
+-              to: placed
+-              event: OrderPlaced
+-            - from: placed
+-              to: paid
+-              event: PaymentReceived
+-              guard: "event.amount == total"
+-            - from: paid
+-              to: shipped
+-              event: OrderShipped
+-            - from: shipped
+-              to: delivered
+-              event: OrderDelivered
+-            - from: draft
+-              to: cancelled
+-              event: OrderCancelled
+-            - from: placed
+-              to: cancelled
+-              event: OrderCancelled
+-            - from: paid
+-              to: refunded
+-              event: OrderRefunded
+-    Payment:
+-      title: Payment
+-      type: object
+-      x-schema-org: "https://schema.org/PayAction"
+-      properties:
+-        id:
+-          type: string
+-          format: uuid
+-        orderId:
+-          type: string
+-          format: uuid
+-          x-domainforge-ref: Ordering.Order
+-        amount:
+-          $ref: "#/components/schemas/Money"
+-        method:
+-          type: string
+-          enum:
+-            - card
+-            - bank_transfer
+-      required:
+-        - id
+-        - orderId
+-        - amount
+-    CustomerPage:
+-      title: CustomerPage
+-      description: A page of customers.
+-      type: object
+-      properties:
+-        items:
+-          type: array
+-          items:
+-            $ref: "#/components/schemas/Customer"
+-        nextCursor:
+-          description: Pass it as cursor for the next page; absent on the last page.
+-          type: string
+-      required:
+-        - items
+-    CustomerInput:
+-      title: CustomerInput
+-      description: "The fields of a customer a client sends: no identity (the server assigns it)."
+-      type: object
+-      properties:
+-        name:
+-          type: string
+-          x-schema-org: "https://schema.org/name"
+-        email:
+-          type: string
+-          format: email
+-          x-schema-org: "https://schema.org/email"
+-      required:
+-        - name
+-        - email
+-      additionalProperties: false
+-    CustomerPatch:
+-      title: CustomerPatch
+-      description: "A JSON merge patch (RFC 7396) of CustomerInput: the fields to change. null removes an optional field; an embedded object is itself a patch; a list is replaced whole."
+-      type: object
+-      properties:
+-        name:
+-          type: string
+-          x-schema-org: "https://schema.org/name"
+-        email:
+-          type: string
+-          format: email
+-          x-schema-org: "https://schema.org/email"
+-      additionalProperties: false
+-    OrderPage:
+-      title: OrderPage
+-      description: A page of orders.
+-      type: object
+-      properties:
+-        items:
+-          type: array
+-          items:
+-            $ref: "#/components/schemas/Order"
+-        nextCursor:
+-          description: Pass it as cursor for the next page; absent on the last page.
+-          type: string
+-      required:
+-        - items
+-    OrderInput:
+-      title: OrderInput
+-      description: "The fields of an order a client sends: no identity (the server assigns it) and no lifecycle field (its operations change it)."
+-      type: object
+-      properties:
+-        customer:
+-          type: string
+-          format: uuid
+-          x-domainforge-ref: Ordering.Customer
+-          x-schema-org: "https://schema.org/customer"
+-        lines:
+-          type: array
+-          items:
+-            $ref: "#/components/schemas/OrderLine"
+-          x-schema-org: "https://schema.org/orderedItem"
+-        total:
+-          $ref: "#/components/schemas/Money"
+-        placedAt:
+-          type: string
+-          format: date-time
+-          x-schema-org: "https://schema.org/orderDate"
+-      required:
+-        - customer
+-        - lines
+-      additionalProperties: false
+-    OrderPatch:
+-      title: OrderPatch
+-      description: "A JSON merge patch (RFC 7396) of OrderInput: the fields to change. null removes an optional field; an embedded object is itself a patch; a list is replaced whole."
+-      type: object
+-      properties:
+-        customer:
+-          type: string
+-          format: uuid
+-          x-domainforge-ref: Ordering.Customer
+-          x-schema-org: "https://schema.org/customer"
+-        lines:
+-          type: array
+-          items:
+-            $ref: "#/components/schemas/OrderLine"
+-          x-schema-org: "https://schema.org/orderedItem"
+-        total:
+-          anyOf:
+-            - $ref: "#/components/schemas/MoneyPatch"
+-            - type: "null"
+-        placedAt:
+-          type:
+-            - string
+-            - "null"
+-          format: date-time
+-          x-schema-org: "https://schema.org/orderDate"
+-      additionalProperties: false
+-    PaymentPage:
+-      title: PaymentPage
+-      description: A page of payments.
+-      type: object
+-      properties:
+-        items:
+-          type: array
+-          items:
+-            $ref: "#/components/schemas/Payment"
+-        nextCursor:
+-          description: Pass it as cursor for the next page; absent on the last page.
+-          type: string
+-      required:
+-        - items
+-    PaymentInput:
+-      title: PaymentInput
+-      description: "The fields of a payment a client sends: no identity (the server assigns it)."
+-      type: object
+-      properties:
+-        orderId:
+-          type: string
+-          format: uuid
+-          x-domainforge-ref: Ordering.Order
+-        amount:
+-          $ref: "#/components/schemas/Money"
+-        method:
+-          type: string
+-          enum:
+-            - card
+-            - bank_transfer
+-      required:
+-        - orderId
+-        - amount
+-      additionalProperties: false
+-    PaymentPatch:
+-      title: PaymentPatch
+-      description: "A JSON merge patch (RFC 7396) of PaymentInput: the fields to change. null removes an optional field; an embedded object is itself a patch; a list is replaced whole."
+-      type: object
+-      properties:
+-        orderId:
+-          type: string
+-          format: uuid
+-          x-domainforge-ref: Ordering.Order
+-        amount:
+-          $ref: "#/components/schemas/MoneyPatch"
+-        method:
+-          type:
+-            - string
+-            - "null"
+-          enum:
+-            - card
+-            - bank_transfer
+-            - null
+-      additionalProperties: false
+-    MoneyPatch:
+-      title: MoneyPatch
+-      description: A JSON merge patch (RFC 7396) of Money, as part of a larger one.
+-      type: object
+-      properties:
+-        amount:
+-          type: string
+-          pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"
+-          x-domainforge-decimal: true
+-          x-schema-org: "https://schema.org/value"
+-        currency:
+-          type: string
+-          x-schema-org: "https://schema.org/currency"
+-      additionalProperties: false
+-    OrderPlacedRequest:
+-      title: OrderPlacedRequest
+-      description: "The event OrderPlaced as a request: without orderId, which the path's id gives."
+-      type: object
+-      properties:
+-        total:
+-          $ref: "#/components/schemas/Money"
+-      required:
+-        - total
+-      additionalProperties: false
+-    PaymentReceivedRequest:
+-      title: PaymentReceivedRequest
+-      description: "The event PaymentReceived as a request: without orderId, which the path's id gives."
+-      type: object
+-      properties:
+-        amount:
+-          $ref: "#/components/schemas/Money"
+-      required:
+-        - amount
+-      additionalProperties: false
+-    Problem:
+-      title: Problem
+-      description: Problem details (RFC 9457). Members beyond these may carry more about the problem.
+-      type: object
+-      properties:
+-        type:
+-          description: A URI reference that identifies the problem type.
+-          type: string
+-          format: uri-reference
+-          default: "about:blank"
+-        title:
+-          description: A short summary of the problem type.
+-          type: string
+-        status:
+-          description: The HTTP status code.
+-          type: integer
+-          minimum: 100
+-          maximum: 599
+-        detail:
+-          description: What happened, for this occurrence.
+-          type: string
+-        instance:
+-          description: A URI reference that identifies this occurrence.
+-          type: string
+-          format: uri-reference
+-  parameters:
+-    Cursor:
+-      name: cursor
+-      in: query
+-      description: "Where to continue: the nextCursor of the page before; absent for the first page."
+-      schema:
+-        type: string
+-    Limit:
+-      name: limit
+-      in: query
+-      description: The most items to return.
+-      schema:
+-        type: integer
+-        minimum: 1
+-        maximum: 100
+-        default: 20
+-  responses:
+-    BadRequest:
+-      description: "The request is not valid: a field is missing, of the wrong type, or breaks a rule."
+-      content:
+-        application/problem+json:
+-          schema:
+-            $ref: "#/components/schemas/Problem"
+-    NotFound:
+-      description: There is no such resource.
+-      content:
+-        application/problem+json:
+-          schema:
+-            $ref: "#/components/schemas/Problem"
+-    Conflict:
+-      description: "The request conflicts with the resource's state: a lifecycle transition its state does not allow, or one whose guard does not hold."
+-      content:
+-        application/problem+json:
+-          schema:
+-            $ref: "#/components/schemas/Problem"
+-    Error:
+-      description: Any other error, as problem details.
+-      content:
+-        application/problem+json:
+-          schema:
+-            $ref: "#/components/schemas/Problem"
+
+--- a/gen/schemas/Customer.json
++++ /dev/null
+@@ -1,29 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/Customer.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "Customer",
+-  "type": "object",
+-  "x-schema-org": "https://schema.org/Person",
+-  "properties": {
+-    "id": {
+-      "type": "string",
+-      "format": "uuid"
+-    },
+-    "name": {
+-      "type": "string",
+-      "x-schema-org": "https://schema.org/name"
+-    },
+-    "email": {
+-      "type": "string",
+-      "format": "email",
+-      "x-schema-org": "https://schema.org/email"
+-    }
+-  },
+-  "required": [
+-    "id",
+-    "name",
+-    "email"
+-  ],
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/Money.json
++++ /dev/null
+@@ -1,25 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/Money.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "Money",
+-  "type": "object",
+-  "x-schema-org": "https://schema.org/MonetaryAmount",
+-  "properties": {
+-    "amount": {
+-      "type": "string",
+-      "pattern": "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$",
+-      "x-domainforge-decimal": true,
+-      "x-schema-org": "https://schema.org/value"
+-    },
+-    "currency": {
+-      "type": "string",
+-      "x-schema-org": "https://schema.org/currency"
+-    }
+-  },
+-  "required": [
+-    "amount",
+-    "currency"
+-  ],
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/Order.json
++++ /dev/null
+@@ -1,152 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/Order.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "Order",
+-  "description": "A customer's purchase of one or more products.",
+-  "type": "object",
+-  "x-schema-org": "https://schema.org/Order",
+-  "properties": {
+-    "id": {
+-      "type": "string",
+-      "format": "uuid"
+-    },
+-    "customer": {
+-      "type": "string",
+-      "format": "uuid",
+-      "x-domainforge-ref": "Ordering.Customer",
+-      "x-schema-org": "https://schema.org/customer"
+-    },
+-    "lines": {
+-      "type": "array",
+-      "items": {
+-        "$ref": "OrderLine.json"
+-      },
+-      "x-schema-org": "https://schema.org/orderedItem"
+-    },
+-    "total": {
+-      "$ref": "Money.json"
+-    },
+-    "status": {
+-      "type": "string",
+-      "enum": [
+-        "draft",
+-        "placed",
+-        "paid",
+-        "shipped",
+-        "delivered",
+-        "cancelled",
+-        "refunded"
+-      ],
+-      "x-schema-org": "https://schema.org/orderStatus"
+-    },
+-    "placedAt": {
+-      "type": "string",
+-      "format": "date-time",
+-      "x-schema-org": "https://schema.org/orderDate"
+-    }
+-  },
+-  "required": [
+-    "id",
+-    "customer",
+-    "lines",
+-    "status"
+-  ],
+-  "additionalProperties": false,
+-  "x-domainforge-rules": [
+-    {
+-      "id": "R-001",
+-      "severity": "error",
+-      "expression": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+-      "message": "The order total equals the sum of its lines.",
+-      "requirements": [
+-        "REQ-001"
+-      ]
+-    },
+-    {
+-      "id": "R-002",
+-      "severity": "warning",
+-      "expression": "lines.all(l, l.price.currency == total.currency)",
+-      "message": "Every line is priced in the order's currency."
+-    }
+-  ],
+-  "x-domainforge-lifecycle": [
+-    {
+-      "name": "lifecycle",
+-      "field": "status",
+-      "description": "An order from checkout to delivery.",
+-      "states": [
+-        {
+-          "name": "Draft",
+-          "value": "draft",
+-          "initial": true
+-        },
+-        {
+-          "name": "Placed",
+-          "value": "placed"
+-        },
+-        {
+-          "name": "Paid",
+-          "value": "paid"
+-        },
+-        {
+-          "name": "Shipped",
+-          "value": "shipped"
+-        },
+-        {
+-          "name": "Delivered",
+-          "value": "delivered",
+-          "terminal": true
+-        },
+-        {
+-          "name": "Cancelled",
+-          "value": "cancelled",
+-          "terminal": true
+-        },
+-        {
+-          "name": "Refunded",
+-          "value": "refunded",
+-          "terminal": true
+-        }
+-      ],
+-      "transitions": [
+-        {
+-          "from": "draft",
+-          "to": "placed",
+-          "event": "OrderPlaced"
+-        },
+-        {
+-          "from": "placed",
+-          "to": "paid",
+-          "event": "PaymentReceived",
+-          "guard": "event.amount == total"
+-        },
+-        {
+-          "from": "paid",
+-          "to": "shipped",
+-          "event": "OrderShipped"
+-        },
+-        {
+-          "from": "shipped",
+-          "to": "delivered",
+-          "event": "OrderDelivered"
+-        },
+-        {
+-          "from": "draft",
+-          "to": "cancelled",
+-          "event": "OrderCancelled"
+-        },
+-        {
+-          "from": "placed",
+-          "to": "cancelled",
+-          "event": "OrderCancelled"
+-        },
+-        {
+-          "from": "paid",
+-          "to": "refunded",
+-          "event": "OrderRefunded"
+-        }
+-      ]
+-    }
+-  ]
+-}
+
+--- a/gen/schemas/OrderCancelled.json
++++ /dev/null
+@@ -1,9 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/OrderCancelled.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "OrderCancelled",
+-  "type": "object",
+-  "properties": {},
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/OrderDelivered.json
++++ /dev/null
+@@ -1,9 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/OrderDelivered.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "OrderDelivered",
+-  "type": "object",
+-  "properties": {},
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/OrderLine.json
++++ /dev/null
+@@ -1,32 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/OrderLine.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "OrderLine",
+-  "type": "object",
+-  "x-schema-org": "https://schema.org/OrderItem",
+-  "properties": {
+-    "id": {
+-      "type": "string",
+-      "format": "uuid"
+-    },
+-    "sku": {
+-      "type": "string"
+-    },
+-    "quantity": {
+-      "type": "integer",
+-      "minimum": 1,
+-      "maximum": 99,
+-      "x-schema-org": "https://schema.org/orderQuantity"
+-    },
+-    "price": {
+-      "$ref": "Money.json"
+-    }
+-  },
+-  "required": [
+-    "sku",
+-    "quantity",
+-    "price"
+-  ],
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/OrderPlaced.json
++++ /dev/null
+@@ -1,22 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/OrderPlaced.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "OrderPlaced",
+-  "type": "object",
+-  "properties": {
+-    "orderId": {
+-      "type": "string",
+-      "format": "uuid",
+-      "x-domainforge-ref": "Ordering.Order"
+-    },
+-    "total": {
+-      "$ref": "Money.json"
+-    }
+-  },
+-  "required": [
+-    "orderId",
+-    "total"
+-  ],
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/OrderRefunded.json
++++ /dev/null
+@@ -1,9 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/OrderRefunded.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "OrderRefunded",
+-  "type": "object",
+-  "properties": {},
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/OrderShipped.json
++++ /dev/null
+@@ -1,9 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/OrderShipped.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "OrderShipped",
+-  "type": "object",
+-  "properties": {},
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/Payment.json
++++ /dev/null
+@@ -1,35 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/Payment.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "Payment",
+-  "type": "object",
+-  "x-schema-org": "https://schema.org/PayAction",
+-  "properties": {
+-    "id": {
+-      "type": "string",
+-      "format": "uuid"
+-    },
+-    "orderId": {
+-      "type": "string",
+-      "format": "uuid",
+-      "x-domainforge-ref": "Ordering.Order"
+-    },
+-    "amount": {
+-      "$ref": "Money.json"
+-    },
+-    "method": {
+-      "type": "string",
+-      "enum": [
+-        "card",
+-        "bank_transfer"
+-      ]
+-    }
+-  },
+-  "required": [
+-    "id",
+-    "orderId",
+-    "amount"
+-  ],
+-  "additionalProperties": false
+-}
+
+--- a/gen/schemas/PaymentReceived.json
++++ /dev/null
+@@ -1,22 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/PaymentReceived.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "PaymentReceived",
+-  "type": "object",
+-  "properties": {
+-    "orderId": {
+-      "type": "string",
+-      "format": "uuid",
+-      "x-domainforge-ref": "Ordering.Order"
+-    },
+-    "amount": {
+-      "$ref": "Money.json"
+-    }
+-  },
+-  "required": [
+-    "orderId",
+-    "amount"
+-  ],
+-  "additionalProperties": false
+-}
+
+--- a/glossary.yaml
++++ /dev/null
+@@ -1,14 +0,0 @@
+-terms:
+-  - name: Order
+-    definition: A customer's request to buy one or more products.
+-    synonyms: [Purchase]
+-    forbidden: [Basket]
+-  - name: Customer
+-    definition: A person or organization that places orders.
+-  - name: Payment
+-    definition: Money moved from a customer to settle an order.
+-meta: # written by DomainForge; do not edit
+-  terms:
+-    Order: df://com.example.checkout/glossary/Order#01M7N59SS6PJ04DZJ5AED0TV75
+-    Customer: df://com.example.checkout/glossary/Customer#01M7N59SS6C6K0AXZEDXNR7FWR
+-    Payment: df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV
+
+--- a/requirements.yaml
++++ /dev/null
+@@ -1,11 +0,0 @@
+-requirements:
+-  - id: REQ-001
+-    title: Place an order
+-    status: accepted
+-    body: When a customer checks out, the system shall create an order with one line per product.
+-    acceptance:
+-      - The order total equals the sum of its lines.
+-  - id: REQ-002
+-    title: Pay for an order
+-    status: draft
+-    body: When an order is placed, the system shall request payment for its total.

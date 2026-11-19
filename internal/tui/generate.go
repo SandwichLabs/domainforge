@@ -171,6 +171,9 @@ func guarded[In any](op core.Op[In, core.GenOut], paths []string, model, generat
 // Generate's targets, dry run, history and traces, Domain's Trace tab. It
 // runs after every message, so each read has a busy flag.
 func (m *Model) wants() tea.Cmd {
+	if m.ws == wsProjects {
+		return m.projWants() // with or without a project open
+	}
 	if m.snap.state != stateReady {
 		return nil
 	}
@@ -929,6 +932,7 @@ func (m *Model) genCommit() tea.Cmd {
 	ctx, stop := context.WithTimeout(m.rctx, 10*time.Second)
 	run := m.o.GitRun
 	m.reading++
+	epoch := m.epoch
 	return tea.Batch(func() tea.Msg {
 		defer stop()
 		// git runs in the project directory, which may be below the
@@ -940,7 +944,7 @@ func (m *Model) genCommit() tea.Cmd {
 			out, err = run(ctx, append([]string{"--literal-pathspecs", "status", "--porcelain", "-z", "--untracked-files=all", "--"}, cands...)...)
 		}
 		prefix = strings.TrimSpace(prefix)
-		return readMsg{apply: func(m *Model) tea.Cmd {
+		return readMsg{epoch: epoch, apply: func(m *Model) tea.Cmd {
 			m.gw.committing = false
 			if err != nil {
 				return m.say("git status failed: " + oneLine(err.Error()))
@@ -1064,6 +1068,9 @@ func (l *lockedBuffer) String() string {
 // output goes to the terminal and to the command log. It never pushes. It
 // is a write: busy until it finishes, logged, serialised with the others.
 func (m *Model) gitCommit(msg string, changes []gitChange) tea.Cmd {
+	if m.readOnly() {
+		return m.say(readOnlyMsg)
+	}
 	var paths, quoted []string
 	for _, c := range changes {
 		paths = append(paths, c.path)
@@ -1136,9 +1143,9 @@ func orStd(w, std io.Writer) io.Writer {
 // commitFinished reports the commit as a write's outcome (opDoneMsg), its
 // output in the log.
 func (m *Model) commitFinished(formID int, line string, err error, output string) tea.Cmd {
-	ctx, run := m.ctx, m.o.GitRun
+	ctx, run, epoch := m.ctx, m.o.GitRun, m.epoch
 	return func() tea.Msg {
-		done := opDoneMsg{formID: formID, op: "git.commit", line: line, fail: formFail}
+		done := opDoneMsg{epoch: epoch, formID: formID, op: "git.commit", line: line, fail: formFail}
 		if err != nil {
 			msg := "git commit failed: " + err.Error()
 			if o := strings.TrimSpace(output); o != "" {
@@ -1186,6 +1193,7 @@ func (m *Model) loadHistory() tea.Cmd {
 	ctx, stop := context.WithTimeout(m.rctx, 5*time.Second)
 	run := m.o.GitRun
 	m.reading++
+	epoch := m.epoch
 	return tea.Batch(func() tea.Msg {
 		defer stop()
 		inside, err := run(ctx, "rev-parse", "--is-inside-work-tree")
@@ -1194,7 +1202,7 @@ func (m *Model) loadHistory() tea.Cmd {
 		if repo {
 			out, err = run(ctx, append([]string{"--literal-pathspecs", "log", "-n", "20", "--format=%h%x1f%cr%x1f%s", "--"}, paths...)...)
 		}
-		return readMsg{apply: func(m *Model) tea.Cmd {
+		return readMsg{epoch: epoch, apply: func(m *Model) tea.Cmd {
 			gw := &m.gw
 			gw.histBusy, gw.histDone = false, true
 			gw.history, gw.histNote, gw.noRepo = nil, "", ""

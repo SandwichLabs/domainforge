@@ -1,36 +1,36 @@
  DomainForge · no project · main ●                                                                             ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Projects ───────────────────────────────────────────────────────────────────────────────────────────────────────╮
-│ No project here — press n to create one.                                                                             │
-│                                                                                                                      │
-│ Or on the command line: domainforge init <name>, or open another directory with --project <dir>.                     │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-│                                                                                                                      │
-╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+╭─ [1] Recent projects ─────────────── 0 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│ No projects yet — n creates one.       ││ No project selected — n creates one, from a template if you like.          │
+│                                        ││                                                                            │
+│                                        ││ There is no project in /work/new.                                          │
+│                                        ││                                                                            │
+│                                        ││ On the command line: domainforge init <name> --template commerce, or --pro…│
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Templates ─────────────────── 1/5 ╮│                                                                            │
+│▸ Blank  An empty project: no contexts,…││                                                                            │
+│  CRUD service  One context with one ag…││                                                                            │
+│  Commerce  The checkout example: order…││                                                                            │
+│  Booking  Resources and the bookings m…││                                                                            │
+│  Event-sourced  An aggregate whose lif…││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n new project  } next workspace  q quit                                                               ? help 
+  NORMAL   n new project  2 templates  } next workspace  q quit                                                  ? help 

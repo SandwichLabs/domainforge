@@ -143,6 +143,7 @@ func TestParity_ProjectOperations(t *testing.T) {
 	require.NoError(t, err)
 	const refund = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
 	empty := func(t *testing.T) string { return t.TempDir() }
+	missing := func(t *testing.T) string { return filepath.Join(t.TempDir(), "new", "project") }
 	initialised := func(t *testing.T) string {
 		dir := t.TempDir()
 		p := newProject(t, dir)
@@ -162,6 +163,8 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"init", empty, nil, []string{"init", "Checkout"}, "", "project_init", map[string]any{"name": "Checkout"}},
 		{"init dry run", empty, nil, []string{"init", "Shop", "--namespace", "com.example.shop", "--dry-run"}, "",
 			"project_init", map[string]any{"name": "Shop", "namespace": "com.example.shop", "dry_run": true}},
+		{"init dry run in a missing directory", missing, nil, []string{"init", "Shop", "--dry-run"}, "",
+			"project_init", map[string]any{"name": "Shop", "dry_run": true}},
 		{"init exists", copyExample, nil, []string{"init", "Checkout"}, "", "project_init", map[string]any{"name": "Checkout"}},
 		{"init bad template", empty, nil, []string{"init", "Checkout", "--template", "x"}, "",
 			"project_init", map[string]any{"name": "Checkout", "template": "x"}},
@@ -212,7 +215,13 @@ func TestParity_ProjectOperations(t *testing.T) {
 			mcpDir := tc.dir(t)
 			res := callTool(t, core.Deps{
 				Build: testBuild, Schema: tc.schema, Log: discard(), IDs: seededIDs(9),
-				Files: func() (core.Files, error) { return store.Open(mcpDir) },
+				Files: func() (core.Files, error) {
+					files, err := store.Open(mcpDir)
+					if err != nil { // as setup reports it
+						return nil, contract.Fail(contract.ExitNotFound, "project.not_found", "cannot open project directory: "+err.Error(), "")
+					}
+					return files, nil
+				},
 			}, tc.tool, tc.toolIn)
 			got, err := json.Marshal(res.StructuredContent)
 			require.NoError(t, err)

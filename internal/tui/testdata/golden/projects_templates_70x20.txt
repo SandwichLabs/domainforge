@@ -1,0 +1,20 @@
+ DomainForge · no project · main ●                           ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ New project                                                        │
+│                                                                    │
+│ Name                                                               │
+│ Directory   ~/start                                                │
+│ Template    booking                                                │
+│ Schema.org                                                         │
+│                                                                    │
+│ schema.org empty: the installed database's release · enter create …│
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+│                                                                    │
+╰────────────────────────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                  ? help 

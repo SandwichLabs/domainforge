@@ -53,8 +53,8 @@ func renderCatalog(ops []op) ([]byte, error) {
 		}
 		usage := []string{"domainforge", co.Command}
 		for _, a := range o.Args {
-			co.Args = append(co.Args, core.CatalogArg{Name: a.Name, Property: a.JSON})
-			usage = append(usage, "<"+a.Name+">")
+			co.Args = append(co.Args, core.CatalogArg{Name: a.Name, Property: a.JSON, Optional: a.Optional})
+			usage = append(usage, argUsage(a))
 		}
 		for _, f := range o.Flags {
 			typ := map[string]string{"float64": "number"}[f.Kind]

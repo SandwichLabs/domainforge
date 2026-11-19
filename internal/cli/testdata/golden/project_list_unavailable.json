@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "projects.unavailable",
+      "severity": "error",
+      "message": "there is no list of projects here",
+      "hint": "use the domainforge CLI"
+    }
+  ],
+  "next": []
+}

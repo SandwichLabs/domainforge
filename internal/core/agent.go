@@ -47,6 +47,7 @@ type CatalogOp struct {
 type CatalogArg struct {
 	Name     string `json:"name" jsonschema:"its placeholder in usage"`
 	Property string `json:"property" jsonschema:"the input schema property it sets"`
+	Optional bool   `json:"optional,omitempty" jsonschema:"true when the command can be run without it"`
 }
 
 // CatalogFlag is a command-line flag.

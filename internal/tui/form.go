@@ -290,7 +290,10 @@ type form struct {
 	err      string
 	busy     bool
 	hint     string
-	submit   func(m *Model, vals []string) tea.Cmd
+	// note, when set, is a line under the fields computed from their
+	// values (the new project's directory, resolved).
+	note   func(vals []string) string
+	submit func(m *Model, vals []string) tea.Cmd
 }
 
 func (f *form) field() *formField { return f.fields[f.cur] }
@@ -506,6 +509,11 @@ func (f *form) render(st styles, g glyphs, w int) []string {
 		}
 	}
 	lines = append(lines, f.checkLines(st, g, pad(lw+2), w-lw-2)...)
+	if f.note != nil {
+		if n := f.note(f.values()); n != "" {
+			lines = append(lines, pad(lw+2)+st.muted.Render(fit(oneLine(n), max(w-lw-2, 1), g.ellipsis)))
+		}
+	}
 	lines = append(lines, "")
 	if f.err != "" {
 		for i, l := range wrap(f.err, w-2) {
@@ -628,6 +636,11 @@ type confirmBox struct {
 	action string // the confirm button: Delete
 	yes    bool   // the confirm button has focus
 	run    func(m *Model) tea.Cmd
+	// options make it a choice: Cancel, then each option, Cancel focused
+	// first; choose gets the button chosen (0 is Cancel).
+	options []string
+	pick    int
+	choose  func(m *Model, i int) tea.Cmd
 }
 
 func (c *confirmBox) render(st styles, g glyphs, maxW int) []string {
@@ -636,13 +649,33 @@ func (c *confirmBox) render(st styles, g glyphs, maxW int) []string {
 	for _, l := range c.lines {
 		body = append(body, wrap(l, w-4)...)
 	}
-	cancel, act := "[ Cancel ]", "[ "+c.action+" ]"
-	if c.yes {
-		act, cancel = st.activeTab.Render(act), st.muted.Render(cancel)
+	if len(c.options) > 0 {
+		var buttons []string
+		for i, o := range append([]string{"Cancel"}, c.options...) {
+			b := "[ " + o + " ]"
+			if i == c.pick {
+				buttons = append(buttons, st.activeTab.Render(b))
+			} else {
+				buttons = append(buttons, st.muted.Render(b))
+			}
+		}
+		row := strings.Join(buttons, "  ")
+		if width(row) > w-4 {
+			body = append(body, "")
+			body = append(body, buttons...)
+		} else {
+			body = append(body, "", row)
+		}
+		body = append(body, st.muted.Render("tab switch "+g.dot+" enter choose "+g.dot+" esc cancel"))
 	} else {
-		cancel, act = st.activeTab.Render(cancel), st.er.Render(act)
+		cancel, act := "[ Cancel ]", "[ "+c.action+" ]"
+		if c.yes {
+			act, cancel = st.activeTab.Render(act), st.muted.Render(cancel)
+		} else {
+			cancel, act = st.activeTab.Render(cancel), st.er.Render(act)
+		}
+		body = append(body, "", cancel+"  "+act, st.muted.Render("tab switch "+g.dot+" enter choose "+g.dot+" esc cancel"))
 	}
-	body = append(body, "", cancel+"  "+act, st.muted.Render("tab switch "+g.dot+" enter choose "+g.dot+" esc cancel"))
 	lines := make([]string, 0, len(body))
 	for _, l := range body {
 		lines = append(lines, " "+l)

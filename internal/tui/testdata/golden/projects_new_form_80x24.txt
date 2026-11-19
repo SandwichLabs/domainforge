@@ -1,0 +1,24 @@
+ DomainForge · no project · main ●                                     ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Recent projec…─ 1/3 ╮╭──────────────────────────────────────────────────╮
+│▸ Checkout        ✓ 2d ago││ New project                                      │
+│  Rooms ~/rooms   ✓ 2d ago││                                                  │
+│  Old ~/old       archived││ Name        Shop                                 │
+│                          ││ Directory   ~/start                              │
+│                          ││ Template    blank                                │
+│                          ││ Schema.org                                       │
+│                          ││                                                  │
+│                          ││ schema.org empty: the installed database's relea…│
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+│                          ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [2] Templates ───── 1/5 ╮│                                                  │
+│▸ Blank  An empty project…││                                                  │
+│  CRUD service  One conte…││                                                  │
+│  Commerce  The checkout …││                                                  │
+│  Booking  Resources and …││                                                  │
+│  Event-sourced  An aggre…││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  INSERT   enter commit  tab next  esc cancel                            ? help 

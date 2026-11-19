@@ -167,6 +167,44 @@ func renderText(w io.Writer, data any) error {
 		}
 		return renderChanges(w, fmt.Sprintf("%s the project %s (namespace %s, schema.org %s).\n",
 			verb, printable(d.Name), printable(d.Namespace), printable(d.SchemaorgVersion)), nil, d.Files, d.DryRun)
+	case core.ProjectListOut:
+		return table(w, "NAME\tPATH\tLAST OPENED\tSTATE", len(d.Projects), func(i int) string {
+			p := d.Projects[i]
+			state := "active"
+			switch {
+			case !p.Exists:
+				state = "missing"
+			case p.Archived:
+				state = "archived"
+			}
+			return printable(p.Name) + "\t" + printable(p.Path) + "\t" + p.LastOpened + "\t" + state
+		})
+	case core.ProjectShowOut:
+		return renderProjectShow(w, d)
+	case core.ProjectRegOut:
+		state := "not in the list"
+		switch {
+		case d.Registered && d.Archived:
+			state = "archived"
+		case d.Registered:
+			state = "in the list"
+		}
+		verb := wouldBe(d.DryRun, "Now", "Would be")
+		if !d.Changed {
+			verb = "Unchanged:"
+		}
+		_, err := fmt.Fprintf(w, "%s %s (%s): %s.\n", verb, printable(d.Path), printable(d.Name), state)
+		return err
+	case core.ProjectDuplicateOut:
+		return renderChanges(w, fmt.Sprintf("%s %s as the project %s in %s (namespace %s).\n",
+			wouldBe(d.DryRun, "Copied", "Would copy"), printable(d.Source), printable(d.Name), printable(d.Path), printable(d.Namespace)), nil, d.Files, d.DryRun)
+	case core.ProjectDeleteOut:
+		head := fmt.Sprintf("%s the project %s: %d %s", wouldBe(d.DryRun, "Deleted", "Would delete"), printable(d.Name),
+			len(d.Files), plural(len(d.Files), "file", "files"))
+		if len(d.Dirs) > 0 {
+			head += fmt.Sprintf(" and %d empty %s", len(d.Dirs), plural(len(d.Dirs), "directory", "directories"))
+		}
+		return renderChanges(w, head+".\n", nil, d.Files, d.DryRun)
 	case core.ApplyOut:
 		var b strings.Builder
 		for _, e := range d.Created {
@@ -732,5 +770,30 @@ func renderRuleTest(w io.Writer, d core.RuleTestOut) error {
 		_, _ = fmt.Fprintln(w, line)
 	}
 	_, err := fmt.Fprintf(w, "%d passed, %d failed.\n", d.Passed, d.Failed)
+	return err
+}
+
+func renderProjectShow(w io.Writer, d core.ProjectShowOut) error {
+	c := d.Counts
+	var b strings.Builder
+	fmt.Fprintf(&b, "%s  (%s, schema.org %s)\n", printable(d.Name), printable(d.Namespace), printable(d.SchemaorgVersion))
+	n := func(k int, one, many string) string { return fmt.Sprintf("%d %s", k, plural(k, one, many)) }
+	fmt.Fprintf(&b, "  %s, %s, %s, %s, %s, %s, %s\n", n(c.Contexts, "context", "contexts"), n(c.Objects, "object", "objects"),
+		n(c.Machines, "machine", "machines"), n(c.Flows, "flow", "flows"), n(c.Rules, "rule", "rules"), n(c.Terms, "term", "terms"),
+		n(c.Requirements, "requirement", "requirements"))
+	fmt.Fprintf(&b, "  problems: %s, %s, %d info\n", n(d.Problems.Errors, "error", "errors"), n(d.Problems.Warnings, "warning", "warnings"), d.Problems.Info)
+	if d.Generation != nil {
+		fmt.Fprintf(&b, "  last generated: %s (%d files)\n", d.Generation.At, d.Generation.Files)
+	} else {
+		b.WriteString("  never generated\n")
+	}
+	var gens []string
+	for _, g := range d.Generators {
+		if g.Enabled {
+			gens = append(gens, g.Name)
+		}
+	}
+	fmt.Fprintf(&b, "  generators: %s\n", strings.Join(gens, ", "))
+	_, err := io.WriteString(w, b.String())
 	return err
 }

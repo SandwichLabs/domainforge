@@ -60,6 +60,14 @@ type builder struct {
 
 func (b *builder) arg(v string) { b.args = append(b.args, v) }
 
+// optArg adds an optional positional argument when it is set. Only the
+// last positionals can be optional, so leaving one out shifts nothing.
+func (b *builder) optArg(v string) {
+	if v != "" {
+		b.arg(v)
+	}
+}
+
 // done returns path, positionals, then flags. A positional that looks like
 // a flag goes after "--", so the parser cannot take it for one.
 func (b *builder) done() []string {
