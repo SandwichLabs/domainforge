@@ -220,7 +220,7 @@ func ProjectOpen() Op[ProjectRegIn, ProjectRegOut] {
 	return Op[ProjectRegIn, ProjectRegOut]{
 		Meta: Meta{Name: "project.open", Path: []string{"project", "open"},
 			Summary: "Add a project to the list of projects as opened now (what the TUI does when it opens one)"},
-		Run: func(_ context.Context, d Deps, in ProjectRegIn) (Result[ProjectRegOut], error) {
+		Run: func(ctx context.Context, d Deps, in ProjectRegIn) (Result[ProjectRegOut], error) {
 			reg, err := needProjects(d)
 			if err != nil {
 				return Result[ProjectRegOut]{}, err
@@ -234,7 +234,7 @@ func ProjectOpen() Op[ProjectRegIn, ProjectRegOut] {
 				return Result[ProjectRegOut]{}, err
 			}
 			if !in.DryRun {
-				if e, err = reg.Touch(in.Dir, p.Name); err != nil {
+				if e, err = reg.Touch(ctx, in.Dir, p.Name); err != nil {
 					return Result[ProjectRegOut]{}, err
 				}
 			}
@@ -271,7 +271,7 @@ func archiveOp(on bool) Op[ProjectRegIn, ProjectRegOut] {
 	}
 	return Op[ProjectRegIn, ProjectRegOut]{
 		Meta: Meta{Name: "project." + verb, Path: []string{"project", verb}, Summary: summary},
-		Run: func(_ context.Context, d Deps, in ProjectRegIn) (Result[ProjectRegOut], error) {
+		Run: func(ctx context.Context, d Deps, in ProjectRegIn) (Result[ProjectRegOut], error) {
 			reg, err := needProjects(d)
 			if err != nil {
 				return Result[ProjectRegOut]{}, err
@@ -285,7 +285,7 @@ func archiveOp(on bool) Op[ProjectRegIn, ProjectRegOut] {
 			}
 			changed := e.Archived != on
 			if changed && !in.DryRun {
-				if e, ok, err = reg.Update(in.Dir, func(e *ProjectEntry) { e.Archived = on }); err != nil {
+				if e, ok, err = reg.Update(ctx, in.Dir, func(e *ProjectEntry) { e.Archived = on }); err != nil {
 					return Result[ProjectRegOut]{}, err
 				} else if !ok {
 					return Result[ProjectRegOut]{}, notRegistered(in.Dir)
@@ -311,7 +311,7 @@ func ProjectForget() Op[ProjectRegIn, ProjectRegOut] {
 	return Op[ProjectRegIn, ProjectRegOut]{
 		Meta: Meta{Name: "project.forget", Path: []string{"project", "forget"},
 			Summary: "Remove a project from the list of projects; its files stay"},
-		Run: func(_ context.Context, d Deps, in ProjectRegIn) (Result[ProjectRegOut], error) {
+		Run: func(ctx context.Context, d Deps, in ProjectRegIn) (Result[ProjectRegOut], error) {
 			reg, err := needProjects(d)
 			if err != nil {
 				return Result[ProjectRegOut]{}, err
@@ -321,7 +321,7 @@ func ProjectForget() Op[ProjectRegIn, ProjectRegOut] {
 				return Result[ProjectRegOut]{}, err
 			}
 			if ok && !in.DryRun {
-				if ok, err = reg.Forget(in.Dir); err != nil {
+				if ok, err = reg.Forget(ctx, in.Dir); err != nil {
 					return Result[ProjectRegOut]{}, err
 				}
 			}
@@ -386,7 +386,7 @@ func runProjectEdit(ctx context.Context, d Deps, in ProjectEditIn) (Result[EditO
 		Paths: []string{model.ProjectFile}}, nil, []string{"domainforge project show"})
 	if !in.DryRun && e.changed && d.Projects != nil && d.ProjectDir != "" {
 		name := e.p.Name
-		if _, _, err := d.Projects.Update(d.ProjectDir, func(x *ProjectEntry) { x.Name = name }); err != nil {
+		if _, _, err := d.Projects.Update(ctx, d.ProjectDir, func(x *ProjectEntry) { x.Name = name }); err != nil {
 			res.Problems = append(res.Problems, contract.Problem{Code: CodeProjectsUnreadable, Severity: contract.SeverityWarning,
 				Message: "the list of projects still has the old name: " + firstMessage(err)})
 		}
@@ -531,7 +531,7 @@ func runProjectDuplicate(ctx context.Context, d Deps, in ProjectDuplicateIn) (Re
 		return Result[ProjectDuplicateOut]{}, err
 	}
 	done()
-	probs := register(d, in.Dest, name)
+	probs := register(ctx, d, in.Dest, name)
 	return Result[ProjectDuplicateOut]{
 		Data: ProjectDuplicateOut{Source: in.Source, Path: in.Dest, Name: name, Namespace: ns, SchemaorgVersion: p.SchemaorgVersion,
 			URI: model.ProjectURI(p), Files: changes},
@@ -703,17 +703,19 @@ func ProjectDelete() Op[ProjectDeleteIn, ProjectDeleteOut] {
 // those a dry run listed (expect; project.changed_since_dry_run), and when
 // the project does not load (fix it first, or remove the files by hand).
 //
-// It removes in an order that keeps a partial failure retryable: the
-// generated files, then the manifest (only once all of them went), then
-// each context's objects and flows, then its context.yaml (only once they
-// went), the glossary and requirements, and domainforge.yaml last, only
-// when everything else went. A failure does not stop it: what remains is
-// reported (project.not_removed, exit 4) and running delete again finishes
-// the job. Only then is the project forgotten from the list. The retry
-// reads a context directory left without its context.yaml
-// (model.LoadOrphaned) and owns the objects/*.yaml and flows/*.yaml files
-// in it; anything else there is still foreign.
-func runProjectDelete(_ context.Context, d Deps, in ProjectDeleteIn) (Result[ProjectDeleteOut], error) {
+// It removes in an order that keeps a partial failure retryable, the
+// project loading whole at every step: first the outputs outside gen/,
+// whose ownership needs the whole model to generate from, and if any of
+// those fails it stops there (nothing else removed); then the files under
+// gen/, the manifest (only once all of them went), each context's objects
+// and flows, then its context.yaml (only once they went), the glossary and
+// requirements, and domainforge.yaml last, only when everything else went.
+// Past gen/ a failure does not stop it: what remains is reported
+// (project.not_removed, exit 4) and running delete again finishes the job.
+// Only then is the project forgotten from the list. A project that does not
+// load is refused like any other: delete never removes what it did not
+// load.
+func runProjectDelete(ctx context.Context, d Deps, in ProjectDeleteIn) (Result[ProjectDeleteOut], error) {
 	if strings.TrimSpace(in.Dir) == "" {
 		return Result[ProjectDeleteOut]{}, usage("project.bad_dir", "give the project directory", "domainforge project list")
 	}
@@ -722,15 +724,11 @@ func runProjectDelete(_ context.Context, d Deps, in ProjectDeleteIn) (Result[Pro
 		return Result[ProjectDeleteOut]{}, err
 	}
 	defer done()
-	files, err := needFiles(at)
+	p, files, err := loadProject(at)
 	if err != nil {
 		return Result[ProjectDeleteOut]{}, err
 	}
-	p, orphans, err := model.LoadOrphaned(files)
-	if err != nil {
-		return Result[ProjectDeleteOut]{}, err
-	}
-	pl, err := planDelete(files, p, orphans)
+	pl, err := planDelete(files, p)
 	if err != nil {
 		return Result[ProjectDeleteOut]{}, err
 	}
@@ -765,7 +763,7 @@ func runProjectDelete(_ context.Context, d Deps, in ProjectDeleteIn) (Result[Pro
 	out.Dirs = pl.removedDirs(files)
 	var probs []contract.Problem
 	if d.Projects != nil {
-		ok, err := d.Projects.Forget(in.Dir)
+		ok, err := d.Projects.Forget(ctx, in.Dir)
 		if err != nil {
 			probs = append(probs, contract.Problem{Code: CodeProjectsUnreadable, Severity: contract.SeverityWarning,
 				Message: "the files are gone, but the list of projects still has it: " + firstMessage(err)})
@@ -788,12 +786,14 @@ type deletePlan struct {
 	dirs    []string     // directories that may be left empty (contexts/, gen/, outputs' parents), deepest first
 	digest  string       // the changes' paths and contents
 	left    []string     // manifest-listed files outside gen/ that are not ours: left in place
+	regens  int          // how often planning generated the project (at most once, only when needed)
 	stage   map[string]int
 }
 
 // The order removals run in (deleteStage).
 const (
-	stageGenerated = iota
+	stageOutside = iota // outputs outside gen/: a failure stops the delete
+	stageGenerated
 	stageManifest
 	stageModel   // objects and flows
 	stageContext // context.yaml
@@ -801,7 +801,7 @@ const (
 	stageProject // domainforge.yaml
 )
 
-func planDelete(files Files, p *model.Project, orphans []string) (*deletePlan, error) {
+func planDelete(files Files, p *model.Project) (*deletePlan, error) {
 	top, err := fs.ReadDir(files, ".")
 	if err != nil {
 		return nil, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable, "cannot list the project directory: "+err.Error(), "")
@@ -816,11 +816,9 @@ func planDelete(files Files, p *model.Project, orphans []string) (*deletePlan, e
 	for _, f := range p.Files() {
 		owned[f] = true
 	}
-	if err := sc.orphanFiles(orphans, owned); err != nil {
-		return nil, err
-	}
-	sc.regen = regenerated(p, orphans)
+	sc.p = p
 	sc.generated(pl)
+	pl.regens = sc.regens
 	pl.left = slices.Compact(slices.Sorted(slices.Values(sc.left)))
 	if pl.left == nil {
 		pl.left = []string{}
@@ -865,32 +863,12 @@ type deleteScan struct {
 	present                 map[string]bool        // files to remove
 	listed                  map[string]bool        // every file the manifest lists
 	outDirs                 map[string]bool        // the directories of outputs outside gen/
-	regen                   map[string][]byte      // what generating gives now, by path; nil: nothing outside gen/ is owned
+	p                       *model.Project
+	regen                   map[string][]byte // what generating gives now, by path (regenerated, on first need)
+	regenDone               bool
+	regens                  int // how often it generated (tests: at most once)
 	links, foreign, changed []string
 	left                    []string // listed outside gen/, not ours: left in place
-}
-
-// orphanFiles owns, in each context directory left without its
-// context.yaml, the files of the layout (objects/*.yaml, flows/*.yaml);
-// the walk finds anything else there foreign.
-func (sc *deleteScan) orphanFiles(orphans []string, owned map[string]bool) error {
-	for _, dir := range orphans {
-		for _, sub := range []string{"objects", "flows"} {
-			entries, err := fs.ReadDir(sc.files, dir+"/"+sub)
-			if errors.Is(err, fs.ErrNotExist) {
-				continue
-			}
-			if err != nil {
-				return contract.Fail(contract.ExitUnavailable, model.CodeUnreadable, "cannot list "+dir+"/"+sub+": "+err.Error(), "")
-			}
-			for _, e := range entries {
-				if e.Type().IsRegular() && strings.HasSuffix(e.Name(), ".yaml") && !strings.HasPrefix(e.Name(), ".") {
-					owned[dir+"/"+sub+"/"+e.Name()] = true
-				}
-			}
-		}
-	}
-	return nil
 }
 
 // generated owns the manifest (when gen/ is a real directory and it
@@ -953,7 +931,7 @@ func (sc *deleteScan) outside(pl *deletePlan, e gen.ManifestEntry) {
 	if errors.Is(err, fs.ErrNotExist) {
 		return // gone already
 	}
-	want, ok := sc.regen[e.Path]
+	want, ok := sc.regenerated()[e.Path]
 	owned := err == nil && ok && info.Mode().IsRegular() && linkAlong(sc.files, e.Path) == ""
 	if owned {
 		data, err := fs.ReadFile(sc.files, e.Path)
@@ -965,33 +943,35 @@ func (sc *deleteScan) outside(pl *deletePlan, e gen.ManifestEntry) {
 		return
 	}
 	sc.present[e.Path] = true
-	pl.stage[e.Path] = stageGenerated
+	pl.stage[e.Path] = stageOutside
 	for dir := path.Dir(e.Path); dir != "."; dir = path.Dir(dir) {
 		sc.outDirs[dir] = true // an output's own directories: removed when left empty
 	}
 }
 
-// regenerated is what generating p gives now (every target, enabled or
-// not, with its gen: settings), by path; nil when p did not load whole (a
-// retry after a partial failure: orphans) or does not generate, and then
-// nothing outside gen/ is the project's.
-func regenerated(p *model.Project, orphans []string) map[string][]byte {
-	if len(orphans) > 0 {
-		return nil
+// regenerated is what generating the project gives now (every target,
+// enabled or not, with its gen: settings), by path; generated once, on the
+// first listed file outside gen/. Empty when it does not generate, and
+// then nothing outside gen/ is the project's.
+func (sc *deleteScan) regenerated() map[string][]byte {
+	if sc.regenDone {
+		return sc.regen
 	}
-	cfgs, err := gen.Resolve(p, nil)
+	sc.regenDone = true
+	cfgs, err := gen.Resolve(sc.p, nil)
 	if err != nil {
 		return nil
 	}
-	out, err := gen.Generate(p, cfgs)
+	out, err := gen.Generate(sc.p, cfgs)
 	if err != nil {
 		return nil
 	}
-	files := make(map[string][]byte, len(out.Files))
+	sc.regen = make(map[string][]byte, len(out.Files))
 	for _, f := range out.Files {
-		files[f.Path] = f.Data
+		sc.regen[f.Path] = f.Data
 	}
-	return files
+	sc.regens++
+	return sc.regen
 }
 
 // walk scans the project's own top-level paths and walks contexts/ and
@@ -1153,11 +1133,17 @@ func refuseDelete(code string, paths []string, why, hint string) error {
 // what remains, as problems.
 func (pl *deletePlan) apply(files Files) []contract.Problem {
 	run := &deleteRun{files: files, failed: map[string]bool{}}
-	for stage := stageGenerated; stage <= stageProject; stage++ {
+	for stage := stageOutside; stage <= stageProject; stage++ {
 		for _, c := range pl.changes {
 			if pl.stage[c.Path] == stage {
 				run.step(stage, c)
 			}
+		}
+		if stage == stageOutside && len(run.probs) > 0 {
+			// Their ownership is decided by generating from the whole
+			// model: keep all of it for the retry.
+			run.stopped = true
+			break
 		}
 	}
 	for _, dir := range pl.dirs {
@@ -1173,6 +1159,8 @@ type deleteRun struct {
 	probs  []contract.Problem
 	failed map[string]bool // "gen", and each context directory with a failure
 	kept   []string
+	// stopped: an output outside gen/ was not removed, so nothing else was.
+	stopped bool
 }
 
 // step removes (or, for domainforge.yaml's remainder, writes) c, unless
@@ -1210,6 +1198,9 @@ func (r *deleteRun) result() []contract.Problem {
 		return nil
 	}
 	msg := fmt.Sprintf("%d %s could not be removed", len(r.probs), plural(len(r.probs), "file", "files"))
+	if r.stopped {
+		msg += "; they are outside gen/, so nothing else was removed (the whole model decides which are the project's)"
+	}
 	if len(r.kept) > 0 {
 		slices.Sort(r.kept)
 		msg += "; " + strings.Join(r.kept, ", ") + " " + plural(len(r.kept), "is", "are") + " kept so delete can find the rest"

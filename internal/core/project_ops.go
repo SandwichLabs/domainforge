@@ -126,7 +126,7 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		return Result[InitOut]{}, err
 	}
 	if !in.DryRun {
-		probs = append(probs, register(d, d.ProjectDir, name)...)
+		probs = append(probs, register(ctx, d, d.ProjectDir, name)...)
 	}
 	out := InitOut{Name: name, Namespace: ns, SchemaorgVersion: version, URI: model.ProjectURI(p), DryRun: in.DryRun, Files: changes}
 	next := []string{"domainforge apply -f model.yaml", "domainforge validate", "domainforge export"}
@@ -163,11 +163,11 @@ func createProject(ctx context.Context, d Deps, files Files, p *model.Project, d
 
 // register records dir in the list of projects as opened now. A failure
 // is a warning: the project was written all the same.
-func register(d Deps, dir, name string) []contract.Problem {
+func register(ctx context.Context, d Deps, dir, name string) []contract.Problem {
 	if d.Projects == nil || dir == "" {
 		return nil
 	}
-	if _, err := d.Projects.Touch(dir, name); err != nil {
+	if _, err := d.Projects.Touch(ctx, dir, name); err != nil {
 		return []contract.Problem{{Code: CodeProjectsUnreadable, Severity: contract.SeverityWarning,
 			Message: "the project was not added to the list of projects: " + firstMessage(err)}}
 	}

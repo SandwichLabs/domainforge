@@ -59,6 +59,7 @@ type projWS struct {
 	tab         int
 
 	list      []core.ProjectInfo
+	canon     map[string]string  // each listed path's canonical name, when the list loaded (a project moved and linked back)
 	listProbs []contract.Problem // the list's warning (projects.unreadable) or failure
 	listDone  bool               // the list is current
 	listBusy  bool
@@ -126,9 +127,10 @@ func (m *Model) absDir(dir string) string {
 	return dir
 }
 
-// pjListed is the listed entry for path, if any.
+// pjListed is the listed entry for path, if any: stored as path, or
+// resolving to it (as the list of projects finds entries).
 func (m *Model) pjListed(path string) (core.ProjectInfo, bool) {
-	i := slices.IndexFunc(m.pj.list, func(e core.ProjectInfo) bool { return e.Path == path })
+	i := slices.IndexFunc(m.pj.list, func(e core.ProjectInfo) bool { return e.Path == path || m.pj.canon[e.Path] == path })
 	if i < 0 {
 		return core.ProjectInfo{}, false
 	}
@@ -144,7 +146,7 @@ func (m *Model) readOnly() bool { return m.pj.hereArchived && m.snap.state == st
 // not be written).
 func (m *Model) pjList() []core.ProjectInfo {
 	pj := &m.pj
-	if m.snap.state == stateReady && pj.here != "" && !slices.ContainsFunc(pj.list, func(e core.ProjectInfo) bool { return e.Path == pj.here }) {
+	if _, listed := m.pjListed(pj.here); m.snap.state == stateReady && pj.here != "" && !listed {
 		name := ""
 		if p := m.snap.doc.Project; p != nil {
 			name = deref(p.Name)
@@ -313,6 +315,10 @@ func (m *Model) loadProjList() tea.Cmd {
 		} else {
 			pj.list, pj.listProbs = res.Data.Projects, res.Problems
 		}
+		pj.canon = make(map[string]string, len(pj.list))
+		for _, e := range pj.list {
+			pj.canon[e.Path] = m.absDir(e.Path)
+		}
 		m.pjRestore()
 		return m.replay() // keys that waited for the list (projWait)
 	})
@@ -469,8 +475,12 @@ func (m *Model) openProject(dir string) tea.Cmd {
 	}
 	s, err := m.o.Session(dir, false)
 	if err != nil {
-		m.fail(sessionProblems(dir, err))
-		return nil
+		// Refused before any command ran: say why in the toast, and log
+		// the open that did not happen.
+		ps := sessionProblems(dir, err)
+		m.fail(ps)
+		m.logLine(cliLineAt("project.open", core.ProjectRegIn{Dir: dir}, ""), true, "")
+		return m.say("Cannot open " + m.shortPath(dir) + ": " + ps[0].Message)
 	}
 	return m.switchTo(s, wsDomain)
 }

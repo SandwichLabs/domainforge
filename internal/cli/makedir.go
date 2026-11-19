@@ -31,6 +31,9 @@ func makeDir(mk func(string) error, dir string) ([]string, error) {
 		cur = parent
 	}
 	if err := mk(dir); err != nil {
+		// It may have made some before failing (MkdirAll stops part way):
+		// remove those, deepest first, only while empty.
+		removeMade(missing)
 		return nil, err
 	}
 	return missing, nil
@@ -38,11 +41,13 @@ func makeDir(mk func(string) error, dir string) ([]string, error) {
 
 // removeMade removes the directories makeDir made, deepest first, each
 // only while it is empty (os.Remove never removes a directory with
-// anything in it).
+// anything in it). One that is missing is skipped (a make that failed part
+// way did not get to it); one that is not empty stops it: its parents
+// are not empty either.
 func removeMade(made []string) {
 	for _, d := range made {
-		if err := os.Remove(d); err != nil {
-			return // not empty, or gone: its parents are not ours to empty
+		if err := os.Remove(d); err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return
 		}
 	}
 }

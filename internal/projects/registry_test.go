@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -35,25 +36,25 @@ func TestRegistry_TouchListFindForget(t *testing.T) {
 	assert.Empty(t, l.Problems)
 
 	a, b := tmp(t), tmp(t)
-	_, err = r.Touch(a, "A")
+	_, err = r.Touch(context.Background(), a, "A")
 	require.NoError(t, err)
-	_, err = r.Touch(b+"/./", "B")
+	_, err = r.Touch(context.Background(), b+"/./", "B")
 	require.NoError(t, err)
 	l, _ = r.List(ctx)
 	require.Len(t, l.Entries, 2)
 	assert.Equal(t, []string{b, a}, []string{l.Entries[0].Path, l.Entries[1].Path}, "newest first, paths clean")
 
-	_, err = r.Touch(a, "A2")
+	_, err = r.Touch(context.Background(), a, "A2")
 	require.NoError(t, err)
 	l, _ = r.List(ctx)
 	assert.Equal(t, a, l.Entries[0].Path, "touching moves it to the front")
 	assert.Equal(t, "A2", l.Entries[0].Name)
 
-	e, ok, err := r.Update(a, func(e *core.ProjectEntry) { e.Archived = true })
+	e, ok, err := r.Update(context.Background(), a, func(e *core.ProjectEntry) { e.Archived = true })
 	require.NoError(t, err)
 	assert.True(t, ok)
 	assert.True(t, e.Archived)
-	_, ok, err = r.Update(filepath.Join(a, "nope"), func(e *core.ProjectEntry) { e.Archived = true })
+	_, ok, err = r.Update(context.Background(), filepath.Join(a, "nope"), func(e *core.ProjectEntry) { e.Archived = true })
 	require.NoError(t, err)
 	assert.False(t, ok)
 
@@ -62,10 +63,10 @@ func TestRegistry_TouchListFindForget(t *testing.T) {
 	assert.True(t, ok)
 	assert.True(t, got.Archived)
 
-	ok, err = r.Forget(a)
+	ok, err = r.Forget(context.Background(), a)
 	require.NoError(t, err)
 	assert.True(t, ok)
-	ok, err = r.Forget(a)
+	ok, err = r.Forget(context.Background(), a)
 	require.NoError(t, err)
 	assert.False(t, ok)
 
@@ -84,10 +85,10 @@ func TestRegistry_RelativePathsAreAbsolute(t *testing.T) {
 	dir := tmp(t)
 	t.Chdir(dir)
 	r := Open(filepath.Join(dir, "data"), clock())
-	e, err := r.Touch("spec", "Spec")
+	e, err := r.Touch(context.Background(), "spec", "Spec")
 	require.NoError(t, err)
 	assert.Equal(t, filepath.Join(dir, "spec"), e.Path)
-	_, err = r.Touch("", "x")
+	_, err = r.Touch(context.Background(), "", "x")
 	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 }
 
@@ -96,12 +97,12 @@ func TestRegistry_CapDropsTheOldest(t *testing.T) {
 	r := Open(tmp(t), clock())
 	root := tmp(t)
 	// The oldest is archived: it outlives the active ones past the cap.
-	_, err := r.Touch(filepath.Join(root, "archived"), "A")
+	_, err := r.Touch(context.Background(), filepath.Join(root, "archived"), "A")
 	require.NoError(t, err)
-	_, _, err = r.Update(filepath.Join(root, "archived"), func(e *core.ProjectEntry) { e.Archived = true })
+	_, _, err = r.Update(context.Background(), filepath.Join(root, "archived"), func(e *core.ProjectEntry) { e.Archived = true })
 	require.NoError(t, err)
 	for i := range MaxEntries + 5 {
-		_, err := r.Touch(filepath.Join(root, fmt.Sprintf("p%03d", i)), "P")
+		_, err := r.Touch(context.Background(), filepath.Join(root, fmt.Sprintf("p%03d", i)), "P")
 		require.NoError(t, err)
 	}
 	l, _ := r.List(ctx)
@@ -132,7 +133,7 @@ func TestRegistry_CorruptFile(t *testing.T) {
 			got, _ := os.ReadFile(r.Path())
 			assert.Equal(t, content, string(got), "reading never rewrites it")
 
-			_, err = r.Touch(tmp(t), "New")
+			_, err = r.Touch(context.Background(), tmp(t), "New")
 			require.NoError(t, err)
 			kept := backups(t, r)
 			require.Len(t, kept, 1)
@@ -187,7 +188,7 @@ func TestRegistry_BadEntriesAreSkipped(t *testing.T) {
 	require.Len(t, l.Problems, 1)
 	assert.Contains(t, l.Problems[0].Message, "4 entries")
 
-	_, err = r.Touch(tmp(t), "New")
+	_, err = r.Touch(context.Background(), tmp(t), "New")
 	require.NoError(t, err)
 	assert.Equal(t, []string{content}, backups(t, r))
 	l, _ = r.List(ctx)
@@ -196,7 +197,7 @@ func TestRegistry_BadEntriesAreSkipped(t *testing.T) {
 
 	// A second bad list at the same instant gets a copy of its own.
 	require.NoError(t, os.WriteFile(r.Path(), []byte("{nope"), 0o600))
-	_, err = r.Touch(tmp(t), "Newer")
+	_, err = r.Touch(context.Background(), tmp(t), "Newer")
 	require.NoError(t, err)
 	assert.Equal(t, []string{content, "{nope"}, backups(t, r))
 }
@@ -214,10 +215,10 @@ func TestRegistry_NewerVersion(t *testing.T) {
 	require.Len(t, l.Problems, 1)
 	assert.Equal(t, CodeNewerVersion, l.Problems[0].Code)
 	for _, f := range []func() error{
-		func() error { _, err := r.Touch(tmp(t), "B"); return err },
-		func() error { _, err := r.Forget("/a"); return err },
+		func() error { _, err := r.Touch(context.Background(), tmp(t), "B"); return err },
+		func() error { _, err := r.Forget(context.Background(), "/a"); return err },
 		func() error {
-			_, _, err := r.Update("/a", func(e *core.ProjectEntry) { e.Archived = true })
+			_, _, err := r.Update(context.Background(), "/a", func(e *core.ProjectEntry) { e.Archived = true })
 			return err
 		},
 	} {
@@ -234,7 +235,7 @@ func TestRegistry_KeepsUnknownFields(t *testing.T) {
 	r := Open(tmp(t), clock())
 	content := `{"version":1,"projects":[{"path":"/a","name":"A","last_opened":"2026-01-01T00:00:00Z","colour":"red","tags":["x"]}],"sync":{"on":true}}`
 	require.NoError(t, os.WriteFile(r.Path(), []byte(content), 0o600))
-	_, err := r.Touch(tmp(t), "B")
+	_, err := r.Touch(context.Background(), tmp(t), "B")
 	require.NoError(t, err)
 	var doc struct {
 		Sync     map[string]bool            `json:"sync"`
@@ -264,7 +265,7 @@ func TestRegistry_FastSwitchesOrder(t *testing.T) {
 	var want []string
 	for n := range steps {
 		p := filepath.Join(root, fmt.Sprintf("p%d", n))
-		_, err := r.Touch(p, "P")
+		_, err := r.Touch(context.Background(), p, "P")
 		require.NoError(t, err)
 		want = append([]string{p}, want...)
 	}
@@ -297,7 +298,7 @@ func TestRegistry_ConcurrentWritersLoseNothing(t *testing.T) {
 			defer wg.Done()
 			r := Open(dir, nil)
 			for i := range each {
-				_, err := r.Touch(filepath.Join(root, fmt.Sprintf("w%d-%d", w, i)), "P")
+				_, err := r.Touch(context.Background(), filepath.Join(root, fmt.Sprintf("w%d-%d", w, i)), "P")
 				assert.NoError(t, err)
 			}
 		}()
@@ -314,16 +315,16 @@ func TestRegistry_ConcurrentWritersLoseNothing(t *testing.T) {
 func TestRegistry_LockTimesOut(t *testing.T) {
 	dir := tmp(t)
 	r := Open(dir, clock())
-	_, err := r.Touch(tmp(t), "A")
+	_, err := r.Touch(context.Background(), tmp(t), "A")
 	require.NoError(t, err)
 	before, _ := os.ReadFile(r.Path())
-	unlock, busy, err := tryLock(r.Path() + ".lock")
+	unlock, busy, err := lockFile(r.Path() + ".lock")
 	require.NoError(t, err)
 	require.False(t, busy)
 	defer unlock()
 	other := Open(dir, clock())
 	other.wait = 50 * time.Millisecond
-	_, err = other.Touch(tmp(t), "B")
+	_, err = other.Touch(context.Background(), tmp(t), "B")
 	require.Error(t, err)
 	assert.Equal(t, CodeLocked, contract.ProblemsOf(err)[0].Code)
 	after, _ := os.ReadFile(r.Path())
@@ -339,9 +340,9 @@ func TestRegistry_AliasIsTheSameProject(t *testing.T) {
 	require.NoError(t, err)
 	alias := filepath.Join(tmp(t), "alias")
 	require.NoError(t, os.Symlink(real, alias))
-	_, err = r.Touch(real, "Real")
+	_, err = r.Touch(context.Background(), real, "Real")
 	require.NoError(t, err)
-	_, _, err = r.Update(real, func(e *core.ProjectEntry) { e.Archived = true })
+	_, _, err = r.Update(context.Background(), real, func(e *core.ProjectEntry) { e.Archived = true })
 	require.NoError(t, err)
 	e, ok, err := r.Find(alias)
 	require.NoError(t, err)
@@ -368,7 +369,7 @@ func TestRegistry_RefusesALink(t *testing.T) {
 	require.Len(t, l.Problems, 1)
 	assert.Contains(t, l.Problems[0].Message, "symbolic link")
 
-	_, err = r.Touch(tmp(t), "X")
+	_, err = r.Touch(context.Background(), tmp(t), "X")
 	require.Error(t, err)
 	assert.Equal(t, core.CodeProjectsUnreadable, contract.ProblemsOf(err)[0].Code)
 	got, _ := os.ReadFile(victim)
@@ -384,14 +385,14 @@ func TestRegistry_WritesAreAtomic(t *testing.T) {
 	ctx := context.Background()
 	dir := tmp(t)
 	r := Open(dir, clock())
-	_, err := r.Touch(tmp(t), "A")
+	_, err := r.Touch(context.Background(), tmp(t), "A")
 	require.NoError(t, err)
 	before, _ := os.ReadFile(r.Path())
 	// A write that fails part way (the directory read only) leaves the
 	// list as it was.
 	require.NoError(t, os.Chmod(dir, 0o500))
 	t.Cleanup(func() { _ = os.Chmod(dir, 0o700) })
-	if _, err := r.Touch(tmp(t), "B"); err == nil {
+	if _, err := r.Touch(context.Background(), tmp(t), "B"); err == nil {
 		t.Skip("the directory is writable anyway (running as root)")
 	}
 	after, _ := os.ReadFile(r.Path())
@@ -407,4 +408,122 @@ func tmp(t *testing.T) string {
 	d, err := filepath.EvalSymlinks(t.TempDir())
 	require.NoError(t, err)
 	return d
+}
+
+// A project moved and linked back from its old name is still its entry:
+// find, unarchive and forget reach it through either name.
+func TestRegistry_MovedAndLinkedBack(t *testing.T) {
+	ctx := context.Background()
+	r := Open(tmp(t), clock())
+	root := tmp(t)
+	p1 := filepath.Join(root, "p1")
+	require.NoError(t, os.Mkdir(p1, 0o755))
+	_, err := r.Touch(ctx, p1, "P1")
+	require.NoError(t, err)
+	_, _, err = r.Update(ctx, p1, func(e *core.ProjectEntry) { e.Archived = true })
+	require.NoError(t, err)
+	real := filepath.Join(root, "p1real")
+	require.NoError(t, os.Rename(p1, real))
+	require.NoError(t, os.Symlink(real, p1))
+
+	for _, name := range []string{p1, real} {
+		e, ok, err := r.Find(name)
+		require.NoError(t, err)
+		require.True(t, ok, name)
+		assert.True(t, e.Archived, name)
+	}
+	e, ok, err := r.Update(ctx, real, func(e *core.ProjectEntry) { e.Archived = false })
+	require.NoError(t, err)
+	require.True(t, ok)
+	assert.False(t, e.Archived)
+	ok, err = r.Forget(ctx, p1)
+	require.NoError(t, err)
+	assert.True(t, ok)
+	l, _ := r.List(ctx)
+	assert.Empty(t, l.Entries)
+}
+
+// Waiting for another process's lock holds nothing in this process (a
+// list answers meanwhile) and stops when ctx is done.
+func TestRegistry_LockWaitHonoursContext(t *testing.T) {
+	dir := tmp(t)
+	r := Open(dir, clock())
+	_, err := r.Touch(context.Background(), tmp(t), "A")
+	require.NoError(t, err)
+	unlock, busy, err := lockFile(r.Path() + ".lock")
+	require.NoError(t, err)
+	require.False(t, busy)
+	defer unlock()
+	r.wait = time.Hour
+	ctx, cancel := context.WithCancel(context.Background())
+	done := make(chan error, 1)
+	go func() {
+		_, err := r.Touch(ctx, tmp(t), "B")
+		done <- err
+	}()
+	l, err := r.List(context.Background()) // r.mu is free while Touch waits
+	require.NoError(t, err)
+	assert.Len(t, l.Entries, 1)
+	select {
+	case err := <-done:
+		t.Fatalf("Touch did not wait for the lock: %v", err)
+	default:
+	}
+	cancel()
+	err = <-done
+	require.Error(t, err)
+	assert.Equal(t, CodeLocked, contract.ProblemsOf(err)[0].Code)
+}
+
+// A lock that cannot be taken for another reason than another holder (no
+// locks on this file system) does not refuse the change: it goes ahead,
+// and list warns.
+func TestRegistry_NoLocksGoesAheadUnlocked(t *testing.T) {
+	ctx := context.Background()
+	r := Open(tmp(t), clock())
+	r.tryLock = func(string) (func(), bool, error) { return nil, false, syscall.ENOLCK }
+	_, err := r.Touch(ctx, tmp(t), "A")
+	require.NoError(t, err)
+	l, err := r.List(ctx)
+	require.NoError(t, err)
+	assert.Len(t, l.Entries, 1)
+	require.Len(t, l.Problems, 1)
+	assert.Equal(t, CodeUnlocked, l.Problems[0].Code)
+
+	r.tryLock = lockFile // locks work again: the warning goes
+	_, err = r.Touch(ctx, tmp(t), "B")
+	require.NoError(t, err)
+	l, _ = r.List(ctx)
+	assert.Empty(t, l.Problems)
+}
+
+// The lock file where there is no flock: exclusive, with the holder's pid
+// and time; one older than 30 s was left by a dead process and is taken
+// over, one younger is busy.
+func TestExclusiveLock(t *testing.T) {
+	name := filepath.Join(tmp(t), "projects.json.lock")
+	now := time.Date(2026, 1, 1, 12, 0, 0, 0, time.UTC)
+	clock := func() time.Time { return now }
+	unlock, busy, err := exclusiveLock(name, clock)
+	require.NoError(t, err)
+	require.False(t, busy)
+	data, err := os.ReadFile(name)
+	require.NoError(t, err)
+	assert.Equal(t, fmt.Sprintf("%d %s\n", os.Getpid(), now.Format(time.RFC3339Nano)), string(data))
+	_, busy, err = exclusiveLock(name, clock)
+	require.NoError(t, err)
+	assert.True(t, busy, "held")
+	now = now.Add(29 * time.Second)
+	_, busy, _ = exclusiveLock(name, clock)
+	assert.True(t, busy, "not stale yet")
+	now = now.Add(2 * time.Second)
+	unlock2, busy, err := exclusiveLock(name, clock)
+	require.NoError(t, err)
+	assert.False(t, busy, "stale: taken over")
+	data, _ = os.ReadFile(name)
+	assert.Contains(t, string(data), now.Format(time.RFC3339Nano), "it records the new holder")
+	unlock2()
+	_, err = os.Stat(name)
+	assert.ErrorIs(t, err, os.ErrNotExist, "unlock removes it")
+	unlock() // the dead holder's unlock removes nothing that is there
 }

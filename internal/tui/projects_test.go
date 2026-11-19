@@ -8,6 +8,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -59,10 +60,10 @@ func newPJWorld(t *testing.T) *pjWorld {
 	}
 	require.NoError(t, os.MkdirAll(w.dir("start"), 0o755))
 	for _, p := range []struct{ dir, name string }{{"old", "Old"}, {"rooms", "Rooms"}, {"shop", "Checkout"}} {
-		_, err := w.reg.Touch(w.dir(p.dir), p.name)
+		_, err := w.reg.Touch(context.Background(), w.dir(p.dir), p.name)
 		require.NoError(t, err)
 	}
-	_, _, err = w.reg.Update(w.dir("old"), func(e *core.ProjectEntry) { e.Archived = true })
+	_, _, err = w.reg.Update(context.Background(), w.dir("old"), func(e *core.ProjectEntry) { e.Archived = true })
 	require.NoError(t, err)
 	return w
 }
@@ -331,7 +332,7 @@ func TestProjects_BadgesOnlyForRowsInView(t *testing.T) {
 	for i := range 30 {
 		dir := w.dir("p" + strconv.Itoa(i))
 		copyDir(t, w.dir("rooms"), dir)
-		_, err := w.reg.Touch(dir, "P"+strconv.Itoa(i))
+		_, err := w.reg.Touch(context.Background(), dir, "P"+strconv.Itoa(i))
 		require.NoError(t, err)
 	}
 	h := w.harness("start", 80, 24)
@@ -762,7 +763,7 @@ func TestProjects_EditChecksArchivedAtSubmit(t *testing.T) {
 	h.press("r")
 	require.NotNil(t, h.m.form)
 	// rooms is archived meanwhile (another process; the list reloads).
-	_, _, err := w.reg.Update(w.dir("rooms"), func(e *core.ProjectEntry) { e.Archived = true })
+	_, _, err := w.reg.Update(context.Background(), w.dir("rooms"), func(e *core.ProjectEntry) { e.Archived = true })
 	require.NoError(t, err)
 	for i := range h.m.pj.list {
 		if h.m.pj.list[i].Path == w.dir("rooms") {
@@ -919,4 +920,38 @@ func TestProjects_SessionErrorShowsItsProblems(t *testing.T) {
 	assert.Equal(t, w.dir("shop"), h.m.o.Dir, "still on shop")
 	require.NotEmpty(t, h.m.opProbs)
 	assert.Equal(t, "config.invalid", h.m.opProbs[0].Code)
+	assert.Contains(t, h.m.toast, "embed.url cannot be set in a project file", "the toast says why")
+	require.NotEmpty(t, h.m.log)
+	last := h.m.log[len(h.m.log)-1]
+	assert.Equal(t, "domainforge project open "+w.dir("rooms"), last.line)
+	assert.True(t, last.failed)
+
+	// A directory that is gone says so the same way.
+	require.NoError(t, os.RemoveAll(w.dir("old")))
+	h.toRecent(w.dir("old"))
+	h.m.pj.list[slices.IndexFunc(h.m.pj.list, func(e core.ProjectInfo) bool { return e.Path == w.dir("old") })].Exists = true
+	h.press("o")
+	assert.Contains(t, h.m.toast, "Cannot open")
+	assert.True(t, h.m.log[len(h.m.log)-1].failed)
+}
+
+// A project moved and linked back from its old name is its entry: opened
+// through the link, an archived one is read-only, and its row is not
+// shown twice.
+func TestProjects_MovedAndLinkedBackStaysArchived(t *testing.T) {
+	w := newPJWorld(t)
+	require.NoError(t, os.Rename(w.dir("old"), w.dir("oldreal")))
+	require.NoError(t, os.Symlink(w.dir("oldreal"), w.dir("old")))
+	h := newHarness(t, "", 120, 36, w.at(w.dir("old")))
+	assert.Equal(t, w.dir("oldreal"), h.m.pj.here)
+	assert.True(t, h.m.readOnly())
+	h.press("g", "p")
+	n := 0
+	for _, e := range h.m.pjList() {
+		if strings.Contains(e.Path, "old") {
+			n++
+		}
+	}
+	assert.Equal(t, 1, n, "one row for the project")
+	assert.True(t, h.m.readOnly())
 }

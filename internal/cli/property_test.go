@@ -299,7 +299,7 @@ var fixtures = map[string][]fixture{
 	"project.archive": {{registry: true, writesOutside: registryFile, prep: register, inFn: dirIn}},
 	"project.unarchive": {{registry: true, writesOutside: registryFile, prep: func(t *testing.T, dir string) {
 		register(t, dir)
-		_, _, err := sandboxRegistry(filepath.Dir(dir), true).Update(dir, func(e *core.ProjectEntry) { e.Archived = true })
+		_, _, err := sandboxRegistry(filepath.Dir(dir), true).Update(context.Background(), dir, func(e *core.ProjectEntry) { e.Archived = true })
 		require.NoError(t, err)
 	}, inFn: dirIn}},
 	"project.forget": {{registry: true, writesOutside: registryFile, prep: register, inFn: dirIn}},
@@ -618,7 +618,7 @@ func sandboxRegistry(root string, inside bool) *projects.Registry {
 // register adds the sandbox's project to the list of projects in it.
 func register(t *testing.T, dir string) {
 	t.Helper()
-	_, err := sandboxRegistry(filepath.Dir(dir), true).Touch(dir, "Checkout")
+	_, err := sandboxRegistry(filepath.Dir(dir), true).Touch(context.Background(), dir, "Checkout")
 	require.NoError(t, err)
 }
 

@@ -386,9 +386,15 @@ of a listed project is that project), the `name` last seen, `last_opened`
 most 200 entries are kept: past it the least recently opened that are not
 archived go first, archived ones only when nothing else is left. Every
 change is a read-modify-write under a lock, `projects.json.lock` beside it
-(flock where the platform has it, an exclusive lock file elsewhere), so
-two processes never lose each other's update; a lock held past 5 s fails
-with `projects.locked` (exit 4). The write is a temporary file (created
+(flock where the platform has it; elsewhere an exclusive lock file holding
+the holder's pid and time, taken over when older than 30 s), so two
+processes never lose each other's update; a lock held past 5 s, or past the
+caller's cancellation, fails with `projects.locked` (exit 4). A lock that
+cannot be taken for another reason (no locks on the file system) does not
+refuse the change: it goes ahead, and `project list` warns
+(`projects.unlocked`). An entry is found by its stored path or by what that
+path resolves to now, so a project moved and linked back from its old name
+is still its entry. The write is a temporary file (created
 exclusively, mode 0600) renamed over the list, never through a symbolic
 link. A list that does not read at all (corrupt, over 1 MiB, a link) is a
 `projects.unreadable` warning and reads as empty; an entry that does not
@@ -451,15 +457,17 @@ kept when it is rewritten.
   and directory it would remove and a `digest` of the files and their
   contents; `--expect DIGEST` refuses (`project.changed_since_dry_run`,
   exit 5, nothing removed) when the files are no longer those. It removes
-  in an order that keeps a failure retryable: generated files, then the
-  manifest (once they all went), each context's objects and flows, then
-  its `context.yaml` (once they went), the glossary and requirements, and
-  `domainforge.yaml` last, only when everything else went. A failure does
-  not stop it: what remains is reported (`project.not_removed`, exit 4),
-  and running it again finishes (a context directory left without its
-  `context.yaml` is read for its `objects/*.yaml` and `flows/*.yaml`;
-  anything else there is still foreign). Only a complete delete removes
-  the entry from the list (`forgotten`).
+  in an order that keeps a failure retryable, the project loading whole
+  at every step: first the outputs outside `gen/` (their ownership needs
+  the whole model), and if one of those cannot be removed nothing else is;
+  then the files under `gen/`, the manifest (once they all went), each
+  context's objects and flows, then its `context.yaml` (once they went),
+  the glossary and requirements, and `domainforge.yaml` last, only when
+  everything else went. Past `gen/` a failure does not stop it. Either way
+  what remains is reported (`project.not_removed`, exit 4) and running it
+  again finishes. A project that does not load is refused, whatever its
+  shape. Only a complete delete removes the entry from the list
+  (`forgotten`).
 - `init --dry-run` in a directory that does not exist lists the files it
   would write, like `duplicate --dry-run`, and makes nothing.
 

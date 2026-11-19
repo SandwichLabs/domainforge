@@ -38,13 +38,13 @@ func (m *memProjects) Find(dir string) (ProjectEntry, bool, error) {
 	}
 	return ProjectEntry{}, false, nil
 }
-func (m *memProjects) Touch(dir, name string) (ProjectEntry, error) {
+func (m *memProjects) Touch(_ context.Context, dir, name string) (ProjectEntry, error) {
 	m.entries = slices.DeleteFunc(m.entries, func(e ProjectEntry) bool { return e.Path == dir })
 	e := ProjectEntry{Path: dir, Name: name, LastOpened: "2026-01-01T00:00:00Z"}
 	m.entries = append([]ProjectEntry{e}, m.entries...)
 	return e, nil
 }
-func (m *memProjects) Update(dir string, change func(*ProjectEntry)) (ProjectEntry, bool, error) {
+func (m *memProjects) Update(_ context.Context, dir string, change func(*ProjectEntry)) (ProjectEntry, bool, error) {
 	for i := range m.entries {
 		if m.entries[i].Path == dir {
 			change(&m.entries[i])
@@ -53,7 +53,7 @@ func (m *memProjects) Update(dir string, change func(*ProjectEntry)) (ProjectEnt
 	}
 	return ProjectEntry{}, false, nil
 }
-func (m *memProjects) Forget(dir string) (bool, error) {
+func (m *memProjects) Forget(_ context.Context, dir string) (bool, error) {
 	n := len(m.entries)
 	m.entries = slices.DeleteFunc(m.entries, func(e ProjectEntry) bool { return e.Path == dir })
 	return len(m.entries) < n, nil
@@ -207,7 +207,7 @@ func TestProjectEdit_NamespaceRoundTrip(t *testing.T) {
 	ctx := context.Background()
 	reg := &memProjects{}
 	dir, d := checkoutDeps(t, reg)
-	_, err := reg.Touch(dir, "Checkout")
+	_, err := reg.Touch(context.Background(), dir, "Checkout")
 	require.NoError(t, err)
 	before := relTree(t, dir)
 	idsBefore := identities(t, d)
@@ -396,7 +396,7 @@ func TestProjectDelete(t *testing.T) {
 	t.Run("removes exactly the owned files", func(t *testing.T) {
 		reg := &memProjects{}
 		dir, d := checkoutDeps(t, reg)
-		_, _ = reg.Touch(dir, "Checkout")
+		_, _ = reg.Touch(context.Background(), dir, "Checkout")
 		require.NoError(t, os.WriteFile(filepath.Join(dir, "README.md"), []byte("keep\n"), 0o644))
 		before := relTree(t, dir)
 		dry, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, DryRun: true})
@@ -543,13 +543,20 @@ func addOutput(t *testing.T, dir, p, content, listed string) {
 // so the manifest lists it with the bytes generating gives.
 func outputAt(t *testing.T, dir string, d Deps, out string) {
 	t.Helper()
+	genSettings(t, dir, d, "  openapi:\n    output: "+out+"\n")
+	_, err := os.Stat(filepath.Join(dir, filepath.FromSlash(out)))
+	require.NoError(t, err)
+}
+
+// genSettings appends a gen: section (its body given) to domainforge.yaml
+// and generates every target.
+func genSettings(t *testing.T, dir string, d Deps, body string) {
+	t.Helper()
 	pf := filepath.Join(dir, model.ProjectFile)
 	data, err := os.ReadFile(pf)
 	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(pf, append(data, []byte("gen:\n  openapi:\n    output: "+out+"\n")...), 0o644))
+	require.NoError(t, os.WriteFile(pf, append(data, []byte("gen:\n"+body)...), 0o644))
 	_, err = GenAll().Run(context.Background(), d, GenAllIn{Yes: true})
-	require.NoError(t, err)
-	_, err = os.Stat(filepath.Join(dir, filepath.FromSlash(out)))
 	require.NoError(t, err)
 }
 
@@ -632,15 +639,6 @@ func TestProjectDelete_GeneratedFiles(t *testing.T) {
 		assert.Equal(t, CodeChangedFiles, codeOf(err))
 		assert.Equal(t, before, relTree(t, dir), "nothing removed")
 	})
-	t.Run("a model that does not load whole owns nothing outside gen", func(t *testing.T) {
-		dir, d := checkoutDeps(t, nil)
-		outputAt(t, dir, d, "api/openapi.yaml")
-		require.NoError(t, os.Remove(filepath.Join(dir, "contexts", "payments", "context.yaml")))
-		res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
-		require.NoError(t, err)
-		assert.Equal(t, []string{"api/openapi.yaml"}, res.Data.LeftBehind)
-		assert.Contains(t, relTree(t, dir), "api/openapi.yaml")
-	})
 	t.Run("a listed file through a link stays, its target untouched", func(t *testing.T) {
 		dir, d := checkoutDeps(t, nil)
 		outside := t.TempDir()
@@ -694,7 +692,7 @@ func TestProjectDelete_RetryAfterPartialFailure(t *testing.T) {
 	ctx := context.Background()
 	reg := &memProjects{}
 	dir, d := checkoutDeps(t, reg)
-	_, _ = reg.Touch(dir, "Checkout")
+	_, _ = reg.Touch(context.Background(), dir, "Checkout")
 	objects := filepath.Join(dir, "contexts", "ordering", "objects")
 	require.NoError(t, os.Chmod(objects, 0o555))
 	t.Cleanup(func() { _ = os.Chmod(objects, 0o755) })
@@ -722,40 +720,76 @@ func TestProjectDelete_RetryAfterPartialFailure(t *testing.T) {
 	assert.Empty(t, relTree(t, dir))
 }
 
-// A context left without its context.yaml (an older delete that failed
-// part way, or by hand) does not stop a delete; anything but the layout's
-// files there still does.
-func TestProjectDelete_OrphanedContext(t *testing.T) {
+// A project that does not load is never deleted, whatever its shape: a
+// context directory with objects but no context.yaml, made by hand, is
+// refused and left alone (delete's own order never leaves that shape).
+func TestProjectDelete_RefusesAProjectThatDoesNotLoad(t *testing.T) {
 	ctx := context.Background()
-	t.Run("finishes", func(t *testing.T) {
-		dir, d := checkoutDeps(t, nil)
-		require.NoError(t, os.Remove(filepath.Join(dir, "contexts", "ordering", "context.yaml")))
-		_, err := Validate().Run(ctx, d, EmptyIn{})
-		require.Error(t, err, "the project itself does not load")
-		_, err = ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
-		require.NoError(t, err)
-		assert.Empty(t, relTree(t, dir))
-	})
-	t.Run("foreign files still refuse", func(t *testing.T) {
-		dir, d := checkoutDeps(t, nil)
-		require.NoError(t, os.Remove(filepath.Join(dir, "contexts", "ordering", "context.yaml")))
-		require.NoError(t, os.WriteFile(filepath.Join(dir, "contexts", "ordering", "objects", "notes.txt"), []byte("mine\n"), 0o644))
-		before := relTree(t, dir)
-		_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
-		assert.Equal(t, CodeForeignFiles, codeOf(err))
-		assert.Equal(t, before, relTree(t, dir))
-	})
-	t.Run("links still refuse", func(t *testing.T) {
-		dir, d := checkoutDeps(t, nil)
-		require.NoError(t, os.Remove(filepath.Join(dir, "contexts", "ordering", "context.yaml")))
-		outside := filepath.Join(t.TempDir(), "victim.yaml")
-		require.NoError(t, os.WriteFile(outside, []byte("name: V\n"), 0o644))
-		require.NoError(t, os.Symlink(outside, filepath.Join(dir, "contexts", "ordering", "objects", "zz.yaml")))
-		_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
-		require.Error(t, err)
-		_, err = os.Stat(outside)
-		assert.NoError(t, err)
-	})
+	dir, d := checkoutDeps(t, nil)
+	junk := filepath.Join(dir, "contexts", "stray", "objects", "junk.yaml")
+	require.NoError(t, os.MkdirAll(filepath.Dir(junk), 0o755))
+	require.NoError(t, os.WriteFile(junk, []byte("name: Junk\n"), 0o644))
+	before := relTree(t, dir)
+	_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+	require.Error(t, err)
+	assert.Equal(t, before, relTree(t, dir), "nothing removed")
+}
+
+// Outputs outside gen/ go first, while the whole model can say which are
+// the project's: if one cannot be removed, nothing else is, and a retry
+// (with the model whole) finishes.
+func TestProjectDelete_OutsideOutputsFirst(t *testing.T) {
+	if os.Geteuid() == 0 {
+		t.Skip("root removes files from a read-only directory")
+	}
+	ctx := context.Background()
+	reg := &memProjects{}
+	dir, d := checkoutDeps(t, reg)
+	_, _ = reg.Touch(ctx, dir, "Checkout")
+	genSettings(t, dir, d, "  openapi:\n    output: api/openapi.yaml\n  jsonschema:\n    output: api/schemas\n")
+	schemas := filepath.Join(dir, "api", "schemas")
+	require.NoError(t, os.Chmod(schemas, 0o555))
+	t.Cleanup(func() { _ = os.Chmod(schemas, 0o755) })
+	before := relTree(t, dir)
+
+	_, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+	require.Error(t, err)
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+	ps := contract.ProblemsOf(err)
+	assert.Contains(t, ps[len(ps)-1].Message, "nothing else was removed")
+	after := relTree(t, dir)
+	for p := range before {
+		if strings.HasPrefix(p, "api/") {
+			continue
+		}
+		assert.Contains(t, after, p, "only outputs outside gen/ went")
+	}
+	assert.Len(t, reg.entries, 1)
+
+	require.NoError(t, os.Chmod(schemas, 0o755))
+	res, err := ProjectDelete().Run(ctx, d, ProjectDeleteIn{Dir: dir, Yes: true, ConfirmName: "Checkout"})
+	require.NoError(t, err)
+	assert.Empty(t, res.Data.LeftBehind)
+	assert.Empty(t, relTree(t, dir))
+	assert.True(t, res.Data.Forgotten)
+}
+
+// Planning a delete generates the project only for a listed file outside
+// gen/, and then once.
+func TestProjectDelete_GeneratesOnlyWhenNeeded(t *testing.T) {
+	dir, d := checkoutDeps(t, nil)
+	p, files, err := loadProject(d)
+	require.NoError(t, err)
+	pl, err := planDelete(files, p)
+	require.NoError(t, err)
+	assert.Zero(t, pl.regens, "nothing listed outside gen/")
+
+	genSettings(t, dir, d, "  openapi:\n    output: api/openapi.yaml\n  jsonschema:\n    output: api/schemas\n")
+	p, files, err = loadProject(d)
+	require.NoError(t, err)
+	pl, err = planDelete(files, p)
+	require.NoError(t, err)
+	assert.Equal(t, 1, pl.regens, "once for every file outside gen/")
 }
 
 // init --dry-run on a directory that does not exist lists what it would

@@ -66,6 +66,10 @@ const (
 	// CodeLocked: another process held the list's lock past the wait
 	// (exit 4).
 	CodeLocked = "projects.locked"
+	// CodeUnlocked: the lock could not be taken for a reason other than
+	// another process holding it (a file system without locks): changes
+	// went ahead unlocked (a warning on list).
+	CodeUnlocked = "projects.unlocked"
 )
 
 // Registry is the list in one directory. It is safe for concurrent use,
@@ -74,7 +78,12 @@ type Registry struct {
 	dir  string
 	now  func() time.Time
 	wait time.Duration
-	mu   sync.Mutex
+	// tryLock takes the lock file (lockFile natively; tests replace it).
+	tryLock func(name string) (unlock func(), busy bool, err error)
+	mu      sync.Mutex // the read-modify-write in this process, taken once the lock file is held
+	// unlocked is why the last change ran without the lock file, if it
+	// did: list reports it.
+	unlocked string
 }
 
 var _ core.Projects = (*Registry)(nil)
@@ -85,7 +94,7 @@ func Open(dir string, now func() time.Time) *Registry {
 	if now == nil {
 		now = time.Now
 	}
-	return &Registry{dir: dir, now: now, wait: lockWait}
+	return &Registry{dir: dir, now: now, wait: lockWait, tryLock: lockFile}
 }
 
 // Path is the list's file.
@@ -147,8 +156,17 @@ func (s *state) entries() []core.ProjectEntry {
 	return out
 }
 
+// find is the entry for the canonical path p: one stored as p, else one
+// whose stored path resolves to p now (a project moved and linked back
+// from its old name).
 func (s *state) find(p string) int {
-	return slices.IndexFunc(s.recs, func(r record) bool { return r.Path == p })
+	if i := slices.IndexFunc(s.recs, func(r record) bool { return r.Path == p }); i >= 0 {
+		return i
+	}
+	return slices.IndexFunc(s.recs, func(r record) bool {
+		c, err := Canon(r.Path)
+		return err == nil && c == p
+	})
 }
 
 // read loads the list. A missing file is an empty list; one that does not
@@ -456,15 +474,16 @@ func Canon(dir string) (string, error) {
 }
 
 // change runs f on the list under the lock and writes it when f reports a
-// change.
-func (r *Registry) change(f func(st *state) (changed bool, keep string, err error)) error {
-	r.mu.Lock()
-	defer r.mu.Unlock()
-	unlock, err := r.lock()
+// change. The lock file is waited for without holding r.mu, so a list or
+// find in this process never waits behind another process's lock.
+func (r *Registry) change(ctx context.Context, f func(st *state) (changed bool, keep string, err error)) error {
+	unlock, err := r.lock(ctx)
 	if err != nil {
 		return err
 	}
 	defer unlock()
+	r.mu.Lock()
+	defer r.mu.Unlock()
 	st := r.read()
 	changed, keep, err := f(st)
 	if err != nil || !changed {
@@ -473,28 +492,47 @@ func (r *Registry) change(f func(st *state) (changed bool, keep string, err erro
 	return r.write(st, keep)
 }
 
-// lock takes the list's lock file, waiting at most r.wait for another
-// process to release it.
-func (r *Registry) lock() (func(), error) {
-	if err := os.MkdirAll(r.dir, 0o700); err != nil {
-		return nil, failed(r.Path(), err)
-	}
+// lock takes the list's lock file, waiting while another process holds it,
+// at most r.wait and never past ctx. A lock that cannot be taken for any
+// other reason (no locks on this file system, a read-only directory) is no
+// reason to refuse the change: it goes ahead unlocked, and list says so
+// (projects.unlocked).
+func (r *Registry) lock(ctx context.Context) (func(), error) {
 	name := r.Path() + ".lock"
+	if err := os.MkdirAll(r.dir, 0o700); err != nil {
+		r.setUnlocked(err.Error())
+		return func() {}, nil
+	}
 	deadline := time.Now().Add(r.wait)
+	tick := time.NewTicker(10 * time.Millisecond)
+	defer tick.Stop()
 	for {
-		unlock, busy, err := tryLock(name)
+		unlock, busy, err := r.tryLock(name)
 		switch {
 		case err != nil:
-			return nil, contract.Fail(contract.ExitUnavailable, CodeLocked, "cannot lock "+name+": "+err.Error(), "")
+			r.setUnlocked(err.Error())
+			return func() {}, nil
 		case !busy:
+			r.setUnlocked("")
 			return unlock, nil
 		case time.Now().After(deadline):
 			return nil, contract.Fail(contract.ExitUnavailable, CodeLocked,
 				fmt.Sprintf("another DomainForge has held the list of projects' lock (%s) for more than %s", name, r.wait),
 				lockHint(name))
 		}
-		time.Sleep(10 * time.Millisecond)
+		select {
+		case <-ctx.Done():
+			return nil, contract.Fail(contract.ExitUnavailable, CodeLocked,
+				"stopped waiting for the list of projects' lock ("+name+"): "+ctx.Err().Error(), "")
+		case <-tick.C:
+		}
 	}
+}
+
+func (r *Registry) setUnlocked(why string) {
+	r.mu.Lock()
+	r.unlocked = why
+	r.mu.Unlock()
 }
 
 // List implements core.Projects.
@@ -502,7 +540,12 @@ func (r *Registry) List(context.Context) (core.ProjectEntries, error) {
 	r.mu.Lock()
 	defer r.mu.Unlock()
 	st := r.read()
-	return core.ProjectEntries{Entries: st.entries(), Problems: st.warn}, nil
+	probs := st.warn
+	if r.unlocked != "" {
+		probs = append(probs, contract.Problem{Code: CodeUnlocked, Severity: contract.SeverityWarning, Location: r.Path() + ".lock",
+			Message: "the list of projects was last changed without its lock (" + r.unlocked + "): two DomainForges changing it at once may lose a change"})
+	}
+	return core.ProjectEntries{Entries: st.entries(), Problems: probs}, nil
 }
 
 // Find implements core.Projects.
@@ -521,16 +564,17 @@ func (r *Registry) Find(dir string) (core.ProjectEntry, bool, error) {
 }
 
 // Touch implements core.Projects.
-func (r *Registry) Touch(dir, name string) (core.ProjectEntry, error) {
+func (r *Registry) Touch(ctx context.Context, dir, name string) (core.ProjectEntry, error) {
 	p, err := abs(dir)
 	if err != nil {
 		return core.ProjectEntry{}, err
 	}
 	var out core.ProjectEntry
-	err = r.change(func(st *state) (bool, string, error) {
+	err = r.change(ctx, func(st *state) (bool, string, error) {
 		rec := record{ProjectEntry: core.ProjectEntry{Path: p}}
 		if i := st.find(p); i >= 0 {
 			rec = st.recs[i]
+			rec.Path = p // by its canonical name from now on
 			st.recs = slices.Delete(st.recs, i, i+1)
 		}
 		rec.Name = clip(name)
@@ -546,14 +590,14 @@ func (r *Registry) Touch(dir, name string) (core.ProjectEntry, error) {
 }
 
 // Update implements core.Projects.
-func (r *Registry) Update(dir string, change func(e *core.ProjectEntry)) (core.ProjectEntry, bool, error) {
+func (r *Registry) Update(ctx context.Context, dir string, change func(e *core.ProjectEntry)) (core.ProjectEntry, bool, error) {
 	p, err := abs(dir)
 	if err != nil {
 		return core.ProjectEntry{}, false, err
 	}
 	var out core.ProjectEntry
 	found := false
-	err = r.change(func(st *state) (bool, string, error) {
+	err = r.change(ctx, func(st *state) (bool, string, error) {
 		i := st.find(p)
 		if i < 0 {
 			return false, "", nil
@@ -577,13 +621,13 @@ func (r *Registry) Update(dir string, change func(e *core.ProjectEntry)) (core.P
 }
 
 // Forget implements core.Projects.
-func (r *Registry) Forget(dir string) (bool, error) {
+func (r *Registry) Forget(ctx context.Context, dir string) (bool, error) {
 	p, err := abs(dir)
 	if err != nil {
 		return false, err
 	}
 	found := false
-	err = r.change(func(st *state) (bool, string, error) {
+	err = r.change(ctx, func(st *state) (bool, string, error) {
 		i := st.find(p)
 		if i < 0 {
 			return false, "", nil

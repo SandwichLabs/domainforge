@@ -33,20 +33,7 @@ const (
 // The project remembers each file it read and its hash, so Plan can refuse
 // to overwrite a file changed since, or remove one it never read.
 func Load(fsys fs.FS) (*Project, error) {
-	return load(&loader{fsys: fsys, hashes: map[string]string{}})
-}
-
-// LoadOrphaned is Load for project delete's retry: a context directory
-// with objects or flows but no context.yaml (what a delete that failed part
-// way can leave) is not an error but returned in orphans, unread. Nothing
-// else is tolerated.
-func LoadOrphaned(fsys fs.FS) (p *Project, orphans []string, err error) {
-	l := &loader{fsys: fsys, hashes: map[string]string{}, orphans: &orphans}
-	p, err = load(l)
-	return p, orphans, err
-}
-
-func load(l *loader) (*Project, error) {
+	l := &loader{fsys: fsys, hashes: map[string]string{}}
 	p, err := l.project()
 	if err != nil {
 		return nil, err
@@ -72,9 +59,6 @@ type loader struct {
 	probs  []contract.Problem
 	notes  []contract.Problem
 	hashes map[string]string
-	// orphans, when set, collects context directories without a
-	// context.yaml instead of failing (LoadOrphaned).
-	orphans *[]string
 }
 
 func (l *loader) dec(file string) decoder { return decoder{file: file, probs: &l.probs} }
@@ -301,10 +285,6 @@ func (l *loader) context(dir string) (*Context, error) {
 	}
 	if !found {
 		if flows, _ := fs.ReadDir(l.fsys, dir+"/flows"); len(objFiles) > 0 || len(flows) > 0 {
-			if l.orphans != nil {
-				*l.orphans = append(*l.orphans, dir)
-				return nil, nil
-			}
 			l.dec(dir).fail(nil, "has objects or flows but no context.yaml")
 		}
 		return nil, nil

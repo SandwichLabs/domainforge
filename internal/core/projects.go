@@ -20,15 +20,18 @@ type Projects interface {
 	// file that does not read is a projects.unreadable warning in the
 	// list's problems and an empty list, never an error.
 	List(ctx context.Context) (ProjectEntries, error)
-	// Find returns dir's entry, if it is registered.
+	// Find returns dir's entry, if it is registered: an entry whose
+	// stored path is dir, or resolves to it (a project moved and linked
+	// back). Touch, Update and Forget find entries the same way, and wait
+	// for another process's change at most until ctx is done.
 	Find(dir string) (ProjectEntry, bool, error)
 	// Touch registers dir as opened now, with its name cached, adding it
 	// (the oldest entries go past the cap) or moving it to the front.
-	Touch(dir, name string) (ProjectEntry, error)
+	Touch(ctx context.Context, dir, name string) (ProjectEntry, error)
 	// Update changes a registered entry; false when dir is not one.
-	Update(dir string, change func(e *ProjectEntry)) (ProjectEntry, bool, error)
+	Update(ctx context.Context, dir string, change func(e *ProjectEntry)) (ProjectEntry, bool, error)
 	// Forget removes dir's entry; false when it was not registered.
-	Forget(dir string) (bool, error)
+	Forget(ctx context.Context, dir string) (bool, error)
 }
 
 // ProjectEntry is one registered project.
