@@ -38,7 +38,11 @@ function shell(title, cls = "") {
   // does it at once: the close event comes later, and a key typed before
   // it would land in the closed dialog's field.
   const before = document.activeElement;
+  // Only while the focus is lost (on the body, or still in the closed
+  // dialog): a caller that already moved it (onDone) keeps it.
   const refocus = () => {
+    const a = document.activeElement;
+    if (a && a !== document.body && !dlg.contains(a)) return;
     if (before && !before.isConnected && before.id) document.getElementById(before.id)?.focus({ preventScroll: true });
   };
   const close = () => {
@@ -60,7 +64,8 @@ function shell(title, cls = "") {
 // after their own normalisation (a text input drops newlines, a textarea
 // turns CRLF into LF, a select without the value shows its first option):
 // "changed" means different from that, never from the model's raw text.
-export function openForm({ title, fields, submitLabel = "Save", note = "", onSubmit, cls = "" }) {
+// onDone runs after a submit closed the form (the caller moves the focus).
+export function openForm({ title, fields, submitLabel = "Save", note = "", onSubmit, cls = "", onDone = null }) {
   const { dlg, id, close } = shell(title, cls);
   const form = h("form", { class: "fields", novalidate: true });
   const err = h("div", { class: "error-text", role: "alert", id: id + "-err" });
@@ -132,7 +137,10 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
     try {
       const r = await onSubmit(handle.values(), handle);
       if (!handle.open) return; // closed meanwhile: nothing here to update
-      if (r === true) handle.close();
+      if (r === true) {
+        handle.close();
+        if (onDone) onDone(); // where the focus goes after a write (the element's row)
+      }
       else if (r && r.problems) err.textContent = problemText(r.problems);
       else if (r && r.error) err.textContent = r.error;
     } finally {

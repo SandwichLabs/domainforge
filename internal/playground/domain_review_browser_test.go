@@ -14,6 +14,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/chromedp/cdproto/input"
 	"github.com/chromedp/chromedp"
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/assert"
@@ -191,44 +192,167 @@ func TestBrowser_DomainDuplicateIdentity(t *testing.T) {
 	assert.Equal(t, files, one.files(), "nothing written")
 }
 
-// Once a key is refused as busy, every action key is ignored until the
-// write and its reload are done and the keys stop for 300 ms; navigation
-// goes on. Nothing typed during the write runs afterwards.
-func TestBrowser_DomainBusyLockout(t *testing.T) {
+// While a write is in flight the workspace's keys are held, in order, and
+// replayed when it is idle: a held write runs after it, on the element the
+// keys before it reached. A held write verb whose element went with the
+// write is dropped with the keys after it, and says so. Past 64 held keys
+// the queue is dropped; keys the workspace has no use for (Tab) are never
+// held or prevented.
+func TestBrowser_DomainBusyQueue(t *testing.T) {
 	s := newSession(t)
 	one := s.tab(t, nil)
-	one.checkout("lockout")
+	one.checkout("queue")
 	one.click(`#l-objects [data-name="Order"]`)
 	one.keys(kb.Enter, "j") // customer
-	writes := eval[int](one, `document.querySelectorAll("#output .entry.action").length`)
 
 	one.hold()
 	one.press(" ")
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
-	one.press("d")
-	st := one.state()
-	assert.True(t, st.Locked)
-	assert.Equal(t, "Busy — keys ignored", st.Toast)
-	one.press(":", "?", "!", "1", "]", kb.Enter, "g", "c")
-	assert.False(t, one.dialogOpen(), "no dialog opened")
-	st = one.state()
-	assert.Equal(t, "main", st.Focus, "1 was ignored")
-	assert.Equal(t, "Fields", st.Tab, "] was ignored")
-	assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`), "g c was ignored")
-	one.press("j") // navigation goes on
-	assert.Equal(t, "lines", one.state().Field)
-
+	one.press("j", " ")
+	assert.Equal(t, 2, one.state().Queued)
 	one.release()
-	one.idle() // the write, its reload and the quiet time
-	st = one.state()
-	assert.False(t, st.Locked)
-	assert.False(t, one.dialogOpen(), "nothing typed during the write ran after it")
-	assert.Equal(t, "Fields", st.Tab)
-	assert.Equal(t, writes+1, eval[int](one, `document.querySelectorAll("#output .entry.action").length`), "one write")
+	one.idle()
+	st := one.state()
+	assert.Equal(t, 2, st.Undo, "both writes ran")
+	assert.Equal(t, "lines", st.Field)
+	assert.Equal(t, "domainforge object field edit Ordering.Order.lines --required=false", one.lastLine())
+	assert.False(t, one.dialogOpen())
+
+	// A held edit of a field the held undo removes: dropped, with the j
+	// after it.
 	one.keys("n")
 	one.dialog("New field of Ordering.Order")
+	one.fill(map[string]string{"name": "scratch", "type": "string"})
+	one.closed()
+	require.Equal(t, "scratch", one.state().Field)
+	row := eval[int](one, `[...document.querySelectorAll("#d-body tr[data-field]")].findIndex(e => e.dataset.field === "scratch")`)
+	one.hold()
+	one.press("u") // removes scratch: the cursor goes to the row before
+	poll[bool](one, `dfPage.domain.state.writing`, wait)
+	one.press("e", "k")
+	require.Equal(t, 2, one.state().Queued)
+	one.release()
+	one.idle()
+	st = one.state()
+	assert.False(t, one.dialogOpen(), "the edit was dropped")
+	assert.Contains(t, st.Toast, "field Ordering.Order.scratch is gone")
+	assert.Contains(t, st.Toast, "2 held keys dropped")
+	assert.Equal(t, row-1, eval[int](one, `[...document.querySelectorAll("#d-body tr[data-field]")].findIndex(e => e.getAttribute("aria-selected") === "true")`), "the k was dropped too")
+
+	// Past the cap the queue goes; Tab is not held and moves the focus.
+	one.hold()
+	one.press(" ")
+	poll[bool](one, `dfPage.domain.state.writing`, wait)
+	eval[bool](one, `(() => { for (let i = 0; i < 65; i++) document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "j", bubbles: true, cancelable: true})); return true })()`)
+	st = one.state()
+	assert.Equal(t, 0, st.Queued)
+	assert.Contains(t, st.Toast, "65 keys dropped")
+	require.Equal(t, "d-grid", eval[string](one, `document.activeElement.id`))
+	one.press(kb.Tab)
+	assert.NotEqual(t, "d-grid", eval[string](one, `document.activeElement.id`), "Tab moved the focus")
+	assert.Equal(t, 0, one.state().Queued)
+	one.release()
+	one.idle()
+}
+
+// Focus changes the workspace makes never change what it says has focus:
+// leaving the Fields grid for a list shows the list's actions, and a jump
+// from the palette lands on the list it names.
+func TestBrowser_DomainFocusIntent(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("intent")
+	one.click(`#l-objects [data-name="Order"]`)
+	listActions := func() {
+		t.Helper()
+		st := one.state()
+		assert.Equal(t, "objects", st.Focus)
+		assert.Equal(t, "Ordering.Order", st.Ref)
+		assert.Equal(t, "l-objects", eval[string](one, `document.activeElement.id`))
+		assert.Equal(t, "+ New n", eval[string](one, `document.querySelector("#d-toolbar [data-action=new]").textContent`))
+		assert.False(t, eval[bool](one, `!!document.querySelector("#d-toolbar [data-action=required]")`), "no field actions")
+	}
+	for _, k := range []string{"h", kb.Escape, "2"} {
+		one.keys(kb.Enter)
+		require.Equal(t, "d-grid", eval[string](one, `document.activeElement.id`))
+		one.keys(k)
+		listActions()
+	}
+	one.keys("n")
+	one.dialog("New object in Ordering")
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
+
+	one.keys(kb.Enter, ":")
+	one.dialog("Command palette")
+	one.do(chromedp.SendKeys(chromedp.ID("palette-q"), "Payments.Payment"))
+	poll[bool](one, `document.querySelector("#palette-list [aria-selected=true]").textContent.includes("Payments.Payment")`, wait)
+	one.do(chromedp.KeyEvent(kb.Enter))
+	one.closed()
+	one.idle()
+	st := one.state()
+	assert.Equal(t, "Payments.Payment", st.Ref)
+	assert.Equal(t, "objects", st.Focus)
+	assert.Equal(t, "l-objects", eval[string](one, `document.activeElement.id`))
+}
+
+// After a form writes, the focus is on the element's row (its list or the
+// grid), not the button that opened it; after a delete, on the row that
+// took its place. A held Enter on a button opens nothing again; the Fields
+// cursor is per object; a press that never comes up does not hold back the
+// filter's render.
+func TestBrowser_DomainFocusAfterWrite(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("after")
+	one.click(`#l-objects [data-name="Order"]`)
+	one.click(`#tb-edit`)
+	one.dialog("Edit Ordering.Order")
+	one.fill(map[string]string{"desc": "Toolbar edit."})
+	one.closed()
+	assert.Equal(t, "l-objects", eval[string](one, `document.activeElement.id`))
+	one.keys(kb.Enter, "j", "e")
+	one.dialog("Edit Ordering.Order.customer")
+	one.fill(map[string]string{"desc": "Grid edit."})
+	one.closed()
+	assert.Equal(t, "d-grid", eval[string](one, `document.activeElement.id`))
+
+	one.keys(kb.Escape)
+	one.click(`#l-objects [data-name="Money"]`)
+	one.click(`#tb-delete`)
+	one.dialog("Delete object Ordering.Money?")
+	one.click(`dialog[open] [data-action=confirm]`)
+	one.closed()
+	one.idle()
+	assert.Equal(t, "l-objects", eval[string](one, `document.activeElement.id`))
+	assert.Equal(t, "Ordering.OrderCancelled", one.state().Ref, "the next row")
+
+	// Enter held on a toolbar button: one press, no repeats.
+	one.do(chromedp.Focus(chromedp.ID("tb-edit")))
+	repeat := func(p *input.DispatchKeyEventParams) { r := true; p.AutoRepeat = &r }
+	one.do(chromedp.KeyEvent(kb.Enter, repeat))
+	one.idle()
+	assert.False(t, one.dialogOpen(), "a repeated Enter opens nothing")
+
+	// The Fields cursor is per object.
+	one.click(`#l-objects [data-name="Order"]`)
+	one.keys(kb.Enter, "<", "j", "j")
+	require.Equal(t, "lines", one.state().Field)
+	one.keys(kb.Escape)
+	one.click(`#l-objects [data-name="Customer"]`)
+	one.keys(kb.Enter)
+	assert.Equal(t, "id", one.state().Field, "another object starts at its first field")
+	one.keys(kb.Escape)
+	one.click(`#l-objects [data-name="Order"]`)
+	one.keys(kb.Enter)
+	assert.Equal(t, "lines", one.state().Field, "back on Order, back on lines")
+
+	// A press cancelled by the window losing focus: the filter's blur
+	// renders at once (an empty filter hides).
+	one.keys(kb.Escape, "/")
+	require.Equal(t, "f-objects", eval[string](one, `document.activeElement.id`))
+	eval[bool](one, `(() => { document.dispatchEvent(new PointerEvent("pointerdown", {bubbles: true})); window.dispatchEvent(new Event("blur")); document.getElementById("l-terms").focus(); return true })()`)
+	poll[bool](one, `document.getElementById("f-objects").hidden`, wait)
 }
 
 // A held key's auto-repeat never repeats a write or an undo; an IME's
@@ -498,30 +622,36 @@ func TestBrowser_DomainFocusAndGrid(t *testing.T) {
 	one.keys("j")
 	assert.Equal(t, "fr-1", eval[string](one, `document.getElementById("d-grid").getAttribute("aria-activedescendant")`))
 
-	// A form opened from a view tab, or from a toolbar button, gives the
-	// focus back to it when it closes, so the next key acts at once.
+	// A form opened from a view tab and cancelled gives the focus back to
+	// the tab; one that wrote, or one from a toolbar button, to the
+	// element's row; either way the next key acts at once.
 	one.keys(kb.Escape)
 	one.click(`#t-0`)
 	require.Equal(t, "t-0", eval[string](one, `document.activeElement.id`))
 	one.keys("e")
 	one.dialog("Edit Ordering.Order")
-	one.fill(map[string]string{"desc": "From a tab."})
+	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
 	assert.Equal(t, "t-0", eval[string](one, `document.activeElement.id`))
+	one.keys("e")
+	one.dialog("Edit Ordering.Order")
+	one.fill(map[string]string{"desc": "From a tab."})
+	one.closed()
+	assert.Equal(t, "l-objects", eval[string](one, `document.activeElement.id`))
 	one.keys("]")
 	assert.Equal(t, "Fields", one.state().Tab, "the key after the form acted")
 	one.click(`#tb-edit`)
 	one.dialog("Edit Ordering.Order")
 	one.fill(map[string]string{"desc": "From the toolbar."})
 	one.closed()
-	assert.Equal(t, "tb-edit", eval[string](one, `document.activeElement.id`))
+	assert.Equal(t, "l-objects", eval[string](one, `document.activeElement.id`))
 	one.keys("[")
 	assert.Equal(t, "Overview", one.state().Tab, "the key after the form acted")
 }
 
 // Format characters (zero-width, soft hyphen, BOM, Arabic letter mark)
-// are dropped from single-line cells, as the CLI drops them; the g prefix
-// lapses after 1.5 s.
+// are shown escaped, as the CLI and the TUI show them; the g prefix lapses
+// after 1.5 s.
 func TestBrowser_DomainFormatCharsAndG(t *testing.T) {
 	s := newSession(t)
 	one := s.tab(t, nil)
@@ -529,7 +659,15 @@ func TestBrowser_DomainFormatCharsAndG(t *testing.T) {
 	one.behind("req", "add", "--title", "Zero\u200Bwidth\u200Cnon\u200Djoin\u2060word\uFEFFbom\u061Calm\u00ADsoft")
 	one.ping()
 	row := eval[string](one, `document.querySelector("#l-reqs [data-name='REQ-003']").textContent`)
-	assert.Contains(t, row, "Zerowidthnonjoinwordbomalmsoft")
+	assert.Contains(t, row, `Zero\u200bwidth\u200cnon\u200djoin\u2060word\ufeffbom\u061calm\u00adsoft`, "escaped as the CLI shows them")
+	// The filter matches the raw text; the count agrees with the rows.
+	one.do(chromedp.Focus(chromedp.ID("l-reqs")))
+	one.keys("/")
+	one.do(chromedp.SendKeys(chromedp.ID("f-reqs"), "Zero"))
+	poll[bool](one, `dfPage.domain.state.filter.reqs === "Zero"`, wait)
+	assert.Equal(t, "1 of 3", eval[string](one, `document.getElementById("n-reqs").textContent`))
+	assert.Equal(t, 1, eval[int](one, `document.querySelectorAll("#l-reqs [role=option]").length`))
+	one.do(chromedp.KeyEvent(kb.Escape))
 
 	one.do(chromedp.Focus(chromedp.ID("l-contexts")))
 	one.keys("g")

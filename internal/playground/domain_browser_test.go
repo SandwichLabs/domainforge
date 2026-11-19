@@ -37,7 +37,7 @@ type domState struct {
 	Undo    int               `json:"undo"`
 	Redo    int               `json:"redo"`
 	Filter  map[string]string `json:"filter"`
-	Locked  bool              `json:"locked"`
+	Queued  int               `json:"queued"`
 }
 
 func (b tab) state() domState {
@@ -48,10 +48,10 @@ func (b tab) state() domState {
 }
 
 // idle waits until nothing is in flight: no command, load, read or write,
-// and no busy lockout.
+// and no held keys.
 func (b tab) idle() {
 	b.t.Helper()
-	poll[bool](b, `dfPage.busy === 0 && !dfPage.domain.state.writing && dfPage.domain.state.hold === 0 && !dfPage.domain.state.locked`, wait)
+	poll[bool](b, `dfPage.busy === 0 && !dfPage.domain.state.writing && dfPage.domain.state.hold === 0 && !(dfPage.domain.state.queued > 0)`, wait)
 }
 
 // keys presses keys one by one on the focused element, waiting for the

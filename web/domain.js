@@ -11,15 +11,15 @@
 //     with --json and inproc, so the reply carries the files' bytes for
 //     undo. The "Last:" line shows the command as the CLI prints it.
 //   - While a write is in flight, and until the snapshot after it lands,
-//     write actions are refused ("busy"); reads and navigation go on. A
-//     refused key starts the busy lockout: action keys are ignored until
-//     the write is done and the keys have paused.
+//     write actions are refused ("busy"); the workspace's keys are held
+//     in order and replayed when it is idle (a held write verb whose
+//     element went meanwhile is dropped with the keys after it).
 //   - Selections are anchored by identity (URI fragment, kind and name:
 //     pick); an action captures its target's identity when invoked and
 //     re-resolves it when it fires, refusing if the element is gone or
 //     cannot be told apart from a copy.
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
-import { openForm, confirm, panel, anyOpen, problemText } from "./forms.js";
+import { openForm as openFormRaw, confirm, panel, anyOpen, problemText } from "./forms.js";
 import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
@@ -102,6 +102,9 @@ function rulesOf(f, machines) {
 export function createDomain(ctx) {
   const { bridge, page } = ctx;
   const stack = new Stack();
+  // A form that wrote gives the focus to the element's row (its list, or
+  // the Fields grid), not back to the button that opened it.
+  const openForm = (o) => openFormRaw({ onDone: () => focusSelection(), ...o });
   const S = {
     snap: null, // {doc, problems, usage, failed}
     gen: 0, // snapshots loaded
@@ -115,6 +118,7 @@ export function createDomain(ctx) {
     field: { id: "", name: "" }, // the Fields table's row, anchored
     fieldRow: 0,
     fieldWin: 0, // the first Fields row rendered
+    fieldObj: "", // the object S.field belongs to (objKey)
     writing: false, // a write, or the snapshot after it, is in flight
     hold: 0, // other reasons writes wait (the lock just came here)
     details: new Map(), // lazy reads: key -> {gen, data | error}
@@ -363,9 +367,21 @@ export function createDomain(ctx) {
     return c && o ? { c, o } : null;
   }
 
+  // The Fields cursor is per object: leaving an object keeps its row (by
+  // field identity) for when it is selected again.
+  const objKey = (c, o) => frag(o.meta) || c.name + "." + o.name;
+  const fieldBy = new Map();
   function syncField(byIdentity) {
     const so = selObject();
     const fs = so ? so.o.fields || [] : [];
+    const key = so ? objKey(so.c, so.o) : "";
+    if (key !== S.fieldObj) {
+      if (S.fieldObj && S.field.name !== undefined) fieldBy.set(S.fieldObj, S.field);
+      S.fieldObj = key;
+      S.field = fieldBy.get(key) || { id: "", name: "" };
+      S.fieldRow = 0;
+      byIdentity = true;
+    }
     if (byIdentity) {
       const i = pick(fs, S.field, (f) => frag(f.meta), (f) => f.name, true);
       if (i >= 0) S.fieldRow = i;
@@ -631,7 +647,7 @@ export function createDomain(ctx) {
     for (const p of LISTS) renderList(p);
     renderMain();
     chrome();
-    if (locked) unlockSoon();
+    scheduleDrain();
   }
 
   // chrome updates what depends on busy and lock: the toolbar and footer.
@@ -739,7 +755,7 @@ export function createDomain(ctx) {
       S.focus = p;
       record();
       render();
-      $("l-" + p).focus();
+      quietFocus($("l-" + p));
     };
     return li;
   }
@@ -753,18 +769,21 @@ export function createDomain(ctx) {
     // The tabs and the Fields grid are rebuilt: focus on one of them (a
     // tab just activated, the grid j/k move in) goes to its successor.
     // Focus in the pane (the panel, the grid, a button in it) goes back to
-    // the pane: the grid when Fields shows, else the panel, so [ and ]
-    // into or out of Fields keep it where j/k act and are announced.
+    // the pane, but only while the workspace says the pane has it
+    // (S.focus): the grid when Fields shows, else the panel, so [ and ]
+    // into or out of Fields keep it where j/k act and are announced. A
+    // render on the way to a list (focusPanel, jumpTo) leaves it to them.
+    // Either way quietly: a render never changes S.focus.
     const a = document.activeElement;
     const tab = a && a.parentElement === tabs && a.id ? a.id : "";
-    const pane = a && (a === body || body.contains(a));
+    const pane = a && (a === body || body.contains(a)) && S.focus === "main";
     try {
       renderMainBody(body, title, chips, tabs);
     } finally {
-      if (tab && document.activeElement !== $(tab)) $(tab)?.focus({ preventScroll: true });
+      if (tab && document.activeElement !== $(tab)) quietFocus($(tab), { preventScroll: true });
       else if (pane) {
         const want = (inFields() && $("d-grid")) || body;
-        if (document.activeElement !== want) want.focus({ preventScroll: true });
+        if (document.activeElement !== want) quietFocus(want, { preventScroll: true });
       }
     }
   }
@@ -1190,7 +1209,10 @@ export function createDomain(ctx) {
     const n = resolve(t);
     if (!n) return gone(t);
     const res = await write(cmd(verb, [n.ref], [["--yes"]]));
-    if (res.ok) toast("✓ Deleted " + oneLine(label(t)));
+    if (res.ok) {
+      toast("✓ Deleted " + oneLine(label(t)));
+      focusSelection(); // the row that took its place
+    }
     else if (!res.refused) toast("Can't delete " + oneLine(label(t)) + ": " + oneLine(problemText(res.problems)));
     return null;
   }
@@ -1439,13 +1461,14 @@ export function createDomain(ctx) {
     if (at.ctx) S.filter.contexts = "";
     if (at.field) {
       S.field = at.field;
+      S.fieldObj = at.sel.id || at.ctx.name + "." + at.sel.name;
       S.tab.object = TABS.object.indexOf("Fields");
       S.focus = "main";
     }
     restore();
     render();
     if (S.focus === "main") focusMain();
-    else $("l-" + S.focus).focus();
+    else quietFocus($("l-" + S.focus));
   }
 
   function openProblems() {
@@ -1627,7 +1650,7 @@ export function createDomain(ctx) {
     if (p !== "main" && items(p).length) S.last = p;
     record();
     render();
-    if (p !== "main") $("l-" + p).focus();
+    if (p !== "main") quietFocus($("l-" + p));
     else focusMain();
   }
 
@@ -1635,122 +1658,200 @@ export function createDomain(ctx) {
   // the tab panel.
   function focusMain() {
     const g = inFields() && $("d-grid");
-    (g || $("d-body")).focus();
+    quietFocus(g || $("d-body"));
   }
 
-  // The busy lockout: once a key is refused because a write is in flight,
-  // every action key is ignored (not queued) until the write and the
-  // reload after it are done and no keydown has come for 300 ms, so keys
-  // typed ahead never run later as commands against whatever is selected
-  // then. Plain navigation (NAV) goes on. "Busy — keys ignored" shows once.
-  const NAV = new Set(["j", "k", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
-  const QUIET = 300;
-  let locked = false;
-  let lastKeyAt = 0;
-  let unlockTimer = 0;
-  document.addEventListener("keydown", () => {
-    lastKeyAt = performance.now();
-    if (locked) unlockSoon();
-  }, true);
-  function lock() {
-    if (locked) return;
-    locked = true;
-    toast("Busy — keys ignored");
-  }
-  function unlockSoon() {
-    clearTimeout(unlockTimer);
-    if (!locked || S.writing || S.hold > 0 || loading) return; // render() after them calls again
-    const left = QUIET - (performance.now() - lastKeyAt);
-    if (left > 0) {
-      unlockTimer = setTimeout(unlockSoon, left + 1);
-      return;
+  // quietFocus moves the focus where the workspace already decided it is
+  // (S.focus is set first): the focus handlers that follow the user's own
+  // focus changes (a click, Tab) do not run for it.
+  let quiet = 0;
+  function quietFocus(el, opts) {
+    if (!el) return;
+    quiet++;
+    try {
+      el.focus(opts);
+    } finally {
+      quiet--;
     }
-    locked = false;
-    if (S.toast === "Busy — keys ignored") toast("");
   }
-  // ignored reports a key the lockout eats (app.js asks before its own
-  // keys, the g prefix included).
-  function ignored(ev) {
-    return locked && !NAV.has(ev.key);
+
+  // focusSelection puts the focus on the element under the cursor: its
+  // list, or the Fields grid (after a form's write, after a delete).
+  function focusSelection() {
+    if (S.focus === "main") focusMain();
+    else quietFocus($("l-" + S.focus));
+  }
+
+  // action is what a key does in the workspace now (null: not one of its
+  // keys, and then nothing prevents its default: Tab, an Escape it has no
+  // use for, F-keys, PageUp/Down, Home/End on a button). write marks the
+  // verbs that write (refused while blocked, never run by auto-repeat).
+  function action(k, el) {
+    const onButton = el instanceof HTMLButtonElement;
+    const writes = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, u: () => undoRedo(false), U: () => undoRedo(true) };
+    if (inFields()) Object.assign(writes, { " ": toggleRequired, J: () => moveField(1), K: () => moveField(-1), Enter: editField });
+    if (Object.hasOwn(writes, k)) return { write: true, undo: k === "u" || k === "U", run: writes[k] };
+    switch (k) {
+      case "j": case "ArrowDown": return { run: () => move(1) };
+      case "k": case "ArrowUp": return { run: () => move(-1) };
+      case "<": return { run: () => move(-1e9) };
+      case ">": return { run: () => move(1e9) };
+      case "Home": return onButton ? null : { run: () => move(-1e9) };
+      case "End": return onButton ? null : { run: () => move(1e9) };
+      case "1": case "2": case "3": case "4": return { run: () => focusPanel(LISTS[Number(k) - 1]) };
+      case "Enter": case "l": case "ArrowRight":
+        return S.focus !== "main" && selKind() ? { run: () => focusPanel("main") } : k === "Enter" ? null : { run: () => {} };
+      case "Escape":
+        if (S.focus !== "main" && !S.filter[S.focus]) return null;
+      // falls through
+      case "h": case "ArrowLeft":
+        return { run: () => {
+          if (S.focus === "main") focusPanel(S.last);
+          else if (S.filter[S.focus]) { S.filter[S.focus] = ""; restore(); render(); }
+        } };
+      case "]": case "[":
+        return { run: () => {
+          const kk = selKind();
+          if (!kk) return;
+          const n = TABS[kk].length;
+          S.tab[kk] = (Math.min(S.tab[kk], n - 1) + (k === "]" ? 1 : n - 1)) % n;
+          render();
+        } };
+      case "/": return { run: () => startFilter() };
+      case ":": return { run: () => openPalette() };
+      case "?": return { run: () => openHelp() };
+      case "!": return { run: () => openProblems() };
+      case "s": return { run: () => findSchema() };
+    }
+    return null;
   }
 
   // key handles a key in the workspace; true when it acted.
   function key(ev) {
-    const k = ev.key;
-    if (ignored(ev)) return true;
-    const write = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, u: () => undoRedo(false), U: () => undoRedo(true) };
-    if (inFields()) {
-      Object.assign(write, { " ": toggleRequired, J: () => moveField(1), K: () => moveField(-1), Enter: editField });
-    }
-    if (Object.hasOwn(write, k)) {
+    const a = action(ev.key, ev.target);
+    if (!a) return false;
+    if (a.write) {
       // A held key repeats: a write (or undo) runs once per press, never
       // per auto-repeat.
       if (ev.repeat) return true;
       const why = blocked();
-      if (why === BUSY) {
-        lock();
-        return true;
-      }
       if (why) {
         toast(why);
         return true;
       }
-      write[k]();
+    }
+    a.run();
+    return true;
+  }
+
+  // The busy rule (as the TUI's): while a write, or the reload after it,
+  // is in flight (and while the lock just came here), the workspace's keys
+  // are held in order (QMAX at most: past it the whole queue is dropped
+  // with a notice) and replayed through the normal handlers when it is
+  // idle; a key that starts another write leaves the rest waiting behind
+  // it. A held write verb carries the identity of its element when it was
+  // typed: if that element is gone (or can no longer be told from a copy)
+  // when it is replayed, it is dropped with every key after it, and a
+  // notice says so. Keys in dialogs and fields are never held (app.js asks
+  // hold() only outside them), nor are keys the workspace has no use for.
+  const QMAX = 64;
+  const queue = [];
+  let draining = false;
+  let drainTimer = 0;
+  const busy = () => S.writing || S.hold > 0;
+  function hold(ev) {
+    if (draining || (!busy() && !queue.length)) return false;
+    const last = queue[queue.length - 1];
+    const a = action(ev.key, ev.target);
+    // A g prefix and the key after it, and any character typed behind
+    // held keys (it may be meant for a field a held key opens), wait too.
+    const behind = queue.length && (ev.key.length === 1 || (last && last.key === "g"));
+    if (!a && ev.key !== "g" && !behind) return false;
+    if (a && a.write && ev.repeat) return true; // never queued, never run
+    if (queue.length >= QMAX) {
+      const n = queue.length + 1;
+      queue.length = 0;
+      toast("Too many keys while busy: " + plural(n, "key") + " dropped");
       return true;
     }
-    switch (k) {
-      case "j": case "ArrowDown": move(1); return true;
-      case "k": case "ArrowUp": move(-1); return true;
-      case "<": case "Home": move(-1e9); return true;
-      case ">": case "End": move(1e9); return true;
-      case "1": case "2": case "3": case "4": focusPanel(LISTS[Number(k) - 1]); return true;
-      case "Enter": case "l": case "ArrowRight":
-        if (S.focus !== "main" && selKind()) focusPanel("main");
-        return true;
-      case "Escape": case "h": case "ArrowLeft":
-        if (S.focus === "main") focusPanel(S.last);
-        else if (S.filter[S.focus]) { S.filter[S.focus] = ""; restore(); render(); }
-        return true;
-      case "]": case "[": {
-        const kk = selKind();
-        if (kk) {
-          const n = TABS[kk].length;
-          S.tab[kk] = (Math.min(S.tab[kk], n - 1) + (k === "]" ? 1 : n - 1)) % n;
-          render();
-        }
-        return true;
+    queue.push({ key: ev.key, target: a && a.write && !a.undo ? target() : null });
+    if (queue.length === 1) toast("Busy: keys wait for the write");
+    return true;
+  }
+  function scheduleDrain() {
+    if (queue.length && !busy() && !drainTimer) drainTimer = setTimeout(drain, 0);
+  }
+  function drain() {
+    drainTimer = 0;
+    while (queue.length && !busy()) {
+      if (anyOpen()) {
+        const n = queue.length;
+        queue.length = 0;
+        toast(plural(n, "key") + " typed meanwhile dropped: a dialog opened");
+        break;
       }
-      case "Tab":
-        return false;
-      case "/": startFilter(); return true;
-      case ":": openPalette(); return true;
-      case "?": openHelp(); return true;
-      case "!": openProblems(); return true;
-      case "s": findSchema(); return true;
+      const item = queue.shift();
+      if (item.target && !resolve(item.target)) {
+        const n = queue.length + 1;
+        const why = missed === "ambiguous" ? " shares its identity with a copy (meta.duplicate_id)" : " is gone";
+        queue.length = 0;
+        toast(oneLine(label(item.target)) + why + ": " + plural(n, "held key") + " dropped, nothing was changed");
+        render();
+        break;
+      }
+      if (S.toast === "Busy: keys wait for the write") toast("");
+      const el = document.activeElement;
+      draining = true;
+      try {
+        if (el instanceof HTMLInputElement && el.type === "text" && !el.closest("dialog")) {
+          // A held key opened a filter: what was typed after it goes in.
+          if (item.key.length === 1) {
+            el.value += item.key;
+            el.dispatchEvent(new Event("input", { bubbles: true }));
+          } else {
+            el.dispatchEvent(new KeyboardEvent("keydown", { key: item.key, bubbles: true, cancelable: true }));
+          }
+        } else {
+          ctx.replay({ key: item.key, target: el || document.body, repeat: false, isComposing: false, keyCode: 0, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} });
+        }
+      } finally {
+        draining = false;
+      }
     }
-    return false;
   }
 
   // ---- wiring -------------------------------------------------------------
 
+  // pointerDown is a press in progress; it ends with the pointer up, a
+  // cancelled pointer, a lost capture or the window losing focus (a press
+  // that never comes up must not hold a render back for ever). A render a
+  // filter's blur deferred runs then.
   let pointerDown = false;
+  let afterPointer = null;
   document.addEventListener("pointerdown", () => { pointerDown = true; }, true);
-  for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => { pointerDown = false; }, true);
+  const pointerEnd = () => {
+    pointerDown = false;
+    if (afterPointer) {
+      const f = afterPointer;
+      afterPointer = null;
+      setTimeout(f, 0);
+    }
+  };
+  for (const t of ["pointerup", "pointercancel", "lostpointercapture"]) document.addEventListener(t, pointerEnd, true);
+  window.addEventListener("blur", pointerEnd);
 
   for (const p of LISTS) {
     const ul = $("l-" + p);
     // Focus restyles only: a mousedown focuses the list before its click,
     // and rebuilding the rows in between would lose the click.
     ul.addEventListener("focus", () => {
-      if (S.focus === p) return;
+      if (quiet || S.focus === p) return;
       const was = S.last;
       S.focus = p;
       if (items(p).length) S.last = p;
       focusStyle();
-      if (S.last !== was) {
-        renderMain();
-        chrome();
-      }
+      if (S.last !== was) renderMain();
+      chrome();
     });
     const fl = $("f-" + p);
     fl.addEventListener("input", () => {
@@ -1783,13 +1884,13 @@ export function createDomain(ctx) {
     fl.addEventListener("blur", () => {
       focusStyle();
       if (!pointerDown) return render();
-      document.addEventListener("pointerup", () => setTimeout(render, 0), { once: true, capture: true });
+      afterPointer = render;
     });
     $("u-" + p).onclick = () => { S.cur[p] = Math.max(S.win[p] - WIN, 0); S.win[p] = S.cur[p]; S.last = p; record(); render(); };
     $("m-" + p).onclick = () => { S.cur[p] = Math.min(S.win[p] + WIN, items(p).length - 1); S.win[p] = S.cur[p]; S.last = p; record(); render(); };
   }
   $("d-body").addEventListener("focusin", () => {
-    if (S.focus !== "main" && selKind()) {
+    if (!quiet && S.focus !== "main" && selKind()) {
       S.focus = "main";
       focusStyle();
       chrome();
@@ -1832,6 +1933,9 @@ export function createDomain(ctx) {
     S.field = { id: "", name: "" };
     S.fieldRow = 0;
     S.fieldWin = 0;
+    S.fieldObj = "";
+    fieldBy.clear();
+    queue.length = 0;
     S.focus = "contexts";
     S.last = "contexts";
   }
@@ -1841,7 +1945,7 @@ export function createDomain(ctx) {
     reset,
     render,
     key,
-    ignored,
+    hold,
     // locate for the exit test: where a problem would jump, as a ref.
     locate(p) {
       const at = locate(p);
@@ -1853,7 +1957,7 @@ export function createDomain(ctx) {
       const t = target();
       return {
         gen: S.gen, focus: S.focus, last: S.last, kind: selKind(), tab: curTab(), ref: t ? (resolve(t) || {}).ref || "" : "",
-        field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length, locked,
+        field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length, queued: queue.length,
         filter: { ...S.filter },
       };
     },

@@ -45,10 +45,9 @@ func (b tab) press(keys ...string) {
 	}
 }
 
-// A write in flight refuses write keys ("busy") and disables the write
-// buttons; navigation goes on, and when the write lands the selection
-// stays on the element the keys moved to (by identity), and no key typed
-// meanwhile acted on anything.
+// A write in flight disables the write buttons, and the keys typed
+// meanwhile wait: none acts before the write and its reload land, then
+// they run in order, so the selection ends where the keys put it.
 func TestBrowser_DomainBusy(t *testing.T) {
 	s := newSession(t)
 	one := s.tab(t, nil)
@@ -63,25 +62,18 @@ func TestBrowser_DomainBusy(t *testing.T) {
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
 	assert.True(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled && document.querySelector("#d-toolbar [data-action=new]").disabled`), "write buttons are disabled")
 	assert.False(t, eval[bool](one, `document.getElementById("d-busy").hidden`))
-	one.press("d")
-	assert.Contains(t, one.state().Toast, "Busy")
-	one.press("e", "n", "r", "u", " ")
-	assert.False(t, eval[bool](one, `!!document.querySelector("dialog[open]")`), "no form opened")
-	// Navigation works: down the table, then back to the list and on
-	// (arrows: the lockout after a refused key lets only j, k and arrows
-	// through).
-	one.press("j")
-	assert.Equal(t, "lines", one.state().Field)
-	one.press(kb.ArrowLeft, "j")
+	one.press("j", kb.ArrowLeft, "j")
 	st := one.state()
-	require.Equal(t, "objects", st.Focus)
-	moved := st.Ref
-	require.NotEqual(t, "Ordering.Order", moved)
+	assert.Equal(t, 3, st.Queued, "the keys wait")
+	assert.Contains(t, st.Toast, "Busy")
+	assert.Equal(t, "customer", st.Field, "nothing moved yet")
+	assert.Equal(t, "main", st.Focus)
 
 	one.release()
 	one.idle()
 	st = one.state()
-	assert.Equal(t, moved, st.Ref, "the selection stays where the keys put it")
+	assert.Equal(t, "objects", st.Focus, "then they ran, in order")
+	assert.Equal(t, "Ordering.PaymentReceived", st.Ref, "the selection is where the keys put it")
 	assert.Equal(t, 1, st.Undo, "one write")
 	assert.Equal(t, writes+1, eval[int](one, `document.querySelectorAll("#output .entry.action").length`))
 	assert.Equal(t, "domainforge object field edit Ordering.Order.customer --required=false", one.lastLine())
@@ -274,6 +266,17 @@ func TestBrowser_DomainBig(t *testing.T) {
 	one.click(`#fu-fields`)
 	assert.Equal(t, "f2801", one.state().Field, "a page back")
 	assert.True(t, eval[bool](one, `!!document.querySelector("#d-body tr[data-field=f2801][aria-selected=true]")`))
+
+	// J four times, 50 ms apart, while each move (a 3,000-field file and
+	// a 500-object snapshot) is still in flight: every one lands, in order.
+	one.keys("<")
+	require.Equal(t, "f0001", one.state().Field)
+	eval[bool](one, `(() => { for (let i = 0; i < 4; i++) setTimeout(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "J", bubbles: true, cancelable: true})), i * 50); return true })()`)
+	poll[bool](one, `dfPage.domain.state.undo === 4`, wait)
+	one.idle()
+	assert.Equal(t, "f0001", one.state().Field, "the cursor stays on the field it moves")
+	assert.Equal(t, "domainforge object field mv Wide.Record.f0001 --after f0005", one.lastLine())
+	assert.Equal(t, []string{"f0002", "f0003", "f0004", "f0005", "f0001"}, eval[[]string](one, `[...document.querySelectorAll("#d-body tr[data-field]")].slice(0, 5).map(e => e.dataset.field)`))
 }
 
 // Hostile names render as text: markup is shown, never parsed; control

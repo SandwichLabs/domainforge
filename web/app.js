@@ -238,6 +238,7 @@ const domain = createDomain({
   log,
   setCounts,
   switchTo,
+  replay: (ev) => dispatch(ev),
   focusBar: () => $("cmd").focus(),
   prefill: (argv) => {
     $("cmd").value = argv.map(quote).join(" ");
@@ -396,44 +397,53 @@ document.addEventListener("keydown", (ev) => {
   const t = ev.target;
   const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
   if (typing || anyOpen() || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || ev.keyCode === 229) return;
-  // The Domain workspace's busy lockout eats action keys, the g prefix too.
-  if (page.workspace === "domain" && domain.ignored(ev)) {
-    if (gPending) gDone();
+  const onButton = t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement;
+  // enter and space on a button press it; they are not the list's keys. A
+  // held Enter's auto-repeat presses nothing (it would reopen a dialog).
+  if ((ev.key === "Enter" || ev.key === " ") && onButton) {
+    if (ev.repeat) {
+      ev.preventDefault();
+      swallow = ev.key; // and the keypress, which is what presses it
+    }
+    return;
+  }
+  // While the Domain workspace is busy its keys are held, in order, and
+  // replayed through dispatch when it is idle.
+  if (page.workspace === "domain" && domain.hold(ev)) {
     ev.preventDefault();
     swallow = ev.key;
     return;
   }
-  // enter and space on a button press it; they are not the list's keys.
-  if ((ev.key === "Enter" || ev.key === " ") && (t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement)) return;
+  if (dispatch(ev)) {
+    ev.preventDefault();
+    swallow = ev.key;
+  }
+});
+
+// dispatch runs a key outside fields and dialogs (the g prefix, then the
+// workspace's keys); true when it acted. Held keys replay through it.
+function dispatch(ev) {
   if (gPending) {
     gDone();
-    ev.preventDefault();
     if (ev.key === "d") switchTo("domain");
     else if (ev.key === "c") switchTo("command");
     else if (ev.key !== "Escape") say("g " + ev.key + ": that workspace arrives in a later slice");
-    return;
+    return true;
   }
   if (ev.key === "g") {
     gPending = true;
     clearTimeout(gTimer);
     gTimer = setTimeout(gDone, 1500);
     $("g-pending").hidden = page.workspace !== "domain";
-    ev.preventDefault();
-    return;
+    return true;
   }
-  if (page.workspace === "domain") {
-    if (domain.key(ev)) {
-      ev.preventDefault();
-      swallow = ev.key;
-    }
-    return;
-  }
+  if (page.workspace === "domain") return domain.key(ev);
   if (ev.key === ":") {
-    ev.preventDefault();
-    swallow = ":";
     $("cmd").focus();
+    return true;
   }
-});
+  return false;
+}
 
 for (const w of ["domain", "command"]) {
   $("ws-tab-" + w).addEventListener("click", () => switchTo(w));
