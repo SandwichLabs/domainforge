@@ -4,11 +4,11 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
-	"fmt"
 	"io"
 	"net/http"
 	"net/url"
 	"strconv"
+	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
@@ -20,8 +20,16 @@ import (
 // must run off a js.FuncOf callback (the bridge's Run goroutine does).
 type Client struct {
 	Base string
-	HTTP *http.Client // nil: http.DefaultClient
+	HTTP *http.Client // nil: a client of its own, never http.DefaultClient
+	// Timeout bounds one call, response body included (0: CallTimeout).
+	// Past it the call is db.unavailable, so a stalled server cannot hold
+	// the browser's one-at-a-time queue.
+	Timeout time.Duration
 }
+
+// CallTimeout is a call's default deadline: the server's own bound plus
+// slack for the trip.
+const CallTimeout = RequestTimeout + 5*time.Second
 
 var (
 	_ core.SchemaDB        = (*Client)(nil)
@@ -66,16 +74,60 @@ func (c *Client) Tree(ctx context.Context, q core.TreeQuery) (core.SchemaTreeOut
 	return out, err
 }
 
-// Lookup implements core.SchemaDB.
+// lookupChunkBytes bounds the ids of one lookup request (their JSON), well
+// under MaxBody.
+const lookupChunkBytes = MaxBody / 2
+
+// Lookup implements core.SchemaDB. It gives what the local database gives
+// for any list: an id over MaxQuery bytes names no term, so it is not
+// found without asking, and a list over the server's caps (MaxIDs, the
+// body size) goes in several requests whose answers are merged.
 func (c *Client) Lookup(ctx context.Context, ids []string) (core.TermSet, error) {
-	if ids == nil {
-		ids = []string{}
+	var chunks [][]string
+	cur, size := []string{}, 0
+	for _, id := range ids {
+		if len(id) > MaxQuery {
+			continue
+		}
+		enc, _ := json.Marshal(id) // as sent: <, > and & take 6 bytes each
+		n := len(enc) + 1          // and the comma
+		if len(cur) == MaxIDs || (len(cur) > 0 && size+n > lookupChunkBytes) {
+			chunks, cur, size = append(chunks, cur), []string{}, 0
+		}
+		cur, size = append(cur, id), size+n
 	}
-	var out TermSetWire
-	if _, err := c.call(ctx, http.MethodPost, PathLookup, nil, LookupRequest{IDs: ids}, &out); err != nil {
-		return core.TermSet{}, err
+	chunks = append(chunks, cur) // one request even for none: it carries the version
+	var set core.TermSet
+	for i, chunk := range chunks {
+		var out TermSetWire
+		if _, err := c.call(ctx, http.MethodPost, PathLookup, nil, LookupRequest{IDs: chunk}, &out); err != nil {
+			return core.TermSet{}, err
+		}
+		if i == 0 {
+			set = out.termSet()
+			continue
+		}
+		set.Found = merge(set.Found, out.Found)
+		set.Kinds = merge(set.Kinds, out.Kinds)
+		set.Domains = merge(set.Domains, out.Domains)
+		set.Ancestors = merge(set.Ancestors, out.Ancestors)
 	}
-	return out.termSet(), nil
+	return set, nil
+}
+
+// merge adds b's entries to a; nil stays nil only when both are (the
+// server left the map out).
+func merge[V any](a, b map[string]V) map[string]V {
+	if a == nil && b == nil {
+		return nil
+	}
+	if a == nil {
+		a = make(map[string]V, len(b))
+	}
+	for k, v := range b {
+		a[k] = v
+	}
+	return a
 }
 
 // MatchProperties implements core.PropertyMatcher.
@@ -108,9 +160,33 @@ func (c *Client) unavailable(why string) error {
 		"the schema API is not available: "+why, "start it with: domainforge serve")
 }
 
+func (c *Client) timeout() time.Duration {
+	if c.Timeout > 0 {
+		return c.Timeout
+	}
+	return CallTimeout
+}
+
+// failed reports a transport error: the caller's own cancellation as it
+// is, our deadline as the API not answering in time, anything else as
+// unavailable.
+func (c *Client) failed(parent, ctx context.Context, what string) error {
+	if parent.Err() != nil {
+		return parent.Err()
+	}
+	if ctx.Err() != nil {
+		return contract.Fail(contract.ExitUnavailable, "db.unavailable",
+			"the schema API did not answer within "+c.timeout().String(),
+			"check that domainforge serve is running and its embeddings server answers; then run the command again")
+	}
+	return c.unavailable(what)
+}
+
 // call sends one request and decodes the envelope's data into out. A
 // failure envelope comes back as the *contract.Error it was.
-func (c *Client) call(ctx context.Context, method, path string, query url.Values, body, out any) ([]contract.Problem, error) {
+func (c *Client) call(parent context.Context, method, path string, query url.Values, body, out any) ([]contract.Problem, error) {
+	ctx, cancel := context.WithTimeout(parent, c.timeout())
+	defer cancel()
 	u := c.Base + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()
@@ -119,7 +195,7 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	if body != nil {
 		b, err := json.Marshal(body)
 		if err != nil {
-			return nil, fmt.Errorf("encode the request: %w", err)
+			return nil, c.unavailable("cannot encode the request")
 		}
 		rd = bytes.NewReader(b)
 	}
@@ -132,23 +208,17 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 	}
 	hc := c.HTTP
 	if hc == nil {
-		hc = http.DefaultClient
+		hc = &http.Client{} // its own: never http.DefaultClient's settings
 	}
 	resp, err := hc.Do(req)
 	if err != nil {
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, c.unavailable("the request failed")
+		return nil, c.failed(parent, ctx, "the request failed")
 	}
 	defer func() { _ = resp.Body.Close() }()
 	raw, err := io.ReadAll(io.LimitReader(resp.Body, MaxResponse+1))
 	switch {
 	case err != nil:
-		if ctx.Err() != nil {
-			return nil, ctx.Err()
-		}
-		return nil, c.unavailable("reading the response failed")
+		return nil, c.failed(parent, ctx, "reading the response failed")
 	case len(raw) > MaxResponse:
 		return nil, c.unavailable("the response is over " + strconv.Itoa(MaxResponse) + " bytes")
 	}
@@ -164,6 +234,10 @@ func (c *Client) call(ctx context.Context, method, path string, query url.Values
 		exit, err := strconv.Atoi(resp.Header.Get(ExitHeader))
 		if err != nil || exit <= 0 || len(env.Problems) == 0 {
 			return nil, c.unavailable("a failure without an exit code or problems")
+		}
+		if exit == contract.ExitInternal {
+			// A bug on the server is not one here: the API failed.
+			return nil, c.unavailable("the server failed (HTTP " + strconv.Itoa(resp.StatusCode) + ")")
 		}
 		return nil, &contract.Error{Exit: exit, Problems: env.Problems}
 	}

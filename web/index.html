@@ -18,8 +18,8 @@
   <button type="button" id="project-button" class="btn plain mono" aria-haspopup="dialog">no project ▾</button>
   <span class="grow"></span>
   <span id="lock-state" class="chip lock" hidden></span>
-  <button type="button" id="warnings" class="btn count warn" aria-label="warnings">⚠ 0</button>
-  <button type="button" id="errors" class="btn count err" aria-label="errors">✖ 0</button>
+  <button type="button" id="warnings" class="btn count warn" aria-label="0 warnings: show the problems" title="Show the problems (validate)">⚠ 0</button>
+  <button type="button" id="errors" class="btn count err" aria-label="0 errors: show the problems" title="Show the problems (validate)">✖ 0</button>
   <button type="button" class="btn" disabled title="Import arrives with the Generate workspace">Import</button>
   <button type="button" class="btn primary" disabled title="Export arrives with the Generate workspace">Export .zip</button>
 </header>
@@ -35,12 +35,13 @@
 </nav>
 
 <div class="banner" id="banner">This project is stored only in this browser. Export it to keep it or to open it in the CLI.</div>
-<div class="banner alert" id="notice" role="status" hidden></div>
+<div class="banner alert" id="notice" hidden><span id="notice-text" role="status"></span> <button type="button" id="notice-reload" class="btn plain" hidden>Reload the page</button></div>
 
 <main class="work">
   <section class="panel output-panel" aria-label="Output">
-    <div class="panel-head"><span class="grow">Output</span><span id="engine">loading the engine…</span></div>
-    <div id="output" class="output" aria-live="polite"></div>
+    <div class="panel-head"><span class="grow">Output</span><span id="engine">loading the engine…</span><button type="button" id="clear" class="btn plain">Clear</button></div>
+    <div id="output" class="output" role="group" tabindex="0" aria-label="Command output"></div>
+    <div id="run-status" class="sr-only" role="status" aria-live="polite"></div>
   </section>
 </main>
 
@@ -54,13 +55,14 @@
   <div class="stdin-row" id="stdin-row" hidden>
     <label for="stdin" class="muted">What <code>-f -</code> reads (the browser has no stdin). Or attach files that <code>-f NAME</code> reads:</label>
     <textarea id="stdin" rows="6" spellcheck="false"></textarea>
-    <div class="files-row"><input id="attach" type="file" multiple> <span id="attached" class="muted"></span></div>
+    <div class="files-row"><label for="attach">Attach files</label> <input id="attach" type="file" multiple aria-describedby="attach-error"> <span id="attached" class="muted"></span></div>
+    <div id="attach-error" class="error-text"></div>
   </div>
   <div class="last mono muted">Every command runs the real CLI in this tab. Last: <span id="last" class="ink">none yet</span></div>
 </div>
 
 <footer class="keys">
-  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>ctrl+l</b> clear</span><span><b>:</b> command bar</span><span><b>--help</b> every command</span>
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>--help</b> every command</span>
 </footer>
 
 </div>

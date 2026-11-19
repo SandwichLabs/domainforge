@@ -4,6 +4,7 @@ package cli
 
 import (
 	"bytes"
+	"context"
 	"encoding/json"
 	"io"
 	"io/fs"
@@ -220,4 +221,61 @@ func TestServe_RefusesANonLoopbackAddress(t *testing.T) {
 	r = run(t, knownTerms{}, "serve", "--addr", ":8765")
 	assert.Equal(t, contract.ExitUsage, r.code)
 	assert.Contains(t, r.stderr, "reachable from other machines")
+}
+
+type panicDB struct{ core.SchemaDB }
+
+func (panicDB) Search(context.Context, core.SearchQuery) (core.SearchResult, error) {
+	panic("the seam broke")
+}
+
+// With Recover (the playground's bridge), a panic is the internal-error
+// result the CLI gives an untyped error: exit 70 and, with --json, the
+// envelope on stdout; never a stack.
+func TestPlayground_RecoverTurnsAPanicIntoTheInternalError(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	p.schema = panicDB{}
+	r := p.runOpts(func(o *Options) { o.Recover = true }, "schema", "search", "order", "--json")
+	assert.Equal(t, contract.ExitInternal, r.code)
+	var env struct {
+		OK       bool               `json:"ok"`
+		Data     any                `json:"data"`
+		Problems []contract.Problem `json:"problems"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(r.stdout), &env), r.stdout)
+	assert.False(t, env.OK)
+	assert.Nil(t, env.Data)
+	require.Len(t, env.Problems, 1)
+	assert.Equal(t, "internal", env.Problems[0].Code)
+	assert.Contains(t, env.Problems[0].Message, "the seam broke")
+	assert.NotContains(t, r.stdout+r.stderr, "goroutine ", "no stack")
+
+	text := newProject(t, copyExample(t))
+	text.schema = panicDB{}
+	r = text.runOpts(func(o *Options) { o.Recover = true }, "schema", "search", "order")
+	assert.Equal(t, contract.ExitInternal, r.code)
+	assert.Contains(t, r.stderr, "the seam broke")
+	assert.NotContains(t, r.stdout+r.stderr, "goroutine ")
+}
+
+// A backend that says what is wrong with the project keeps its code: the
+// browser's too large and unreadable are not "not found".
+func TestPlayground_OpenFilesKeepsATypedError(t *testing.T) {
+	for _, want := range []*contract.Error{
+		contract.Fail(contract.ExitUsage, "project.too_large", "too large", ""),
+		contract.Fail(contract.ExitUnavailable, "project.unreadable", "unreadable", ""),
+	} {
+		p := newProject(t, copyExample(t))
+		r := p.runOpts(func(o *Options) {
+			o.OpenFiles = func(string) (core.Files, error) { return nil, want }
+		}, "validate", "--json")
+		assert.Equal(t, want.Exit, r.code, r.stdout)
+		assert.Contains(t, r.stdout, `"`+want.Problems[0].Code+`"`)
+	}
+	p := newProject(t, copyExample(t))
+	r := p.runOpts(func(o *Options) {
+		o.OpenFiles = func(string) (core.Files, error) { return nil, fs.ErrNotExist }
+	}, "validate", "--json")
+	assert.Equal(t, contract.ExitNotFound, r.code)
+	assert.Contains(t, r.stdout, `"project.not_found"`)
 }

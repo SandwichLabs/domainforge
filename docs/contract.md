@@ -574,18 +574,28 @@ field names, so a page or a hosted deployment later reads the same JSON.
 
 The page posts `{id, type, ...}` to the worker (`web/worker.js`) and gets
 exactly one reply `{id, ...}` per request, in the order sent: the worker
-handles one request at a time. Messages without an `id` are status pushes
-`{type: "status", project, writable, engine?, load_ms?, error?, changed?}`.
+handles one request at a time, except `cancel`, which is answered at once
+and cancels the command in flight (its context; a schema API call returns).
+Messages without an `id` are status pushes `{type: "status", project,
+writable, engine?, load_ms?, limits?: {files, bytes}, error?, fatal?,
+changed?, files?: "changed", removed?, notice?}`: `changed` when the lock
+came to this tab, `files: "changed"` when the tab holding the project's
+lock wrote (a `BroadcastChannel` per project), `removed` (with `notice`)
+when the project this tab waited on was removed in another tab (the tab
+closes it rather than take its lock), `fatal` when the engine is gone:
+every request in flight and after is answered `{ok: false, fatal: true,
+error}` and the page offers a reload.
 
 | type | request | reply |
 |---|---|---|
-| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, a leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?` | `{argv, exit, stdout, stderr, inproc?}` |
+| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?` | `{argv, line, exit, stdout, stderr, wrote, inproc?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files |
+| `cancel` | | `{ok}` at once |
 | `list` | | `{ok, projects: [names], project, writable}` |
 | `create` | `project` | `{ok, project, writable}`: made in OPFS and opened |
 | `open` | `project` | `{ok, project, writable}` |
 | `close` | | `{ok, ...}` |
 | `remove` | `project` | `{ok, ...}`; refused while another tab holds the project |
-| `files` | | `{ok, files: {path: text}}`: the open project's files |
+| `files` | | `{ok, files: {path: text}}`: the open project's files, without `model.WriteTemp`'s temp files |
 | `status` | | `{ok, project, writable}` |
 
 A failed non-`run` request is `{id, ok: false, error}`. `stdout` and
@@ -599,13 +609,26 @@ unchanged. In a tab that does not hold the project's lock every operation
 that is not read-only (dry runs included) fails `project.locked` (exit 5).
 Project names are `[a-z0-9][a-z0-9._-]{0,63}`; the project directory is
 `/projects/<name>` and `--project` naming another is `project.not_found`.
+Loading the project: a directory that is not there is `project.not_found`
+(exit 3), one over 10 000 files and directories, 32 deep or 256 MiB is
+`project.too_large` (exit 2), and storage that fails to read is
+`project.unreadable` (exit 4). A panic is the internal error (exit 70,
+the envelope with `--json`), never a stack.
 
 ### Schema API
 
 `domainforge serve` answers under `/api/schema` with a contract envelope
 (`ok`, `data`, `problems`, `next`) and the exit code in the
 `X-Domainforge-Exit` header; HTTP statuses follow the exit code (0 → 200,
-2 → 400 or 413, 3 → 404, 4 → 503). No CORS headers: same origin only.
+2 → 400, 403 or 413, 3 → 404, 4 → 503). No CORS headers: same origin only,
+and a request a browser marks as another site's (`Sec-Fetch-Site` other
+than `same-origin` or `none`, or an `Origin` other than the server's own,
+`null` included) is `api.forbidden` (403). A failure on the server that is
+not an operation's own (a bug) is `db.unavailable` (exit 4) with a generic
+message; the API never answers exit 70, and the client maps one to 4. The
+client gives a call `RequestTimeout` + 5 s (25 s), then `db.unavailable`;
+it treats an id over 200 bytes as not found without asking and splits a
+lookup over the caps into several requests.
 
 | request | data |
 |---|---|
@@ -616,8 +639,8 @@ Project names are `[a-z0-9][a-z0-9._-]{0,63}`; the project directory is
 | `POST /lookup` `{"ids": [..]}` | `{schemaorg_version, found: {id: true}, kinds, domains, ancestors}` (a map is `null` when the database does not report it) |
 | `POST /match` `{"type": "schema:Order", "texts": [..]}` | `{type: {id, kind, label}, properties: [{id, label, description, range, from}], similarity: [[..]] or null}`; problems say why similarity is null |
 
-Caps: `q` and every id at most 200 bytes, bodies 1 MiB (`application/json`
-only), 10 000 ids, 1 024 texts of at most 16 KiB; over one is
+Caps: `q` and every id at most 200 bytes, bodies 1 MiB (`application/json`,
+any parameters such as `charset`), 10 000 ids, 1 024 texts of at most 16 KiB; over one is
 `api.too_large` (413), a malformed parameter or body `api.bad_request`
 (400). 16 requests run at once; more is `api.busy` (503). A request never
 downloads a database, and nothing returns `embed.url` or a key.

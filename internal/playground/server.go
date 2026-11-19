@@ -11,6 +11,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
 	"io/fs"
 	"log/slog"
 	"mime"
@@ -52,6 +53,9 @@ type Options struct {
 	// prefix stripped.
 	API http.Handler
 	Log *slog.Logger
+	// Warn receives what the operator must know (--allow-remote's
+	// warning, where an unspecified address listens); nil discards it.
+	Warn io.Writer
 }
 
 // CheckAddr refuses an address that is not loopback (an empty host, an
@@ -79,22 +83,25 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Handler is the playground's routes, with the security headers and, for
-// a loopback server, the Host check (a page on another site cannot reach
-// it by rebinding a name to 127.0.0.1).
-func Handler(o Options) http.Handler {
+// Handler is the playground's routes, with the security headers and,
+// unless o.AllowRemote, the Host check (a page on another site cannot
+// reach it by rebinding a name to 127.0.0.1). Serve decides the check from
+// the address it bound instead.
+func Handler(o Options) http.Handler { return handler(o, !o.AllowRemote) }
+
+func handler(o Options, hostCheck bool) http.Handler {
 	mux := http.NewServeMux()
 	if o.API != nil {
 		mux.Handle("/api/schema/", http.StripPrefix("/api/schema", o.API))
 	}
-	mux.HandleFunc("GET /"+WasmFile, func(w http.ResponseWriter, r *http.Request) { serveAsset(w, r, o.Assets, WasmFile) })
-	mux.HandleFunc("GET /"+WasmExecFile, func(w http.ResponseWriter, r *http.Request) { serveAsset(w, r, o.Assets, WasmExecFile) })
+	mux.HandleFunc("GET /"+WasmFile, func(w http.ResponseWriter, r *http.Request) { serveAsset(w, r, o.Log, o.Assets, WasmFile) })
+	mux.HandleFunc("GET /"+WasmExecFile, func(w http.ResponseWriter, r *http.Request) { serveAsset(w, r, o.Log, o.Assets, WasmExecFile) })
 	mux.HandleFunc("GET /{$}", func(w http.ResponseWriter, r *http.Request) { servePage(w, r, "index.html") })
 	mux.HandleFunc("GET /{file}", func(w http.ResponseWriter, r *http.Request) { servePage(w, r, r.PathValue("file")) })
-	return headers(o.AllowRemote, mux)
+	return headers(hostCheck, mux)
 }
 
-func headers(allowRemote bool, next http.Handler) http.Handler {
+func headers(hostCheck bool, next http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		h := w.Header()
 		h.Set("Content-Security-Policy", CSP)
@@ -103,7 +110,7 @@ func headers(allowRemote bool, next http.Handler) http.Handler {
 		h.Set("X-Frame-Options", "DENY")
 		h.Set("Cross-Origin-Opener-Policy", "same-origin")
 		h.Set("Cross-Origin-Resource-Policy", "same-origin")
-		if !allowRemote {
+		if hostCheck {
 			host, _, err := net.SplitHostPort(r.Host)
 			if err != nil {
 				host = r.Host
@@ -129,11 +136,15 @@ func servePage(w http.ResponseWriter, r *http.Request, name string) {
 	http.ServeContent(w, r, name, time.Time{}, strings.NewReader(string(data)))
 }
 
-// serveAsset serves a build output file from dir.
-func serveAsset(w http.ResponseWriter, r *http.Request, dir, name string) {
+// serveAsset serves a build output file from dir. A missing one is logged
+// with the directory; the response does not name the server's paths.
+func serveAsset(w http.ResponseWriter, r *http.Request, log *slog.Logger, dir, name string) {
 	f, err := os.Open(filepath.Join(dir, name))
 	if err != nil {
-		http.Error(w, name+" is missing from "+dir+": run task web:build", http.StatusNotFound)
+		if log != nil {
+			log.Error("a playground asset is missing: run task web:build, or pass --assets", "file", name, "assets", dir, "error", err)
+		}
+		http.Error(w, name+" is missing on the server: run task web:build", http.StatusNotFound)
 		return
 	}
 	defer func() { _ = f.Close() }()
@@ -175,8 +186,38 @@ func Serve(ctx context.Context, o Options, ready func(url string)) error {
 		return contract.Fail(contract.ExitUnavailable, "serve.listen",
 			"cannot listen on "+o.Addr+": "+err.Error(), "domainforge serve --addr 127.0.0.1:0")
 	}
+	// What was bound, not what was asked for, decides: a name may resolve
+	// to anything.
+	bound, _ := ln.Addr().(*net.TCPAddr)
+	loopback := bound != nil && bound.IP.IsLoopback()
+	if !loopback && !o.AllowRemote {
+		_ = ln.Close()
+		return contract.Fail(contract.ExitUsage, "serve.not_loopback",
+			fmt.Sprintf("--addr %q bound %s, which is not a loopback address", o.Addr, ln.Addr()),
+			"domainforge serve --addr "+DefaultAddr)
+	}
+	warn := o.Warn
+	if warn == nil {
+		warn = io.Discard
+	}
+	url := "http://" + ln.Addr().String() + "/"
+	if o.AllowRemote {
+		_, _ = fmt.Fprintln(warn, "warning: --allow-remote: the playground has no authentication and serves plain http, "+
+			"so anyone who can reach this address can use it and its schema API. Browser storage (OPFS, Web Locks) needs a "+
+			"secure context: opened from another machine over http, the page cannot keep projects.")
+	}
+	if bound != nil && bound.IP.IsUnspecified() {
+		// Go reports 0.0.0.0 as [::] (dual stack): ask for the family
+		// that was asked for.
+		local := "127.0.0.1"
+		if host, _, _ := net.SplitHostPort(o.Addr); strings.Contains(host, ":") {
+			local = "::1"
+		}
+		url = "http://" + net.JoinHostPort(local, fmt.Sprint(bound.Port)) + "/"
+		_, _ = fmt.Fprintf(warn, "listening on all interfaces, port %d: %s here, or this machine's address from elsewhere\n", bound.Port, url)
+	}
 	srv := &http.Server{
-		Handler:           Handler(o),
+		Handler:           handler(o, loopback),
 		ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout:       10 * time.Second,
 		WriteTimeout:      60 * time.Second,
@@ -186,7 +227,7 @@ func Serve(ctx context.Context, o Options, ready func(url string)) error {
 	if o.Log != nil {
 		srv.ErrorLog = slog.NewLogLogger(o.Log.Handler(), slog.LevelWarn)
 	}
-	ready("http://" + ln.Addr().String() + "/")
+	ready(url)
 	done := make(chan error, 1)
 	go func() { done <- srv.Serve(ln) }()
 	select {

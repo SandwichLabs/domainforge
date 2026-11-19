@@ -3,8 +3,10 @@
 // The browser build: the same Cobra tree, driven from the playground's Web
 // Worker (web/worker.js).
 //
-//	const {exit, stdout, stderr, inproc} = await domainforge.run(argv, opts)
+//	const {exit, stdout, stderr, inproc, wrote} = await domainforge.run(argv, opts)
 //	const {argv, error} = domainforge.split("schema search 'customer order'")
+//	const line = domainforge.line(argv) // "domainforge schema search 'customer order'"
+//	domainforge.cancel()                // cancels the command in flight
 //
 // run returns a Promise: it runs cli.Run in its own goroutine, because
 // anything that awaits a promise (fetch for the schema API, OPFS) would
@@ -17,6 +19,10 @@
 //	stdin     what a file flag of "-" reads
 //	inproc    return the operation's data with its in-process fields
 //
+// wrote is whether the command changed the project's files (the page
+// validates again only then). A panic is the internal-error result (exit
+// 70; the envelope with --json), never a stack.
+//
 // CLAUDE.md (Browser playground) and docs/contract.md have the protocol.
 package main
 
@@ -27,7 +33,6 @@ import (
 	"io"
 	"io/fs"
 	"path"
-	"runtime/debug"
 	"strings"
 	"sync"
 	"syscall/js"
@@ -50,12 +55,30 @@ const (
 	maxArgBytes = cliform.MaxLine
 )
 
+// bridge is the instance's state: one command at a time, and how to
+// cancel it.
+type bridge struct {
+	one    sync.Mutex // one command at a time, whatever the page sends
+	mu     sync.Mutex
+	cancel context.CancelFunc // the command in flight's; nil when idle
+}
+
 func main() {
-	var one sync.Mutex // one command at a time, whatever the page sends
+	b := &bridge{}
 	api := js.Global().Get("Object").New()
-	api.Set("run", js.FuncOf(func(_ js.Value, argv []js.Value) any { return run(&one, argv) }))
+	api.Set("run", js.FuncOf(func(_ js.Value, argv []js.Value) any { return b.run(argv) }))
+	api.Set("cancel", js.FuncOf(func(js.Value, []js.Value) any {
+		b.mu.Lock()
+		defer b.mu.Unlock()
+		if b.cancel != nil {
+			b.cancel()
+		}
+		return nil
+	}))
 	api.Set("split", js.FuncOf(split))
+	api.Set("line", js.FuncOf(line))
 	api.Set("maxDocumentBytes", core.MaxDocumentBytes)
+	api.Set("maxFiles", maxFiles)
 	js.Global().Set("domainforge", api)
 	select {} // keep the Go runtime alive for later calls
 }
@@ -143,7 +166,7 @@ func parse(argv []js.Value) (r request, err error) {
 	return r, nil
 }
 
-func run(one *sync.Mutex, argv []js.Value) any {
+func (b *bridge) run(argv []js.Value) any {
 	req, perr := parse(argv)
 	var executor js.Func
 	executor = js.FuncOf(func(_ js.Value, pa []js.Value) any {
@@ -154,7 +177,7 @@ func run(one *sync.Mutex, argv []js.Value) any {
 				resolve.Invoke(map[string]any{"exit": contract.ExitUsage, "stdout": "", "stderr": "error: " + perr.Error() + "\n"})
 				return
 			}
-			resolve.Invoke(execute(one, req))
+			resolve.Invoke(b.execute(req))
 		}()
 		return nil
 	})
@@ -162,29 +185,46 @@ func run(one *sync.Mutex, argv []js.Value) any {
 }
 
 // execute runs one command; a panic is exit 70, never a wedged queue.
-func execute(one *sync.Mutex, req request) (res map[string]any) {
-	one.Lock()
-	defer one.Unlock()
+func (b *bridge) execute(req request) (res map[string]any) {
+	b.one.Lock()
+	defer b.one.Unlock()
+	ctx, cancel := context.WithCancel(context.Background())
+	b.mu.Lock()
+	b.cancel = cancel
+	b.mu.Unlock()
+	defer func() {
+		b.mu.Lock()
+		b.cancel = nil
+		b.mu.Unlock()
+		cancel()
+	}()
 	var stdout, stderr bytes.Buffer
 	var inproc string
+	var files []*store.Browser // every Files the command opened
 	defer func() {
+		// cli.Run recovers (Options.Recover); this is the last resort, for
+		// a panic outside the command tree.
 		if p := recover(); p != nil {
-			_, _ = fmt.Fprintf(&stderr, "panic: %v\n\n%s", p, debug.Stack())
-			res = map[string]any{"exit": contract.ExitInternal, "stdout": stdout.String(), "stderr": stderr.String()}
+			res = map[string]any{"exit": contract.ExitInternal, "stdout": "", "stderr": fmt.Sprintf("error: internal: %v\n", p)}
 		}
 	}()
-	code := cli.Run(context.Background(), req.args, &stdout, &stderr, options(req, &inproc))
-	res = map[string]any{"exit": code, "stdout": stdout.String(), "stderr": stderr.String()}
+	code := cli.Run(ctx, req.args, &stdout, &stderr, options(req, &inproc, &files))
+	wrote := false
+	for _, f := range files {
+		wrote = wrote || f.Wrote()
+	}
+	res = map[string]any{"exit": code, "stdout": stdout.String(), "stderr": stderr.String(), "wrote": wrote}
 	if inproc != "" {
 		res["inproc"] = inproc
 	}
 	return res
 }
 
-func options(req request, inproc *string) cli.Options {
+func options(req request, inproc *string, opened *[]*store.Browser) cli.Options {
 	opts := cli.Options{
 		Build:         buildinfo.Get(),
 		NoConfigFiles: true,
+		Recover:       true,
 		WorkDir:       req.project,
 		Stdin:         strings.NewReader(req.stdin),
 		Schema: func(cli.Env) core.SchemaDB {
@@ -215,7 +255,11 @@ func options(req request, inproc *string) cli.Options {
 		if path.Clean(dir) != req.project {
 			return nil, fmt.Errorf("only the open project (%s) is available in the playground", req.project)
 		}
-		return store.OpenBrowser(store.NewOPFS(js.Global().Get("dfOPFS")), req.project, locked)
+		f, err := store.OpenBrowser(store.NewOPFS(js.Global().Get("dfOPFS")), req.project, locked)
+		if err == nil {
+			*opened = append(*opened, f)
+		}
+		return f, err
 	}
 	if req.project != "" && !req.writable {
 		opts.Refuse = func(_ string, readOnly bool) error {
@@ -252,4 +296,25 @@ func split(_ js.Value, argv []js.Value) any {
 		out[i] = w
 	}
 	return map[string]any{"argv": out}
+}
+
+// line is cliform.Line for the page: the command as the CLI would print
+// it, from the argv split gave.
+func line(_ js.Value, argv []js.Value) any {
+	if len(argv) == 0 || !js.Global().Get("Array").Call("isArray", argv[0]).Bool() {
+		return ""
+	}
+	n := argv[0].Length()
+	if n > maxArgs {
+		return ""
+	}
+	args := make([]string, 0, n)
+	for i := range n {
+		a := argv[0].Index(i)
+		if a.Type() != js.TypeString || strLen(a) > maxArgBytes {
+			return ""
+		}
+		args = append(args, a.String())
+	}
+	return cliform.Line(args)
 }

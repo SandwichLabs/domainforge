@@ -6,12 +6,16 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"runtime"
+	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -355,4 +359,199 @@ func TestClient_TransportFailuresAreUnavailable(t *testing.T) {
 	env, exit := envJSON(t, core.SchemaSearch(), core.Deps{Schema: c}, core.SchemaSearchIn{Query: "order"})
 	assert.Equal(t, contract.ExitUnavailable, exit)
 	assert.Contains(t, env, `"db.unavailable"`)
+}
+
+// A server that never answers costs one call its deadline, then the call
+// is db.unavailable (exit 4) with a hint: the browser's queue moves on.
+func TestClient_StalledServerIsUnavailable(t *testing.T) {
+	assert.Equal(t, RequestTimeout+5*time.Second, CallTimeout, "the server's bound plus slack")
+	var hits atomic.Int32
+	release := make(chan struct{})
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		select {
+		case <-release:
+		case <-r.Context().Done():
+		}
+	}))
+	defer srv.Close()
+	defer close(release) // before Close, which waits for the handlers
+	c := &Client{Base: srv.URL, Timeout: 200 * time.Millisecond}
+	ctx := context.Background()
+	_, err := c.Show(ctx, "schema:Order")
+	require.Error(t, err)
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+	p := contract.ProblemsOf(err)[0]
+	assert.Equal(t, "db.unavailable", p.Code)
+	assert.Contains(t, p.Message, "did not answer within 200ms")
+	assert.NotEmpty(t, p.Hint)
+	assert.Equal(t, int32(1), hits.Load(), "one request, no retry")
+	_, err = c.Lookup(ctx, []string{"schema:Order"})
+	assert.Equal(t, "db.unavailable", contract.ProblemsOf(err)[0].Code)
+	assert.Equal(t, int32(2), hits.Load())
+
+	// The caller's own cancellation is reported as such, not as the API.
+	cctx, cancel := context.WithCancel(ctx)
+	go func() {
+		for hits.Load() < 3 {
+			runtime.Gosched()
+		}
+		cancel()
+	}()
+	_, err = (&Client{Base: srv.URL, Timeout: time.Hour}).Show(cctx, "schema:Order")
+	assert.ErrorIs(t, err, context.Canceled)
+}
+
+func TestHandler_RefusesCrossSiteRequests(t *testing.T) {
+	_, srv := serve(t, fixtureDB(t, false))
+	host := strings.TrimPrefix(srv.URL, "http://")
+	u := srv.URL + "/api/schema/search?q=order&limit=1&mode=keyword"
+	for _, c := range []struct {
+		name    string
+		headers map[string]string
+		ok      bool
+	}{
+		{"no browser headers", nil, true},
+		{"same origin", map[string]string{"Sec-Fetch-Site": "same-origin", "Origin": "http://" + host}, true},
+		{"typed in the address bar", map[string]string{"Sec-Fetch-Site": "none"}, true},
+		{"cross site", map[string]string{"Sec-Fetch-Site": "cross-site"}, false},
+		{"same site, other origin", map[string]string{"Sec-Fetch-Site": "same-site"}, false},
+		{"other origin", map[string]string{"Origin": "http://evil.example"}, false},
+		{"origin null", map[string]string{"Origin": "null"}, false},
+		{"other port", map[string]string{"Origin": "http://127.0.0.1:1"}, false},
+		{"https of this host", map[string]string{"Origin": "https://" + host}, false},
+	} {
+		req, err := http.NewRequest(http.MethodGet, u, nil)
+		require.NoError(t, err)
+		for k, v := range c.headers {
+			req.Header.Set(k, v)
+		}
+		resp, err := http.DefaultClient.Do(req)
+		require.NoError(t, err)
+		var env map[string]any
+		_ = json.NewDecoder(resp.Body).Decode(&env)
+		_ = resp.Body.Close()
+		if c.ok {
+			assert.Equal(t, http.StatusOK, resp.StatusCode, c.name)
+			continue
+		}
+		assert.Equal(t, http.StatusForbidden, resp.StatusCode, c.name)
+		assert.Equal(t, "api.forbidden", code(env), c.name)
+		assert.Equal(t, "2", resp.Header.Get(ExitHeader), c.name)
+	}
+	// POSTs too.
+	req, _ := http.NewRequest(http.MethodPost, srv.URL+"/api/schema/lookup", strings.NewReader(`{"ids":[]}`))
+	req.Header.Set("Content-Type", "application/json")
+	req.Header.Set("Origin", "http://evil.example")
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	assert.Equal(t, http.StatusForbidden, resp.StatusCode)
+}
+
+func TestHandler_JSONWithCharset(t *testing.T) {
+	_, srv := serve(t, fixtureDB(t, false))
+	for ct, want := range map[string]int{
+		"application/json":                 http.StatusOK,
+		"application/json; charset=utf-8":  http.StatusOK,
+		"Application/JSON; charset=UTF-8":  http.StatusOK,
+		"application/jsonx":                http.StatusBadRequest,
+		"application/json; charset=\"utf8": http.StatusBadRequest,
+		"":                                 http.StatusBadRequest,
+	} {
+		resp, _ := post(t, srv.URL+"/api/schema/lookup", ct, `{"ids":["schema:Order"]}`)
+		assert.Equal(t, want, resp.StatusCode, ct)
+	}
+}
+
+// failDB fails every lookup with an untyped error: a bug on the server.
+type failDB struct{ core.SchemaDB }
+
+func (failDB) Lookup(context.Context, []string) (core.TermSet, error) {
+	return core.TermSet{}, errors.New("boom: /home/secret/db")
+}
+
+// An untyped error on the server is the API failing (exit 4, a generic
+// message) on the wire, never exit 70 or the error's text.
+func TestHandler_UntypedErrorsAreUnavailable(t *testing.T) {
+	client, srv := serve(t, failDB{fixtureDB(t, false)})
+	resp, env := post(t, srv.URL+"/api/schema/lookup", "application/json", `{"ids":["schema:Order"]}`)
+	assert.Equal(t, http.StatusServiceUnavailable, resp.StatusCode)
+	assert.Equal(t, "4", resp.Header.Get(ExitHeader))
+	assert.Equal(t, "db.unavailable", code(env))
+	b, _ := json.Marshal(env)
+	assert.NotContains(t, string(b), "secret")
+	_, err := client.Lookup(context.Background(), []string{"schema:Order"})
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+
+	// The client never relays a 70, whatever a server says.
+	bad := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set(ExitHeader, "70")
+		w.WriteHeader(http.StatusInternalServerError)
+		_, _ = w.Write([]byte(`{"ok":false,"data":null,"problems":[{"code":"internal","severity":"error","message":"x"}]}`))
+	}))
+	defer bad.Close()
+	_, err = (&Client{Base: bad.URL}).Show(context.Background(), "schema:Order")
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
+	assert.Equal(t, "db.unavailable", contract.ProblemsOf(err)[0].Code)
+}
+
+// Lookup through the API gives what the local database gives for any
+// list: over-long ids are not found (never a 413), and a list over the
+// server's caps is split and merged.
+func TestClient_LookupParityOverTheCaps(t *testing.T) {
+	db := fixtureDB(t, false)
+	var lookups atomic.Int32
+	h := http.StripPrefix("/api/schema", Handler(core.Deps{Schema: db}))
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if strings.HasSuffix(r.URL.Path, PathLookup) {
+			lookups.Add(1)
+		}
+		h.ServeHTTP(w, r)
+	}))
+	defer srv.Close()
+	client := &Client{Base: srv.URL + "/api/schema"}
+	ctx := context.Background()
+	long := "schema:" + strings.Repeat("x", MaxQuery)
+	ids := []string{"schema:Order", long, "schema:price"}
+	for i := range MaxIDs + 5 {
+		ids = append(ids, "schema:Missing"+strconv.Itoa(i))
+	}
+	ids = append(ids, "schema:OrderStatus")
+	for _, c := range []struct {
+		name     string
+		ids      []string
+		requests int32
+	}{
+		{"over MaxIDs and an over-long id", ids, 2},
+		{"only over-long ids", []string{long}, 1},
+		{"none", nil, 1},
+		{"over the body size", func() []string {
+			var big []string
+			for i := range 3000 {
+				big = append(big, "schema:"+strings.Repeat("y", 180)+strconv.Itoa(i))
+			}
+			return append(big, "schema:Order")
+		}(), 2},
+		{"escaped ids over the body size", func() []string {
+			var big []string
+			for i := range 1000 {
+				big = append(big, "schema:"+strings.Repeat("<", 180)+strconv.Itoa(i))
+			}
+			return append(big, "schema:Order")
+		}(), 3},
+	} {
+		lookups.Store(0)
+		want, err := db.Lookup(ctx, c.ids)
+		require.NoError(t, err, c.name)
+		got, err := client.Lookup(ctx, c.ids)
+		require.NoError(t, err, c.name)
+		assert.Equal(t, c.requests, lookups.Load(), c.name)
+		assert.Equal(t, want.Version, got.Version, c.name)
+		assert.Equal(t, len(want.Found), len(got.Found), c.name)
+		for id, f := range want.Found {
+			assert.Equal(t, f, got.Found[id], "%s: %s", c.name, id)
+		}
+		assert.Equal(t, want.Kinds, got.Kinds, c.name)
+	}
 }

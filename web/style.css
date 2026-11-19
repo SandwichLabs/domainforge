@@ -65,12 +65,13 @@ body {
 
 .btn { min-height: 44px; padding: 0 14px; background: var(--surface); color: var(--ink); border: 2px solid var(--ink); box-shadow: 2px 2px 0 0 var(--ink); font-size: 12px; font-weight: 600; letter-spacing: .05em; text-transform: uppercase; cursor: pointer; }
 .btn:active { transform: translate(2px, 2px); box-shadow: none; }
-.btn:focus-visible, input:focus-visible, textarea:focus-visible, .tabs button:focus-visible { outline: 3px solid var(--accent); outline-offset: 2px; }
+/* The focus ring is ink (21:1 on the ground; the accent is 1.4:1). */
+.btn:focus-visible, input:focus-visible, textarea:focus-visible, .tabs button:focus-visible, .output:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
 .btn:disabled { cursor: not-allowed; opacity: .55; box-shadow: none; }
 .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .btn.dark { background: var(--ink); color: var(--ground); font-weight: 700; letter-spacing: .06em; padding: 0 18px; }
 .btn.plain { box-shadow: none; text-transform: none; letter-spacing: 0; font-size: 13px; }
-.btn.small { min-height: 32px; }
+.btn.small { min-height: 44px; min-width: 44px; }
 .btn.count { box-shadow: none; padding: 0 10px; font-size: 13px; font-weight: 700; }
 .btn.warn { background: var(--paper); }
 .btn.err { color: var(--error); border-color: var(--error); }
@@ -104,6 +105,11 @@ body {
 textarea { width: 100%; border: 2px solid var(--ink); border-radius: 0; padding: 8px; font-size: 13px; color: var(--ink); background: var(--surface); }
 .stdin-row { display: flex; flex-direction: column; gap: 6px; font-size: 13px; }
 .last { font-size: 13px; overflow-wrap: anywhere; }
+.files-row { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; }
+.files-row input[type="file"] { min-height: 44px; }
+.error-text { color: var(--error); font-family: var(--mono); font-size: 13px; }
+.error-text:empty { display: none; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0, 0, 0, 0); white-space: nowrap; border: 0; }
 
 .keys { display: flex; flex-wrap: wrap; gap: 16px; padding: 8px 20px; background: var(--bar-ground); color: var(--bar-ink); font-family: var(--mono); font-size: 12px; }
 .keys b { color: var(--accent); }

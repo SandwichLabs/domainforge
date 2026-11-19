@@ -42,7 +42,7 @@ func newServeCmd(a *app) *cobra.Command {
 			if a.opts.Assets != nil {
 				deps.Assets = a.opts.Assets(env)
 			}
-			o.API, o.Log = schemaapi.Handler(deps), deps.Log
+			o.API, o.Log, o.Warn = schemaapi.Handler(deps), deps.Log, cmd.ErrOrStderr()
 			err := playground.Serve(cmd.Context(), o, func(url string) {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), url)
 			})

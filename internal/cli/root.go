@@ -9,10 +9,12 @@ package cli
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"os"
+	"runtime/debug"
 	"sync"
 
 	"github.com/spf13/cobra"
@@ -79,6 +81,10 @@ type Options struct {
 	// Results, when set, receives each successful operation's data after
 	// it was rendered (the playground's in-process fields, InProcessJSON).
 	Results func(op string, data any)
+	// Recover turns a panic in a command into the internal-error result
+	// (exit 70, the envelope with --json) instead of crashing: the
+	// playground's long-lived wasm instance must outlive one bad command.
+	Recover bool
 
 	// capture, set by tests, receives each operation's parsed input instead
 	// of running it (the cliform round trip).
@@ -126,7 +132,7 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts Opti
 	root.SetOut(stdout)
 	root.SetErr(stderr)
 
-	err := root.ExecuteContext(ctx)
+	err := a.execute(ctx, root)
 	if c, ok := a.deps.Schema.(io.Closer); ok {
 		if cerr := c.Close(); cerr != nil && a.deps.Log != nil {
 			a.deps.Log.Warn("closing the schema database", "err", cerr)
@@ -136,6 +142,22 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts Opti
 		a.renderError(err)
 	}
 	return contract.ExitCode(err)
+}
+
+// execute runs the tree; with Options.Recover a panic is an untyped error,
+// which renders as an internal error and exits 70.
+func (a *app) execute(ctx context.Context, root *cobra.Command) (err error) {
+	if a.opts.Recover {
+		defer func() {
+			if p := recover(); p != nil {
+				if a.deps.Log != nil {
+					a.deps.Log.Debug("panic", "value", fmt.Sprint(p), "stack", string(debug.Stack()))
+				}
+				err = fmt.Errorf("panic: %v", p)
+			}
+		}()
+	}
+	return root.ExecuteContext(ctx)
 }
 
 func (a *app) progress(format string, args ...any) {
@@ -264,19 +286,28 @@ func (a *app) setup(cmd *cobra.Command) error {
 		a.deps.OpenFiles = a.openFiles
 	}
 	if a.opts.OpenFiles != nil {
-		a.deps.Files = sync.OnceValues(func() (core.Files, error) {
-			files, err := a.opts.OpenFiles(dir)
-			if err != nil {
-				// The directory itself is missing or unreadable: init
-				// would not help, so there is no hint.
-				return nil, contract.Fail(contract.ExitNotFound, "project.not_found",
-					"cannot open project directory "+dir+": "+err.Error(), "")
-			}
-			return files, nil
-		})
+		a.deps.Files = sync.OnceValues(func() (core.Files, error) { return a.projectFiles(dir) })
 	}
 	log.Debug("configured", "command", cmd.CommandPath(), "output", cfg.Output)
 	return nil
+}
+
+// projectFiles opens the project directory for core.Deps.Files.
+func (a *app) projectFiles(dir string) (core.Files, error) {
+	files, err := a.opts.OpenFiles(dir)
+	var ce *contract.Error
+	if errors.As(err, &ce) {
+		// The backend said what is wrong (the browser's: too large,
+		// unreadable, not found): keep it.
+		return nil, ce
+	}
+	if err != nil {
+		// The directory itself is missing or unreadable: init would not
+		// help, so there is no hint.
+		return nil, contract.Fail(contract.ExitNotFound, "project.not_found",
+			"cannot open project directory "+dir+": "+err.Error(), "")
+	}
+	return files, nil
 }
 
 // openFiles is core.Deps.OpenFiles: the files of dir, made first with

@@ -26,6 +26,7 @@ import (
 	"path/filepath"
 	"runtime"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
@@ -40,8 +41,10 @@ import (
 )
 
 const (
-	wait     = 10 * time.Second // every poll on the page
-	loadWait = 10 * time.Second // the first wasm load (about 0.5 s locally)
+	wait = 10 * time.Second // every poll on the page
+	// loadWait bounds the wasm load only (about 0.5 s locally; a CI
+	// runner compiling a 46 MB module cold can take far longer).
+	loadWait = 60 * time.Second
 	// secret is in the embeddings URL the server is configured with; no
 	// response may carry it.
 	secret = "s3cr3tMARKER"
@@ -49,52 +52,86 @@ const (
 
 func repoRoot() string { return filepath.Join("..", "..") }
 
-// chrome finds the browser: DOMAINFORGE_CHROME, the pinned
-// chrome-headless-shell task web:chrome installs, or one on PATH.
+// chromeVersion is the pinned chrome-headless-shell (Taskfile.yml's
+// CHROME_VERSION: bump both).
+const chromeVersion = "157.0.8103.78"
+
+// chrome finds the browser: DOMAINFORGE_CHROME, or the pinned
+// chrome-headless-shell task web:chrome installs. Never an unpinned one
+// from PATH: the test must run the browser it was written against.
 func chrome(t *testing.T) string {
 	t.Helper()
-	if p := os.Getenv("DOMAINFORGE_CHROME"); p != "" {
-		return p
+	p := os.Getenv("DOMAINFORGE_CHROME")
+	if p == "" {
+		home, err := os.UserHomeDir()
+		require.NoError(t, err)
+		p = filepath.Join(home, ".cache", "domainforge-chrome", chromeVersion, "chrome-headless-shell-linux64", "chrome-headless-shell")
 	}
-	if home, err := os.UserHomeDir(); err == nil {
-		p := filepath.Join(home, ".cache", "domainforge-chrome", "157.0.8103.78", "chrome-headless-shell-linux64", "chrome-headless-shell")
-		if _, err := os.Stat(p); err == nil {
-			return p
-		}
+	if st, err := os.Stat(p); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
+		t.Fatalf("no Chrome at %s: run task web:chrome, or set DOMAINFORGE_CHROME", p)
 	}
-	for _, name := range []string{"google-chrome", "chromium", "chromium-browser", "chrome"} {
-		if p, err := exec.LookPath(name); err == nil {
-			return p
-		}
-	}
-	t.Fatal("no Chrome: run task web:chrome, or set DOMAINFORGE_CHROME")
-	return ""
+	return p
 }
 
-func build(t *testing.T, dir string) (bin, assets string) {
-	t.Helper()
-	bin = filepath.Join(dir, "domainforge")
-	assets = filepath.Join(dir, "web")
-	require.NoError(t, os.MkdirAll(assets, 0o755))
-	for _, c := range []struct {
-		env  []string
-		args []string
-	}{
-		{[]string{"CGO_ENABLED=0"}, []string{"build", "-o", bin, "./cmd/domainforge"}},
-		{[]string{"GOOS=js", "GOARCH=wasm"}, []string{"build", "-o", filepath.Join(assets, WasmFile), "./cmd/domainforge"}},
-	} {
-		cmd := exec.Command("go", c.args...)
-		cmd.Dir = repoRoot()
-		cmd.Env = append(os.Environ(), c.env...)
-		out, err := cmd.CombinedOutput()
-		require.NoError(t, err, "go %v: %s", c.args, out)
+// built is the native binary and the wasm bundle, built once per test
+// binary: every case serves the same build.
+var built struct {
+	once        sync.Once
+	dir         string
+	bin, assets string
+	err         error
+}
+
+func TestMain(m *testing.M) {
+	code := m.Run()
+	if built.dir != "" {
+		_ = os.RemoveAll(built.dir)
 	}
-	goroot, err := exec.Command("go", "env", "GOROOT").Output()
-	require.NoError(t, err)
-	js, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(goroot)), "lib", "wasm", WasmExecFile))
-	require.NoError(t, err)
-	require.NoError(t, os.WriteFile(filepath.Join(assets, WasmExecFile), js, 0o644))
-	return bin, assets
+	os.Exit(code)
+}
+
+func build(t *testing.T) (bin, assets string) {
+	t.Helper()
+	built.once.Do(func() {
+		dir, err := os.MkdirTemp("", "domainforge-browser-*")
+		if err != nil {
+			built.err = err
+			return
+		}
+		built.dir = dir
+		built.bin, built.assets = filepath.Join(dir, "domainforge"), filepath.Join(dir, "web")
+		if built.err = os.MkdirAll(built.assets, 0o755); built.err != nil {
+			return
+		}
+		for _, c := range []struct {
+			env  []string
+			args []string
+		}{
+			{[]string{"CGO_ENABLED=0"}, []string{"build", "-o", built.bin, "./cmd/domainforge"}},
+			{[]string{"GOOS=js", "GOARCH=wasm"}, []string{"build", "-o", filepath.Join(built.assets, WasmFile), "./cmd/domainforge"}},
+		} {
+			cmd := exec.Command("go", c.args...)
+			cmd.Dir = repoRoot()
+			cmd.Env = append(os.Environ(), c.env...)
+			if out, err := cmd.CombinedOutput(); err != nil {
+				built.err = fmt.Errorf("go %v: %w: %s", c.args, err, out)
+				return
+			}
+		}
+		goroot, err := exec.Command("go", "env", "GOROOT").Output()
+		if err != nil {
+			built.err = err
+			return
+		}
+		js, err := os.ReadFile(filepath.Join(strings.TrimSpace(string(goroot)), "lib", "wasm", WasmExecFile))
+		if err != nil {
+			built.err = err
+			return
+		}
+		built.err = os.WriteFile(filepath.Join(built.assets, WasmExecFile), js, 0o644)
+	})
+	require.NoError(t, built.err)
+	return built.bin, built.assets
 }
 
 // isolated is the environment of both the server and the native commands:
@@ -224,8 +261,71 @@ func (b tab) run(line string) entry {
 	raw := eval[string](b, fmt.Sprintf(`JSON.stringify(dfPage.entries[%d])`, n))
 	var e entry
 	require.NoError(b.t, json.Unmarshal([]byte(raw), &e))
-	require.Equal(b.t, strings.TrimPrefix(line, "domainforge "), e.Line)
+	require.Equal(b.t, line, e.Line, "the line as typed")
 	return e
+}
+
+// session is one served build and one browser: its own home, XDG
+// directories, server and Chrome profile.
+type session struct {
+	tmp, home, url, bin string
+	env                 []string
+	actx                context.Context
+}
+
+func newSession(t *testing.T) session {
+	t.Helper()
+	if runtime.GOOS != "linux" && os.Getenv("DOMAINFORGE_CHROME") == "" {
+		t.Skip("set DOMAINFORGE_CHROME to run the browser test here")
+	}
+	bin, assets := build(t)
+	tmp := t.TempDir()
+	home := filepath.Join(tmp, "home")
+	env := isolated(t, home)
+	url := serve(t, bin, assets, env)
+	opts := append(chromedp.DefaultExecAllocatorOptions[:],
+		chromedp.ExecPath(chrome(t)),
+		chromedp.UserDataDir(filepath.Join(tmp, "chrome")), // OPFS persists across a reload
+	)
+	actx, cancel := chromedp.NewExecAllocator(context.Background(), opts...)
+	t.Cleanup(cancel)
+	return session{tmp: tmp, home: home, url: url, bin: bin, env: env, actx: actx}
+}
+
+// tab opens a new tab in the session's browser (the first one starts it)
+// and loads the page.
+func (s session) tab(t *testing.T, parent context.Context) tab {
+	t.Helper()
+	if parent == nil {
+		parent = s.actx
+	}
+	ctx, cancel := chromedp.NewContext(parent)
+	t.Cleanup(cancel)
+	ctx, cancelT := context.WithTimeout(ctx, 4*time.Minute)
+	t.Cleanup(cancelT)
+	b := tab{t, ctx}
+	b.load(s.url)
+	return b
+}
+
+// create makes a project through the picker; the page runs init for it.
+func (b tab) create(name string) {
+	b.t.Helper()
+	n := eval[int](b, `dfPage.entries.length`)
+	b.do(chromedp.Click(chromedp.ID("project-button")), chromedp.SetValue(chromedp.ID("project-name"), name),
+		chromedp.Click(chromedp.ID("project-create")))
+	poll[bool](b, fmt.Sprintf(`dfPage.entries.length === %d && dfPage.busy === 0`, n+1), wait)
+	e := eval[string](b, fmt.Sprintf(`JSON.stringify(dfPage.entries[%d])`, n))
+	require.Contains(b.t, e, `"line":"init `+name+`"`)
+	require.Contains(b.t, e, `"exit":0`)
+	require.True(b.t, eval[bool](b, fmt.Sprintf(`dfPage.project === %q && dfPage.writable`, name)))
+}
+
+// opfs runs an async function body in the page with root, the OPFS root
+// directory, in scope: it reaches the storage behind the worker's back.
+func opfs[T any](b tab, body string) T {
+	b.t.Helper()
+	return eval[T](b, `(async () => { const root = await navigator.storage.getDirectory(); `+body+` })()`)
 }
 
 func ok(t *testing.T, e entry) {
@@ -234,40 +334,16 @@ func ok(t *testing.T, e entry) {
 }
 
 func TestBrowser_Journey(t *testing.T) {
-	if runtime.GOOS != "linux" && os.Getenv("DOMAINFORGE_CHROME") == "" {
-		t.Skip("set DOMAINFORGE_CHROME to run the browser test here")
-	}
-	tmp := t.TempDir()
-	bin, assets := build(t, tmp)
-	home := filepath.Join(tmp, "home")
-	env := isolated(t, home)
-	url := serve(t, bin, assets, env)
-
-	opts := append(chromedp.DefaultExecAllocatorOptions[:],
-		chromedp.ExecPath(chrome(t)),
-		chromedp.UserDataDir(filepath.Join(tmp, "chrome")), // OPFS persists across the reload
-	)
-	actx, cancel := chromedp.NewExecAllocator(context.Background(), opts...)
-	defer cancel()
-	ctx1, cancel1 := chromedp.NewContext(actx)
-	defer cancel1()
-	ctx1, cancelT := context.WithTimeout(ctx1, 4*time.Minute)
-	defer cancelT()
-	one := tab{t, ctx1}
-
+	s := newSession(t)
+	tmp, home, url, bin, env := s.tmp, s.home, s.url, s.bin, s.env
 	start := time.Now()
-	one.load(url)
+	one := s.tab(t, nil)
+	ctx1 := one.ctx
 	t.Logf("first load in %s", time.Since(start).Round(time.Millisecond))
 	assert.Contains(t, eval[string](one, `document.getElementById("banner").textContent`), "stored only in this browser")
 
 	// Create a project through the picker: the page runs init for it.
-	one.do(chromedp.Click(chromedp.ID("project-button")), chromedp.SetValue(chromedp.ID("project-name"), "checkout"),
-		chromedp.Click(chromedp.ID("project-create")))
-	poll[bool](one, `dfPage.entries.length === 1 && dfPage.busy === 0`, wait)
-	first := eval[string](one, `JSON.stringify(dfPage.entries[0])`)
-	assert.Contains(t, first, `"line":"init checkout"`)
-	assert.Contains(t, first, `"exit":0`)
-	assert.True(t, eval[bool](one, `dfPage.project === "checkout" && dfPage.writable`))
+	one.create("checkout")
 
 	// The checkout example through the bridge's stdin, then edits.
 	model, err := os.ReadFile(filepath.Join(repoRoot(), "examples", "checkout", "model.yaml"))
@@ -278,6 +354,24 @@ func TestBrowser_Journey(t *testing.T) {
 	assert.Contains(t, e.Stdout, `"ok": true`)
 	one.do(chromedp.Click(chromedp.ID("stdin-toggle")))
 	ok(t, one.run(`domainforge object edit Ordering.Order --description 'Changed in the browser.'`))
+	// One leading domainforge is dropped, once (cliform.Split), and the
+	// entry shows the command as the CLI prints it.
+	twice := one.run("domainforge domainforge version")
+	assert.Equal(t, 2, twice.Exit, twice.Stderr)
+	lines := eval[[]string](one, `[...document.querySelectorAll("#output .cmdline")].slice(-2).map(e => e.textContent)`)
+	assert.Equal(t, "$ domainforge object edit Ordering.Order --description 'Changed in the browser.'", lines[0])
+	assert.Equal(t, "$ domainforge domainforge version", lines[1], "the second domainforge is the command")
+
+	// validate runs for the counts only after a command that wrote.
+	counts := eval[int](one, `dfPage.counts`)
+	ok(t, one.run("object show Ordering.Order --json"))
+	ok(t, one.run("version"))
+	assert.Equal(t, counts, eval[int](one, `dfPage.counts`), "reads do not validate")
+	ok(t, one.run("object edit Ordering.Order --description 'Changed in the browser.' --dry-run"))
+	assert.Equal(t, counts, eval[int](one, `dfPage.counts`), "a dry run does not write")
+	ok(t, one.run("object edit Ordering.Order --description 'Changed in the browser, again.'"))
+	assert.Equal(t, counts+1, eval[int](one, `dfPage.counts`), "a write does")
+	ok(t, one.run(`object edit Ordering.Order --description 'Changed in the browser.'`))
 	ok(t, one.run("object field add Ordering.Order note string --description 'A note from the buyer.'"))
 	ok(t, one.run("gen all"))
 	text := one.run("object show Ordering.Order")
@@ -334,7 +428,10 @@ func TestBrowser_Journey(t *testing.T) {
 	assert.Contains(t, rm, "another tab", "remove needs the lock too")
 	assert.Equal(t, before, eval[string](two, `dfPage.send("files").then(r => JSON.stringify(r.files))`))
 	assert.Equal(t, before, eval[string](one, `dfPage.send("files").then(r => JSON.stringify(r.files))`))
+	twoCounts := eval[int](two, `dfPage.counts`)
 	ok(t, one.run("object edit Ordering.Order --description 'Still writable here.'"))
+	// The read-only tab hears of the write and validates again.
+	poll[bool](two, fmt.Sprintf(`dfPage.counts > %d && dfPage.busy === 0`, twoCounts), wait)
 	// When the first tab lets go, the second's queued lock request makes it
 	// writable; the first is then the one refused.
 	assert.Equal(t, true, eval[bool](one, `dfPage.send("close").then(r => r.ok)`))
@@ -406,4 +503,170 @@ func TestBrowser_Journey(t *testing.T) {
 	gen, exit := native(t, bin, env, tmp, "gen", "all", "--dry-run", "--json", "--project", proj)
 	assert.Equal(t, 0, exit, gen)
 	assert.NotContains(t, gen, `"status": "new"`, "the generated files are current")
+}
+
+// A tab waiting for a project's lock does not become writable on a
+// project the lock holder removed: it closes it, says so, and the picker
+// no longer lists it.
+func TestBrowser_RemovedInAnotherTab(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("gone")
+	two := s.tab(t, one.ctx)
+	poll[bool](two, `dfPage.project === "gone" && !dfPage.writable`, wait)
+	removed := eval[string](one, `dfPage.send("remove", {project: "gone"}).then(r => r.ok ? "removed" : r.error)`)
+	require.Equal(t, "removed", removed)
+	poll[bool](two, `dfPage.project === "" && !dfPage.writable && dfPage.busy === 0`, wait)
+	assert.Contains(t, eval[string](two, `document.getElementById("notice").textContent`), "removed in another tab")
+	assert.NotContains(t, eval[string](two, `JSON.stringify(dfPage.projects)`), `"gone"`, "the picker updated")
+	assert.False(t, opfs[bool](two, `try { await (await root.getDirectoryHandle("projects")).getDirectoryHandle("gone"); return true } catch { return false }`),
+		"the waiting tab made nothing")
+	assert.Equal(t, 3, two.run("object list --json").Exit, "no project is open")
+	// A reload does not reopen it.
+	two.do(chromedp.Reload())
+	two.ready()
+	assert.Equal(t, "", eval[string](two, `dfPage.project`))
+}
+
+// What is wrong with a project in OPFS keeps its own problem: too deep or
+// too many entries is project.too_large, a directory gone is
+// project.not_found, never everything as not found.
+func TestBrowser_ProjectLoadErrors(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("deep")
+	ok(t, one.run("validate --json"))
+	const dir = `const p = await (await root.getDirectoryHandle("projects")).getDirectoryHandle("deep");`
+	// 33 directories along one path.
+	opfs[bool](one, dir+` let d = await p.getDirectoryHandle("contexts", {create: true}); for (let i = 0; i < 33; i++) d = await d.getDirectoryHandle("d", {create: true}); return true`)
+	e := one.run("validate --json")
+	assert.Equal(t, 2, e.Exit, e.Stdout)
+	assert.Contains(t, e.Stdout, `"project.too_large"`)
+	assert.Contains(t, e.Stdout, "deep")
+	opfs[bool](one, dir+` await (await p.getDirectoryHandle("contexts")).removeEntry("d", {recursive: true}); return true`)
+	ok(t, one.run("validate --json"))
+
+	// Over 10 000 entries, all empty directories.
+	opfs[bool](one, dir+` const b = await p.getDirectoryHandle("bulk", {create: true}); await Promise.all(Array.from({length: 10001}, (_, i) => b.getDirectoryHandle("x" + i, {create: true}))); return true`)
+	e = one.run("validate --json")
+	assert.Equal(t, 2, e.Exit, e.Stdout)
+	assert.Contains(t, e.Stdout, `"project.too_large"`)
+	opfs[bool](one, dir+` await p.removeEntry("bulk", {recursive: true}); return true`)
+	ok(t, one.run("validate --json"))
+
+	// The directory removed behind the worker's back.
+	opfs[bool](one, `await (await root.getDirectoryHandle("projects")).removeEntry("deep", {recursive: true}); return true`)
+	e = one.run("validate --json")
+	assert.Equal(t, 3, e.Exit, e.Stdout)
+	assert.Contains(t, e.Stdout, `"project.not_found"`)
+}
+
+// Temp files an interrupted write left are swept by the tab that takes the
+// project's lock (never by a read-only one), and the files request never
+// lists them; a failed write leaves no file it created.
+func TestBrowser_TempFiles(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("sweep")
+	const dir = `const p = await (await root.getDirectoryHandle("projects")).getDirectoryHandle("sweep");`
+	const plant = dir + ` for (const [d, n] of [[p, ".domainforge.yaml.0123456789abcdef.tmp"], [await p.getDirectoryHandle("contexts", {create: true}), ".x.yaml.fedcba9876543210.tmp"], [p, "notes.tmp"]]) { const w = await (await d.getFileHandle(n, {create: true})).createWritable(); await w.write("x"); await w.close(); } return true`
+	const list = dir + ` const out = []; async function walk(h, pre) { for await (const [n, c] of h.entries()) { if (c.kind === "directory") await walk(c, pre + n + "/"); else out.push(pre + n); } } await walk(p, ""); return out.sort()`
+	require.True(t, eval[bool](one, `dfPage.send("close").then(r => r.ok)`))
+	opfs[bool](one, plant)
+
+	// A read-only tab leaves them: they could be a write in flight.
+	two := s.tab(t, one.ctx)
+	require.True(t, eval[bool](two, `dfPage.send("open", {project: "sweep"}).then(r => r.ok && r.writable)`))
+	three := s.tab(t, one.ctx)
+	require.True(t, eval[bool](three, `dfPage.send("open", {project: "sweep"}).then(r => r.ok && !r.writable)`))
+	files := opfs[[]string](three, list)
+	assert.NotContains(t, files, ".domainforge.yaml.0123456789abcdef.tmp", "the lock holder swept")
+	assert.NotContains(t, files, "contexts/.x.yaml.fedcba9876543210.tmp")
+	assert.Contains(t, files, "notes.tmp", "only model.WriteTemp's names")
+	assert.Contains(t, files, "domainforge.yaml")
+
+	// Planted while the writer holds the lock: the read-only tab's take
+	// does nothing, and the files request leaves it out.
+	opfs[bool](three, plant)
+	require.True(t, eval[bool](three, `dfPage.send("close").then(r => r.ok)`))
+	require.True(t, eval[bool](three, `dfPage.send("open", {project: "sweep"}).then(r => r.ok && !r.writable)`))
+	assert.Contains(t, opfs[[]string](three, list), ".domainforge.yaml.0123456789abcdef.tmp", "a read-only tab never sweeps")
+	raw := eval[string](two, `dfPage.send("files").then(r => JSON.stringify(Object.keys(r.files).sort()))`)
+	assert.NotContains(t, raw, "0123456789abcdef")
+	assert.Contains(t, raw, `"notes.tmp"`)
+
+	// A failed write removes the file it created and keeps one it
+	// replaced (opfs.js in the page: a write whose data the stream
+	// refuses).
+	eval[bool](three, `new Promise((ok, fail) => { const s = document.createElement("script"); s.src = "opfs.js"; s.onload = () => ok(true); s.onerror = fail; document.head.append(s); })`)
+	got := eval[string](three, `(async () => {
+		const bad = {type: "write", data: undefined, position: -1};
+		const out = [];
+		try { await dfOPFS.write("/projects/sweep", "contexts/new.yaml", bad); out.push("wrote"); } catch (e) { out.push("failed"); }
+		try { await dfOPFS.write("/projects/sweep", "notes.tmp", bad); out.push("wrote"); } catch (e) { out.push("failed"); }
+		const p = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("projects")).getDirectoryHandle("sweep");
+		try { await (await p.getDirectoryHandle("contexts")).getFileHandle("new.yaml"); out.push("left"); } catch { out.push("gone"); }
+		out.push(await (await (await p.getFileHandle("notes.tmp")).getFile()).text());
+		return out.join(",");
+	})()`)
+	assert.Equal(t, "failed,failed,gone,x", got)
+}
+
+// Attached files over the bridge's limits are refused when attached, with
+// an inline error, and no command carries them; a dead engine answers
+// every request at once and the page offers a reload.
+func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("limits")
+	var many []string
+	for i := range 17 {
+		p := filepath.Join(s.tmp, fmt.Sprintf("f%02d.yaml", i))
+		require.NoError(t, os.WriteFile(p, []byte("x: 1\n"), 0o644))
+		many = append(many, p)
+	}
+	one.do(chromedp.Click(chromedp.ID("stdin-toggle")), chromedp.SetUploadFiles(chromedp.ID("attach"), many))
+	poll[bool](one, `document.getElementById("attach-error").textContent.includes("At most 16")`, wait)
+	n := eval[int](one, `dfPage.entries.length`)
+	one.do(chromedp.SetValue(chromedp.ID("cmd"), "version"), chromedp.Click(chromedp.ID("run")))
+	poll[bool](one, `document.getElementById("attach-error").textContent.includes("to run a command")`, wait)
+	assert.Equal(t, n, eval[int](one, `dfPage.entries.length`), "nothing was sent")
+
+	big := filepath.Join(s.tmp, "big.yaml")
+	require.NoError(t, os.WriteFile(big, bytes.Repeat([]byte("a"), 16<<20+1), 0o644))
+	one.do(chromedp.SetUploadFiles(chromedp.ID("attach"), []string{big}))
+	poll[bool](one, `document.getElementById("attach-error").textContent.includes("big.yaml is over 16 MiB")`, wait)
+	one.do(chromedp.SetUploadFiles(chromedp.ID("attach"), many[:2]))
+	poll[bool](one, `document.getElementById("attach-error").textContent === "" && document.getElementById("attached").textContent.includes("f01.yaml")`, wait)
+	ok(t, one.run("version"))
+
+	// Accessibility: the counts open the problems, Clear clears, the
+	// output is not a live region, every control is labelled.
+	n = eval[int](one, `dfPage.entries.length`)
+	one.do(chromedp.Click(chromedp.ID("errors")))
+	poll[bool](one, fmt.Sprintf(`dfPage.entries.length === %d && dfPage.busy === 0`, n+1), wait)
+	assert.Equal(t, "validate", eval[string](one, `dfPage.entries.at(-1).line`))
+	one.do(chromedp.Click(chromedp.ID("clear")))
+	assert.Equal(t, 0, eval[int](one, `document.getElementById("output").children.length`))
+	assert.True(t, eval[bool](one, `!document.getElementById("output").hasAttribute("aria-live") && document.getElementById("run-status").getAttribute("aria-live") === "polite"`))
+	assert.True(t, eval[bool](one, `!!document.querySelector("label[for=attach]")`))
+	assert.True(t, eval[bool](one, `[...document.querySelectorAll("button:not([hidden])")].filter(b => b.offsetParent).every(b => b.getBoundingClientRect().height >= 44)`), "44 px buttons")
+	assert.Equal(t, "rgb(0, 0, 0)", eval[string](one, `(() => { const b = document.getElementById("clear"); b.focus(); return getComputedStyle(b).outlineColor })()`), "an ink focus ring")
+
+	// The engine dies (a fatal error in the instance): what was waiting
+	// fails at once, so does what comes after, and the page offers a
+	// reload.
+	got := eval[string](one, `(async () => {
+		const b = dfPage.bridge;
+		const waiting = new Promise((r) => b.pending.set(-1, r));
+		b.worker.onmessage({data: {type: "status", error: "the engine stopped; reload the page", fatal: true}});
+		const a = await waiting;
+		const later = await dfPage.send("status");
+		return JSON.stringify([a.ok, a.fatal, later.ok, later.fatal]);
+	})()`)
+	assert.Equal(t, `[false,true,false,true]`, got)
+	assert.False(t, eval[bool](one, `document.getElementById("notice-reload").hidden`))
+	e := one.run("version")
+	assert.Equal(t, 70, e.Exit)
+	assert.Contains(t, e.Stderr, "the engine stopped")
 }

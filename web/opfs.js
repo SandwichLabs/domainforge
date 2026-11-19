@@ -6,9 +6,21 @@
 // are case-sensitive; there are no links.
 "use strict";
 
-const MAX_FILES = 10000; // store.MaxBrowserFiles
+const MAX_ENTRIES = 10000; // store.MaxBrowserEntries: files and directories
+const MAX_DEPTH = 32; // store.MaxBrowserDepth: directories along a path
 const MAX_BYTES = 256 * 1024 * 1024; // store.MaxBrowserBytes
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+// model.WriteTemp's names: .<base>.<16 hex>.tmp next to the file.
+const TEMP = /^\..+\.[0-9a-f]{16}\.tmp$/;
+
+// LoadError is a load failure with the code the Go side maps to a problem
+// (store.NotFound, store.TooLarge, store.Unreadable).
+class LoadError extends Error {
+  constructor(code, message) {
+    super(message);
+    this.code = code;
+  }
+}
 
 function segments(path) {
   const parts = String(path).split("/").filter((s) => s !== "");
@@ -34,42 +46,104 @@ async function parentOf(dir, name, create) {
   return [d, base];
 }
 
-async function readTree(dir, asText) {
-  const root = await dirAt(dir, false);
+// walkTree visits every entry under dir, depth first, within the caps:
+// visit(path, handle, depth) for each file and directory. A missing dir is
+// not_found; anything over a cap is too_large.
+async function walkTree(dir, visit) {
+  let root;
+  try {
+    root = await dirAt(dir, false);
+  } catch (e) {
+    if (e && e.name === "NotFoundError") throw new LoadError("not_found", "no such project directory");
+    throw e;
+  }
+  let entries = 0;
+  async function walk(h, prefix, depth) {
+    for await (const [name, child] of h.entries()) {
+      if (++entries > MAX_ENTRIES) throw new LoadError("too_large", "over " + MAX_ENTRIES + " files and directories");
+      const p = prefix ? prefix + "/" + name : name;
+      if (child.kind === "directory") {
+        if (depth + 1 > MAX_DEPTH) throw new LoadError("too_large", "nested over " + MAX_DEPTH + " directories deep");
+        await visit(p, child, depth);
+        await walk(child, p, depth + 1);
+        continue;
+      }
+      await visit(p, child, depth);
+    }
+  }
+  await walk(root, "", 0);
+}
+
+// readTree reads every file (bytes, or text) and directory under dir.
+async function readTree(dir, { asText = false, skipTemp = false } = {}) {
   const files = [];
   const dirs = [];
   let bytes = 0;
-  async function walk(h, prefix) {
-    for await (const [name, child] of h.entries()) {
-      const p = prefix ? prefix + "/" + name : name;
-      if (child.kind === "directory") {
-        dirs.push(p);
-        await walk(child, p);
-        continue;
-      }
-      if (files.length >= MAX_FILES) throw new RangeError("the project has over " + MAX_FILES + " files");
-      const f = await child.getFile();
-      bytes += f.size;
-      if (bytes > MAX_BYTES) throw new RangeError("the project is over 256 MiB");
-      files.push([p, asText ? await f.text() : new Uint8Array(await f.arrayBuffer())]);
+  await walkTree(dir, async (p, h) => {
+    if (h.kind === "directory") {
+      dirs.push(p);
+      return;
     }
-  }
-  await walk(root, "");
+    if (skipTemp && TEMP.test(h.name)) return;
+    const f = await h.getFile();
+    bytes += f.size;
+    if (bytes > MAX_BYTES) throw new LoadError("too_large", "over 256 MiB");
+    files.push([p, asText ? await f.text() : new Uint8Array(await f.arrayBuffer())]);
+  });
   return { files, dirs };
 }
 
-self.dfOPFS = {
-  load: (dir) => readTree(dir, false),
+// readTreeOnce retries a walk that lost an entry (another tab removed it
+// while this one read: NotFoundError) once.
+async function readTreeOnce(dir, opts) {
+  try {
+    return await readTree(dir, opts);
+  } catch (e) {
+    if (e && e.name === "NotFoundError") return await readTree(dir, opts);
+    throw e;
+  }
+}
 
+function asLoadError(e) {
+  if (e instanceof LoadError) return { code: e.code, message: e.message };
+  return { code: "unreadable", message: String((e && e.message) || e) };
+}
+
+self.dfOPFS = {
+  // load resolves {files, dirs}, or {error: {code, message}}: the Go side
+  // (internal/store/opfs_js.go) turns the code into its problem.
+  async load(dir) {
+    try {
+      return await readTreeOnce(dir, {});
+    } catch (e) {
+      return { error: asLoadError(e) };
+    }
+  },
+
+  // write creates or replaces name; a failed write removes a file it
+  // created, so no empty or partial file is left behind.
   async write(dir, name, bytes) {
     const [d, base] = await parentOf(dir, name, true);
-    const h = await d.getFileHandle(base, { create: true });
-    const w = await h.createWritable();
+    let existed = true;
     try {
+      await d.getFileHandle(base);
+    } catch (e) {
+      if (!e || e.name !== "NotFoundError") throw e;
+      existed = false;
+    }
+    let w;
+    try {
+      const h = await d.getFileHandle(base, { create: true });
+      w = await h.createWritable();
       await w.write(bytes);
       await w.close();
     } catch (e) {
-      try { await w.abort(); } catch { /* the write already failed */ }
+      if (w) {
+        try { await w.abort(); } catch { /* the write already failed */ }
+      }
+      if (!existed) {
+        try { await d.removeEntry(base); } catch { /* best effort: the sweep gets temp files */ }
+      }
       throw e;
     }
   },
@@ -85,6 +159,24 @@ self.dfOPFS = {
   async remove(dir, name) {
     const [d, base] = await parentOf(dir, name, false);
     await d.removeEntry(base);
+  },
+
+  // sweep removes the temp files an interrupted write left (model.WriteTemp's
+  // names). Only the tab holding the project's lock calls it: another
+  // tab's would be a write in flight. It returns how many went.
+  async sweep(dir) {
+    const temps = [];
+    await walkTree(dir, async (p, h) => {
+      if (h.kind === "file" && TEMP.test(h.name)) temps.push(p);
+    });
+    let n = 0;
+    for (const p of temps) {
+      try {
+        await this.remove(dir, p);
+        n++;
+      } catch { /* gone already, or busy: the next take tries again */ }
+    }
+    return n;
   },
 };
 
@@ -120,9 +212,10 @@ self.dfProjects = {
     await root.removeEntry(name, { recursive: true });
   },
 
-  // files is the project's files as text, {path: content}.
+  // files is the project's files as text, {path: content}, without the
+  // temp files of a write in flight or one that was interrupted.
   async files(name) {
-    const { files } = await readTree("/projects/" + name, true);
+    const { files } = await readTreeOnce("/projects/" + name, { asText: true, skipTemp: true });
     return Object.fromEntries(files);
   },
 };

@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"log/slog"
+	"mime"
 	"net/http"
 	"strconv"
 	"time"
@@ -30,7 +31,37 @@ func Handler(d core.Deps) http.Handler {
 	mux.HandleFunc("GET "+PathStatus, h.status)
 	mux.HandleFunc("POST "+PathLookup, h.lookup)
 	mux.HandleFunc("POST "+PathMatch, h.match)
-	return h.limit(mux)
+	return h.sameOrigin(h.limit(mux))
+}
+
+// sameOrigin refuses a request another site's page sent (api.forbidden,
+// 403) before it takes a slot: a Sec-Fetch-Site other than same-origin or
+// none (typed into the address bar), or an Origin other than this
+// server's own ("null" included). A request with neither header (curl, a
+// test) is not a browser's cross-site one.
+func (h *handler) sameOrigin(next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		if site := r.Header.Get("Sec-Fetch-Site"); site != "" && site != "same-origin" && site != "none" {
+			h.fail(w, forbidden("a request from another site ("+site+")"))
+			return
+		}
+		if origin, ok := r.Header["Origin"]; ok {
+			scheme := "http://"
+			if r.TLS != nil {
+				scheme = "https://"
+			}
+			if len(origin) != 1 || origin[0] != scheme+r.Host {
+				h.fail(w, forbidden("a request from another origin"))
+				return
+			}
+		}
+		next.ServeHTTP(w, r)
+	})
+}
+
+func forbidden(what string) error {
+	return contract.Fail(contract.ExitUsage, "api.forbidden",
+		"the schema API refuses "+what+": it serves the playground's own page only", "")
 }
 
 type handler struct {
@@ -176,7 +207,7 @@ func (h *handler) lookup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if h.d.Schema == nil {
-		h.fail(w, errors.New("no SchemaDB"))
+		h.fail(w, contract.Fail(contract.ExitUnavailable, "db.unavailable", "the server has no schema.org database", ""))
 		return
 	}
 	set, err := h.d.Schema.Lookup(r.Context(), req.IDs)
@@ -223,7 +254,7 @@ func (h *handler) match(w http.ResponseWriter, r *http.Request) {
 
 // readJSON decodes a JSON body of at most MaxBody bytes.
 func readJSON(r *http.Request, v any) error {
-	if ct := r.Header.Get("Content-Type"); ct != "application/json" {
+	if mt, _, err := mime.ParseMediaType(r.Header.Get("Content-Type")); err != nil || mt != "application/json" {
 		return contract.Fail(contract.ExitUsage, "api.bad_request", "the body must be application/json", "")
 	}
 	b, err := io.ReadAll(io.LimitReader(r.Body, MaxBody+1))
@@ -257,8 +288,13 @@ func statusOf(exit int, problems []contract.Problem) int {
 	case contract.ExitOK:
 		return http.StatusOK
 	case contract.ExitUsage:
-		if len(problems) > 0 && problems[0].Code == "api.too_large" {
-			return http.StatusRequestEntityTooLarge
+		if len(problems) > 0 {
+			switch problems[0].Code {
+			case "api.too_large":
+				return http.StatusRequestEntityTooLarge
+			case "api.forbidden":
+				return http.StatusForbidden
+			}
 		}
 		return http.StatusBadRequest
 	case contract.ExitNotFound:
@@ -273,14 +309,29 @@ func statusOf(exit int, problems []contract.Problem) int {
 	return http.StatusInternalServerError
 }
 
+// serverFailed is what an untyped error (a bug, or a cancelled request)
+// becomes on the wire: the API is unavailable, with a generic message, so
+// no exit 70 and no internal error text ever reaches a client.
+func serverFailed() error {
+	return contract.Fail(contract.ExitUnavailable, "db.unavailable",
+		"the schema API failed on the server; its log has the details", "run the command again")
+}
+
 func writeEnvelope[T any](w http.ResponseWriter, log *slog.Logger, env contract.Envelope[T], err error) {
 	exit := contract.ExitCode(err)
-	if exit == contract.ExitInternal && log != nil && !errors.Is(err, context.Canceled) {
-		log.Error("schema API request failed", "error", err)
+	if exit == contract.ExitInternal {
+		if log != nil && !errors.Is(err, context.Canceled) {
+			log.Error("schema API request failed", "error", err)
+		}
+		err = serverFailed()
+		env, exit = contract.Failure[T](err), contract.ExitUnavailable
 	}
 	b, merr := json.Marshal(env)
 	if merr != nil {
-		exit, b = contract.ExitInternal, []byte(`{"ok":false,"data":null,"problems":[{"code":"internal","severity":"error","message":"cannot encode the response"}],"next":[]}`)
+		if log != nil {
+			log.Error("schema API response does not encode", "error", merr)
+		}
+		exit, b = contract.ExitUnavailable, []byte(`{"ok":false,"data":null,"problems":[{"code":"db.unavailable","severity":"error","message":"the schema API failed on the server; its log has the details"}],"next":[]}`)
 	}
 	w.Header().Set("Content-Type", "application/json")
 	w.Header().Set("Cache-Control", "no-store")

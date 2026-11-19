@@ -33,10 +33,12 @@ type Backend interface {
 	Remove(dir, name string) error
 }
 
-// Caps on a project the playground loads.
+// Caps on a project the playground loads: entries are files and
+// directories together, depth the directories along a path.
 const (
-	MaxBrowserFiles = 10000
-	MaxBrowserBytes = 256 << 20
+	MaxBrowserEntries = 10000
+	MaxBrowserDepth   = 32
+	MaxBrowserBytes   = 256 << 20
 )
 
 // CodeLocked is the problem code of a write in a tab that does not hold the
@@ -63,6 +65,7 @@ type Browser struct {
 	files  map[string][]byte
 	dirs   map[string]bool
 	locked error // non-nil: every write fails with it
+	wrote  bool  // a write reached the backend
 }
 
 var _ core.Files = (*Browser)(nil)
@@ -74,8 +77,8 @@ func OpenBrowser(b Backend, dir string, locked error) (*Browser, error) {
 	if err != nil {
 		return nil, err
 	}
-	if len(files) > MaxBrowserFiles {
-		return nil, tooLarge(dir, strconv.Itoa(len(files))+" files, over "+strconv.Itoa(MaxBrowserFiles))
+	if n := len(files) + len(dirs); n > MaxBrowserEntries {
+		return nil, TooLarge(dir, strconv.Itoa(n)+" files and directories, over "+strconv.Itoa(MaxBrowserEntries))
 	}
 	total := 0
 	f := &Browser{b: b, dir: dir, files: make(map[string][]byte, len(files)), dirs: map[string]bool{".": true}, locked: locked}
@@ -83,8 +86,11 @@ func OpenBrowser(b Backend, dir string, locked error) (*Browser, error) {
 		if !fs.ValidPath(name) || name == "." {
 			return nil, fmt.Errorf("load %s: bad path %q", dir, name)
 		}
+		if depth(name) > MaxBrowserDepth {
+			return nil, TooLarge(dir, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
+		}
 		if total += len(data); total > MaxBrowserBytes {
-			return nil, tooLarge(dir, "over "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
+			return nil, TooLarge(dir, "over "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
 		}
 		f.files[name] = data
 		f.addParents(name)
@@ -93,15 +99,39 @@ func OpenBrowser(b Backend, dir string, locked error) (*Browser, error) {
 		if !fs.ValidPath(d) {
 			return nil, fmt.Errorf("load %s: bad path %q", dir, d)
 		}
+		if depth(d)+1 > MaxBrowserDepth {
+			return nil, TooLarge(dir, "nested over "+strconv.Itoa(MaxBrowserDepth)+" directories deep")
+		}
 		f.dirs[d] = true
 		f.addParents(d)
 	}
 	return f, nil
 }
 
-func tooLarge(dir, why string) error {
-	return contract.Fail(contract.ExitUsage, "project.too_large", "project "+dir+" is too large: "+why, "")
+// depth is how many directories a path is under: a.yaml 0, a/b.yaml 1.
+func depth(name string) int { return strings.Count(name, "/") }
+
+// TooLarge is a project over the caps (exit 2).
+func TooLarge(dir, why string) error {
+	return contract.Fail(contract.ExitUsage, "project.too_large", "project "+dir+" is too large: "+why,
+		"the playground loads at most "+strconv.Itoa(MaxBrowserEntries)+" files and directories, "+
+			strconv.Itoa(MaxBrowserDepth)+" deep, "+strconv.Itoa(MaxBrowserBytes>>20)+" MiB")
 }
+
+// NotFound is a project directory that is not in the browser's storage.
+func NotFound(dir string) error {
+	return contract.Fail(contract.ExitNotFound, "project.not_found",
+		"project "+dir+" is not in this browser's storage", "pick or create a project")
+}
+
+// Unreadable is a project the browser's storage could not read (exit 4).
+func Unreadable(dir, why string) error {
+	return contract.Fail(contract.ExitUnavailable, "project.unreadable",
+		"cannot read project "+dir+" from this browser's storage: "+why, "run the command again")
+}
+
+// Wrote reports whether a write, rename or remove reached the backend.
+func (f *Browser) Wrote() bool { return f.wrote }
 
 func (f *Browser) addParents(name string) {
 	for d := path.Dir(name); d != "."; d = path.Dir(d) {
@@ -189,6 +219,7 @@ func (f *Browser) WriteFile(name string, data []byte) error {
 	if err := f.parentsAreDirs("write", name); err != nil {
 		return err
 	}
+	f.wrote = true // even a failed write may have changed something
 	if err := f.b.Write(f.dir, name, data); err != nil {
 		return fmt.Errorf("write %s: %w", name, err)
 	}
@@ -244,6 +275,7 @@ func (f *Browser) Rename(oldname, newname string) error {
 	if oldname == newname {
 		return nil
 	}
+	f.wrote = true
 	if err := f.b.Rename(f.dir, oldname, newname); err != nil {
 		return fmt.Errorf("rename %s to %s: %w", oldname, newname, err)
 	}
@@ -268,6 +300,7 @@ func (f *Browser) Remove(name string) error {
 	default:
 		return pathErr("remove", name, fs.ErrNotExist)
 	}
+	f.wrote = true
 	if err := f.b.Remove(f.dir, name); err != nil {
 		return fmt.Errorf("remove %s: %w", name, err)
 	}

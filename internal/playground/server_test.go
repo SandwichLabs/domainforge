@@ -3,8 +3,10 @@
 package playground
 
 import (
+	"bytes"
 	"context"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"os"
@@ -75,11 +77,16 @@ func TestHandler_ServesThePageAndTheBuildOutputOnly(t *testing.T) {
 	body, _ := io.ReadAll(resp.Body)
 	assert.Equal(t, "api:/search", string(body), "the API is mounted with its prefix stripped")
 
-	missing := Handler(Options{Assets: filepath.Join(assets, "nope")})
+	var logs bytes.Buffer
+	dir := filepath.Join(assets, "nope")
+	missing := Handler(Options{Assets: dir, Log: slog.New(slog.NewJSONHandler(&logs, &slog.HandlerOptions{Level: slog.LevelError}))})
 	resp = get(t, missing, "/"+WasmFile, host)
 	body, _ = io.ReadAll(resp.Body)
 	assert.Equal(t, http.StatusNotFound, resp.StatusCode)
 	assert.Contains(t, string(body), "task web:build")
+	assert.NotContains(t, string(body), assets, "the server's directory is not in the response")
+	assert.Contains(t, logs.String(), `"level":"ERROR"`)
+	assert.Contains(t, logs.String(), dir, "the log names it")
 }
 
 // A loopback server answers only to loopback names: a page on another site
@@ -120,4 +127,57 @@ func TestServe_PrintsTheBoundAddressAndStops(t *testing.T) {
 
 	err = Serve(context.Background(), Options{Addr: "0.0.0.0:0"}, func(string) { t.Fatal("must not listen") })
 	assert.Equal(t, "serve.not_loopback", contract.ProblemsOf(err)[0].Code)
+}
+
+// serveUntil runs Serve until the test ends and returns its URL.
+func serveUntil(t *testing.T, o Options) string {
+	t.Helper()
+	ctx, cancel := context.WithCancel(context.Background())
+	urls := make(chan string, 1)
+	done := make(chan error, 1)
+	go func() { done <- Serve(ctx, o, func(u string) { urls <- u }) }()
+	t.Cleanup(func() {
+		cancel()
+		<-done
+	})
+	select {
+	case u := <-urls:
+		return u
+	case err := <-done:
+		t.Fatalf("serve: %v", err)
+	case <-time.After(5 * time.Second):
+		t.Fatal("no URL")
+	}
+	return ""
+}
+
+func status(t *testing.T, u, host string) int {
+	t.Helper()
+	req, err := http.NewRequest(http.MethodGet, u, nil)
+	require.NoError(t, err)
+	req.Host = host
+	resp, err := http.DefaultClient.Do(req)
+	require.NoError(t, err)
+	_ = resp.Body.Close()
+	return resp.StatusCode
+}
+
+// --allow-remote warns, and a loopback bind keeps the Host check, decided
+// from the address bound rather than the one asked for.
+func TestServe_AllowRemote(t *testing.T) {
+	var warn bytes.Buffer
+	u := serveUntil(t, Options{Addr: "localhost:0", AllowRemote: true, Assets: t.TempDir(), Warn: &warn})
+	assert.Contains(t, warn.String(), "no authentication")
+	assert.Contains(t, warn.String(), "plain http")
+	assert.Contains(t, warn.String(), "secure context")
+	assert.Equal(t, http.StatusOK, status(t, u, strings.TrimSuffix(strings.TrimPrefix(u, "http://"), "/")))
+	assert.Equal(t, http.StatusMisdirectedRequest, status(t, u, "evil.example"), "a loopback bind keeps the Host check")
+
+	// An unspecified bind prints a URL that works here and says where it
+	// listens; other machines' Host names are answered.
+	var all bytes.Buffer
+	u = serveUntil(t, Options{Addr: "0.0.0.0:0", AllowRemote: true, Assets: t.TempDir(), Warn: &all})
+	require.True(t, strings.HasPrefix(u, "http://127.0.0.1:"), u)
+	assert.Contains(t, all.String(), "all interfaces")
+	assert.Equal(t, http.StatusOK, status(t, u, "192.168.1.2:8765"))
 }

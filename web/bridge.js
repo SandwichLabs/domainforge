@@ -11,6 +11,7 @@ export class Bridge {
     this.worker.onmessage = (e) => {
       const msg = e.data;
       if (msg.id === undefined) {
+        if (msg.fatal) this.fail(msg.error);
         this.onstatus(msg);
         return;
       }
@@ -18,12 +19,26 @@ export class Bridge {
       this.pending.delete(msg.id);
       if (resolve) resolve(msg);
     };
-    this.worker.onerror = (e) => this.onstatus({ type: "status", error: e.message || "the worker failed to start" });
+    this.worker.onerror = (e) => {
+      const error = e.message || "the worker failed";
+      this.fail(error);
+      this.onstatus({ type: "status", error, fatal: true });
+    };
+    this.dead = "";
+  }
+
+  // fail answers every request in flight, and every later one, with the
+  // error: the engine is gone, and nothing will reply.
+  fail(error) {
+    this.dead = error || "the engine stopped";
+    for (const [id, resolve] of this.pending) resolve({ id, ok: false, fatal: true, error: this.dead });
+    this.pending.clear();
   }
 
   // send posts {id, type, ...payload} and resolves with the reply.
   send(type, payload = {}) {
     const id = ++this.next;
+    if (this.dead) return Promise.resolve({ id, ok: false, fatal: true, error: this.dead });
     return new Promise((resolve) => {
       this.pending.set(id, resolve);
       this.worker.postMessage({ id, type, ...payload });

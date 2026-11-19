@@ -4,6 +4,7 @@ import (
 	"errors"
 	"io/fs"
 	"strconv"
+	"strings"
 	"testing"
 	"testing/fstest"
 
@@ -96,11 +97,54 @@ func TestBrowser_ReadOnlyRefusesEveryWrite(t *testing.T) {
 func TestBrowser_LoadIsCapped(t *testing.T) {
 	b := NewMemBackend()
 	b.Mkdir(dir)
-	for i := range MaxBrowserFiles + 1 {
+	// 26 directories and the files under them: entries count both.
+	for i := range MaxBrowserEntries - 26 + 1 {
 		require.NoError(t, b.Write(dir, "f"+strconv.Itoa(i%26)+"/"+strconv.Itoa(i), nil))
 	}
 	_, err := OpenBrowser(b, dir, nil)
 	assert.Equal(t, "project.too_large", contract.ProblemsOf(err)[0].Code)
+	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err))
 	_, err = OpenBrowser(b, "/projects/missing", nil)
 	assert.ErrorIs(t, err, fs.ErrNotExist)
+
+	// Depth: 32 directories along a path load, 33 do not, with or without
+	// a file at the bottom.
+	deep := func(n int) string {
+		parts := make([]string, n)
+		for i := range parts {
+			parts[i] = "d"
+		}
+		return strings.Join(parts, "/")
+	}
+	ok := NewMemBackend()
+	ok.Mkdir(dir)
+	require.NoError(t, ok.Write(dir, deep(MaxBrowserDepth)+"/x.yaml", nil))
+	_, err = OpenBrowser(ok, dir, nil)
+	require.NoError(t, err)
+	for _, name := range []string{deep(MaxBrowserDepth+1) + "/x.yaml"} {
+		over := NewMemBackend()
+		over.Mkdir(dir)
+		require.NoError(t, over.Write(dir, name, nil))
+		_, err = OpenBrowser(over, dir, nil)
+		assert.Equal(t, "project.too_large", contract.ProblemsOf(err)[0].Code)
+	}
+	empty := NewMemBackend()
+	empty.Mkdir(dir)
+	empty.Mkdir(dir + "/" + deep(MaxBrowserDepth+1))
+	_, err = OpenBrowser(empty, dir, nil)
+	assert.Equal(t, "project.too_large", contract.ProblemsOf(err)[0].Code, "an empty directory too deep")
+}
+
+func TestBrowser_WroteTracksWrites(t *testing.T) {
+	b := NewMemBackend()
+	b.Mkdir(dir)
+	require.NoError(t, b.Write(dir, "a.yaml", []byte("a")))
+	f := loaded(t, b, nil)
+	_, _ = f.ReadFile("a.yaml")
+	assert.False(t, f.Wrote(), "reads are not writes")
+	require.NoError(t, f.WriteFile("b.yaml", []byte("b")))
+	assert.True(t, f.Wrote())
+	ro := loaded(t, b, Locked("shop"))
+	_ = ro.WriteFile("c.yaml", nil)
+	assert.False(t, ro.Wrote(), "a refused write reached nothing")
 }

@@ -16,9 +16,12 @@ const page = {
   projects: [],
   entries: [],
   busy: 0,
+  counts: 0, // validate runs for the counts (the exit test checks when)
+  limits: { files: 16, bytes: 16 << 20 }, // the bridge's, from the engine
 };
 // send is the worker protocol itself, for the exit test and the console.
 page.send = (type, payload) => bridge.send(type, payload);
+page.bridge = bridge; // the exit test fakes an engine death through it
 window.dfPage = page;
 
 const store = {
@@ -40,20 +43,28 @@ const store = {
 const history = store.get("history", []);
 let cursor = history.length;
 let attached = {};
+let attachError = "";
 
-function notice(text) {
-  $("notice").textContent = text;
+function notice(text, reload = false) {
+  $("notice-text").textContent = text;
+  $("notice-reload").hidden = !reload;
   $("notice").hidden = !text;
+}
+
+// say puts a short line in the screen reader's live region.
+function say(text) {
+  $("run-status").textContent = text;
 }
 
 function showStatus(s) {
   if (s.error) {
     page.error = s.error;
     $("engine").textContent = "engine failed";
-    notice(s.error);
+    notice(s.error, !!s.fatal);
   }
   if (s.engine === "ready") {
     page.ready = true;
+    if (s.limits) page.limits = s.limits;
     $("engine").textContent = "engine ready · " + s.load_ms + " ms";
   }
   if (s.project !== undefined) {
@@ -70,6 +81,16 @@ function showStatus(s) {
     }
     if (s.project) store.set("project", s.project);
   }
+  if (s.removed) {
+    // Another tab removed the project this one was waiting on.
+    if (store.get("project", "") === s.removed) store.set("project", "");
+    const text = s.notice || "project " + s.removed + " was removed in another tab";
+    notice(text);
+    loadProjects().then(() => notice(text)).then(refreshCounts);
+  }
+  // The lock came to this tab, or the tab holding it wrote: the counts
+  // may have changed.
+  if (s.changed || s.files === "changed") refreshCounts();
 }
 bridge.onstatus = showStatus;
 
@@ -79,7 +100,7 @@ function entry(e) {
   div.dataset.exit = String(e.exit);
   const line = document.createElement("div");
   line.className = "cmdline";
-  line.textContent = "$ domainforge " + e.line;
+  line.textContent = "$ " + e.shown;
   div.append(line);
   for (const [cls, text] of [["stdout", e.stdout], ["stderr", e.stderr]]) {
     if (!text) continue;
@@ -99,39 +120,62 @@ function entry(e) {
   out.scrollTop = out.scrollHeight;
 }
 
-async function refreshCounts() {
-  if (!page.project) {
-    $("warnings").textContent = "⚠ 0";
-    $("errors").textContent = "✖ 0";
-    return;
-  }
-  const res = await bridge.send("run", { argv: ["validate", "--json"] });
-  let warnings = 0;
-  let errors = 0;
-  try {
-    for (const p of JSON.parse(res.stdout).problems) {
-      if (p.severity === "error") errors++;
-      else if (p.severity === "warning") warnings++;
-    }
-  } catch { /* no project files yet */ }
+function setCounts(warnings, errors) {
   $("warnings").textContent = "⚠ " + warnings;
   $("errors").textContent = "✖ " + errors;
-  $("warnings").setAttribute("aria-label", warnings + " warnings");
-  $("errors").setAttribute("aria-label", errors + " errors");
+  $("warnings").setAttribute("aria-label", warnings + " warnings: show the problems");
+  $("errors").setAttribute("aria-label", errors + " errors: show the problems");
 }
 
-// run sends one command line and records what came back.
+// refreshCounts runs validate for the header's counts: on open, after a
+// command that wrote, and when another tab's write lands.
+async function refreshCounts() {
+  if (!page.project) {
+    setCounts(0, 0);
+    return;
+  }
+  page.busy++;
+  try {
+    page.counts++;
+    const res = await bridge.send("run", { argv: ["validate", "--json"] });
+    let warnings = 0;
+    let errors = 0;
+    try {
+      for (const p of JSON.parse(res.stdout).problems) {
+        if (p.severity === "error") errors++;
+        else if (p.severity === "warning") warnings++;
+      }
+    } catch { /* no project files yet, or the engine is gone */ }
+    setCounts(warnings, errors);
+  } finally {
+    page.busy--;
+  }
+}
+
+// run sends one command line and records what came back. The line goes to
+// Go as typed: cliform.Split drops one leading domainforge, and the worker
+// returns the command as the CLI prints it.
 async function run(line, extra = {}) {
-  line = line.trim().replace(/^domainforge(\s+|$)/, "");
+  line = line.trim();
   if (!line) return null;
   page.busy++;
   try {
     const res = await bridge.send("run", { line, ...extra });
-    const e = { line, argv: res.argv || [], exit: res.exit ?? 70, stdout: res.stdout ?? "", stderr: res.stderr ?? res.error ?? "" };
+    const failed = res.ok === false; // the engine is gone
+    const e = {
+      line,
+      shown: res.line || "domainforge " + line,
+      argv: res.argv || [],
+      exit: failed ? 70 : res.exit,
+      stdout: res.stdout ?? "",
+      stderr: failed ? "error: " + res.error + "\n" : res.stderr ?? "",
+      wrote: !!res.wrote,
+    };
     page.entries.push(e);
     entry(e);
-    $("last").textContent = "domainforge " + line;
-    await refreshCounts();
+    $("last").textContent = e.shown;
+    say((e.exit === 0 ? "Done: " : "Failed, exit " + e.exit + ": ") + e.shown);
+    if (e.wrote) await refreshCounts();
     return e;
   } finally {
     page.busy--;
@@ -217,6 +261,11 @@ $("cmd-form").addEventListener("submit", async (ev) => {
   const input = $("cmd");
   const line = input.value;
   if (!line.trim()) return;
+  if (attachError) {
+    $("attach-error").textContent = attachError + " Attach other files, or clear them, to run a command.";
+    $("attach").focus();
+    return;
+  }
   if (history[history.length - 1] !== line) history.push(line);
   history.splice(0, Math.max(0, history.length - 200));
   store.set("history", history);
@@ -241,14 +290,26 @@ $("cmd").addEventListener("keydown", (ev) => {
 
 document.addEventListener("keydown", (ev) => {
   const typing = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement;
-  if (ev.ctrlKey && ev.key === "l") {
-    ev.preventDefault();
-    $("output").replaceChildren();
-  } else if (ev.key === ":" && !typing && !$("projects").open) {
+  if (ev.key === ":" && !typing && !$("projects").open) {
     ev.preventDefault();
     $("cmd").focus();
   }
 });
+
+$("clear").addEventListener("click", () => {
+  $("output").replaceChildren();
+  say("Output cleared");
+});
+
+// The counts open the problems: validate's text in the output.
+for (const id of ["warnings", "errors"]) {
+  $(id).addEventListener("click", () => {
+    if (page.project) run("validate");
+    else notice("Open a project to see its problems.");
+  });
+}
+
+$("notice-reload").addEventListener("click", () => location.reload());
 
 $("stdin-toggle").addEventListener("click", () => {
   const row = $("stdin-row");
@@ -256,10 +317,22 @@ $("stdin-toggle").addEventListener("click", () => {
   $("stdin-toggle").setAttribute("aria-expanded", String(!row.hidden));
 });
 
+// Attached files are checked against the bridge's limits when attached,
+// so a command never carries files the bridge would refuse.
 $("attach").addEventListener("change", async (ev) => {
   attached = {};
-  for (const f of ev.target.files) attached[f.name] = await f.text();
-  $("attached").textContent = Object.keys(attached).join(", ");
+  attachError = "";
+  const files = [...ev.target.files];
+  const big = files.find((f) => f.size > page.limits.bytes);
+  if (files.length > page.limits.files) {
+    attachError = "At most " + page.limits.files + " files can be attached; these are " + files.length + ".";
+  } else if (big) {
+    attachError = big.name + " is over " + Math.floor(page.limits.bytes / (1 << 20)) + " MiB, the most a command reads.";
+  } else {
+    for (const f of files) attached[f.name] = await f.text();
+  }
+  $("attach-error").textContent = attachError;
+  $("attached").textContent = attachError ? "" : Object.keys(attached).join(", ");
 });
 
 $("project-button").addEventListener("click", async () => {
