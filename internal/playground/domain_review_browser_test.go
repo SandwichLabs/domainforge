@@ -218,7 +218,7 @@ func TestBrowser_DomainBusyQueue(t *testing.T) {
 	assert.Equal(t, "domainforge object field edit Ordering.Order.lines --required=false", one.lastLine())
 	assert.False(t, one.dialogOpen())
 
-	// A held edit of a field the held undo removes: dropped, with the j
+	// A held edit of a field the held delete removes: dropped, with the k
 	// after it.
 	one.keys("n")
 	one.dialog("New field of Ordering.Order")
@@ -226,8 +226,10 @@ func TestBrowser_DomainBusyQueue(t *testing.T) {
 	one.closed()
 	require.Equal(t, "scratch", one.state().Field)
 	row := eval[int](one, `[...document.querySelectorAll("#d-body tr[data-field]")].findIndex(e => e.dataset.field === "scratch")`)
+	one.keys("d")
+	one.dialog("Delete field Ordering.Order.scratch?")
 	one.hold()
-	one.press("u") // removes scratch: the cursor goes to the row before
+	one.rawClick(`dialog[open] [data-action=confirm]`) // the cursor goes to the row before
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
 	one.press("e", "k")
 	require.Equal(t, 2, one.state().Queued)
@@ -235,8 +237,8 @@ func TestBrowser_DomainBusyQueue(t *testing.T) {
 	one.idle()
 	st = one.state()
 	assert.False(t, one.dialogOpen(), "the edit was dropped")
-	assert.Contains(t, st.Toast, "field Ordering.Order.scratch is gone")
-	assert.Contains(t, st.Toast, "2 held keys dropped")
+	assert.Contains(t, st.Toast, "field Ordering.Order.scratch is no longer under the cursor")
+	assert.Contains(t, st.Toast, "2 held events dropped")
 	assert.Equal(t, row-1, eval[int](one, `[...document.querySelectorAll("#d-body tr[data-field]")].findIndex(e => e.getAttribute("aria-selected") === "true")`), "the k was dropped too")
 
 	// Past the cap the queue goes; Tab is not held and moves the focus.
@@ -246,7 +248,7 @@ func TestBrowser_DomainBusyQueue(t *testing.T) {
 	one.do(chromedp.KeyEvent(strings.Repeat("j", 65)))
 	st = one.state()
 	assert.Equal(t, 0, st.Queued)
-	assert.Contains(t, st.Toast, "65 keys dropped")
+	assert.Contains(t, st.Toast, "65 held events dropped")
 	require.Equal(t, "d-grid", eval[string](one, `document.activeElement.id`))
 	one.press(kb.Tab)
 	assert.NotEqual(t, "d-grid", eval[string](one, `document.activeElement.id`), "Tab moved the focus")

@@ -239,6 +239,8 @@ const domain = createDomain({
   setCounts,
   switchTo,
   replay: (ev) => dispatch(ev),
+  clearG: () => gDone(),
+  gPending: () => gPending,
   focusBar: () => $("cmd").focus(),
   prefill: (argv) => {
     $("cmd").value = argv.map(quote).join(" ");

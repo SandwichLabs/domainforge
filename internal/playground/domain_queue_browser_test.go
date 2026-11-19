@@ -8,6 +8,7 @@ package playground
 // after a held / or : are text, the key after a held g is its argument.
 
 import (
+	"context"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -20,7 +21,9 @@ import (
 // worker's replies may be held).
 func (b tab) rawClick(css string) {
 	b.t.Helper()
-	b.do(chromedp.Click(chromedp.CSS(css)))
+	ctx, cancel := context.WithTimeout(b.ctx, wait)
+	defer cancel()
+	require.NoError(b.t, chromedp.Do(ctx, chromedp.Click(chromedp.CSS(css))), "click %s", css)
 }
 
 // movedOrder moves Ordering.Order to Payments and puts the cursor on
@@ -84,14 +87,15 @@ func TestBrowser_DomainQueueClicks(t *testing.T) {
 	assert.Equal(t, "Ordering.Money", st.Ref, "then it ran")
 	assert.Equal(t, "objects", st.Focus)
 
-	// A click on a row the held undo removes.
+	// A click on a row the held delete removes.
 	one.keys("n")
 	one.dialog("New object in Ordering")
 	one.fill(map[string]string{"name": "Scratch", "kind": "value_object"})
 	one.closed()
-	one.click(`#l-objects [data-name="Customer"]`)
+	one.keys("d")
+	one.dialog("Delete object Ordering.Scratch?")
 	one.hold()
-	one.press("u") // removes Scratch
+	one.rawClick(`dialog[open] [data-action=confirm]`)
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
 	one.rawClick(`#l-objects [data-name="Scratch"]`)
 	one.press("e")
@@ -101,7 +105,7 @@ func TestBrowser_DomainQueueClicks(t *testing.T) {
 	st = one.state()
 	assert.False(t, one.dialogOpen(), "the e after it was dropped too")
 	assert.Contains(t, st.Toast, "row clicked during the write is gone")
-	assert.Equal(t, "Ordering.Customer", st.Ref)
+	assert.NotEqual(t, "Ordering.Scratch", st.Ref)
 }
 
 // Focus leaving the workspace during the write drops the queue: nothing
@@ -137,12 +141,10 @@ func TestBrowser_DomainQueueText(t *testing.T) {
 	one := s.tab(t, nil)
 	one.checkout("text")
 	one.click(`#l-objects [data-name="Order"]`)
-	one.keys(kb.Enter, "j", " ", "j", " ", kb.Escape) // two writes to undo
-	require.Equal(t, 2, one.state().Undo)
-	require.Equal(t, "objects", one.state().Focus)
+	one.keys(kb.Enter, "j") // customer
 
 	one.hold()
-	one.press("u")
+	one.press(" ") // a forward edit
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
 	one.do(chromedp.KeyEvent("/Orr"))
 	one.press(kb.Backspace, "d", "e", "r", kb.Enter)
@@ -153,8 +155,10 @@ func TestBrowser_DomainQueueText(t *testing.T) {
 	assert.False(t, one.dialogOpen(), "r and d were letters")
 	assert.Equal(t, "l-objects", eval[string](one, `document.activeElement.id`), "Enter left the filter")
 
+	one.click(`#l-objects [data-name="Order"]`)
+	one.keys(kb.Enter, "j")
 	one.hold()
-	one.press("u")
+	one.press(" ")
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
 	one.do(chromedp.KeyEvent(":Payments.Payment"))
 	one.press(kb.Enter)

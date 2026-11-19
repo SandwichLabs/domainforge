@@ -60,7 +60,7 @@ func TestBrowser_DomainBusy(t *testing.T) {
 	one.hold()
 	one.press(" ") // toggles customer's Req: the write is held
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
-	assert.True(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled && document.querySelector("#d-toolbar [data-action=new]").disabled`), "write buttons are disabled")
+	assert.True(t, eval[bool](one, `["delete", "new"].every(a => document.querySelector("#d-toolbar [data-action=" + a + "]").getAttribute("aria-disabled") === "true")`), "write buttons are shown disabled")
 	assert.False(t, eval[bool](one, `document.getElementById("d-busy").hidden`))
 	one.press("j", kb.ArrowLeft, "j")
 	st := one.state()
@@ -77,7 +77,7 @@ func TestBrowser_DomainBusy(t *testing.T) {
 	assert.Equal(t, 1, st.Undo, "one write")
 	assert.Equal(t, writes+1, eval[int](one, `document.querySelectorAll("#output .entry.action").length`))
 	assert.Equal(t, "domainforge object field edit Ordering.Order.customer --required=false", one.lastLine())
-	assert.False(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled`))
+	assert.False(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled || document.querySelector("#d-toolbar [data-action=delete]").hasAttribute("aria-disabled")`))
 }
 
 // An action captures its element when it is invoked and re-resolves it by

@@ -79,7 +79,7 @@ body {
 /* The focus ring is ink (21:1 on the ground; the accent is 1.4:1). */
 .btn:focus-visible, input:focus-visible, textarea:focus-visible, select:focus-visible, .tabs button:focus-visible, .output:focus-visible,
 .rows:focus-visible, .d-body:focus-visible, .views button:focus-visible, .plainrow:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.btn:disabled { cursor: not-allowed; opacity: .55; box-shadow: none; }
+.btn:disabled, .btn[aria-disabled="true"] { cursor: not-allowed; opacity: .55; box-shadow: none; }
 .btn.primary { background: var(--accent); color: var(--on-accent); font-weight: 700; }
 .btn.dark { background: var(--ink); color: var(--ground); font-weight: 700; letter-spacing: .06em; padding: 0 18px; }
 .btn.plain { box-shadow: none; text-transform: none; letter-spacing: 0; font-size: 13px; }
