@@ -6,6 +6,7 @@ import (
 	"bytes"
 	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"io/fs"
 	"os"
@@ -278,4 +279,23 @@ func TestPlayground_OpenFilesKeepsATypedError(t *testing.T) {
 	}, "validate", "--json")
 	assert.Equal(t, contract.ExitNotFound, r.code)
 	assert.Contains(t, r.stdout, `"project.not_found"`)
+}
+
+type cancelDB struct{ core.SchemaDB }
+
+func (cancelDB) Search(ctx context.Context, _ core.SearchQuery) (core.SearchResult, error) {
+	return core.SearchResult{}, fmt.Errorf("search: %w", context.Canceled)
+}
+
+// A cancelled run is run.cancelled (exit 4), not an internal error, and is
+// not logged as a failure.
+func TestPlayground_CancelledRunIsNotABug(t *testing.T) {
+	p := newProject(t, copyExample(t))
+	p.schema = cancelDB{}
+	r := p.runOpts(func(*Options) {}, "schema", "search", "order", "--json")
+	assert.Equal(t, contract.ExitUnavailable, r.code, r.stdout)
+	assert.Contains(t, r.stdout, `"`+contract.CodeCancelled+`"`)
+	assert.Contains(t, r.stdout, `"message": "cancelled"`)
+	assert.NotContains(t, r.stderr, "operation failed")
+	assert.NotContains(t, r.stdout, `"internal"`)
 }

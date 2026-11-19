@@ -97,10 +97,13 @@ func (c *Client) Lookup(ctx context.Context, ids []string) (core.TermSet, error)
 		cur, size = append(cur, id), size+n
 	}
 	chunks = append(chunks, cur) // one request even for none: it carries the version
+	// One deadline for the whole lookup, however many requests it takes.
+	cctx, cancel := context.WithTimeout(ctx, c.timeout())
+	defer cancel()
 	var set core.TermSet
 	for i, chunk := range chunks {
 		var out TermSetWire
-		if _, err := c.call(ctx, http.MethodPost, PathLookup, nil, LookupRequest{IDs: chunk}, &out); err != nil {
+		if _, err := c.callIn(ctx, cctx, http.MethodPost, PathLookup, nil, LookupRequest{IDs: chunk}, &out); err != nil {
 			return core.TermSet{}, err
 		}
 		if i == 0 {
@@ -172,7 +175,7 @@ func (c *Client) timeout() time.Duration {
 // unavailable.
 func (c *Client) failed(parent, ctx context.Context, what string) error {
 	if parent.Err() != nil {
-		return parent.Err()
+		return contract.Cancelled(parent.Err())
 	}
 	if ctx.Err() != nil {
 		return contract.Fail(contract.ExitUnavailable, "db.unavailable",
@@ -187,6 +190,12 @@ func (c *Client) failed(parent, ctx context.Context, what string) error {
 func (c *Client) call(parent context.Context, method, path string, query url.Values, body, out any) ([]contract.Problem, error) {
 	ctx, cancel := context.WithTimeout(parent, c.timeout())
 	defer cancel()
+	return c.callIn(parent, ctx, method, path, query, body, out)
+}
+
+// callIn is call under ctx, the call's deadline (derived from parent,
+// the caller's context): a chunked lookup shares one across its requests.
+func (c *Client) callIn(parent, ctx context.Context, method, path string, query url.Values, body, out any) ([]contract.Problem, error) {
 	u := c.Base + path
 	if len(query) > 0 {
 		u += "?" + query.Encode()

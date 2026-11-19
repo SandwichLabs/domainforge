@@ -574,8 +574,12 @@ field names, so a page or a hosted deployment later reads the same JSON.
 
 The page posts `{id, type, ...}` to the worker (`web/worker.js`) and gets
 exactly one reply `{id, ...}` per request, in the order sent: the worker
-handles one request at a time, except `cancel`, which is answered at once
-and cancels the command in flight (its context; a schema API call returns).
+handles one request at a time, except `cancel` `{target}`, which is
+answered at once (`{ok, cancelled}`): a target run in flight has its
+context cancelled, a target still queued is answered at once (out of
+order) with exit 4 and `run.cancelled` and never runs, and any other target
+is a no-op (`cancelled: false`). A run cancelled while it ran ends
+`run.cancelled` (exit 4, message `cancelled`), never 70.
 Messages without an `id` are status pushes `{type: "status", project,
 writable, engine?, load_ms?, limits?: {files, bytes}, error?, fatal?,
 changed?, files?: "changed", removed?, notice?}`: `changed` when the lock
@@ -589,7 +593,8 @@ error}` and the page offers a reload.
 | type | request | reply |
 |---|---|---|
 | `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?` | `{argv, line, exit, stdout, stderr, wrote, inproc?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files |
-| `cancel` | | `{ok}` at once |
+| `cancel` | `target`: a run's id | `{ok, cancelled}` at once |
+| `attach` | `files: {path: content}` | `{ok, files: n}`: the files every later run's file flags read (a run's own `files` replace them) |
 | `list` | | `{ok, projects: [names], project, writable}` |
 | `create` | `project` | `{ok, project, writable}`: made in OPFS and opened |
 | `open` | `project` | `{ok, project, writable}` |
@@ -622,11 +627,14 @@ the envelope with `--json`), never a stack.
 `X-Domainforge-Exit` header; HTTP statuses follow the exit code (0 → 200,
 2 → 400, 403 or 413, 3 → 404, 4 → 503). No CORS headers: same origin only,
 and a request a browser marks as another site's (`Sec-Fetch-Site` other
-than `same-origin` or `none`, or an `Origin` other than the server's own,
-`null` included) is `api.forbidden` (403). A failure on the server that is
+than `same-origin` or `none`, or an `Origin` whose host and port are not
+the request's `Host`, `null` included; the scheme is not compared, so a
+TLS-terminating proxy works) is `api.forbidden` (403). A failure on the server that is
 not an operation's own (a bug) is `db.unavailable` (exit 4) with a generic
 message; the API never answers exit 70, and the client maps one to 4. The
-client gives a call `RequestTimeout` + 5 s (25 s), then `db.unavailable`;
+client gives a call `RequestTimeout` + 5 s (25 s), and a chunked lookup
+the same one deadline for all its requests, then `db.unavailable`; a
+cancelled caller gets `run.cancelled` (exit 4);
 it treats an id over 200 bytes as not found without asking and splits a
 lookup over the caps into several requests.
 

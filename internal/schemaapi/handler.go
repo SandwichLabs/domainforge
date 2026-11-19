@@ -9,7 +9,9 @@ import (
 	"log/slog"
 	"mime"
 	"net/http"
+	"net/url"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -45,18 +47,26 @@ func (h *handler) sameOrigin(next http.Handler) http.Handler {
 			h.fail(w, forbidden("a request from another site ("+site+")"))
 			return
 		}
-		if origin, ok := r.Header["Origin"]; ok {
-			scheme := "http://"
-			if r.TLS != nil {
-				scheme = "https://"
-			}
-			if len(origin) != 1 || origin[0] != scheme+r.Host {
-				h.fail(w, forbidden("a request from another origin"))
-				return
-			}
+		if origin, ok := r.Header["Origin"]; ok && !sameHost(origin, r.Host) {
+			h.fail(w, forbidden("a request from another origin"))
+			return
 		}
 		next.ServeHTTP(w, r)
 	})
+}
+
+// sameHost reports whether the one Origin names the request's own host and
+// port. The scheme is not compared: behind a TLS-terminating proxy the page
+// is https and the request reaches us as http. "null" has no host.
+func sameHost(origin []string, host string) bool {
+	if len(origin) != 1 {
+		return false
+	}
+	u, err := url.Parse(origin[0])
+	if err != nil || u.Host == "" || u.Scheme == "" || u.Path != "" || u.User != nil {
+		return false
+	}
+	return strings.EqualFold(u.Host, host)
 }
 
 func forbidden(what string) error {

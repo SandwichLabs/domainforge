@@ -37,11 +37,17 @@ export class Bridge {
 
   // send posts {id, type, ...payload} and resolves with the reply.
   send(type, payload = {}) {
+    return this.start(type, payload).done;
+  }
+
+  // start is send that also gives the request's id (cancel names it).
+  start(type, payload = {}) {
     const id = ++this.next;
-    if (this.dead) return Promise.resolve({ id, ok: false, fatal: true, error: this.dead });
-    return new Promise((resolve) => {
+    if (this.dead) return { id, done: Promise.resolve({ id, ok: false, fatal: true, error: this.dead }) };
+    const done = new Promise((resolve) => {
       this.pending.set(id, resolve);
       this.worker.postMessage({ id, type, ...payload });
     });
+    return { id, done };
   }
 }

@@ -400,6 +400,8 @@ func TestClient_StalledServerIsUnavailable(t *testing.T) {
 	}()
 	_, err = (&Client{Base: srv.URL, Timeout: time.Hour}).Show(cctx, "schema:Order")
 	assert.ErrorIs(t, err, context.Canceled)
+	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err), "a cancelled run is not a bug")
+	assert.Equal(t, contract.CodeCancelled, contract.ProblemsOf(err)[0].Code)
 }
 
 func TestHandler_RefusesCrossSiteRequests(t *testing.T) {
@@ -419,7 +421,10 @@ func TestHandler_RefusesCrossSiteRequests(t *testing.T) {
 		{"other origin", map[string]string{"Origin": "http://evil.example"}, false},
 		{"origin null", map[string]string{"Origin": "null"}, false},
 		{"other port", map[string]string{"Origin": "http://127.0.0.1:1"}, false},
-		{"https of this host", map[string]string{"Origin": "https://" + host}, false},
+		{"https of this host: a TLS-terminating proxy", map[string]string{"Origin": "https://" + host}, true},
+		{"this host with a path", map[string]string{"Origin": "http://" + host + "/x"}, false},
+		{"this host as a subdomain", map[string]string{"Origin": "http://" + host + ".evil.example"}, false},
+		{"no scheme", map[string]string{"Origin": host}, false},
 	} {
 		req, err := http.NewRequest(http.MethodGet, u, nil)
 		require.NoError(t, err)
@@ -554,4 +559,32 @@ func TestClient_LookupParityOverTheCaps(t *testing.T) {
 		}
 		assert.Equal(t, want.Kinds, got.Kinds, c.name)
 	}
+}
+
+// A chunked lookup has one deadline for all its requests: chunks that each
+// fit the deadline still fail when together they do not.
+func TestClient_ChunkedLookupHasOneDeadline(t *testing.T) {
+	var hits atomic.Int32
+	srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		hits.Add(1)
+		select {
+		case <-time.After(150 * time.Millisecond):
+		case <-r.Context().Done():
+			return
+		}
+		w.Header().Set(ExitHeader, "0")
+		_, _ = w.Write([]byte(`{"ok":true,"data":{"schemaorg_version":"30.1","found":{}},"problems":[],"next":[]}`))
+	}))
+	defer srv.Close()
+	ids := make([]string, 5*MaxIDs)
+	for i := range ids {
+		ids[i] = "schema:x" + strconv.Itoa(i)
+	}
+	_, err := (&Client{Base: srv.URL, Timeout: 400 * time.Millisecond}).Lookup(context.Background(), ids)
+	require.Error(t, err)
+	assert.Equal(t, "db.unavailable", contract.ProblemsOf(err)[0].Code)
+	assert.Less(t, hits.Load(), int32(5), "it stopped before the last chunk")
+	// The same chunks one at a time each fit.
+	_, err = (&Client{Base: srv.URL, Timeout: 400 * time.Millisecond}).Lookup(context.Background(), ids[:MaxIDs])
+	assert.NoError(t, err)
 }

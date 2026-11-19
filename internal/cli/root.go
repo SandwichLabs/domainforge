@@ -133,6 +133,9 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts Opti
 	root.SetErr(stderr)
 
 	err := a.execute(ctx, root)
+	if c := cancelled(err); c != nil {
+		err = c
+	}
 	if c, ok := a.deps.Schema.(io.Closer); ok {
 		if cerr := c.Close(); cerr != nil && a.deps.Log != nil {
 			a.deps.Log.Warn("closing the schema database", "err", cerr)

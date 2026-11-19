@@ -16,6 +16,7 @@ const page = {
   projects: [],
   entries: [],
   busy: 0,
+  running: 0, // the id of the command in flight (Cancel)
   counts: 0, // validate runs for the counts (the exit test checks when)
   limits: { files: 16, bytes: 16 << 20 }, // the bridge's, from the engine
 };
@@ -74,7 +75,7 @@ function showStatus(s) {
     const lock = $("lock-state");
     lock.hidden = !s.project || s.writable;
     lock.textContent = "read-only";
-    if (s.project && !s.writable) {
+    if (s.project && !s.writable && !page.error) {
       notice("Read-only: " + s.project + " is open in another tab, so this tab refuses writes. It becomes writable when the other tab closes the project.");
     } else if (!page.error) {
       notice("");
@@ -85,8 +86,12 @@ function showStatus(s) {
     // Another tab removed the project this one was waiting on.
     if (store.get("project", "") === s.removed) store.set("project", "");
     const text = s.notice || "project " + s.removed + " was removed in another tab";
-    notice(text);
-    loadProjects().then(() => notice(text)).then(refreshCounts);
+    if (!page.error) notice(text);
+    page.busy++; // until the picker and counts are current
+    loadProjects()
+      .then(() => { if (!page.error) notice(text); })
+      .then(refreshCounts)
+      .finally(() => { page.busy--; });
   }
   // The lock came to this tab, or the tab holding it wrote: the counts
   // may have changed.
@@ -128,28 +133,45 @@ function setCounts(warnings, errors) {
 }
 
 // refreshCounts runs validate for the header's counts: on open, after a
-// command that wrote, and when another tab's write lands.
-async function refreshCounts() {
+// command that wrote, and when another tab's write lands. One runs at a
+// time; asks while one is in flight make one more run after it, however
+// many there were (a burst of the other tab's writes).
+let counting = null;
+let countAgain = false;
+function refreshCounts() {
+  if (counting) {
+    countAgain = true;
+    return counting;
+  }
+  page.busy++;
+  counting = (async () => {
+    do {
+      countAgain = false;
+      await countOnce();
+    } while (countAgain);
+  })().finally(() => {
+    counting = null;
+    page.busy--;
+  });
+  return counting;
+}
+
+async function countOnce() {
   if (!page.project) {
     setCounts(0, 0);
     return;
   }
-  page.busy++;
+  page.counts++;
+  const res = await bridge.send("run", { argv: ["validate", "--json"] });
+  let warnings = 0;
+  let errors = 0;
   try {
-    page.counts++;
-    const res = await bridge.send("run", { argv: ["validate", "--json"] });
-    let warnings = 0;
-    let errors = 0;
-    try {
-      for (const p of JSON.parse(res.stdout).problems) {
-        if (p.severity === "error") errors++;
-        else if (p.severity === "warning") warnings++;
-      }
-    } catch { /* no project files yet, or the engine is gone */ }
-    setCounts(warnings, errors);
-  } finally {
-    page.busy--;
-  }
+    for (const p of JSON.parse(res.stdout).problems) {
+      if (p.severity === "error") errors++;
+      else if (p.severity === "warning") warnings++;
+    }
+  } catch { /* no project files yet, or the engine is gone */ }
+  setCounts(warnings, errors);
 }
 
 // run sends one command line and records what came back. The line goes to
@@ -159,8 +181,11 @@ async function run(line, extra = {}) {
   line = line.trim();
   if (!line) return null;
   page.busy++;
+  const { id, done } = bridge.start("run", { line, ...extra });
+  page.running = id;
+  $("cancel").hidden = false;
   try {
-    const res = await bridge.send("run", { line, ...extra });
+    const res = await done;
     const failed = res.ok === false; // the engine is gone
     const e = {
       line,
@@ -178,9 +203,19 @@ async function run(line, extra = {}) {
     if (e.wrote) await refreshCounts();
     return e;
   } finally {
+    if (page.running === id) {
+      page.running = 0;
+      $("cancel").hidden = true;
+    }
     page.busy--;
   }
 }
+
+// Cancel stops the command in flight (or drops it if it has not started):
+// it ends run.cancelled, exit 4.
+$("cancel").addEventListener("click", () => {
+  if (page.running) bridge.send("cancel", { target: page.running });
+});
 
 async function loadProjects() {
   const res = await bridge.send("list");
@@ -190,6 +225,14 @@ async function loadProjects() {
   }
   const list = $("project-list");
   list.replaceChildren();
+  if (!res.ok && (res.fatal || page.error)) {
+    // The engine is gone: say so, not "no projects".
+    const li = document.createElement("li");
+    li.className = "empty failed";
+    li.textContent = "The engine failed (" + (res.error || page.error) + "): reload the page to see your projects.";
+    list.append(li);
+    return;
+  }
   if (page.projects.length === 0) {
     const li = document.createElement("li");
     li.className = "empty";
@@ -271,7 +314,7 @@ $("cmd-form").addEventListener("submit", async (ev) => {
   store.set("history", history);
   cursor = history.length;
   input.value = "";
-  const extra = { files: attached };
+  const extra = {}; // attached files went to the worker when attached
   if (!$("stdin-row").hidden) extra.stdin = $("stdin").value;
   await run(line, extra);
 });
@@ -322,6 +365,15 @@ $("stdin-toggle").addEventListener("click", () => {
 $("attach").addEventListener("change", async (ev) => {
   attached = {};
   attachError = "";
+  $("run").disabled = true; // until the files are read and with the worker
+  try {
+    await attach(ev);
+  } finally {
+    $("run").disabled = false;
+  }
+});
+
+async function attach(ev) {
   const files = [...ev.target.files];
   const big = files.find((f) => f.size > page.limits.bytes);
   if (files.length > page.limits.files) {
@@ -333,7 +385,9 @@ $("attach").addEventListener("change", async (ev) => {
   }
   $("attach-error").textContent = attachError;
   $("attached").textContent = attachError ? "" : Object.keys(attached).join(", ");
-});
+  // Sent once, now: every later command reads them in the worker.
+  await bridge.send("attach", { files: attachError ? {} : attached });
+}
 
 $("project-button").addEventListener("click", async () => {
   await loadProjects();

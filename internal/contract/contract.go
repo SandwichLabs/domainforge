@@ -97,6 +97,17 @@ func Fail(exit int, code, message, hint string) *Error {
 	}}}
 }
 
+// CodeCancelled is the problem code of a command cancelled while it ran
+// (the playground's Cancel, a context cancelled under an operation).
+const CodeCancelled = "run.cancelled"
+
+// Cancelled is a cancelled run: exit 4, never an internal error.
+func Cancelled(err error) *Error {
+	return &Error{Exit: ExitUnavailable, Err: err, Problems: []Problem{{
+		Code: CodeCancelled, Severity: SeverityError, Message: "cancelled",
+	}}}
+}
+
 // Usage builds a usage error (exit 2) from err.
 func Usage(err error) *Error {
 	return &Error{Exit: ExitUsage, Err: err, Problems: []Problem{{

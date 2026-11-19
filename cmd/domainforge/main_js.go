@@ -6,7 +6,7 @@
 //	const {exit, stdout, stderr, inproc, wrote} = await domainforge.run(argv, opts)
 //	const {argv, error} = domainforge.split("schema search 'customer order'")
 //	const line = domainforge.line(argv) // "domainforge schema search 'customer order'"
-//	domainforge.cancel()                // cancels the command in flight
+//	domainforge.cancel(id)              // cancels the command run with opts.id, if in flight
 //
 // run returns a Promise: it runs cli.Run in its own goroutine, because
 // anything that awaits a promise (fetch for the schema API, OPFS) would
@@ -61,19 +61,24 @@ type bridge struct {
 	one    sync.Mutex // one command at a time, whatever the page sends
 	mu     sync.Mutex
 	cancel context.CancelFunc // the command in flight's; nil when idle
+	id     int                // the command in flight's opts.id
 }
 
 func main() {
 	b := &bridge{}
 	api := js.Global().Get("Object").New()
 	api.Set("run", js.FuncOf(func(_ js.Value, argv []js.Value) any { return b.run(argv) }))
-	api.Set("cancel", js.FuncOf(func(js.Value, []js.Value) any {
+	api.Set("cancel", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		if len(args) == 0 || args[0].Type() != js.TypeNumber {
+			return false
+		}
 		b.mu.Lock()
 		defer b.mu.Unlock()
-		if b.cancel != nil {
-			b.cancel()
+		if b.cancel == nil || b.id != args[0].Int() {
+			return false // finished, or another command's: nothing to do
 		}
-		return nil
+		b.cancel()
+		return true
 	}))
 	api.Set("split", js.FuncOf(split))
 	api.Set("line", js.FuncOf(line))
@@ -92,6 +97,7 @@ type request struct {
 	files    map[string]string
 	stdin    string
 	inproc   bool
+	id       int // the worker's request id, for cancel
 }
 
 // strLen is a JS string's length in UTF-16 units, read without copying the
@@ -149,6 +155,9 @@ func parse(argv []js.Value) (r request, err error) {
 	o := argv[1]
 	r.project, r.api, r.stdin = str(o.Get("project")), str(o.Get("api")), text(o.Get("stdin"))
 	r.writable, r.inproc = o.Get("writable").Truthy(), o.Get("inproc").Truthy()
+	if id := o.Get("id"); id.Type() == js.TypeNumber {
+		r.id = id.Int()
+	}
 	if f := o.Get("files"); f.Type() == js.TypeObject {
 		keys := js.Global().Get("Object").Call("keys", f)
 		if keys.Length() > maxFiles {
@@ -190,7 +199,7 @@ func (b *bridge) execute(req request) (res map[string]any) {
 	defer b.one.Unlock()
 	ctx, cancel := context.WithCancel(context.Background())
 	b.mu.Lock()
-	b.cancel = cancel
+	b.cancel, b.id = cancel, req.id
 	b.mu.Unlock()
 	defer func() {
 		b.mu.Lock()

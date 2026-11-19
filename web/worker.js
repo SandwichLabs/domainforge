@@ -17,7 +17,25 @@ const state = {
   release: null, // lets go of the lock
   waiting: null, // aborts the queued request for the lock
   channel: null, // the project's BroadcastChannel: "the files changed"
+  attached: {}, // {path: content}: the page's attached files (attach), for every run
+  running: 0, // the id of the run in flight
+  stop: 0, // the id of the run in flight a cancel asked to stop
+  cancelled: new Set(), // ids of queued runs already answered run.cancelled
 };
+
+// cancelledReply is what a run cancelled before it started gets.
+function cancelledReply(argv) {
+  const json = Array.isArray(argv) && (argv.includes("--json") || argv.includes("-ojson"));
+  const env = { ok: false, data: null, problems: [{ code: "run.cancelled", severity: "error", message: "cancelled" }], next: [] };
+  return {
+    argv: argv || [],
+    exit: 4,
+    stdout: json ? JSON.stringify(env, null, 2) + "\n" : "",
+    stderr: json ? "" : "error: cancelled\n",
+    wrote: false,
+    cancelled: true,
+  };
+}
 
 function status(extra = {}) {
   return { type: "status", project: state.project, writable: state.writable, ...extra };
@@ -146,23 +164,37 @@ async function open(name) {
 const handlers = {
   async run(msg) {
     const df = await Promise.race([engine, dead]);
+    if (state.writable && state.project) {
+      // What a failed write of an earlier run could not remove at once.
+      try { await self.dfOPFS.sweepLeftovers(self.dfProjects.dir(state.project)); } catch { /* the run reports it */ }
+    }
     let argv = msg.argv;
     if (!Array.isArray(argv)) {
       const split = df.split(String(msg.line ?? ""));
       if (split.error) return { exit: 2, stdout: "", stderr: "error: " + split.error + "\n", wrote: false };
       argv = split.argv;
     }
+    if (state.stop === msg.id) return cancelledReply(argv);
     const project = state.project;
     const res = await Promise.race([df.run(argv, {
+      id: msg.id,
       project: project ? self.dfProjects.dir(project) : "",
       writable: state.writable,
       api: API,
-      files: msg.files ?? {},
+      files: msg.files ?? state.attached,
       stdin: typeof msg.stdin === "string" ? msg.stdin : "",
       inproc: !!msg.inproc,
     }), dead]);
     if (res.wrote && state.channel && state.project === project) state.channel.postMessage({ wrote: true });
     return { argv, line: df.line(argv), exit: res.exit, stdout: res.stdout, stderr: res.stderr, inproc: res.inproc, wrote: !!res.wrote };
+  },
+
+  // attach keeps the page's attached files for every later run (sent once,
+  // when they change, not with each command).
+  async attach(msg) {
+    const files = msg.files && typeof msg.files === "object" ? msg.files : {};
+    state.attached = Object.fromEntries(Object.entries(files).filter(([, v]) => typeof v === "string"));
+    return { ok: true, files: Object.keys(state.attached).length };
   },
 
   async list() {
@@ -217,19 +249,41 @@ const handlers = {
 };
 
 let queue = Promise.resolve();
+const queued = new Map(); // run ids waiting their turn -> argv (null for a line)
 self.onmessage = (e) => {
   const msg = e.data || {};
-  // cancel is not queued: it is for the command the queue is waiting on.
+  // cancel is not queued: {target} is a run in flight (its context is
+  // cancelled) or still queued (answered run.cancelled now, and skipped
+  // when its turn comes). Any other target is a no-op.
   if (msg.type === "cancel") {
-    engine.then((df) => df.cancel(), () => {});
-    postMessage({ id: msg.id, ok: true });
+    const target = msg.target;
+    let cancelled = false;
+    if (typeof target === "number" && target === state.running) {
+      state.stop = target; // if Go has not started it yet
+      engine.then((df) => df.cancel(target), () => {});
+      cancelled = true;
+    } else if (typeof target === "number" && queued.has(target)) {
+      state.cancelled.add(target);
+      postMessage({ id: target, ...cancelledReply(queued.get(target)) });
+      queued.delete(target);
+      cancelled = true;
+    }
+    postMessage({ id: msg.id, ok: true, cancelled });
     return;
   }
   const handler = handlers[msg.type];
+  if (msg.type === "run" && typeof msg.id === "number") queued.set(msg.id, Array.isArray(msg.argv) ? msg.argv : null);
   queue = queue
-    .then(() => (handler ? handler(msg) : Promise.reject(new Error("unknown request type " + msg.type))))
+    .then(() => {
+      queued.delete(msg.id);
+      if (state.cancelled.delete(msg.id)) return null; // answered already
+      if (!handler) return Promise.reject(new Error("unknown request type " + msg.type));
+      if (msg.type !== "run") return handler(msg);
+      state.running = msg.id;
+      return handler(msg).finally(() => { state.running = 0; });
+    })
     .then(
-      (reply) => postMessage({ id: msg.id, ...reply }),
+      (reply) => { if (reply) postMessage({ id: msg.id, ...reply }); },
       (err) => postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) }),
     );
 };

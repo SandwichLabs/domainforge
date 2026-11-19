@@ -21,6 +21,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"net"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -273,7 +274,7 @@ type session struct {
 	actx                context.Context
 }
 
-func newSession(t *testing.T) session {
+func newSession(t *testing.T, env ...string) session {
 	t.Helper()
 	if runtime.GOOS != "linux" && os.Getenv("DOMAINFORGE_CHROME") == "" {
 		t.Skip("set DOMAINFORGE_CHROME to run the browser test here")
@@ -281,7 +282,7 @@ func newSession(t *testing.T) session {
 	bin, assets := build(t)
 	tmp := t.TempDir()
 	home := filepath.Join(tmp, "home")
-	env := isolated(t, home)
+	env = append(isolated(t, home), env...) // later entries win
 	url := serve(t, bin, assets, env)
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chrome(t)),
@@ -597,19 +598,38 @@ func TestBrowser_TempFiles(t *testing.T) {
 
 	// A failed write removes the file it created and keeps one it
 	// replaced (opfs.js in the page: a write whose data the stream
-	// refuses).
+	// refuses). What it cannot remove at once is recorded and gone after
+	// the next sweep: the guaranteed property, whatever the timing.
 	eval[bool](three, `new Promise((ok, fail) => { const s = document.createElement("script"); s.src = "opfs.js"; s.onload = () => ok(true); s.onerror = fail; document.head.append(s); })`)
 	got := eval[string](three, `(async () => {
 		const bad = {type: "write", data: undefined, position: -1};
 		const out = [];
 		try { await dfOPFS.write("/projects/sweep", "contexts/new.yaml", bad); out.push("wrote"); } catch (e) { out.push("failed"); }
 		try { await dfOPFS.write("/projects/sweep", "notes.tmp", bad); out.push("wrote"); } catch (e) { out.push("failed"); }
+		await dfOPFS.sweep("/projects/sweep");
 		const p = await (await (await navigator.storage.getDirectory()).getDirectoryHandle("projects")).getDirectoryHandle("sweep");
 		try { await (await p.getDirectoryHandle("contexts")).getFileHandle("new.yaml"); out.push("left"); } catch { out.push("gone"); }
 		out.push(await (await (await p.getFileHandle("notes.tmp")).getFile()).text());
 		return out.join(",");
 	})()`)
 	assert.Equal(t, "failed,failed,gone,x", got)
+	// The record of leftovers a failed write could not remove: the sweep
+	// removes a recorded empty file and keeps one written since.
+	got = eval[string](three, `(async () => {
+		const root = await navigator.storage.getDirectory();
+		const p = await (await root.getDirectoryHandle("projects")).getDirectoryHandle("sweep");
+		const ctx = await p.getDirectoryHandle("contexts", {create: true});
+		await ctx.getFileHandle("stale.yaml", {create: true});
+		const w = await (await ctx.getFileHandle("kept.yaml", {create: true})).createWritable(); await w.write("a: 1"); await w.close();
+		const rec = await (await (await root.getDirectoryHandle(".domainforge-leftovers", {create: true})).getFileHandle(encodeURIComponent("/projects/sweep") + ".json", {create: true})).createWritable();
+		await rec.write(JSON.stringify(["contexts/stale.yaml", "contexts/kept.yaml"])); await rec.close();
+		const n = await dfOPFS.sweep("/projects/sweep"); // a lock take reads the record afresh
+		const has = async (name) => { try { await ctx.getFileHandle(name); return true; } catch { return false; } };
+		let recorded = true;
+		try { await (await root.getDirectoryHandle(".domainforge-leftovers")).getFileHandle(encodeURIComponent("/projects/sweep") + ".json"); } catch { recorded = false; }
+		return [n, await has("stale.yaml"), await has("kept.yaml"), recorded].join(",");
+	})()`)
+	assert.Equal(t, "2,false,true,false", got, "both off the record, only the empty one removed")
 }
 
 // Attached files over the bridge's limits are refused when attached, with
@@ -639,6 +659,17 @@ func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
 	one.do(chromedp.SetUploadFiles(chromedp.ID("attach"), many[:2]))
 	poll[bool](one, `document.getElementById("attach-error").textContent === "" && document.getElementById("attached").textContent.includes("f01.yaml")`, wait)
 	ok(t, one.run("version"))
+	// The attached files went to the worker once; a command reads them.
+	assert.False(t, eval[bool](one, `document.getElementById("run").disabled`))
+	e := one.run("apply -f f01.yaml --dry-run --json")
+	assert.NotContains(t, e.Stdout, "file.not_found", "the worker has the attached file")
+
+	// Pings from the lock holder's writes are coalesced: one validate in
+	// flight, and one more after it for however many came meanwhile.
+	before := eval[int](one, `dfPage.counts`)
+	eval[bool](one, `(() => { for (let i = 0; i < 5; i++) dfPage.bridge.worker.onmessage({data: {type: "status", files: "changed"}}); return true })()`)
+	poll[bool](one, `dfPage.busy === 0`, wait)
+	assert.Equal(t, before+2, eval[int](one, `dfPage.counts`))
 
 	// Accessibility: the counts open the problems, Clear clears, the
 	// output is not a live region, every control is labelled.
@@ -666,7 +697,88 @@ func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
 	})()`)
 	assert.Equal(t, `[false,true,false,true]`, got)
 	assert.False(t, eval[bool](one, `document.getElementById("notice-reload").hidden`))
-	e := one.run("version")
+	// A later read-only status does not hide the fatal notice.
+	eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: {type: "status", project: "limits", writable: false}}); return true })()`)
+	assert.Contains(t, eval[string](one, `document.getElementById("notice").textContent`), "the engine stopped")
+	assert.False(t, eval[bool](one, `document.getElementById("notice-reload").hidden`))
+	// The picker says the engine failed, not "no projects".
+	one.do(chromedp.Click(chromedp.ID("project-button")))
+	poll[bool](one, `document.getElementById("project-list").textContent.includes("engine failed")`, wait)
+	assert.NotContains(t, eval[string](one, `document.getElementById("project-list").textContent`), "No projects yet")
+	one.do(chromedp.Click(chromedp.ID("projects-close")))
+	e = one.run("version")
 	assert.Equal(t, 70, e.Exit)
 	assert.Contains(t, e.Stderr, "the engine stopped")
+}
+
+// hung accepts connections and never answers: an embeddings server that
+// stalls, so a semantic search stays in flight until it is cancelled.
+func hung(t *testing.T) string {
+	t.Helper()
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	require.NoError(t, err)
+	var conns []net.Conn
+	var mu sync.Mutex
+	go func() {
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, c)
+			mu.Unlock()
+		}
+	}()
+	t.Cleanup(func() {
+		_ = ln.Close()
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range conns {
+			_ = c.Close()
+		}
+	})
+	return "http://" + ln.Addr().String() + "/v1"
+}
+
+// Cancel names the run it stops: one in flight ends run.cancelled (exit
+// 4), one still queued is answered run.cancelled at once and never runs,
+// and an unknown id is a no-op. The Cancel button does the first.
+func TestBrowser_Cancel(t *testing.T) {
+	s := newSession(t, "DOMAINFORGE_EMBED_URL="+hung(t))
+	one := s.tab(t, nil)
+	got := eval[string](one, `(async () => {
+		const b = dfPage.bridge;
+		const a = b.start("run", {argv: ["schema", "search", "order", "--json"]});
+		let aDone = false;
+		a.done.then(() => { aDone = true; });
+		const q = b.start("run", {argv: ["version", "--json"]});
+		const c1 = await b.send("cancel", {target: q.id});
+		const qr = await q.done;
+		const queuedFirst = !aDone;
+		const unknown = await b.send("cancel", {target: 999999});
+		const c2 = await b.send("cancel", {target: a.id});
+		const ar = await a.done;
+		const after = await b.send("cancel", {target: a.id});
+		return JSON.stringify({
+			queued: [c1.cancelled, qr.exit, qr.cancelled === true, JSON.parse(qr.stdout).problems[0].code, queuedFirst],
+			unknown: unknown.cancelled,
+			flight: [c2.cancelled, ar.exit, JSON.parse(ar.stdout).problems[0].code],
+			finished: after.cancelled,
+		});
+	})()`)
+	assert.JSONEq(t, `{"queued":[true,4,true,"run.cancelled",true],"unknown":false,"flight":[true,4,"run.cancelled"],"finished":false}`, got)
+
+	// The button: shown while a command runs, and it stops it.
+	n := eval[int](one, `dfPage.entries.length`)
+	one.do(chromedp.SetValue(chromedp.ID("cmd"), "schema search order"), chromedp.Click(chromedp.ID("run")))
+	poll[bool](one, `!document.getElementById("cancel").hidden`, wait)
+	one.do(chromedp.Click(chromedp.ID("cancel")))
+	poll[bool](one, fmt.Sprintf(`dfPage.entries.length > %d && dfPage.busy === 0`, n), wait)
+	e := entry{}
+	require.NoError(t, json.Unmarshal([]byte(eval[string](one, `JSON.stringify(dfPage.entries.at(-1))`)), &e))
+	assert.Equal(t, 4, e.Exit, e.Stdout+e.Stderr)
+	assert.Contains(t, e.Stderr, "cancelled")
+	assert.NotContains(t, e.Stderr, "internal")
+	assert.True(t, eval[bool](one, `document.getElementById("cancel").hidden`))
 }

@@ -104,6 +104,88 @@ async function readTreeOnce(dir, opts) {
   }
 }
 
+// Leftovers: files a failed write created and could not remove at once.
+// They are recorded outside the projects (OPFS .domainforge-leftovers/,
+// one JSON list per project directory) and removed by the next sweep (a
+// lock-holder's open, and before each of its runs); a later write that
+// succeeds at the same path takes it off the list. Only the lock holder
+// writes, so its in-memory copy (loaded by each sweep) is current.
+const LEFTOVERS = ".domainforge-leftovers";
+const leftovers = new Map(); // dir -> Set of paths
+
+async function leftoverHandle(dir, create) {
+  const root = await navigator.storage.getDirectory();
+  const d = await root.getDirectoryHandle(LEFTOVERS, { create });
+  return [d, encodeURIComponent(dir) + ".json"];
+}
+
+async function loadLeftovers(dir) {
+  let set = new Set();
+  try {
+    const [d, name] = await leftoverHandle(dir, false);
+    const list = JSON.parse(await (await (await d.getFileHandle(name)).getFile()).text());
+    if (Array.isArray(list)) set = new Set(list.filter((p) => typeof p === "string").slice(0, MAX_ENTRIES));
+  } catch { /* none recorded */ }
+  leftovers.set(dir, set);
+  return set;
+}
+
+async function saveLeftovers(dir, set) {
+  const [d, name] = await leftoverHandle(dir, set.size > 0);
+  if (set.size === 0) {
+    try { await d.removeEntry(name); } catch { /* not there */ }
+    return;
+  }
+  const w = await (await d.getFileHandle(name, { create: true })).createWritable();
+  await w.write(JSON.stringify([...set]));
+  await w.close();
+}
+
+const pause = (ms) => new Promise((r) => setTimeout(r, ms));
+
+// removeRetry removes base from d, trying again a few times: right after a
+// failed write Chrome may still hold the file until the stream lets go.
+// A file that is not there counts as removed.
+async function removeRetry(d, base) {
+  for (let i = 0; i < 6; i++) {
+    try {
+      await d.removeEntry(base);
+      return true;
+    } catch (e) {
+      if (e && e.name === "NotFoundError") return true;
+    }
+    await pause(10 << i);
+  }
+  return false;
+}
+
+// sweepLeftovers removes the recorded leftovers of dir; those that still
+// will not go stay recorded.
+async function sweepLeftovers(dir, fresh) {
+  const set = fresh || !leftovers.has(dir) ? await loadLeftovers(dir) : leftovers.get(dir);
+  if (set.size === 0) return 0;
+  let n = 0;
+  for (const p of [...set]) {
+    let gone = false;
+    try {
+      const [d, base] = await parentOf(dir, p, false);
+      // A failed write leaves the file it created empty (createWritable
+      // writes to a swap file). One with content was written since, by a
+      // write whose record update did not land: keep it.
+      const f = await (await d.getFileHandle(base)).getFile();
+      gone = f.size > 0 || (await removeRetry(d, base));
+    } catch (e) {
+      gone = !!e && e.name === "NotFoundError"; // its directory went
+    }
+    if (gone) {
+      set.delete(p);
+      n++;
+    }
+  }
+  try { await saveLeftovers(dir, set); } catch { /* tried again next time */ }
+  return n;
+}
+
 function asLoadError(e) {
   if (e instanceof LoadError) return { code: e.code, message: e.message };
   return { code: "unreadable", message: String((e && e.message) || e) };
@@ -121,7 +203,8 @@ self.dfOPFS = {
   },
 
   // write creates or replaces name; a failed write removes a file it
-  // created, so no empty or partial file is left behind.
+  // created, so no empty or partial file is left behind (or, when it will
+  // not go, records it for the next sweep and says so in the error).
   async write(dir, name, bytes) {
     const [d, base] = await parentOf(dir, name, true);
     let existed = true;
@@ -139,12 +222,26 @@ self.dfOPFS = {
       await w.close();
     } catch (e) {
       if (w) {
-        try { await w.abort(); } catch { /* the write already failed */ }
+        // Let go of the file fully before removing it: abort, or close a
+        // stream that is already errored.
+        try {
+          await w.abort();
+        } catch {
+          try { await w.close(); } catch { /* the stream is done */ }
+        }
       }
-      if (!existed) {
-        try { await d.removeEntry(base); } catch { /* best effort: the sweep gets temp files */ }
+      if (!existed && !(await removeRetry(d, base))) {
+        const set = leftovers.get(dir) || (await loadLeftovers(dir));
+        set.add(name);
+        try { await saveLeftovers(dir, set); } catch { /* still in memory: this tab's next sweep */ }
+        throw new Error(String((e && e.message) || e) + "; the write left an empty " + name +
+          ", removed the next time this project is opened or written");
       }
       throw e;
+    }
+    const set = leftovers.get(dir);
+    if (set && set.delete(name)) {
+      try { await saveLeftovers(dir, set); } catch { /* a stale record: the sweep keeps a file with content */ }
     }
   },
 
@@ -165,11 +262,11 @@ self.dfOPFS = {
   // names). Only the tab holding the project's lock calls it: another
   // tab's would be a write in flight. It returns how many went.
   async sweep(dir) {
+    let n = await sweepLeftovers(dir, true);
     const temps = [];
     await walkTree(dir, async (p, h) => {
       if (h.kind === "file" && TEMP.test(h.name)) temps.push(p);
     });
-    let n = 0;
     for (const p of temps) {
       try {
         await this.remove(dir, p);
@@ -178,6 +275,10 @@ self.dfOPFS = {
     }
     return n;
   },
+
+  // sweepLeftovers removes what failed writes left (see above); the
+  // worker calls it before each run of the lock holder.
+  sweepLeftovers: (dir) => sweepLeftovers(dir, false),
 };
 
 // The picker's side.
