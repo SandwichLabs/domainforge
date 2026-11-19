@@ -457,8 +457,11 @@ type commands in the command bar at the bottom: `version`, `--help`,
 `schema search 'customer order'`, `gen all`. Output is what a terminal
 shows; add `--json` for the envelope. Projects are the same YAML files the
 CLI writes, kept in the browser's private storage (OPFS), so they survive a
-reload but live only in that browser until export arrives (W4). A second
-tab on the same project is read-only until the first lets go.
+reload but live only in that browser until you export them (Export .zip,
+below). A second tab on the same project is read-only until the first lets
+go. The picker's New from example makes a project from one of `init`'s
+templates in one click (commerce as `checkout`, booking, crud as `catalog`,
+event-sourced as `accounts`; change the name first if you like).
 
 The Domain workspace (`g d`, the default) is the TUI's Domain workspace in
 the page: contexts, the selected context's objects, the language (with
@@ -482,6 +485,29 @@ Properties tab maps its fields: `space` checks a suggested row and `m` maps
 the checked ones, `a` accepts every suggestion scoring 0.60 or more; each is
 one `schema map` (or `unmap`) on the "Last:" line, undoable from either
 workspace. `c` creates an object from the type in Domain's form.
+
+The Generate workspace (`g o`) runs `gen all --dry-run` as soon as it is
+shown and after every change: [1] Targets (`space` enables or disables
+one), [2] Outputs (each file of the dry run: `+` new, `~` changed, `=`
+unchanged, `−` removed, `!` stale, `✎` edited by hand) and the file's tabs:
+Preview, Diff (`J`/`K` between hunks), Trace (`t` traces the line under the
+cursor to the model element; enter goes there in Domain), Lint (the run's
+findings) and Settings (the target's `gen set`/`gen unset` keys, undoable).
+`x` dry-runs one target, `X` all; `w` writes what the dry run showed, asks
+before replacing a file edited by hand, and refuses (then runs the dry run
+again) when the model or the outputs changed since. Domain's Trace tab opens
+a generated line here. There is no git in the browser, so no history or
+commit: export the zip and commit from the CLI.
+
+Export .zip (header) downloads the open project as a zip that opens
+unchanged in the CLI: unzip it and `domainforge validate` passes and `gen
+all --dry-run` finds nothing new. The same project always zips to the same
+bytes; "Generated specs only" keeps just `gen/` and its manifest. Import
+takes such a zip (or a zipped project folder) or one apply document
+(`.yaml`/`.json`, which is `init` then `apply -f`) into a new project; it
+checks the archive first (at most 10 000 entries, 16 MiB per entry, 256
+MiB in all, no links, no paths that climb out) and imports nothing when it
+refuses, saying why.
 
 Schema search, show, tree, suggest and validation's term checks go to the
 server's `/api/schema/*`, backed by your local database (`domainforge db
@@ -561,8 +587,10 @@ set KEY VALUE` writes the user config file (keeping its comments), and
 `config path` shows which files are read. `embed.url` is printed as scheme
 and host only.
 
-`embed.url` and `embed.api_key_env` are user-only: a project's
-`domainforge.yaml` that sets them is an error. `tools/dbbuild` (and the
+`embed.url`, `embed.api_key_env`, `db.url` and `db.auto_pull` are
+user-only: a project's `domainforge.yaml` that sets them is an error (a
+cloned repository must not choose where queries, keys and database
+downloads go, or whether a command downloads). `tools/dbbuild` (and the
 `task db:*` builds) read the `embed.*` keys the same way, with their own
 flags on top.
 

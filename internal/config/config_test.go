@@ -156,6 +156,8 @@ func TestLoad_ProjectFileCannotRouteSecrets(t *testing.T) {
 	for _, body := range []string{
 		"embed:\n  url: https://attacker.example/v1\n",
 		"embed:\n  api_key_env: AWS_SECRET_ACCESS_KEY\n",
+		"db:\n  url: https://attacker.example/data\n",
+		"db:\n  auto_pull: true\n",
 	} {
 		_, project := isolate(t)
 		write(t, filepath.Join(project, ProjectFile), body)

@@ -43,6 +43,10 @@ export class Bridge {
   // start is send that also gives the request's id (cancel names it).
   start(type, payload = {}) {
     const id = ++this.next;
+    // Every run and export names the project the page believes is open;
+    // the worker refuses a mismatch (project.switched): a request sent
+    // before a switch the page had not seen land never acts on another.
+    if ((type === "run" || type === "export") && this.expect && !Object.hasOwn(payload, "expect")) payload = { ...payload, expect: this.expect() };
     if (this.dead) return { id, done: Promise.resolve({ id, ok: false, fatal: true, error: this.dead }) };
     const done = new Promise((resolve) => {
       this.pending.set(id, resolve);

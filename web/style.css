@@ -23,6 +23,9 @@
   --sel-track: #444444; /* the score bar's track on the selected row (the board's) */
   --sel-error: #FF8A80;
   --on-error: #FFFFFF;
+  /* Diff lines (Generate): a tint under ink text; the sign says it too. */
+  --add-bg: #E3F2E6;
+  --del-bg: #FBE6E3;
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Courier New", monospace;
   --sans: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light;
@@ -41,6 +44,7 @@
     --bar-ground: #000000;
     --sel-bg: #F2EFE6; --sel-fg: #12110E; --sel-dim: #4D4436; --sel-accent: #5C4A00; --sel-error: #A30000; --on-error: #000000;
     --sel-track: #CFC8B8;
+    --add-bg: #15281C; --del-bg: #2E1A1C;
     color-scheme: dark;
   }
 }
@@ -49,6 +53,7 @@
   --good: #6FD08A; --error: #FF8A80; --rule: #3A362E; --grid: rgba(255, 255, 255, .05); color-scheme: dark;
   --sel-bg: #F2EFE6; --sel-fg: #12110E; --sel-dim: #4D4436; --sel-accent: #5C4A00; --sel-error: #A30000; --on-error: #000000;
   --sel-track: #CFC8B8;
+  --add-bg: #15281C; --del-bg: #2E1A1C;
 }
 
 * { box-sizing: border-box; }
@@ -281,3 +286,36 @@ table.props td.box input { width: 18px; height: 18px; margin: 0; accent-color: v
 @media (max-width: 640px) {
   .results .row .parent { display: none; }
 }
+
+/* The Generate workspace (W4): the Domain board's frame with the TUI
+   Generate board's panels (Targets, Outputs, History) and tabs (Preview,
+   Diff, Trace, Lint, Settings); flex-wrap stacks them on a phone. */
+.work.generate { flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+.pad { padding: 10px 12px; margin: 0; font-size: 13px; }
+.runmsg { padding: 8px 12px; border-bottom: 1px solid var(--rule); }
+.runmsg:empty { display: none; }
+.legend { padding: 6px 12px; font-size: 11px; border-top: 1px solid var(--rule); }
+.outputs.stale { opacity: .6; }
+.rows .row.out .st { font-weight: 700; }
+.rows .row.out.new .st, .add-n { color: var(--good); font-weight: 700; }
+.rows .row.out.removed .st, .del-n { color: var(--error); font-weight: 700; }
+.rows .row.on .add-n, .rows .row.on .del-n, .rows .row.on .st { color: var(--sel-fg); }
+.lines { border: 2px solid var(--ink); font-size: 13px; line-height: 20px; min-width: 0; overflow-x: auto; }
+.lines:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.lines .line { display: flex; gap: 8px; min-height: 22px; padding: 0 8px; white-space: pre; cursor: pointer; }
+.lines .line .no { flex: none; width: 44px; text-align: right; color: var(--muted); user-select: none; }
+.lines .line .sign { flex: none; width: 12px; font-weight: 700; }
+.lines .line .txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lines .line .hunk { font-weight: 700; }
+.lines .line.add { background: var(--add-bg); }
+.lines .line.del { background: var(--del-bg); }
+.lines .line.on { background: var(--sel-bg); color: var(--sel-fg); }
+.lines .line.on .no { color: var(--sel-dim); }
+ul.sources .plainrow.on, #g-lint .plainrow.on { background: var(--paper); box-shadow: inset 4px 0 0 var(--ink); }
+table.settings tbody tr { height: 44px; cursor: pointer; }
+table.settings tr.sel { background: var(--paper); }
+table.settings tr.on td:first-child { box-shadow: inset 4px 0 0 var(--ink); padding-left: 8px; }
+.examples li { flex-wrap: wrap; }
+.examples .example-name { flex: 0 1 160px; min-height: 44px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); }
+#import-dlg .field input[type="file"] { min-height: 44px; }
+#import-dlg .field input[type="text"] { width: 100%; min-height: 44px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); }

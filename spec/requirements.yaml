@@ -51,7 +51,7 @@ requirements:
     body: 'Phase 6, slices S7 to S10: a Bubble Tea TUI over the same core, opened by domainforge with no subcommand in a terminal: the Domain, Schema and Generate workspaces (outputs, diffs, trace and problems from the gen commands), a palette and help, responsive from 80x24, mono and ASCII modes.'
   - id: REQ-010
     title: Browser playground
-    status: accepted
+    status: done
     body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap).
   - id: REQ-011
     title: apply never deletes
@@ -173,5 +173,5 @@ requirements:
     body: 'W3: the Schema workspace in HTML: hybrid search on the playground server, term detail, tree and mapping suggestions.'
   - id: REQ-030
     title: Playground Generate workspace, zip import and export, examples
-    status: accepted
+    status: done
     body: 'W4: the Generate workspace with previews and diffs, zip import and export that open unchanged in the CLI, and bundled example projects.'

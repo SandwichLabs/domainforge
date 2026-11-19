@@ -18,6 +18,14 @@
 //	files     {path: content} for file flags (apply -f PATH)
 //	stdin     what a file flag of "-" reads
 //	inproc    return the operation's data with its in-process fields
+//	stamp     return stamp: the fingerprint of the project's files as the
+//	          command loaded them (bundle.Fingerprint)
+//	guard     a stamp the files must still have: otherwise the command is
+//	          refused, gen.changed_since_dry_run (exit 5), before it runs
+//
+// exportZip(opts) and checkZip(bytes), importZip(bytes, opts) are the
+// header's Export .zip and Import (internal/bundle): Promises too, run one
+// at a time with the commands.
 //
 // wrote is whether the command changed the project's files (the page
 // validates again only then). A panic is the internal-error result (exit
@@ -29,6 +37,8 @@ package main
 import (
 	"bytes"
 	"context"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
@@ -38,6 +48,7 @@ import (
 	"syscall/js"
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
+	"github.com/SandwichLabs/domainforge/internal/bundle"
 	"github.com/SandwichLabs/domainforge/internal/cli"
 	"github.com/SandwichLabs/domainforge/internal/cliform"
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -53,6 +64,7 @@ const (
 	maxPathLen  = 4 << 10
 	maxArgs     = 4096
 	maxArgBytes = cliform.MaxLine
+	maxGuard    = 128 // a stamp is 64 hex digits
 )
 
 // bridge is the instance's state: one command at a time, and how to
@@ -80,10 +92,24 @@ func main() {
 		b.cancel()
 		return true
 	}))
+	api.Set("exportZip", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		return b.async(func() map[string]any { return exportZip(args) })
+	}))
+	api.Set("checkZip", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		return b.async(func() map[string]any { return importZip(args, false) })
+	}))
+	api.Set("importZip", js.FuncOf(func(_ js.Value, args []js.Value) any {
+		return b.async(func() map[string]any { return importZip(args, true) })
+	}))
 	api.Set("split", js.FuncOf(split))
 	api.Set("line", js.FuncOf(line))
 	api.Set("maxDocumentBytes", core.MaxDocumentBytes)
 	api.Set("maxFiles", maxFiles)
+	api.Set("maxArchive", bundle.MaxArchive)
+	// The templates init --template takes, for the picker's New from example.
+	if t, err := json.Marshal(core.ProjectTemplates()); err == nil {
+		api.Set("templates", string(t))
+	}
 	js.Global().Set("domainforge", api)
 	select {} // keep the Go runtime alive for later calls
 }
@@ -97,7 +123,9 @@ type request struct {
 	files    map[string]string
 	stdin    string
 	inproc   bool
-	id       int // the worker's request id, for cancel
+	stamp    bool   // reply with the files' fingerprint
+	guard    string // the fingerprint the files must still have ("": none)
+	id       int    // the worker's request id, for cancel
 }
 
 // strLen is a JS string's length in UTF-16 units, read without copying the
@@ -154,7 +182,15 @@ func parse(argv []js.Value) (r request, err error) {
 	}
 	o := argv[1]
 	r.project, r.api, r.stdin = str(o.Get("project")), str(o.Get("api")), text(o.Get("stdin"))
-	r.writable, r.inproc = o.Get("writable").Truthy(), o.Get("inproc").Truthy()
+	r.writable, r.inproc, r.stamp = o.Get("writable").Truthy(), o.Get("inproc").Truthy(), o.Get("stamp").Truthy()
+	// A guard is refused when it is not a stamp, never dropped: dropping
+	// it would let the write through unchecked.
+	if g := o.Get("guard"); !g.IsUndefined() && !g.IsNull() {
+		if g.Type() != js.TypeString || strLen(g) == 0 || strLen(g) > maxGuard {
+			return r, fmt.Errorf("guard is not a stamp (a string of 1 to %d characters)", maxGuard)
+		}
+		r.guard = g.String()
+	}
 	if id := o.Get("id"); id.Type() == js.TypeNumber {
 		r.id = id.Int()
 	}
@@ -210,6 +246,7 @@ func (b *bridge) execute(req request) (res map[string]any) {
 	var stdout, stderr bytes.Buffer
 	var inproc string
 	var files []*store.Browser // every Files the command opened
+	var stamp string
 	defer func() {
 		// cli.Run recovers (Options.Recover); this is the last resort, for
 		// a panic outside the command tree.
@@ -217,7 +254,7 @@ func (b *bridge) execute(req request) (res map[string]any) {
 			res = map[string]any{"exit": contract.ExitInternal, "stdout": "", "stderr": fmt.Sprintf("error: internal: %v\n", p)}
 		}
 	}()
-	code := cli.Run(ctx, req.args, &stdout, &stderr, options(req, &inproc, &files))
+	code := cli.Run(ctx, req.args, &stdout, &stderr, options(req, &inproc, &files, &stamp))
 	wrote := false
 	for _, f := range files {
 		wrote = wrote || f.Wrote()
@@ -226,10 +263,36 @@ func (b *bridge) execute(req request) (res map[string]any) {
 	if inproc != "" {
 		res["inproc"] = inproc
 	}
+	if req.stamp {
+		res["stamp"] = stamp
+	}
 	return res
 }
 
-func options(req request, inproc *string, opened *[]*store.Browser) cli.Options {
+// stampFiles takes the stamp of the command's first load of the project
+// and checks the guard against it (the worker runs one request at a time,
+// so nothing of this tab's writes in between).
+func stampFiles(f *store.Browser, req request, stamp *string) error {
+	if !req.stamp && req.guard == "" {
+		return nil
+	}
+	var err error
+	if *stamp, err = bundle.Fingerprint(f); err != nil {
+		return fmt.Errorf("fingerprint the project: %w", err)
+	}
+	if req.guard != "" && *stamp != req.guard {
+		return contract.Fail(contract.ExitConflict, CodeChangedSince,
+			"the model or the generated files changed since the dry run shown; nothing was written: review the new dry run, then write", "")
+	}
+	return nil
+}
+
+// CodeChangedSince refuses a guarded command whose files are no longer
+// the ones the page showed (Generate's w after its dry run): the TUI's
+// gen.changed_since_dry_run.
+const CodeChangedSince = "gen.changed_since_dry_run"
+
+func options(req request, inproc *string, opened *[]*store.Browser, stamp *string) cli.Options {
 	opts := cli.Options{
 		Build:         buildinfo.Get(),
 		NoConfigFiles: true,
@@ -265,10 +328,16 @@ func options(req request, inproc *string, opened *[]*store.Browser) cli.Options 
 			return nil, fmt.Errorf("only the open project (%s) is available in the playground", req.project)
 		}
 		f, err := store.OpenBrowser(store.NewOPFS(js.Global().Get("dfOPFS")), req.project, locked)
-		if err == nil {
-			*opened = append(*opened, f)
+		if err != nil {
+			return f, err
 		}
-		return f, err
+		*opened = append(*opened, f)
+		if len(*opened) == 1 {
+			if err := stampFiles(f, req, stamp); err != nil {
+				return nil, err
+			}
+		}
+		return f, nil
 	}
 	if req.project != "" && !req.writable {
 		opts.Refuse = func(_ string, readOnly bool) error {
@@ -326,4 +395,107 @@ func line(_ js.Value, argv []js.Value) any {
 		args = append(args, a.String())
 	}
 	return cliform.Line(args)
+}
+
+// async runs fn in its own goroutine under the command lock (it may await
+// OPFS promises, which would deadlock in the callback) and resolves the
+// Promise it returns with fn's result; a panic is an error result.
+func (b *bridge) async(fn func() map[string]any) any {
+	var executor js.Func
+	executor = js.FuncOf(func(_ js.Value, pa []js.Value) any {
+		resolve := pa[0]
+		go func() {
+			defer executor.Release()
+			var res map[string]any
+			func() {
+				b.one.Lock()
+				defer b.one.Unlock()
+				defer func() {
+					if p := recover(); p != nil {
+						res = map[string]any{"ok": false, "code": "internal", "error": fmt.Sprintf("internal: %v", p)}
+					}
+				}()
+				res = fn()
+			}()
+			resolve.Invoke(res)
+		}()
+		return nil
+	})
+	return js.Global().Get("Promise").New(executor)
+}
+
+// failed is a bundle request's failure: the first problem's code and
+// message (a *contract.Error), else the error's text.
+func failed(err error) map[string]any {
+	var ce *contract.Error
+	if errors.As(err, &ce) && len(ce.Problems) > 0 {
+		return map[string]any{"ok": false, "code": ce.Problems[0].Code, "error": ce.Problems[0].Message}
+	}
+	return map[string]any{"ok": false, "code": "", "error": err.Error()}
+}
+
+// exportZip zips the open project ({project, specsOnly}): {ok, data
+// (Uint8Array), files: [paths]}.
+func exportZip(args []js.Value) map[string]any {
+	if len(args) == 0 || args[0].Type() != js.TypeObject {
+		return map[string]any{"ok": false, "error": "exportZip needs {project}"}
+	}
+	dir := str(args[0].Get("project"))
+	if dir == "" {
+		return map[string]any{"ok": false, "error": "no project is open (pick or create one)"}
+	}
+	f, err := store.OpenBrowser(store.NewOPFS(js.Global().Get("dfOPFS")), dir, nil)
+	if err != nil {
+		return failed(err)
+	}
+	e, err := bundle.Export(f, args[0].Get("specsOnly").Truthy())
+	if err != nil {
+		return failed(err)
+	}
+	data := js.Global().Get("Uint8Array").New(len(e.Data))
+	js.CopyBytesToJS(data, e.Data)
+	names := make([]any, len(e.Files))
+	for i, n := range e.Files {
+		names[i] = n
+	}
+	return map[string]any{"ok": true, "data": data, "files": names}
+}
+
+// importZip checks an archive (a Uint8Array; checkZip) and, with write,
+// writes it into the project directory opts.project, which the worker has
+// just made (and holds the lock of). Every cap is checked before anything
+// is written; a failed write removes what it wrote. {ok, files: n,
+// skipped: [{path, why}], wrapper}, or {ok: false, code, error}.
+func importZip(args []js.Value, write bool) map[string]any {
+	if len(args) == 0 || args[0].Type() != js.TypeObject || !args[0].InstanceOf(js.Global().Get("Uint8Array")) {
+		return map[string]any{"ok": false, "error": "importZip needs the archive's bytes"}
+	}
+	n := args[0].Get("byteLength").Int()
+	if n > bundle.MaxArchive {
+		return map[string]any{"ok": false, "code": bundle.CodeTooLarge, "error": fmt.Sprintf("the archive is %d bytes, over %d MiB", n, bundle.MaxArchive>>20)}
+	}
+	data := make([]byte, n)
+	js.CopyBytesToGo(data, args[0])
+	a, err := bundle.Read(data)
+	if err != nil {
+		return failed(err)
+	}
+	if write {
+		if len(args) < 2 || args[1].Type() != js.TypeObject {
+			return map[string]any{"ok": false, "error": "importZip needs {project}"}
+		}
+		dir := str(args[1].Get("project"))
+		f, err := store.OpenBrowser(store.NewOPFS(js.Global().Get("dfOPFS")), dir, nil)
+		if err != nil {
+			return failed(err)
+		}
+		if err := bundle.Write(f, a); err != nil {
+			return failed(err)
+		}
+	}
+	skipped := make([]any, len(a.Skipped))
+	for i, s := range a.Skipped {
+		skipped[i] = map[string]any{"path": s.Path, "why": s.Why}
+	}
+	return map[string]any{"ok": true, "files": len(a.Files), "skipped": skipped, "wrapper": a.Wrapper}
 }
