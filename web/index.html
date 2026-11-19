@@ -21,8 +21,8 @@
   <span id="lock-state" class="chip lock" hidden></span>
   <button type="button" id="warnings" class="btn count warn" aria-label="0 warnings: show the problems" title="Show the problems (validate)">⚠ 0</button>
   <button type="button" id="errors" class="btn count err" aria-label="0 errors: show the problems" title="Show the problems (validate)">✖ 0</button>
-  <button type="button" class="btn" disabled title="Import arrives with the Generate workspace">Import</button>
-  <button type="button" class="btn primary" disabled title="Export arrives with the Generate workspace">Export .zip</button>
+  <button type="button" id="import-button" class="btn" aria-haspopup="dialog" title="A zip or an apply document, into a new project">Import</button>
+  <button type="button" id="export-button" class="btn primary" aria-haspopup="dialog" title="The open project as a zip that opens unchanged in the CLI">Export .zip</button>
 </header>
 
 <nav class="tabs" aria-label="Workspaces">
@@ -31,7 +31,7 @@
   <button type="button" id="ws-tab-schema" data-ws="schema">Schema <span class="key">g s</span></button>
   <button type="button" disabled title="arrives in a later slice">Flows <span class="key">g f</span></button>
   <button type="button" disabled title="arrives in a later slice">Rules <span class="key">g r</span></button>
-  <button type="button" disabled title="arrives in a later slice">Generate <span class="key">g o</span></button>
+  <button type="button" id="ws-tab-generate" data-ws="generate">Generate <span class="key">g o</span></button>
   <button type="button" id="ws-tab-command" data-ws="command">Command <span class="key">g c</span></button>
 </nav>
 
@@ -120,6 +120,39 @@
   </section>
 </main>
 
+<main class="work generate" id="ws-generate" aria-label="Generate workspace" hidden>
+  <div class="stack">
+    <section class="panel list-panel" id="s-targets" aria-labelledby="h-targets">
+      <div class="panel-head"><span class="grow" id="h-targets">1 · Targets</span><span id="n-targets"></span></div>
+      <ul class="rows" role="listbox" id="l-targets" tabindex="0" aria-labelledby="h-targets"></ul>
+    </section>
+    <section class="panel list-panel" id="s-outputs" aria-labelledby="h-outputs">
+      <div class="panel-head"><span class="grow" id="h-outputs">2 · Outputs · dry run</span><span id="n-outputs"></span></div>
+      <div id="g-runmsg" class="sch-msg mono runmsg"></div>
+      <button type="button" class="btn plain more" id="u-outputs" hidden></button>
+      <ul class="rows outputs" role="listbox" id="l-outputs" tabindex="0" aria-labelledby="h-outputs"></ul>
+      <button type="button" class="btn plain more" id="m-outputs" hidden></button>
+      <div class="legend mono dim">+ new · ~ changed · = unchanged · − removed · ! stale · ✎ edited by hand</div>
+    </section>
+    <section class="panel list-panel" id="s-history" aria-labelledby="h-history">
+      <div class="panel-head"><span class="grow" id="h-history">3 · History</span></div>
+      <p class="muted pad">No git in the browser, so no history and no commit. Export .zip keeps the files; commit them from the CLI or the TUI (its Generate has both).</p>
+    </section>
+  </div>
+  <section class="panel mainpane" id="g-main" aria-labelledby="g-title">
+    <div class="d-head">
+      <h1 id="g-title">Generate</h1>
+      <span id="g-chips" class="chips"></span>
+      <span class="grow"></span>
+      <span id="g-busy" class="chip busy" hidden>busy</span>
+    </div>
+    <div id="g-toolbar" class="toolbar" role="toolbar" aria-label="Generate actions"></div>
+    <div id="g-toast" class="toast mono"></div>
+    <div role="tablist" id="g-tabs" class="views" aria-label="File views"></div>
+    <div role="tabpanel" id="g-body" class="d-body" tabindex="0"></div>
+  </section>
+</main>
+
 <main class="work" id="ws-command" aria-label="Command workspace">
   <section class="panel output-panel" aria-label="Output">
     <div class="panel-head"><span class="grow">Output</span><span id="engine">loading the engine…</span><button type="button" id="clear" class="btn plain">Clear</button></div>
@@ -146,13 +179,16 @@
 </div>
 
 <footer class="keys" id="keys-command">
-  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>--help</b> every command</span>
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
 </footer>
 <footer class="keys" id="keys-domain" hidden>
-  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>:</b> command palette</span><span><b>u U</b> undo redo</span><span><b>?</b> help</span><span id="g-pending" hidden><b>g</b> … d Domain · s Schema · c Command</span>
+  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>:</b> command palette</span><span><b>u U</b> undo redo</span><span><b>?</b> help</span><span id="g-pending" hidden><b>g</b> … d Domain · s Schema · o Generate · c Command</span>
+</footer>
+<footer class="keys" id="keys-generate" hidden>
+  <span><b>x X</b> dry run</span><span><b>w</b> write files</span><span><b>space</b> toggle target</span><span><b>t</b> trace</span><span><b>J K</b> next/prev hunk</span><span><b>[ ]</b> tabs</span><span><b>?</b> help</span><span id="g-pending-o" hidden><b>g</b> … d Domain · s Schema · o Generate · c Command</span>
 </footer>
 <footer class="keys" id="keys-schema" hidden>
-  <span><b>/</b> edit query</span><span><b>m</b> map</span><span><b>space</b> accept</span><span><b>w</b> why matched</span><span><b>c</b> create object</span><span><b>?</b> help</span><span id="g-pending-s" hidden><b>g</b> … d Domain · s Schema · c Command</span>
+  <span><b>/</b> edit query</span><span><b>m</b> map</span><span><b>space</b> accept</span><span><b>w</b> why matched</span><span><b>c</b> create object</span><span><b>?</b> help</span><span id="g-pending-s" hidden><b>g</b> … d Domain · s Schema · o Generate · c Command</span>
 </footer>
 
 </div>
@@ -166,6 +202,32 @@
       <input id="project-name" type="text" spellcheck="false" placeholder="checkout" pattern="[a-z0-9][a-z0-9._\-]{0,63}" required>
       <button type="submit" id="project-create" class="btn primary">Create</button>
     </div>
+  </form>
+  <section class="create" aria-labelledby="h-examples">
+    <div id="h-examples" class="muted">New from example (init --template): one click, under the name you give</div>
+    <ul id="example-list" class="list examples"></ul>
+    <div id="example-error" class="error-text" role="alert"></div>
+  </section>
+</dialog>
+
+<dialog id="export-dlg" aria-labelledby="export-title">
+  <div class="panel-head"><span class="grow" id="export-title">Export .zip</span></div>
+  <form id="export-form" class="fields">
+    <p class="muted" id="export-what">The project's files as a zip that opens unchanged in the CLI: domainforge.yaml, the glossary, the requirements, contexts/ and gen/.</p>
+    <div class="field check"><input type="checkbox" id="export-specs"><label for="export-specs">Generated specs only (gen/ and its manifest)</label></div>
+    <div id="export-error" class="error-text" role="alert"></div>
+    <div class="actions"><button type="button" class="btn" id="export-cancel">Cancel</button><button type="submit" class="btn primary" id="export-go">Export</button></div>
+  </form>
+</dialog>
+
+<dialog id="import-dlg" aria-labelledby="import-title">
+  <div class="panel-head"><span class="grow" id="import-title">Import into a new project</span></div>
+  <form id="import-form" class="fields" novalidate>
+    <p class="muted">A .zip of a project (Export .zip, or a zipped project folder) or one apply document (.yaml or .json). It becomes a new project in this browser; nothing existing is touched.</p>
+    <div class="field"><label for="import-file">File</label><input type="file" id="import-file" accept=".zip,.yaml,.yml,.json,application/zip" aria-describedby="import-error"></div>
+    <div class="field"><label for="import-name">Project name (lower case, digits, . _ -)</label><input type="text" id="import-name" spellcheck="false" autocomplete="off" pattern="[a-z0-9][a-z0-9._\-]{0,63}" aria-describedby="import-error"></div>
+    <div id="import-error" class="error-text" role="alert"></div>
+    <div class="actions"><button type="button" class="btn" id="import-cancel">Cancel</button><button type="submit" class="btn primary" id="import-go">Import</button></div>
   </form>
 </dialog>
 </body>

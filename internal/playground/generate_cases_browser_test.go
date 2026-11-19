@@ -1,0 +1,440 @@
+//go:build browser
+
+package playground
+
+// Generate's cases (W4): the stale-run refusal, the hand-edit confirm,
+// settings and targets with undo, the keys that wait for the run, the busy
+// matrix, the read-only tab, Domain's Trace into Preview, Lint's jump, a
+// phone, accessibility basics.
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// generated makes the checkout example, generates it with w and leaves
+// Generate settled on an up-to-date run.
+func (b tab) generated(name string) {
+	b.t.Helper()
+	b.example("commerce", name)
+	b.generateWS()
+	b.gkeys("1", "w")
+	poll[bool](b, `dfPage.generate.state.toast.startsWith("✓ Wrote")`, wait)
+	b.genSettled()
+	st := b.gen()
+	require.Equal(b.t, 0, st.Totals["new"]+st.Totals["changed"])
+}
+
+// The model or an output changed behind the page's back (here by another
+// tab writing the project's storage directly) between the dry run and w:
+// the write is refused, nothing is written, and the dry run runs again.
+func TestBrowser_GenerateStaleRunRefused(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("stale")
+	one.behind("object", "field", "add", "Ordering.Order", "note", "string")
+	one.ping()
+	one.generateWS()
+	before := one.gen()
+	require.Greater(t, before.Totals["changed"], 0)
+
+	two := s.tab(t, one.ctx)
+	files := one.files()
+	two.plant("stale", "glossary.yaml", []byte(files["glossary.yaml"]+"\n"))
+	runs := one.gen().Runs
+	one.gkeys("w")
+	poll[bool](one, `dfPage.generate.state.toast.includes("changed since that dry run")`, wait)
+	one.genSettled()
+	st := one.gen()
+	assert.Greater(t, st.Runs, runs, "the dry run ran again")
+	assert.NotEqual(t, before.Stamp, st.Stamp)
+	assert.Contains(t, eval[string](one, `[...document.querySelectorAll("#output .entry.action")].at(-1).textContent`), "changed since the dry run shown; nothing was written")
+	after := one.files()
+	assert.Equal(t, files["gen/openapi.yaml"], after["gen/openapi.yaml"], "nothing was written")
+
+	// Reviewed: w now writes.
+	one.gkeys("w")
+	poll[bool](one, `dfPage.generate.state.toast.startsWith("✓ Wrote")`, wait)
+	one.genSettled()
+	assert.NotEqual(t, files["gen/openapi.yaml"], one.files()["gen/openapi.yaml"])
+}
+
+// A generated file edited by hand: the run marks it, and w asks first,
+// listing it; Cancel writes nothing, Overwrite writes with --yes.
+func TestBrowser_GenerateHandEdited(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("edited")
+	orig := one.files()["gen/openapi.yaml"]
+	one.plant("edited", "gen/openapi.yaml", []byte(orig+"# mine\n"))
+	one.ping()
+	one.generateWS()
+	st := one.gen()
+	var edited []string
+	for _, f := range st.Files {
+		if f.Edited {
+			edited = append(edited, f.Path)
+		}
+	}
+	require.Equal(t, []string{"gen/openapi.yaml"}, edited)
+	assert.Contains(t, eval[string](one, `document.querySelector("#l-outputs [data-path='gen/openapi.yaml']").textContent`), "✎")
+
+	one.do(chromedp.KeyEvent("w"))
+	one.dialog("Overwrite hand edits?")
+	assert.Contains(t, eval[string](one, `document.querySelector("dialog[open]").textContent`), "gen/openapi.yaml")
+	assert.Equal(t, "cancel", eval[string](one, `document.activeElement.dataset.action`), "Cancel has the focus")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+	one.genSettled()
+	assert.Equal(t, orig+"# mine\n", one.files()["gen/openapi.yaml"], "Cancel writes nothing")
+
+	one.do(chromedp.KeyEvent("w"))
+	one.dialog("Overwrite hand edits?")
+	one.click(`dialog[open] [data-action=confirm]`)
+	poll[bool](one, `dfPage.generate.state.toast.startsWith("✓ Wrote")`, wait)
+	one.genSettled()
+	assert.Equal(t, "domainforge gen all --yes", one.lastLine())
+	assert.Equal(t, orig, one.files()["gen/openapi.yaml"])
+}
+
+// Targets and settings are ordinary writes: one op each, through the
+// gate, on the shared undo stack.
+func TestBrowser_GenerateSettingsAndUndo(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("settings")
+	yaml := one.files()["domainforge.yaml"]
+
+	// space in Targets disables the target under the cursor.
+	one.gkeys("1", "<")
+	require.Equal(t, "openapi", one.gen().Target, "targets in gen all's order")
+	one.gkeys(">")
+	require.Equal(t, "jsonschema", one.gen().Target)
+	one.gkeys(" ")
+	assert.Equal(t, "domainforge gen disable jsonschema", one.lastLine())
+	st := one.gen()
+	for _, f := range st.Files {
+		assert.NotContains(t, f.Path, "gen/schemas/", "a disabled target is not run")
+	}
+	assert.Contains(t, st.Lint, "gen.disabled")
+	assert.Equal(t, 1, st.Undo)
+	one.gkeys("u")
+	assert.Equal(t, yaml, one.files()["domainforge.yaml"], "undo puts the file back")
+	one.gkeys("U")
+	assert.Contains(t, one.files()["domainforge.yaml"], "enabled: false")
+	one.gkeys("u")
+
+	// The Settings tab shows [1]'s target; enter edits a choice, x unsets.
+	one.gkeys("<") // openapi
+	one.click("#g-tab-4")
+	one.genSettled()
+	st = one.gen()
+	require.Equal(t, "Settings", st.Tab)
+	require.Equal(t, "openapi", st.SetTarget)
+	keys := map[string]string{}
+	for _, r := range st.Settings {
+		keys[r.Key] = r.Value
+	}
+	require.Contains(t, keys, "transitions")
+	one.click(`#g-settings tr[data-key="transitions"]`)
+	one.genSettled()
+	require.Equal(t, "transitions", one.gen().SetKey)
+	other := "patch"
+	if keys["transitions"] == "patch" {
+		other = "actions"
+	}
+	one.do(chromedp.KeyEvent(kb.Enter))
+	one.dialog("Set openapi transitions")
+	one.fill(map[string]string{"value": other})
+	one.closed()
+	one.genSettled()
+	assert.Equal(t, "domainforge gen set openapi transitions "+other, one.lastLine())
+	assert.Contains(t, one.files()["domainforge.yaml"], "transitions: "+other)
+	st = one.gen()
+	assert.Greater(t, st.Totals["changed"], 0, "the run follows the setting")
+	one.gkeys("x")
+	assert.Equal(t, "domainforge gen unset openapi transitions", one.lastLine())
+	assert.NotContains(t, one.files()["domainforge.yaml"], "transitions:")
+	one.gkeys("u", "u")
+	assert.Equal(t, yaml, one.files()["domainforge.yaml"], "two undos: back where it was")
+	assert.Equal(t, 0, one.gen().Totals["changed"])
+}
+
+// The keys that act on the run wait for the current snapshot's: while
+// the dry run after a change is held, w, J, K, t and enter on a file are
+// ignored with a notice, and nothing is written.
+func TestBrowser_GenerateRunUpdating(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("updating")
+	one.behind("object", "field", "add", "Ordering.Order", "note", "string")
+	one.ping()
+	one.generateWS()
+	writes := one.actions()
+	// Hold the next dry run: a change behind the page's back, then a ping.
+	one.behind("object", "field", "add", "Ordering.Order", "memo", "string")
+	one.hold()
+	eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: {type: "status", files: "changed"}}); return true })()`)
+	// Let the snapshot through, keep the dry run.
+	poll[int](one, `window.__held.length >= 3 ? 1 : 0`, wait)
+	one.releaseWhere(`(m) => !(m.argv || []).includes("--dry-run")`)
+	poll[bool](one, `!dfPage.session.loading && dfPage.generate.state.running`, wait)
+	for _, k := range []string{"w", "J", "K", "t"} {
+		one.do(chromedp.KeyEvent(k))
+		assert.Contains(t, one.gen().Toast, "The run is updating", k)
+	}
+	one.do(chromedp.Focus(chromedp.ID("l-outputs")), chromedp.KeyEvent(kb.Enter))
+	assert.Contains(t, one.gen().Toast, "The run is updating")
+	assert.Equal(t, "outputs", one.gen().Focus, "enter did not open the file")
+	one.rawClick(`#l-outputs [data-path="gen/schemas/Order.json"]`)
+	assert.NotEqual(t, "gen/schemas/Order.json", one.gen().Sel, "a click on a stale row does nothing")
+	one.release()
+	one.genSettled()
+	assert.Equal(t, writes, one.actions(), "nothing was written")
+	assert.True(t, one.gen().Current)
+}
+
+type genCause struct {
+	name   string
+	writes int
+	prep   func(one tab)
+	start  func(one tab)
+}
+
+func genCauses() []genCause {
+	status := func(one tab, msg string) {
+		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
+		poll[bool](one, `dfPage.generate.state.hold > 0`, wait)
+	}
+	key := func(k string) func(tab) {
+		return func(one tab) {
+			one.press(k)
+			poll[bool](one, `dfPage.generate.state.writing`, wait)
+		}
+	}
+	cmd := func(line string) func(tab) {
+		return func(one tab) {
+			one.do(chromedp.SetValue(chromedp.ID("cmd"), line), chromedp.Click(chromedp.ID("run")))
+			poll[bool](one, `!!dfPage.running`, wait)
+			one.rawClick(`#ws-tab-generate`)
+			one.do(chromedp.Focus(chromedp.ID("l-targets")))
+		}
+	}
+	none := func(tab) {}
+	n := 0
+	pending := func(one tab) { // a model change, so w has something to write
+		n++
+		one.behind("object", "field", "add", "Ordering.Order", fmt.Sprintf("note%d", n), "string")
+		one.ping()
+		one.genSettled()
+	}
+	return []genCause{
+		{name: "write", writes: 1, prep: pending, start: key("w")},
+		{name: "toggle", writes: 1, prep: none, start: key(" ")},
+		{name: "undo", writes: 1, prep: func(one tab) { one.gkeys(" ") }, start: key("u")},
+		{name: "ping", prep: none, start: func(one tab) { status(one, `{files: "changed"}`) }},
+		{name: "lock", prep: none, start: func(one tab) { status(one, `{project: dfPage.project, writable: true, changed: true}`) }},
+		{name: "cmdwrite", prep: none, start: cmd("term add Zed")},
+		{name: "cmdread", prep: none, start: cmd("validate")},
+	}
+}
+
+type genTrigger struct {
+	name    string
+	counted bool
+	input   func(one tab)
+}
+
+func genTriggers() []genTrigger {
+	return []genTrigger{
+		{name: "write", counted: true, input: func(one tab) { one.press("w") }},
+		{name: "toggle", counted: true, input: func(one tab) { one.press(" ") }},
+		{name: "nav", counted: true, input: func(one tab) { one.press("k", "2") }},
+		{name: "dryrun", counted: true, input: func(one tab) { one.press("X") }},
+		{name: "click", counted: true, input: func(one tab) { one.rawClick(`#l-outputs [data-path="gen/.manifest"]`) }},
+		{name: "toolbar", input: func(one tab) {
+			require.True(one.t, eval[bool](one, `document.getElementById("gb-toggle").disabled`), "write buttons are disabled")
+			one.rawClick(`#gb-toggle`)
+		}},
+		{name: "palette", counted: true, input: func(one tab) {
+			one.do(chromedp.KeyEvent(":Disable"))
+			one.press(kb.Enter)
+		}},
+		{name: "gprefix", counted: true, input: func(one tab) { one.press("g", "d") }},
+	}
+}
+
+// Every way input reaches Generate, while it is busy for each reason, is
+// ignored and counted: no write, no move, no switch; once idle it works.
+func TestBrowser_GenerateBusyMatrix(t *testing.T) {
+	s := newSession(t)
+	for _, c := range genCauses() {
+		one := s.tab(t, nil)
+		one.generated("busy-" + c.name)
+		for _, tr := range genTriggers() {
+			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
+				one := tab{t: t, ctx: one.ctx}
+				one.gkeys("1", ">") // jsonschema: toggling it keeps gen/openapi.yaml
+				one.click(`#l-outputs [data-path="gen/openapi.yaml"]`)
+				one.gkeys("1")
+				c.prep(one)
+				require.Equal(t, "jsonschema", one.gen().Target)
+				require.Equal(t, "gen/openapi.yaml", one.gen().Sel)
+				before := one.actions()
+				one.hold()
+				c.start(one)
+				tr.input(one)
+				st := one.gen()
+				if tr.counted {
+					assert.Greater(t, st.Ignored, 0)
+					assert.Contains(t, st.Toast, fmt.Sprintf("Busy — input ignored (%d)", st.Ignored))
+				}
+				assert.False(t, one.dialogOpen(), "nothing opened")
+				one.release()
+				one.genSettled()
+				st = one.gen()
+				assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
+				assert.Equal(t, "jsonschema", st.Target, "the cursor did not move")
+				assert.Equal(t, "gen/openapi.yaml", st.Sel)
+				assert.Equal(t, "targets", st.Focus)
+				assert.Equal(t, "generate", eval[string](one, `dfPage.workspace`))
+				assert.NotContains(t, st.Toast, "input ignored", "the status clears when idle")
+				// Idle again: input works.
+				one.gkeys("k")
+				assert.Equal(t, "openapi", one.gen().Target)
+				// Leave jsonschema enabled for the next case.
+				if !st.Targets[1].Enabled {
+					one.gkeys(">", " ")
+				}
+			})
+		}
+	}
+}
+
+// A read-only tab has no dry run (the bridge refuses it without the
+// lock): the targets and settings show, the writes are refused, and the
+// workspace says why.
+func TestBrowser_GenerateReadOnlyTab(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("ro")
+	two := s.tab(t, one.ctx)
+	poll[bool](two, `dfPage.project === "ro" && !dfPage.writable && dfPage.busy === 0`, wait)
+	two.generateWS()
+	st := two.gen()
+	assert.Equal(t, 0, st.Runs, "no dry run in a read-only tab")
+	assert.Len(t, st.Targets, 2)
+	assert.Contains(t, eval[string](two, `document.getElementById("g-runmsg").textContent`), "Read-only")
+	files := two.files()
+	two.do(chromedp.KeyEvent("1"))
+	for _, k := range []string{" ", "w", "u"} {
+		two.do(chromedp.KeyEvent(k))
+		assert.Contains(t, two.gen().Toast, "Read-only", k)
+	}
+	assert.True(t, eval[bool](two, `document.getElementById("gb-toggle").disabled`))
+	assert.Equal(t, files, two.files(), "nothing written")
+	// Export works read-only.
+	dl := two.downloads()
+	assert.NotEmpty(t, two.export(dl, false))
+}
+
+// Domain's Trace tab opens a generated line in Generate's Preview (esc
+// comes back); Lint's finding jumps to its element in Domain.
+func TestBrowser_GenerateJumps(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("jumps")
+	one.domain()
+	one.click(`#l-contexts [data-name="Ordering"]`)
+	one.click(`#l-objects [data-name="Order"]`)
+	one.keys(kb.Enter)
+	for one.state().Tab != "Trace" {
+		one.keys("]")
+	}
+	poll[bool](one, `!!document.querySelector("#d-body [data-action=open-gen]")`, wait)
+	title := eval[string](one, `document.querySelector("#d-body [data-action=open-gen]").title`)
+	one.click(`#d-body [data-action=open-gen]`)
+	poll[bool](one, `dfPage.workspace === "generate"`, wait)
+	one.genSettled()
+	st := one.gen()
+	assert.Equal(t, "Preview", st.Tab)
+	assert.Equal(t, "main", st.Focus)
+	assert.True(t, strings.HasSuffix(title, st.Sel+":"+fmt.Sprint(st.Line)), "%s vs %s:%d", title, st.Sel, st.Line)
+	one.do(chromedp.KeyEvent(kb.Escape), chromedp.KeyEvent(kb.Escape))
+	poll[bool](one, `dfPage.workspace === "domain"`, wait)
+
+	// An error blocks w and is Lint's first finding; enter there jumps.
+	one.behind("object", "field", "add", "Ordering.Customer", "bad", "NoSuchType")
+	one.ping()
+	one.generateWS()
+	one.gkeys("1", "w")
+	assert.Contains(t, one.gen().Toast, "Write is off: 1 error")
+	one.gkeys("!")
+	st = one.gen()
+	require.Equal(t, "Lint", st.Tab)
+	require.NotEmpty(t, st.Lint)
+	require.Equal(t, "gen.blocked", st.Lint[0])
+	one.click(`#g-lint li:first-child button`)
+	poll[bool](one, `dfPage.workspace === "domain"`, wait)
+	one.idle()
+	assert.Equal(t, "Ordering.Customer.bad", one.state().Ref)
+	for i := 0; i < 3 && eval[string](one, `dfPage.workspace`) != "generate"; i++ {
+		one.keys(kb.Escape)
+	}
+	assert.Equal(t, "generate", eval[string](one, `dfPage.workspace`), "esc goes back to Generate")
+}
+
+// A phone: no sideways scroll; accessibility basics: every control in
+// Generate and the new dialogs is labelled and at least 44 px, the tabs
+// and the lines say what is selected.
+func TestBrowser_GeneratePhoneAndA11y(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("a11y")
+	one.selectOutput("gen/openapi.yaml")
+	one.gkeys("l")
+	check := func(scope string) {
+		bad := eval[[]string](one, `(() => {
+			const out = [];
+			for (const el of document.querySelectorAll(`+"`"+scope+` button, `+scope+` input, `+scope+` [role=tab], `+scope+` [role=listbox]`+"`"+`)) {
+				if (el.offsetParent === null) continue;
+				const name = el.getAttribute("aria-label") || (el.labels && el.labels.length ? el.labels[0].textContent : "") || el.textContent || el.getAttribute("aria-labelledby") || el.title;
+				if (!String(name).trim()) out.push("unlabelled " + el.outerHTML.slice(0, 80));
+				const r = el.getBoundingClientRect();
+				if (el.tagName === "BUTTON" && !el.closest(".more") && (r.height < 44 || r.width < 44)) out.push("small " + el.outerHTML.slice(0, 80) + " " + r.width + "x" + r.height);
+			}
+			return out;
+		})()`)
+		assert.Empty(t, bad, scope)
+	}
+	check("#ws-generate")
+	assert.Equal(t, "true", eval[string](one, `document.querySelector("#g-tabs [aria-selected=true]") ? "true" : ""`))
+	assert.Equal(t, "gl-0", eval[string](one, `document.getElementById("g-lines").getAttribute("aria-activedescendant")`))
+	one.click("#import-button")
+	one.dialog("Import")
+	check("#import-dlg")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+	one.click("#export-button")
+	one.dialog("Export")
+	check("#export-dlg")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+	one.click("#project-button")
+	one.dialog("Projects")
+	check("#example-list")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+
+	require.NoError(t, chromedp.Do(one.ctx, chromedp.EmulateViewport(390, 844)))
+	one.generateWS()
+	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), 390, "no sideways scroll on a phone")
+	one.click("#g-tab-1")
+	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), 390, "nor with the diff shown")
+}

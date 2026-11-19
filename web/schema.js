@@ -1170,7 +1170,7 @@ export function createSchema(ctx, P) {
     ["enter space l", "open the result in the main pane"], ["esc h", "back to the results; esc there returns to Domain when it sent you"],
     ["[ ]", "previous, next tab"], ["m", "map: the object to the type, or (Properties) the checked rows"], ["space", "Properties: check or uncheck the row"],
     ["a", "accept all suggestions scoring 0.60 or more"], ["w", "why matched: keyword terms, ranks, the closest sentence"], ["c", "create an object from the type (in Domain)"],
-    ["u U", "undo, redo (one history with Domain)"], [":", "command palette"], ["g d  g s  g c", "Domain, Schema, Command"], ["?", "this help"],
+    ["u U", "undo, redo (one history with Domain)"], [":", "command palette"], ["g d  g s  g o  g c", "Domain, Schema, Generate, Command"], ["?", "this help"],
     ["query", "plain text is the mode's; type: prop: k: s: sub:Type p: narrow it"],
   ];
 

@@ -72,6 +72,7 @@ const engine = (async () => {
     engine: "ready",
     load_ms: Math.round(performance.now() - t0),
     limits: { files: self.domainforge.maxFiles, bytes: self.domainforge.maxDocumentBytes },
+    templates: JSON.parse(self.domainforge.templates || "[]"),
   }));
   return self.domainforge;
 })();
@@ -149,16 +150,23 @@ async function open(name) {
   if (state.project === name) return status();
   close();
   const release = await take(name);
+  adopt(name, release);
+  if (release) await sweep(name);
+  return status();
+}
+
+// adopt makes name the open project, with its lock when release is given
+// (else read-only, waiting for the lock).
+function adopt(name, release) {
+  close();
   state.project = name;
   listen(name);
   if (release) {
     state.writable = true;
     state.release = release;
-    await sweep(name);
   } else {
     state.waiting = wait(name);
   }
-  return status();
 }
 
 const handlers = {
@@ -184,9 +192,90 @@ const handlers = {
       files: msg.files ?? state.attached,
       stdin: typeof msg.stdin === "string" ? msg.stdin : "",
       inproc: !!msg.inproc,
+      stamp: !!msg.stamp,
+      guard: typeof msg.guard === "string" ? msg.guard : "",
     }), dead]);
     if (res.wrote && state.channel && state.project === project) state.channel.postMessage({ wrote: true });
-    return { argv, line: df.line(argv), exit: res.exit, stdout: res.stdout, stderr: res.stderr, inproc: res.inproc, wrote: !!res.wrote };
+    return { argv, line: df.line(argv), exit: res.exit, stdout: res.stdout, stderr: res.stderr, inproc: res.inproc, wrote: !!res.wrote, stamp: res.stamp };
+  },
+
+  // export zips the open project (Export .zip): {ok, data (bytes), files,
+  // name}. specsOnly: the generated files and gen/.manifest only.
+  async export(msg) {
+    if (!state.project) throw new Error("no project is open (pick or create one)");
+    const df = await Promise.race([engine, dead]);
+    const res = await Promise.race([df.exportZip({ project: self.dfProjects.dir(state.project), specsOnly: !!msg.specsOnly }), dead]);
+    if (!res.ok) return { ok: false, code: res.code || "", error: res.error };
+    return { ok: true, data: res.data, files: res.files, name: state.project };
+  },
+
+  // import makes a new project from a zip (kind "zip", data: bytes) or an
+  // apply document (kind "document", data: text, filename): the archive is
+  // checked first (every cap, before anything is written); then the
+  // project's lock is taken before it is looked for, so the rollback (any
+  // failure removes the project it made) never removes another tab's.
+  async import(msg) {
+    const name = String(msg.project ?? "");
+    if (!self.dfProjects.valid(name)) throw new Error("a project name is lower case letters, digits and . _ -, up to 64 characters");
+    const df = await Promise.race([engine, dead]);
+    const zip = msg.kind === "zip";
+    let bytes = null;
+    if (zip) {
+      bytes = msg.data instanceof Uint8Array ? msg.data : new Uint8Array(msg.data || new ArrayBuffer(0));
+      const chk = await Promise.race([df.checkZip(bytes), dead]);
+      if (!chk.ok) return { ok: false, code: chk.code || "", error: chk.error };
+    } else if (typeof msg.data !== "string") {
+      throw new Error("an apply document is text");
+    }
+    const release = await take(name);
+    if (!release) throw new Error("project " + name + " is open in another tab");
+    if (await self.dfProjects.exists(name)) {
+      release();
+      throw new Error("project " + name + " exists already: choose another name");
+    }
+    // The open project stays open until the import succeeded: the new one
+    // is written through its own directory under the lock taken here, and
+    // adopted only then.
+    let ok = false;
+    try {
+      await self.dfProjects.create(name);
+      const dir = self.dfProjects.dir(name);
+      const runs = [];
+      let fail = null;
+      let done = null;
+      try {
+        if (zip) {
+          const res = await Promise.race([df.importZip(bytes, { project: dir }), dead]);
+          if (!res.ok) fail = { code: res.code || "", error: res.error };
+          else done = { files: res.files, skipped: res.skipped, wrapper: res.wrapper };
+        } else {
+          const file = String(msg.filename || "document.yaml").slice(0, 200);
+          const opts = { project: dir, writable: true, api: API, files: {}, stdin: "", inproc: false };
+          for (const argv of [["init", name], ["apply", "-f", file]]) {
+            const res = await Promise.race([df.run(argv, { ...opts, files: argv[0] === "apply" ? { [file]: msg.data } : {} }), dead]);
+            runs.push({ argv, line: df.line(argv), exit: res.exit, stdout: res.stdout, stderr: res.stderr });
+            if (res.exit !== 0) {
+              fail = { code: "", error: (res.stderr || res.stdout || "").trim() || df.line(argv) + " failed" };
+              break;
+            }
+          }
+          if (!fail) done = { files: 0, skipped: [] };
+        }
+      } catch (e) {
+        fail = { code: "", error: String((e && e.message) || e) };
+      }
+      if (done) {
+        adopt(name, release);
+        ok = true;
+        return { ok: true, ...done, runs, ...status() };
+      }
+      // All or nothing: the project this request made goes (under its
+      // lock, which is let go after); the open project stays as it was.
+      try { await self.dfProjects.remove(name); } catch { /* an empty directory at worst */ }
+      return { ok: false, ...fail, runs, ...status() };
+    } finally {
+      if (!ok) release();
+    }
   },
 
   // attach keeps the page's attached files for every later run (sent once,
@@ -283,7 +372,12 @@ self.onmessage = (e) => {
       return handler(msg).finally(() => { state.running = 0; });
     })
     .then(
-      (reply) => { if (reply) postMessage({ id: msg.id, ...reply }); },
+      (reply) => {
+        if (!reply) return;
+        // An export's bytes move to the page rather than being copied.
+        if (reply.data instanceof Uint8Array) postMessage({ id: msg.id, ...reply }, [reply.data.buffer]);
+        else postMessage({ id: msg.id, ...reply });
+      },
       (err) => postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) }),
     );
 };

@@ -8,7 +8,9 @@ import { Bridge } from "./bridge.js";
 import { createSession } from "./session.js";
 import { createDomain } from "./domain.js";
 import { createSchema } from "./schema.js";
+import { createGenerate } from "./generate.js";
 import { anyOpen } from "./forms.js";
+import { oneLine } from "./dom.js";
 
 const $ = (id) => document.getElementById(id);
 const bridge = new Bridge("worker.js");
@@ -27,6 +29,9 @@ const page = {
   counts: 0, // snapshot loads (each runs validate for the counts; the exit test checks when)
   workspace: "command",
   limits: { files: 16, bytes: 16 << 20 }, // the bridge's, from the engine
+  templates: [], // init --template's, from the engine
+  lastExport: null, // {name, files, size, url}: the last zip handed to the browser (the exit test)
+  lastImport: null, // the last import's reply
 };
 // send is the worker protocol itself, for the exit test and the console.
 page.send = (type, payload) => bridge.send(type, payload);
@@ -74,6 +79,10 @@ function showStatus(s) {
   if (s.engine === "ready") {
     page.ready = true;
     if (s.limits) page.limits = s.limits;
+    if (Array.isArray(s.templates)) {
+      page.templates = s.templates.filter((t) => t && t.name !== "blank");
+      renderExamples();
+    }
     $("engine").textContent = "engine ready · " + s.load_ms + " ms";
   }
   if (s.project !== undefined) {
@@ -211,7 +220,7 @@ function log(e) {
   out.scrollTop = out.scrollHeight;
 }
 
-const WORKSPACES = ["domain", "schema", "command"];
+const WORKSPACES = ["domain", "schema", "generate", "command"];
 
 // backWS is the workspace a jump came from (Schema's c, Domain's s):
 // esc there goes back; any other switch forgets it.
@@ -237,9 +246,11 @@ function switchTo(ws, back = "") {
   // Toasts go to the workspace on screen; Command keeps the last one.
   if (ws === "domain") session.activate(domain.view);
   else if (ws === "schema") session.activate(schema.view);
+  else if (ws === "generate") session.activate(generate.view);
   if (was === "schema" && ws !== "schema") schema.left();
   if (ws === "domain") domain.render();
   if (ws === "schema") schema.shown();
+  if (ws === "generate") generate.shown();
 }
 
 // goBack returns to the workspace a jump came from.
@@ -248,6 +259,7 @@ function goBack() {
   if (!to) return false;
   switchTo(to);
   if (to === "schema") schema.focus();
+  if (to === "generate") generate.focus();
   return true;
 }
 
@@ -275,6 +287,11 @@ const domain = createDomain({
   runLine: (line) => {
     switchTo("command");
     run(line);
+  },
+  // Trace: a generated line in Generate's Preview; esc there comes back.
+  openGenerate: (path, line) => {
+    switchTo("generate", "domain");
+    generate.openAt(path, line);
   },
   // s: Schema for this object; esc there comes back.
   openSchema: (co) => {
@@ -304,6 +321,21 @@ const schema = createSchema({
   },
 }, session);
 page.schema = schema;
+
+const generate = createGenerate({
+  bridge,
+  page,
+  say,
+  switchTo,
+  // jump: Trace's source or Lint's finding in Domain; esc there comes back.
+  jump: (p) => {
+    if (!domain.locate(p)) return false;
+    switchTo("domain", "generate");
+    domain.jump(p);
+    return true;
+  },
+}, session);
+page.generate = generate;
 session.activate(domain.view);
 
 // Cancel stops the command in flight (or drops it if it has not started):
@@ -382,17 +414,219 @@ async function removeProject(name) {
   await refreshCounts();
 }
 
-async function createProject(name) {
+// switching: Import and New from example open another project; a write
+// or reload in flight would land on the old one, so they wait for idle.
+function switching() {
+  if (!session.busy()) return "";
+  return "Busy: a write is in flight; try again when it lands";
+}
+
+async function createProject(name, template = "") {
+  const why = switching();
+  if (why) {
+    notice(why);
+    return why;
+  }
   const res = await bridge.send("create", { project: name });
   if (!res.ok) {
     notice(res.error);
-    return;
+    return res.error;
   }
   showStatus(res);
   $("projects").close();
   await loadProjects();
-  await run("init " + name);
+  await run("init " + quote(name) + (template ? " --template " + quote(template) : ""));
+  return "";
 }
+
+// The examples: init's templates, each with a name to give it.
+const EXAMPLE_NAMES = new Map([["commerce", "checkout"], ["booking", "booking"], ["crud", "catalog"], ["event-sourced", "accounts"]]);
+function renderExamples() {
+  const ul = $("example-list");
+  ul.replaceChildren();
+  for (const t of page.templates) {
+    const li = document.createElement("li");
+    li.dataset.template = t.name;
+    const label = document.createElement("label");
+    label.className = "grow";
+    label.htmlFor = "example-" + t.name;
+    const strong = document.createElement("strong");
+    strong.textContent = t.title || t.name;
+    const sum = document.createElement("span");
+    sum.className = "dim";
+    sum.textContent = " · " + (t.summary || "");
+    label.append(strong, sum);
+    const input = document.createElement("input");
+    input.type = "text";
+    input.id = "example-" + t.name;
+    input.className = "example-name";
+    input.spellcheck = false;
+    input.autocomplete = "off";
+    input.value = EXAMPLE_NAMES.get(t.name) || t.name;
+    input.setAttribute("aria-label", "Project name for " + (t.title || t.name));
+    input.setAttribute("aria-describedby", "example-error");
+    const btn = document.createElement("button");
+    btn.type = "button";
+    btn.className = "btn small";
+    btn.textContent = "Create";
+    btn.dataset.action = "example";
+    btn.setAttribute("aria-label", "Create " + (t.title || t.name) + " as the name given");
+    btn.onclick = async () => {
+      const name = input.value.trim();
+      $("example-error").textContent = "";
+      if (page.projects.includes(name)) {
+        $("example-error").textContent = "Project " + name + " exists already: choose another name.";
+        input.focus();
+        return;
+      }
+      const err = await createProject(name, t.name);
+      if (err) $("example-error").textContent = err;
+    };
+    li.append(label, input, btn);
+    ul.append(li);
+  }
+}
+
+// ---- Export .zip and Import -------------------------------------------------
+
+// download hands bytes to the browser as a file, through a Blob URL.
+function download(name, bytes) {
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/zip" }));
+  const a = document.createElement("a");
+  a.href = url;
+  a.download = name;
+  a.hidden = true;
+  document.body.append(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 60000);
+  return url;
+}
+
+$("export-button").addEventListener("click", () => {
+  if (!page.project) {
+    notice("Open a project to export it.");
+    return;
+  }
+  $("export-error").textContent = "";
+  $("export-title").textContent = "Export " + page.project + ".zip";
+  $("export-dlg").showModal();
+  $("export-go").focus();
+});
+$("export-cancel").addEventListener("click", () => $("export-dlg").close());
+$("export-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const go = $("export-go");
+  if (go.disabled) return;
+  go.disabled = true;
+  try {
+    const specs = $("export-specs").checked;
+    const res = await bridge.send("export", { specsOnly: specs });
+    if (!res.ok) {
+      $("export-error").textContent = res.error || "the export failed";
+      return;
+    }
+    const name = res.name + (specs ? "-specs" : "") + ".zip";
+    const bytes = res.data;
+    const url = download(name, bytes);
+    page.lastExport = { name, files: res.files, size: bytes.byteLength, url };
+    $("export-dlg").close();
+    const text = "Exported " + name + ": " + res.files.length + " file" + (res.files.length === 1 ? "" : "s") + ", " + bytes.byteLength + " bytes";
+    log({ shown: "(export " + name + ")", exit: 0, summary: text });
+    say(text);
+    session.toast(text);
+  } finally {
+    go.disabled = false;
+  }
+});
+
+// nameFrom is a project name from a file name: lower case, the allowed
+// characters, at most 64.
+function nameFrom(file) {
+  const base = String(file || "").replace(/\.(zip|ya?ml|json)$/i, "").replace(/-specs$/, "");
+  const n = base.toLowerCase().replace(/[^a-z0-9._-]+/g, "-").replace(/^[^a-z0-9]+/, "").slice(0, 64);
+  return n || "imported";
+}
+
+$("import-button").addEventListener("click", () => {
+  const why = switching();
+  if (why) {
+    notice(why);
+    return;
+  }
+  $("import-error").textContent = "";
+  $("import-file").value = "";
+  $("import-name").value = "";
+  $("import-dlg").showModal();
+  $("import-file").focus();
+});
+$("import-cancel").addEventListener("click", () => $("import-dlg").close());
+$("import-file").addEventListener("change", () => {
+  const f = $("import-file").files[0];
+  if (f && !$("import-name").value) $("import-name").value = nameFrom(f.name);
+});
+$("import-form").addEventListener("submit", async (ev) => {
+  ev.preventDefault();
+  const go = $("import-go");
+  if (go.disabled) return;
+  const err = (t) => { $("import-error").textContent = t; };
+  err("");
+  const f = $("import-file").files[0];
+  const name = $("import-name").value.trim();
+  if (!f) return err("Choose a .zip or an apply document first.");
+  if (!/^[a-z0-9][a-z0-9._-]{0,63}$/.test(name)) return err("A project name is lower case letters, digits and . _ -, up to 64 characters.");
+  if (page.projects.includes(name)) return err("Project " + name + " exists already: choose another name.");
+  const why = switching();
+  if (why) return err(why);
+  go.disabled = true;
+  page.busy++;
+  try {
+    const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
+    const zip = head[0] === 0x50 && head[1] === 0x4b; // PK
+    let res;
+    if (zip) {
+      // The archive's own cap is checked in Go before it is parsed; a file
+      // far over it is not even read here.
+      if (f.size > 300 * (1 << 20)) return err(f.name + " is over 256 MiB, the most an import reads.");
+      res = await bridge.send("import", { project: name, kind: "zip", data: await f.arrayBuffer() });
+    } else {
+      if (f.size > page.limits.bytes) return err(f.name + " is over " + Math.floor(page.limits.bytes / (1 << 20)) + " MiB, the most an apply document holds.");
+      res = await bridge.send("import", { project: name, kind: "document", data: await f.text(), filename: f.name });
+    }
+    page.lastImport = res;
+    for (const r of res.runs || []) {
+      const e = { line: r.line, shown: r.line, argv: r.argv, exit: r.exit, stdout: r.stdout, stderr: r.stderr, wrote: true };
+      page.entries.push(e);
+      entry(e);
+    }
+    if (!res.ok) {
+      err(oneLine((res.code ? res.code + ": " : "") + (res.error || "the import failed"), 1000) + " Nothing was imported.");
+      return null;
+    }
+    showStatus(res);
+    $("import-dlg").close();
+    const skipped = res.skipped || [];
+    const text = zip
+      ? "Imported " + res.files + " file" + (res.files === 1 ? "" : "s") + " into " + name + (skipped.length ? "; skipped " + skipped.length + ": " + skipped.slice(0, 5).map((x) => x.path + " (" + x.why + ")").join(", ") + (skipped.length > 5 ? ", …" : "") : "")
+      : "Imported " + f.name + " into " + name + " (init, then apply -f)";
+    await loadProjects();
+    await refreshCounts();
+    // It opens and validates: its problems are shown (the counts, and
+    // here), never a reason to undo the import.
+    const ps = (session.S.snap && session.S.snap.problems) || [];
+    const nErr = ps.filter((p) => p.severity === "error").length;
+    const nWarn = ps.filter((p) => p.severity === "warning").length;
+    const full = text + " · validate: " + nErr + " error" + (nErr === 1 ? "" : "s") + ", " + nWarn + " warning" + (nWarn === 1 ? "" : "s") + (nErr + nWarn ? " (⚠ ✖ in the header list them)" : "");
+    // Names from the archive are shown escaped, as rows show model text.
+    log({ shown: oneLine("(import " + f.name + " → " + name + ")"), exit: 0, summary: oneLine(full, 2000) });
+    say(full);
+    session.toast(full);
+    return null;
+  } finally {
+    go.disabled = false;
+    page.busy--;
+  }
+});
 
 $("cmd-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -438,6 +672,7 @@ function gDone() {
   clearTimeout(gTimer);
   $("g-pending").hidden = true;
   $("g-pending-s").hidden = true;
+  $("g-pending-o").hidden = true;
 }
 
 // NOT_TEXT are the input types whose keys are the workspace's: a checkbox
@@ -449,6 +684,7 @@ const NOT_TEXT = new Set(["checkbox"]);
 function current() {
   if (page.workspace === "domain") return domain;
   if (page.workspace === "schema") return schema;
+  if (page.workspace === "generate") return generate;
   return null;
 }
 // swallow is the key the workspace just acted on: the keypress that may
@@ -503,6 +739,9 @@ function dispatch(ev) {
     else if (ev.key === "s") {
       switchTo("schema");
       schema.focus();
+    } else if (ev.key === "o") {
+      switchTo("generate");
+      generate.focus();
     } else if (ev.key === "c") switchTo("command");
     else if (ev.key !== "Escape") say("g " + ev.key + ": that workspace arrives in a later slice");
     return true;
@@ -511,7 +750,7 @@ function dispatch(ev) {
     gPending = true;
     clearTimeout(gTimer);
     gTimer = setTimeout(gDone, 1500);
-    for (const id of ["g-pending", "g-pending-s"]) $(id).hidden = page.workspace === "command";
+    for (const id of ["g-pending", "g-pending-s", "g-pending-o"]) $(id).hidden = page.workspace === "command";
     return true;
   }
   const ws = current();

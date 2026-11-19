@@ -581,7 +581,8 @@ order) with exit 4 and `run.cancelled` and never runs, and any other target
 is a no-op (`cancelled: false`). A run cancelled while it ran ends
 `run.cancelled` (exit 4, message `cancelled`), never 70.
 Messages without an `id` are status pushes `{type: "status", project,
-writable, engine?, load_ms?, limits?: {files, bytes}, error?, fatal?,
+writable, engine?, load_ms?, limits?: {files, bytes}, templates?: [{name,
+title, summary, contains}], error?, fatal?,
 changed?, files?: "changed", removed?, notice?}`: `changed` when the lock
 came to this tab, `files: "changed"` when the tab holding the project's
 lock wrote (a `BroadcastChannel` per project), `removed` (with `notice`)
@@ -592,7 +593,7 @@ error}` and the page offers a reload.
 
 | type | request | reply |
 |---|---|---|
-| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?` | `{argv, line, exit, stdout, stderr, wrote, inproc?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files |
+| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?`; `stamp?`; `guard?` | `{argv, line, exit, stdout, stderr, wrote, inproc?, stamp?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files, `stamp` (with `stamp: true`) the fingerprint of the project's files as the command loaded them |
 | `cancel` | `target`: a run's id | `{ok, cancelled}` at once |
 | `attach` | `files: {path: content}` | `{ok, files: n}`: the files every later run's file flags read (a run's own `files` replace them) |
 | `list` | | `{ok, projects: [names], project, writable}` |
@@ -602,8 +603,58 @@ error}` and the page offers a reload.
 | `remove` | `project` | `{ok, ...}`; refused while another tab holds the project |
 | `files` | | `{ok, files: {path: text}}`: the open project's files, without `model.WriteTemp`'s temp files |
 | `status` | | `{ok, project, writable}` |
+| `export` | `specsOnly?` | `{ok, data: Uint8Array, files: [paths], name}`: the open project as a zip (read-only tabs too) |
+| `import` | `project`, `kind: "zip"` with `data` (the archive's bytes), or `kind: "document"` with `data` (text) and `filename` | `{ok, files: n, skipped: [{path, why}], wrapper, runs: [{argv, line, exit, stdout, stderr}], project, writable}`; a refusal is `{ok: false, code, error, runs}` |
 
-A failed non-`run` request is `{id, ok: false, error}`. `stdout` and
+A failed non-`run` request is `{id, ok: false, error}`.
+
+`stamp` and `guard` keep a write to what the page showed (Generate's `w`
+after its dry run): a run with `stamp: true` replies with the fingerprint
+of the project's files at its first load (`bundle.Fingerprint`: every file
+but `model.WriteTemp`'s temp files, path, size and bytes, in path order),
+and a run with `guard: STAMP` is refused before it does anything when the
+files' fingerprint at its first load differs: `gen.changed_since_dry_run`
+(exit 5, `the model or the generated files changed since the dry run
+shown; nothing was written: review the new dry run, then write`), in the
+envelope with `--json`. The fingerprint is taken in the same run as the
+write (the worker runs one request at a time), so nothing of this tab's
+can slip between the check and the write.
+
+`export` zips the open project (`internal/bundle`): `domainforge.yaml`, the
+glossary, the requirements, everything under `contexts/` and `gen/`, and
+the generated files `gen/.manifest` lists anywhere else; never a temp file.
+`specsOnly` keeps the files the manifest lists and the manifest. The zip is
+deterministic: entries in path order at the top (no wrapper folder, no
+directory entries), deflated, mode 0644, modified 1980-01-01 00:00 UTC, so
+the same files give the same bytes, and export, import, export gives them
+back.
+
+`import` makes a new project (never an existing one: `exists already`).
+A zip is checked whole before anything is written, and refused (exit 2
+codes, `{ok: false, code, error}`, nothing created):
+
+| code | when |
+|---|---|
+| `import.not_zip` | not a zip, a corrupt entry, or the central directory is not where the end record says |
+| `import.too_large` | the archive over 272 MiB; over 10 000 entries (counted from the central directory before it is parsed); an entry over 16 MiB declared or read (each read through a LimitReader); all entries over 256 MiB; a path over 32 directories deep; the project over 10 000 files and directories |
+| `import.bad_path` | a name that is empty, over 1 024 bytes, not UTF-8, with a control character (C0, DEL, C1, NUL), a backslash, a leading `/`, a drive letter, or an empty, `.` or `..` segment |
+| `import.bad_entry` | a symbolic link, device, pipe or other non-regular entry, an encrypted entry, a method other than stored or deflated, a directory entry with content, an entry holding other than it declares |
+| `import.duplicate` | two entries naming one path ignoring case, or a file that is also a directory |
+| `import.not_project` | no `domainforge.yaml` at the top, or in the one folder at the top |
+| `import.write_failed` | a write failed (exit 4); every file the import created is removed |
+
+Skipped, and listed in `skipped` (not refusals): macOS metadata
+(`__MACOSX/`, `.DS_Store`), temp files, anything outside the layout
+(`domainforge.yaml`, `glossary.yaml`, `requirements.yaml`, `contexts/**`,
+`gen/**`), and directory entries no imported file is under (a directory is
+never made on its own). A single folder at the top that holds
+`domainforge.yaml` is a wrapper and is stripped (`wrapper`). Files are
+written with exclusive creates, as they are (no load and save: copied
+identities are left for the identity rules, like a copied file on disk).
+The worker takes the new project's lock before it looks for the name, and
+any failure after it made the directory removes the project. A `document`
+is `init PROJECT` then `apply -f FILENAME` with it (the runs are in
+`runs`); a run that fails removes the project too. `stdout` and
 `stderr` are byte for byte the terminal's; with `--json` stdout is the
 envelope. A file flag (`apply -f NAME`) reads `files[NAME]` and `-f -`
 reads `stdin`; a missing name is `file.not_found` (exit 3), content over

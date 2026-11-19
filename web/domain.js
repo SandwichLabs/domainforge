@@ -705,8 +705,15 @@ export function createDomain(ctx, P) {
         if (!dd.data) return h("p", { class: "error-text" }, problemText(dd.problems) || dd.error);
         const locs = dd.data.locations || [];
         if (!locs.length) return h("p", { class: "muted" }, "It generates no spec lines (is a target enabled?).");
+        // A location opens Generate's Preview at its first line (esc
+        // there comes back).
+        const open = (l) => {
+          const b = h("button", { type: "button", class: "btn plain small", "data-action": "open-gen", title: "Open in Generate: " + oneLine(l.file) + ":" + l.from }, cell(l.file));
+          b.onclick = () => ctx.openGenerate(l.file, l.from);
+          return b;
+        };
         return h("table", { class: "grid" }, h("thead", {}, h("tr", {}, ["File", "Lines", "From", "Text"].map((s) => h("th", {}, s)))),
-          h("tbody", {}, locs.slice(0, 300).map((l) => h("tr", {}, h("td", {}, cell(l.file)), h("td", {}, l.from + "–" + l.to), h("td", {}, cell(l.label, "", 80)), h("td", { class: "mono" }, cell(l.text, "", 120))))));
+          h("tbody", {}, locs.slice(0, 300).map((l) => h("tr", {}, h("td", {}, open(l)), h("td", {}, l.from + "–" + l.to), h("td", {}, cell(l.label, "", 80)), h("td", { class: "mono" }, cell(l.text, "", 120))))));
       }
     }
     return null;
@@ -1290,7 +1297,7 @@ export function createDomain(ctx, P) {
     ["1 2 3 4", "focus Contexts, Objects, Language, Requirements"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "drill into the details"], ["esc h", "back to the list; esc clears a filter"],
     ["[ ]", "previous, next tab"], ["n", "new (in Fields: a field)"], ["e", "edit"], ["r", "rename (references follow)"], ["d", "delete (asks first)"],
     ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["space", "Fields: toggle Req"], ["J K", "Fields: move the field down, up"],
-    ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], ["g d  g s  g c", "Domain, Schema, Command"], ["esc", "back to Schema, when it sent you here"], ["?", "this help"],
+    ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], ["g d  g s  g o  g c", "Domain, Schema, Generate, Command"], ["esc", "back to Schema or Generate, when it sent you here"], ["?", "this help"],
   ];
 
   function openHelp() {
@@ -1652,6 +1659,14 @@ export function createDomain(ctx, P) {
       return (at.ctx ? at.ctx.name + "." : "") + at.sel.name + (at.field ? "." + at.field.name : "");
     },
     openProblems,
+    // jump goes to a problem's (or a trace source's) element, by the same
+    // locate as the problems list; false when it names none Domain shows.
+    jump(p) {
+      const at = locate(p);
+      if (!at) return false;
+      jumpTo(at);
+      return true;
+    },
     get state() {
       const t = target();
       return {

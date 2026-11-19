@@ -300,7 +300,8 @@ export function createSession(ctx) {
   // write runs one operation (argv without --json) and, when it wrote,
   // reloads the snapshot before it returns. opts: label (shown after the
   // line), stdin, noUndo, dryRun (a removal's dry run: no reload, no log),
-  // chained (the next write of a chain).
+  // chained (the next write of a chain), guard (the stamp of the files the
+  // write must still find).
   async function write(argv, opts = {}) {
     const why = gate(!!opts.chained);
     if (why) {
@@ -317,6 +318,9 @@ export function createSession(ctx) {
       // from the line shown.
       const req = { argv: ["--json", ...argv], inproc: !opts.dryRun && !opts.noUndo, files: {} };
       if (opts.stdin !== undefined) req.stdin = opts.stdin;
+      // guard: the stamp the files must still have (Generate's w after its
+      // dry run): the bridge refuses the write otherwise.
+      if (typeof opts.guard === "string") req.guard = opts.guard;
       const res = await bridge.send("run", req);
       if (res.ok === false) {
         toast("The engine failed: " + oneLine(res.error));
