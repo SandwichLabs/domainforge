@@ -1236,8 +1236,12 @@ run does, and more strictly: a choice from its list; `true` or `false`
 for a yes/no, written as a YAML boolean (only a yes/no is: text that
 reads `true` is written as a string); an http(s) URL with no spaces for
 `server` and `base_uri`; text as the setting says; at most 1 KiB, never
-empty, no control characters, byte order mark (U+FEFF) or bidirectional
-controls (U+202A–U+202E, U+2066–U+2069). An output is a path inside the
+empty, no control characters or Unicode format characters (Cf: a byte
+order mark, bidirectional controls, zero-width characters, the soft
+hyphen). Messages repeat at most 64 bytes of a value. A target's
+`settings:` may hold at most 64 keys: more is one `gen.bad_config`
+problem, and `gen settings` lists the first 64 keys the target does not
+have, naming its own settings once, in the target's `problem`. An output is a path inside the
 project: at most 1 KiB (768 bytes for a directory, so a file in it fits
 1 KiB too), each name at most 255 bytes and none starting or
 ending with a space, not a model file, nor inside one
@@ -1339,9 +1343,12 @@ knows which files are its own:
   listed file outside where its target writes now (its output file, or a
   `.json` file directly in its output directory): after an output moves
   (`gen set <target> output …`), or a one-off `--output`, the old file
-  stays, still listed, and every run of that target lists it as `stale`
-  (`gen.stale_output`, info): never written or removed; remove it by hand
-  when nothing needs it;
+  stays, still listed. After the configured output moves, every run of
+  that target lists its old files as `stale` (one `gen.stale_output` info
+  per target, naming them): never written or removed; remove them by hand
+  when nothing needs them. A one-off `--output` is not a move: its files
+  are recorded with `one_off: true` in the manifest, and neither they nor
+  the configured output's files are stale or removed because of it;
 - a manifest that does not read is `gen.bad_manifest` (warning): nothing
   counts as the generators' until a run writes a new one. The manifest
   comes with whatever repository was cloned, so an entry for an unknown

@@ -354,7 +354,7 @@ func GenTargets() Op[EmptyIn, GenTargetsOut] {
 			}
 			// gen set and gen unset refuse a change after which this fails
 			// (targetPlans), so a value they take never breaks it.
-			cfgs, plans, err := targetPlans(p, files)
+			cfgs, plans, err := targetPlans(d, p, files)
 			if err != nil {
 				return Result[GenTargetsOut]{}, err
 			}

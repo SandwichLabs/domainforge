@@ -5,20 +5,20 @@
 │ [x] JSON Schema 2020-12  ││  Diff   Preview   Trace   Lint   Settings        │
 │ ✖ openapi setting versi… ││──────────────────────────────────────────────────│
 ╰──────────────────────────╯│ openapi  OpenAPI 3.1: schemas, and paths for ev… │
-╭─ [2] Outputs ────────────╮│                                                  │
-│ ✖ openapi setting        ││ ▸ enabled           [✓] true                     │
-│ version is "2.0", not    ││   output            gen/api.yaml            file │
-│ one of 3.1.0, 3.1.1      ││   version           2.0                     file │
+╭─ [2] Outputs ────────────╮│ ✖ domainforge.yaml sets 3 keys openapi does not… │
+│ ✖ openapi setting        ││                                                  │
+│ version is "2.0", not    ││ ▸ enabled           [✓] true                     │
+│ one of 3.1.0, 3.1.1      ││   output            gen/api.yaml            file │
+│                          ││   version           2.0                     file │
 │                          ││                     ✖ is "2.0", not one of       │
 │                          ││                     3.1.0, 3.1.1                 │
 │                          ││   api_version       0.1.0                default │
 │                          ││   server            https://checkout.ex… default │
 │                          ││   path_style        kebab                default │
 │                          ││   errors            problem              default │
-│                          ││   pagination        cursor               default │
-│ ~ changed + new = unchan…││   transitions       actions              default │
-╰──────────────────────────╯│   strict_responses  [ ] false            default │
-╭─ [3] History ────────────╮│   ids               model                default │
-│ git is not available here││   decimal           string               default │
+│ ~ changed + new = unchan…││   pagination        cursor               default │
+╰──────────────────────────╯│   transitions       actions              default │
+╭─ [3] History ────────────╮│   strict_responses  [ ] false            default │
+│ git is not available here││   ids               model                default │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   enter/e edit  space flip yes/no  x unset  j/k select  u undo  ? help 

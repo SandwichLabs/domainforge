@@ -20,6 +20,7 @@ import (
 	"io/fs"
 	"log/slog"
 	"reflect"
+	"sync/atomic"
 	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
@@ -30,6 +31,10 @@ import (
 // Deps are the platform seams and services an operation may use. Each front
 // end builds one Deps and passes it to every operation.
 type Deps struct {
+	// generations counts targetPlans' generations, when set (tests: the
+	// cost of gen set and gen unset, without timing them).
+	generations *atomic.Int64
+
 	Build buildinfo.Info
 	// Schema is the schema.org database. It opens lazily, so commands that
 	// never search work without one installed.

@@ -2,10 +2,13 @@ package core
 
 import (
 	"context"
+	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+	"sync/atomic"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -543,4 +546,138 @@ func TestGenUnset_SettingsPrefix(t *testing.T) {
 	assert.Equal(t, string(orig)+"gen:\n  openapi:\n    output: gen/api.yaml\n", string(got), "the output stays")
 	_, err = GenTargets().Run(ctx, d, EmptyIn{})
 	require.NoError(t, err)
+}
+
+// A one-off output (gen <target> --output) neither makes the configured
+// output stale nor is stale itself on the next run: its files are not the
+// target's. Only a configured output that moved leaves stale files, one
+// gen.stale_output per target listing them.
+func TestGen_OneOffOutputIsNotStale(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	run, err := GenJsonschema().Run(ctx, d, GenTargetIn{Output: "tmp/schemas"})
+	require.NoError(t, err)
+	assert.Zero(t, run.Data.Totals.Stale, "the configured files are not stale")
+	assert.False(t, slices.ContainsFunc(run.Problems, func(p contract.Problem) bool { return p.Code == gen.CodeStaleOutput }))
+	man, _ := os.ReadFile(filepath.Join(dir, "gen", ".manifest"))
+	assert.Contains(t, string(man), `"one_off": true`)
+
+	dry, err := GenAll().Run(ctx, d, GenAllIn{DryRun: true})
+	require.NoError(t, err)
+	assert.Zero(t, dry.Data.Totals.Stale, "nor the one-off files on a normal run")
+	assert.Zero(t, dry.Data.Totals.Removed, "and never removed")
+	for _, f := range dry.Data.Files {
+		assert.NotContains(t, f.Path, "tmp/", "a one-off output's files are not the target's")
+	}
+
+	// The configured output moves: its old files are stale, one problem.
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "jsonschema", Key: "output", Value: "gen/json"})
+	require.NoError(t, err)
+	dry, err = GenAll().Run(ctx, d, GenAllIn{DryRun: true})
+	require.NoError(t, err)
+	assert.Greater(t, dry.Data.Totals.Stale, 1)
+	var stale []contract.Problem
+	for _, p := range dry.Problems {
+		if p.Code == gen.CodeStaleOutput {
+			stale = append(stale, p)
+		}
+	}
+	require.Len(t, stale, 1, "one per target")
+	assert.Contains(t, stale[0].Message, "gen/schemas/Order.json")
+	assert.Contains(t, stale[0].Message, "jsonschema generated")
+}
+
+// countDeps is storeDeps with a generation counter.
+func countDeps(t *testing.T, dir string) (Deps, *atomic.Int64) {
+	d := storeDeps(t, dir)
+	d.generations = &atomic.Int64{}
+	return d, d.generations
+}
+
+// gen set and unset generate only for a real change that resolves, once
+// when it plans; no-ops and refusals generate nothing.
+func TestGenSet_GeneratesOnlyWhenItMatters(t *testing.T) {
+	ctx := context.Background()
+	d, n := countDeps(t, copyTree(t))
+	_, err := GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "version", Value: "3.1.1"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 1, n.Swap(0), "a real change: one generation")
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "version", Value: "3.1.1"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, n.Swap(0), "a no-op")
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "pagination"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, n.Swap(0), "unset of a default")
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "output", Value: "gen/schemas/api.yaml"})
+	require.Error(t, err)
+	assert.EqualValues(t, 0, n.Swap(0), "refused at Resolve")
+	_, err = GenEnable().Run(ctx, d, GenToggleIn{Target: "openapi"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, n.Swap(0))
+}
+
+// A settings: section with thousands of keys is one problem, gen settings
+// lists at most 64 of them and names the target's settings once, and an
+// unset of one key generates nothing (gen: still does not resolve).
+func TestGenSettings_ManyKeysBomb(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d, n := countDeps(t, dir)
+	path := filepath.Join(dir, model.ProjectFile)
+	orig, _ := os.ReadFile(path)
+	var b strings.Builder
+	b.WriteString("gen:\n  openapi:\n    settings:\n")
+	for i := range 50000 {
+		fmt.Fprintf(&b, "      k%05d: v\n", i)
+	}
+	require.NoError(t, os.WriteFile(path, append(orig, b.String()...), 0o644))
+	_, err := GenTargets().Run(ctx, d, EmptyIn{})
+	require.Error(t, err)
+	ps := contract.ProblemsOf(err)
+	require.Len(t, ps, 1)
+	assert.Contains(t, ps[0].Message, "openapi has more than 64 settings keys")
+
+	res, err := GenSettings().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	assert.Len(t, res.Problems, 1)
+	keys := res.Data.Targets[0].Keys
+	assert.Len(t, keys, len(gen.TargetNamed("openapi").Keys())+64)
+	assert.Contains(t, res.Data.Targets[0].Problem, "sets 50000 keys openapi does not have")
+	assert.Contains(t, res.Data.Targets[0].Problem, "the first 64 are listed")
+	out, _ := json.Marshal(res)
+	assert.Less(t, len(out), 32<<10, "bounded")
+	assert.NotContains(t, keys[len(keys)-1].Problem, "its settings")
+
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "k00000"})
+	require.NoError(t, err)
+	assert.EqualValues(t, 0, n.Load(), "no generation while gen: does not resolve")
+}
+
+// Messages cut a long value they repeat, and name files as the project
+// does, never by absolute path.
+func TestGenSet_MessagesStayShort(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	_, err := GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "server", Value: "ftp://" + strings.Repeat("x", 500)})
+	require.Error(t, err)
+	msg := contract.ProblemsOf(err)[0].Message
+	assert.Contains(t, msg, "…")
+	assert.Less(t, len(msg), 300)
+	for _, v := range []string{"1.0\u200b", "1\u00ad0", "\u2060x"} {
+		_, err = GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "api_version", Value: v})
+		require.Error(t, err, "%q", v)
+	}
+
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "jsonschema", Key: "output", Value: "gen/json"})
+	require.NoError(t, err)
+	require.NoError(t, os.RemoveAll(filepath.Join(dir, "gen", "schemas")))
+	require.NoError(t, os.Remove(filepath.Join(dir, "gen", ".manifest")))
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gen", "schemas"), []byte("x"), 0o644))
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "jsonschema", Key: "output"})
+	require.Error(t, err)
+	msg = contract.ProblemsOf(err)[0].Message
+	assert.Contains(t, msg, "cannot read gen/schemas/")
+	assert.NotContains(t, msg, dir)
 }

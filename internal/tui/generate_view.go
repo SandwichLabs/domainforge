@@ -705,6 +705,10 @@ func (m *Model) settingsView(iw int) (lines, keys []string, cur int) {
 	for _, l := range m.unknownTargetLines(iw) {
 		add(l, "")
 	}
+	if t.Problem != "" {
+		// One line: the doc under the rows names the target's settings.
+		add(" "+st.er.Render(fit(g.text(g.errG+" "+oneLine(t.Problem)), iw-2, g.ellipsis)), "")
+	}
 	add("", "")
 	kw := 8
 	for _, r := range rows {

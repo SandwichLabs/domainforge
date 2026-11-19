@@ -2,7 +2,6 @@ package gen
 
 import (
 	"fmt"
-	"maps"
 	"net/url"
 	"path"
 	"slices"
@@ -128,7 +127,7 @@ func (t *Target) KeyNames() string {
 func (t *Target) Check(key, v string) string {
 	s, ok := t.Key(key)
 	if !ok {
-		return fmt.Sprintf("%s has no setting %q; its settings: %s", t.Name, key, t.KeyNames())
+		return fmt.Sprintf("%s has no setting %s; its settings: %s", t.Name, Quoted(key), t.KeyNames())
 	}
 	what := fmt.Sprintf("%s setting %s", t.Name, s.Key)
 	if s.path {
@@ -144,7 +143,7 @@ func (t *Target) Check(key, v string) string {
 	}
 	if s.path {
 		if msg := checkOutput(v, t.Dir); msg != "" {
-			return fmt.Sprintf("%s %q %s", what, v, msg)
+			return fmt.Sprintf("%s %s %s", what, Quoted(v), msg)
 		}
 		return ""
 	}
@@ -155,12 +154,33 @@ func (t *Target) Check(key, v string) string {
 }
 
 // hidden reports a rune a value must not hold: a control character, a
-// Unicode line or paragraph separator, a byte order mark (U+FEFF) or a
-// bidirectional control (U+202A–U+202E, U+2066–U+2069), which would make
-// the value read differently from what it is.
+// Unicode line or paragraph separator, or a format character (Cf: a byte
+// order mark, bidirectional controls, zero-width characters, the soft
+// hyphen), any of which would make the value read differently from what
+// it is.
 func hidden(r rune) bool {
-	return unicode.IsControl(r) || r == '\u2028' || r == '\u2029' || r == '\ufeff' ||
-		(r >= '\u202a' && r <= '\u202e') || (r >= '\u2066' && r <= '\u2069')
+	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' || r == '\u00ad'
+}
+
+// MaxSettingKeys caps the keys a target's settings: may have; MaxEcho the
+// bytes of a value an error message repeats.
+const (
+	MaxSettingKeys = 64
+	MaxEcho        = 64
+)
+
+// Quoted is v as a message repeats it: quoted (escapes shown), cut at
+// MaxEcho bytes with an ellipsis.
+func Quoted(v string) string {
+	if len(v) <= MaxEcho {
+		return strconv.Quote(v)
+	}
+	cut := MaxEcho
+	for cut > 0 && !utf8.RuneStart(v[cut]) {
+		cut--
+	}
+	q := strconv.Quote(v[:cut])
+	return q[:len(q)-1] + "…\""
 }
 
 // Targets lists every target, in the order they run.
@@ -267,13 +287,13 @@ func Resolve(p *model.Project, overrides map[string]Override) ([]*Config, error)
 	for _, t := range p.Gen {
 		byName[t.Name] = t
 		if TargetNamed(t.Name) == nil {
-			r.bad(CodeUnknownTarget, posLoc(t.Pos), fmt.Sprintf("gen: has an entry for %q, which is not a target; targets: %s",
-				t.Name, strings.Join(TargetNames(), ", ")))
+			r.bad(CodeUnknownTarget, posLoc(t.Pos), fmt.Sprintf("gen: has an entry for %s, which is not a target; targets: %s",
+				Quoted(t.Name), strings.Join(TargetNames(), ", ")))
 		}
 	}
 	for name := range overrides {
 		if TargetNamed(name) == nil {
-			r.bad(CodeUnknownTarget, "", fmt.Sprintf("there is no target %q; targets: %s", name, strings.Join(TargetNames(), ", ")))
+			r.bad(CodeUnknownTarget, "", fmt.Sprintf("there is no target %s; targets: %s", Quoted(name), strings.Join(TargetNames(), ", ")))
 		}
 	}
 	var out []*Config
@@ -318,7 +338,7 @@ func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
 		cfg.Output, cfg.OutputSource = ov.Output, FromFlag
 	}
 	if msg := checkOutput(cfg.Output, t.Dir); msg != "" {
-		r.bad(CodeBadConfig, locFor(cfg.OutputSource, loc), fmt.Sprintf("%s output %q %s", t.Name, cfg.Output, msg))
+		r.bad(CodeBadConfig, locFor(cfg.OutputSource, loc), fmt.Sprintf("%s output %s %s", t.Name, Quoted(cfg.Output), msg))
 	}
 	for _, s := range t.Settings {
 		v, src := s.Default(r.p), FromDefault
@@ -341,6 +361,15 @@ func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
 
 // unknownKeys refuses settings t does not have.
 func (r *resolver) unknownKeys(t *Target, set map[string]string, src, loc string) {
+	if len(set) > MaxSettingKeys {
+		// One problem, not one per key: a hand-written (or hostile)
+		// section with thousands of keys stays small to report.
+		// No count in it: removing one of them must not read as a new
+		// problem (gen unset compares messages).
+		r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s has more than %d settings keys, most of them not its own; remove them (its settings: %s)",
+			t.Name, MaxSettingKeys, settingKeys(t)))
+		return
+	}
 	var keys []string
 	for k := range set {
 		if !slices.ContainsFunc(t.Settings, func(s Setting) bool { return s.Key == k }) {
@@ -349,7 +378,7 @@ func (r *resolver) unknownKeys(t *Target, set map[string]string, src, loc string
 	}
 	slices.Sort(keys)
 	for _, k := range keys {
-		r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s has no setting %q; its settings: %s", t.Name, k, settingKeys(t)))
+		r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s has no setting %s; its settings: %s", t.Name, Quoted(k), settingKeys(t)))
 	}
 }
 
@@ -378,13 +407,13 @@ func locFor(src, loc string) string {
 func checkSetting(s Setting, v string) string {
 	if s.Values != nil {
 		if !slices.Contains(s.Values, v) {
-			return fmt.Sprintf("is %q, not one of %s", v, strings.Join(s.Values, ", "))
+			return fmt.Sprintf("is %s, not one of %s", Quoted(v), strings.Join(s.Values, ", "))
 		}
 		return ""
 	}
 	if s.check != nil {
 		if err := s.check(v); err != nil {
-			return fmt.Sprintf("is %q: %v", v, err)
+			return fmt.Sprintf("is %s: %v", Quoted(v), err)
 		}
 	}
 	return ""
@@ -453,8 +482,8 @@ func overlaps(cfgs []*Config) []contract.Problem {
 			}
 			if strings.EqualFold(a.Output, b.Output) || inside(a, b) || inside(b, a) {
 				out = append(out, contract.Problem{Code: CodeBadConfig, Severity: contract.SeverityError,
-					Message: fmt.Sprintf("the %s output %q and the %s output %q overlap; give each its own place",
-						a.Target.Name, a.Output, b.Target.Name, b.Output),
+					Message: fmt.Sprintf("the %s output %s and the %s output %s overlap; give each its own place",
+						a.Target.Name, Quoted(a.Output), b.Target.Name, Quoted(b.Output)),
 					Hint: "domainforge gen targets"})
 			}
 		}
@@ -516,6 +545,7 @@ type KeyView struct {
 type TargetView struct {
 	Target  *Target
 	Enabled bool
+	Problem string    // keys the file sets that the target does not have, said once
 	Keys    []KeyView // the output, the target's settings, then keys it does not have
 }
 
@@ -553,12 +583,7 @@ func Inspect(p *model.Project) (views []TargetView, problems []contract.Problem)
 			}
 			v.Keys = append(v.Keys, kv)
 		}
-		for _, k := range slices.Sorted(maps.Keys(pt.Settings)) {
-			if _, ok := t.Key(k); !ok || k == OutputKey {
-				v.Keys = append(v.Keys, KeyView{Setting: Setting{Key: k}, Value: pt.Settings[k], Source: FromProject,
-					Problem: "is not a setting of " + t.Name + " (its settings: " + settingKeys(t) + "); x removes it"})
-			}
-		}
+		v.Keys, v.Problem = append(v.Keys, unknownKeys(t, pt)...), unknownProblem(t, pt)
 		views = append(views, v)
 		cfgs = append(cfgs, &Config{Target: t, Output: v.Keys[0].Value})
 	}
@@ -570,4 +595,52 @@ func Inspect(p *model.Project) (views []TargetView, problems []contract.Problem)
 		}
 	}
 	return views, problems
+}
+
+func keysWord(n int) string {
+	if n == 1 {
+		return "key"
+	}
+	return "keys"
+}
+
+// undeclared are the keys pt's settings: sets that t does not have, sorted.
+func undeclared(t *Target, pt *model.GenTarget) []string {
+	var out []string
+	for k := range pt.Settings {
+		if _, ok := t.Key(k); !ok || k == OutputKey {
+			out = append(out, k)
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// unknownKeys are the rows of the keys t does not have: the first
+// MaxSettingKeys, each with a short problem (unknownProblem names t's own
+// settings once).
+func unknownKeys(t *Target, pt *model.GenTarget) []KeyView {
+	keys := undeclared(t, pt)
+	if len(keys) > MaxSettingKeys {
+		keys = keys[:MaxSettingKeys]
+	}
+	var out []KeyView
+	for _, k := range keys {
+		out = append(out, KeyView{Setting: Setting{Key: k}, Value: pt.Settings[k], Source: FromProject,
+			Problem: "is not a setting of " + t.Name + "; x removes it"})
+	}
+	return out
+}
+
+// unknownProblem says once how many keys pt sets that t does not have.
+func unknownProblem(t *Target, pt *model.GenTarget) string {
+	n := len(undeclared(t, pt))
+	if n == 0 {
+		return ""
+	}
+	msg := fmt.Sprintf("domainforge.yaml sets %d %s %s does not have (its settings: %s)", n, keysWord(n), t.Name, settingKeys(t))
+	if n > MaxSettingKeys {
+		msg += fmt.Sprintf("; the first %d are listed", MaxSettingKeys)
+	}
+	return msg
 }

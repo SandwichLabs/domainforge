@@ -8519,7 +8519,11 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "output, then its settings, then keys the file sets that it does not have"
+                "description": "output, then its settings, then keys the file sets that it does not have (at most 64 of those)"
+              },
+              "problem": {
+                "type": "string",
+                "description": "how many keys the file sets that the target does not have, with the settings it does have; absent when none"
               }
             },
             "required": [

@@ -253,7 +253,7 @@ func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string,
 	}
 	e, err := edit(ctx, d, editOpts{dryRun: dryRun}, func(p *model.Project) error {
 		_, before := gen.Resolve(p, nil)
-		beforePlan := planTargets(p, files)
+		was := model.Clone(&model.Project{Gen: p.Gen}).Gen // gen: before the change
 		i := slices.IndexFunc(p.Gen, func(g *model.GenTarget) bool { return g.Name == t.Name })
 		if sk, ok := strings.CutPrefix(key, SettingsPrefix); ok && v == nil {
 			if i < 0 || !hasKey(p.Gen[i].Settings, sk) {
@@ -261,7 +261,7 @@ func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string,
 			}
 			delete(p.Gen[i].Settings, sk)
 			changed = true
-			return genChangeProblems(p, files, before, beforePlan)
+			return genChangeProblems(d, p, files, before, was)
 		}
 		_, declared := t.Key(key)
 		if !declared && (i < 0 || !hasKey(p.Gen[i].Settings, key)) {
@@ -279,7 +279,7 @@ func genWrite(ctx context.Context, d Deps, t *gen.Target, key string, v *string,
 		if changed = setGenKey(p.Gen[i], key, v); !changed {
 			return nil
 		}
-		return genChangeProblems(p, files, before, beforePlan)
+		return genChangeProblems(d, p, files, before, was)
 	})
 	if err != nil {
 		return Result[EditOut]{}, err
@@ -325,8 +325,11 @@ func setGenKey(g *model.GenTarget, key string, v *string) bool {
 
 // genChangeProblems refuses a gen: change that adds problems: Resolve's
 // (before is its error on the project before the change), then, when gen:
-// resolves, what gen targets would fail on (beforePlan likewise).
-func genChangeProblems(p *model.Project, files Files, before, beforePlan error) error {
+// resolves, what gen targets would fail on. Generating is the costly part:
+// it runs only for a real change that resolves, and the "before" plan
+// (gen: as it was, was) only when the change's own plan fails, to tell a
+// failure it adds from one the project had.
+func genChangeProblems(d Deps, p *model.Project, files Files, before error, was []*model.GenTarget) error {
 	_, after := gen.Resolve(p, nil)
 	if added := newGenProblems(before, after); len(added) > 0 {
 		return &contract.Error{Exit: contract.ExitUsage, Problems: added}
@@ -334,9 +337,15 @@ func genChangeProblems(p *model.Project, files Files, before, beforePlan error) 
 	if after != nil {
 		return nil
 	}
-	// gen targets and a dry run must still work: every target generates
-	// and plans against the files.
-	added := newGenProblems(beforePlan, planTargets(p, files))
+	afterPlan := planTargets(d, p, files)
+	if afterPlan == nil {
+		return nil
+	}
+	now := p.Gen
+	p.Gen = was
+	beforePlan := planTargets(d, p, files)
+	p.Gen = now
+	added := newGenProblems(beforePlan, afterPlan)
 	if len(added) == 0 {
 		return nil
 	}
@@ -350,17 +359,20 @@ func genChangeProblems(p *model.Project, files Files, before, beforePlan error) 
 
 // planTargets is what gen targets does with p: resolve, generate and plan
 // every target against the files; nil when it works.
-func planTargets(p *model.Project, files Files) error {
-	_, _, err := targetPlans(p, files)
+func planTargets(d Deps, p *model.Project, files Files) error {
+	_, _, err := targetPlans(d, p, files)
 	return err
 }
 
 // targetPlans resolves, generates and plans every target alone, as gen
 // targets reports them.
-func targetPlans(p *model.Project, files Files) ([]*gen.Config, []*gen.Plan, error) {
+func targetPlans(d Deps, p *model.Project, files Files) ([]*gen.Config, []*gen.Plan, error) {
 	cfgs, err := gen.Resolve(p, nil)
 	if err != nil {
 		return nil, nil, err
+	}
+	if d.generations != nil {
+		d.generations.Add(1)
 	}
 	out, err := gen.Generate(p, cfgs)
 	if err != nil {
@@ -413,7 +425,8 @@ type GenTargetSettings struct {
 	Name    string           `json:"name" jsonschema:"the target"`
 	Summary string           `json:"summary" jsonschema:"what it generates"`
 	Enabled bool             `json:"enabled" jsonschema:"whether gen all runs it (gen enable, gen disable)"`
-	Keys    []GenSettingInfo `json:"keys" jsonschema:"output, then its settings, then keys the file sets that it does not have"`
+	Keys    []GenSettingInfo `json:"keys" jsonschema:"output, then its settings, then keys the file sets that it does not have (at most 64 of those)"`
+	Problem string           `json:"problem,omitempty" jsonschema:"how many keys the file sets that the target does not have, with the settings it does have; absent when none"`
 }
 
 // GenSettingsOut is every target's keys.
@@ -437,7 +450,8 @@ func GenSettings() Op[EmptyIn, GenSettingsOut] {
 			views, probs := gen.Inspect(p)
 			res := GenSettingsOut{Targets: []GenTargetSettings{}}
 			for _, v := range views {
-				ts := GenTargetSettings{Name: v.Target.Name, Summary: v.Target.Summary, Enabled: v.Enabled, Keys: []GenSettingInfo{}}
+				ts := GenTargetSettings{Name: v.Target.Name, Summary: v.Target.Summary, Enabled: v.Enabled, Keys: []GenSettingInfo{},
+					Problem: v.Problem}
 				for _, k := range v.Keys {
 					info := GenSettingInfo{Key: k.Key, Value: k.Value, Source: k.Source, Doc: k.Doc, Declared: k.Declared,
 						Values: []string{}, Problem: k.Problem}

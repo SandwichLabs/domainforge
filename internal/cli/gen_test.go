@@ -332,10 +332,17 @@ func TestGen_NoOpThatNormalisesListsTheMove(t *testing.T) {
 		r := p.run(args...)
 		require.Equal(t, contract.ExitOK, r.code, r.stdout+r.stderr)
 		assert.NotContains(t, r.stdout, "Unchanged", args)
-		assert.Contains(t, r.stdout, "Updated", args)
+		assert.Contains(t, r.stdout, "Normalised ", args)
+		assert.Contains(t, r.stdout, "unchanged.", args)
 		assert.Contains(t, r.stdout, "move", args)
 		assert.Contains(t, r.stdout, "contexts/ordering/objects/cash.yaml", args)
 		again := p.run(args...)
 		assert.Contains(t, again.stdout, "Unchanged", "a second time: nothing (%v)", args)
 	}
+}
+
+// Text output shows format characters escaped.
+func TestPrintable_EscapesFormatCharacters(t *testing.T) {
+	assert.Equal(t, `a\u202eb\u200bc`, printable("a\u202eb\u200bc"))
+	assert.Equal(t, "ünïcode", printable("ünïcode"))
 }

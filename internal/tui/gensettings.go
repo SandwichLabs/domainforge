@@ -278,9 +278,24 @@ func (m *Model) unsetSetting(t *core.GenTargetSettings, r setRow) tea.Cmd {
 	case r.key == gen.OutputKey && m.generatedBy(t.Name):
 		done += movedNote(r.value)
 	}
+	then := setDone(done)
+	if !r.declared {
+		// The row goes: the cursor moves to the one after it (by
+		// identity), else the one before.
+		rows := setRows(t)
+		i := slices.IndexFunc(rows, func(o setRow) bool { return o.id == r.id })
+		next := rows[max(i-1, 0)].id
+		if i+1 < len(rows) {
+			next = rows[i+1].id
+		}
+		then = func(m *Model, out core.EditOut) tea.Cmd {
+			cmd := setDone(done)(m, out)
+			m.gw.setKey = next
+			return cmd
+		}
+	}
 	op := fileGuarded(core.GenUnset(), model.ProjectFile, m.genSetGuard())
-	return runOp(m, op, core.GenUnsetIn{Target: t.Name, Key: r.id},
-		opSpec[core.EditOut]{then: setDone(done)})
+	return runOp(m, op, core.GenUnsetIn{Target: t.Name, Key: r.id}, opSpec[core.EditOut]{then: then})
 }
 
 // generatedBy reports whether gen/.manifest lists files of the target
