@@ -238,9 +238,6 @@ const domain = createDomain({
   log,
   setCounts,
   switchTo,
-  replay: (ev) => dispatch(ev),
-  clearG: () => gDone(),
-  gPending: () => gPending,
   focusBar: () => $("cmd").focus(),
   prefill: (argv) => {
     $("cmd").value = argv.map(quote).join(" ");
@@ -409,9 +406,10 @@ document.addEventListener("keydown", (ev) => {
     }
     return;
   }
-  // While the Domain workspace is busy its keys are held, in order, and
-  // replayed through dispatch when it is idle.
-  if (page.workspace === "domain" && domain.hold(ev)) {
+  // While the Domain workspace is busy, the keys it would handle (a g
+  // prefix and its argument too) are ignored, not queued.
+  if (page.workspace === "domain" && domain.ignore(ev, gPending)) {
+    if (gPending) gDone();
     ev.preventDefault();
     swallow = ev.key;
     return;
@@ -423,11 +421,8 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // dispatch runs a key outside fields and dialogs (the g prefix, then the
-// workspace's keys); true when it acted. Held keys replay through it.
+// workspace's keys); true when it acted.
 function dispatch(ev) {
-  // Never while the focus is in a field: a replayed key would type there.
-  const f = document.activeElement;
-  if (f instanceof HTMLInputElement || f instanceof HTMLTextAreaElement || f instanceof HTMLSelectElement || (f instanceof HTMLElement && f.isContentEditable)) return false;
   if (gPending) {
     gDone();
     if (ev.key === "d") switchTo("domain");

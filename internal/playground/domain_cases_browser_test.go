@@ -46,8 +46,9 @@ func (b tab) press(keys ...string) {
 }
 
 // A write in flight disables the write buttons, and the keys typed
-// meanwhile wait: none acts before the write and its reload land, then
-// they run in order, so the selection ends where the keys put it.
+// meanwhile are ignored, counted in the status: none acts, then or after
+// the write lands; once idle, keys work. A dialog's submit while busy is
+// refused inline.
 func TestBrowser_DomainBusy(t *testing.T) {
 	s := newSession(t)
 	one := s.tab(t, nil)
@@ -60,24 +61,43 @@ func TestBrowser_DomainBusy(t *testing.T) {
 	one.hold()
 	one.press(" ") // toggles customer's Req: the write is held
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
-	assert.True(t, eval[bool](one, `["delete", "new"].every(a => document.querySelector("#d-toolbar [data-action=" + a + "]").getAttribute("aria-disabled") === "true")`), "write buttons are shown disabled")
+	assert.True(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled && document.querySelector("#d-toolbar [data-action=new]").disabled`), "write buttons are disabled")
 	assert.False(t, eval[bool](one, `document.getElementById("d-busy").hidden`))
-	one.press("j", kb.ArrowLeft, "j")
+	one.press("j", kb.ArrowLeft, "j", "d")
 	st := one.state()
-	assert.Equal(t, 3, st.Queued, "the keys wait")
-	assert.Contains(t, st.Toast, "Busy")
-	assert.Equal(t, "customer", st.Field, "nothing moved yet")
+	assert.Equal(t, 4, st.Ignored)
+	assert.Equal(t, "Busy — input ignored (4)", st.Toast)
+	assert.Equal(t, "customer", st.Field)
 	assert.Equal(t, "main", st.Focus)
 
 	one.release()
 	one.idle()
 	st = one.state()
-	assert.Equal(t, "objects", st.Focus, "then they ran, in order")
-	assert.Equal(t, "Ordering.PaymentReceived", st.Ref, "the selection is where the keys put it")
+	assert.Equal(t, "main", st.Focus, "nothing typed during the write ran after it")
+	assert.Equal(t, "customer", st.Field)
+	assert.False(t, eval[bool](one, `!!document.querySelector("dialog[open]")`))
 	assert.Equal(t, 1, st.Undo, "one write")
 	assert.Equal(t, writes+1, eval[int](one, `document.querySelectorAll("#output .entry.action").length`))
 	assert.Equal(t, "domainforge object field edit Ordering.Order.customer --required=false", one.lastLine())
-	assert.False(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled || document.querySelector("#d-toolbar [data-action=delete]").hasAttribute("aria-disabled")`))
+	assert.False(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled`))
+	one.keys("j")
+	assert.Equal(t, "lines", one.state().Field, "idle: keys work")
+
+	// A form open when the workspace turns busy (a ping): its submit is
+	// refused inline, nothing written.
+	one.keys("e")
+	one.dialog("Edit Ordering.Order.lines")
+	one.hold()
+	eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: {type: "status", files: "changed"}}); return true })()`)
+	poll[bool](one, `dfPage.domain.state.hold > 0`, wait)
+	eval[bool](one, `(() => { const d = document.querySelector("dialog[open]"); d.querySelector("[name=desc]").value = "Busy?"; d.querySelector("button[type=submit]").click(); return true })()`)
+	poll[bool](one, `document.querySelector("dialog[open] [role=alert]").textContent.includes("Busy")`, wait)
+	one.release()
+	one.idle()
+	assert.True(t, eval[bool](one, `!!document.querySelector("dialog[open]")`), "the form stays open")
+	assert.Equal(t, writes+1, eval[int](one, `document.querySelectorAll("#output .entry.action").length`), "nothing written")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
 }
 
 // An action captures its element when it is invoked and re-resolves it by
@@ -267,16 +287,22 @@ func TestBrowser_DomainBig(t *testing.T) {
 	assert.Equal(t, "f2801", one.state().Field, "a page back")
 	assert.True(t, eval[bool](one, `!!document.querySelector("#d-body tr[data-field=f2801][aria-selected=true]")`))
 
-	// J four times, 50 ms apart, while each move (a 3,000-field file and
-	// a 500-object snapshot) is still in flight: every one lands, in order.
+	// J four times, 50 ms apart, while the first move (a 3,000-field file
+	// and a 500-object snapshot) is still in flight: the first lands, the
+	// rest are ignored and counted (the busy rule's trade-off). The
+	// replies are held so the write is surely in flight.
 	one.keys("<")
 	require.Equal(t, "f0001", one.state().Field)
+	one.hold()
 	eval[bool](one, `(() => { for (let i = 0; i < 4; i++) setTimeout(() => document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "J", bubbles: true, cancelable: true})), i * 50); return true })()`)
-	poll[bool](one, `dfPage.domain.state.undo === 4`, wait)
+	poll[bool](one, `dfPage.domain.state.ignored === 3`, wait)
+	assert.Equal(t, "Busy — input ignored (3)", one.state().Toast)
+	one.release()
 	one.idle()
-	assert.Equal(t, "f0001", one.state().Field, "the cursor stays on the field it moves")
-	assert.Equal(t, "domainforge object field mv Wide.Record.f0001 --after f0005", one.lastLine())
-	assert.Equal(t, []string{"f0002", "f0003", "f0004", "f0005", "f0001"}, eval[[]string](one, `[...document.querySelectorAll("#d-body tr[data-field]")].slice(0, 5).map(e => e.dataset.field)`))
+	assert.Equal(t, 1, one.state().Undo, "one move")
+	assert.Equal(t, "f0001", one.state().Field, "the cursor stays on the field it moved")
+	assert.Equal(t, "domainforge object field mv Wide.Record.f0001 --after f0002", one.lastLine())
+	assert.Equal(t, []string{"f0002", "f0001", "f0003"}, eval[[]string](one, `[...document.querySelectorAll("#d-body tr[data-field]")].slice(0, 3).map(e => e.dataset.field)`))
 }
 
 // Hostile names render as text: markup is shown, never parsed; control

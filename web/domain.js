@@ -11,9 +11,8 @@
 //     with --json and inproc, so the reply carries the files' bytes for
 //     undo. The "Last:" line shows the command as the CLI prints it.
 //   - While a write is in flight, and until the snapshot after it lands,
-//     write actions are refused ("busy"); the workspace's keys are held
-//     in order and replayed when it is idle (a held write verb whose
-//     element went meanwhile is dropped with the keys after it).
+//     the workspace ignores its keys and clicks ("busy"; none is queued,
+//     so nothing typed then acts later on what the write changed).
 //   - Selections are anchored by identity (URI fragment, kind and name:
 //     pick); an action captures its target's identity when invoked and
 //     re-resolves it when it fires, refusing if the element is gone or
@@ -141,13 +140,9 @@ export function createDomain(ctx) {
   // started after the ask. reason "own" is the reload after this tab's
   // write; anything else may have changed files on the undo stack.
   function reload(reason = "foreign") {
-    // Every reload but the one after this tab's own write holds writes and
-    // the workspace's input until it lands, and taints held input: what it
-    // was typed for may have moved.
-    if (reason !== "own") {
-      foreign = true;
-      taint("outside");
-    }
+    // Every reload but the one after this tab's own write holds writes,
+    // and the workspace ignores input until it lands (busy).
+    if (reason !== "own") foreign = true;
     if (reason !== "own" && !holdOnLoad) {
       holdOnLoad = true;
       S.hold++;
@@ -508,18 +503,13 @@ export function createDomain(ctx) {
 
   const BUSY = "Busy: a write is in flight";
 
-  // gate says why a write cannot run now ("" when it can): blocked's
-  // reasons, then, while held input replays, the replay rule (a write that
-  // no replayed navigation precedes must act on the selection the input
-  // was held on; undo and redo do not act on the selection).
-  function gate(opts = {}) {
-    const why = blocked();
-    if (why) return why;
-    if (replaying && !opts.restore && !navSeen && !sameSel(anchor, target())) {
-      replaying.refused = (anchor ? oneLine(label(anchor)) : "Nothing") + " is no longer under the cursor";
-      return replaying.refused + ": nothing was changed";
-    }
-    return "";
+  // gate says why a write cannot run now ("" when it can): every write
+  // the workspace sends goes through write, and write through gate, so no
+  // path (a key, the palette, the toolbar, a click, a dialog's submit)
+  // writes while busy or read-only; each action resolves its captured
+  // target by identity right before it calls write (resolve, gone).
+  function gate() {
+    return blocked();
   }
 
   // blocked says why a write cannot run now ("" when it can).
@@ -537,16 +527,14 @@ export function createDomain(ctx) {
   // line), stdin, noUndo, dryRun (a removal's dry run: no reload, no log).
   // Every write the workspace sends goes through here (keys, the palette,
   // the toolbar, clicks, a dialog's submit), so gate is the one place that
-  // decides whether it may run. opts.restore marks undo and redo.
+  // decides whether it may run.
   async function write(argv, opts = {}) {
-    const why = gate(opts);
+    const why = gate();
     if (why) {
       toast(why);
       return { ok: false, refused: why, problems: [] };
     }
-    if (opts.restore) taint("restore"); // input held behind it is dropped
     S.writing = true;
-    S.restoring = !!opts.restore;
     page.busy++;
     chrome();
     try {
@@ -583,7 +571,6 @@ export function createDomain(ctx) {
       return { ok, env, data: env && env.data, problems, exit: res.exit };
     } finally {
       S.writing = false;
-      S.restoring = false;
       page.busy--;
       render();
     }
@@ -617,7 +604,7 @@ export function createDomain(ctx) {
     if (list.length === 0) return toast("Nothing to " + verb);
     const e = list[list.length - 1];
     const lbl = undoLine(e, verb);
-    const r = await write(["project", "restore", "-f", "-", "--yes"], { stdin: restoreDoc(e, redo), noUndo: true, restore: true, label: lbl });
+    const r = await write(["project", "restore", "-f", "-", "--yes"], { stdin: restoreDoc(e, redo), noUndo: true, label: lbl });
     if (r.refused) return;
     if (r.ok) {
       stack.moved(redo);
@@ -674,7 +661,6 @@ export function createDomain(ctx) {
     for (const p of LISTS) renderList(p);
     renderMain();
     chrome();
-    scheduleDrain();
   }
 
   // chrome updates what depends on busy and lock: the toolbar and footer.
@@ -690,11 +676,7 @@ export function createDomain(ctx) {
     for (const a of toolbarActions()) {
       const b = h("button", { type: "button", id: "tb-" + a.id, class: "btn small", "data-action": a.id, title: a.cli ? a.cli() : a.title() }, a.title(), " ", h("span", { class: "key" }, a.key));
       const off = (a.write && why) || (a.enabled && a.enabled());
-      if (off && off === BUSY) {
-        // Busy: shown disabled, but a click on it is held like any other.
-        b.setAttribute("aria-disabled", "true");
-        b.title = off;
-      } else if (off) {
+      if (off) {
         b.disabled = true;
         b.title = typeof off === "string" ? off : why;
       }
@@ -1662,7 +1644,7 @@ export function createDomain(ctx) {
       draw();
       setTimeout(() => input.focus(), 0);
     }, "palette-dialog");
-    $("palette-q")?.focus(); // at once: held keys replayed after : are its text
+    $("palette-q")?.focus();
   }
 
   // ---- keys -------------------------------------------------------------
@@ -1797,262 +1779,73 @@ export function createDomain(ctx) {
     return true;
   }
 
-  // The busy rule (as the TUI's; CLAUDE.md, Domain workspace, Busy and
-  // targets). While the workspace is busy its input is held raw, keys and
-  // clicks in one queue in order, with the selection when the first was
-  // held (anchor); nothing is classified until it replays, through the
-  // real handlers on the real state. Before replaying, what the queue
-  // waited behind decides: behind an outside reload or a restore it is
-  // dropped (held u and U stay); behind the workspace's own forward edit it
-  // replays in order, and write's gate drops a write that no replayed
-  // navigation precedes when the cursor is no longer on anchor.
-  const QMAX = 64;
-  const queue = [];
-  let anchor = null;
-  let tainted = ""; // "outside" or "restore": the queue waited behind one
-  let overflow = false; // past QMAX: everything is dropped until idle
-  let navSeen = false; // a replayed key moved, or a click ran
-  let replaying = null; // {refused}: the item being replayed
-  let draining = false;
-  let drainTimer = 0;
+  // The busy rule (CLAUDE.md, Domain workspace, Busy): while the
+  // workspace is busy (its write, the reload after it, any outside reload,
+  // a command-bar run), every key and click it would handle, navigation
+  // included, is ignored: not queued, so nothing typed or clicked then has
+  // any effect afterwards. A status counts them ("Busy — input ignored
+  // (N)") and clears when the workspace is idle again.
   const busy = () => S.writing || S.hold > 0 || !!loading || !!page.running;
-  const holding = () => !draining && (busy() || queue.length > 0);
-  const TEXTISH = new Set(["Backspace", "Delete", "Escape", "Enter", "ArrowLeft", "ArrowRight", "ArrowUp", "ArrowDown"]);
-  const VERBS = new Set(["n", "e", "r", "d", "m", "L", "u", "U", "J", "K", " ", "Enter"]);
+  let ignoredN = 0;
+  let idleTimer = 0;
+  const IGNORED = "Busy — input ignored";
 
-  function taint(why) {
-    if (queue.length && tainted !== "outside") tainted = why;
+  function ignoreOne() {
+    ignoredN++;
+    toast(IGNORED + " (" + ignoredN + ")");
+    watchIdle();
   }
 
-  function sameEl(a, b) {
-    if (!a || !b || a.kind !== b.kind) return false;
-    const ra = resolve(a);
-    const rb = resolve(b);
-    if (!ra || !rb) return false;
-    const el = (r) => r.f || r.o || r.c || r.t || r.q;
-    return el(ra) === el(rb);
-  }
-  const sameSel = (a, b) => (!a && !b) || sameEl(a, b);
-
-  function enqueue(item) {
-    if (overflow) return;
-    if (queue.length >= QMAX) {
-      const n = queue.length + 1;
-      clearQueue();
-      overflow = true;
-      toast("Too much input while busy: " + plural(n, "held event") + " dropped, and what comes until the write is done");
-      return;
-    }
-    if (!queue.length) {
-      anchor = target();
-      tainted = S.hold > 0 || page.running || (loading && !S.writing) ? "outside" : S.restoring ? "restore" : "";
-      ctx.clearG(); // a g from before the write is not this input's prefix
-      toast("Busy: input waits for the write");
-    }
-    queue.push(item);
+  // watchIdle clears the count once the workspace is idle (a command-bar
+  // run ends without a render here, so it looks again shortly).
+  function watchIdle() {
+    if (idleTimer) return;
+    idleTimer = setTimeout(() => {
+      idleTimer = 0;
+      if (busy()) return watchIdle();
+      ignoredN = 0;
+      if (S.toast.startsWith(IGNORED)) toast("");
+    }, 100);
   }
 
-  function clearQueue() {
-    queue.length = 0;
-    anchor = null;
-    tainted = "";
-    navSeen = false;
-  }
-
-  function dropAll(why, n = queue.length) {
-    clearQueue();
-    if (n) toast(why + ": " + plural(n, "held event") + " dropped, nothing was changed");
-    render();
-  }
-
-  // hold queues a key while busy (app.js asks it outside fields and
-  // dialogs); true when it was held (or eaten: auto-repeat of a write key,
-  // anything past the cap).
-  function hold(ev) {
-    if (!holding()) return false;
-    const k = ev.key;
-    if (!action(k, ev.target) && k.length !== 1 && !TEXTISH.has(k)) return false; // not the workspace's: its default stays
-    if (overflow) return true;
-    if (ev.repeat && VERBS.has(k)) return true;
-    enqueue({ type: "key", key: k });
+  // ignore is asked by app.js for every key outside fields and dialogs
+  // (before the g prefix): true when the key is the workspace's and it is
+  // busy, so it is ignored (and its default prevented). gArg: a g prefix
+  // is pending, so this key would be its argument.
+  function ignore(ev, gArg) {
+    if (!busy()) return false;
+    if (!gArg && ev.key !== "g" && !action(ev.key, ev.target)) return false; // not the workspace's: its default stays
+    ignoreOne();
     return true;
   }
 
-  function describeClick(el) {
-    const li = el.closest("li.row[data-index]");
-    if (li && li.parentElement && /^l-/.test(li.parentElement.id)) {
-      const p = li.parentElement.id.slice(2);
-      const x = items(p)[Number(li.dataset.index)];
-      return x ? { what: "row", p, sel: selOf(p, x) } : null;
-    }
-    const tr = el.closest("tr[data-field]");
-    if (tr) {
-      const so = selObject();
-      const f = so && (so.o.fields || [])[Number(tr.id.slice(3))];
-      return f ? { what: "field", obj: target("object"), field: { id: frag(f.meta), name: f.name, shared: shared(frag(f.meta)) } } : null;
-    }
+  // handled reports a click the workspace would act on: a row, a Fields
+  // row, a view tab, a button of the pane.
+  function handledClick(el) {
+    if (!el || !el.closest) return false;
+    if (el.closest("#ws-domain li.row[data-index], #d-body tr[data-field], #d-tabs [role=tab]")) return true;
     const b = el.closest("button");
-    if (b && b.getAttribute("role") === "tab") return { what: "tab", kind: selKind(), i: Number(b.id.slice(2)) };
-    if (b && b.id) return { what: "button", id: b.id };
-    return null;
-  }
-
-  // scheduleDrain replays held input once the workspace is idle; while it
-  // is busy for a reason no render reports the end of (a command-bar run),
-  // it looks again shortly.
-  function scheduleDrain() {
-    if ((queue.length || overflow) && !drainTimer) drainTimer = setTimeout(drain, busy() ? 50 : 0);
-  }
-
-  const isField = (el) => el instanceof HTMLInputElement || el instanceof HTMLTextAreaElement || el instanceof HTMLSelectElement || (el instanceof HTMLElement && el.isContentEditable);
-  const inWorkspace = (el) => !!el && (wsEl.contains(el) || !!el.closest("dialog[open]"));
-
-  function drain() {
-    drainTimer = 0;
-    if (busy()) return scheduleDrain();
-    overflow = false;
-    if (!queue.length) return;
-    if (page.workspace !== "domain") return dropAll("The workspace changed during the write");
-    if (tainted) {
-      // Behind a restore or an outside reload: what the input was typed
-      // for may have moved. Only undo and redo keep their meaning.
-      const why = tainted === "restore" ? "An undo or redo ran first" : "The project changed outside the workspace during the write";
-      const keep = queue.filter((x) => x.type === "key" && (x.key === "u" || x.key === "U"));
-      const n = queue.length - keep.length;
-      clearQueue();
-      if (n) toast(why + ": " + plural(n, "held event") + " dropped, nothing was changed");
-      queue.push(...keep);
-      anchor = target();
-      if (!queue.length) return render();
-    }
-    while (queue.length && !busy()) {
-      const open = document.querySelector("dialog[open]");
-      const ae = document.activeElement;
-      if (open && !(ae && ae.id === "palette-q" && open.contains(ae))) return dropAll("A dialog opened");
-      const item = queue.shift();
-      if (S.toast === "Busy: input waits for the write") toast("");
-      replaying = { refused: "" };
-      draining = true;
-      let gone = "";
-      try {
-        gone = replayItem(item) || "";
-      } finally {
-        draining = false;
-      }
-      const refused = replaying.refused;
-      replaying = null;
-      if (refused) return dropAll(refused, queue.length + 1);
-      if (gone) return dropAll(gone, queue.length + 1);
-      if (queue.length && !inWorkspace(document.activeElement) && document.activeElement !== document.body) {
-        return dropAll("The focus left the workspace");
-      }
-    }
-    if (!queue.length) clearQueue();
-  }
-
-  // replayItem runs one held event through the real handlers; it returns
-  // why it was dropped (its element is gone), or "".
-  function replayItem(item) {
-    if (item.type === "click") {
-      const r = replayClick(item.d);
-      if (item.d.what !== "button") navSeen = true; // a button's write is checked by the gate
-      return r;
-    }
-    const el = document.activeElement;
-    if (isField(el)) {
-      if (el.id === "palette-q" || (el.classList.contains("filter") && wsEl.contains(el))) {
-        typeInto(el, item.key);
-        return "";
-      }
-      return "The focus is in a field";
-    }
-    // A pending g (replayed just before) makes this key its argument.
-    const a = ctx.gPending() ? null : action(item.key, el);
-    // A verb (a write, or a form for one) that no replayed navigation
-    // precedes acts only if the cursor is still on what it was held on.
-    if (a && a.write && !a.undo && !navSeen && !sameSel(anchor, target())) {
-      return (anchor ? oneLine(label(anchor)) : "Nothing") + " is no longer under the cursor";
-    }
-    ctx.replay({ key: item.key, target: el || document.body, repeat: false, isComposing: false, keyCode: 0, ctrlKey: false, metaKey: false, altKey: false, preventDefault() {} });
-    if (a && !a.write && !["/", ":", "?", "!", "s"].includes(item.key)) navSeen = true;
-    return "";
-  }
-
-  // typeInto replays a held key raw into the filter or the palette's input.
-  function typeInto(el, k) {
-    if (k.length === 1) {
-      el.value += k;
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    } else if (k === "Backspace") {
-      el.value = el.value.slice(0, -1);
-      el.dispatchEvent(new Event("input", { bubbles: true }));
-    } else {
-      el.dispatchEvent(new KeyboardEvent("keydown", { key: k, bubbles: true, cancelable: true }));
-      const dlg = el.closest("dialog");
-      if (k === "Escape" && dlg && dlg.open) dlg.close(); // a dialog's Escape (not a trusted key here)
-    }
-  }
-
-  function replayClick(d) {
-    switch (d.what) {
-      case "row": {
-        const xs = items(d.p);
-        const i = pick(xs, d.sel, (x) => idOf(d.p, x), (x) => nameOf(d.p, x));
-        if (i < 0) return "The row clicked during the write is gone";
-        clickRow(d.p, i);
-        return "";
-      }
-      case "field": {
-        const so = selObject();
-        if (!so || !sameEl(d.obj, target("object"))) return "The field clicked during the write is gone";
-        const i = pick(so.o.fields || [], d.field, (f) => frag(f.meta), (f) => f.name);
-        if (i < 0) return "The field clicked during the write is gone";
-        clickField(i);
-        return "";
-      }
-      case "tab": {
-        const k = selKind();
-        if (k !== d.kind || !TABS[k] || d.i >= TABS[k].length) return "The view clicked during the write is gone";
-        S.tab[k] = d.i;
-        render();
-        quietFocus($("t-" + d.i));
-        return "";
-      }
-      case "button": {
-        const b = $(d.id);
-        if (!b || b.disabled || b.hidden || b.getAttribute("aria-disabled") === "true") return "The button clicked during the write is gone";
-        b.click();
-        return "";
-      }
-    }
-    return "";
+    return !!b && wsEl.contains(b);
   }
 
   // ---- wiring -------------------------------------------------------------
 
-  // Clicks in the workspace while holding: held in the queue with the keys
-  // (a press would focus a list first: that waits too).
+  // Clicks the workspace would act on are ignored while busy, and so is
+  // the press before them (it would focus a list, changing what the
+  // toolbar acts on).
   wsEl.addEventListener("mousedown", (ev) => {
-    if (holding() && describeClick(ev.target)) ev.preventDefault();
+    if (busy() && handledClick(ev.target)) ev.preventDefault();
   }, true);
   wsEl.addEventListener("click", (ev) => {
-    const b = ev.target.closest && ev.target.closest("button[aria-disabled=true]");
-    if (!holding()) {
-      if (b) { ev.preventDefault(); ev.stopPropagation(); } // shown disabled
-      return;
-    }
-    const d = describeClick(ev.target);
-    if (!d) return;
+    if (!busy() || !handledClick(ev.target)) return;
     ev.preventDefault();
     ev.stopPropagation();
-    if (!overflow) enqueue({ type: "click", d });
+    ignoreOne();
   }, true);
-  // Focus leaving the workspace (or going into a field) drops held keys.
-  document.addEventListener("focusin", (ev) => {
-    if (draining || !queue.length) return;
-    const t = ev.target;
-    const field = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
-    if (field || !wsEl.contains(t)) dropAll("The focus left the workspace during the write");
+  wsEl.addEventListener("dblclick", (ev) => {
+    if (!busy() || !handledClick(ev.target)) return;
+    ev.preventDefault();
+    ev.stopPropagation();
   }, true);
 
   // pointerDown is a press in progress; it ends with the pointer up, a
@@ -2168,7 +1961,7 @@ export function createDomain(ctx) {
     S.fieldWin = 0;
     S.fieldObj = "";
     fieldBy.clear();
-    clearQueue();
+    ignoredN = 0;
     S.focus = "contexts";
     S.last = "contexts";
   }
@@ -2178,7 +1971,7 @@ export function createDomain(ctx) {
     reset,
     render,
     key,
-    hold,
+    ignore,
     // locate for the exit test: where a problem would jump, as a ref.
     locate(p) {
       const at = locate(p);
@@ -2190,7 +1983,7 @@ export function createDomain(ctx) {
       const t = target();
       return {
         gen: S.gen, focus: S.focus, last: S.last, kind: selKind(), tab: curTab(), ref: t ? (resolve(t) || {}).ref || "" : "",
-        field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length, queued: queue.length,
+        field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length, ignored: ignoredN,
         filter: { ...S.filter },
       };
     },

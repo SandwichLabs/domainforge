@@ -12,6 +12,7 @@ import (
 	"fmt"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/chromedp/chromedp"
@@ -37,7 +38,7 @@ type domState struct {
 	Undo    int               `json:"undo"`
 	Redo    int               `json:"redo"`
 	Filter  map[string]string `json:"filter"`
-	Queued  int               `json:"queued"`
+	Ignored int               `json:"ignored"`
 }
 
 func (b tab) state() domState {
@@ -48,10 +49,10 @@ func (b tab) state() domState {
 }
 
 // idle waits until nothing is in flight: no command, load, read or write,
-// and no held keys.
+// and the busy status has cleared.
 func (b tab) idle() {
 	b.t.Helper()
-	poll[bool](b, `dfPage.busy === 0 && !dfPage.domain.state.writing && dfPage.domain.state.hold === 0 && !(dfPage.domain.state.queued > 0)`, wait)
+	poll[bool](b, `dfPage.busy === 0 && !dfPage.domain.state.writing && dfPage.domain.state.hold === 0 && !(dfPage.domain.state.ignored > 0)`, wait)
 }
 
 // keys presses keys one by one on the focused element, waiting for the
@@ -110,12 +111,25 @@ func (b tab) closed() {
 // and waits for the page to be idle.
 func (b tab) click(css string) {
 	b.t.Helper()
-	ctx, cancel := context.WithTimeout(b.ctx, wait)
-	defer cancel()
-	if err := chromedp.Do(ctx, chromedp.Click(chromedp.CSS(css))); err != nil {
+	if err := clickCSS(b.ctx, css); err != nil {
 		b.t.Fatalf("click %s: %v (state %+v, objects %q)", css, err, b.state(), b.rows("objects"))
 	}
 	b.idle()
+}
+
+// clickCSS clicks the element a selector names, within the poll bound. A
+// render can replace the node between chromedp resolving it and dispatching
+// the click ("Could not find node with given id"); a real pointer clicks
+// coordinates and cannot hit that, so the lookup is retried.
+func clickCSS(parent context.Context, css string) error {
+	ctx, cancel := context.WithTimeout(parent, wait)
+	defer cancel()
+	for {
+		err := chromedp.Do(ctx, chromedp.Click(chromedp.CSS(css)))
+		if err == nil || !strings.Contains(err.Error(), "Could not find node") || ctx.Err() != nil {
+			return err
+		}
+	}
 }
 
 func (b tab) lastLine() string { return eval[string](b, `document.getElementById("last").textContent`) }
