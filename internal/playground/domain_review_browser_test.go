@@ -243,7 +243,7 @@ func TestBrowser_DomainBusyQueue(t *testing.T) {
 	one.hold()
 	one.press(" ")
 	poll[bool](one, `dfPage.domain.state.writing`, wait)
-	eval[bool](one, `(() => { for (let i = 0; i < 65; i++) document.activeElement.dispatchEvent(new KeyboardEvent("keydown", {key: "j", bubbles: true, cancelable: true})); return true })()`)
+	one.do(chromedp.KeyEvent(strings.Repeat("j", 65)))
 	st = one.state()
 	assert.Equal(t, 0, st.Queued)
 	assert.Contains(t, st.Toast, "65 keys dropped")

@@ -423,6 +423,9 @@ document.addEventListener("keydown", (ev) => {
 // dispatch runs a key outside fields and dialogs (the g prefix, then the
 // workspace's keys); true when it acted. Held keys replay through it.
 function dispatch(ev) {
+  // Never while the focus is in a field: a replayed key would type there.
+  const f = document.activeElement;
+  if (f instanceof HTMLInputElement || f instanceof HTMLTextAreaElement || f instanceof HTMLSelectElement || (f instanceof HTMLElement && f.isContentEditable)) return false;
   if (gPending) {
     gDone();
     if (ev.key === "d") switchTo("domain");
