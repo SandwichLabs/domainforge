@@ -287,6 +287,7 @@ func newSession(t *testing.T, env ...string) session {
 	opts := append(chromedp.DefaultExecAllocatorOptions[:],
 		chromedp.ExecPath(chrome(t)),
 		chromedp.UserDataDir(filepath.Join(tmp, "chrome")), // OPFS persists across a reload
+		chromedp.WindowSize(1360, 1000),                    // the boards' size: the docked command bar covers less
 	)
 	actx, cancel := chromedp.NewExecAllocator(context.Background(), opts...)
 	t.Cleanup(cancel)
@@ -646,7 +647,9 @@ func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
 		many = append(many, p)
 	}
 	one.do(chromedp.Click(chromedp.ID("stdin-toggle")), chromedp.SetUploadFiles(chromedp.ID("attach"), many))
-	poll[bool](one, `document.getElementById("attach-error").textContent.includes("At most 16")`, wait)
+	// Run stays disabled until the (refused) files are with the worker:
+	// the error shows before that, and a click on a disabled Run is lost.
+	poll[bool](one, `document.getElementById("attach-error").textContent.includes("At most 16") && !document.getElementById("run").disabled`, wait)
 	n := eval[int](one, `dfPage.entries.length`)
 	one.do(chromedp.SetValue(chromedp.ID("cmd"), "version"), chromedp.Click(chromedp.ID("run")))
 	poll[bool](one, `document.getElementById("attach-error").textContent.includes("to run a command")`, wait)
@@ -657,7 +660,7 @@ func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
 	one.do(chromedp.SetUploadFiles(chromedp.ID("attach"), []string{big}))
 	poll[bool](one, `document.getElementById("attach-error").textContent.includes("big.yaml is over 16 MiB")`, wait)
 	one.do(chromedp.SetUploadFiles(chromedp.ID("attach"), many[:2]))
-	poll[bool](one, `document.getElementById("attach-error").textContent === "" && document.getElementById("attached").textContent.includes("f01.yaml")`, wait)
+	poll[bool](one, `document.getElementById("attach-error").textContent === "" && document.getElementById("attached").textContent.includes("f01.yaml") && !document.getElementById("run").disabled`, wait)
 	ok(t, one.run("version"))
 	// The attached files went to the worker once; a command reads them.
 	assert.False(t, eval[bool](one, `document.getElementById("run").disabled`))
@@ -671,11 +674,14 @@ func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
 	poll[bool](one, `dfPage.busy === 0`, wait)
 	assert.Equal(t, before+2, eval[int](one, `dfPage.counts`))
 
-	// Accessibility: the counts open the problems, Clear clears, the
-	// output is not a live region, every control is labelled.
+	// Accessibility: the counts open the problems list (W2), whose button
+	// runs validate into the output; Clear clears, the output is not a
+	// live region, every control is labelled.
 	n = eval[int](one, `dfPage.entries.length`)
 	one.do(chromedp.Click(chromedp.ID("errors")))
-	poll[bool](one, fmt.Sprintf(`dfPage.entries.length === %d && dfPage.busy === 0`, n+1), wait)
+	poll[bool](one, `!!document.querySelector("dialog[open] [data-action=validate]")`, wait)
+	one.do(chromedp.Click(chromedp.CSS(`dialog[open] [data-action=validate]`)))
+	poll[bool](one, fmt.Sprintf(`dfPage.entries.length === %d && dfPage.busy === 0 && dfPage.workspace === "command"`, n+1), wait)
 	assert.Equal(t, "validate", eval[string](one, `dfPage.entries.at(-1).line`))
 	one.do(chromedp.Click(chromedp.ID("clear")))
 	assert.Equal(t, 0, eval[int](one, `document.getElementById("output").children.length`))

@@ -25,19 +25,68 @@
 </header>
 
 <nav class="tabs" aria-label="Workspaces">
-  <button type="button" disabled title="coming soon">Projects <span class="key">g p</span></button>
-  <button type="button" disabled title="coming soon">Domain <span class="key">g d</span></button>
-  <button type="button" disabled title="coming soon">Schema <span class="key">g s</span></button>
-  <button type="button" disabled title="coming soon">Flows <span class="key">g f</span></button>
-  <button type="button" disabled title="coming soon">Rules <span class="key">g r</span></button>
-  <button type="button" disabled title="coming soon">Generate <span class="key">g o</span></button>
-  <button type="button" class="on" aria-current="page">Command <span class="key">:</span></button>
+  <button type="button" disabled title="arrives in a later slice">Projects <span class="key">g p</span></button>
+  <button type="button" id="ws-tab-domain" data-ws="domain">Domain <span class="key">g d</span></button>
+  <button type="button" disabled title="arrives in a later slice">Schema <span class="key">g s</span></button>
+  <button type="button" disabled title="arrives in a later slice">Flows <span class="key">g f</span></button>
+  <button type="button" disabled title="arrives in a later slice">Rules <span class="key">g r</span></button>
+  <button type="button" disabled title="arrives in a later slice">Generate <span class="key">g o</span></button>
+  <button type="button" id="ws-tab-command" data-ws="command">Command <span class="key">g c</span></button>
 </nav>
 
 <div class="banner" id="banner">This project is stored only in this browser. Export it to keep it or to open it in the CLI.</div>
 <div class="banner alert" id="notice" hidden><span id="notice-text" role="status"></span> <button type="button" id="notice-reload" class="btn plain" hidden>Reload the page</button></div>
 
-<main class="work">
+<main class="work domain" id="ws-domain" aria-label="Domain workspace" hidden>
+  <div class="stack">
+    <section class="panel list-panel" id="s-contexts" aria-labelledby="h-contexts">
+      <div class="panel-head"><span class="grow" id="h-contexts">1 · Contexts</span><span id="n-contexts"></span></div>
+      <label class="sr-only" for="f-contexts">Filter contexts</label>
+      <input type="text" class="filter" id="f-contexts" placeholder="filter (esc clears)" spellcheck="false" autocomplete="off" hidden>
+      <button type="button" class="btn plain more" id="u-contexts" hidden></button>
+      <ul class="rows" role="listbox" id="l-contexts" tabindex="0" aria-labelledby="h-contexts"></ul>
+      <button type="button" class="btn plain more" id="m-contexts" hidden></button>
+    </section>
+    <section class="panel list-panel" id="s-objects" aria-labelledby="h-objects">
+      <div class="panel-head"><span class="grow" id="h-objects">2 · Objects</span><span id="n-objects"></span></div>
+      <label class="sr-only" for="f-objects">Filter objects</label>
+      <input type="text" class="filter" id="f-objects" placeholder="filter (esc clears)" spellcheck="false" autocomplete="off" hidden>
+      <button type="button" class="btn plain more" id="u-objects" hidden></button>
+      <ul class="rows" role="listbox" id="l-objects" tabindex="0" aria-labelledby="h-objects"></ul>
+      <button type="button" class="btn plain more" id="m-objects" hidden></button>
+    </section>
+    <section class="panel list-panel" id="s-terms" aria-labelledby="h-terms">
+      <div class="panel-head"><span class="grow" id="h-terms">3 · Language</span><span id="n-terms"></span></div>
+      <label class="sr-only" for="f-terms">Filter language</label>
+      <input type="text" class="filter" id="f-terms" placeholder="filter (esc clears)" spellcheck="false" autocomplete="off" hidden>
+      <button type="button" class="btn plain more" id="u-terms" hidden></button>
+      <ul class="rows" role="listbox" id="l-terms" tabindex="0" aria-labelledby="h-terms"></ul>
+      <button type="button" class="btn plain more" id="m-terms" hidden></button>
+    </section>
+    <section class="panel list-panel" id="s-reqs" aria-labelledby="h-reqs">
+      <div class="panel-head"><span class="grow" id="h-reqs">4 · Requirements</span><span id="n-reqs"></span></div>
+      <label class="sr-only" for="f-reqs">Filter requirements</label>
+      <input type="text" class="filter" id="f-reqs" placeholder="filter (esc clears)" spellcheck="false" autocomplete="off" hidden>
+      <button type="button" class="btn plain more" id="u-reqs" hidden></button>
+      <ul class="rows" role="listbox" id="l-reqs" tabindex="0" aria-labelledby="h-reqs"></ul>
+      <button type="button" class="btn plain more" id="m-reqs" hidden></button>
+    </section>
+  </div>
+  <section class="panel mainpane" id="d-main" aria-labelledby="d-title">
+    <div class="d-head">
+      <h1 id="d-title">Domain</h1>
+      <span id="d-chips" class="chips"></span>
+      <span class="grow"></span>
+      <span id="d-busy" class="chip busy" hidden>busy</span>
+    </div>
+    <div id="d-toolbar" class="toolbar" role="toolbar" aria-label="Actions"></div>
+    <div id="d-toast" class="toast mono"></div>
+    <div role="tablist" id="d-tabs" class="views" aria-label="Views"></div>
+    <div role="tabpanel" id="d-body" class="d-body" tabindex="0"></div>
+  </section>
+</main>
+
+<main class="work" id="ws-command" aria-label="Command workspace">
   <section class="panel output-panel" aria-label="Output">
     <div class="panel-head"><span class="grow">Output</span><span id="engine">loading the engine…</span><button type="button" id="clear" class="btn plain">Clear</button></div>
     <div id="output" class="output" role="group" tabindex="0" aria-label="Command output"></div>
@@ -59,11 +108,14 @@
     <div class="files-row"><label for="attach">Attach files</label> <input id="attach" type="file" multiple aria-describedby="attach-error"> <span id="attached" class="muted"></span></div>
     <div id="attach-error" class="error-text"></div>
   </div>
-  <div class="last mono muted">Every command runs the real CLI in this tab. Last: <span id="last" class="ink">none yet</span></div>
+  <div class="last mono muted">Every command runs the real CLI in this tab, and every edit shows its command here. Last: <span id="last" class="ink">none yet</span></div>
 </div>
 
-<footer class="keys">
-  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>--help</b> every command</span>
+<footer class="keys" id="keys-command">
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>g d</b> Domain</span><span><b>--help</b> every command</span>
+</footer>
+<footer class="keys" id="keys-domain" hidden>
+  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>:</b> command palette</span><span><b>u U</b> undo redo</span><span><b>?</b> help</span><span id="g-pending" hidden><b>g</b> … d Domain · c Command</span>
 </footer>
 
 </div>

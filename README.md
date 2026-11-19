@@ -460,6 +460,18 @@ CLI writes, kept in the browser's private storage (OPFS), so they survive a
 reload but live only in that browser until export arrives (W4). A second
 tab on the same project is read-only until the first lets go.
 
+The Domain workspace (`g d`, the default) is the TUI's Domain workspace in
+the page: contexts, the selected context's objects, the language (with
+forbidden synonyms flagged) and requirements on the left (`1`–`4`, `j`/`k`,
+or click), and the selection's details on the right (`enter`, then `[`/`]`
+for the Overview, Fields, Relations, Lifecycle, Trace and Source tabs).
+`n` adds, `e` edits, `r` renames (references follow), `d` deletes after a
+confirm that lists what else it changes, `/` filters, `:` opens the command
+palette, `!` the problems, `?` the keys, and `u`/`U` undo and redo. Every
+edit is one CLI command, shown on the "Last:" line, so the page teaches the
+CLI as you click; the command bar still runs anything (`g c` shows its
+output).
+
 Schema search, show, tree, suggest and validation's term checks go to the
 server's `/api/schema/*`, backed by your local database (`domainforge db
 pull` first) and your `embed.*` settings; the browser downloads nothing.

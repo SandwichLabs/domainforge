@@ -165,7 +165,7 @@ requirements:
       - schema search in the browser prints what the CLI prints on the same database
   - id: REQ-028
     title: Playground Domain workspace
-    status: accepted
+    status: done
     body: 'W2: the Domain workspace in HTML with the TUI''s panels and keymap: contexts, objects, language, requirements and the object''s tabs, editing through the same operations, with undo from the in-process fields.'
   - id: REQ-029
     title: Playground Schema workspace
