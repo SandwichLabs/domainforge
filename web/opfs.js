@@ -285,18 +285,57 @@ self.dfOPFS = {
   sweepLeftovers: (dir) => sweepLeftovers(dir, false),
 };
 
+// MARKER is written first into a project an import makes and removed
+// last: a directory that still has it is an import that never finished
+// (its tab closed), hidden from the picker and removed by the next tab
+// that can take its lock.
+const MARKER = ".domainforge-import";
+
 // The picker's side.
 self.dfProjects = {
   valid: (name) => NAME.test(String(name)),
   dir: (name) => "/projects/" + name,
+  marker: MARKER,
 
-  async list() {
+  // all lists every project directory, finished or not.
+  async all() {
     const root = await dirAt("/projects", true);
     const names = [];
     for await (const [name, h] of root.entries()) {
       if (h.kind === "directory" && NAME.test(name)) names.push(name);
     }
     return names.sort();
+  },
+
+  // kind says what a project directory holds: "none" (no directory),
+  // "importing" (the marker: an import in flight, or one that never
+  // finished), "complete" (domainforge.yaml), "empty", or "incomplete"
+  // (files, but no domainforge.yaml).
+  async kind(name) {
+    let d;
+    try {
+      d = await dirAt("/projects/" + name, false);
+    } catch {
+      return "none";
+    }
+    let n = 0;
+    let yaml = false;
+    for await (const [entry, h] of d.entries()) {
+      if (entry === MARKER) return "importing";
+      if (entry === "domainforge.yaml" && h.kind === "file") yaml = true;
+      n++;
+    }
+    return yaml ? "complete" : n === 0 ? "empty" : "incomplete";
+  },
+
+  // list is the projects the picker offers: only directories that hold a
+  // finished project (domainforge.yaml, no import marker).
+  async list() {
+    const out = [];
+    for (const name of await this.all()) {
+      if ((await this.kind(name)) === "complete") out.push(name);
+    }
+    return out;
   },
 
   async exists(name) {

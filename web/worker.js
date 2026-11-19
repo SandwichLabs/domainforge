@@ -37,6 +37,27 @@ function cancelledReply(argv) {
   };
 }
 
+// switchedReply refuses a request made for another project than the one
+// open now (the page sent it before a switch it had not seen land).
+function switchedMessage(expect) {
+  return "this request was for " + (expect ? "project " + expect : "no project") + ", but " +
+    (state.project ? "project " + state.project : "no project") + " is open now, so nothing ran; try again";
+}
+function switchedReply(argv, expect) {
+  const json = Array.isArray(argv) && (argv.includes("--json") || argv.includes("-ojson"));
+  const env = { ok: false, data: null, problems: [{ code: "project.switched", severity: "error", message: switchedMessage(expect) }], next: [] };
+  return {
+    argv: argv || [],
+    exit: 5,
+    stdout: json ? JSON.stringify(env, null, 2) + "\n" : "",
+    stderr: json ? "" : "error: " + switchedMessage(expect) + "\n",
+    wrote: false,
+    switched: true,
+  };
+}
+// stale: msg names a project (expect) other than the open one.
+const stale = (msg) => Object.hasOwn(msg, "expect") && String(msg.expect ?? "") !== state.project;
+
 function status(extra = {}) {
   return { type: "status", project: state.project, writable: state.writable, ...extra };
 }
@@ -71,7 +92,7 @@ const engine = (async () => {
   postMessage(status({
     engine: "ready",
     load_ms: Math.round(performance.now() - t0),
-    limits: { files: self.domainforge.maxFiles, bytes: self.domainforge.maxDocumentBytes },
+    limits: { files: self.domainforge.maxFiles, bytes: self.domainforge.maxDocumentBytes, archive: self.domainforge.maxArchive },
     templates: JSON.parse(self.domainforge.templates || "[]"),
   }));
   return self.domainforge;
@@ -183,6 +204,7 @@ const handlers = {
       argv = split.argv;
     }
     if (state.stop === msg.id) return cancelledReply(argv);
+    if (stale(msg)) return switchedReply(argv, msg.expect);
     const project = state.project;
     const res = await Promise.race([df.run(argv, {
       id: msg.id,
@@ -193,7 +215,7 @@ const handlers = {
       stdin: typeof msg.stdin === "string" ? msg.stdin : "",
       inproc: !!msg.inproc,
       stamp: !!msg.stamp,
-      guard: typeof msg.guard === "string" ? msg.guard : "",
+      guard: msg.guard, // as sent: the bridge refuses one that is not a stamp, never drops it
     }), dead]);
     if (res.wrote && state.channel && state.project === project) state.channel.postMessage({ wrote: true });
     return { argv, line: df.line(argv), exit: res.exit, stdout: res.stdout, stderr: res.stderr, inproc: res.inproc, wrote: !!res.wrote, stamp: res.stamp };
@@ -202,6 +224,7 @@ const handlers = {
   // export zips the open project (Export .zip): {ok, data (bytes), files,
   // name}. specsOnly: the generated files and gen/.manifest only.
   async export(msg) {
+    if (stale(msg)) return { ok: false, code: "project.switched", error: switchedMessage(msg.expect) };
     if (!state.project) throw new Error("no project is open (pick or create one)");
     const df = await Promise.race([engine, dead]);
     const res = await Promise.race([df.exportZip({ project: self.dfProjects.dir(state.project), specsOnly: !!msg.specsOnly }), dead]);
@@ -227,9 +250,16 @@ const handlers = {
     } else if (typeof msg.data !== "string") {
       throw new Error("an apply document is text");
     }
+    if (name === state.project) throw new Error("project " + name + " exists already: choose another name");
     const release = await take(name);
     if (!release) throw new Error("project " + name + " is open in another tab");
-    if (await self.dfProjects.exists(name)) {
+    // Under its lock: an import marker left there is an import that
+    // never finished (its tab closed), so it goes; an empty directory is
+    // reused; anything else is a project.
+    const kind = await self.dfProjects.kind(name);
+    if (kind === "importing") {
+      try { await self.dfProjects.remove(name); } catch { /* checked next */ }
+    } else if (kind !== "none" && kind !== "empty") {
       release();
       throw new Error("project " + name + " exists already: choose another name");
     }
@@ -240,6 +270,9 @@ const handlers = {
     try {
       await self.dfProjects.create(name);
       const dir = self.dfProjects.dir(name);
+      // The marker first, removed last: a tab closed in between leaves an
+      // import the picker hides and the next lock holder removes.
+      await self.dfOPFS.write(dir, self.dfProjects.marker, new TextEncoder().encode("import in progress\n"));
       const runs = [];
       let fail = null;
       let done = null;
@@ -265,6 +298,7 @@ const handlers = {
         fail = { code: "", error: String((e && e.message) || e) };
       }
       if (done) {
+        await self.dfOPFS.remove(dir, self.dfProjects.marker);
         adopt(name, release);
         ok = true;
         return { ok: true, ...done, runs, ...status() };
@@ -287,19 +321,42 @@ const handlers = {
   },
 
   async list() {
+    // Imports that never finished: removed by whoever can take their lock
+    // (a tab importing holds it, so its import is left alone).
+    for (const name of await self.dfProjects.all()) {
+      if (name === state.project || (await self.dfProjects.kind(name)) !== "importing") continue;
+      const release = await take(name);
+      if (!release) continue;
+      try {
+        if ((await self.dfProjects.kind(name)) === "importing") await self.dfProjects.remove(name);
+      } catch { /* tried again next time */ } finally {
+        release();
+      }
+    }
     return { ok: true, projects: await self.dfProjects.list(), ...status() };
   },
 
   async create(msg) {
     const name = String(msg.project ?? "");
     if (!self.dfProjects.valid(name)) throw new Error("a project name is lower case letters, digits and . _ -, up to 64 characters");
-    if (await self.dfProjects.exists(name)) throw new Error("project " + name + " exists already");
+    // An empty directory (a create whose init never ran) is reused.
+    const kind = await self.dfProjects.kind(name);
+    if (kind !== "none" && kind !== "empty") throw new Error("project " + name + " exists already");
     await self.dfProjects.create(name);
     return { ok: true, ...(await open(name)) };
   },
 
+  // open opens a finished project only: one an import is still writing
+  // (or never finished), or a directory without domainforge.yaml, is not
+  // one.
   async open(msg) {
-    return { ok: true, ...(await open(String(msg.project ?? ""))) };
+    const name = String(msg.project ?? "");
+    if (self.dfProjects.valid(name) && name !== state.project) {
+      const kind = await self.dfProjects.kind(name);
+      if (kind === "importing") throw new Error("project " + name + " is being imported (or its import never finished): it opens once the import is done");
+      if (kind === "empty" || kind === "incomplete") throw new Error(name + " is not a project: it has no domainforge.yaml");
+    }
+    return { ok: true, ...(await open(name)) };
   },
 
   async close() {

@@ -23,6 +23,7 @@ import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js"
 export const WIN = 100; // list rows rendered at once
 export const BUSY = "Busy: a write is in flight";
 export const IGNORED = "Busy — input ignored";
+export const SWITCHING = "Busy: another project is opening (an import, an example or the picker)";
 
 // frag is the identity part of a meta URI (after #), or "".
 export function frag(meta) {
@@ -283,6 +284,7 @@ export function createSession(ctx) {
     if (!page.project) return "Open a project first";
     if (page.error) return "The engine failed: reload the page";
     if (!page.writable) return "Read-only: this project is open in another tab";
+    if (page.switching > 0) return SWITCHING;
     if (S.writing || S.hold > 0 || page.running || (S.chain > 0 && !chained)) return BUSY;
     if (!S.snap || S.snap.failed) return "The project does not load; fix it from the command bar";
     return "";
@@ -399,7 +401,7 @@ export function createSession(ctx) {
   // busy: the workspaces ignore their input (CLAUDE.md, Domain workspace,
   // Busy and targets): their write, the reload after it, any outside
   // reload, a chain of writes, a command-bar run.
-  const busy = () => S.writing || S.hold > 0 || !!loading || !!page.running || S.chain > 0;
+  const busy = () => S.writing || S.hold > 0 || !!loading || !!page.running || S.chain > 0 || page.switching > 0;
   let ignoredN = 0;
   let idleTimer = 0;
 

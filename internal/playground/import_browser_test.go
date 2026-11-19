@@ -89,7 +89,7 @@ func TestBrowser_ImportRefusals(t *testing.T) {
 		data       []byte
 		want       string
 	}{
-		{"traversal", "evil.zip", checkoutZip(t, map[string]string{"contexts/../../x.yaml": "x"}), "import.bad_path"},
+		{"traversal", "evil.zip", checkoutZip(t, map[string]string{"contexts/../../x.yaml": "x"}), "import.bad_name"},
 		{"symlink", "link.zip", checkoutZip(t, nil, link), "symbolic link"},
 		{"no project", "specs.zip", func() []byte {
 			var buf bytes.Buffer

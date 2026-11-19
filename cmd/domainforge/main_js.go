@@ -64,6 +64,7 @@ const (
 	maxPathLen  = 4 << 10
 	maxArgs     = 4096
 	maxArgBytes = cliform.MaxLine
+	maxGuard    = 128 // a stamp is 64 hex digits
 )
 
 // bridge is the instance's state: one command at a time, and how to
@@ -104,6 +105,7 @@ func main() {
 	api.Set("line", js.FuncOf(line))
 	api.Set("maxDocumentBytes", core.MaxDocumentBytes)
 	api.Set("maxFiles", maxFiles)
+	api.Set("maxArchive", bundle.MaxArchive)
 	// The templates init --template takes, for the picker's New from example.
 	if t, err := json.Marshal(core.ProjectTemplates()); err == nil {
 		api.Set("templates", string(t))
@@ -181,7 +183,12 @@ func parse(argv []js.Value) (r request, err error) {
 	o := argv[1]
 	r.project, r.api, r.stdin = str(o.Get("project")), str(o.Get("api")), text(o.Get("stdin"))
 	r.writable, r.inproc, r.stamp = o.Get("writable").Truthy(), o.Get("inproc").Truthy(), o.Get("stamp").Truthy()
-	if g := o.Get("guard"); g.Type() == js.TypeString && strLen(g) <= 128 {
+	// A guard is refused when it is not a stamp, never dropped: dropping
+	// it would let the write through unchecked.
+	if g := o.Get("guard"); !g.IsUndefined() && !g.IsNull() {
+		if g.Type() != js.TypeString || strLen(g) == 0 || strLen(g) > maxGuard {
+			return r, fmt.Errorf("guard is not a stamp (a string of 1 to %d characters)", maxGuard)
+		}
 		r.guard = g.String()
 	}
 	if id := o.Get("id"); id.Type() == js.TypeNumber {

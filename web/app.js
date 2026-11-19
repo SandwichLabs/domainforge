@@ -28,7 +28,8 @@ const page = {
   running: 0, // the id of the command in flight (Cancel)
   counts: 0, // snapshot loads (each runs validate for the counts; the exit test checks when)
   workspace: "command",
-  limits: { files: 16, bytes: 16 << 20 }, // the bridge's, from the engine
+  limits: { files: 16, bytes: 16 << 20, archive: 272 << 20 }, // the bridge's, from the engine
+  switching: 0, // an open, create, example, import or remove of a project is in flight
   templates: [], // init --template's, from the engine
   lastExport: null, // {name, files, size, url}: the last zip handed to the browser (the exit test)
   lastImport: null, // the last import's reply
@@ -36,6 +37,7 @@ const page = {
 // send is the worker protocol itself, for the exit test and the console.
 page.send = (type, payload) => bridge.send(type, payload);
 page.bridge = bridge; // the exit test fakes an engine death through it
+bridge.expect = () => page.project;
 window.dfPage = page;
 
 const store = {
@@ -390,7 +392,26 @@ async function loadProjects() {
   }
 }
 
-async function openProject(name) {
+// switchSpan runs a project switch (open, create, example, import,
+// remove): while it is in flight every write and workspace key is busy and
+// the command bar refuses, so nothing typed meanwhile lands on the project
+// it opens (the worker refuses a request for the old one too).
+async function switchSpan(fn) {
+  page.switching++;
+  session.chromeAll();
+  try {
+    return await fn();
+  } finally {
+    page.switching--;
+    session.renderAll();
+  }
+}
+
+function openProject(name) {
+  return switchSpan(() => openProjectNow(name));
+}
+
+async function openProjectNow(name) {
   const res = await bridge.send("open", { project: name });
   if (!res.ok) {
     notice(res.error);
@@ -403,6 +424,10 @@ async function openProject(name) {
 
 async function removeProject(name) {
   if (!confirm("Remove " + name + " and every file in it from this browser? This cannot be undone.")) return;
+  await switchSpan(() => removeProjectNow(name));
+}
+
+async function removeProjectNow(name) {
   const res = await bridge.send("remove", { project: name });
   if (!res.ok) {
     notice(res.error);
@@ -417,6 +442,7 @@ async function removeProject(name) {
 // switching: Import and New from example open another project; a write
 // or reload in flight would land on the old one, so they wait for idle.
 function switching() {
+  if (page.switching > 0) return "Busy: another project is opening; try again when it has";
   if (!session.busy()) return "";
   return "Busy: a write is in flight; try again when it lands";
 }
@@ -427,6 +453,10 @@ async function createProject(name, template = "") {
     notice(why);
     return why;
   }
+  return switchSpan(() => createProjectNow(name, template));
+}
+
+async function createProjectNow(name, template) {
   const res = await bridge.send("create", { project: name });
   if (!res.ok) {
     notice(res.error);
@@ -434,8 +464,8 @@ async function createProject(name, template = "") {
   }
   showStatus(res);
   $("projects").close();
-  await loadProjects();
   await run("init " + quote(name) + (template ? " --template " + quote(template) : ""));
+  await loadProjects(); // after init: the picker lists finished projects only
   return "";
 }
 
@@ -560,7 +590,11 @@ $("import-button").addEventListener("click", () => {
   $("import-dlg").showModal();
   $("import-file").focus();
 });
-$("import-cancel").addEventListener("click", () => $("import-dlg").close());
+$("import-cancel").addEventListener("click", () => { if (!importing) $("import-dlg").close(); });
+// While the import runs the dialog stays (Esc does nothing): its reply
+// says what happened, and the page switches only then.
+let importing = false;
+$("import-dlg").addEventListener("cancel", (ev) => { if (importing) ev.preventDefault(); });
 $("import-file").addEventListener("change", () => {
   const f = $("import-file").files[0];
   if (f && !$("import-name").value) $("import-name").value = nameFrom(f.name);
@@ -579,7 +613,11 @@ $("import-form").addEventListener("submit", async (ev) => {
   const why = switching();
   if (why) return err(why);
   go.disabled = true;
+  $("import-cancel").disabled = true;
+  importing = true;
   page.busy++;
+  page.switching++;
+  session.chromeAll();
   try {
     const head = new Uint8Array(await f.slice(0, 4).arrayBuffer());
     const zip = head[0] === 0x50 && head[1] === 0x4b; // PK
@@ -587,7 +625,7 @@ $("import-form").addEventListener("submit", async (ev) => {
     if (zip) {
       // The archive's own cap is checked in Go before it is parsed; a file
       // far over it is not even read here.
-      if (f.size > 300 * (1 << 20)) return err(f.name + " is over 256 MiB, the most an import reads.");
+      if (f.size > page.limits.archive) return err(f.name + " is over " + Math.floor(page.limits.archive / (1 << 20)) + " MiB, the most an import reads.");
       res = await bridge.send("import", { project: name, kind: "zip", data: await f.arrayBuffer() });
     } else {
       if (f.size > page.limits.bytes) return err(f.name + " is over " + Math.floor(page.limits.bytes / (1 << 20)) + " MiB, the most an apply document holds.");
@@ -624,7 +662,11 @@ $("import-form").addEventListener("submit", async (ev) => {
     return null;
   } finally {
     go.disabled = false;
+    $("import-cancel").disabled = false;
+    importing = false;
+    page.switching--;
     page.busy--;
+    session.renderAll();
   }
 });
 
@@ -633,6 +675,14 @@ $("cmd-form").addEventListener("submit", async (ev) => {
   const input = $("cmd");
   const line = input.value;
   if (!line.trim()) return;
+  // A project switch in flight: the command would run on the project it
+  // opens (or be refused by the worker); refused here, nothing sent.
+  if (page.switching > 0) {
+    const text = "Busy: another project is opening; the command was not run (it is still in the bar)";
+    notice(text);
+    say(text);
+    return;
+  }
   if (attachError) {
     $("attach-error").textContent = attachError + " Attach other files, or clear them, to run a command.";
     $("attach").focus();

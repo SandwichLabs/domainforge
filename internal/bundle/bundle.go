@@ -9,6 +9,7 @@ package bundle
 import (
 	"crypto/sha256"
 	"encoding/hex"
+	"fmt"
 	"io/fs"
 	"path"
 	"regexp"
@@ -30,6 +31,7 @@ const (
 	MaxEntry   = 16 << 20                // bytes uncompressed, one entry
 	MaxDepth   = store.MaxBrowserDepth   // directories along an imported path
 	MaxPath    = 1024                    // bytes in one entry's name
+	MaxSegment = 255                     // bytes in one segment of an imported path
 	// MaxArchive bounds the archive itself before it is parsed: the
 	// entries' bytes (stored, at worst) plus room for their headers.
 	MaxArchive = MaxTotal + 16<<20
@@ -39,11 +41,12 @@ const (
 const (
 	CodeNotZip      = "import.not_zip"      // not a zip archive, or one this reader refuses (exit 2)
 	CodeTooLarge    = "import.too_large"    // over a cap (exit 2)
-	CodeBadPath     = "import.bad_path"     // an entry's name is unsafe or not UTF-8 (exit 2)
+	CodeBadName     = "import.bad_name"     // an entry's name is unsafe, or not one a project file can have on every disk (exit 2)
 	CodeBadEntry    = "import.bad_entry"    // a link, a device, an encrypted entry or an unknown compression (exit 2)
 	CodeDuplicate   = "import.duplicate"    // two entries name one path, ignoring case, or a file is also a directory (exit 2)
 	CodeNotProject  = "import.not_project"  // no domainforge.yaml at the top, or in one folder at the top (exit 2)
 	CodeWriteFailed = "import.write_failed" // a file could not be written; what was written is removed (exit 4)
+	CodeExportName  = "export.bad_name"     // a project file an import would refuse, so it is not exported (exit 2)
 )
 
 // temp matches model.WriteTemp's names: .<base>.<16 hex>.tmp.
@@ -125,4 +128,58 @@ func manifestFiles(fsys fs.FS) map[string]bool {
 		out[gen.ManifestFile] = true
 	}
 	return out
+}
+
+// reserved are Windows' device names: a file named one (with any
+// extension) cannot be made there.
+var reserved = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true,
+	"com1": true, "com2": true, "com3": true, "com4": true, "com5": true, "com6": true, "com7": true, "com8": true, "com9": true,
+	"lpt1": true, "lpt2": true, "lpt3": true, "lpt4": true, "lpt5": true, "lpt6": true, "lpt7": true, "lpt8": true, "lpt9": true}
+
+// ProjectName says what keeps a project-relative path from being a file a
+// DomainForge project has on every disk ("" when nothing does): printable
+// ASCII only (DomainForge's own paths are: model files are kebab-case,
+// generated ones come from ASCII identifiers), segments of at most
+// MaxSegment bytes, no ':' and no segment ending in a dot or a space, no
+// Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with any
+// extension). Export and import both apply it, so every export imports.
+func ProjectName(p string) string {
+	for i := 0; i < len(p); i++ {
+		if c := p[i]; c < 0x20 || c > 0x7e {
+			return "has a character other than printable ASCII in its name"
+		}
+	}
+	if strings.ContainsRune(p, ':') {
+		return "has a ':' in its name"
+	}
+	for _, seg := range strings.Split(p, "/") {
+		switch {
+		case len(seg) > MaxSegment:
+			return fmt.Sprintf("has a name segment over %d bytes", MaxSegment)
+		case strings.HasSuffix(seg, ".") || strings.HasSuffix(seg, " "):
+			return "has a name segment ending in a dot or a space"
+		}
+		base, _, _ := strings.Cut(strings.ToLower(seg), ".")
+		if reserved[strings.TrimRight(base, " ")] {
+			return "has a name segment that is a Windows device name (" + seg + ")"
+		}
+	}
+	return ""
+}
+
+// spellings refuses two spellings of one directory, ignoring case
+// (contexts/Ordering/a and contexts/ordering/b): on a case-insensitive
+// disk they are one directory. It returns the two, or "".
+func spellings(paths []string) (string, string) {
+	seen := map[string]string{}
+	for _, p := range paths {
+		for d := path.Dir(p); d != "."; d = path.Dir(d) {
+			k := strings.ToLower(d)
+			if prev, ok := seen[k]; ok && prev != d {
+				return prev, d
+			}
+			seen[k] = d
+		}
+	}
+	return "", ""
 }

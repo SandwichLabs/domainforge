@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"errors"
 	"io/fs"
+	"math/rand/v2"
 	"os"
 	"path/filepath"
 	"strconv"
@@ -255,19 +256,19 @@ func TestRead_Refusals(t *testing.T) {
 		{"not a zip", []byte("project: {name: x}\n"), bundle.CodeNotZip},
 		{"empty", nil, bundle.CodeNotZip},
 		{"no project", zipOf(t, entry{name: "contexts/a/context.yaml", data: "x"}), bundle.CodeNotProject},
-		{"dot dot", zipOf(t, ok, entry{name: "contexts/../../etc/passwd", data: "x"}), bundle.CodeBadPath},
-		{"leading dot dot", zipOf(t, ok, entry{name: "../x", data: "x"}), bundle.CodeBadPath},
-		{"absolute", zipOf(t, ok, entry{name: "/etc/passwd", data: "x"}), bundle.CodeBadPath},
-		{"backslash", zipOf(t, ok, entry{name: `contexts\..\x`, data: "x"}), bundle.CodeBadPath},
-		{"drive letter", zipOf(t, ok, entry{name: "C:/x", data: "x"}), bundle.CodeBadPath},
-		{"drive letter inside", zipOf(t, ok, entry{name: "contexts/c:x", data: "x"}), bundle.CodeBadPath},
-		{"NUL", zipOf(t, ok, entry{name: "contexts/a\x00b", data: "x"}), bundle.CodeBadPath},
-		{"control", zipOf(t, ok, entry{name: "contexts/a\x1bb", data: "x"}), bundle.CodeBadPath},
-		{"C1 control", zipOf(t, ok, entry{name: "contexts/a\u0085b", data: "x"}), bundle.CodeBadPath},
-		{"invalid UTF-8", zipOf(t, ok, entry{name: "contexts/a\xffb", data: "x"}), bundle.CodeBadPath},
-		{"empty segment", zipOf(t, ok, entry{name: "contexts//x", data: "x"}), bundle.CodeBadPath},
-		{"dot segment", zipOf(t, ok, entry{name: "contexts/./x", data: "x"}), bundle.CodeBadPath},
-		{"long name", zipOf(t, ok, entry{name: "contexts/" + strings.Repeat("a", bundle.MaxPath), data: "x"}), bundle.CodeBadPath},
+		{"dot dot", zipOf(t, ok, entry{name: "contexts/../../etc/passwd", data: "x"}), bundle.CodeBadName},
+		{"leading dot dot", zipOf(t, ok, entry{name: "../x", data: "x"}), bundle.CodeBadName},
+		{"absolute", zipOf(t, ok, entry{name: "/etc/passwd", data: "x"}), bundle.CodeBadName},
+		{"backslash", zipOf(t, ok, entry{name: `contexts\..\x`, data: "x"}), bundle.CodeBadName},
+		{"drive letter", zipOf(t, ok, entry{name: "C:/x", data: "x"}), bundle.CodeBadName},
+		{"drive letter inside", zipOf(t, ok, entry{name: "contexts/c:x", data: "x"}), bundle.CodeBadName},
+		{"NUL", zipOf(t, ok, entry{name: "contexts/a\x00b", data: "x"}), bundle.CodeBadName},
+		{"control", zipOf(t, ok, entry{name: "contexts/a\x1bb", data: "x"}), bundle.CodeBadName},
+		{"C1 control", zipOf(t, ok, entry{name: "contexts/a\u0085b", data: "x"}), bundle.CodeBadName},
+		{"invalid UTF-8", zipOf(t, ok, entry{name: "contexts/a\xffb", data: "x"}), bundle.CodeBadName},
+		{"empty segment", zipOf(t, ok, entry{name: "contexts//x", data: "x"}), bundle.CodeBadName},
+		{"dot segment", zipOf(t, ok, entry{name: "contexts/./x", data: "x"}), bundle.CodeBadName},
+		{"long name", zipOf(t, ok, entry{name: "contexts/" + strings.Repeat("a", bundle.MaxPath), data: "x"}), bundle.CodeBadName},
 		{"too deep", zipOf(t, ok, entry{name: deep, data: "x"}), bundle.CodeTooLarge},
 		{"duplicate", zipOf(t, ok, entry{name: "contexts/a.yaml", data: "x"}, entry{name: "contexts/a.yaml", data: "y"}), bundle.CodeDuplicate},
 		{"duplicate ignoring case", zipOf(t, ok, entry{name: "contexts/A.yaml", data: "x"}, entry{name: "contexts/a.yaml", data: "y"}), bundle.CodeDuplicate},
@@ -302,6 +303,7 @@ func zip64Tail(pre []byte, loc uint64) []byte {
 	l := make([]byte, 20)
 	copy(l, "PK\x06\x07")
 	binary.LittleEndian.PutUint64(l[8:], loc)
+	binary.LittleEndian.PutUint32(l[16:], 1) // one disk: archive/zip follows the locator only then
 	out = append(out, l...)
 	e := make([]byte, 22)
 	copy(e, "PK\x05\x06")
@@ -534,4 +536,232 @@ func FuzzRead(f *testing.F) {
 			t.Fatalf("read %d bytes", total)
 		}
 	})
+}
+
+func TestRead_ProjectNames(t *testing.T) {
+	ok := entry{name: "domainforge.yaml", data: project}
+	cases := []struct {
+		name, path, code string
+	}{
+		{"non-ASCII", "contexts/café/context.yaml", bundle.CodeBadName},
+		{"long segment", "gen/" + strings.Repeat("a", bundle.MaxSegment+1) + ".yaml", bundle.CodeBadName},
+		{"colon", "gen/ab:c.yaml", bundle.CodeBadName},
+		{"trailing dot", "contexts/a./context.yaml", bundle.CodeBadName},
+		{"trailing space", "contexts/a /context.yaml", bundle.CodeBadName},
+		{"device name", "contexts/con/context.yaml", bundle.CodeBadName},
+		{"device name with extension", "gen/LPT1.yaml", bundle.CodeBadName},
+		{"device name com9", "contexts/x/objects/Com9.txt.yaml", bundle.CodeBadName},
+	}
+	for _, c := range cases {
+		t.Run(c.name, func(t *testing.T) {
+			_, err := bundle.Read(zipOf(t, ok, entry{name: c.path, data: "x"}))
+			require.Error(t, err)
+			assert.Equal(t, c.code, code(t, err))
+		})
+	}
+	// Two spellings of one implied directory.
+	_, err := bundle.Read(zipOf(t, ok, entry{name: "contexts/Ordering/context.yaml", data: "x"}, entry{name: "contexts/ordering/objects/a.yaml", data: "y"}))
+	assert.Equal(t, bundle.CodeDuplicate, code(t, err))
+	// A non-ASCII name that is not imported is only skipped.
+	a, err := bundle.Read(zipOf(t, ok, entry{name: "Notizen-über.md", data: "x"}))
+	require.NoError(t, err)
+	assert.Len(t, a.Skipped, 1)
+	// "comX"-like names that are not devices pass.
+	_, err = bundle.Read(zipOf(t, ok, entry{name: "gen/com10.yaml", data: "x"}, entry{name: "gen/console.yaml", data: "y"}))
+	assert.NoError(t, err)
+}
+
+// manyHeaders is a zip of n empty stored entries; it returns the bytes
+// before the end record, the central directory's offset and size.
+func manyHeaders(t *testing.T, n int) (body []byte, dirOff, dirSize uint32) {
+	t.Helper()
+	var buf bytes.Buffer
+	zw := zip.NewWriter(&buf)
+	for i := range n {
+		_, err := zw.CreateHeader(&zip.FileHeader{Name: "gen/" + strconv.Itoa(i), Method: zip.Store})
+		require.NoError(t, err)
+	}
+	require.NoError(t, zw.Close())
+	data := buf.Bytes()
+	if z := bytes.LastIndex(data, []byte("PK\x06\x06")); z >= 0 { // the writer went zip64 (65 535 entries or more)
+		return data[:z], uint32(binary.LittleEndian.Uint64(data[z+48:])), uint32(binary.LittleEndian.Uint64(data[z+40:]))
+	}
+	end := bytes.LastIndex(data, []byte("PK\x05\x06"))
+	return data[:end], binary.LittleEndian.Uint32(data[end+16:]), binary.LittleEndian.Uint32(data[end+12:])
+}
+
+func endRecord(records uint16, size, offset uint32, comment []byte) []byte {
+	e := make([]byte, 22)
+	copy(e, "PK\x05\x06")
+	binary.LittleEndian.PutUint16(e[8:], records)
+	binary.LittleEndian.PutUint16(e[10:], records)
+	binary.LittleEndian.PutUint32(e[12:], size)
+	binary.LittleEndian.PutUint32(e[16:], offset)
+	binary.LittleEndian.PutUint16(e[20:], uint16(len(comment)))
+	return append(e, comment...)
+}
+
+// The pre-count follows the directory archive/zip reads, not a decoy:
+// (A) a zip64 record archive/zip ignores (its locator says two disks)
+// declaring one tiny directory, beside a classic record that lets the
+// reader take 65 535 entries; (B) a stub header in the end record's
+// comment where the record's offset points, while the reader, from the
+// record's size, reads 65 537 entries whose count wraps to the declared 1.
+func TestRead_DirectoryDecoys(t *testing.T) {
+	body, off, size := manyHeaders(t, 65535)
+	stub := make([]byte, 46)
+	copy(stub, "PK\x01\x02")
+	decoy := zip64Record(1, 46, uint64(len(body)+56)) // its one header: the stub after it
+	loc := make([]byte, 20)
+	copy(loc, "PK\x06\x07")
+	binary.LittleEndian.PutUint64(loc[8:], uint64(len(body)))
+	binary.LittleEndian.PutUint32(loc[16:], 2)
+	a := append(append(append(append(append([]byte{}, body...), decoy...), stub...), loc...), endRecord(0xffff, size, off, nil)...)
+	// archive/zip itself reads every entry of both: the pre-count must see them.
+	readerSees := func(data []byte) int {
+		zr, err := zip.NewReader(bytes.NewReader(data), int64(len(data)))
+		require.NoError(t, err)
+		return len(zr.File)
+	}
+	require.Equal(t, 65535, readerSees(a))
+	_, err := bundle.Read(a)
+	require.Error(t, err)
+	assert.Equal(t, bundle.CodeTooLarge, code(t, err), "A")
+	// Refused by the pre-count, before archive/zip built 65 535 records.
+	assert.Contains(t, err.Error(), "declares 65535 entries", "A")
+
+	body, _, size = manyHeaders(t, 65537)
+	b := append(append([]byte{}, body...), endRecord(1, size, uint32(len(body)+22), stub)...)
+	require.Equal(t, 65537, readerSees(b))
+	_, err = bundle.Read(b)
+	require.Error(t, err)
+	assert.Equal(t, bundle.CodeTooLarge, code(t, err), "B")
+	assert.Contains(t, err.Error(), "has over 10000 entries", "B: counted before the reader built them")
+
+	// A directory whose headers do not fill the size its record states.
+	body, off, size = manyHeaders(t, 3)
+	_, err = bundle.Read(append(append([]byte{}, body...), endRecord(3, size+10, off, nil)...))
+	assert.Equal(t, bundle.CodeNotZip, code(t, err))
+}
+
+// domainforge.yaml is written last: a directory without it is not yet a
+// project.
+func TestWrite_ProjectFileLast(t *testing.T) {
+	e, err := bundle.Export(checkout(t), false)
+	require.NoError(t, err)
+	a, err := bundle.Read(e.Data)
+	require.NoError(t, err)
+	mem := store.NewMemBackend()
+	mem.Mkdir("/p")
+	var order []string
+	mem.Fail = func(op, name string) error {
+		if op == "write" {
+			order = append(order, name)
+		}
+		return nil
+	}
+	files, err := store.OpenBrowser(mem, "/p", nil)
+	require.NoError(t, err)
+	require.NoError(t, bundle.Write(files, a))
+	require.NotEmpty(t, order)
+	assert.Equal(t, "domainforge.yaml", order[len(order)-1])
+}
+
+// A generated output outside gen/ that the archive's manifest vouches for
+// (its path one a target could write, its bytes the hash listed) imports,
+// so such a project round-trips; another hash is skipped.
+func TestImport_OutputOutsideGen(t *testing.T) {
+	dir := t.TempDir()
+	require.NoError(t, os.CopyFS(dir, checkout(t)))
+	require.NoError(t, os.RemoveAll(filepath.Join(dir, "gen")))
+	code, env := run(t, dir, "gen", "set", "openapi", "output", "api/openapi.yaml")
+	require.Equal(t, 0, code, "%v", env)
+	code, env = run(t, dir, "gen", "all")
+	require.Equal(t, 0, code, "%v", env)
+	e, err := bundle.Export(os.DirFS(dir), false)
+	require.NoError(t, err)
+	require.Contains(t, e.Files, "api/openapi.yaml")
+	a, err := bundle.Read(e.Data)
+	require.NoError(t, err)
+	assert.Empty(t, a.Skipped)
+	out := t.TempDir()
+	files, err := store.Open(out)
+	require.NoError(t, err)
+	require.NoError(t, bundle.Write(files, a))
+	require.NoError(t, files.Close())
+	again, err := bundle.Export(os.DirFS(out), false)
+	require.NoError(t, err)
+	assert.Equal(t, e.Data, again.Data, "export, import, export: the same bytes")
+
+	// Other bytes than the manifest lists: skipped.
+	zr, err := zip.NewReader(bytes.NewReader(e.Data), int64(len(e.Data)))
+	require.NoError(t, err)
+	var es []entry
+	for _, f := range zr.File {
+		rc, _ := f.Open()
+		var b bytes.Buffer
+		_, _ = b.ReadFrom(rc)
+		if f.Name == "api/openapi.yaml" {
+			b.WriteString("# changed\n")
+		}
+		es = append(es, entry{name: f.Name, data: b.String()})
+	}
+	a, err = bundle.Read(zipOf(t, es...))
+	require.NoError(t, err)
+	require.Len(t, a.Skipped, 1)
+	assert.Equal(t, "api/openapi.yaml", a.Skipped[0].Path)
+}
+
+// Every export imports: the templates, generated, and random trees of
+// names (an export either refuses a name an import would, or Read takes
+// it back file for file).
+func TestExport_EveryExportReads(t *testing.T) {
+	for _, tpl := range core.Templates() {
+		dir := t.TempDir()
+		code, env := run(t, dir, "init", "x", "--template", tpl)
+		require.Equal(t, 0, code, "%s %v", tpl, env)
+		code, env = run(t, dir, "gen", "all")
+		require.Equal(t, 0, code, "%s %v", tpl, env)
+		for _, specs := range []bool{false, true} {
+			e, err := bundle.Export(os.DirFS(dir), specs)
+			require.NoError(t, err, tpl)
+			if specs {
+				continue // a specs-only zip is not a project
+			}
+			a, err := bundle.Read(e.Data)
+			require.NoError(t, err, tpl)
+			assert.Len(t, a.Files, len(e.Files), tpl)
+		}
+	}
+	rng := rand.New(rand.NewPCG(1, 2))
+	alphabet := []string{"a", "B", "0", "-", "_", ".", " ", ":", "é", "con", "Con", "x.", "lpt3", "~", "%"}
+	for i := range 2000 {
+		fsys := fstest.MapFS{"domainforge.yaml": {Data: []byte(project)}}
+		for range 1 + rng.IntN(4) {
+			segs := []string{[]string{"contexts", "gen", "Contexts"}[rng.IntN(3)]}
+			for range 1 + rng.IntN(3) {
+				var s strings.Builder
+				for range 1 + rng.IntN(4) {
+					s.WriteString(alphabet[rng.IntN(len(alphabet))])
+				}
+				segs = append(segs, s.String())
+			}
+			p := strings.Join(segs, "/")
+			if fs.ValidPath(p) {
+				fsys[p] = &fstest.MapFile{Data: []byte(strconv.Itoa(i))}
+			}
+		}
+		e, err := bundle.Export(fsys, false)
+		if err != nil {
+			assert.Equal(t, bundle.CodeExportName, code(t, err))
+			continue
+		}
+		a, err := bundle.Read(e.Data)
+		require.NoError(t, err, "%v", e.Files)
+		var got []string
+		for _, f := range a.Files {
+			got = append(got, f.Path)
+		}
+		assert.Equal(t, e.Files, got)
+	}
 }

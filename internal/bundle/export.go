@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"io/fs"
 	"time"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
 // Epoch is every exported entry's modification time: the zip format's
@@ -25,23 +27,32 @@ type Exported struct {
 // zip is deterministic: entries in path order, no directory entries, the
 // project's files at the top (no wrapper folder, so an import of it into
 // any project name exports again to the same bytes), deflated, mode 0644,
-// modified at Epoch.
+// modified at Epoch. A file an import would refuse (ProjectName, two
+// spellings of one directory) fails the export (export.bad_name).
 func Export(fsys fs.FS, specsOnly bool) (Exported, error) {
 	names, err := files(fsys)
 	if err != nil {
 		return Exported{}, fmt.Errorf("list the project's files: %w", err)
 	}
 	listed := manifestFiles(fsys)
+	var keep []string
+	for _, n := range names {
+		if IsTemp(n) || specsOnly && !listed[n] || !specsOnly && !InLayout(n) && !listed[n] {
+			continue
+		}
+		// Never a zip an import would refuse.
+		if msg := ProjectName(n); msg != "" {
+			return Exported{}, contract.Fail(contract.ExitUsage, CodeExportName, "the project file "+shown(n)+" "+msg+", so an import would refuse it; rename it", "")
+		}
+		keep = append(keep, n)
+	}
+	if a, b := spellings(keep); a != "" {
+		return Exported{}, contract.Fail(contract.ExitUsage, CodeExportName, "the project has directories "+shown(a)+" and "+shown(b)+", one directory on a case-insensitive disk", "")
+	}
 	var out Exported
 	var buf bytes.Buffer
 	zw := zip.NewWriter(&buf)
-	for _, n := range names {
-		if IsTemp(n) {
-			continue
-		}
-		if specsOnly && !listed[n] || !specsOnly && !InLayout(n) && !listed[n] {
-			continue
-		}
+	for _, n := range keep {
 		data, err := fs.ReadFile(fsys, n)
 		if err != nil {
 			return Exported{}, fmt.Errorf("read %s: %w", n, err)

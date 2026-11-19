@@ -210,10 +210,10 @@ func TestExplain_AgreesWithLoad(t *testing.T) {
 	t.Run("sources", func(t *testing.T) {
 		user, project := isolate(t)
 		write(t, filepath.Join(user, "config.yaml"), "db:\n  url: file:///u\n  dir: /u\n")
-		write(t, filepath.Join(project, ProjectFile), "db:\n  url:\n")
+		write(t, filepath.Join(project, ProjectFile), "db:\n  dir:\n")
 		ss, _ := Explain(Sources{ProjectDir: project}, nil)
-		assert.Equal(t, SourceDefault, settingOf(t, ss, "db.url").Source, "the project's null wiped the user's value")
-		assert.Equal(t, SourceUser, settingOf(t, ss, "db.dir").Source)
+		assert.Equal(t, SourceDefault, settingOf(t, ss, "db.dir").Source, "the project's null wiped the user's value")
+		assert.Equal(t, SourceUser, settingOf(t, ss, "db.url").Source)
 	})
 }
 

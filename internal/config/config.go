@@ -220,8 +220,11 @@ func mergeProjectFile(v *viper.Viper, path string) error {
 }
 
 // UserOnlyKeys may come from flags, the environment or the user config,
-// never from a project's domainforge.yaml.
-var UserOnlyKeys = []string{"embed.url", "embed.api_key_env"}
+// never from a project's domainforge.yaml: a cloned repository must not
+// choose where queries and keys go (embed.*), nor where the schema
+// database is downloaded from or whether a command downloads at all
+// (db.url, db.auto_pull).
+var UserOnlyKeys = []string{"embed.url", "embed.api_key_env", "db.url", "db.auto_pull"}
 
 func (c Config) validate() error {
 	for _, kv := range [][2]string{

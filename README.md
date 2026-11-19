@@ -587,8 +587,10 @@ set KEY VALUE` writes the user config file (keeping its comments), and
 `config path` shows which files are read. `embed.url` is printed as scheme
 and host only.
 
-`embed.url` and `embed.api_key_env` are user-only: a project's
-`domainforge.yaml` that sets them is an error. `tools/dbbuild` (and the
+`embed.url`, `embed.api_key_env`, `db.url` and `db.auto_pull` are
+user-only: a project's `domainforge.yaml` that sets them is an error (a
+cloned repository must not choose where queries, keys and database
+downloads go, or whether a command downloads). `tools/dbbuild` (and the
 `task db:*` builds) read the `embed.*` keys the same way, with their own
 flags on top.
 

@@ -87,7 +87,7 @@ export function createGenerate(ctx, P) {
     try { return JSON.parse(res.stdout); } catch { return null; }
   };
   const cancelled = (e) => !!e && (e.problems || []).some((p) => p.code === "run.cancelled");
-  const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading;
+  const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
   // current: the run shown is the current snapshot's.
   const current = () => !!G.run && !G.running && !G.again && G.run.gen === P.S.gen;
   const files = () => (G.run && G.run.data ? G.run.data.files || [] : []);

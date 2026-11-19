@@ -3,7 +3,9 @@ package bundle
 import (
 	"archive/zip"
 	"bytes"
+	"crypto/sha256"
 	"encoding/binary"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"io"
@@ -12,10 +14,12 @@ import (
 	"slices"
 	"strconv"
 	"strings"
+	"testing/fstest"
 	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -99,7 +103,11 @@ func Read(data []byte) (*Archive, error) {
 		return nil, refuse(CodeNotProject, "the archive has no "+model.ProjectFile+" at its top (or in one folder at its top), so it is not a DomainForge project",
 			"export a project with Export .zip, or zip the folder that holds "+model.ProjectFile)
 	}
-	keep, err := sc.pick(a)
+	vouched, err := sc.vouched(a.Wrapper)
+	if err != nil {
+		return nil, err
+	}
+	keep, err := sc.pick(a, vouched)
 	if err != nil {
 		return nil, err
 	}
@@ -111,6 +119,12 @@ func Read(data []byte) (*Archive, error) {
 		}
 		if read += uint64(len(data)); read > MaxTotal {
 			return nil, refuse(CodeTooLarge, fmt.Sprintf("the archive's entries are over %d MiB uncompressed", MaxTotal>>20), "")
+		}
+		if e.sha != "" {
+			if h := sha256.Sum256(data); hex.EncodeToString(h[:]) != e.sha {
+				a.Skipped = append(a.Skipped, Skipped{Path: e.f.Name, Why: "outside the project layout, and not the bytes " + gen.ManifestFile + " lists for it"})
+				continue
+			}
 		}
 		a.Files = append(a.Files, File{Path: e.name, Data: data})
 	}
@@ -125,6 +139,7 @@ type entry struct {
 	name string // without a directory's trailing slash
 	dir  bool
 	junk string // why it is left out before the wrapper is found
+	sha  string // a file outside the layout gen/.manifest vouches for: its hash there
 }
 
 // scanned is every entry, checked, with the names it uses.
@@ -142,7 +157,7 @@ func scan(zr *zip.Reader) (*scanned, error) {
 	var total uint64
 	for _, f := range zr.File {
 		if msg := badName(f.Name); msg != "" {
-			return nil, refuse(CodeBadPath, "entry "+shown(f.Name)+" "+msg, "")
+			return nil, refuse(CodeBadName, "entry "+shown(f.Name)+" "+msg, "")
 		}
 		dir := strings.HasSuffix(f.Name, "/")
 		name := strings.TrimSuffix(f.Name, "/")
@@ -230,9 +245,34 @@ func (sc *scanned) wrapper() string {
 	return ""
 }
 
+// vouched reads the archive's own gen/.manifest (vetted by gen, as a
+// clone's is: every path one a target could write, never a model file)
+// and returns the files it lists outside the layout, with their hashes.
+func (sc *scanned) vouched(wrapper string) (map[string]string, error) {
+	out := map[string]string{}
+	want := path.Join(wrapper, gen.ManifestFile)
+	for _, e := range sc.es {
+		if e.dir || e.junk != "" || e.name != want {
+			continue
+		}
+		data, err := readEntry(e.f)
+		if err != nil {
+			return nil, err
+		}
+		if m := gen.ReadManifest(fstest.MapFS{gen.ManifestFile: {Data: data}}); m != nil {
+			for _, me := range m.Files {
+				if !InLayout(me.Path) {
+					out[me.Path] = me.SHA256
+				}
+			}
+		}
+	}
+	return out, nil
+}
+
 // pick chooses the files to import (without the wrapper) and records the
 // entries left out in a.Skipped.
-func (sc *scanned) pick(a *Archive) ([]entry, error) {
+func (sc *scanned) pick(a *Archive, vouched map[string]string) ([]entry, error) {
 	strip := func(name string) string {
 		if a.Wrapper == "" {
 			return name
@@ -253,12 +293,19 @@ func (sc *scanned) pick(a *Archive) ([]entry, error) {
 			// Directories come with their files; an empty one is reported below.
 		case IsTemp(p):
 			a.Skipped = append(a.Skipped, Skipped{Path: e.name, Why: "a temporary file an interrupted write left"})
-		case !InLayout(p):
-			a.Skipped = append(a.Skipped, Skipped{Path: e.name, Why: "not part of a DomainForge project (" + model.ProjectFile + ", " + model.GlossaryFile + ", " + model.RequirementsFile + ", contexts/, gen/)"})
+		case !InLayout(p) && vouched[p] == "":
+			a.Skipped = append(a.Skipped, Skipped{Path: e.name, Why: "not part of a DomainForge project (" + model.ProjectFile + ", " + model.GlossaryFile + ", " + model.RequirementsFile + ", contexts/, gen/, or a generated file " + gen.ManifestFile + " lists)"})
 		case strings.Count(p, "/") > MaxDepth:
 			return nil, refuse(CodeTooLarge, fmt.Sprintf("entry %s is nested over %d directories deep", shown(e.name), MaxDepth), "")
 		default:
-			keep = append(keep, entry{f: e.f, name: p})
+			if msg := ProjectName(p); msg != "" {
+				return nil, refuse(CodeBadName, "entry "+shown(e.name)+" "+msg, "a project file's name is printable ASCII, as DomainForge writes them")
+			}
+			ke := entry{f: e.f, name: p}
+			if !InLayout(p) {
+				ke.sha = vouched[p]
+			}
+			keep = append(keep, ke)
 			for d := path.Dir(p); d != "."; d = path.Dir(d) {
 				implied[strings.ToLower(d)] = true
 			}
@@ -268,6 +315,13 @@ func (sc *scanned) pick(a *Archive) ([]entry, error) {
 		if p := strip(e.name); e.dir && e.junk == "" && p != "" && !implied[strings.ToLower(p)] {
 			a.Skipped = append(a.Skipped, Skipped{Path: e.name + "/", Why: "an empty directory (directories come with their files)"})
 		}
+	}
+	names := make([]string, len(keep))
+	for i, e := range keep {
+		names[i] = e.name
+	}
+	if x, y := spellings(names); x != "" {
+		return nil, refuse(CodeDuplicate, "directories "+shown(x)+" and "+shown(y)+" are one directory ignoring case", "")
 	}
 	if n := len(keep) + len(implied); n > MaxEntries {
 		return nil, refuse(CodeTooLarge, fmt.Sprintf("the project would have %d files and directories, over %d", n, MaxEntries), "")
@@ -333,58 +387,120 @@ func badName(name string) string {
 
 // countEntries counts the central directory's records itself, stopping
 // past MaxEntries: zip.NewReader builds a record for every header it
-// finds (whatever the end record declares) before it can be asked.
+// finds (whatever the end record declares) before it can be asked. It
+// finds the directory exactly as archive/zip's readDirectoryEnd does (the
+// end record in the last 1 KiB, then 65 KiB; the zip64 locator only when
+// the end record has a sentinel and the locator names disk 0 of 1; the
+// same base offset), reads the headers as its reader does (each one whole,
+// until one is not a header), and refuses an archive whose headers do not
+// fill exactly the size and count its end record states: then the reader
+// sees the very headers counted here.
 func countEntries(data []byte) error {
-	notZip := func(why string) error { return refuse(CodeNotZip, "this is not a zip archive: "+why, notZipHint) }
-	const eocdLen = 22
-	if len(data) < eocdLen {
-		return notZip("too short")
+	records, dirSize, dirOffset, dirEnd, err := directoryEnd(data)
+	if err != nil {
+		return err
 	}
-	end := -1
-	for i := len(data) - eocdLen; i >= 0 && i >= len(data)-eocdLen-0xffff; i-- {
-		if bytes.Equal(data[i:i+4], []byte("PK\x05\x06")) {
-			end = i
-			break
-		}
+	if records > MaxEntries {
+		return refuse(CodeTooLarge, fmt.Sprintf("the archive declares %d entries, over %d", records, MaxEntries), "")
 	}
-	if end < 0 {
-		return notZip("no end of central directory record")
-	}
-	le := binary.LittleEndian
-	n := uint64(len(data))
-	declared := uint64(le.Uint16(data[end+10:]))
-	size := uint64(le.Uint32(data[end+12:]))
-	offset := uint64(le.Uint32(data[end+16:]))
-	dirEnd := uint64(end)
-	if loc := end - 20; loc >= 0 && bytes.Equal(data[loc:loc+4], []byte("PK\x06\x07")) {
-		at := le.Uint64(data[loc+8:])
-		if at > n || n-at < 56 || !bytes.Equal(data[at:at+4], []byte("PK\x06\x06")) {
-			return notZip("a broken zip64 end record")
-		}
-		declared, size, offset = le.Uint64(data[at+32:]), le.Uint64(data[at+40:]), le.Uint64(data[at+48:])
-		dirEnd = at
-	}
-	if declared > MaxEntries {
-		return refuse(CodeTooLarge, fmt.Sprintf("the archive declares %d entries, over %d", declared, MaxEntries), "")
-	}
-	isHeader := func(at uint64) bool {
-		return at <= n && n-at >= 46 && bytes.Equal(data[at:at+4], []byte("PK\x01\x02")) // never at+46: it may wrap
-	}
-	at := offset
-	if !isHeader(at) && size <= dirEnd {
-		at = dirEnd - size // data before the archive (a self-extractor): the directory ends at the end record
-	}
-	if declared > 0 && !isHeader(at) {
+	const maxInt64 = 1<<63 - 1
+	size := int64(len(data))
+	if dirSize > maxInt64 || dirOffset > maxInt64 || dirSize > uint64(dirEnd) {
 		return notZip("the central directory is not where the end record says")
 	}
-	count := 0
-	for isHeader(at) {
+	start := dirEnd - int64(dirSize) // the base offset plus the directory's offset
+	if start >= size {
+		return notZip("the central directory is not where the end record says")
+	}
+	if base := start - int64(dirOffset); base > 0 && headerLen(data, int64(dirOffset)) > 0 {
+		start = int64(dirOffset) // archive/zip's fallback to a base offset of 0
+	}
+	count, at := uint64(0), start
+	for n := headerLen(data, at); n > 0; n = headerLen(data, at) {
 		if count++; count > MaxEntries {
 			return refuse(CodeTooLarge, fmt.Sprintf("the archive has over %d entries", MaxEntries), "")
 		}
-		at += 46 + uint64(le.Uint16(data[at+28:])) + uint64(le.Uint16(data[at+30:])) + uint64(le.Uint16(data[at+32:]))
+		at += n
+	}
+	if count != records || uint64(at-start) != dirSize {
+		return notZip(fmt.Sprintf("its central directory holds %d entries in %d bytes, but its end record says %d in %d", count, at-start, records, dirSize))
 	}
 	return nil
+}
+
+func notZip(why string) error {
+	return refuse(CodeNotZip, "this is not a zip archive: "+why, notZipHint)
+}
+
+// directoryEnd reads the end of central directory record as
+// archive/zip's readDirectoryEnd does: the record in the last 1 KiB, then
+// 65 KiB; the zip64 record only when the classic one has a sentinel and
+// the locator names disk 0 of 1 disk. It returns the entry count, the
+// directory's size and offset, and where the record (or the zip64 one)
+// starts.
+func directoryEnd(data []byte) (records, dirSize, dirOffset uint64, dirEnd int64, err error) {
+	le := binary.LittleEndian
+	size := int64(len(data))
+	const loc64Len, end64Len = 20, 56
+	end := int64(-1)
+	for i, bLen := range []int64{1024, 65 * 1024} {
+		bLen = min(bLen, size)
+		if p := findEnd(data[size-bLen:]); p >= 0 {
+			end = size - bLen + p
+			break
+		}
+		if i == 1 || bLen == size {
+			return 0, 0, 0, 0, notZip("no end of central directory record")
+		}
+	}
+	b := data[end+4:]
+	records, dirSize, dirOffset = uint64(le.Uint16(b[6:])), uint64(le.Uint32(b[8:])), uint64(le.Uint32(b[12:]))
+	if int(le.Uint16(b[16:])) > len(b)-18 {
+		return 0, 0, 0, 0, notZip("an invalid comment length")
+	}
+	dirEnd = end
+	if records != 0xffff && dirSize != 0xffffffff && dirOffset != 0xffffffff {
+		return records, dirSize, dirOffset, dirEnd, nil
+	}
+	loc := end - loc64Len
+	if loc < 0 || !bytes.Equal(data[loc:loc+4], []byte("PK\x06\x07")) || le.Uint32(data[loc+4:]) != 0 || le.Uint32(data[loc+16:]) != 1 {
+		return records, dirSize, dirOffset, dirEnd, nil // not a zip64 file: the classic record's values
+	}
+	p := le.Uint64(data[loc+8:])
+	if p > uint64(size) || uint64(size)-p < end64Len || !bytes.Equal(data[p:p+4], []byte("PK\x06\x06")) {
+		return 0, 0, 0, 0, notZip("a broken zip64 end record")
+	}
+	return le.Uint64(data[p+32:]), le.Uint64(data[p+40:]), le.Uint64(data[p+48:]), int64(p), nil
+}
+
+// headerLen is the length of the whole central directory header at off,
+// or 0 when there is none (as readDirectoryHeader: whole, or not one).
+func headerLen(data []byte, off int64) int64 {
+	const hdrLen = 46
+	le := binary.LittleEndian
+	size := int64(len(data))
+	if off < 0 || off > size || size-off < hdrLen || !bytes.Equal(data[off:off+4], []byte("PK\x01\x02")) {
+		return 0
+	}
+	n := hdrLen + int64(le.Uint16(data[off+28:])) + int64(le.Uint16(data[off+30:])) + int64(le.Uint16(data[off+32:]))
+	if size-off < n {
+		return 0
+	}
+	return n
+}
+
+// findEnd is archive/zip's findSignatureInBlock: the last end record in b
+// whose comment fits, else -1.
+func findEnd(b []byte) int64 {
+	for i := len(b) - 22; i >= 0; i-- {
+		if b[i] == 'P' && b[i+1] == 'K' && b[i+2] == 0x05 && b[i+3] == 0x06 {
+			if n := int(b[i+20]) | int(b[i+21])<<8; n+22+i > len(b) {
+				return -1 // a truncated comment
+			}
+			return int64(i)
+		}
+	}
+	return -1
 }
 
 // Write writes the archive's files into dst, each created exclusively
@@ -393,7 +509,13 @@ func countEntries(data []byte) error {
 // directories it made, and returns import.write_failed (exit 4).
 func Write(dst core.Files, a *Archive) error {
 	var made []string
-	for _, f := range a.Files {
+	// domainforge.yaml last: a project directory without it is not a
+	// project (the playground's picker leaves it out).
+	files := slices.Clone(a.Files)
+	slices.SortStableFunc(files, func(x, y File) int {
+		return boolCmp(x.Path == model.ProjectFile, y.Path == model.ProjectFile)
+	})
+	for _, f := range files {
 		if err := dst.WriteNew(f.Path, f.Data); err != nil {
 			for i := len(made) - 1; i >= 0; i-- {
 				_ = dst.Remove(made[i])
@@ -407,6 +529,16 @@ func Write(dst core.Files, a *Archive) error {
 		made = append(made, f.Path)
 	}
 	return nil
+}
+
+func boolCmp(x, y bool) int {
+	switch {
+	case x == y:
+		return 0
+	case x:
+		return 1
+	}
+	return -1
 }
 
 // removeDirs removes the now empty directories above the paths, deepest
