@@ -11,11 +11,14 @@
 //     with --json and inproc, so the reply carries the files' bytes for
 //     undo. The "Last:" line shows the command as the CLI prints it.
 //   - While a write is in flight, and until the snapshot after it lands,
-//     write actions are refused ("busy"); reads and navigation go on.
-//   - Selections are anchored by identity (URI fragment, then name); an
-//     action captures its target's identity when invoked and re-resolves
-//     it when it fires, refusing if the element is gone.
-import { h, oneLine, clean, cell, $ } from "./dom.js";
+//     write actions are refused ("busy"); reads and navigation go on. A
+//     refused key starts the busy lockout: action keys are ignored until
+//     the write is done and the keys have paused.
+//   - Selections are anchored by identity (URI fragment, kind and name:
+//     pick); an action captures its target's identity when invoked and
+//     re-resolves it when it fires, refusing if the element is gone or
+//     cannot be told apart from a copy.
+import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { openForm, confirm, panel, anyOpen, problemText } from "./forms.js";
 import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js";
 
@@ -29,10 +32,15 @@ const TABS = {
   req: ["Body", "Links"],
 };
 const KINDS = ["aggregate", "entity", "value_object", "event", "service"];
-const KIND_GLYPH = { aggregate: ["◆", "AR"], entity: ["●", "E"], value_object: ["○", "VO"], event: ["↯", "EV"], service: ["⚙", "SVC"] };
-const KIND_LABEL = { aggregate: "Aggregate root", entity: "Entity", value_object: "Value object", event: "Domain event", service: "Domain service" };
+// Lookups keyed by model data are Maps: a kind or status named
+// "__proto__" or "constructor" is just an unknown one.
+const KIND_GLYPH = new Map([["aggregate", ["◆", "AR"]], ["entity", ["●", "E"]], ["value_object", ["○", "VO"]], ["event", ["↯", "EV"]], ["service", ["⚙", "SVC"]]]);
+const KIND_LABEL = new Map([["aggregate", "Aggregate root"], ["entity", "Entity"], ["value_object", "Value object"], ["event", "Domain event"], ["service", "Domain service"]]);
 const STATUSES = ["draft", "accepted", "done", "dropped"];
-const STATUS_GLYPH = { done: "✓", accepted: "~", draft: "·", dropped: "−" };
+const STATUS_GLYPH = new Map([["done", "✓"], ["accepted", "~"], ["draft", "·"], ["dropped", "−"]]);
+const glyphOf = (kind) => KIND_GLYPH.get(kind) || ["?", "?"];
+const kindLabel = (kind) => KIND_LABEL.get(kind) || "Unknown kind";
+const statusGlyph = (st) => STATUS_GLYPH.get(st) || "?";
 const PRIMITIVES = ["string", "text", "integer", "number", "decimal", "boolean", "date", "datetime", "duration", "uuid", "uri", "email"];
 const CARDS = ["1", "0..1", "1..*", "0..*"];
 const WIN = 100; // list rows rendered at once
@@ -106,6 +114,7 @@ export function createDomain(ctx) {
     tab: { context: 0, object: 1, term: 0, req: 0 },
     field: { id: "", name: "" }, // the Fields table's row, anchored
     fieldRow: 0,
+    fieldWin: 0, // the first Fields row rendered
     writing: false, // a write, or the snapshot after it, is in flight
     hold: 0, // other reasons writes wait (the lock just came here)
     details: new Map(), // lazy reads: key -> {gen, data | error}
@@ -191,6 +200,7 @@ export function createDomain(ctx) {
     };
     for (const k of ["contexts", "glossary", "requirements"]) S.snap.doc[k] = S.snap.doc[k] || [];
     indexProblems();
+    countFrags();
     S.gen++;
     S.details.clear();
     restore();
@@ -265,25 +275,69 @@ export function createDomain(ctx) {
     return xs[S.cur[p]] || null;
   }
 
-  function find(xs, p, sel) {
+  // An identity is the URI fragment, the kind (the list it is in) and the
+  // name. A copied file makes two elements share a fragment until a write
+  // gives the copy its own (meta.duplicate_id), so a fragment alone names
+  // an element only when exactly one has it. pick finds sel ({id, name,
+  // shared}: shared says the fragment was shared when sel was captured)
+  // among xs and returns its index, -1 when it is gone, AMBIG when it
+  // cannot tell which:
+  //   - one element has the fragment and it was not shared: that one (a
+  //     rename follows it);
+  //   - several have it: the one with the name too; several, or none: AMBIG;
+  //   - it was shared, and now one element has it: that one if the name
+  //     matches; else the copy got its own fragment since, so by name;
+  //   - none has it: gone, unless byName (cursor restore) or it was shared.
+  const AMBIG = -2;
+  function pick(xs, sel, idf, namef, byName = false) {
+    const all = (pred) => xs.reduce((a, x, i) => (pred(x) ? (a.push(i), a) : a), []);
+    const one = (is) => (is.length === 1 ? is[0] : is.length > 1 ? AMBIG : -1);
     if (sel.id) {
-      const i = xs.findIndex((x) => idOf(p, x) === sel.id);
-      if (i >= 0) return i;
+      const ids = all((x) => idf(x) === sel.id);
+      if (ids.length === 1 && !sel.shared) return ids[0];
+      if (ids.length > 1) {
+        const named = ids.filter((i) => namef(xs[i]) === sel.name);
+        return named.length === 1 ? named[0] : AMBIG;
+      }
+      if (ids.length === 1 && namef(xs[ids[0]]) === sel.name) return ids[0];
+      if (!sel.shared && !byName) return -1;
     }
-    if (sel.name) return xs.findIndex((x) => nameOf(p, x) === sel.name);
-    return -1;
+    if (!sel.name) return -1;
+    return one(all((x) => namef(x) === sel.name));
   }
+
+  // fragCount counts each fragment in the snapshot (every kind), so a
+  // capture can say whether its fragment was shared.
+  let fragCount = new Map();
+  function countFrags() {
+    fragCount = new Map();
+    const add = (m) => {
+      const f = frag(m);
+      if (f) fragCount.set(f, (fragCount.get(f) || 0) + 1);
+    };
+    const d = doc();
+    for (const c of d.contexts) {
+      add(c.meta);
+      for (const o of c.objects || []) {
+        add(o.meta);
+        for (const f of o.fields || []) add(f.meta);
+      }
+    }
+    for (const t of d.glossary) add(t.meta);
+    for (const q of d.requirements) if (q.id) fragCount.set("req:" + q.id, (fragCount.get("req:" + q.id) || 0) + 1);
+  }
+  const shared = (id, req = false) => !!id && (fragCount.get(req ? "req:" + id : id) || 0) > 1;
+  const selOf = (p, x) => (x ? { id: idOf(p, x), name: nameOf(p, x), shared: shared(idOf(p, x), p === "reqs") } : {});
 
   // restore puts each cursor back on its element by identity (then name)
   // after a reload; contexts first, since objects are the context's.
   function restore() {
     for (const p of LISTS) {
       const xs = items(p);
-      const i = find(xs, p, S.sel[p]);
+      const i = pick(xs, S.sel[p], (x) => idOf(p, x), (x) => nameOf(p, x), true);
       if (i >= 0) S.cur[p] = i;
       S.cur[p] = Math.min(Math.max(S.cur[p], 0), Math.max(xs.length - 1, 0));
-      const x = xs[S.cur[p]];
-      S.sel[p] = x ? { id: idOf(p, x), name: nameOf(p, x) } : {};
+      S.sel[p] = selOf(p, xs[S.cur[p]]);
     }
     syncField(true);
   }
@@ -294,8 +348,7 @@ export function createDomain(ctx) {
     for (const p of LISTS) {
       const xs = items(p);
       S.cur[p] = Math.min(Math.max(S.cur[p], 0), Math.max(xs.length - 1, 0));
-      const x = xs[S.cur[p]];
-      S.sel[p] = x ? { id: idOf(p, x), name: nameOf(p, x) } : {};
+      S.sel[p] = selOf(p, xs[S.cur[p]]);
       if (p === "contexts" && S.sel.contexts.id + "|" + S.sel.contexts.name !== prevCtx) {
         S.cur.objects = 0;
         S.win.objects = 0;
@@ -314,13 +367,12 @@ export function createDomain(ctx) {
     const so = selObject();
     const fs = so ? so.o.fields || [] : [];
     if (byIdentity) {
-      let i = S.field.id ? fs.findIndex((f) => frag(f.meta) === S.field.id) : -1;
-      if (i < 0 && S.field.name) i = fs.findIndex((f) => f.name === S.field.name);
+      const i = pick(fs, S.field, (f) => frag(f.meta), (f) => f.name, true);
       if (i >= 0) S.fieldRow = i;
     }
     S.fieldRow = Math.min(Math.max(S.fieldRow, 0), Math.max(fs.length - 1, 0));
     const f = fs[S.fieldRow];
-    S.field = f ? { id: frag(f.meta), name: f.name } : { id: "", name: "" };
+    S.field = f ? { id: frag(f.meta), name: f.name, shared: shared(frag(f.meta)) } : { id: "", name: "" };
   }
 
   function selKind() {
@@ -342,60 +394,65 @@ export function createDomain(ctx) {
     const c = selected("contexts");
     switch (k) {
       case "context":
-        return c ? { kind: k, id: frag(c.meta), name: c.name } : null;
+        return c ? { kind: k, id: frag(c.meta), name: c.name, shared: shared(frag(c.meta)) } : null;
       case "object": {
         const so = selObject();
-        return so ? { kind: k, id: frag(so.o.meta), name: so.o.name, ctxId: frag(so.c.meta), ctxName: so.c.name } : null;
+        return so ? { kind: k, id: frag(so.o.meta), name: so.o.name, shared: shared(frag(so.o.meta)), ctxName: so.c.name } : null;
       }
       case "field": {
         const so = selObject();
         const f = so && (so.o.fields || [])[S.fieldRow];
-        return f ? { kind: k, id: frag(f.meta), name: f.name, objId: frag(so.o.meta), objName: so.o.name, ctxId: frag(so.c.meta), ctxName: so.c.name } : null;
+        return f ? { kind: k, id: frag(f.meta), name: f.name, shared: shared(frag(f.meta)), objId: frag(so.o.meta), objName: so.o.name, objShared: shared(frag(so.o.meta)), ctxName: so.c.name } : null;
       }
       case "term": {
         const t = selected("terms");
-        return t ? { kind: k, id: frag(t.meta), name: t.name } : null;
+        return t ? { kind: k, id: frag(t.meta), name: t.name, shared: shared(frag(t.meta)) } : null;
       }
       case "req": {
         const q = selected("reqs");
-        return q ? { kind: k, id: q.id, name: q.id } : null;
+        return q ? { kind: k, id: q.id, name: q.id, shared: shared(q.id, true) } : null;
       }
     }
     return null;
   }
 
-  const same = (x, id, name) => (id ? frag(x.meta) === id : x.name === name);
-
-  // resolve finds a captured target in the current snapshot, by identity;
-  // null when it is gone. ref is how the CLI names it now.
+  // resolve finds a captured target in the current snapshot by identity
+  // (pick); null when it is gone or ambiguous (missed says which). ref is
+  // how the CLI names it now.
+  let missed = "";
   function resolve(t) {
+    missed = "";
     if (!t) return null;
     const d = doc();
-    const findCtx = (id, name) => d.contexts.find((c) => same(c, id, name));
+    const at = (xs, sel, idf, namef) => {
+      const i = pick(xs, sel, idf, namef);
+      if (i === AMBIG) missed = "ambiguous";
+      return i >= 0 ? xs[i] : null;
+    };
+    const byFrag = (x) => frag(x.meta);
     switch (t.kind) {
       case "context": {
-        const c = findCtx(t.id, t.name);
+        const c = at(d.contexts, t, byFrag, (x) => x.name);
         return c ? { ref: c.name, c } : null;
       }
       case "object":
       case "field": {
-        const oid = t.kind === "object" ? t.id : t.objId;
-        const oname = t.kind === "object" ? t.name : t.objName;
-        for (const c of d.contexts) {
-          const o = (c.objects || []).find((x) => same(x, oid, oname) && (oid || c.name === t.ctxName));
-          if (!o) continue;
-          if (t.kind === "object") return { ref: c.name + "." + o.name, c, o };
-          const f = (o.fields || []).find((x) => same(x, t.id, t.name));
-          return f ? { ref: c.name + "." + o.name + "." + f.name, c, o, f } : null;
-        }
-        return null;
+        const objs = [];
+        for (const c of d.contexts) for (const o of c.objects || []) objs.push({ c, o });
+        const sel = t.kind === "object" ? { id: t.id, name: t.ctxName + "." + t.name, shared: t.shared } : { id: t.objId, name: t.ctxName + "." + t.objName, shared: t.objShared };
+        const co = at(objs, sel, (x) => frag(x.o.meta), (x) => x.c.name + "." + x.o.name);
+        if (!co) return null;
+        const { c, o } = co;
+        if (t.kind === "object") return { ref: c.name + "." + o.name, c, o };
+        const f = at(o.fields || [], t, byFrag, (x) => x.name);
+        return f ? { ref: c.name + "." + o.name + "." + f.name, c, o, f } : null;
       }
       case "term": {
-        const x = d.glossary.find((y) => same(y, t.id, t.name));
+        const x = at(d.glossary, t, byFrag, (y) => y.name);
         return x ? { ref: x.name, t: x } : null;
       }
       case "req": {
-        const q = d.requirements.find((y) => y.id === t.id);
+        const q = at(d.requirements, t, (y) => y.id, (y) => y.id);
         return q ? { ref: q.id, q } : null;
       }
     }
@@ -410,8 +467,15 @@ export function createDomain(ctx) {
     return t.kind + " " + t.name;
   }
 
-  // gone refuses an action whose element left the snapshot.
+  // gone refuses an action whose element left the snapshot, or that
+  // cannot be told apart from a copy (resolve set missed).
   function gone(t) {
+    if (missed === "ambiguous") {
+      const text = oneLine(label(t)) + " shares its identity with a copy (meta.duplicate_id: see ! problems; fmt gives the copy its own): nothing was changed";
+      toast(text);
+      render();
+      return { error: text };
+    }
     toast(oneLine(label(t)) + " is gone (removed or changed since you chose it): nothing was changed");
     render();
     return { error: oneLine(label(t)) + " is gone: nothing was changed" };
@@ -419,12 +483,14 @@ export function createDomain(ctx) {
 
   // ---- writes ---------------------------------------------------------
 
+  const BUSY = "Busy: a write is in flight";
+
   // blocked says why a write cannot run now ("" when it can).
   function blocked() {
     if (!page.project) return "Open a project first";
     if (page.error) return "The engine failed: reload the page";
     if (!page.writable) return "Read-only: this project is open in another tab";
-    if (S.writing || S.hold > 0) return "Busy: a write is in flight";
+    if (S.writing || S.hold > 0) return BUSY;
     if (!S.snap || S.snap.failed) return "The project does not load; fix it from the command bar";
     return "";
   }
@@ -565,6 +631,7 @@ export function createDomain(ctx) {
     for (const p of LISTS) renderList(p);
     renderMain();
     chrome();
+    if (locked) unlockSoon();
   }
 
   // chrome updates what depends on busy and lock: the toolbar and footer.
@@ -572,16 +639,16 @@ export function createDomain(ctx) {
     const why = blocked();
     const bar = $("d-toolbar");
     if (!bar) return;
-    bar.replaceChildren();
+    fill(bar);
     for (const a of toolbarActions()) {
-      const b = h("button", { type: "button", class: "btn small", "data-action": a.id, title: a.cli ? a.cli() : a.title() }, a.title(), " ", h("span", { class: "key" }, a.key));
+      const b = h("button", { type: "button", id: "tb-" + a.id, class: "btn small", "data-action": a.id, title: a.cli ? a.cli() : a.title() }, a.title(), " ", h("span", { class: "key" }, a.key));
       const off = (a.write && why) || (a.enabled && a.enabled());
       if (off) {
         b.disabled = true;
         b.title = typeof off === "string" ? off : why;
       }
       b.onclick = () => a.run();
-      bar.append(b);
+      put(bar, b);
     }
     $("d-busy").hidden = !(S.writing || S.hold > 0);
     $("d-toast").textContent = S.toast;
@@ -608,7 +675,7 @@ export function createDomain(ctx) {
     const rows = [];
     for (let i = start; i < end; i++) rows.push(row(p, xs[i], i, i === cur && S.sel[p].name !== undefined));
     if (n === 0) rows.push(h("li", { class: "empty", role: "presentation" }, emptyText(p)));
-    ul.replaceChildren(...rows);
+    fill(ul, ...rows);
     ul.setAttribute("aria-activedescendant", n ? "o-" + p + "-" + cur : "");
     if (S.focus === p && n) ul.querySelector("#o-" + p + "-" + cur)?.scrollIntoView({ block: "nearest" });
     const up = $("u-" + p);
@@ -634,34 +701,34 @@ export function createDomain(ctx) {
     const li = h("li", { role: "option", id: "o-" + p + "-" + i, "aria-selected": on ? "true" : "false", class: on ? "row on" : "row", "data-index": i, "data-name": nameOf(p, x) });
     switch (p) {
       case "contexts":
-        li.append(cell(x.name, "grow strong"), h("span", { class: "dim" }, String((x.objects || []).length)));
+        put(li, cell(x.name, "grow strong"), h("span", { class: "dim" }, String((x.objects || []).length)));
         break;
       case "objects": {
-        const [g, code] = KIND_GLYPH[x.kind] || ["?", oneLine(x.kind || "?", 4)];
+        const [g, code] = glyphOf(x.kind);
         const sev = worst([frag(x.meta), ...(x.fields || []).map((f) => frag(f.meta))]);
-        li.append(h("span", { class: "glyph", "aria-hidden": "true" }, g), cell(x.name, "grow strong"),
+        put(li, h("span", { class: "glyph", "aria-hidden": "true" }, g), cell(x.name, "grow strong"),
           sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t", title: sev }, sev === "error" ? "✖" : "⚠") : null,
           x.schema ? h("span", { class: "map", title: "mapped to " + oneLine(x.schema) }, "⇄") : null,
           h("span", { class: "dim code" }, code));
-        li.setAttribute("aria-label", oneLine(x.name) + ", " + (KIND_LABEL[x.kind] || oneLine(x.kind || "")) + (x.schema ? ", mapped to " + oneLine(x.schema) : "") + (sev ? ", has " + sev + "s" : ""));
+        li.setAttribute("aria-label", oneLine(x.name) + ", " + kindLabel(x.kind).toLowerCase() + (x.schema ? ", mapped to " + oneLine(x.schema) : "") + (sev ? ", has " + sev + "s" : ""));
         break;
       }
       case "terms": {
         const u = S.snap.usage.get(x.name);
         const bad = u && (u.forbidden_uses || []).length;
-        li.append(cell(x.name, "grow"));
+        put(li, cell(x.name, "grow"));
         if (bad) {
           li.classList.add("flag");
-          li.append(h("span", { class: "strong" }, "⚠ forbidden synonym ×" + bad));
+          put(li, h("span", { class: "strong" }, "⚠ forbidden synonym ×" + bad));
         } else {
-          li.append(h("span", { class: "dim" }, u ? "used " + (u.used_by || []).length + "×" : ""));
+          put(li, h("span", { class: "dim" }, u ? "used " + (u.used_by || []).length + "×" : ""));
         }
         break;
       }
       case "reqs": {
         const st = x.status || "draft";
-        li.append(h("span", { class: "dim" }, oneLine(x.id)), cell(x.title || "", "grow"),
-          h("span", { class: "status " + st, title: st }, STATUS_GLYPH[st] || "?"));
+        put(li, h("span", { class: "dim" }, oneLine(x.id)), cell(x.title || "", "grow"),
+          h("span", { class: "status " + st, title: st }, statusGlyph(st)));
         li.setAttribute("aria-label", oneLine(x.id) + " " + oneLine(x.title || "") + ", " + oneLine(st));
         break;
       }
@@ -683,50 +750,88 @@ export function createDomain(ctx) {
     const chips = $("d-chips");
     const tabs = $("d-tabs");
     if (!body) return;
+    // The tabs and the Fields grid are rebuilt: focus on one of them (a
+    // tab just activated, the grid j/k move in) goes to its successor.
+    // Focus in the pane (the panel, the grid, a button in it) goes back to
+    // the pane: the grid when Fields shows, else the panel, so [ and ]
+    // into or out of Fields keep it where j/k act and are announced.
+    const a = document.activeElement;
+    const tab = a && a.parentElement === tabs && a.id ? a.id : "";
+    const pane = a && (a === body || body.contains(a));
+    try {
+      renderMainBody(body, title, chips, tabs);
+    } finally {
+      if (tab && document.activeElement !== $(tab)) $(tab)?.focus({ preventScroll: true });
+      else if (pane) {
+        const want = (inFields() && $("d-grid")) || body;
+        if (document.activeElement !== want) want.focus({ preventScroll: true });
+      }
+    }
+  }
+
+  // The view tabs are a pool of buttons reused by index (as the grid is
+  // one table): a dialog opened from a tab gives the focus back to it.
+  const tabBtns = [];
+  function tabButton(i) {
+    if (!tabBtns[i]) tabBtns[i] = h("button", { type: "button", role: "tab", id: "t-" + i, "aria-controls": "d-body" });
+    return tabBtns[i];
+  }
+
+  function renderMainBody(body, title, chips, tabs) {
     $("d-main").classList.toggle("on", S.focus === "main");
-    chips.replaceChildren();
-    tabs.replaceChildren();
+    fill(chips);
+    fill(tabs);
+    $("d-body").removeAttribute("aria-labelledby");
     if (!page.project) {
       title.textContent = "No project open";
-      body.replaceChildren(h("p", { class: "muted" }, "Open or create a project with the project button above; the Domain workspace shows its contexts, objects, language and requirements."));
+      fill(body, h("p", { class: "muted" }, "Open or create a project with the project button above; the Domain workspace shows its contexts, objects, language and requirements."));
       return;
     }
     if (!S.snap) {
       title.textContent = "Loading…";
-      body.replaceChildren();
+      fill(body);
       return;
     }
     if (S.snap.failed) {
       title.textContent = "The project does not load";
-      body.replaceChildren(h("p", {}, "Fix these with the command bar (or the CLI), then the workspace reloads:"), problemList(S.snap.failed));
+      fill(body, h("p", {}, "Fix these with the command bar (or the CLI), then the workspace reloads:"), problemList(S.snap.failed));
       return;
     }
     const k = selKind();
     if (!k) {
       title.textContent = page.project;
-      body.replaceChildren(h("p", { class: "muted" }, "Select a context, object, term or requirement (1–4, j/k), or press n to add one."));
+      fill(body, h("p", { class: "muted" }, "Select a context, object, term or requirement (1–4, j/k), or press n to add one."));
       return;
     }
     const x = selected(S.last);
     title.textContent = oneLine(k === "req" ? x.id + " " + (x.title || "") : x.name, 120);
     title.title = clean(k === "req" ? x.id : x.name).slice(0, 2000);
     if (k === "object") {
-      chips.append(h("span", { class: "chip kind" }, (KIND_GLYPH[x.kind] || ["?"])[0] + " " + (KIND_LABEL[x.kind] || oneLine(x.kind || "no kind"))));
-      chips.append(x.schema ? h("span", { class: "chip mapped" }, "⇄ " + oneLine(x.schema, 60)) : h("span", { class: "chip unmapped" }, "not mapped: s finds a type"));
+      put(chips, h("span", { class: "chip kind" }, glyphOf(x.kind)[0] + " " + kindLabel(x.kind)));
+      put(chips, x.schema ? h("span", { class: "chip mapped" }, "⇄ " + oneLine(x.schema, 60)) : h("span", { class: "chip unmapped" }, "not mapped: s finds a type"));
     } else if (k === "req") {
-      chips.append(h("span", { class: "chip kind" }, (STATUS_GLYPH[x.status || "draft"] || "") + " " + oneLine(x.status || "draft")));
+      put(chips, h("span", { class: "chip kind" }, statusGlyph(x.status || "draft") + " " + oneLine(x.status || "draft")));
     } else {
-      chips.append(h("span", { class: "chip kind" }, k === "context" ? "Bounded context" : "Glossary term"));
+      put(chips, h("span", { class: "chip kind" }, k === "context" ? "Bounded context" : "Glossary term"));
     }
     const names = TABS[k];
     const t = Math.min(S.tab[k], names.length - 1);
-    names.forEach((name, i) => {
-      const b = h("button", { type: "button", role: "tab", id: "t-" + i, "aria-selected": i === t ? "true" : "false", "aria-controls": "d-body", tabindex: i === t ? "0" : "-1", class: i === t ? "on" : "" }, name);
-      b.onclick = () => { S.tab[k] = i; render(); };
-      tabs.append(b);
-    });
+    fill(tabs, names.map((name, i) => {
+      const b = tabButton(i);
+      b.textContent = name;
+      b.setAttribute("aria-selected", i === t ? "true" : "false");
+      b.setAttribute("tabindex", i === t ? "0" : "-1");
+      b.className = i === t ? "on" : "";
+      b.onclick = () => {
+        S.tab[k] = i;
+        render();
+        $("t-" + i)?.focus(); // the activated tab keeps the focus
+      };
+      return b;
+    }));
     body.setAttribute("aria-labelledby", "t-" + t);
-    body.replaceChildren(...[].concat(tabBody(k, names[t], x)));
+    fill(body, tabBody(k, names[t], x));
+    if (k === "object" && names[t] === "Fields" && S.focus === "main") $("fr-" + S.fieldRow)?.scrollIntoView({ block: "nearest" });
   }
 
   function para(label, text) {
@@ -748,11 +853,11 @@ export function createDomain(ctx) {
       if (jump) {
         const b = h("button", { type: "button", class: "plainrow" }, text);
         b.onclick = () => jump(p);
-        li.append(b);
-      } else li.append(...text);
-      ul.append(li);
+        put(li, b);
+      } else put(li, ...text);
+      put(ul, li);
     }
-    if (ps.length > 200) ul.append(h("li", { class: "dim" }, "and " + (ps.length - 200) + " more"));
+    if (ps.length > 200) put(ul, h("li", { class: "dim" }, "and " + (ps.length - 200) + " more"));
     return ul;
   }
 
@@ -760,10 +865,10 @@ export function createDomain(ctx) {
     const d = doc();
     if (k === "context") {
       if (tab === "Overview") {
-        const byKind = {};
-        for (const o of x.objects || []) byKind[o.kind] = (byKind[o.kind] || 0) + 1;
+        const byKind = new Map();
+        for (const o of x.objects || []) byKind.set(kindLabel(o.kind), (byKind.get(kindLabel(o.kind)) || 0) + 1);
         return [para("Description", x.description),
-          para("Objects", Object.entries(byKind).map(([kk, n]) => n + " " + (KIND_LABEL[kk] || kk).toLowerCase()).join(", ") || "none"),
+          para("Objects", [...byKind].map(([kk, n]) => n + " " + kk.toLowerCase()).join(", ") || "none"),
           para("Flows", String((x.flows || []).length)),
           h("h3", {}, "Problems"), problemList(problemsFor([frag(x.meta)]))];
       }
@@ -791,7 +896,7 @@ export function createDomain(ctx) {
     const ref = so.c.name + "." + so.o.name;
     switch (tab) {
       case "Overview":
-        return [para("Description", x.description), para("Kind", KIND_LABEL[x.kind] || x.kind), x.aggregate ? para("Aggregate", x.aggregate) : null,
+        return [para("Description", x.description), para("Kind", KIND_LABEL.has(x.kind) ? kindLabel(x.kind) : kindLabel(x.kind) + " (" + oneLine(x.kind ?? "") + ")"), x.aggregate ? para("Aggregate", x.aggregate) : null,
           para("schema.org", x.schema || "not mapped"),
           para("Requirements", (x.requirements || []).map((id) => {
             const q = d.requirements.find((y) => y.id === id);
@@ -830,15 +935,25 @@ export function createDomain(ctx) {
     return h("ul", { class: "plain" }, xs.slice(0, 500).map((s) => h("li", {}, cell(s))));
   }
 
+  // fieldsTable is the Fields grid: focusable, with the row under the
+  // cursor as its aria-activedescendant (so j/k are announced), and a
+  // window of WIN rows that follows the cursor, like the lists.
   function fieldsTable(o) {
     const fs = o.fields || [];
     const machines = o.machines || [];
-    const head = h("tr", {}, ["Field", "Type", "Req", "Card", "schema.org", "Rules"].map((s) => h("th", { scope: "col" }, s)));
-    const rows = fs.map((f, i) => {
+    const n = fs.length;
+    if (S.fieldRow < S.fieldWin) S.fieldWin = S.fieldRow;
+    if (S.fieldRow >= S.fieldWin + WIN) S.fieldWin = S.fieldRow - WIN + 1;
+    S.fieldWin = Math.max(0, Math.min(S.fieldWin, Math.max(n - WIN, 0)));
+    const start = S.fieldWin;
+    const end = Math.min(n, start + WIN);
+    const head = h("tr", { "aria-rowindex": "1" }, ["Field", "Type", "Req", "Card", "schema.org", "Rules"].map((s) => h("th", { scope: "col" }, s)));
+    const rows = fs.slice(start, end).map((f, j) => {
+      const i = start + j;
       const on = S.focus === "main" && i === S.fieldRow;
       const sel = i === S.fieldRow;
       const sev = worst([frag(f.meta)]);
-      const tr = h("tr", { class: (sel ? "sel" : "") + (on ? " on" : ""), "aria-selected": sel ? "true" : "false", "data-field": f.name },
+      const tr = h("tr", { id: "fr-" + i, "aria-rowindex": String(i + 2), class: (sel ? "sel" : "") + (on ? " on" : ""), "aria-selected": sel ? "true" : "false", "data-field": f.name },
         h("td", {}, cell(f.name, "strong"), f.identity ? h("span", { class: "dim", title: "identity" }, " ◈") : null, sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t" }, sev === "error" ? " ✖" : " ⚠") : null),
         h("td", {}, cell(shownType(f.type))),
         h("td", { class: "good" }, f.required || f.identity ? "✓" : ""),
@@ -850,17 +965,42 @@ export function createDomain(ctx) {
         S.focus = "main";
         syncField(false);
         render();
-        $("d-body").focus();
+        focusMain();
       };
-      tr.ondblclick = () => editField();
+      tr.ondblclick = () => {
+        const why = blocked();
+        if (why) return toast(why);
+        return editField();
+      };
       return tr;
     });
-    const table = h("table", { class: "grid fields", "aria-label": "Fields of " + oneLine(o.name) }, h("thead", {}, head), h("tbody", {}, rows));
-    const out = [h("div", { class: "scroll" }, table)];
+    // One table element for the session: a dialog opened from the grid
+    // gives the focus back to the element it came from, which must still
+    // be in the page after the renders the dialog's write caused.
+    const table = gridEl;
+    table.setAttribute("aria-label", "Fields of " + oneLine(o.name));
+    table.setAttribute("aria-rowcount", String(n + 1));
+    if (n) table.setAttribute("aria-activedescendant", "fr-" + S.fieldRow);
+    else table.removeAttribute("aria-activedescendant");
+    fill(table, h("thead", {}, head), h("tbody", {}, rows));
+    const out = [];
+    if (start > 0) {
+      const up = h("button", { type: "button", class: "btn plain more", id: "fu-fields" }, "↑ " + start + " earlier");
+      up.onclick = () => { S.fieldRow = Math.max(S.fieldWin - WIN, 0); S.fieldWin = S.fieldRow; S.focus = "main"; syncField(false); render(); focusMain(); };
+      out.push(up);
+    }
+    out.push(h("div", { class: "scroll" }, table));
+    if (end < n) {
+      const down = h("button", { type: "button", class: "btn plain more", id: "fm-fields" }, "↓ " + (n - end) + " more");
+      down.onclick = () => { S.fieldRow = Math.min(S.fieldWin + WIN, n - 1); S.fieldWin = S.fieldRow; S.focus = "main"; syncField(false); render(); focusMain(); };
+      out.push(down);
+    }
     if (!fs.length) out.push(h("p", { class: "muted" }, "No fields yet."));
     out.push(h("p", { class: "muted small" }, "enter (in the table) or e edits the row · r renames · space toggles Req · J/K move it · d deletes"));
     return out;
   }
+
+  const gridEl = h("table", { id: "d-grid", role: "grid", tabindex: "0", "aria-readonly": "true", class: "grid fields" });
 
   function lifecycle(o) {
     const ms = o.machines || [];
@@ -899,10 +1039,12 @@ export function createDomain(ctx) {
     if (p === "objects") {
       const t = target("context");
       if (!t) return toast("Add a context first: press 1, then n");
-      const c = resolve(t).c;
+      const rc = resolve(t);
+      if (!rc) return gone(t);
+      const c = rc.c;
       const aggs = (c.objects || []).filter((o) => o.kind === "aggregate").map((o) => o.name);
       return openForm({ title: "New object in " + oneLine(c.name), submitLabel: "Add",
-        fields: [{ name: "name", label: "Name", required: true }, { name: "kind", label: "Kind", type: "select", value: "aggregate", options: KINDS.map((x) => [x, KIND_LABEL[x]]) },
+        fields: [{ name: "name", label: "Name", required: true }, { name: "kind", label: "Kind", type: "select", value: "aggregate", options: KINDS.map((x) => [x, kindLabel(x)]) },
           { name: "agg", label: "Aggregate (entities)", suggest: aggs }, { name: "desc", label: "Description", type: "textarea" }],
         onSubmit: (v) => {
           const r = resolve(t);
@@ -934,13 +1076,14 @@ export function createDomain(ctx) {
     const t = target();
     if (!t) return toast("Select something to edit");
     const r = resolve(t);
+    if (!r) return gone(t);
     if (t.kind === "context") {
       const was = r.c.description || "";
       return openForm({ title: "Edit context " + oneLine(r.ref), fields: [{ name: "desc", label: "Description", type: "textarea", value: was }],
-        onSubmit: (v) => {
+        onSubmit: (v, { initial }) => {
           const n = resolve(t);
           if (!n) return gone(t);
-          if (v.desc.trim() === was.trim()) return nothing();
+          if (v.desc.trim() === initial.desc.trim()) return nothing();
           return edit(cmd(["context", "edit"], [n.ref], [["--description", v.desc]]));
         } });
     }
@@ -949,11 +1092,11 @@ export function createDomain(ctx) {
       const was = { kind: o.kind || "", agg: o.aggregate || "", desc: o.description || "", schema: o.schema || "" };
       const aggs = (r.c.objects || []).filter((x) => x.kind === "aggregate").map((x) => x.name);
       return openForm({ title: "Edit " + oneLine(r.ref),
-        fields: [{ name: "kind", label: "Kind", type: "select", value: was.kind, options: KINDS.map((x) => [x, KIND_LABEL[x]]) },
+        fields: [{ name: "kind", label: "Kind", type: "select", value: was.kind, options: KINDS.map((x) => [x, kindLabel(x)]) },
           { name: "agg", label: "Aggregate (entities)", value: was.agg, suggest: aggs },
           { name: "schema", label: "schema.org type", value: was.schema, hint: "schema:Order; empty clears" },
           { name: "desc", label: "Description", type: "textarea", value: was.desc }],
-        onSubmit: (v) => {
+        onSubmit: (v, { initial: was }) => {
           const n = resolve(t);
           if (!n) return gone(t);
           const flags = [];
@@ -970,7 +1113,7 @@ export function createDomain(ctx) {
       const was = { def: x.definition || "", syn: (x.synonyms || []).join(", "), forb: (x.forbidden || []).join(", ") };
       return openForm({ title: "Edit term " + oneLine(r.ref),
         fields: [{ name: "def", label: "Definition", type: "textarea", value: was.def }, { name: "syn", label: "Synonyms", value: was.syn, hint: "comma-separated" }, { name: "forb", label: "Forbidden", value: was.forb, hint: "comma-separated: words not to use for it" }],
-        onSubmit: (v) => {
+        onSubmit: (v, { initial: was }) => {
           const n = resolve(t);
           if (!n) return gone(t);
           const flags = [];
@@ -986,7 +1129,7 @@ export function createDomain(ctx) {
       const was = { title: q.title || "", status: q.status || "draft", body: q.body || "" };
       return openForm({ title: "Edit " + oneLine(q.id),
         fields: [{ name: "title", label: "Title", value: was.title }, { name: "status", label: "Status", type: "select", value: was.status, options: STATUSES }, { name: "body", label: "Body", type: "textarea", value: was.body }],
-        onSubmit: (v) => {
+        onSubmit: (v, { initial: was }) => {
           const n = resolve(t);
           if (!n) return gone(t);
           const flags = [];
@@ -1018,10 +1161,10 @@ export function createDomain(ctx) {
     const verb = { context: ["context", "rename"], object: ["object", "rename"], term: ["term", "rename"], field: ["object", "field", "rename"] }[t.kind];
     return openForm({ title: "Rename " + oneLine(label(t)), submitLabel: "Rename", note: "References follow: the rename rewrites them.",
       fields: [{ name: "name", label: "New name", value: t.name, required: true }],
-      onSubmit: (v) => {
+      onSubmit: (v, { initial }) => {
         const n = resolve(t);
         if (!n) return gone(t);
-        if (v.name === t.name) return nothing();
+        if (v.name === initial.name) return nothing();
         return edit(cmd(verb, [n.ref, v.name]), () => {
           if (t.kind === "field") S.field = { id: t.id, name: v.name };
           else S.sel[{ context: "contexts", object: "objects", term: "terms" }[t.kind]].name = v.name;
@@ -1097,6 +1240,7 @@ export function createDomain(ctx) {
     const t = target("object");
     if (!t) return toast("Select an object to add a field");
     const r = resolve(t);
+    if (!r) return gone(t);
     return openForm({ title: "New field of " + oneLine(r.ref), submitLabel: "Add",
       fields: [{ name: "name", label: "Field", required: true }, { name: "type", label: "Type", required: true, suggest: typeSuggestions(r.c), hint: "a primitive, an object's name (embeds it), ref X or list T" },
         { name: "req", label: "Required", type: "checkbox" }, { name: "desc", label: "Description" }],
@@ -1116,6 +1260,7 @@ export function createDomain(ctx) {
     const t = target("field");
     if (!t) return newField();
     const r = resolve(t);
+    if (!r) return gone(t);
     const f = r.f;
     const base = (f.type || "").replace(/^list /, "");
     const was = {
@@ -1135,21 +1280,21 @@ export function createDomain(ctx) {
         { name: "pattern", label: "Pattern", value: was.pattern, hint: "RE2" }, { name: "format", label: "Format", value: was.format, hint: "email, uri, date-time, uuid…" },
         { name: "desc", label: "Description", type: "textarea", value: was.desc },
       ],
-      onSubmit: (v) => {
+      onSubmit: (v, { initial: was }) => {
         const n = resolve(t);
         if (!n) return gone(t);
         const flags = [];
         const list = v.card.endsWith("*");
         const type = (list ? "list " : "") + v.type.trim();
-        if (v.type.trim() !== was.type || list !== was.card.endsWith("*")) flags.push(["--type", type]);
+        if (v.type.trim() !== was.type.trim() || list !== was.card.endsWith("*")) flags.push(["--type", type]);
         const req = v.card.startsWith("1");
         if (req !== was.card.startsWith("1")) flags.push([req ? "--required" : "--required=false"]);
         if (v.identity !== was.identity) flags.push([v.identity ? "--identity" : "--identity=false"]);
         if (v.custom !== was.custom) flags.push([v.custom ? "--custom" : "--custom=false"]);
-        if (v.schema.trim() !== was.schema) flags.push(["--schema", v.schema.trim()]);
+        if (v.schema.trim() !== was.schema.trim()) flags.push(["--schema", v.schema.trim()]);
         if (v.enum.replace(/\s/g, "") !== was.enum.replace(/\s/g, "")) flags.push(["--enum", v.enum.split(",").map((s) => s.trim()).filter(Boolean).join(",")]);
         for (const [k, fl] of [["min", "--min"], ["max", "--max"], ["minlen", "--min-length"], ["maxlen", "--max-length"], ["pattern", "--pattern"], ["format", "--format"]]) {
-          if (v[k].trim() !== was[k]) flags.push([fl, v[k].trim()]);
+          if (v[k].trim() !== was[k].trim()) flags.push([fl, v[k].trim()]);
         }
         if (v.desc.trim() !== was.desc.trim()) flags.push(["--description", v.desc]);
         if (!flags.length) return nothing();
@@ -1161,6 +1306,10 @@ export function createDomain(ctx) {
     const t = target("field");
     if (!t) return null;
     const r = resolve(t);
+    if (!r) return gone(t);
+    // The Req column shows required || identity: an identity field is
+    // always required, so there is nothing to toggle.
+    if (r.f.identity) return toast(oneLine(r.ref) + " is an identity field, always required: clear Identity (e) to make it optional");
     const on = !r.f.required;
     const res = await write(cmd(["object", "field", "edit"], [r.ref], [[on ? "--required" : "--required=false"]]));
     if (res.ok) toast("✓ " + oneLine(r.ref) + (on ? " is required" : " is optional"));
@@ -1174,6 +1323,7 @@ export function createDomain(ctx) {
     const why = blocked();
     if (why) return toast(why);
     const r = resolve(t);
+    if (!r) return gone(t);
     const fs = r.o.fields || [];
     const i = fs.indexOf(r.f);
     const j = i + d;
@@ -1205,6 +1355,7 @@ export function createDomain(ctx) {
     if (k === "object") {
       const t = target("object");
       const r = resolve(t);
+      if (!r) return gone(t);
       const reqs = doc().requirements.filter((q) => !(r.o.requirements || []).includes(q.id));
       if (!reqs.length) return toast("No requirement left to link; add one in 4 with n");
       return openForm({ title: "Link " + oneLine(r.ref) + " to a requirement", submitLabel: "Link",
@@ -1239,8 +1390,12 @@ export function createDomain(ctx) {
 
   // ---- problems, help, palette ------------------------------------------
 
-  // locate finds a problem's element: by its URI's identity, else by the
-  // element its location names in parentheses (Order.total).
+  // locate finds a problem's element: by its URI's fragment when exactly
+  // one element has it; else (none, or a copy shares it) by the element
+  // its location names in parentheses, context-qualified first
+  // (Ordering.Order.total), then bare (Order.total) only when exactly one
+  // element in the project has that name. Ambiguous is null: never a guess
+  // across contexts.
   function locate(p) {
     const f = uriFrag(p.uri);
     let elem = "";
@@ -1248,19 +1403,29 @@ export function createDomain(ctx) {
     if (m) elem = m[1];
     if (String(p.uri || "").includes("/requirements/")) elem = p.uri.slice(p.uri.lastIndexOf("/") + 1);
     const d = doc();
-    for (const q of d.requirements) if (elem === q.id) return { p: "reqs", sel: { id: q.id, name: q.id } };
-    for (const t of d.glossary) if (f && frag(t.meta) === f) return { p: "terms", sel: { id: f, name: t.name } };
+    const reqs = d.requirements.filter((q) => elem && elem === q.id);
+    if (reqs.length === 1) return { p: "reqs", sel: { id: reqs[0].id, name: reqs[0].id } };
+    const all = [];
+    for (const t of d.glossary) all.push({ frag: frag(t.meta), at: { p: "terms", sel: { id: frag(t.meta), name: t.name } } });
     for (const c of d.contexts) {
-      if (f && frag(c.meta) === f) return { p: "contexts", sel: { id: f, name: c.name } };
+      const cs = { id: frag(c.meta), name: c.name };
+      all.push({ frag: cs.id, qual: c.name, bare: c.name, at: { p: "contexts", sel: cs } });
       for (const o of c.objects || []) {
-        const at = { p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name } };
-        if ((f && frag(o.meta) === f) || elem === o.name || elem === c.name + "." + o.name) return at;
+        const at = { p: "objects", ctx: cs, sel: { id: frag(o.meta), name: o.name } };
+        all.push({ frag: at.sel.id, qual: c.name + "." + o.name, bare: o.name, at });
         for (const fl of o.fields || []) {
-          if ((f && frag(fl.meta) === f) || elem === o.name + "." + fl.name || elem === c.name + "." + o.name + "." + fl.name) {
-            return { ...at, field: { id: frag(fl.meta), name: fl.name } };
-          }
+          all.push({ frag: frag(fl.meta), qual: c.name + "." + o.name + "." + fl.name, bare: o.name + "." + fl.name, at: { ...at, field: { id: frag(fl.meta), name: fl.name } } });
         }
       }
+    }
+    let pool = f ? all.filter((x) => x.frag === f) : [];
+    if (pool.length === 1) return pool[0].at;
+    if (!pool.length) pool = all;
+    if (!elem) return null;
+    for (const k of ["qual", "bare"]) {
+      const hit = pool.filter((x) => x[k] === elem);
+      if (hit.length === 1) return hit[0].at;
+      if (hit.length > 1) return null;
     }
     return null;
   }
@@ -1279,7 +1444,8 @@ export function createDomain(ctx) {
     }
     restore();
     render();
-    (S.focus === "main" ? $("d-body") : $("l-" + S.focus)).focus();
+    if (S.focus === "main") focusMain();
+    else $("l-" + S.focus).focus();
   }
 
   function openProblems() {
@@ -1287,8 +1453,8 @@ export function createDomain(ctx) {
     const ps = [...S.lastFailed.map((p) => ({ ...p, failed: true })), ...(S.snap ? S.snap.problems : [])];
     panel("Problems (" + ps.length + ")", (dlg, close) => {
       const body = h("div", { class: "fields" });
-      body.append(h("p", { class: "muted" }, "From validate" + (S.lastFailed.length ? " and the last failed edit" : "") + ". Choose one to go to its element."));
-      body.append(problemList(ps, (p) => {
+      put(body, h("p", { class: "muted" }, "From validate" + (S.lastFailed.length ? " and the last failed edit" : "") + ". Choose one to go to its element."));
+      put(body, problemList(ps, (p) => {
         const at = locate(p);
         close();
         if (at) jumpTo(at);
@@ -1296,8 +1462,8 @@ export function createDomain(ctx) {
       }));
       const v = h("button", { type: "button", class: "btn", "data-action": "validate" }, "Run validate in the command output");
       v.onclick = () => { close(); ctx.runLine("validate"); };
-      body.append(h("div", { class: "actions" }, v));
-      dlg.append(body);
+      put(body, h("div", { class: "actions" }, v));
+      put(dlg, body);
     }, "problems-dialog");
     return null;
   }
@@ -1311,7 +1477,7 @@ export function createDomain(ctx) {
 
   function openHelp() {
     panel("Keys: Domain", (dlg) => {
-      dlg.append(h("dl", { class: "help" }, HELP.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])));
+      put(dlg, h("dl", { class: "help" }, HELP.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])));
     }, "help-dialog");
   }
 
@@ -1393,13 +1559,13 @@ export function createDomain(ctx) {
         rows = all.map((e, i) => ({ e, i, sc: score(q, e.text, e.cli || "") })).filter((x) => x.sc >= 0)
           .sort((a, b) => b.sc - a.sc || a.i - b.i).slice(0, 60).map((x) => x.e);
         cur = Math.min(cur, Math.max(rows.length - 1, 0));
-        ul.replaceChildren(...rows.map((e, i) => {
+        fill(ul, ...rows.map((e, i) => {
           const li = h("li", { role: "option", id: "pal-" + i, "aria-selected": i === cur ? "true" : "false", "aria-disabled": e.off ? "true" : null, class: "row" + (i === cur ? " on" : "") + (e.off ? " off" : "") },
             h("span", { class: "dim grp" }, e.group), cell(e.text, "grow", 120), e.cli ? cell(e.cli, "dim cli", 80) : null, e.key ? h("span", { class: "key" }, e.key) : null);
           li.onclick = () => choose(i);
           return li;
         }));
-        if (!rows.length) ul.append(h("li", { class: "empty" }, "Nothing matches"));
+        if (!rows.length) put(ul, h("li", { class: "empty" }, "Nothing matches"));
         input.setAttribute("aria-activedescendant", rows.length ? "pal-" + cur : "");
       };
       const choose = (i) => {
@@ -1414,11 +1580,12 @@ export function createDomain(ctx) {
       };
       input.addEventListener("input", () => { cur = 0; draw(); });
       input.addEventListener("keydown", (ev) => {
+        if (ev.isComposing || ev.keyCode === 229) return; // an IME is composing: its keys are not ours
         if (ev.key === "ArrowDown") { cur = Math.min(cur + 1, rows.length - 1); draw(); ev.preventDefault(); }
         else if (ev.key === "ArrowUp") { cur = Math.max(cur - 1, 0); draw(); ev.preventDefault(); }
         else if (ev.key === "Enter") { choose(cur); ev.preventDefault(); }
       });
-      dlg.append(h("div", { class: "fields" }, h("label", { for: "palette-q", class: "sr-only" }, "Search commands and elements"), input, ul));
+      put(dlg, h("div", { class: "fields" }, h("label", { for: "palette-q", class: "sr-only" }, "Search commands and elements"), input, ul));
       draw();
       setTimeout(() => input.focus(), 0);
     }, "palette-dialog");
@@ -1457,25 +1624,73 @@ export function createDomain(ctx) {
 
   function focusPanel(p) {
     S.focus = p;
-    if (p !== "main") {
-      if (items(p).length) S.last = p;
-      $("l-" + p).focus();
-    } else {
-      $("d-body").focus();
-    }
+    if (p !== "main" && items(p).length) S.last = p;
     record();
     render();
+    if (p !== "main") $("l-" + p).focus();
+    else focusMain();
+  }
+
+  // focusMain focuses the main pane: the Fields grid when it shows, else
+  // the tab panel.
+  function focusMain() {
+    const g = inFields() && $("d-grid");
+    (g || $("d-body")).focus();
+  }
+
+  // The busy lockout: once a key is refused because a write is in flight,
+  // every action key is ignored (not queued) until the write and the
+  // reload after it are done and no keydown has come for 300 ms, so keys
+  // typed ahead never run later as commands against whatever is selected
+  // then. Plain navigation (NAV) goes on. "Busy — keys ignored" shows once.
+  const NAV = new Set(["j", "k", "ArrowUp", "ArrowDown", "ArrowLeft", "ArrowRight"]);
+  const QUIET = 300;
+  let locked = false;
+  let lastKeyAt = 0;
+  let unlockTimer = 0;
+  document.addEventListener("keydown", () => {
+    lastKeyAt = performance.now();
+    if (locked) unlockSoon();
+  }, true);
+  function lock() {
+    if (locked) return;
+    locked = true;
+    toast("Busy — keys ignored");
+  }
+  function unlockSoon() {
+    clearTimeout(unlockTimer);
+    if (!locked || S.writing || S.hold > 0 || loading) return; // render() after them calls again
+    const left = QUIET - (performance.now() - lastKeyAt);
+    if (left > 0) {
+      unlockTimer = setTimeout(unlockSoon, left + 1);
+      return;
+    }
+    locked = false;
+    if (S.toast === "Busy — keys ignored") toast("");
+  }
+  // ignored reports a key the lockout eats (app.js asks before its own
+  // keys, the g prefix included).
+  function ignored(ev) {
+    return locked && !NAV.has(ev.key);
   }
 
   // key handles a key in the workspace; true when it acted.
   function key(ev) {
     const k = ev.key;
+    if (ignored(ev)) return true;
     const write = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, u: () => undoRedo(false), U: () => undoRedo(true) };
     if (inFields()) {
       Object.assign(write, { " ": toggleRequired, J: () => moveField(1), K: () => moveField(-1), Enter: editField });
     }
-    if (write[k]) {
+    if (Object.hasOwn(write, k)) {
+      // A held key repeats: a write (or undo) runs once per press, never
+      // per auto-repeat.
+      if (ev.repeat) return true;
       const why = blocked();
+      if (why === BUSY) {
+        lock();
+        return true;
+      }
       if (why) {
         toast(why);
         return true;
@@ -1518,6 +1733,10 @@ export function createDomain(ctx) {
 
   // ---- wiring -------------------------------------------------------------
 
+  let pointerDown = false;
+  document.addEventListener("pointerdown", () => { pointerDown = true; }, true);
+  for (const t of ["pointerup", "pointercancel"]) document.addEventListener(t, () => { pointerDown = false; }, true);
+
   for (const p of LISTS) {
     const ul = $("l-" + p);
     // Focus restyles only: a mousedown focuses the list before its click,
@@ -1543,6 +1762,7 @@ export function createDomain(ctx) {
       render();
     });
     fl.addEventListener("keydown", (ev) => {
+      if (ev.isComposing || ev.keyCode === 229) return; // an IME is composing: its keys are not ours
       if (ev.key === "Escape") {
         S.filter[p] = "";
         fl.value = "";
@@ -1556,11 +1776,19 @@ export function createDomain(ctx) {
         ev.preventDefault();
       }
     });
-    fl.addEventListener("blur", () => render());
+    // Blur restyles only. A press on another control blurs the filter
+    // before its click; rendering then would rebuild or move the rows under
+    // the pointer (an empty filter hides) and the click would be lost, so
+    // the render waits until the pointer is up and the click has run.
+    fl.addEventListener("blur", () => {
+      focusStyle();
+      if (!pointerDown) return render();
+      document.addEventListener("pointerup", () => setTimeout(render, 0), { once: true, capture: true });
+    });
     $("u-" + p).onclick = () => { S.cur[p] = Math.max(S.win[p] - WIN, 0); S.win[p] = S.cur[p]; S.last = p; record(); render(); };
     $("m-" + p).onclick = () => { S.cur[p] = Math.min(S.win[p] + WIN, items(p).length - 1); S.win[p] = S.cur[p]; S.last = p; record(); render(); };
   }
-  $("d-body").addEventListener("focus", () => {
+  $("d-body").addEventListener("focusin", () => {
     if (S.focus !== "main" && selKind()) {
       S.focus = "main";
       focusStyle();
@@ -1603,6 +1831,7 @@ export function createDomain(ctx) {
     }
     S.field = { id: "", name: "" };
     S.fieldRow = 0;
+    S.fieldWin = 0;
     S.focus = "contexts";
     S.last = "contexts";
   }
@@ -1612,12 +1841,19 @@ export function createDomain(ctx) {
     reset,
     render,
     key,
+    ignored,
+    // locate for the exit test: where a problem would jump, as a ref.
+    locate(p) {
+      const at = locate(p);
+      if (!at) return "";
+      return (at.ctx ? at.ctx.name + "." : "") + at.sel.name + (at.field ? "." + at.field.name : "");
+    },
     openProblems,
     get state() {
       const t = target();
       return {
         gen: S.gen, focus: S.focus, last: S.last, kind: selKind(), tab: curTab(), ref: t ? (resolve(t) || {}).ref || "" : "",
-        field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length,
+        field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length, locked,
         filter: { ...S.filter },
       };
     },

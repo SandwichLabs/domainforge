@@ -22,7 +22,9 @@ export async function sha256(buf) {
   return [...d].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 
-const strict = new TextDecoder("utf-8", { fatal: true });
+// ignoreBOM keeps a byte order mark in the text, so restoring the text
+// puts back the exact bytes (the default decoder strips it).
+const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // side is one version of a file: its text (null: absent) and hash.
 async function side(b64) {

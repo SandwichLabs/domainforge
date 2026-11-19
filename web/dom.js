@@ -19,6 +19,21 @@ export function h(tag, attrs = {}, ...children) {
   return el;
 }
 
+// put appends children to el as h() does: strings become text nodes, arrays
+// are flattened, and null, undefined and false are skipped (the DOM's own
+// append would show them as "null"). fill replaces el's children the same
+// way. Every child list built from model data goes through one of them.
+export function put(el, ...children) {
+  append(el, children);
+  return el;
+}
+
+export function fill(el, ...children) {
+  el.replaceChildren();
+  append(el, children);
+  return el;
+}
+
 function append(el, children) {
   for (const c of children) {
     if (c === null || c === undefined || c === false) continue;
@@ -29,10 +44,12 @@ function append(el, children) {
 }
 
 // oneLine makes model or operation text fit a single-line cell: newlines
-// show as \n, tabs as a space, other control characters (C0, DEL, C1) and
-// the bidi controls that could reorder what is shown are dropped. Long text
-// is cut (the full text goes in the title).
-const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F‎‏‪-‮⁦-⁩]/g;
+// show as \n, tabs as a space, other control characters (C0, DEL, C1),
+// every format character (Unicode Cf, as Go's unicode.Cf: bidi controls,
+// zero-width characters, the soft hyphen, a byte order mark) and the line
+// and paragraph separators are dropped, so a name never reads as something
+// else. Long text is cut (the full text goes in the title).
+const CONTROL = /[\u0000-\u0008\u000B-\u001F\u007F-\u009F\u2028\u2029\p{Cf}]/gu;
 export function oneLine(s, max = 300) {
   s = String(s ?? "").replace(/\r\n|\r|\n/g, "\\n").replace(/\t/g, " ").replace(CONTROL, "");
   return s.length > max ? s.slice(0, max - 1) + "…" : s;

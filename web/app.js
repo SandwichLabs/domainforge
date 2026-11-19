@@ -371,9 +371,17 @@ $("cmd").addEventListener("keydown", (ev) => {
   }
 });
 
-// Keys act only when focus is not in a text field or a dialog, and never
-// with ctrl, meta or alt (the browser's own). g starts a two-key go-to.
+// Keys act only when focus is not in a text field or a dialog, never with
+// ctrl, meta or alt (the browser's own), and never while an IME composes
+// (isComposing, or keyCode 229 on the keydown that starts it). g starts a
+// two-key go-to that lapses after 1.5 s.
 let gPending = false;
+let gTimer = 0;
+function gDone() {
+  gPending = false;
+  clearTimeout(gTimer);
+  $("g-pending").hidden = true;
+}
 // swallow is the key the workspace just acted on: the keypress that may
 // follow it (a test driver sends the character apart from the keydown we
 // cancelled) must not type into the field the key opened. The next
@@ -387,12 +395,18 @@ document.addEventListener("keypress", (ev) => {
 document.addEventListener("keydown", (ev) => {
   const t = ev.target;
   const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
-  if (typing || anyOpen() || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
+  if (typing || anyOpen() || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing || ev.keyCode === 229) return;
+  // The Domain workspace's busy lockout eats action keys, the g prefix too.
+  if (page.workspace === "domain" && domain.ignored(ev)) {
+    if (gPending) gDone();
+    ev.preventDefault();
+    swallow = ev.key;
+    return;
+  }
   // enter and space on a button press it; they are not the list's keys.
   if ((ev.key === "Enter" || ev.key === " ") && (t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement)) return;
   if (gPending) {
-    gPending = false;
-    $("g-pending").hidden = true;
+    gDone();
     ev.preventDefault();
     if (ev.key === "d") switchTo("domain");
     else if (ev.key === "c") switchTo("command");
@@ -401,6 +415,8 @@ document.addEventListener("keydown", (ev) => {
   }
   if (ev.key === "g") {
     gPending = true;
+    clearTimeout(gTimer);
+    gTimer = setTimeout(gDone, 1500);
     $("g-pending").hidden = page.workspace !== "domain";
     ev.preventDefault();
     return;

@@ -647,7 +647,9 @@ func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
 		many = append(many, p)
 	}
 	one.do(chromedp.Click(chromedp.ID("stdin-toggle")), chromedp.SetUploadFiles(chromedp.ID("attach"), many))
-	poll[bool](one, `document.getElementById("attach-error").textContent.includes("At most 16")`, wait)
+	// Run stays disabled until the (refused) files are with the worker:
+	// the error shows before that, and a click on a disabled Run is lost.
+	poll[bool](one, `document.getElementById("attach-error").textContent.includes("At most 16") && !document.getElementById("run").disabled`, wait)
 	n := eval[int](one, `dfPage.entries.length`)
 	one.do(chromedp.SetValue(chromedp.ID("cmd"), "version"), chromedp.Click(chromedp.ID("run")))
 	poll[bool](one, `document.getElementById("attach-error").textContent.includes("to run a command")`, wait)
@@ -658,7 +660,7 @@ func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
 	one.do(chromedp.SetUploadFiles(chromedp.ID("attach"), []string{big}))
 	poll[bool](one, `document.getElementById("attach-error").textContent.includes("big.yaml is over 16 MiB")`, wait)
 	one.do(chromedp.SetUploadFiles(chromedp.ID("attach"), many[:2]))
-	poll[bool](one, `document.getElementById("attach-error").textContent === "" && document.getElementById("attached").textContent.includes("f01.yaml")`, wait)
+	poll[bool](one, `document.getElementById("attach-error").textContent === "" && document.getElementById("attached").textContent.includes("f01.yaml") && !document.getElementById("run").disabled`, wait)
 	ok(t, one.run("version"))
 	// The attached files went to the worker once; a command reads them.
 	assert.False(t, eval[bool](one, `document.getElementById("run").disabled`))

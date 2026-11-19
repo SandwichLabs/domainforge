@@ -33,16 +33,35 @@ function shell(title, cls = "") {
   dlg.append(head);
   document.body.append(dlg);
   trap(dlg);
-  dlg.addEventListener("close", () => dlg.remove());
-  return { dlg, id };
+  // Closing returns focus to what had it; when a render replaced that
+  // element meanwhile (a toolbar button), to its successor by id. close()
+  // does it at once: the close event comes later, and a key typed before
+  // it would land in the closed dialog's field.
+  const before = document.activeElement;
+  const refocus = () => {
+    if (before && !before.isConnected && before.id) document.getElementById(before.id)?.focus({ preventScroll: true });
+  };
+  const close = () => {
+    if (dlg.open) dlg.close();
+    refocus();
+  };
+  dlg.addEventListener("close", () => {
+    dlg.remove();
+    refocus();
+  });
+  return { dlg, id, close };
 }
 
 // openForm opens a form. fields: [{name, label, type: text | textarea |
 // select | checkbox, value, options: [[value, label]] | [value], hint,
-// suggest: [values] (a datalist), required}]. onSubmit(values) resolves
-// true to close, or {problems} / {error} to show them and stay open.
+// suggest: [values] (a datalist), required}]. onSubmit(values, handle)
+// resolves true to close, or {problems} / {error} to show them and stay
+// open. handle.initial is what the controls held when the form opened,
+// after their own normalisation (a text input drops newlines, a textarea
+// turns CRLF into LF, a select without the value shows its first option):
+// "changed" means different from that, never from the model's raw text.
 export function openForm({ title, fields, submitLabel = "Save", note = "", onSubmit, cls = "" }) {
-  const { dlg, id } = shell(title, cls);
+  const { dlg, id, close } = shell(title, cls);
   const form = h("form", { class: "fields", novalidate: true });
   const err = h("div", { class: "error-text", role: "alert", id: id + "-err" });
   const inputs = {};
@@ -92,7 +111,7 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
   const handle = {
     el: dlg,
     get open() { return dlg.isConnected && dlg.open; },
-    close() { if (dlg.open) dlg.close(); },
+    close,
     values() {
       const v = {};
       for (const [k, el] of Object.entries(inputs)) v[k] = el.type === "checkbox" ? el.checked : el.value;
@@ -100,7 +119,9 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
     },
     error(text) { err.textContent = text; },
     inputs,
+    initial: null,
   };
+  handle.initial = handle.values();
   cancel.onclick = () => handle.close();
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -137,7 +158,7 @@ export function problemText(problems) {
 // Escape is Cancel. Resolves true only for the action button.
 export function confirm({ title, lines = [], action = "Delete", list = [], after = [] }) {
   return new Promise((resolve) => {
-    const { dlg } = shell(title, "confirm");
+    const { dlg, close } = shell(title, "confirm");
     const body = h("div", { class: "fields" });
     for (const l of lines) body.append(h("p", {}, clean(l)));
     if (list.length) body.append(h("ul", { class: "also" }, list.map((x) => h("li", {}, x))));
@@ -148,8 +169,8 @@ export function confirm({ title, lines = [], action = "Delete", list = [], after
     dlg.append(body);
     // The action resolves at once, in its click, so the caller's write
     // starts before anything else can run; closing (Escape) is Cancel.
-    cancel.onclick = () => dlg.close();
-    ok.onclick = () => { resolve(true); dlg.close(); };
+    cancel.onclick = () => close();
+    ok.onclick = () => { resolve(true); close(); };
     dlg.addEventListener("close", () => resolve(false));
     dlg.showModal();
     cancel.focus();
@@ -159,11 +180,11 @@ export function confirm({ title, lines = [], action = "Delete", list = [], after
 // panel opens a dialog with arbitrary content (help, problems, palette);
 // build(dlg, close) fills it.
 export function panel(title, build, cls = "") {
-  const { dlg } = shell(title, cls);
-  const close = h("button", { type: "button", class: "btn plain small" }, "Close");
-  close.onclick = () => dlg.close();
-  dlg.querySelector(".panel-head").append(close);
-  build(dlg, () => dlg.close());
+  const { dlg, close } = shell(title, cls);
+  const btn = h("button", { type: "button", class: "btn plain small" }, "Close");
+  btn.onclick = () => close();
+  dlg.querySelector(".panel-head").append(btn);
+  build(dlg, close);
   dlg.showModal();
   return dlg;
 }

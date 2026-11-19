@@ -74,6 +74,8 @@ async function walkTree(dir, visit) {
   await walk(root, "", 0);
 }
 
+const asUTF8 = new TextDecoder("utf-8", { ignoreBOM: true });
+
 // readTree reads every file (bytes, or text) and directory under dir.
 async function readTree(dir, { asText = false, skipTemp = false } = {}) {
   const files = [];
@@ -88,7 +90,9 @@ async function readTree(dir, { asText = false, skipTemp = false } = {}) {
     const f = await h.getFile();
     bytes += f.size;
     if (bytes > MAX_BYTES) throw new LoadError("too_large", "over 256 MiB");
-    files.push([p, asText ? await f.text() : new Uint8Array(await f.arrayBuffer())]);
+    // As text, a byte order mark is kept (Blob.text() strips it), so a hash
+    // of the text's UTF-8 is the file's (the undo stack's check).
+    files.push([p, asText ? asUTF8.decode(await f.arrayBuffer()) : new Uint8Array(await f.arrayBuffer())]);
   });
   return { files, dirs };
 }

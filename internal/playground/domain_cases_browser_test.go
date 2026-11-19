@@ -67,10 +67,12 @@ func TestBrowser_DomainBusy(t *testing.T) {
 	assert.Contains(t, one.state().Toast, "Busy")
 	one.press("e", "n", "r", "u", " ")
 	assert.False(t, eval[bool](one, `!!document.querySelector("dialog[open]")`), "no form opened")
-	// Navigation works: down the table, then back to the list and on.
+	// Navigation works: down the table, then back to the list and on
+	// (arrows: the lockout after a refused key lets only j, k and arrows
+	// through).
 	one.press("j")
 	assert.Equal(t, "lines", one.state().Field)
-	one.press(kb.Escape, "j")
+	one.press(kb.ArrowLeft, "j")
 	st := one.state()
 	require.Equal(t, "objects", st.Focus)
 	moved := st.Ref
@@ -171,6 +173,14 @@ func TestBrowser_DomainReadOnlyTab(t *testing.T) {
 	assert.Contains(t, two.state().Toast, "Read-only")
 	two.keys("j")
 	assert.Equal(t, "Customer", two.state().Ref, "navigation works")
+	// A double click on a Fields row opens no form either.
+	two.click(`#l-objects [data-name="Order"]`)
+	require.Equal(t, "Fields", two.state().Tab)
+	eval[bool](two, `document.querySelector("#d-body tr[data-field=customer]").dispatchEvent(new MouseEvent("dblclick", {bubbles: true}))`)
+	two.idle()
+	assert.False(t, eval[bool](two, `!!document.querySelector("dialog[open]")`), "no form opened")
+	assert.Contains(t, two.state().Toast, "Read-only")
+	two.do(chromedp.Focus(chromedp.ID("l-terms")))
 
 	// The writer adds a term and removes Money: the reader's snapshot and
 	// counts follow.
@@ -216,6 +226,10 @@ func TestBrowser_DomainBig(t *testing.T) {
 	for i := 1; i <= 500; i++ {
 		fmt.Fprintf(&doc, "      - name: Item%03d\n        kind: value_object\n        fields:\n          - name: label\n            type: string\n", i)
 	}
+	doc.WriteString("  - name: Wide\n    objects:\n      - name: Record\n        kind: value_object\n        fields:\n")
+	for i := 1; i <= 3000; i++ {
+		fmt.Fprintf(&doc, "          - {name: f%04d, type: string}\n", i)
+	}
 	one.do(chromedp.Click(chromedp.ID("stdin-toggle")), chromedp.SetValue(chromedp.ID("stdin"), doc.String()))
 	ok(t, one.run("apply -f - --json"))
 	one.do(chromedp.Click(chromedp.ID("stdin-toggle")))
@@ -238,6 +252,28 @@ func TestBrowser_DomainBig(t *testing.T) {
 	one.do(chromedp.SendKeys(chromedp.ID("f-objects"), "Item49"))
 	poll[bool](one, `document.querySelectorAll("#l-objects [role=option]").length === 10`, wait)
 	assert.Equal(t, "10 of 500", eval[string](one, `document.getElementById("n-objects").textContent`))
+	one.do(chromedp.KeyEvent(kb.Escape))
+
+	// 3,000 fields: the Fields grid renders a window too.
+	one.do(chromedp.Focus(chromedp.ID("l-contexts")))
+	one.keys("j", "2", kb.Enter)
+	st := one.state()
+	require.Equal(t, "Wide.Record.f0001", st.Ref)
+	require.Equal(t, "Fields", st.Tab)
+	require.Equal(t, "f0001", st.Field)
+	fieldRows := `document.querySelectorAll("#d-body tr[data-field]").length`
+	assert.LessOrEqual(t, eval[int](one, fieldRows), 100, "a window of field rows")
+	assert.Less(t, eval[int](one, `document.querySelectorAll("#ws-domain *").length`), 2500, "the workspace's DOM is bounded")
+	one.keys(">")
+	assert.Equal(t, "f3000", one.state().Field)
+	assert.LessOrEqual(t, eval[int](one, fieldRows), 100)
+	assert.True(t, eval[bool](one, `!!document.querySelector("#d-body tr[data-field=f3000][aria-selected=true]")`))
+	assert.Equal(t, "fr-2999", eval[string](one, `document.getElementById("d-grid").getAttribute("aria-activedescendant")`))
+	assert.Less(t, eval[int](one, `document.querySelectorAll("#ws-domain *").length`), 2500)
+	assert.GreaterOrEqual(t, eval[int](one, `document.getElementById("fu-fields").getBoundingClientRect().height`), 44)
+	one.click(`#fu-fields`)
+	assert.Equal(t, "f2801", one.state().Field, "a page back")
+	assert.True(t, eval[bool](one, `!!document.querySelector("#d-body tr[data-field=f2801][aria-selected=true]")`))
 }
 
 // Hostile names render as text: markup is shown, never parsed; control
