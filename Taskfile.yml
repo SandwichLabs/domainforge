@@ -19,6 +19,12 @@ vars:
   LDFLAGS: -s -w -X {{.PKG}}.version={{.VERSION}} -X {{.PKG}}.commit={{.COMMIT}} -X {{.PKG}}.date={{.DATE}}
   WASM_EXEC:
     sh: echo "$(go env GOROOT)/lib/wasm/wasm_exec.js"
+  # The browser exit test's pinned headless Chrome (task web:chrome), checked
+  # by sha256 before it is unpacked. DOMAINFORGE_CHROME overrides it.
+  CHROME_VERSION: 157.0.8103.78
+  CHROME_SHA256: f90329720fb61e5a76da9b6b509b6ad12a484c9c5df0359403e935177c6d153a
+  CHROME_DIR:
+    sh: echo "$HOME/.cache/domainforge-chrome"
 
 tasks:
   default:
@@ -54,15 +60,53 @@ tasks:
     cmds:
       - go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/domainforge.wasm ./cmd/domainforge
       - task: wasm:size
+        vars: {WASM: dist/domainforge.wasm}
 
   wasm:size:
     internal: true
     cmds:
       - |
-        raw=$(wc -c < dist/domainforge.wasm)
-        gz=$(gzip -9 -c dist/domainforge.wasm | wc -c)
-        br=$(command -v brotli >/dev/null && brotli -c -q 11 dist/domainforge.wasm | wc -c || echo n/a)
+        raw=$(wc -c < {{.WASM}})
+        gz=$(gzip -9 -c {{.WASM}} | wc -c)
+        br=$(command -v brotli >/dev/null && brotli -c -q 11 {{.WASM}} | wc -c || echo n/a)
         printf 'wasm: raw %s bytes, gzip %s, brotli %s\n' "$raw" "$gz" "$br"
+
+  web:build:
+    desc: Build the playground's wasm bundle and copy Go's wasm_exec.js into dist/web (domainforge serve --assets)
+    env: {GOOS: js, GOARCH: wasm}
+    cmds:
+      - mkdir -p dist/web
+      - go build -trimpath -ldflags "{{.LDFLAGS}}" -o dist/web/domainforge.wasm ./cmd/domainforge
+      - cp "{{.WASM_EXEC}}" dist/web/wasm_exec.js
+      - task: wasm:size
+        vars: {WASM: dist/web/domainforge.wasm}
+
+  web:serve:
+    desc: "Build and serve the browser playground on http://127.0.0.1:8765 (CLI_ARGS go to serve: task web:serve -- --addr 127.0.0.1:9000)"
+    deps: [build, web:build]
+    cmds:
+      - dist/domainforge serve {{.CLI_ARGS}}
+
+  web:chrome:
+    desc: "Download the pinned chrome-headless-shell for task web:smoke into ~/.cache/domainforge-chrome (linux64)"
+    status:
+      - test -n "$DOMAINFORGE_CHROME" || test -x "{{.CHROME_DIR}}/{{.CHROME_VERSION}}/chrome-headless-shell-linux64/chrome-headless-shell"
+    cmds:
+      - |
+        set -eu
+        dl="{{.CHROME_DIR}}/dl-{{.CHROME_VERSION}}"
+        out="{{.CHROME_DIR}}/{{.CHROME_VERSION}}"
+        rm -rf "$dl" "$out" && mkdir -p "$dl" "$out"
+        curl -fsSLo "$dl/chs.zip" "https://storage.googleapis.com/chrome-for-testing-public/{{.CHROME_VERSION}}/linux64/chrome-headless-shell-linux64.zip"
+        echo "{{.CHROME_SHA256}}  $dl/chs.zip" | sha256sum -c -
+        unzip -q "$dl/chs.zip" -d "$out"
+        rm -rf "$dl"
+
+  web:smoke:
+    desc: "Playground exit test: headless Chrome drives domainforge serve (create, apply, reload, second tab, schema search, validate)"
+    deps: [web:chrome]
+    cmds:
+      - go test -tags browser -run '^TestBrowser' -count=1 -timeout 5m ./internal/playground/ {{.CLI_ARGS}}
 
   wasm:smoke:
     desc: Run `version --json` in the wasm build with a browser-style (no fs) runtime
@@ -110,6 +154,7 @@ tasks:
     cmds:
       - go vet ./...
       - go vet -tags smoke ./internal/tui/ # the TUI smoke test compiles even when it does not run
+      - go vet -tags browser ./internal/playground/ # so does the playground's browser test
       - GOOS=js GOARCH=wasm go vet ./...
 
   lint:

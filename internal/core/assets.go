@@ -72,16 +72,32 @@ func needAssets(d Deps, _ string) error {
 	return nil
 }
 
+// SchemaStatus is implemented by a SchemaDB that can say which database it
+// serves where nothing is installed locally (the playground's schema API):
+// with Assets nil, db status and init's default release ask it instead.
+type SchemaStatus interface {
+	DBStatus(ctx context.Context) (DBInfo, error)
+}
+
+// dbStatus asks Assets, else a SchemaDB that reports its status, else
+// fails with assets.unavailable.
+func dbStatus(ctx context.Context, d Deps) (DBInfo, error) {
+	if d.Assets != nil {
+		return d.Assets.DBStatus(ctx)
+	}
+	if s, ok := d.Schema.(SchemaStatus); ok {
+		return s.DBStatus(ctx)
+	}
+	return DBInfo{}, needAssets(d, "db.status")
+}
+
 // DBStatus reports installed schema.org databases.
 func DBStatus() Op[EmptyIn, DBInfo] {
 	return Op[EmptyIn, DBInfo]{
 		Meta: Meta{Name: "db.status", Path: []string{"db", "status"}, Tool: "db_status",
 			Summary: "Show installed schema.org databases", ReadOnly: true},
 		Run: func(ctx context.Context, d Deps, _ EmptyIn) (Result[DBInfo], error) {
-			if err := needAssets(d, "db.status"); err != nil {
-				return Result[DBInfo]{}, err
-			}
-			st, err := d.Assets.DBStatus(ctx)
+			st, err := dbStatus(ctx, d)
 			if err != nil {
 				return Result[DBInfo]{}, fmt.Errorf("db.status: %w", err)
 			}

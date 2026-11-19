@@ -167,6 +167,27 @@ jobs:
 
       - run: task tui:smoke
 
+  # The browser playground's exit test (W1): headless Chrome drives
+  # domainforge serve through the command bar, OPFS and the second-tab lock
+  # (internal/playground/browser_test.go). The runner image has google-chrome.
+  web-smoke:
+    name: web-smoke
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - run: echo "DOMAINFORGE_CHROME=$(command -v google-chrome)" >> "$GITHUB_ENV"
+
+      - run: task web:smoke
+
   # Phase 5 exit test: the generated OpenAPI passes a third-party linter.
   # examples/checkout/gen is committed, and a Go test fails if it is not
   # what the model generates, so this lints real output. Rules turned off

@@ -180,7 +180,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "apply", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				if err := readFileFlag(cmd, "file", pathDocument, &in.Document); err != nil {
+				if err := readFileFlag(cmd, a, "file", pathDocument, &in.Document); err != nil {
 					return err
 				}
 				return runOp(cmd, a, core.Apply(), in)
@@ -213,7 +213,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "project.restore", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				if err := readFileFlag(cmd, "file", pathDocument, &in.Document); err != nil {
+				if err := readFileFlag(cmd, a, "file", pathDocument, &in.Document); err != nil {
 					return err
 				}
 				return runOp(cmd, a, core.ProjectRestore(), in)

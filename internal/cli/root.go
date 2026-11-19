@@ -62,8 +62,23 @@ type Options struct {
 	StdoutTerminal bool
 	// NoConfigFiles skips reading config files (the browser has no disk).
 	NoConfigFiles bool
-	// Stdin is the MCP server's input.
+	// Stdin is the MCP server's input, and what a file flag of "-" reads.
 	Stdin io.Reader
+	// WorkDir is the project directory when --project is not given; empty
+	// means the current directory (the browser has none: the playground
+	// passes the open project's directory).
+	WorkDir string
+	// ReadFile opens the file a file flag names; nil means the OS
+	// filesystem. The playground's bridge serves the request's files.
+	ReadFile func(path string) (io.ReadCloser, error)
+	// Refuse, when set, may refuse a command before it runs: it gets the
+	// operation's name and whether it is read-only (the playground's
+	// read-only tab refuses every write). Its error is rendered like any
+	// other.
+	Refuse func(op string, readOnly bool) error
+	// Results, when set, receives each successful operation's data after
+	// it was rendered (the playground's in-process fields, InProcessJSON).
+	Results func(op string, data any)
 
 	// capture, set by tests, receives each operation's parsed input instead
 	// of running it (the cliform round trip).
@@ -179,6 +194,9 @@ func (a *app) setup(cmd *cobra.Command) error {
 	}
 	dir := a.projectDir
 	if dir == "" {
+		dir = a.opts.WorkDir
+	}
+	if dir == "" {
 		if wd, err := os.Getwd(); err == nil {
 			dir = wd
 		}
@@ -211,6 +229,13 @@ func (a *app) setup(cmd *cobra.Command) error {
 		return err
 	}
 	a.cfg = cfg
+	if a.opts.Refuse != nil {
+		if op := cmd.Annotations["operation"]; op != "" {
+			if err := a.opts.Refuse(op, cmd.Annotations["read_only"] == "true"); err != nil {
+				return err
+			}
+		}
+	}
 
 	level := slog.LevelError
 	if a.verbose {

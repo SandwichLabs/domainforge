@@ -130,7 +130,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				in.{{$a.GoName}} = args[{{$i}}]
 {{- end}}{{end}}
 {{- range .Flags}}{{if .File}}
-				if err := readFileFlag(cmd, {{q .Name}}, {{fileVar .}}, &in.{{.GoName}}); err != nil {
+				if err := readFileFlag(cmd, a, {{q .Name}}, {{fileVar .}}, &in.{{.GoName}}); err != nil {
 					return err
 				}
 {{- else if .Ptr}}

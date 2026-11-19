@@ -1,7 +1,7 @@
 //go:build !js
 
-// Package store reads and writes the YAML project directory (phase 2). For
-// now it provides the native implementation of the core.Files seam.
+// Package store implements the core.Files seam: OSFiles natively (os.Root)
+// and Browser in the playground (an OPFS snapshot, written through).
 package store
 
 import (

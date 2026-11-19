@@ -90,10 +90,8 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 	version := in.SchemaorgVersion
 	if version == "" {
 		version = DefaultSchemaorgVersion
-		if d.Assets != nil {
-			if st, err := d.Assets.DBStatus(ctx); err == nil && st.Active != "" {
-				version = st.Active
-			}
+		if st, err := dbStatus(ctx, d); err == nil && st.Active != "" {
+			version = st.Active
 		}
 	}
 

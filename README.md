@@ -442,6 +442,32 @@ the source of the line under the cursor.
 `H` (the brief's post-generate hook) is not configurable yet: `gen:` has
 no hook key.
 
+## The browser playground
+
+The playground runs the real CLI, compiled to WebAssembly, in a browser tab.
+It is internal for now and runs locally:
+
+```sh
+task web:serve            # builds dist/domainforge and dist/web, then serves http://127.0.0.1:8765
+```
+
+Open the URL, create a project with the picker (it runs `init` for you) and
+type commands in the command bar at the bottom: `version`, `--help`,
+`apply -f -` with the document in the Input panel, `object add …`,
+`schema search 'customer order'`, `gen all`. Output is what a terminal
+shows; add `--json` for the envelope. Projects are the same YAML files the
+CLI writes, kept in the browser's private storage (OPFS), so they survive a
+reload but live only in that browser until export arrives (W4). A second
+tab on the same project is read-only until the first lets go.
+
+Schema search, show, tree, suggest and validation's term checks go to the
+server's `/api/schema/*`, backed by your local database (`domainforge db
+pull` first) and your `embed.*` settings; the browser downloads nothing.
+`domainforge serve` listens on loopback only (`--addr 127.0.0.1:0` picks a
+port; anything else needs `--allow-remote`, and over plain http a remote
+page gets no storage). `task web:smoke` drives the page in headless Chrome
+(`task web:chrome` fetches the pinned build into `~/.cache`).
+
 ## Agents
 
 Coding agents can drive DomainForge through the CLI or over MCP:

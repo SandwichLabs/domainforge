@@ -15,6 +15,7 @@ import (
 // addPlatformCommands adds the native-only commands.
 func addPlatformCommands(a *app, root *cobra.Command) {
 	root.AddCommand(newTUICmd(a))
+	root.AddCommand(newServeCmd(a))
 	root.AddCommand(&cobra.Command{
 		Use:   "mcp",
 		Short: "Run the MCP server over stdio",

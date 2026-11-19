@@ -1,50 +1,255 @@
 //go:build js && wasm
 
-// The browser build: the same Cobra tree, driven from JavaScript.
+// The browser build: the same Cobra tree, driven from the playground's Web
+// Worker (web/worker.js).
 //
-//	const {exit, stdout, stderr} = globalThis.domainforge.run(["version", "--json"])
+//	const {exit, stdout, stderr, inproc} = await domainforge.run(argv, opts)
+//	const {argv, error} = domainforge.split("schema search 'customer order'")
 //
-// Phase 0 only needs this to build and run `version --json` so CI can record
-// the bundle size. run is synchronous; when the playground's hosted search
-// lands (an HTTP seam, which must yield to the JS event loop), run becomes a
-// Promise-returning function.
+// run returns a Promise: it runs cli.Run in its own goroutine, because
+// anything that awaits a promise (fetch for the schema API, OPFS) would
+// deadlock inside the js.FuncOf callback. Commands run one at a time. opts:
+//
+//	project   the open project's directory, /projects/<name> ("" for none)
+//	writable  whether this tab holds the project's lock
+//	api       the schema API's base URL; "" leaves schema search unavailable
+//	files     {path: content} for file flags (apply -f PATH)
+//	stdin     what a file flag of "-" reads
+//	inproc    return the operation's data with its in-process fields
+//
+// CLAUDE.md (Browser playground) and docs/contract.md have the protocol.
 package main
 
 import (
 	"bytes"
 	"context"
+	"fmt"
+	"io"
+	"io/fs"
+	"path"
+	"runtime/debug"
+	"strings"
+	"sync"
 	"syscall/js"
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/cli"
+	"github.com/SandwichLabs/domainforge/internal/cliform"
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/schemaapi"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
+	"github.com/SandwichLabs/domainforge/internal/store"
+)
+
+// Bridge caps: at most this many file entries, each path this long.
+const (
+	maxFiles    = 16
+	maxPathLen  = 4 << 10
+	maxArgs     = 4096
+	maxArgBytes = cliform.MaxLine
 )
 
 func main() {
+	var one sync.Mutex // one command at a time, whatever the page sends
 	api := js.Global().Get("Object").New()
-	api.Set("run", js.FuncOf(run))
+	api.Set("run", js.FuncOf(func(_ js.Value, argv []js.Value) any { return run(&one, argv) }))
+	api.Set("split", js.FuncOf(split))
+	api.Set("maxDocumentBytes", core.MaxDocumentBytes)
 	js.Global().Set("domainforge", api)
 	select {} // keep the Go runtime alive for later calls
 }
 
-func run(_ js.Value, argv []js.Value) any {
-	var args []string
-	if len(argv) > 0 {
-		for i := range argv[0].Length() {
-			args = append(args, argv[0].Index(i).String())
+// request is what run copies out of its arguments before it returns.
+type request struct {
+	args     []string
+	project  string
+	writable bool
+	api      string
+	files    map[string]string
+	stdin    string
+	inproc   bool
+}
+
+// strLen is a JS string's length in UTF-16 units, read without copying the
+// string (syscall/js reads properties of objects only, so it boxes it).
+func strLen(v js.Value) int { return js.Global().Get("Object").New(v).Get("length").Int() }
+
+// text copies at most core.MaxDocumentBytes+1 UTF-16 units of a JS string,
+// so oversized content is refused by core (apply.too_large) as on the
+// command line, without the whole string ever being copied into Go.
+func text(v js.Value) string {
+	if v.Type() != js.TypeString {
+		return ""
+	}
+	if strLen(v) > core.MaxDocumentBytes+1 {
+		v = js.Global().Get("Object").New(v).Call("slice", 0, core.MaxDocumentBytes+1)
+	}
+	return v.String()
+}
+
+func str(v js.Value) string {
+	if v.Type() != js.TypeString || strLen(v) > maxPathLen {
+		return ""
+	}
+	return v.String()
+}
+
+func parse(argv []js.Value) (r request, err error) {
+	defer func() {
+		// A panic here would kill the instance (it runs in the callback).
+		if p := recover(); p != nil {
+			err = fmt.Errorf("bad request: %v", p)
+		}
+	}()
+	if len(argv) == 0 || !js.Global().Get("Array").Call("isArray", argv[0]).Bool() {
+		return r, fmt.Errorf("run needs an array of arguments")
+	}
+	n := argv[0].Length()
+	if n > maxArgs {
+		return r, fmt.Errorf("over %d arguments", maxArgs)
+	}
+	size := 0
+	for i := range n {
+		a := argv[0].Index(i)
+		if a.Type() != js.TypeString {
+			return r, fmt.Errorf("argument %d is not a string", i)
+		}
+		if size += strLen(a); size > maxArgBytes {
+			return r, fmt.Errorf("the arguments are over %d bytes", maxArgBytes)
+		}
+		r.args = append(r.args, a.String())
+	}
+	if len(argv) < 2 || argv[1].Type() != js.TypeObject {
+		return r, nil
+	}
+	o := argv[1]
+	r.project, r.api, r.stdin = str(o.Get("project")), str(o.Get("api")), text(o.Get("stdin"))
+	r.writable, r.inproc = o.Get("writable").Truthy(), o.Get("inproc").Truthy()
+	if f := o.Get("files"); f.Type() == js.TypeObject {
+		keys := js.Global().Get("Object").Call("keys", f)
+		if keys.Length() > maxFiles {
+			return r, fmt.Errorf("over %d files", maxFiles)
+		}
+		r.files = map[string]string{}
+		for i := range keys.Length() {
+			k := keys.Index(i).String()
+			if len(k) > maxPathLen {
+				return r, fmt.Errorf("a file path is over %d bytes", maxPathLen)
+			}
+			r.files[k] = text(f.Get(k))
 		}
 	}
+	return r, nil
+}
+
+func run(one *sync.Mutex, argv []js.Value) any {
+	req, perr := parse(argv)
+	var executor js.Func
+	executor = js.FuncOf(func(_ js.Value, pa []js.Value) any {
+		resolve := pa[0]
+		go func() {
+			defer executor.Release() // one per command: never leak it
+			if perr != nil {
+				resolve.Invoke(map[string]any{"exit": contract.ExitUsage, "stdout": "", "stderr": "error: " + perr.Error() + "\n"})
+				return
+			}
+			resolve.Invoke(execute(one, req))
+		}()
+		return nil
+	})
+	return js.Global().Get("Promise").New(executor)
+}
+
+// execute runs one command; a panic is exit 70, never a wedged queue.
+func execute(one *sync.Mutex, req request) (res map[string]any) {
+	one.Lock()
+	defer one.Unlock()
 	var stdout, stderr bytes.Buffer
-	code := cli.Run(context.Background(), args, &stdout, &stderr, cli.Options{
-		Build: buildinfo.Get(),
+	var inproc string
+	defer func() {
+		if p := recover(); p != nil {
+			_, _ = fmt.Fprintf(&stderr, "panic: %v\n\n%s", p, debug.Stack())
+			res = map[string]any{"exit": contract.ExitInternal, "stdout": stdout.String(), "stderr": stderr.String()}
+		}
+	}()
+	code := cli.Run(context.Background(), req.args, &stdout, &stderr, options(req, &inproc))
+	res = map[string]any{"exit": code, "stdout": stdout.String(), "stderr": stderr.String()}
+	if inproc != "" {
+		res["inproc"] = inproc
+	}
+	return res
+}
+
+func options(req request, inproc *string) cli.Options {
+	opts := cli.Options{
+		Build:         buildinfo.Get(),
+		NoConfigFiles: true,
+		WorkDir:       req.project,
+		Stdin:         strings.NewReader(req.stdin),
 		Schema: func(cli.Env) core.SchemaDB {
+			if req.api != "" {
+				return &schemaapi.Client{Base: req.api}
+			}
 			return schemadb.Unavailable{
-				Message: "hosted schema search is not connected yet",
-				Hint:    "use the domainforge CLI for schema search",
+				Message: "the schema API is not connected",
+				Hint:    "open the playground through domainforge serve",
 			}
 		},
-		NoConfigFiles: true,
-	})
-	return map[string]any{"exit": code, "stdout": stdout.String(), "stderr": stderr.String()}
+		ReadFile: func(p string) (io.ReadCloser, error) {
+			if s, ok := req.files[p]; ok {
+				return io.NopCloser(strings.NewReader(s)), nil
+			}
+			return nil, &fs.PathError{Op: "open", Path: p, Err: fs.ErrNotExist}
+		},
+	}
+	name := path.Base(req.project)
+	var locked error
+	if !req.writable {
+		locked = store.Locked(name)
+	}
+	opts.OpenFiles = func(dir string) (core.Files, error) {
+		if req.project == "" {
+			return nil, fmt.Errorf("no project is open (pick or create one)")
+		}
+		if path.Clean(dir) != req.project {
+			return nil, fmt.Errorf("only the open project (%s) is available in the playground", req.project)
+		}
+		return store.OpenBrowser(store.NewOPFS(js.Global().Get("dfOPFS")), req.project, locked)
+	}
+	if req.project != "" && !req.writable {
+		opts.Refuse = func(_ string, readOnly bool) error {
+			if readOnly {
+				return nil
+			}
+			return locked
+		}
+	}
+	if req.inproc {
+		opts.Results = func(_ string, data any) {
+			if b, err := core.InProcessJSON(data); err == nil {
+				*inproc = string(b)
+			}
+		}
+	}
+	return opts
+}
+
+// split is cliform.Split for the command bar: {argv} or {error}.
+func split(_ js.Value, argv []js.Value) any {
+	if len(argv) == 0 || argv[0].Type() != js.TypeString {
+		return map[string]any{"error": "split needs a string"}
+	}
+	if strLen(argv[0]) > cliform.MaxLine {
+		return map[string]any{"error": cliform.ErrTooLong.Error()}
+	}
+	words, err := cliform.Split(argv[0].String())
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	out := make([]any, len(words))
+	for i, w := range words {
+		out[i] = w
+	}
+	return map[string]any{"argv": out}
 }

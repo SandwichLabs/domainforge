@@ -563,3 +563,62 @@ The weights come from ten queries in `internal/schemadb/eval_test.go` (run
 it against a real database and model). Top-3 accuracy: hybrid 9/10,
 semantic 9/10, keyword 6/10; an even fusion scored 6/10. Ten queries is a
 smoke test, not a tuning set; the plan's labelled set replaces it.
+
+## Browser playground
+
+The playground (`domainforge serve`, `web/`) runs the same CLI in a Web
+Worker. Two contracts sit around it; both keep the CLI's envelope and
+field names, so a page or a hosted deployment later reads the same JSON.
+
+### Playground worker protocol
+
+The page posts `{id, type, ...}` to the worker (`web/worker.js`) and gets
+exactly one reply `{id, ...}` per request, in the order sent: the worker
+handles one request at a time. Messages without an `id` are status pushes
+`{type: "status", project, writable, engine?, load_ms?, error?, changed?}`.
+
+| type | request | reply |
+|---|---|---|
+| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, a leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?` | `{argv, exit, stdout, stderr, inproc?}` |
+| `list` | | `{ok, projects: [names], project, writable}` |
+| `create` | `project` | `{ok, project, writable}`: made in OPFS and opened |
+| `open` | `project` | `{ok, project, writable}` |
+| `close` | | `{ok, ...}` |
+| `remove` | `project` | `{ok, ...}`; refused while another tab holds the project |
+| `files` | | `{ok, files: {path: text}}`: the open project's files |
+| `status` | | `{ok, project, writable}` |
+
+A failed non-`run` request is `{id, ok: false, error}`. `stdout` and
+`stderr` are byte for byte the terminal's; with `--json` stdout is the
+envelope. A file flag (`apply -f NAME`) reads `files[NAME]` and `-f -`
+reads `stdin`; a missing name is `file.not_found` (exit 3), content over
+16 MiB is `apply.too_large`, at most 16 files. `inproc: true` adds `inproc`:
+the operation's data as JSON with its in-process fields (`FileChange.old`
+and `new`, `GenFile.hunks`, `data`, `full_diff`; bytes base64); stdout is
+unchanged. In a tab that does not hold the project's lock every operation
+that is not read-only (dry runs included) fails `project.locked` (exit 5).
+Project names are `[a-z0-9][a-z0-9._-]{0,63}`; the project directory is
+`/projects/<name>` and `--project` naming another is `project.not_found`.
+
+### Schema API
+
+`domainforge serve` answers under `/api/schema` with a contract envelope
+(`ok`, `data`, `problems`, `next`) and the exit code in the
+`X-Domainforge-Exit` header; HTTP statuses follow the exit code (0 → 200,
+2 → 400 or 413, 3 → 404, 4 → 503). No CORS headers: same origin only.
+
+| request | data |
+|---|---|
+| `GET /search?q=&limit=&mode=&scope=&sub=&pending=&why=` | `schema search --json`'s data (`mode`, `schemaorg_version`, `total`, `results`). `q` is the query text after its prefixes were read (it is not parsed again: `q=k:foo` searches `k:foo`); `limit` 1 to 100 and `mode` are required, `sub` is a CURIE |
+| `GET /show?id=` | `schema show --json`'s data |
+| `GET /tree?id=&depth=` | `schema tree --json`'s data |
+| `GET /status` | `db status --json`'s data, with `dir` and each `path` empty |
+| `POST /lookup` `{"ids": [..]}` | `{schemaorg_version, found: {id: true}, kinds, domains, ancestors}` (a map is `null` when the database does not report it) |
+| `POST /match` `{"type": "schema:Order", "texts": [..]}` | `{type: {id, kind, label}, properties: [{id, label, description, range, from}], similarity: [[..]] or null}`; problems say why similarity is null |
+
+Caps: `q` and every id at most 200 bytes, bodies 1 MiB (`application/json`
+only), 10 000 ids, 1 024 texts of at most 16 KiB; over one is
+`api.too_large` (413), a malformed parameter or body `api.bad_request`
+(400). 16 requests run at once; more is `api.busy` (503). A request never
+downloads a database, and nothing returns `embed.url` or a key.
+

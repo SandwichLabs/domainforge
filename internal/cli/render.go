@@ -52,6 +52,9 @@ func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) 
 	if rerr := a.render(cmd.OutOrStdout(), env, env.OK, env.Problems, data); rerr != nil {
 		return fmt.Errorf("render output: %w", rerr) // exit 70
 	}
+	if env.OK && a.opts.Results != nil {
+		a.opts.Results(op.Name, data)
+	}
 	return err
 }
 

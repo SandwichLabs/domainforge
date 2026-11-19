@@ -17,7 +17,10 @@ import (
 // *dst alone so the operation reports what is missing. Core never touches
 // the OS filesystem or stdin; the CLI reads the file and hands core its
 // content, the same string an MCP client sends.
-func readFileFlag(cmd *cobra.Command, flag, path string, dst *string) error {
+//
+// Where there is no OS filesystem (the browser), Options.ReadFile opens the
+// path instead: the playground's bridge serves the content the page sent.
+func readFileFlag(cmd *cobra.Command, a *app, flag, path string, dst *string) error {
 	var data []byte
 	var err error
 	switch path {
@@ -26,8 +29,13 @@ func readFileFlag(cmd *cobra.Command, flag, path string, dst *string) error {
 	case "-":
 		data, err = readCapped(cmd.InOrStdin())
 	default:
-		var f *os.File
-		if f, err = os.Open(path); err == nil {
+		var f io.ReadCloser
+		if a.opts.ReadFile != nil {
+			f, err = a.opts.ReadFile(path)
+		} else {
+			f, err = os.Open(path)
+		}
+		if err == nil {
 			data, err = readCapped(f)
 			_ = f.Close()
 		}
