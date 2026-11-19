@@ -1,0 +1,331 @@
+//go:build browser
+
+package playground
+
+import (
+	"encoding/json"
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/chromedp/chromedp"
+	"github.com/chromedp/chromedp/kb"
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// hold queues every reply from the worker until release: a write stays in
+// flight while the test presses keys.
+func (b tab) hold() {
+	b.t.Helper()
+	eval[bool](b, `(() => {
+		const br = dfPage.bridge;
+		window.__orig = br.worker.onmessage;
+		window.__held = [];
+		br.worker.onmessage = (e) => { if (e.data && e.data.id !== undefined) window.__held.push(e); else window.__orig(e); };
+		return true;
+	})()`)
+}
+
+func (b tab) release() {
+	b.t.Helper()
+	eval[bool](b, `(() => {
+		dfPage.bridge.worker.onmessage = window.__orig;
+		for (const e of window.__held) window.__orig(e);
+		window.__held = [];
+		return true;
+	})()`)
+}
+
+// press sends keys without waiting for idle (a write may be held).
+func (b tab) press(keys ...string) {
+	b.t.Helper()
+	for _, k := range keys {
+		b.do(chromedp.KeyEvent(k))
+	}
+}
+
+// A write in flight refuses write keys ("busy") and disables the write
+// buttons; navigation goes on, and when the write lands the selection
+// stays on the element the keys moved to (by identity), and no key typed
+// meanwhile acted on anything.
+func TestBrowser_DomainBusy(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("busy")
+	one.click(`#l-objects [data-name="Order"]`)
+	one.keys(kb.Enter, "j") // the Fields table, on customer
+	require.Equal(t, "customer", one.state().Field)
+	writes := eval[int](one, `document.querySelectorAll("#output .entry.action").length`)
+
+	one.hold()
+	one.press(" ") // toggles customer's Req: the write is held
+	poll[bool](one, `dfPage.domain.state.writing`, wait)
+	assert.True(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled && document.querySelector("#d-toolbar [data-action=new]").disabled`), "write buttons are disabled")
+	assert.False(t, eval[bool](one, `document.getElementById("d-busy").hidden`))
+	one.press("d")
+	assert.Contains(t, one.state().Toast, "Busy")
+	one.press("e", "n", "r", "u", " ")
+	assert.False(t, eval[bool](one, `!!document.querySelector("dialog[open]")`), "no form opened")
+	// Navigation works: down the table, then back to the list and on.
+	one.press("j")
+	assert.Equal(t, "lines", one.state().Field)
+	one.press(kb.Escape, "j")
+	st := one.state()
+	require.Equal(t, "objects", st.Focus)
+	moved := st.Ref
+	require.NotEqual(t, "Ordering.Order", moved)
+
+	one.release()
+	one.idle()
+	st = one.state()
+	assert.Equal(t, moved, st.Ref, "the selection stays where the keys put it")
+	assert.Equal(t, 1, st.Undo, "one write")
+	assert.Equal(t, writes+1, eval[int](one, `document.querySelectorAll("#output .entry.action").length`))
+	assert.Equal(t, "domainforge object field edit Ordering.Order.customer --required=false", one.lastLine())
+	assert.False(t, eval[bool](one, `document.querySelector("#d-toolbar [data-action=delete]").disabled`))
+}
+
+// An action captures its element when it is invoked and re-resolves it by
+// identity when it fires: removed meanwhile, it is refused with nothing
+// written; renamed meanwhile, it acts on the new name. A change to a file
+// on the undo stack that is not this workspace's write clears the stack.
+//
+// Only the lock holder writes, so the change "in another tab" is made
+// through the worker behind the page's back, with the ping another tab's
+// write sends (W1's journey covers the real lock handover).
+func TestBrowser_DomainStaleTarget(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("stale")
+	behind := func(argv string) {
+		gen := one.state().Gen
+		require.True(t, eval[bool](one, `dfPage.send("run", {argv: `+argv+`}).then(r => r.exit === 0)`), argv)
+		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: {type: "status", files: "changed"}}); return true })()`)
+		poll[bool](one, fmt.Sprintf(`dfPage.domain.state.gen > %d && dfPage.busy === 0`, gen), wait)
+	}
+
+	// A write of ours that touches order.yaml: on the undo stack.
+	one.click(`#l-objects [data-name="Order"]`)
+	one.keys(kb.Enter, "j", "j", "j", "j", "j", " ") // placedAt: required
+	require.Equal(t, 1, one.state().Undo)
+
+	// Removed while its form is open.
+	one.keys(kb.Escape)
+	one.click(`#l-objects [data-name="Customer"]`)
+	one.keys("e")
+	one.dialog("Edit Ordering.Customer")
+	behind(`["object", "rm", "Ordering.Customer", "--yes"]`)
+	assert.Equal(t, 0, one.state().Undo, "rm rewrote order.yaml: the undo history went")
+	files := one.files()
+	one.fill(map[string]string{"desc": "Too late."})
+	assert.Contains(t, eval[string](one, `document.querySelector("dialog[open] [role=alert]").textContent`), "is gone")
+	assert.Contains(t, one.state().Toast, "object Ordering.Customer is gone")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+	assert.Equal(t, files, one.files(), "nothing written")
+	assert.NotContains(t, one.rows("objects"), "Customer")
+
+	// Renamed while its form is open: the edit follows the identity.
+	one.click(`#l-objects [data-name="Money"]`)
+	one.keys("e")
+	one.dialog("Edit Ordering.Money")
+	behind(`["object", "rename", "Ordering.Money", "Cash"]`)
+	one.fill(map[string]string{"desc": "An amount in a currency."})
+	one.closed()
+	assert.Equal(t, "domainforge object edit Ordering.Cash --description 'An amount in a currency.'", one.lastLine())
+	assert.Equal(t, "Ordering.Cash", one.state().Ref, "the selection followed the rename")
+
+	// Removed while its delete confirm is open.
+	one.click(`#l-objects [data-name="OrderLine"]`)
+	one.keys("d")
+	one.dialog("Delete object Ordering.OrderLine?")
+	behind(`["object", "rm", "Ordering.OrderLine", "--yes"]`)
+	files = one.files()
+	n := eval[int](one, `document.querySelectorAll("#output .entry.action").length`)
+	one.click(`dialog[open] [data-action=confirm]`)
+	one.closed()
+	one.idle()
+	assert.Contains(t, one.state().Toast, "is gone")
+	assert.Equal(t, files, one.files())
+	assert.Equal(t, n, eval[int](one, `document.querySelectorAll("#output .entry.action").length`), "no write was sent")
+}
+
+// A second tab on the project is read-only: write buttons disabled, write
+// keys refused, no undo; it reads, and its snapshot and counts follow the
+// other tab's writes. When the lock comes to it, it turns writable once
+// its snapshot is current.
+func TestBrowser_DomainReadOnlyTab(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("shared")
+	two := s.tab(t, one.ctx)
+	poll[bool](two, `dfPage.project === "shared" && !dfPage.writable`, wait)
+	two.domain()
+	assert.True(t, eval[bool](two, `[...document.querySelectorAll("#d-toolbar button")].every(b => b.disabled)`), "every write button is disabled")
+	two.do(chromedp.Focus(chromedp.ID("l-terms")))
+	two.keys("n")
+	assert.Contains(t, two.state().Toast, "Read-only")
+	assert.False(t, eval[bool](two, `!!document.querySelector("dialog[open]")`))
+	two.keys("u")
+	assert.Contains(t, two.state().Toast, "Read-only")
+	two.keys("j")
+	assert.Equal(t, "Customer", two.state().Ref, "navigation works")
+
+	// The writer adds a term and removes Money: the reader's snapshot and
+	// counts follow.
+	gen := two.state().Gen
+	one.do(chromedp.Focus(chromedp.ID("l-terms")))
+	one.keys("n")
+	one.dialog("New term")
+	one.fill(map[string]string{"name": "Shipment"})
+	one.closed()
+	poll[bool](two, fmt.Sprintf(`dfPage.domain.state.gen > %d && dfPage.busy === 0`, gen), wait)
+	assert.Contains(t, two.rows("terms"), "Shipment")
+	assert.Equal(t, "Customer", two.state().Ref, "the reader's selection stays put")
+	assert.Equal(t, "✖ 0", eval[string](two, `document.getElementById("errors").textContent`))
+	one.click(`#l-objects [data-name="Money"]`)
+	one.keys("d")
+	one.dialog("Delete object Ordering.Money?")
+	one.click(`dialog[open] [data-action=confirm]`)
+	one.closed()
+	one.idle()
+	poll[bool](two, `document.getElementById("errors").textContent !== "✖ 0" && dfPage.busy === 0`, wait)
+
+	// The problems list jumps to an element.
+	two.do(chromedp.Click(chromedp.ID("errors")))
+	two.dialog("Problems")
+	two.click(`dialog[open] .problems li.error button`)
+	two.closed()
+	assert.Equal(t, "object", two.state().Kind)
+
+	// The lock comes to the second tab: writable once its snapshot is in.
+	require.True(t, eval[bool](one, `dfPage.send("close").then(r => r.ok)`))
+	poll[bool](two, `dfPage.writable && dfPage.busy === 0 && dfPage.domain.state.hold === 0`, wait)
+	assert.False(t, eval[bool](two, `document.querySelector("#d-toolbar [data-action=new]").disabled`))
+}
+
+// 500 objects in one context: the list renders a window of rows, not 500,
+// and moves with the cursor; the filter finds the rest.
+func TestBrowser_DomainBig(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("big")
+	var doc strings.Builder
+	doc.WriteString("contexts:\n  - name: Bulk\n    objects:\n")
+	for i := 1; i <= 500; i++ {
+		fmt.Fprintf(&doc, "      - name: Item%03d\n        kind: value_object\n        fields:\n          - name: label\n            type: string\n", i)
+	}
+	one.do(chromedp.Click(chromedp.ID("stdin-toggle")), chromedp.SetValue(chromedp.ID("stdin"), doc.String()))
+	ok(t, one.run("apply -f - --json"))
+	one.do(chromedp.Click(chromedp.ID("stdin-toggle")))
+	one.domain()
+	one.do(chromedp.Focus(chromedp.ID("l-contexts")))
+	one.keys("2")
+	assert.Equal(t, "Bulk.Item001", one.state().Ref)
+	assert.Equal(t, "500", eval[string](one, `document.getElementById("n-objects").textContent`))
+	rows := eval[int](one, `document.querySelectorAll("#l-objects [role=option]").length`)
+	assert.LessOrEqual(t, rows, 100, "a window of rows")
+	assert.Less(t, eval[int](one, `document.querySelectorAll("#ws-domain *").length`), 2500, "the workspace's DOM is bounded")
+	one.keys(">")
+	assert.Equal(t, "Bulk.Item500", one.state().Ref)
+	assert.LessOrEqual(t, eval[int](one, `document.querySelectorAll("#l-objects [role=option]").length`), 100)
+	assert.True(t, eval[bool](one, `!!document.querySelector("#l-objects [data-name=Item500][aria-selected=true]")`))
+	one.do(chromedp.Click(chromedp.ID("u-objects")))
+	one.idle()
+	assert.Equal(t, "Bulk.Item301", one.state().Ref, "a page back")
+	one.keys("/")
+	one.do(chromedp.SendKeys(chromedp.ID("f-objects"), "Item49"))
+	poll[bool](one, `document.querySelectorAll("#l-objects [role=option]").length === 10`, wait)
+	assert.Equal(t, "10 of 500", eval[string](one, `document.getElementById("n-objects").textContent`))
+}
+
+// Hostile names render as text: markup is shown, never parsed; control
+// characters are dropped from single-line cells; a very long name does not
+// widen the page; a name that looks like a flag goes after "--".
+func TestBrowser_DomainHostileNames(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("hostile")
+	one.domain()
+	one.do(chromedp.Focus(chromedp.ID("l-terms")))
+	evil := `<img src=x onerror="window.pwned=1"><script>window.pwned=2</script>`
+	for _, name := range []string{evil, "--yes", strings.Repeat("Long", 30)} {
+		one.keys("n")
+		one.dialog("New term")
+		one.fill(map[string]string{"name": name, "def": "bell\x07 and\nnewline <b>bold</b>"})
+		one.closed()
+		require.Equal(t, name, one.state().Ref, one.state().Toast)
+	}
+	assert.Contains(t, eval[string](one, `[...document.querySelectorAll("#output .entry.action .cmdline")].map(e => e.textContent).join("\n")`), " -- --yes")
+	assert.True(t, eval[bool](one, `window.pwned === undefined`), "nothing ran")
+	assert.Equal(t, 0, eval[int](one, `document.querySelectorAll("#ws-domain img, #ws-domain script, #ws-domain b, #output img").length`))
+	assert.Contains(t, eval[string](one, `document.getElementById("l-terms").textContent`), "<img src=x")
+	one.click(`#l-terms [role=option]`)
+	assert.Contains(t, eval[string](one, `document.getElementById("d-title").textContent`), "<img")
+	def := eval[string](one, `document.getElementById("d-body").textContent`)
+	assert.Contains(t, def, "<b>bold</b>")
+	assert.NotContains(t, def, "\x07")
+	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), eval[int](one, `window.innerWidth`), "no horizontal page scroll")
+	// Phone width: the panels stack, and still no horizontal scroll.
+	one.do(chromedp.EmulateViewport(375, 800))
+	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), 375)
+	assert.Greater(t, eval[int](one, `document.getElementById("d-main").getBoundingClientRect().top`), eval[int](one, `document.getElementById("s-reqs").getBoundingClientRect().top`), "the main pane is below the stack")
+}
+
+// contrast is the WCAG ratio of every visible text element against its
+// effective background, the smallest found (with where).
+const contrast = `(() => {
+	const rgb = (s) => { const m = s.match(/rgba?\(([^)]+)\)/); if (!m) return null; const p = m[1].split(",").map(Number); return {r: p[0], g: p[1], b: p[2], a: p.length > 3 ? p[3] : 1}; };
+	const lin = (c) => { c /= 255; return c <= 0.03928 ? c / 12.92 : Math.pow((c + 0.055) / 1.055, 2.4); };
+	const lum = (c) => 0.2126 * lin(c.r) + 0.7152 * lin(c.g) + 0.0722 * lin(c.b);
+	const bg = (el) => { for (; el; el = el.parentElement) { const c = rgb(getComputedStyle(el).backgroundColor); if (c && c.a > 0.5) return c; } return rgb(getComputedStyle(document.body).backgroundColor); };
+	let worst = {ratio: 99, where: ""};
+	for (const el of document.querySelectorAll("body *")) {
+		if (!el.offsetParent || el.closest("[disabled], [aria-disabled=true], [hidden]")) continue;
+		if (![...el.childNodes].some((n) => n.nodeType === 3 && n.textContent.trim())) continue;
+		const fg = rgb(getComputedStyle(el).color);
+		const b = bg(el);
+		const l1 = lum(fg), l2 = lum(b);
+		const ratio = (Math.max(l1, l2) + 0.05) / (Math.min(l1, l2) + 0.05);
+		if (ratio < worst.ratio) worst = {ratio, where: el.tagName + "." + el.className + ": " + el.textContent.slice(0, 40)};
+	}
+	return JSON.stringify(worst);
+})()`
+
+// Accessibility: 44 px targets, labelled controls, text contrast of at
+// least 4.5:1 in light and dark, a live region only for short status.
+func TestBrowser_DomainAccessibility(t *testing.T) {
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("a11y")
+	one.click(`#l-objects [data-name="Order"]`)
+	assert.True(t, eval[bool](one, `[...document.querySelectorAll("button, [role=option], [role=tab]")].filter(b => b.offsetParent).every(b => b.getBoundingClientRect().height >= 44)`), "44 px targets")
+	assert.True(t, eval[bool](one, `[...document.querySelectorAll("#ws-domain input, #ws-domain [role=listbox]")].every(e => e.labels?.length || e.getAttribute("aria-labelledby") || e.getAttribute("aria-label"))`), "labelled")
+	assert.Equal(t, 1, eval[int](one, `document.querySelectorAll("[aria-live]").length`))
+	for _, theme := range []string{"light", "dark"} {
+		eval[bool](one, fmt.Sprintf(`(() => { document.documentElement.dataset.theme = %q; return true })()`, theme))
+		for _, sel := range []string{`#l-contexts [data-name="Ordering"]`, `#l-objects [data-name="Order"]`} {
+			one.do(chromedp.Click(chromedp.CSS(sel)))
+			one.idle()
+			got := eval[string](one, contrast)
+			assert.NotContains(t, got, `"ratio":1.`, theme)
+			var w struct {
+				Ratio float64 `json:"ratio"`
+				Where string  `json:"where"`
+			}
+			require.NoError(t, json.Unmarshal([]byte(got), &w))
+			assert.GreaterOrEqual(t, w.Ratio, 4.5, "%s: %s", theme, w.Where)
+		}
+	}
+	// A form: labelled fields, Escape cancels, focus stays inside.
+	one.keys("e")
+	one.dialog("Edit Ordering.Order")
+	assert.True(t, eval[bool](one, `[...document.querySelectorAll("dialog[open] input, dialog[open] select, dialog[open] textarea")].every(e => e.labels && e.labels.length)`))
+	for range 30 {
+		one.do(chromedp.KeyEvent(kb.Tab))
+	}
+	assert.True(t, eval[bool](one, `!!document.activeElement.closest("dialog[open]")`), "Tab stays in the dialog")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+}

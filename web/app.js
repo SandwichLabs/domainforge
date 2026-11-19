@@ -1,7 +1,10 @@
-// The playground page (W1): a project picker and a command bar that runs
-// the real CLI in the worker. Output is exactly what a terminal shows:
-// stdout, then stderr, then the exit code when it is not 0.
+// The playground page: a project picker, the workspaces (W2: Domain, and
+// Command, whose output is exactly what a terminal shows: stdout, then
+// stderr, then the exit code when it is not 0) and the command bar that
+// runs the real CLI in the worker.
 import { Bridge } from "./bridge.js";
+import { createDomain } from "./domain.js";
+import { anyOpen } from "./forms.js";
 
 const $ = (id) => document.getElementById(id);
 const bridge = new Bridge("worker.js");
@@ -17,7 +20,8 @@ const page = {
   entries: [],
   busy: 0,
   running: 0, // the id of the command in flight (Cancel)
-  counts: 0, // validate runs for the counts (the exit test checks when)
+  counts: 0, // snapshot loads (each runs validate for the counts; the exit test checks when)
+  workspace: "command",
   limits: { files: 16, bytes: 16 << 20 }, // the bridge's, from the engine
 };
 // send is the worker protocol itself, for the exit test and the console.
@@ -69,6 +73,7 @@ function showStatus(s) {
     $("engine").textContent = "engine ready · " + s.load_ms + " ms";
   }
   if (s.project !== undefined) {
+    if (s.project !== page.project) domain.reset(); // another project: nothing carries over
     page.project = s.project;
     page.writable = !!s.writable;
     $("project-button").textContent = (s.project || "no project") + " ▾";
@@ -93,9 +98,11 @@ function showStatus(s) {
       .then(refreshCounts)
       .finally(() => { page.busy--; });
   }
-  // The lock came to this tab, or the tab holding it wrote: the counts
-  // may have changed.
-  if (s.changed || s.files === "changed") refreshCounts();
+  // The lock came to this tab (writes wait until the snapshot is current),
+  // or the tab holding it wrote: the snapshot and counts may have changed.
+  if (s.changed) domain.reload("foreign", { hold: true });
+  else if (s.files === "changed") refreshCounts();
+  domain.render();
 }
 bridge.onstatus = showStatus;
 
@@ -132,46 +139,14 @@ function setCounts(warnings, errors) {
   $("errors").setAttribute("aria-label", errors + " errors: show the problems");
 }
 
-// refreshCounts runs validate for the header's counts: on open, after a
-// command that wrote, and when another tab's write lands. One runs at a
-// time; asks while one is in flight make one more run after it, however
-// many there were (a burst of the other tab's writes).
-let counting = null;
-let countAgain = false;
+// refreshCounts loads the Domain workspace's snapshot (export, validate
+// for the counts, term list --usage): on open, after a command that wrote,
+// and when another tab's write lands. One load runs at a time; asks while
+// one is in flight make one more load after it, however many there were
+// (a burst of the other tab's writes). The command bar's writes are not the
+// Domain's own, so they may have changed files on its undo stack.
 function refreshCounts() {
-  if (counting) {
-    countAgain = true;
-    return counting;
-  }
-  page.busy++;
-  counting = (async () => {
-    do {
-      countAgain = false;
-      await countOnce();
-    } while (countAgain);
-  })().finally(() => {
-    counting = null;
-    page.busy--;
-  });
-  return counting;
-}
-
-async function countOnce() {
-  if (!page.project) {
-    setCounts(0, 0);
-    return;
-  }
-  page.counts++;
-  const res = await bridge.send("run", { argv: ["validate", "--json"] });
-  let warnings = 0;
-  let errors = 0;
-  try {
-    for (const p of JSON.parse(res.stdout).problems) {
-      if (p.severity === "error") errors++;
-      else if (p.severity === "warning") warnings++;
-    }
-  } catch { /* no project files yet, or the engine is gone */ }
-  setCounts(warnings, errors);
+  return domain.reload("foreign");
 }
 
 // run sends one command line and records what came back. The line goes to
@@ -198,7 +173,7 @@ async function run(line, extra = {}) {
     };
     page.entries.push(e);
     entry(e);
-    $("last").textContent = e.shown;
+    setLast(e.shown);
     say((e.exit === 0 ? "Done: " : "Failed, exit " + e.exit + ": ") + e.shown);
     if (e.wrote) await refreshCounts();
     return e;
@@ -210,6 +185,70 @@ async function run(line, extra = {}) {
     page.busy--;
   }
 }
+
+function setLast(text) {
+  $("last").textContent = text;
+}
+
+// log records a Domain edit in the output: its command line and what came
+// of it (the envelope stays out: the edit's result is the workspace).
+function log(e) {
+  const div = document.createElement("div");
+  div.className = "entry action" + (e.exit === 0 ? "" : " failed");
+  const line = document.createElement("div");
+  line.className = "cmdline";
+  line.textContent = "$ " + e.shown;
+  const sum = document.createElement("pre");
+  sum.className = e.exit === 0 ? "stdout" : "stderr";
+  sum.textContent = (e.exit === 0 ? "✓ " : "✖ exit " + e.exit + ": ") + e.summary;
+  div.append(line, sum);
+  const out = $("output");
+  out.append(div);
+  out.scrollTop = out.scrollHeight;
+}
+
+// switchTo shows a workspace (domain or command).
+function switchTo(ws) {
+  page.workspace = ws;
+  store.set("workspace", ws);
+  for (const w of ["domain", "command"]) {
+    $("ws-" + w).hidden = w !== ws;
+    $("keys-" + w).hidden = w !== ws;
+    const tab = $("ws-tab-" + w);
+    tab.classList.toggle("on", w === ws);
+    if (w === ws) tab.setAttribute("aria-current", "page");
+    else tab.removeAttribute("aria-current");
+  }
+  if (ws === "domain") domain.render();
+}
+
+// quote is cliform.Quote: one shell word, single-quoted when it needs to
+// be. Only for prefilling the command bar; Go splits what is run.
+function quote(s) {
+  if (s !== "" && !s.startsWith("=") && /^[A-Za-z0-9\-_./:,=@+%]+$/.test(s)) return s;
+  return "'" + s.replaceAll("'", "'\\''") + "'";
+}
+
+const domain = createDomain({
+  bridge,
+  page,
+  say,
+  notice,
+  setLast,
+  log,
+  setCounts,
+  switchTo,
+  focusBar: () => $("cmd").focus(),
+  prefill: (argv) => {
+    $("cmd").value = argv.map(quote).join(" ");
+    $("cmd").focus();
+  },
+  runLine: (line) => {
+    switchTo("command");
+    run(line);
+  },
+});
+page.domain = domain;
 
 // Cancel stops the command in flight (or drops it if it has not started):
 // it ends run.cancelled, exit 4.
@@ -314,6 +353,7 @@ $("cmd-form").addEventListener("submit", async (ev) => {
   store.set("history", history);
   cursor = history.length;
   input.value = "";
+  switchTo("command"); // the reply is the output
   const extra = {}; // attached files went to the worker when attached
   if (!$("stdin-row").hidden) extra.stdin = $("stdin").value;
   await run(line, extra);
@@ -331,25 +371,66 @@ $("cmd").addEventListener("keydown", (ev) => {
   }
 });
 
+// Keys act only when focus is not in a text field or a dialog, and never
+// with ctrl, meta or alt (the browser's own). g starts a two-key go-to.
+let gPending = false;
+// swallow is the key the workspace just acted on: the keypress that may
+// follow it (a test driver sends the character apart from the keydown we
+// cancelled) must not type into the field the key opened. The next
+// keydown clears it, so nothing typed later is ever dropped.
+let swallow = "";
+document.addEventListener("keydown", () => { swallow = ""; }, true);
+document.addEventListener("keypress", (ev) => {
+  if (swallow && ev.key === swallow) ev.preventDefault();
+  swallow = "";
+}, true);
 document.addEventListener("keydown", (ev) => {
-  const typing = ev.target instanceof HTMLInputElement || ev.target instanceof HTMLTextAreaElement;
-  if (ev.key === ":" && !typing && !$("projects").open) {
+  const t = ev.target;
+  const typing = t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
+  if (typing || anyOpen() || ev.ctrlKey || ev.metaKey || ev.altKey || ev.isComposing) return;
+  // enter and space on a button press it; they are not the list's keys.
+  if ((ev.key === "Enter" || ev.key === " ") && (t instanceof HTMLButtonElement || t instanceof HTMLAnchorElement)) return;
+  if (gPending) {
+    gPending = false;
+    $("g-pending").hidden = true;
     ev.preventDefault();
+    if (ev.key === "d") switchTo("domain");
+    else if (ev.key === "c") switchTo("command");
+    else if (ev.key !== "Escape") say("g " + ev.key + ": that workspace arrives in a later slice");
+    return;
+  }
+  if (ev.key === "g") {
+    gPending = true;
+    $("g-pending").hidden = page.workspace !== "domain";
+    ev.preventDefault();
+    return;
+  }
+  if (page.workspace === "domain") {
+    if (domain.key(ev)) {
+      ev.preventDefault();
+      swallow = ev.key;
+    }
+    return;
+  }
+  if (ev.key === ":") {
+    ev.preventDefault();
+    swallow = ":";
     $("cmd").focus();
   }
 });
+
+for (const w of ["domain", "command"]) {
+  $("ws-tab-" + w).addEventListener("click", () => switchTo(w));
+}
 
 $("clear").addEventListener("click", () => {
   $("output").replaceChildren();
   say("Output cleared");
 });
 
-// The counts open the problems: validate's text in the output.
+// The counts open the problems list, which jumps to an element.
 for (const id of ["warnings", "errors"]) {
-  $(id).addEventListener("click", () => {
-    if (page.project) run("validate");
-    else notice("Open a project to see its problems.");
-  });
+  $(id).addEventListener("click", () => domain.openProblems());
 }
 
 $("notice-reload").addEventListener("click", () => location.reload());
@@ -405,8 +486,10 @@ if (!window.isSecureContext) {
 }
 
 (async () => {
+  switchTo(store.get("workspace", "domain") === "command" ? "command" : "domain");
   await loadProjects();
   const last = store.get("project", "");
   if (last && page.projects.includes(last)) await openProject(last);
-  $("cmd").focus();
+  if (page.workspace === "domain" && page.project) $("l-contexts").focus();
+  else $("cmd").focus();
 })();
