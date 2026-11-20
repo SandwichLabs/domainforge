@@ -80,6 +80,10 @@ contexts:
         fields:
           - {name: id, type: uuid, identity: true}
         rules:
+          - id: R-004
+            expression: "self.zz == 1\n"
+          - id: R-005
+            expression: "self.zz\n  == 1"
           - id: R-003
             expression: "\"<img src=x onerror=alert(1)>\u202e\" == self.nope"
       - name: Line

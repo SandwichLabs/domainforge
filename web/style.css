@@ -342,10 +342,10 @@ table.props td.box input { width: 18px; height: 18px; margin: 0; accent-color: v
 .rows .row.on .add-n, .rows .row.on .del-n, .rows .row.on .st { color: var(--sel-fg); }
 .lines { border: 2px solid var(--ink); font-size: 13px; line-height: 20px; min-width: 0; overflow-x: auto; }
 .lines:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
-.lines .line { display: flex; gap: 8px; min-height: 22px; padding: 0 8px; white-space: pre; cursor: pointer; }
+.lines .line { display: flex; gap: 8px; min-height: 22px; padding: 0 8px; white-space: pre; cursor: pointer; box-sizing: border-box; width: max-content; min-width: 100%; }
 .lines .line .no { flex: none; width: 44px; text-align: right; color: var(--muted); user-select: none; }
 .lines .line .sign { flex: none; width: 12px; font-weight: 700; }
-.lines .line .txt { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+.lines .line .txt { flex: 1 0 auto; }
 .lines .line .hunk { font-weight: 700; }
 .lines .line.add { background: var(--add-bg); }
 .lines .line.del { background: var(--del-bg); }
@@ -364,11 +364,13 @@ table.settings tr.on td:first-child { box-shadow: inset 4px 0 0 var(--ink); padd
    cursor are the unified rows'. */
 .diffhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
 .diffhead .btn[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
-table.side { width: 100%; border-collapse: collapse; table-layout: fixed; }
+.hscroll { border: 2px solid var(--ink); overflow-x: auto; min-width: 0; }
+.hscroll table.side { border: 0; overflow: visible; }
+table.side { width: max-content; min-width: 100%; border-collapse: collapse; }
 table.side th { text-align: left; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; border-bottom: 2px solid var(--ink); padding: 4px 8px; }
 table.side th:nth-child(odd) { width: 56px; text-align: right; }
 table.side .line { display: table-row; cursor: pointer; }
-table.side td { height: 22px; padding: 0 8px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+table.side td { height: 22px; padding: 0 8px; white-space: pre; }
 table.side td.no { text-align: right; color: var(--muted); user-select: none; }
 table.side td:nth-child(3) { border-left: 2px solid var(--ink); }
 table.side td.add { background: var(--add-bg); }

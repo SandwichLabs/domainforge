@@ -71,6 +71,7 @@ export function createGenerate(ctx, P) {
     // (localStorage, which may be missing) and across projects.
     side: !!(ctx.store && ctx.store.get("gen.side", false)),
     shownSide: false, // the layout the last render drew (a resize may change it)
+    shownWide: false, // whether it was drawn wide enough (the toggle and the note)
     focus: "outputs", // targets, outputs or main
     last: "outputs",
     tCur: 0,
@@ -336,12 +337,18 @@ export function createGenerate(ctx, P) {
       return;
     }
     const rows = rowsOf(f, tab);
+    // A removed line is found by its old number (its new one is none, or
+    // the addition beside it, which is another line).
+    const removal = from === 1 ? want.kind === "-" : !!(want.l && want.l.kind === "-");
+    const byOld = () => rows.findIndex((r) => !r.head && r.old === want.old);
+    const byNew = () => rows.findIndex((r) => r.new === want.new);
     let i = -1;
     if (want.head) {
       const nth = rowsOf(f, from).slice(0, G.row + 1).filter((r) => r.head).length;
       for (let k = 0, seen = 0; k < rows.length; k++) if (rows[k].head && ++seen === nth) { i = k; break; }
-    } else if (want.new) i = rows.findIndex((r) => r.new === want.new);
-    else if (want.old) i = rows.findIndex((r) => !r.head && r.old === want.old);
+    } else if (removal && want.old) i = byOld();
+    else if (want.new) i = byNew();
+    else if (want.old) i = byOld();
     G.row = i >= 0 ? i : 0;
   }
 
@@ -672,6 +679,8 @@ export function createGenerate(ctx, P) {
   const sideBody = h("tbody", {});
   const sideEl = h("table", { id: "g-side", role: "grid", tabindex: "0", class: "lines side mono", "aria-label": "Diff, side by side", "aria-readonly": "true" },
     h("thead", {}, h("tr", { role: "row" }, ["Old line", "Old", "New line", "New"].map((x) => h("th", { scope: "col", role: "columnheader" }, x)))), sideBody);
+  // The grid scrolls sideways in its own box when lines are long.
+  const sideWrap = h("div", { class: "hscroll" }, sideEl);
   const viewEl = () => (sideEl.isConnected ? sideEl : linesEl);
 
   function renderMain() {
@@ -732,7 +741,7 @@ export function createGenerate(ctx, P) {
     G.win = windowStart(G.row, G.win, ls.length);
     const end = Math.min(ls.length, G.win + WIN);
     const rows = [];
-    for (let i = G.win; i < end; i++) rows.push(lineRow(i, i === G.row, h("span", { class: "no" }, String(i + 1)), h("span", { class: "txt" }, oneLine(ls[i], 2000))));
+    for (let i = G.win; i < end; i++) rows.push(lineRow(i, i === G.row, h("span", { class: "no" }, String(i + 1)), h("span", { class: "txt", title: oneLine(ls[i], 20000) }, oneLine(ls[i], 2000))));
     fill(linesEl, ...rows);
     linesEl.setAttribute("aria-activedescendant", "gl-" + G.row);
     return [h("p", { class: "muted small" }, "Lines " + (G.win + 1) + "–" + end + " of " + ls.length + " · t traces the line under the cursor"), linesEl];
@@ -747,10 +756,12 @@ export function createGenerate(ctx, P) {
   // sideToggle is the Diff tab's side-by-side button (aria-pressed: the
   // viewer's choice; disabled while the workspace is too narrow).
   function sideToggle() {
-    const b = h("button", { type: "button", id: "g-side-toggle", class: "btn small", "aria-pressed": G.side ? "true" : "false" }, "Side by side", " ", h("span", { class: "key" }, "s"));
+    // aria-pressed is what is drawn; disabled, the note under it says why.
+    const b = h("button", { type: "button", id: "g-side-toggle", class: "btn small", "aria-pressed": sideOn() ? "true" : "false" }, "Side by side", " ", h("span", { class: "key" }, "s"));
     if (!wide()) {
       b.disabled = true;
       b.title = "Side by side needs the workspace " + SIDE_MIN + " px wide";
+      b.setAttribute("aria-describedby", "g-side-note");
     }
     b.onclick = () => toggleSide();
     return b;
@@ -759,6 +770,7 @@ export function createGenerate(ctx, P) {
   function diffTab(f) {
     const side = sideOn();
     G.shownSide = side;
+    G.shownWide = wide();
     const rows = rowsOf(f, side ? 2 : 1);
     if (!rows.length) return [h("p", { class: "muted" }, f.status === "stale" ? "Stale: a file the manifest lists outside where its target writes now; a run leaves it (remove it by hand)." : "Unchanged: the file is what the model generates.")];
     remap(f, side ? 2 : 1);
@@ -776,14 +788,14 @@ export function createGenerate(ctx, P) {
       const kind = r.kind === "+" ? "add" : r.kind === "-" ? "del" : "ctx";
       const row = lineRow(i, i === G.row, h("span", { class: "no" }, r.old ? String(r.old) : ""), h("span", { class: "no" }, r.new ? String(r.new) : ""),
         h("span", { class: "sign", "aria-label": kind === "add" ? "added" : kind === "del" ? "removed" : null }, r.kind === "-" ? "−" : r.kind === "+" ? "+" : " "),
-        h("span", { class: "txt" }, oneLine(r.text, 2000)));
+        h("span", { class: "txt", title: oneLine(r.text, 20000) }, oneLine(r.text, 2000)));
       row.classList.add(kind);
       out.push(row);
     }
     fill(linesEl, ...out);
     linesEl.setAttribute("aria-activedescendant", "gl-" + G.row);
     const hunks = rows.filter((r) => r.head).length;
-    const narrow = G.side && !wide() ? h("p", { class: "muted small", id: "g-side-note" }, "Unified: side by side needs the workspace " + SIDE_MIN + " px wide (it is " + wsEl.clientWidth + " px).") : null;
+    const narrow = !wide() ? h("p", { class: "muted small", id: "g-side-note" }, (G.side ? "Unified: side" : "Side") + " by side needs the workspace " + SIDE_MIN + " px wide (it is " + wsEl.clientWidth + " px).") : null;
     return [h("div", { class: "diffhead" }, h("p", { class: "muted small grow" }, "+" + f.added + " −" + f.removed + " · " + plural(hunks, "hunk") + " · J K next, previous hunk · rows " + (G.win + 1) + "–" + end + " of " + rows.length), sideToggle()), narrow, linesEl];
   }
 
@@ -800,7 +812,7 @@ export function createGenerate(ctx, P) {
       const kind = l.kind === "+" ? "add" : l.kind === "-" ? "del" : "ctx";
       const no = newSide ? l.new : l.old;
       return [h("td", { class: "no " + kind }, no ? String(no) : ""),
-        h("td", { class: "txt " + kind }, h("span", { class: "sign", "aria-label": kind === "add" ? "added" : kind === "del" ? "removed" : null }, kind === "add" ? "+" : kind === "del" ? "−" : " "), " ", oneLine(l.text, 2000))];
+        h("td", { class: "txt " + kind, title: oneLine(l.text, 20000) }, h("span", { class: "sign", "aria-label": kind === "add" ? "added" : kind === "del" ? "removed" : null }, kind === "add" ? "+" : kind === "del" ? "−" : " "), " ", oneLine(l.text, 2000))];
     };
     const out = [];
     for (let i = G.win; i < end; i++) {
@@ -814,12 +826,13 @@ export function createGenerate(ctx, P) {
     fill(sideBody, ...out);
     sideEl.setAttribute("aria-activedescendant", "gs-" + G.row);
     const hunks = rows.filter((r) => r.head).length;
-    return [h("div", { class: "diffhead" }, h("p", { class: "muted small grow" }, "+" + f.added + " −" + f.removed + " · " + plural(hunks, "hunk") + " · side by side, old left, new right · J K next, previous hunk · rows " + (G.win + 1) + "–" + end + " of " + rows.length), sideToggle()), sideEl];
+    return [h("div", { class: "diffhead" }, h("p", { class: "muted small grow" }, "+" + f.added + " −" + f.removed + " · " + plural(hunks, "hunk") + " · side by side, old left, new right · J K next, previous hunk · rows " + (G.win + 1) + "–" + end + " of " + rows.length), sideToggle()), sideWrap];
   }
 
   // toggleSide is s and the toggle: side by side or unified, kept for this
   // viewer. Refused while the workspace is too narrow (the TUI's).
   function toggleSide() {
+    const onToggle = document.activeElement && document.activeElement.id === "g-side-toggle";
     if (!wide()) return toast("Side by side needs the workspace " + SIDE_MIN + " px wide (it is " + wsEl.clientWidth + " px)");
     G.side = !G.side;
     if (ctx.store) ctx.store.set("gen.side", G.side);
@@ -827,7 +840,8 @@ export function createGenerate(ctx, P) {
     if (f && G.rowTab !== 0) remap(f, sideOn() ? 2 : 1);
     toast(G.side ? "Diff: side by side (s for unified)" : "Diff: unified (s for side by side)");
     render();
-    if (G.focus === "main") focusPanel("main", true);
+    if (onToggle && $("g-side-toggle")) $("g-side-toggle").focus();
+    else if (G.focus === "main") focusPanel("main", true);
     return null;
   }
 
@@ -1111,7 +1125,7 @@ export function createGenerate(ctx, P) {
   }
   // A resize of the workspace may change the layout the Diff is drawn in.
   const relayout = () => {
-    if (visible() && TABS[G.tab] === "Diff" && sideOn() !== G.shownSide) render();
+    if (visible() && TABS[G.tab] === "Diff" && (sideOn() !== G.shownSide || wide() !== G.shownWide)) render();
   };
   if (typeof ResizeObserver === "function") new ResizeObserver(relayout).observe(wsEl);
   window.addEventListener("resize", relayout);

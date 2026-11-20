@@ -730,6 +730,7 @@ export function createDomain(ctx, P) {
   // that goes to the element, shows its quick fix (fixes) and remembers its
   // problem (rowProblem: . acts on the row's own problem, never an index).
   const rowProblem = new WeakMap();
+  const rowSig = new WeakMap(); // the row's button -> the fix it showed (fixSig)
   function problemList(ps, jump = false, fixes = false) {
     if (!ps.length) return h("p", { class: "muted" }, "No problems.");
     const ul = h("ul", { class: "problems" });
@@ -737,14 +738,17 @@ export function createDomain(ctx, P) {
       const li = h("li", { class: p.severity, "data-code": p.code });
       const glyph = p.severity === "error" ? "✖" : p.severity === "warning" ? "⚠" : "ℹ";
       const text = [h("span", { class: "sev", "aria-label": p.severity }, glyph), " ", cell(p.message, "", 400), p.location ? h("span", { class: "dim" }, "  " + oneLine(p.location, 120)) : null];
+      let sig = "";
       if (fixes) {
-        const hint = fixOf(p).hint;
-        if (hint) text.push(h("span", { class: "fix" }, "fix: " + oneLine(hint, 300)));
+        const fx = fixOf(p);
+        sig = fixSig(fx);
+        if (fx.hint) text.push(h("span", { class: "fix" }, "fix: " + oneLine(fx.hint, 300)));
       }
       if (jump) {
         const b = h("button", { type: "button", class: "plainrow" }, text);
         b.onclick = () => jump(p);
         rowProblem.set(b, p);
+        rowSig.set(b, sig);
         put(li, b);
       } else put(li, ...text);
       put(ul, li);
@@ -1480,7 +1484,10 @@ export function createDomain(ctx, P) {
   // (Ordering.Order.total), then bare (Order.total) only when exactly one
   // element in the project has that name. Ambiguous is null: never a guess
   // across contexts.
-  function locate(p) {
+  // accept, when given, keeps only the candidates of the kinds a caller
+  // can act on (a quick fix on an object never lands on a context, a term
+  // or a requirement that happens to share its name).
+  function locate(p, accept = null) {
     const f = uriFrag(p.uri);
     let elem = "";
     const m = /\(([^()]*)\)$/.exec(p.location || "");
@@ -1488,8 +1495,8 @@ export function createDomain(ctx, P) {
     if (String(p.uri || "").includes("/requirements/")) elem = p.uri.slice(p.uri.lastIndexOf("/") + 1);
     const d = doc();
     const reqs = d.requirements.filter((q) => elem && elem === q.id);
-    if (reqs.length === 1) return { p: "reqs", sel: { id: reqs[0].id, name: reqs[0].id } };
-    const all = [];
+    if (reqs.length === 1 && (!accept || accept({ p: "reqs" }))) return { p: "reqs", sel: { id: reqs[0].id, name: reqs[0].id } };
+    let all = [];
     for (const t of d.glossary) all.push({ frag: frag(t.meta), at: { p: "terms", sel: { id: frag(t.meta), name: t.name } } });
     for (const c of d.contexts) {
       const cs = { id: frag(c.meta), name: c.name };
@@ -1502,6 +1509,7 @@ export function createDomain(ctx, P) {
         }
       }
     }
+    if (accept) all = all.filter((x) => accept(x.at));
     let pool = f ? all.filter((x) => x.frag === f) : [];
     if (pool.length === 1) return pool[0].at;
     if (!pool.length) pool = all;
@@ -1566,8 +1574,12 @@ export function createDomain(ctx, P) {
         ev.stopPropagation();
         ctx.swallow(".");
         if (ev.repeat) return;
-        if (P.busy()) return P.ignoreOne(); // ignored, counted; the list stays
-        quickFix(p, close);
+        if (P.busy()) {
+          P.ignoreOne(); // ignored, counted; the list stays
+          probNote.textContent = IGNORED + " (" + P.ignored + ")";
+          return;
+        }
+        quickFix(p, close, rowSig.get(b));
       });
       put(body, ul);
       const v = h("button", { type: "button", class: "btn", "data-action": "validate" }, "Run validate in the command output");
@@ -1655,14 +1667,17 @@ export function createDomain(ctx, P) {
         return { kind: "guard", b: x, hint: "press . to edit the guard (Lifecycle tab)", cli: cliOf(["machine", "transition", "edit", ref, "--guard", "EXPR"]) };
       }
       const id = b.rule.r.id;
-      const expr = b.rule.r.expression || "";
+      // Trailing newlines (a YAML block scalar's) are not the expression's.
+      const expr = (b.rule.r.expression || "").replace(/[\r\n]+$/, "");
       let text;
+      let empty = false;
       if (p.code === QF.typeError) {
         // A multi-line expression does not fit the one-line bar: the flag
         // is left for the user to fill.
-        text = /[\r\n]/.test(expr) ? ctx.lineOf(["rule", "edit", id]) + " --expression " : ctx.lineOf(["rule", "edit", id, "--expression", expr]);
+        empty = /[\r\n]/.test(expr);
+        text = empty ? ctx.lineOf(["rule", "edit", id]) + " --expression " : ctx.lineOf(["rule", "edit", id, "--expression", expr]);
       } else text = ctx.lineOf(["rule", "report", "--rule", id]);
-      return { kind: "bar", text, hint: "press . to put domainforge " + text + " in the command bar (no Rules workspace here)", cli: "domainforge " + text };
+      return { kind: "bar", text, empty, hint: "press . to put domainforge " + text + " in the command bar (no Rules workspace here)", cli: "domainforge " + text };
     }
     // locate falls back to the location's name when no element has the
     // fragment (Generate's jumps want that); a fix never does: an element
@@ -1670,7 +1685,12 @@ export function createDomain(ctx, P) {
     // namesake.
     const f = uriFrag(p.uri);
     if (f && !P.has(f)) return goneFix;
-    const at = locate(p);
+    // The kinds each code is about: objects for an aggregate or a term,
+    // fields for a mapping, either for a synonym.
+    const isObj = (a) => a.p === "objects" && !a.field;
+    const isField = (a) => a.p === "objects" && !!a.field;
+    const kinds = { [QF.aggregate]: isObj, [QF.term]: isObj, [QF.schema]: isField, [QF.synonym]: (a) => isObj(a) || isField(a) }[p.code];
+    const at = locate(p, kinds);
     if (!at) return goneFix;
     const t = capture(at);
     const r = resolve(t);
@@ -1707,15 +1727,32 @@ export function createDomain(ctx, P) {
   // quickFix applies a problem's fix (the TUI's quickFixFor): one write,
   // or the form, editor or command that fixes it. close closes the
   // problems list (when it is the caller) once the fix acts.
-  async function quickFix(p, close = () => {}) {
+  // fixSig is what a fix does, for comparing the fix shown with the fix
+  // of the moment: its kind, argv or command, and the element it acts on.
+  function fixSig(fx) {
+    const at = fx.at ? [fx.at.p, fx.at.sel.id, fx.at.sel.name, fx.at.field ? [fx.at.field.id, fx.at.field.name] : null] : null;
+    const b = fx.b ? [frag(fx.b.tr.meta), fx.b.c.name, fx.b.o.name, fx.b.m.name, trKey(fx.b.tr)] : null;
+    const t = fx.t ? [fx.t.kind, fx.t.id, fx.t.name] : null;
+    return JSON.stringify([fx.kind, fx.argv || null, fx.text || "", fx.cli || "", at, b, t]);
+  }
+
+  // quickFix applies a problem's fix. shown is the fix its row (or palette
+  // entry) showed (fixSig): a fix that is not that one now is refused,
+  // never applied in its place. Messages go into the list while it stays
+  // open (#problems-note: the toast is behind the modal), and to the toast.
+  async function quickFix(p, close = () => {}, shown = null) {
     const fx = fixOf(p);
-    const say = (text) => P.toast(text);
-    if (fx.kind === "hint") return say(fx.hint ? "No quick fix here; on the command line: " + oneLine(fx.hint, 300) : "No quick fix for this problem");
+    const say = (text) => {
+      if (probNote && probNote.isConnected) probNote.textContent = oneLine(text, 600);
+      P.toast(text);
+    };
     if (fx.kind === "gone") return say("The element of this problem is gone (removed or changed since the list was shown), or a copy shares its identity: nothing was changed");
+    if (shown !== null && fixSig(fx) !== shown) return say("The fix changed since it was shown (the project changed): nothing was changed — press ! to see it again");
+    if (fx.kind === "hint") return say(fx.hint ? "No quick fix here; on the command line: " + oneLine(fx.hint, 300) : "No quick fix for this problem");
     if (fx.kind === "bar") {
       close();
       ctx.prefillLine(fx.text);
-      return say("No Rules workspace in the browser: the command bar holds domainforge " + oneLine(fx.text, 300) + " (enter runs it)");
+      return say("No Rules workspace in the browser: the command bar holds domainforge " + oneLine(fx.text, 300) + (fx.empty ? " (fill in the expression, then enter runs it)" : " (enter runs it)"));
     }
     // The rest write, or open what writes: refused up front while read-only
     // or busy, as the keys that open them are.
@@ -1759,7 +1796,8 @@ export function createDomain(ctx, P) {
       if (!FIXABLE.has(p.code)) continue;
       const fx = fixOf(p);
       if (fx.kind === "hint" || fx.kind === "gone") continue;
-      out.push({ group: "Quick fixes", text: "Quick fix: " + oneLine(p.message, 160), key: ".", cli: fx.cli, off: fx.kind === "bar" ? "" : why, run: () => quickFix(p) });
+      const sig = fixSig(fx);
+      out.push({ group: "Quick fixes", text: "Quick fix: " + oneLine(p.message, 160), key: ".", cli: fx.cli, off: fx.kind === "bar" ? "" : why, run: () => quickFix(p, () => {}, sig) });
       if (out.length === 50) break;
     }
     return out;
@@ -1816,7 +1854,9 @@ export function createDomain(ctx, P) {
 
   function baseActions() {
     const t = target();
-    const ref = t ? (resolve(t) || {}).ref || "" : "";
+    const rt = t ? resolve(t) : null;
+    const ref = rt ? rt.ref || "" : "";
+    const fieldNow = rt && rt.f ? rt.f : null; // what the toggles send depends on it
     const k = t ? t.kind : "";
     const kindCmd = { context: "context", object: "object", term: "term", req: "req", field: "object field" }[k] || "";
     const listP = S.focus === "main" ? S.last : S.focus;
@@ -1829,8 +1869,8 @@ export function createDomain(ctx, P) {
       { id: "delete", key: "d", write: true, title: () => "Delete", cli: () => (k ? "domainforge " + kindCmd + " rm " + oneLine(ref) + " --yes" : ""), enabled: () => (t ? "" : "Select something to delete"), run: deleteItem },
       { id: "move", key: "m", write: true, palette: true, title: () => "Move object", cli: () => (k === "object" ? "domainforge object mv " + oneLine(ref) + " CONTEXT" : ""), enabled: () => (k === "object" ? "" : "Select an object"), run: moveObject },
       { id: "link", key: "L", write: true, palette: true, title: () => "Link requirement", cli: () => "domainforge req link REQ-nnn OBJECT", enabled: () => (k === "object" || k === "req" ? "" : "Select an object or a requirement"), run: linkReq },
-      { id: "required", key: "space", write: true, palette: true, title: () => "Toggle Req", cli: () => "domainforge object field edit " + oneLine(ref) + " --required", enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleRequired },
-      { id: "custom", key: ".", write: true, palette: true, title: () => "Toggle Custom", cli: () => (k === "field" ? "domainforge object field edit " + oneLine(ref) + " --custom" : ""), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleCustom },
+      { id: "required", key: "space", write: true, palette: true, title: () => "Toggle Req", cli: () => "domainforge object field edit " + oneLine(ref) + (fieldNow && fieldNow.required ? " --required=false" : " --required"), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleRequired },
+      { id: "custom", key: ".", write: true, palette: true, title: () => "Toggle Custom", cli: () => (k === "field" ? "domainforge object field edit " + oneLine(ref) + (fieldNow && fieldNow.custom ? " --custom=false" : " --custom") : ""), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleCustom },
       { id: "up", key: "K", write: true, palette: true, title: () => "Move field up", cli: () => "domainforge object field mv " + oneLine(ref) + " --before FIELD", enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: () => moveField(-1) },
       { id: "down", key: "J", write: true, palette: true, title: () => "Move field down", cli: () => "domainforge object field mv " + oneLine(ref) + " --after FIELD", enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: () => moveField(1) },
       { id: "undo", key: "u", write: true, title: () => "Undo", cli: () => (stack.undo.length ? undoLine(stack.undo.at(-1), "undo") : "nothing to undo"), enabled: () => (stack.undo.length ? "" : "Nothing to undo"), run: () => undoRedo(false) },

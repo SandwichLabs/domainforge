@@ -24,8 +24,20 @@ func (b tab) generated(name string) {
 	b.t.Helper()
 	b.example("commerce", name)
 	b.generateWS()
-	b.gkeys("1", "w")
-	poll[bool](b, `dfPage.generate.state.toast.startsWith("✓ Wrote")`, wait)
+	b.gkeys("1")
+	// Under the parallel suite the first dry run can still be landing when
+	// w is pressed: w is then ignored ("the run is updating"). Press it
+	// again once settled; any other toast is a failure.
+	for try := 0; ; try++ {
+		b.gkeys("w")
+		toast := eval[string](b, `dfPage.generate.state.toast || ""`)
+		if strings.HasPrefix(toast, "✓ Wrote") {
+			break
+		}
+		if try == 2 || !strings.Contains(toast, "updating") {
+			b.t.Fatalf("w did not write: toast %q, state %+v", toast, b.gen())
+		}
+	}
 	b.genSettled()
 	st := b.gen()
 	require.Equal(b.t, 0, st.Totals["new"]+st.Totals["changed"])
