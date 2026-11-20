@@ -15,7 +15,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// The generators (docs/project-format.md, Generation): gen openapi,
+// The generators (docs/generation.md): gen openapi,
 // jsonschema and all write (CLI); gen diff, which is the MCP tool generate,
 // dry-runs unless told otherwise; gen trace maps a generated line back to
 // the model; gen targets reports each target's configuration and state.

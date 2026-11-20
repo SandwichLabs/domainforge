@@ -2,7 +2,7 @@
 
 package playground
 
-// The Lifecycle tab (W5): the TUI's lifecycle editing in the Domain
+// The Lifecycle tab: the TUI's lifecycle editing in the Domain
 // workspace, by real keys and clicks on the checkout example. Every wait is
 // a bounded poll; the live check's debounce is not in dfPage.busy, so its
 // waits use exprSettled.

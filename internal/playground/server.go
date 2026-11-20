@@ -3,8 +3,8 @@
 // Package playground is domainforge serve: the browser playground's page,
 // its wasm bundle and the read-only schema API (internal/schemaapi) on a
 // loopback address. It stands in for a hosted deployment, so moving the
-// playground to a host later is a host swap. CLAUDE.md (Browser playground)
-// has the rules.
+// playground to a host later is a host swap. docs/playground.md has
+// the rules.
 package playground
 
 import (

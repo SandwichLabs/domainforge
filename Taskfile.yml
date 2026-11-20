@@ -140,7 +140,7 @@ tasks:
       - go test -race -timeout 40m -parallel 2 -run 'TestProperty_' ./internal/cli
 
   tui:smoke:
-    desc: "Phase 6 exit test: the real binary in a pseudo-terminal, driven keyboard-only through the TUI journey at 120x36 and 80x24"
+    desc: "The TUI's exit test: the real binary in a pseudo-terminal, driven keyboard-only through the TUI journey at 120x36 and 80x24"
     cmds:
       - go test -tags smoke -run '^TestSmoke' -count=1 -timeout 5m ./internal/tui/ {{.CLI_ARGS}}
 

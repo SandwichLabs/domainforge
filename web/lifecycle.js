@@ -1,4 +1,4 @@
-// The lifecycle editor (W5): the verbs on a state machine, as the TUI's
+// The lifecycle editor: the verbs on a state machine, as the TUI's
 // internal/tui/lifecycle_edit.go has them, for the Domain workspace's
 // Lifecycle tab (and later Flows): one implementation, one core op per
 // action (one log line, one undo step), every write through the session's

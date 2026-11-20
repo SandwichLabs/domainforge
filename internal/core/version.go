@@ -10,7 +10,7 @@ import (
 type VersionIn struct{}
 
 // Version reports the running binary's build info. It is also an MCP tool:
-// the one phase 0 operation that succeeds with no database installed.
+// the one schema operation that succeeds with no database installed.
 func Version() Op[VersionIn, buildinfo.Info] {
 	return Op[VersionIn, buildinfo.Info]{
 		Meta: Meta{

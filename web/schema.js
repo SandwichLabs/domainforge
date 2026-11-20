@@ -1,6 +1,6 @@
-// The Schema workspace (W3): the TUI's Schema workspace in HTML
-// (internal/tui/schema*.go), drawn after the WebSchema board. CLAUDE.md
-// (Browser playground, Schema workspace) has the rules; in short:
+// The Schema workspace: the TUI's Schema workspace in HTML
+// (internal/tui/schema*.go), drawn after the WebSchema board. docs/playground.md
+// (Schema) has the rules; in short:
 //
 //   - Nothing is read before db status says the server has a database
 //     (the playground never downloads one): until then the workspace says

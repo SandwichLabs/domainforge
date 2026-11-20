@@ -1,8 +1,9 @@
-// The open project as every workspace sees it (W3: shared by Domain and
-// Schema; CLAUDE.md, Browser playground): one snapshot, one undo stack, one
-// write gate and one busy rule per open project. A workspace registers a
-// view ({loaded, render, chrome, reset, toast, idle}) and acts through this
-// session; it never loads the snapshot, writes or undoes on its own.
+// The open project as every workspace sees it (shared by Domain, Schema
+// and Generate; docs/playground.md, The shared session): one snapshot, one
+// undo stack, one write gate and one busy rule per open project. A
+// workspace registers a view ({loaded, render, chrome, reset, toast, idle,
+// writing}) and acts through this session; it never loads the snapshot,
+// writes or undoes on its own.
 //
 //   - The snapshot is three runs through the worker, sent together so they
 //     queue back to back: export, validate and term list --usage.
@@ -430,7 +431,7 @@ export function createSession(ctx) {
 
   // ---- busy -----------------------------------------------------------
 
-  // busy: the workspaces ignore their input (CLAUDE.md, Domain workspace,
+  // busy: the workspaces ignore their input (docs/playground.md, Domain,
   // Busy and targets): their write, the reload after it, any outside
   // reload, a chain of writes, a command-bar run.
   const busy = () => S.writing || S.hold > 0 || !!loading || !!page.running || S.chain > 0 || page.switching > 0;

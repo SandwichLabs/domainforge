@@ -1,7 +1,7 @@
 // The playground page: a project picker, the workspaces (Domain, Schema,
-// and Log, whose output is exactly what a terminal shows: stdout, then
+// Generate and Log, whose output is exactly what a terminal shows: stdout, then
 // stderr, then the exit code when it is not 0) and the command bar that
-// runs the real CLI in the worker. Domain and Schema share one session
+// runs the real CLI in the worker. Domain, Schema and Generate share one session
 // (session.js): the snapshot, the undo stack, the write gate and the busy
 // rule of the open project.
 import { Bridge } from "./bridge.js";
@@ -228,7 +228,8 @@ const WORKSPACES = ["domain", "schema", "generate", "command"];
 // esc there goes back; any other switch forgets it.
 let backWS = "";
 
-// switchTo shows a workspace (domain, schema or command). back: the
+// switchTo shows a workspace (domain, schema, generate or command, the
+// Log's id). back: the
 // workspace to return to with esc.
 function switchTo(ws, back = "") {
   if (!WORKSPACES.includes(ws)) ws = "domain";

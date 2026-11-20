@@ -1,0 +1,16 @@
+# internal/tui
+
+Read [docs/tui.md](../../docs/tui.md) before changing anything here (the keys as users see them are in
+[docs/tui-guide.md](../../docs/tui-guide.md)). The rules most often broken:
+
+- Every operation goes through `runOp` (writes) or `readOp` (reads) in `data.go`; the TUI never reads project
+  files or `internal/model` itself. A missing read is added to core.
+- Never drop or reorder input: while busy, keys, pastes and clicks are held in `keybuf` and replayed. A result's
+  callbacks touch only the form or dialog they started from (`m.owned`), and a verb on a result waits for the
+  current query's result (`waitResults`).
+- Selections are anchored by identity (URI fragment, then name), never by index, across reloads.
+- A new `Model` field that belongs to the TUI rather than the project must be copied in `switchTo`; every async
+  result carries its `epoch`, every timer goes through `Options.Tick`.
+- `View` draws a copy; every model, disk or operation string goes through `oneLine` or `clean`/`wrap`, glyphs
+  through `glyphs.text`, and click boxes are recorded where they are drawn. The lifecycle and rule editors are
+  shared (`lifecycle_edit.go`, `rules_edit.go`): never fork a second copy.

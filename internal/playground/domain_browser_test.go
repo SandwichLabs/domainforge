@@ -2,7 +2,7 @@
 
 package playground
 
-// The Domain workspace's exit test (W2, task web:smoke): the checkout
+// The Domain workspace's exit test (task web:smoke): the checkout
 // example edited through the workspace by keys and clicks, in a real
 // headless Chrome. Every wait is a bounded poll.
 
