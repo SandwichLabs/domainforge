@@ -218,6 +218,7 @@ ul.problems li.error .sev { color: var(--error); font-weight: 700; }
 ul.problems li.warning .sev { font-weight: 700; }
 .plainrow { display: block; width: 100%; min-height: 44px; padding: 6px 8px; background: transparent; color: var(--ink); border: 0; text-align: left; font: inherit; cursor: pointer; }
 .plainrow:hover { background: var(--paper); }
+ul.problems .fix { display: block; font-family: var(--mono); font-size: 12px; color: var(--muted); }
 pre.source { background: var(--paper); border: 2px solid var(--ink); padding: 12px; overflow-x: auto; font-size: 13px; line-height: 20px; }
 .flag { background: var(--paper); }
 
@@ -358,3 +359,22 @@ table.settings tr.on td:first-child { box-shadow: inset 4px 0 0 var(--ink); padd
 .examples .example-name { flex: 0 1 160px; min-height: 44px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); }
 #import-dlg .field input[type="file"] { min-height: 44px; }
 #import-dlg .field input[type="text"] { width: 100%; min-height: 44px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); }
+/* The Diff tab's head row and the side-by-side grid (W6): old left, new
+   right, each side its line number, sign and text; the tints and the
+   cursor are the unified rows'. */
+.diffhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+.diffhead .btn[aria-pressed="true"] { background: var(--ink); color: var(--ground); }
+table.side { width: 100%; border-collapse: collapse; table-layout: fixed; }
+table.side th { text-align: left; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; border-bottom: 2px solid var(--ink); padding: 4px 8px; }
+table.side th:nth-child(odd) { width: 56px; text-align: right; }
+table.side .line { display: table-row; cursor: pointer; }
+table.side td { height: 22px; padding: 0 8px; white-space: pre; overflow: hidden; text-overflow: ellipsis; }
+table.side td.no { text-align: right; color: var(--muted); user-select: none; }
+table.side td:nth-child(3) { border-left: 2px solid var(--ink); }
+table.side td.add { background: var(--add-bg); }
+table.side td.del { background: var(--del-bg); }
+table.side td.blank { background: var(--grid); }
+table.side .sign { font-weight: 700; }
+table.side td.hunk { font-weight: 700; }
+table.side tr.on td { background: var(--sel-bg); color: var(--sel-fg); }
+table.side tr.on td.no { color: var(--sel-dim); }
