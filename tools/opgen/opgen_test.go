@@ -16,17 +16,12 @@ import (
 func TestGeneratedFilesAreCurrent(t *testing.T) {
 	ops, err := describe(core.Operations())
 	require.NoError(t, err)
-	for rel, render := range map[string]func([]op) ([]byte, error){
-		"internal/cli/zz_ops_gen.go":         renderCLI,
-		"internal/mcp/zz_tools_gen.go":       renderMCP,
-		"internal/core/zz_catalog_gen.json":  renderCatalog,
-		"internal/cliform/zz_cliform_gen.go": renderCLIForm,
-	} {
-		want, err := render(ops)
+	for _, o := range outputs() {
+		want, err := o.render(ops)
 		require.NoError(t, err)
-		got, err := os.ReadFile(filepath.Join("..", "..", rel))
+		got, err := os.ReadFile(filepath.Join("..", "..", o.path))
 		require.NoError(t, err)
-		assert.Equal(t, string(want), string(got), "%s is stale: run `task gen`", rel)
+		assert.Equal(t, string(want), string(got), "%s is stale: run `task gen`", o.path)
 	}
 }
 
@@ -197,4 +192,13 @@ func TestDescribe_OptionalPositionals(t *testing.T) {
 
 	_, err = describeIn([]core.Describer{core.Op[optBeforeReqIn, struct{}]{Meta: meta("a.p")}}, testPkg)
 	assert.ErrorContains(t, err, "cannot follow an optional one")
+}
+
+func TestCheckGroups_GroupWithoutSummaryFails(t *testing.T) {
+	ops := []op{{Meta: core.Meta{Name: "widget.add", Path: []string{"widget", "add"}}}}
+	err := checkGroups(ops, map[string]string{"schema": "Search schema.org"})
+	require.Error(t, err)
+	assert.Contains(t, err.Error(), `"widget"`)
+	require.NoError(t, checkGroups(ops, map[string]string{"widget": "Add widgets"}))
+	require.NoError(t, checkGroups([]op{{Meta: core.Meta{Name: "version", Path: []string{"version"}}}}, nil))
 }

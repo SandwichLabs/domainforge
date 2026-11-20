@@ -21,24 +21,27 @@
 //     cancelled check shows nothing. The result shows under the field
 //     (its own element), never as the form's error.
 import { h, fill, oneLine, clean } from "./dom.js";
-import { cmd } from "./session.js";
+import { cmd, envOf, cancelled } from "./session.js";
 
-export const DEBOUNCE = 150; // ms, the TUI's
-export const MAX_COMPLETIONS = 12;
-export const COMPLETE_DEPTH = 8;
-const PRIMITIVES = new Set(["string", "text", "integer", "number", "decimal", "boolean", "date", "datetime", "duration", "uuid", "uri", "email"]);
+const DEBOUNCE = 150; // ms, the TUI's
+const MAX_COMPLETIONS = 12;
+const COMPLETE_DEPTH = 8;
+// PRIMITIVES are model.Primitives in declaration order (Domain's type
+// picker lists them in this order).
+export const PRIMITIVES = ["string", "text", "integer", "number", "decimal", "boolean", "date", "datetime", "duration", "uuid", "uri", "email"];
+const PRIMITIVE = new Set(PRIMITIVES);
 const IDENT = /^[A-Za-z_][A-Za-z0-9_]*$/;
 
 // parseType is model.ParseType for completion: {list, ref, primitive,
 // context, name}, or null when it is not a type.
-export function parseType(s) {
+function parseType(s) {
   let toks = String(s ?? "").split(/\s+/).filter(Boolean);
   const t = { list: false, ref: false, primitive: "", context: "", name: "" };
   if (toks[0] === "list") { t.list = true; toks = toks.slice(1); }
   if (toks[0] === "ref") { t.ref = true; toks = toks.slice(1); }
   if (toks.length !== 1) return null;
   const name = toks[0];
-  if (PRIMITIVES.has(name)) {
+  if (PRIMITIVE.has(name)) {
     if (t.ref) return null;
     t.primitive = name;
     return t;
@@ -93,7 +96,7 @@ function root(sc, name) {
 
 // complete is exprScope.complete over the lexer's view of the text before
 // the cursor (lexed: {in_string, token}): the field paths that extend it.
-export function complete(sc, lexed) {
+function complete(sc, lexed) {
   if (!sc || !sc.o || !lexed || lexed.in_string) return [];
   const tok = lexed.token || "";
   if (!tok || !/^[\p{L}_]/u.test(tok)) return [];
@@ -322,9 +325,8 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
     done.then((res) => {
       if (C.run === run) { C.run = null; C.busy = false; }
       if (!live.has(api) || C.seq !== s) return drawResult(); // a newer edit, or the form closed: dropped
-      let env = null;
-      try { env = JSON.parse(res.stdout); } catch { /* not an envelope */ }
-      if (env && (env.problems || []).some((p) => p.code === "run.cancelled")) return drawResult(); // show nothing rather than a guess
+      const env = envOf(res);
+      if (cancelled(env)) return drawResult(); // show nothing rather than a guess
       if (C.cancelled) return drawResult();
       Object.assign(C, { ranSeq: s, failed: "", issues: [], valid: false });
       if (!env || !env.ok) {

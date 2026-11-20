@@ -441,11 +441,11 @@ func failed(p string, err error) error {
 // resolved (Canon), so an alias of a listed project is the same entry.
 func abs(dir string) (string, error) {
 	if strings.TrimSpace(dir) == "" || strings.ContainsAny(dir, "\x00\n\r") || !utf8.ValidString(dir) || len(dir) > maxField {
-		return "", contract.Fail(contract.ExitUsage, "project.bad_dir", fmt.Sprintf("%q is not a directory name", dir), "")
+		return "", contract.Fail(contract.ExitUsage, core.CodeProjectBadDir, fmt.Sprintf("%q is not a directory name", dir), "")
 	}
 	a, err := Canon(dir)
 	if err != nil {
-		return "", contract.Fail(contract.ExitUsage, "project.bad_dir", "cannot resolve "+dir+": "+err.Error(), "")
+		return "", contract.Fail(contract.ExitUsage, core.CodeProjectBadDir, "cannot resolve "+dir+": "+err.Error(), "")
 	}
 	return a, nil
 }

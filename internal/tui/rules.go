@@ -245,18 +245,6 @@ func (e setEntry) sel() selection {
 	return selection{fragment(e.o.Meta), e.ref()}
 }
 
-// rules are the set's entries.
-func (e setEntry) rules() []ruleEntry {
-	if e.o != nil {
-		return objectRules(e.c, e.o)
-	}
-	var out []ruleEntry
-	for _, o := range e.c.Objects {
-		out = append(out, objectRules(e.c, o)...)
-	}
-	return out
-}
-
 // rulesWS is the Rules workspace's state, a value on Model.
 type rulesWS struct {
 	focus, last int
@@ -271,7 +259,7 @@ type rulesWS struct {
 	caseSel string
 	linkRow int
 	linkSel string
-	out     domainTrace // the Output tab's gen locate of the rule
+	out     locateState // the Output tab's gen locate of the rule
 	scaf    scaffoldRun
 	// scafFull shows the proposal's samples in full (v), not one line each.
 	scafFull bool
@@ -453,18 +441,6 @@ func (m *Model) rwSetAt() int {
 	return -1
 }
 
-// rwSets lists [1]'s rule sets: each context, then each of its objects
-// that has a rule, a constrained field or a guard (those matching the
-// filter, if any).
-func (m *Model) rwSets() []setEntry {
-	x := m.ruleIdx()
-	var out []setEntry
-	for _, i := range m.rwSetIDs() {
-		out = append(out, x.sets[i])
-	}
-	return out
-}
-
 func (m *Model) rwSet() *setEntry {
 	if i := m.rwSetAt(); i >= 0 {
 		return &m.ruleIdx().sets[i]
@@ -579,7 +555,7 @@ func (m *Model) rulesFilterKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 	case "up", "down":
 		m.filtering = false
-		return m.rulesWSKey(k)
+		return m.rulesKey(k)
 	default:
 		if k.Text == "" || k.Mod&(tea.ModCtrl|tea.ModAlt) != 0 {
 			return nil
@@ -605,7 +581,7 @@ func (m *Model) syncRules() {
 	rw := &m.rw
 	for p := range numRulePanels {
 		xs := m.rwItems(p)
-		rw.cur[p] = min(max(rw.cur[p], 0), max(len(xs)-1, 0))
+		rw.cur[p] = moveRow(rw.cur[p], 0, len(xs))
 		rw.sel[p] = selection{}
 		if len(xs) > 0 {
 			rw.sel[p] = xs[rw.cur[p]]
@@ -623,7 +599,7 @@ func (m *Model) restoreRules() {
 			rw.cur[p] = i
 		}
 		xs := m.rwItems(p)
-		rw.cur[p] = min(max(rw.cur[p], 0), max(len(xs)-1, 0))
+		rw.cur[p] = moveRow(rw.cur[p], 0, len(xs))
 		if len(xs) > 0 {
 			rw.sel[p] = xs[rw.cur[p]]
 		}
@@ -651,12 +627,12 @@ func (m *Model) syncRuleTabs() {
 	if r != nil && r.kind == rkRule {
 		nCases, nLinks = len(r.rule.Tests), len(r.rule.Requirements)
 	}
-	rw.caseRow = min(max(rw.caseRow, 0), nCases) // the add row is nCases
+	rw.caseRow = moveRow(rw.caseRow, 0, nCases+1) // the add row is nCases
 	rw.caseSel = ""
 	if rw.caseRow < nCases {
 		rw.caseSel = r.rule.Tests[rw.caseRow].Name
 	}
-	rw.linkRow = min(max(rw.linkRow, 0), max(nLinks-1, 0))
+	rw.linkRow = moveRow(rw.linkRow, 0, nLinks)
 	rw.linkSel = ""
 	if rw.linkRow < nLinks {
 		rw.linkSel = r.rule.Requirements[rw.linkRow]
@@ -769,12 +745,6 @@ func (m *Model) ruleOfProblem(p contract.Problem) (ruleEntry, bool) {
 	return ruleEntry{}, false
 }
 
-// entryProblems are validate's problems about e (errors first): by its
-// identity, else by its location's element.
-func (m *Model) entryProblems(e ruleEntry) []contract.Problem {
-	return m.ruleIdx().entryProblems(e)
-}
-
 // rwSelectProblem selects the entry p is about (its object's set and its
 // row), reporting whether there is one.
 func (m *Model) rwSelectProblem(p contract.Problem) bool {
@@ -833,8 +803,8 @@ func (m *Model) rwSelectGuard(e ruleEntry) lcSelect {
 	}
 }
 
-// rulesWSKey handles a key in the Rules workspace.
-func (m *Model) rulesWSKey(k tea.KeyPressMsg) tea.Cmd {
+// rulesKey handles a key in the Rules workspace.
+func (m *Model) rulesKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.snap.state != stateReady {
 		return nil
 	}
@@ -1121,7 +1091,7 @@ func (m *Model) rwAccept() tea.Cmd {
 	case sc == nil:
 		return m.say("S proposes test cases first; a accepts them")
 	case sc.busy:
-		return nil // waits (rulesWait); not reached
+		return nil // waits (rwWait); not reached
 	case sc.out == nil:
 		why := "the proposal did not run"
 		if len(sc.err) > 0 {
@@ -1444,7 +1414,7 @@ func (m *Model) rwQuickFix() tea.Cmd {
 			p = &ps[m.rw.cur[rProblems]]
 		}
 	} else if r := m.rwRule(); r != nil {
-		if ps := m.entryProblems(*r); len(ps) > 0 {
+		if ps := m.ruleIdx().entryProblems(*r); len(ps) > 0 {
 			p = &ps[0]
 		}
 	}
@@ -1498,9 +1468,9 @@ func (m *Model) rwOutput() *core.GenLocateOut {
 	return m.rw.out.out
 }
 
-// rulesWait reports whether a key acts on a scaffold in flight: a waits
+// rwWait reports whether a key acts on a scaffold in flight: a waits
 // (and everything behind it) until the proposal lands.
-func (m *Model) rulesWait(msg tea.Msg) bool {
+func (m *Model) rwWait(msg tea.Msg) bool {
 	k, ok := msg.(tea.KeyPressMsg)
 	if !ok || !m.rw.scaf.busy || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone {
 		return false

@@ -19,9 +19,6 @@ import (
 // written by hand in another order or another notation reads the same and
 // its file is normalised on the next write.
 
-// maxPayloadDepth bounds how deeply a payload may nest.
-const maxPayloadDepth = 32
-
 // payload reads a node as a payload value. Mapping keys must be strings;
 // numbers must be finite.
 func (d decoder) payload(n *yaml.Node, what string) any {
@@ -256,7 +253,7 @@ func ParsePayload(text, what string) (any, error) {
 		for i := range probs {
 			probs[i].Code = CodePayload
 		}
-		return nil, &contract.Error{Exit: contract.ExitUsage, Problems: capProblems(probs)}
+		return nil, contract.Problems(contract.ExitUsage, capProblems(probs))
 	}
 	if err := CheckPayload(v, what); err != nil {
 		return nil, contract.Fail(contract.ExitUsage, CodeTooLarge, err.Error(), "")

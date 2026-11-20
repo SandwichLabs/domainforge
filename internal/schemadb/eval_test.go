@@ -17,8 +17,9 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/embed/openai"
 )
 
-// evalQueries are the Kronk spike's queries, with the terms a modeller would
-// accept as a right answer. A query scores when any of them is in the top 3.
+// evalQueries are the queries of the retired phase 0 embedding spike, with
+// the terms a modeller would accept as a right answer. A query scores when
+// any of them is in the top 3.
 // This is a smoke-level check, not the labelled set the plan calls for.
 var evalQueries = []struct {
 	q    string

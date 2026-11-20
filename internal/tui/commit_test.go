@@ -200,7 +200,7 @@ func TestGenerate_WriteRefusesAStaleDryRun(t *testing.T) {
 	h.write("contexts/ordering/objects/order.yaml", strings.Replace(order, "name: notes", "name: memo", 1))
 	h.press("w")
 	require.NotEmpty(t, h.m.opProbs)
-	assert.Equal(t, codeChangedSince, h.m.opProbs[0].Code)
+	assert.Equal(t, core.CodeGenChangedSince, h.m.opProbs[0].Code)
 	assert.Equal(t, before, h.read("gen/openapi.yaml"), "nothing written")
 	require.NotNil(t, h.m.gw.run)
 	h.press("w")

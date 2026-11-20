@@ -150,8 +150,6 @@ func (a *app) render(w io.Writer, env any, ok bool, problems []contract.Problem,
 	}
 }
 
-// renderError reports an error that no operation rendered: a usage error, or
-// a configuration error from setup.
 // cancelled is err as run.cancelled when it is an untyped context
 // cancellation: a cancelled run is not a bug (exit 70) and is not logged
 // as one. Nil otherwise.
@@ -163,6 +161,8 @@ func cancelled(err error) *contract.Error {
 	return contract.Cancelled(err)
 }
 
+// renderError reports an error that no operation rendered: a usage error, or
+// a configuration error from setup.
 func (a *app) renderError(err error) {
 	env := contract.Failure[struct{}](err)
 	_ = a.render(a.stdout, env, false, env.Problems, nil)

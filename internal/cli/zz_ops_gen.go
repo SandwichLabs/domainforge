@@ -2007,3 +2007,50 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		group(root, "config").AddCommand(cmd)
 	}
 }
+
+// groupSummary is the one-line help of a noun group (core.GroupSummaries).
+func groupSummary(name string) string {
+	switch name {
+	case "agent":
+		return "Describe the commands for agents and write agent guidance"
+	case "case":
+		return "Add, change and remove a rule's test cases"
+	case "config":
+		return "Show and change configuration"
+	case "context":
+		return "Add, show, rename, relate and remove bounded contexts"
+	case "db":
+		return "Install and inspect the schema.org database"
+	case "embed":
+		return "Install and inspect the embedding model"
+	case "failure":
+		return "Add and remove a step's failure paths"
+	case "field":
+		return "Add, change, rename, reorder and remove an object's fields"
+	case "flow":
+		return "Add and show flows (use cases) and their steps"
+	case "gen":
+		return "Generate OpenAPI and JSON Schema from the model, and trace them back to it"
+	case "machine":
+		return "Add, show, change, analyse and simulate state machines (lifecycles)"
+	case "object":
+		return "Add, show, change, move and remove objects"
+	case "project":
+		return "List, show, edit, duplicate, archive and delete projects; restore files (the TUI's undo)"
+	case "req":
+		return "Add, show, change, link and remove requirements"
+	case "rule":
+		return "Add, show, change and test business rules"
+	case "schema":
+		return "Search schema.org and map fields to it"
+	case "state":
+		return "Add and change a machine's states"
+	case "step":
+		return "Add and change a flow's steps"
+	case "term":
+		return "Add, show, change, rename and remove glossary terms"
+	case "transition":
+		return "Add and change a machine's transitions"
+	}
+	return ""
+}

@@ -163,10 +163,12 @@ func hidden(r rune) bool {
 }
 
 // MaxSettingKeys caps the keys a target's settings: may have; MaxEcho the
-// bytes of a value an error message repeats.
+// bytes of a value an error message repeats; MaxText the bytes of a short
+// text setting (checkText: api_version).
 const (
 	MaxSettingKeys = 64
 	MaxEcho        = 64
+	MaxText        = 64
 )
 
 // Quoted is v as a message repeats it: quoted (escapes shown), cut at
@@ -304,7 +306,7 @@ func Resolve(p *model.Project, overrides map[string]Override) ([]*Config, error)
 		r.probs = append(r.probs, overlaps(out)...)
 	}
 	if len(r.probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitUsage, Problems: r.probs}
+		return nil, contract.Problems(contract.ExitUsage, r.probs)
 	}
 	return out, nil
 }
@@ -495,8 +497,8 @@ func checkText(v string) error {
 	switch {
 	case strings.TrimSpace(v) == "":
 		return fmt.Errorf("it is empty")
-	case len(v) > 64:
-		return fmt.Errorf("it is longer than 64 characters")
+	case len(v) > MaxText:
+		return fmt.Errorf("it is longer than %d characters", MaxText)
 	case strings.ContainsFunc(v, func(r rune) bool { return r < ' ' || r == 0x7f }):
 		return fmt.Errorf("it has control characters")
 	}

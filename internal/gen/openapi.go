@@ -44,9 +44,9 @@ func genOpenAPI(g *generator, cfg *Config) []*File {
 		set("title", str(g.p.Name)).
 		set("version", str(cfg.Get("api_version"))).
 		set("description", str("The "+g.p.Name+" API, generated from its DomainForge model ("+model.URIScheme+g.p.Namespace+").")))
-	doc.set("servers", list(nil, obj(nil).set("url", str(cfg.Get("server")))))
+	doc.set("servers", list(obj(nil).set("url", str(cfg.Get("server")))))
 	o.roots()
-	tags := list(nil)
+	tags := list()
 	paths := obj(nil)
 	tagged := map[*model.Context]bool{}
 	for _, r := range o.aggs {
@@ -236,7 +236,7 @@ func (o *openapi) paths(paths *Node, r *root) {
 	groups := o.transitions(r)
 	lifecycle := len(r.o.Machines) > 0
 
-	listParams := list(nil)
+	listParams := list()
 	if o.cfg.Get("pagination") == "offset" {
 		listParams.add(ref("#/components/parameters/Offset"))
 	} else {
@@ -311,7 +311,7 @@ func (o *openapi) paths(paths *Node, r *root) {
 		del = append(del, "409", errRef("Conflict"))
 	}
 	item := obj(osrc).
-		set("parameters", list(nil, o.idParameter(r))).
+		set("parameters", list(o.idParameter(r))).
 		set("get", obj(nil).
 			set("operationId", str(o.opID("get"+r.name, "get"+r.c.Name+r.name, osrc))).
 			set("summary", str("Get "+article+" "+words)).
@@ -361,7 +361,7 @@ func (o *openapi) paths(paths *Node, r *root) {
 		// The operation exists because of the lifecycle: it traces to the
 		// machine, and each transition it fires to that transition.
 		paths.set(o.path(r.path+"/{id}/"+o.segment(ev.action), msrc), obj(msrc).
-			set("parameters", list(nil, o.idParameter(r))).
+			set("parameters", list(o.idParameter(r))).
 			set("post", op))
 	}
 }
@@ -422,7 +422,7 @@ func (o *openapi) idParameter(r *root) *Node {
 		src = o.g.src.field(r.c, r.o, f)
 	}
 	schema := obj(nil)
-	o.g.identity(schema, r.c, r.o, o.opt, src)
+	o.g.identity(schema, r.c, r.o, o.opt)
 	return obj(src).
 		set("name", str("id")).
 		set("in", str("path")).
@@ -545,7 +545,7 @@ func transitionList(r *root, ets []*eventTransitions) string {
 // transitionsExtension is x-domainforge-transitions: what an operation can
 // fire, as status field values.
 func (o *openapi) transitionsExtension(r *root, ts []machineTransition) *Node {
-	out := list(nil)
+	out := list()
 	for _, mt := range ts {
 		f := model.FieldNamed(r.o, mt.m.Field)
 		n := obj(o.g.src.transition(r.c, r.o, mt.m, mt.t)).

@@ -6,13 +6,17 @@ import (
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // MaxCheckExpr caps the expression rule check type-checks, and a guard
 // machine transition add and edit take: a guard is a line of CEL, not a
-// document. It is refused before anything is loaded.
-const MaxCheckExpr = 4 << 10
+// document. It is refused before anything is loaded. It is expr.MaxSize,
+// counted in bytes here (len) where expr counts code points: an
+// expression within it in bytes is within expr's limit too, so expr never
+// refuses for size what this check let through.
+const MaxCheckExpr = expr.MaxSize
 
 // exprTooLarge refuses an expression over MaxCheckExpr (model.too_large,
 // exit 2); what names it.

@@ -9,14 +9,13 @@ import (
 	"sync"
 	"sync/atomic"
 	"testing"
-	"time"
 
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/embed"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
-	"github.com/SandwichLabs/domainforge/internal/schemaorg"
+	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 )
 
 // Schema fixtures: the checkout subset of the real schema.org 30.1
@@ -81,22 +80,12 @@ func TestMain(m *testing.M) {
 }
 
 var buildFixture = sync.OnceValues(func() (string, error) {
-	f, err := os.Open(filepath.Join("..", "schemaorg", "testdata", "checkout-30.1.jsonld"))
-	if err != nil {
-		return "", err
-	}
-	defer func() { _ = f.Close() }()
-	v, err := schemaorg.Parse(f)
-	if err != nil {
-		return "", err
-	}
+	var err error
 	if fixtureDir, err = os.MkdirTemp("", "domainforge-tui-*"); err != nil {
 		return "", err
 	}
 	path := filepath.Join(fixtureDir, "checkout.db")
-	return path, schemadb.Build(context.Background(), path, v, embed.Fake{Dims: 1024}, schemadb.BuildInfo{
-		SchemaOrgVersion: "30.1", BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
-	})
+	return path, schemadbtest.BuildCheckout(path, embed.Fake{Dims: 1024})
 })
 
 func fixtureDB(t *testing.T, semantic bool) *countingDB {

@@ -10,7 +10,6 @@ package tui
 
 import (
 	"bytes"
-	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,8 +28,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/embed"
-	"github.com/SandwichLabs/domainforge/internal/schemadb"
-	"github.com/SandwichLabs/domainforge/internal/schemaorg"
+	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 )
 
 // smokeWait bounds every wait on the screen.
@@ -101,14 +99,7 @@ func smokeLocale() string {
 // embedder at 1024 dimensions.
 func buildSmokeDB(t *testing.T, path string) {
 	t.Helper()
-	f, err := os.Open(filepath.Join("..", "schemaorg", "testdata", "checkout-30.1.jsonld"))
-	require.NoError(t, err)
-	defer func() { _ = f.Close() }()
-	v, err := schemaorg.Parse(f)
-	require.NoError(t, err)
-	require.NoError(t, schemadb.Build(context.Background(), path, v, embed.Fake{Dims: 1024}, schemadb.BuildInfo{
-		SchemaOrgVersion: "30.1", BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
-	}))
+	require.NoError(t, schemadbtest.BuildCheckout(path, embed.Fake{Dims: 1024}))
 }
 
 // run runs the binary with args in dir and returns its stdout.

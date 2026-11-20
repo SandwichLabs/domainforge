@@ -39,6 +39,12 @@ const (
 	ProjectFile = "domainforge.yaml"
 )
 
+// Problem codes of configuration errors.
+const (
+	CodeInvalid    = "config.invalid"     // a value, file or layer that does not read (exit 2, or a warning)
+	CodeUnknownKey = "config.unknown_key" // a key that is not a setting (exit 2)
+)
+
 // Output formats.
 const (
 	OutputText = "text"
@@ -262,7 +268,7 @@ func checkAllowed(key, val string) error {
 }
 
 func invalid(msg string) error {
-	return contract.Fail(contract.ExitUsage, "config.invalid", msg,
+	return contract.Fail(contract.ExitUsage, CodeInvalid, msg,
 		"domainforge config path")
 }
 

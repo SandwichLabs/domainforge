@@ -845,8 +845,8 @@ func (m *Model) settingsFooter(t *core.GenTargetSettings, r setRow, iw int) []st
 	return out
 }
 
-// genHints are Generate's footer keys.
-func (m *Model) genHints() [][2]string {
+// generateHints are Generate's footer keys.
+func (m *Model) generateHints() [][2]string {
 	gw := &m.gw
 	h := [][2]string{{"x", "dry run"}}
 	if r := m.blockReason(); r != "" {
@@ -887,8 +887,8 @@ func (m *Model) genHints() [][2]string {
 	return h
 }
 
-// genHelp is the help overlay's Generate section.
-func (m *Model) genHelp() []string {
+// generateHelp is the help overlay's Generate section.
+func (m *Model) generateHelp() []string {
 	st := m.st
 	rows := [][2]string{
 		{"x / X", "dry run the focused target / every enabled one"},

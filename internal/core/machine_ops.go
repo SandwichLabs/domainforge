@@ -532,7 +532,7 @@ func applyEvents(res model.ApplyResult) error {
 		}
 	}
 	if len(probs) > 0 {
-		return &contract.Error{Exit: contract.ExitUsage, Problems: probs}
+		return contract.Problems(contract.ExitUsage, probs)
 	}
 	return nil
 }

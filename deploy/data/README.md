@@ -1,7 +1,8 @@
 # domainforge-data
 
 A Worker that serves the schema database bucket at
-`https://domainforge.sandwichlabs.dev/data/`, which is the default `db.url`.
+`https://domainforge.sandwichlabs.dev/data/`, the intended `db.url` (the
+default is empty until the distribution pass; set it to use the bucket).
 The host's root stays free for the browser playground.
 
 | Path | Cache |

@@ -429,7 +429,7 @@ func ParseDocument(data []byte) (*Document, error) {
 		}
 	}
 	if len(probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: capProblems(probs)}
+		return nil, contract.Problems(contract.ExitInvalid, capProblems(probs))
 	}
 	return doc, nil
 }
@@ -605,7 +605,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 		a.references()
 	}
 	if len(a.errs) > 0 {
-		return ApplyResult{}, &contract.Error{Exit: contract.ExitInvalid, Problems: AnnotateURIs(p, append(a.errs, a.warns...))}
+		return ApplyResult{}, contract.Problems(contract.ExitInvalid, AnnotateURIs(p, append(a.errs, a.warns...)))
 	}
 	RewriteStaleNames(q)
 	refreshURIs(q)
@@ -1132,7 +1132,7 @@ func (a *applier) glossary(terms []*DocTerm) {
 	if a.whole {
 		for _, t := range a.p.Glossary {
 			if !seen[t] {
-				a.missing(location(orFile(t.Pos, GlossaryFile), t.Name), "term "+t.Name, TermURI(a.p, t), "domainforge term rm "+quoteArg(t.Name))
+				a.missing(location(orFile(t.Pos, GlossaryFile), t.Name), "term "+t.Name, TermURI(a.p, t), "domainforge term rm "+QuoteArg(t.Name))
 			}
 		}
 	}
@@ -1247,7 +1247,7 @@ func (a *applier) relations(c *Context, dc *DocContext) {
 				Code: CodeNotInDocument, Severity: contract.SeverityWarning,
 				Location: location(orFile(r.Pos, ContextFile(c)), c.Name+" -> "+r.To),
 				Message:  fmt.Sprintf("the relation %s -> %s is not in the document; apply keeps it", c.Name, r.To),
-				Hint:     "domainforge context unrelate " + quoteArg(c.Name) + " " + quoteArg(r.To),
+				Hint:     "domainforge context unrelate " + QuoteArg(c.Name) + " " + QuoteArg(r.To),
 			})
 		}
 	}
@@ -1373,12 +1373,14 @@ func (a *applier) missing(loc, label, uri, hint string) {
 	})
 }
 
-// quoteArg quotes a shell argument that needs it.
-func quoteArg(s string) string {
-	for _, r := range s {
-		if !(r == '-' || r == '_' || r == '.' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z')) {
-			return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-		}
+// QuoteArg quotes a shell argument that needs it: one made of letters,
+// digits, '-', '_' and '.' stays as it is, anything else (the empty string
+// included) is single-quoted.
+func QuoteArg(s string) string {
+	if s != "" && strings.IndexFunc(s, func(r rune) bool {
+		return !(r == '-' || r == '_' || r == '.' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
+	}) < 0 {
+		return s
 	}
-	return s
+	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }

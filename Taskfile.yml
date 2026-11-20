@@ -28,6 +28,7 @@ vars:
 
 tasks:
   default:
+    desc: Same as task check
     cmds:
       - task: check
 
@@ -49,10 +50,9 @@ tasks:
       - go run ./tools/opgen -root .
 
   gen:check:
-    desc: Fail if generated code is stale
+    desc: Fail if generated code is stale (compares opgen's output with the tree; rewrites nothing)
     cmds:
-      - task: gen
-      - git diff --exit-code -- internal/cli/zz_ops_gen.go internal/mcp/zz_tools_gen.go internal/core/zz_catalog_gen.json internal/cliform/zz_cliform_gen.go
+      - go test -count=1 -run '^TestGeneratedFilesAreCurrent$' ./tools/opgen
 
   wasm:
     desc: Build the browser wasm bundle into dist/ and report its size
@@ -103,8 +103,18 @@ tasks:
         rm -rf "$dl"
 
   web:smoke:
-    desc: "Playground exit test: headless Chrome drives domainforge serve (create, apply, reload, second tab, schema search, validate)"
+    desc: "Playground browser tests: headless Chrome drives domainforge serve (projects, Domain, lifecycle, Schema, Generate, import, quick fixes, Log; CLI_ARGS go to go test)"
     deps: [web:chrome]
+    preconditions:
+      - sh: '[ "$(uname -s)" = Linux ] || [ -n "$DOMAINFORGE_CHROME" ]'
+        msg: "set DOMAINFORGE_CHROME to a Chrome/Chromium binary (the pinned chrome-headless-shell is linux64 only)"
+    env:
+      # The one place the pinned browser's path is known: the test runs
+      # whatever DOMAINFORGE_CHROME names (CI sets it the same way) and
+      # fails when it is unset or names no binary. The pinned build is
+      # linux64; elsewhere the precondition asks for DOMAINFORGE_CHROME.
+      DOMAINFORGE_CHROME:
+        sh: if [ "$(uname -s)" = Linux ]; then echo "${DOMAINFORGE_CHROME:-{{.CHROME_DIR}}/{{.CHROME_VERSION}}/chrome-headless-shell-linux64/chrome-headless-shell}"; else echo "$DOMAINFORGE_CHROME"; fi
     cmds:
       - go test -tags browser -run '^TestBrowser' -count=1 -parallel 4 -timeout 10m ./internal/playground/ {{.CLI_ARGS}}
 
@@ -151,6 +161,7 @@ tasks:
       - test -z "$(git ls-files -z '*.go' | xargs -0 gofmt -l)" || (git ls-files -z '*.go' | xargs -0 gofmt -l && exit 1)
 
   vet:
+    desc: go vet, natively (also with the smoke and browser tags) and for js/wasm
     cmds:
       - go vet ./...
       - go vet -tags smoke ./internal/tui/ # the TUI smoke test compiles even when it does not run
@@ -172,7 +183,6 @@ tasks:
     desc: Fail if go.mod/go.sum are not tidy
     cmds:
       - go mod tidy -diff
-      - cd spikes/kronk && go mod tidy -diff
 
   blobs:
     desc: Fail if git would carry a binary or a file over 512 KiB (BASE=origin/main also checks the branch's commits)
@@ -185,7 +195,7 @@ tasks:
       - git config core.hooksPath .githooks
 
   check:
-    desc: blobs, fmt, tidy, gen:check, vet, lint, build, wasm, test (what CI runs)
+    desc: "blobs, fmt, tidy, gen:check, vet, lint, build, wasm, test: the local gate (CI's check job, less govulncheck; the smoke tests are their own tasks)"
     cmds:
       - task: blobs
       - task: fmt
@@ -245,16 +255,7 @@ tasks:
     cmds:
       - '{{.WRANGLER}} deploy'
 
-  spike:kronk:
-    desc: "Run the Kronk embedding spike (needs MODEL=path/to/model.gguf)"
-    dir: spikes/kronk
-    env: {CGO_ENABLED: "0"}
-    requires:
-      vars: [MODEL]
-    cmds:
-      - go build -trimpath -buildvcs=false -ldflags "-s -w" -o .cache/kronk-spike .
-      - ./.cache/kronk-spike -model "{{.MODEL}}" -out results-{{OS}}-{{ARCH}}.json
-
   clean:
+    desc: Remove dist/
     cmds:
       - rm -rf dist

@@ -107,7 +107,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 	require.NoError(t, err)
 	ch, err = model.Save(again, dst, model.SystemULIDs())
 	require.NoError(t, err)
-	assert.True(t, ch.Empty())
+	assert.Empty(t, ch.Files)
 }
 
 func TestOSFiles_RenameReplacesItsTarget(t *testing.T) {

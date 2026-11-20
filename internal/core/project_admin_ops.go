@@ -247,7 +247,7 @@ func ProjectOpen() Op[ProjectRegIn, ProjectRegOut] {
 // loadAt loads the project in dir.
 func loadAt(d Deps, dir string) (*model.Project, error) {
 	if strings.TrimSpace(dir) == "" {
-		return nil, usage("project.bad_dir", "give the project directory", "domainforge project list")
+		return nil, usage(CodeProjectBadDir, "give the project directory", "domainforge project list")
 	}
 	at, done, err := atDir(d, dir, false)
 	if err != nil {
@@ -407,19 +407,19 @@ func checkProjectIdentity(name, namespace, version *string, hint func(field stri
 		n := *name
 		switch {
 		case n == "":
-			return usage("project.bad_name", "the project needs a name", hint("name"))
+			return usage(CodeProjectBadName, "the project needs a name", hint("name"))
 		case strings.IndexFunc(n, func(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) }) >= 0 || !utf8.ValidString(n):
-			return usage("project.bad_name", fmt.Sprintf("the project name %q has control characters or line breaks", n), hint("name"))
+			return usage(CodeProjectBadName, fmt.Sprintf("the project name %q has control characters or line breaks", n), hint("name"))
 		case len(n) > model.MaxNameLen:
-			return usage("project.bad_name", fmt.Sprintf("the project name is longer than %d bytes", model.MaxNameLen), hint("name"))
+			return usage(CodeProjectBadName, fmt.Sprintf("the project name is longer than %d bytes", model.MaxNameLen), hint("name"))
 		}
 	}
 	if namespace != nil && !model.IsNamespace(*namespace) {
-		return usage("project.bad_namespace",
+		return usage(CodeProjectBadNamespace,
 			fmt.Sprintf("the namespace %q must be reverse-DNS style, like com.example.checkout", *namespace), hint("namespace"))
 	}
 	if version != nil && !isVersion(*version) {
-		return usage("project.bad_version",
+		return usage(CodeProjectBadVersion,
 			fmt.Sprintf("%q is not a schema.org release; give digits and dots, like 30.1", *version), hint("version"))
 	}
 	return nil
@@ -463,7 +463,7 @@ func ProjectDuplicate() Op[ProjectDuplicateIn, ProjectDuplicateOut] {
 // the directories it made, when they are empty.
 func runProjectDuplicate(ctx context.Context, d Deps, in ProjectDuplicateIn) (Result[ProjectDuplicateOut], error) {
 	if strings.TrimSpace(in.Dest) == "" {
-		return Result[ProjectDuplicateOut]{}, usage("project.bad_dir", "give the directory for the copy", "domainforge project duplicate . ../copy")
+		return Result[ProjectDuplicateOut]{}, usage(CodeProjectBadDir, "give the directory for the copy", "domainforge project duplicate . ../copy")
 	}
 	src, srcFile, err := loadWithFile(d, in.Source)
 	if err != nil {
@@ -486,7 +486,7 @@ func runProjectDuplicate(ctx context.Context, d Deps, in ProjectDuplicateIn) (Re
 		ns = *given
 	}
 	if s, t := realPath(d, in.Source), realPath(d, in.Dest); nestedIn(t, s) || nestedIn(s, t) {
-		return Result[ProjectDuplicateOut]{}, usage("project.nested",
+		return Result[ProjectDuplicateOut]{}, usage(CodeProjectNested,
 			fmt.Sprintf("the copy's directory %s and the project %s are one inside the other; give a directory outside it", in.Dest, in.Source),
 			"domainforge project duplicate "+quote(in.Source)+" ../"+model.Kebab(name))
 	}
@@ -497,13 +497,13 @@ func runProjectDuplicate(ctx context.Context, d Deps, in ProjectDuplicateIn) (Re
 	build := func(dd Deps, files Files, dryRun bool) (*model.Project, []FileChange, error) {
 		switch existing, err := model.Load(files); {
 		case err == nil:
-			return nil, nil, contract.Fail(contract.ExitConflict, "project.exists",
+			return nil, nil, contract.Fail(contract.ExitConflict, CodeProjectExists,
 				fmt.Sprintf("%s already holds the project %s", in.Dest, existing.Name), "domainforge project duplicate "+quote(in.Source)+" <an empty directory>")
 		case !isProblem(err, model.CodeProjectNotFound):
 			return nil, nil, err
 		}
 		if probs := strayModelFiles(files); len(probs) > 0 {
-			return nil, nil, &contract.Error{Exit: contract.ExitConflict, Problems: probs}
+			return nil, nil, contract.Problems(contract.ExitConflict, probs)
 		}
 		doc := model.Export(src)
 		doc.Project, doc.Meta = nil, nil
@@ -596,7 +596,7 @@ func removeMade(files Files) {
 // read.
 func loadWithFile(d Deps, dir string) (*model.Project, []byte, error) {
 	if strings.TrimSpace(dir) == "" {
-		return nil, nil, usage("project.bad_dir", "give the project directory", "domainforge project list")
+		return nil, nil, usage(CodeProjectBadDir, "give the project directory", "domainforge project list")
 	}
 	at, done, err := atDir(d, dir, false)
 	if err != nil {
@@ -657,21 +657,6 @@ func stripIdentities(v reflect.Value) {
 		}
 	}
 }
-
-// noFiles is a directory that does not exist yet, for a dry run: nothing
-// reads, and nothing may be written.
-type noFiles struct{}
-
-func (noFiles) Open(name string) (fs.File, error) {
-	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
-}
-func (noFiles) ReadFile(name string) ([]byte, error) {
-	return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrNotExist}
-}
-func (noFiles) WriteFile(string, []byte) error { return errors.ErrUnsupported }
-func (noFiles) WriteNew(string, []byte) error  { return errors.ErrUnsupported }
-func (noFiles) Rename(string, string) error    { return errors.ErrUnsupported }
-func (noFiles) Remove(string) error            { return errors.ErrUnsupported }
 
 // ProjectDeleteIn is the input to project delete.
 type ProjectDeleteIn struct {
@@ -734,7 +719,7 @@ func ProjectDelete() Op[ProjectDeleteIn, ProjectDeleteOut] {
 // load.
 func runProjectDelete(ctx context.Context, d Deps, in ProjectDeleteIn) (Result[ProjectDeleteOut], error) {
 	if strings.TrimSpace(in.Dir) == "" {
-		return Result[ProjectDeleteOut]{}, usage("project.bad_dir", "give the project directory", "domainforge project list")
+		return Result[ProjectDeleteOut]{}, usage(CodeProjectBadDir, "give the project directory", "domainforge project list")
 	}
 	at, done, err := atDir(d, in.Dir, false)
 	if err != nil {
@@ -772,7 +757,7 @@ func runProjectDelete(ctx context.Context, d Deps, in ProjectDeleteIn) (Result[P
 		return Result[ProjectDeleteOut]{Data: out, Next: []string{confirm}}, nil
 	}
 	if probs := pl.apply(files); len(probs) > 0 {
-		return Result[ProjectDeleteOut]{}, &contract.Error{Exit: contract.ExitUnavailable, Problems: probs}
+		return Result[ProjectDeleteOut]{}, contract.Problems(contract.ExitUnavailable, probs)
 	}
 	for i := range out.Files {
 		out.Files[i].Diff = ""
@@ -1139,7 +1124,7 @@ func refuseDelete(code string, paths []string, why, hint string) error {
 	for _, p := range paths {
 		probs = append(probs, contract.Problem{Code: code, Severity: contract.SeverityError, Location: p, Message: p + why, Hint: hint})
 	}
-	return &contract.Error{Exit: contract.ExitConflict, Problems: probs}
+	return contract.Problems(contract.ExitConflict, probs)
 }
 
 // apply removes in stage order, going on past a failure: the generated

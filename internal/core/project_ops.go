@@ -62,7 +62,7 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		return Result[InitOut]{}, err
 	}
 	if in.Template != "" && !slices.Contains(Templates(), in.Template) {
-		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_template",
+		return Result[InitOut]{}, usage(CodeInitBadTemplate,
 			fmt.Sprintf("there is no template %q; templates: %s", in.Template, strings.Join(Templates(), ", ")),
 			"domainforge init "+quote(name))
 	}
@@ -71,14 +71,14 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 	if ns == "" {
 		k := model.Kebab(name)
 		if k == "" {
-			return Result[InitOut]{}, usage("project.bad_namespace",
+			return Result[InitOut]{}, usage(CodeProjectBadNamespace,
 				fmt.Sprintf("no namespace can be made from the name %q; give one", name), initHint("namespace"))
 		}
 		ns = "com.example." + k
 		probs = append(probs, contract.Problem{
-			Code: "init.default_namespace", Severity: contract.SeverityInfo,
+			Code: CodeInitDefaultNamespace, Severity: contract.SeverityInfo,
 			Message: "the namespace defaults to " + ns + "; every meta URI starts with it. To use your own, change project.namespace in " +
-				model.ProjectFile + " (DomainForge rewrites the URIs on the next write), or init with --namespace",
+				model.ProjectFile + " (DomainForge rewrites the URIs on the next write), or give init a namespace",
 			Location: model.ProjectFile,
 		})
 	}
@@ -103,14 +103,14 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 	}
 	switch existing, err := model.Load(files); {
 	case err == nil:
-		return Result[InitOut]{}, contract.Fail(contract.ExitConflict, "project.exists",
+		return Result[InitOut]{}, contract.Fail(contract.ExitConflict, CodeProjectExists,
 			fmt.Sprintf("%s already holds the project %s", model.ProjectFile, existing.Name), "domainforge validate")
 	case !isProblem(err, model.CodeProjectNotFound):
 		return Result[InitOut]{}, err
 	}
 
 	if probs := strayModelFiles(files); len(probs) > 0 {
-		return Result[InitOut]{}, &contract.Error{Exit: contract.ExitConflict, Problems: probs}
+		return Result[InitOut]{}, contract.Problems(contract.ExitConflict, probs)
 	}
 	p := &model.Project{Name: name, Namespace: ns, SchemaorgVersion: version}
 	doc, err := templateDocument(in.Template)
@@ -151,7 +151,7 @@ func createProject(ctx context.Context, d Deps, files Files, p *model.Project, d
 	}
 	if doc != nil {
 		if probs := model.Validate(ctx, p, model.Options{}); model.BlocksWrite(probs) {
-			return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+			return nil, contract.Problems(contract.ExitInvalid, probs)
 		}
 	}
 	ch, err := model.Plan(p, files)
@@ -218,22 +218,6 @@ func initConflict(err error) error {
 	return ce
 }
 
-// isProblem reports whether err carries a problem with the given code.
-func isProblem(err error, code string) bool {
-	var ce *contract.Error
-	return errors.As(err, &ce) && slices.ContainsFunc(ce.Problems, func(p contract.Problem) bool { return p.Code == code })
-}
-
-// quote quotes a shell argument that needs it.
-func quote(s string) string {
-	if s != "" && strings.IndexFunc(s, func(r rune) bool {
-		return !(r == '-' || r == '_' || r == '.' || (r >= '0' && r <= '9') || (r >= 'a' && r <= 'z') || (r >= 'A' && r <= 'Z'))
-	}) < 0 {
-		return s
-	}
-	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
-}
-
 // ValidateOut summarises a validation.
 type ValidateOut struct {
 	Files    int `json:"files" jsonschema:"project files checked"`
@@ -259,7 +243,7 @@ func runValidate(ctx context.Context, d Deps, _ EmptyIn) (Result[ValidateOut], e
 	probs := validateProject(ctx, d, p)
 	errs, warns, infos := countSeverities(probs)
 	if errs > 0 {
-		return Result[ValidateOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+		return Result[ValidateOut]{}, contract.Problems(contract.ExitInvalid, probs)
 	}
 	next := []string{"domainforge export"}
 	if slices.ContainsFunc(probs, func(p contract.Problem) bool { return p.Hint == "domainforge fmt" }) {
@@ -313,15 +297,17 @@ func Apply() Op[ApplyIn, ApplyOut] {
 }
 
 // MaxDocumentBytes caps an apply document (16 MiB), over MCP as on the CLI.
+// bundle.MaxEntry has the same value but caps one file of an imported
+// archive, a different limit.
 const MaxDocumentBytes = 16 << 20
 
 func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error) {
 	if len(in.Document) > MaxDocumentBytes {
-		return Result[ApplyOut]{}, contract.Fail(contract.ExitUsage, "apply.too_large",
+		return Result[ApplyOut]{}, usage(CodeApplyTooLarge,
 			fmt.Sprintf("the document is larger than %d MiB; apply it in parts", MaxDocumentBytes>>20), "")
 	}
 	if strings.TrimSpace(in.Document) == "" {
-		return Result[ApplyOut]{}, contract.Fail(contract.ExitUsage, "apply.no_document",
+		return Result[ApplyOut]{}, usage(CodeApplyNoDocument,
 			"there is no document to apply: give it with -f FILE (- for stdin), or as the document argument over MCP",
 			"domainforge apply -f model.yaml")
 	}

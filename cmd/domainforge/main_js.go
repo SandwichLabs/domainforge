@@ -284,16 +284,11 @@ func stampFiles(f *store.Browser, req request, stamp *string) error {
 		return fmt.Errorf("fingerprint the project: %w", err)
 	}
 	if req.guard != "" && *stamp != req.guard {
-		return contract.Fail(contract.ExitConflict, CodeChangedSince,
+		return contract.Fail(contract.ExitConflict, core.CodeGenChangedSince,
 			"the model or the generated files changed since the dry run shown; nothing was written: review the new dry run, then write", "")
 	}
 	return nil
 }
-
-// CodeChangedSince refuses a guarded command whose files are no longer
-// the ones the page showed (Generate's w after its dry run): the TUI's
-// gen.changed_since_dry_run.
-const CodeChangedSince = "gen.changed_since_dry_run"
 
 func options(req request, inproc *string, opened *[]*store.Browser, stamp *string) cli.Options {
 	opts := cli.Options{

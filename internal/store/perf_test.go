@@ -44,7 +44,7 @@ func TestSave_NoOpIsFastWith2000Objects(t *testing.T) {
 	ch, err := model.Save(p, counted, model.SystemULIDs())
 	elapsed := time.Since(start)
 	require.NoError(t, err)
-	assert.True(t, ch.Empty())
+	assert.Empty(t, ch.Files)
 	// Wall time is too noisy on shared CI runners (and under -race) to
 	// assert on; the listing count is what made this quadratic.
 	assert.Less(t, counted.listings.Load(), int64(50),

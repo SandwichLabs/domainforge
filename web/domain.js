@@ -20,10 +20,10 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { openForm as openFormRaw, confirm, panel, anyOpen, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { WIN, IGNORED, frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, windowStart, done } from "./session.js";
+import { WIN, IGNORED, frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, windowStart, done, envOf, cancelled } from "./session.js";
 import { openPalette as palette, BAR_KEY } from "./palette.js";
 import { lifecycleEditor, trKey } from "./lifecycle.js";
-import { cancelChecks, recheckAll, settled as exprSettled, states as exprStates } from "./expr.js";
+import { cancelChecks, recheckAll, settled as exprSettled, states as exprStates, PRIMITIVES } from "./expr.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
 const TITLES = { contexts: "Contexts", objects: "Objects", terms: "Language", reqs: "Requirements" };
@@ -34,17 +34,16 @@ const TABS = {
   term: ["Definition", "Usage"],
   req: ["Body", "Links"],
 };
-export const KINDS = ["aggregate", "entity", "value_object", "event", "service"];
+const KINDS = ["aggregate", "entity", "value_object", "event", "service"];
 // Lookups keyed by model data are Maps: a kind or status named
 // "__proto__" or "constructor" is just an unknown one.
-export const KIND_GLYPH = new Map([["aggregate", ["◆", "AR"]], ["entity", ["●", "E"]], ["value_object", ["○", "VO"]], ["event", ["↯", "EV"]], ["service", ["⚙", "SVC"]]]);
+const KIND_GLYPH = new Map([["aggregate", ["◆", "AR"]], ["entity", ["●", "E"]], ["value_object", ["○", "VO"]], ["event", ["↯", "EV"]], ["service", ["⚙", "SVC"]]]);
 const KIND_LABEL = new Map([["aggregate", "Aggregate root"], ["entity", "Entity"], ["value_object", "Value object"], ["event", "Domain event"], ["service", "Domain service"]]);
 const STATUSES = ["draft", "accepted", "done", "dropped"];
 const STATUS_GLYPH = new Map([["done", "✓"], ["accepted", "~"], ["draft", "·"], ["dropped", "−"]]);
 export const glyphOf = (kind) => KIND_GLYPH.get(kind) || ["?", "?"];
-export const kindLabel = (kind) => KIND_LABEL.get(kind) || "Unknown kind";
+const kindLabel = (kind) => KIND_LABEL.get(kind) || "Unknown kind";
 const statusGlyph = (st) => STATUS_GLYPH.get(st) || "?";
-const PRIMITIVES = ["string", "text", "integer", "number", "decimal", "boolean", "date", "datetime", "duration", "uuid", "uri", "email"];
 const CARDS = ["1", "0..1", "1..*", "0..*"];
 
 function cardOf(f) {
@@ -99,7 +98,6 @@ export function createDomain(ctx, P) {
     details: new Map(), // lazy reads: key -> {gen, data | error}
     reading: null, // {key, id}: the lazy read in flight
     toast: "",
-    gpending: false,
     // The Lifecycle tab's cursor: a row index and its key (the TUI's
     // lcRow.key: m:machine, s:machine/State, t:machine/From:Event:To, the
     // add rows +s:machine, +t:machine, +m), restored by key after a reload;
@@ -428,7 +426,7 @@ export function createDomain(ctx, P) {
 
   // ---- writes ---------------------------------------------------------
 
-  // Every write goes through the session's write and its gate() (busy,
+  // Every write goes through the session's write and its blocked() (busy,
   // read-only, the project loads); each action resolves its captured
   // target by identity right before it calls write (resolve, gone).
   const blocked = () => P.blocked();
@@ -467,9 +465,8 @@ export function createDomain(ctx, P) {
     page.busy++;
     done.then((res) => {
       if (S.reading && S.reading.id === id) S.reading = null;
-      let env = null;
-      try { env = JSON.parse(res.stdout); } catch { /* engine failure */ }
-      if (env && env.problems && env.problems.some((p) => p.code === "run.cancelled")) return;
+      const env = envOf(res);
+      if (cancelled(env)) return;
       if (gen !== S.gen) {
         renderMain(); // the snapshot moved on: ask again for the current one
         return;
@@ -1992,7 +1989,7 @@ export function createDomain(ctx, P) {
     const writes = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, u: () => undoRedo(false), U: () => undoRedo(true) };
     if (inFields()) Object.assign(writes, { " ": toggleRequired, ".": toggleCustom, J: () => moveField(1), K: () => moveField(-1), Enter: editField });
     if (inLc()) {
-      // The Lifecycle tab's verbs (the TUI's lifecycleKey): n adds what the
+      // The Lifecycle tab's verbs (the TUI's lifecycleTabKey): n adds what the
       // row asks for, enter on a state (or an add row) starts a transition
       // (or the add), I/T mark, c edits a guard, r renames, d removes; e
       // has no use here.

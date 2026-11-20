@@ -152,6 +152,7 @@ func (c *Check) EvalBound(ctx context.Context, vars map[string]any) (bool, error
 const (
 	MaxPayloadBytes = 64 << 10 // the payload's size, counting strings, keys and 8 bytes per other value
 	MaxPayloadItems = 1024     // the items of one list, or the keys of one mapping
+	maxPayloadDepth = 32       // how deeply a payload may nest
 )
 
 // CodeTooLarge is a payload (or a simulation) over the limits.

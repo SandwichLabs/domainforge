@@ -121,18 +121,21 @@ func TestMoveField(t *testing.T) {
 	assert.Equal(t, CodeNotFound, problemCode(t, MoveField(order, &Field{Name: "x"}, order.Fields[0], true)))
 }
 
-func TestFindByFragment(t *testing.T) {
+func TestLocate_ContextObjectFieldTerm(t *testing.T) {
 	p, _ := loadExample(t)
 	order := findObject(p, "Ordering", "Order")
-	c, o, f, term := FindByFragment(p, order.Fields[1].ID)
-	assert.Equal(t, "Ordering", c.Name)
-	assert.Equal(t, order, o)
-	assert.Equal(t, "customer", f.Name)
-	assert.Nil(t, term)
-	_, _, _, term = FindByFragment(p, p.Glossary[0].ID)
-	assert.Equal(t, "Order", term.Name)
-	c, o, f, term = FindByFragment(p, "")
-	assert.True(t, c == nil && o == nil && f == nil && term == nil)
+	l, ok := Locate(p, order.Fields[1].ID)
+	require.True(t, ok)
+	assert.Equal(t, "field", l.Kind)
+	assert.Equal(t, "Ordering", l.Context.Name)
+	assert.Equal(t, order, l.Object)
+	assert.Equal(t, "customer", l.Field.Name)
+	assert.Nil(t, l.Term)
+	l, ok = Locate(p, p.Glossary[0].ID)
+	require.True(t, ok)
+	assert.Equal(t, "Order", l.Term.Name)
+	_, ok = Locate(p, "")
+	assert.False(t, ok)
 }
 
 // Narrow narrows only content-only normalisation; a pending hand rename

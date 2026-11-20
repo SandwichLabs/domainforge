@@ -73,7 +73,7 @@ func runAgentInit(_ context.Context, d Deps, in AgentInitIn) (Result[AgentInitOu
 		old, err := files.ReadFile(t.name)
 		exists := err == nil
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
-			return Result[AgentInitOut]{}, contract.Fail(contract.ExitUnavailable, "project.unreadable",
+			return Result[AgentInitOut]{}, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable,
 				fmt.Sprintf("cannot read %s: %v", t.name, err), "")
 		}
 		data := []byte(t.fresh)
@@ -137,7 +137,7 @@ func applyChanges(files Files, ch *model.Changes, dryRun bool) ([]FileChange, er
 // text (UTF-16, binary) are refused.
 func upsertSection(name string, old []byte, section string) ([]byte, error) {
 	if !utf8.Valid(old) || bytes.IndexByte(old, 0) >= 0 {
-		return nil, contract.Fail(contract.ExitConflict, "agent.not_text",
+		return nil, contract.Fail(contract.ExitConflict, CodeAgentNotText,
 			name+" is not UTF-8 text (it may be UTF-16); convert it to UTF-8 and run agent init again", "")
 	}
 	crlf := bytes.Contains(old, []byte("\r\n"))
@@ -169,7 +169,7 @@ func upsertSection(name string, old []byte, section string) ([]byte, error) {
 		if unclosed || len(begins)+len(ends) == 1 {
 			msg += "; markers inside a code fence do not count, so check for a code fence (``` or ~~~) that is never closed"
 		}
-		return nil, contract.Fail(contract.ExitConflict, "agent.bad_markers", msg, "")
+		return nil, contract.Fail(contract.ExitConflict, CodeAgentBadMarkers, msg, "")
 	}
 	out := make([]byte, 0, len(old)+len(section))
 	out = append(out, old[:begins[0][0]]...)

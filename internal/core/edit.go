@@ -194,7 +194,7 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 		if opts.extra != nil {
 			probs = append(opts.extra(), probs...)
 		}
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+		return nil, contract.Problems(contract.ExitInvalid, probs)
 	}
 	model.RefreshURIs(p)
 	if err := model.AssignIDs(p, idSource(d)); err != nil {
@@ -205,7 +205,7 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 		after = append(opts.extra(), after...)
 	}
 	if model.BlocksWrite(after) {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: after}
+		return nil, contract.Problems(contract.ExitInvalid, after)
 	}
 	introduced := after
 	if !opts.all {
@@ -245,7 +245,7 @@ func edit(ctx context.Context, d Deps, opts editOpts, change func(p *model.Proje
 		probs := append([]contract.Problem{{
 			Code: CodeConfirmRequired, Severity: contract.SeverityError, Message: msg, Hint: opts.confirm(),
 		}}, introduced...)
-		return nil, &contract.Error{Exit: contract.ExitUsage, Problems: probs}
+		return nil, contract.Problems(contract.ExitUsage, probs)
 	}
 confirmed:
 	// Before the write: Commit settles URIs and refs in p.
@@ -460,57 +460,4 @@ func (e *edited) result(dryRun bool, action string, el ElementRef, also []Elemen
 		out.AlsoRefs = append(out.AlsoRefs, a)
 	}
 	return Result[EditOut]{Data: out, Problems: e.problems, Next: next}
-}
-
-func plural(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
-// usage is a usage error (exit 2) with one problem.
-func usage(code, msg, hint string) error { return contract.Fail(contract.ExitUsage, code, msg, hint) }
-
-// exists is the error for adding an element that is already there.
-func exists(what, hint string) error {
-	return contract.Fail(contract.ExitConflict, CodeExists, what+" already exists", hint)
-}
-
-// notFound is the error for a reference to nothing.
-func notFound(what, hint string) error {
-	return contract.Fail(contract.ExitNotFound, model.CodeNotFound, what+" is not in this project", hint)
-}
-
-// label helpers, as apply writes them.
-func ctxLabel(c *model.Context) string                  { return "context " + c.Name }
-func objLabel(c *model.Context, o *model.Object) string { return "object " + c.Name + "." + o.Name }
-func fieldLabel(c *model.Context, o *model.Object, f *model.Field) string {
-	return "field " + c.Name + "." + o.Name + "." + f.Name
-}
-func termLabel(t *model.Term) string              { return "term " + t.Name }
-func reqLabel(q *model.Requirement) string        { return "requirement " + q.ID }
-func relLabel(c *model.Context, to string) string { return "relation " + c.Name + " -> " + to }
-
-// objRef is how a command names an object: Context.Object.
-func objRef(c *model.Context, o *model.Object) string { return c.Name + "." + o.Name }
-
-// clean trims a free-text value and drops empty list entries; it returns
-// nil for an empty list, so the files leave the key out.
-func cleanList(vs []string) []string {
-	var out []string
-	for _, v := range vs {
-		if v = strings.TrimSpace(v); v != "" {
-			out = append(out, v)
-		}
-	}
-	return out
-}
-
-// oneOf checks a value against its vocabulary; empty is allowed.
-func oneOf(what, v string, allowed []string) error {
-	if v == "" || slices.Contains(allowed, v) {
-		return nil
-	}
-	return usage(CodeBadValue, fmt.Sprintf("%s %q is not one of %s", what, v, strings.Join(allowed, ", ")), "")
 }

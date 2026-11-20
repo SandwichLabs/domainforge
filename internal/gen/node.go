@@ -39,15 +39,15 @@ type Node struct {
 // obj is an empty mapping from src (nil: its parent's source).
 func obj(src *Source) *Node { return &Node{kind: kindMap, src: src} }
 
-// list is a list from src of items.
-func list(src *Source, items ...*Node) *Node {
-	return &Node{kind: kindList, vals: items, src: src}
+// list is a list of items.
+func list(items ...*Node) *Node {
+	return &Node{kind: kindList, vals: items}
 }
 
 func str(s string) *Node { return &Node{kind: kindString, text: s} }
 
 func strs(ss ...string) *Node {
-	n := list(nil)
+	n := list()
 	for _, s := range ss {
 		n.vals = append(n.vals, str(s))
 	}
@@ -89,14 +89,14 @@ func (n *Node) set(key string, v *Node) *Node {
 type duplicateKey string
 
 // replace sets key's value, in place when present, else at the end.
-func (n *Node) replace(key string, v *Node) *Node {
+func (n *Node) replace(key string, v *Node) {
 	for i, k := range n.keys {
 		if k == key {
 			n.vals[i] = v
-			return n
+			return
 		}
 	}
-	return n.set(key, v)
+	n.set(key, v)
 }
 
 // get returns the value of key in mapping n, or nil.
@@ -123,7 +123,7 @@ func (n *Node) take(key string) *Node {
 }
 
 // insertAfter puts key right after the key after (first when n has none).
-func (n *Node) insertAfter(after, key string, v *Node) *Node {
+func (n *Node) insertAfter(after, key string, v *Node) {
 	if n.get(key) != nil {
 		panic(duplicateKey(key))
 	}
@@ -135,13 +135,11 @@ func (n *Node) insertAfter(after, key string, v *Node) *Node {
 	}
 	n.keys = append(n.keys[:at], append([]string{key}, n.keys[at:]...)...)
 	n.vals = append(n.vals[:at], append([]*Node{v}, n.vals[at:]...)...)
-	return n
 }
 
 // add appends items to list n.
-func (n *Node) add(items ...*Node) *Node {
+func (n *Node) add(items ...*Node) {
 	n.vals = append(n.vals, items...)
-	return n
 }
 
 func (n *Node) empty() bool { return len(n.vals) == 0 }

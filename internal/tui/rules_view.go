@@ -231,7 +231,7 @@ func (m *Model) ruleEntryRows(w, from, to int) []string {
 		}
 		head := headOf(width(id))
 		mark := ""
-		if ps := m.entryProblems(e); len(ps) > 0 {
+		if ps := m.ruleIdx().entryProblems(e); len(ps) > 0 {
 			mark = sp + m.probMark(ps, cur)
 		}
 		sev := st.on(st.muted, cur).Render(e.severity())
@@ -307,7 +307,7 @@ func (m *Model) rwMain(w, h int) []string {
 		return panel{lines: msg, focused: focused || m.form != nil}.render(st, g, w, h)
 	}
 	head := m.enforcementGlyph(e.enforcement(), false) + " " + st.bold.Render(oneLine(e.id())) + "  " + st.muted.Render(oneLine(e.kindName()+" of "+objRef(e.c, e.o)+" "+g.dot+" "+e.severity()))
-	if ps := m.entryProblems(*e); len(ps) > 0 {
+	if ps := m.ruleIdx().entryProblems(*e); len(ps) > 0 {
 		errs, warns := count(ps)
 		if errs > 0 {
 			head += "  " + st.er.Render(g.errG+" "+strconv.Itoa(errs))
@@ -332,7 +332,7 @@ func (m *Model) rwMain(w, h int) []string {
 			body = append(body, " "+l)
 		}
 	}
-	strip := m.problemStrip(append(m.entryProblems(*e), m.opProbs...), iw)
+	strip := m.problemStrip(append(m.ruleIdx().entryProblems(*e), m.opProbs...), iw)
 	avail := max(ih-len(lines)-len(strip), 0)
 	if len(strip) > 0 {
 		avail = max(avail-1, 0)
@@ -443,7 +443,7 @@ func lastSpace(r []rune) int {
 // that it type-checks.
 func (m *Model) checkMark(e ruleEntry) string {
 	st, g := m.st, m.g
-	for _, p := range m.entryProblems(e) {
+	for _, p := range m.ruleIdx().entryProblems(e) {
 		if p.Code == model.CodeRuleTypeError {
 			return st.er.Render(g.errG + " " + oneLine(p.Message))
 		}

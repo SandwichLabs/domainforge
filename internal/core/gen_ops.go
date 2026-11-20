@@ -27,6 +27,10 @@ const (
 	CodeGenNotFound   = "gen.not_found"    // trace: no target generates that file (exit 3)
 	CodeGenBadPlace   = "gen.bad_location" // trace: not file[:line] or file#pointer, or past the end (exit 2)
 	CodeGenTraceStale = "gen.trace_stale"  // trace: the file on disk is not what the model generates now
+	// CodeGenChangedSince is a front end's refusal of a guarded write whose
+	// files are no longer those of the dry run it showed (the TUI's and the
+	// playground's Generate w; core never returns it) (exit 5).
+	CodeGenChangedSince = "gen.changed_since_dry_run"
 )
 
 // GenFile is one file a run writes, keeps or removes.
@@ -212,7 +216,7 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		blocked = &contract.Problem{Code: CodeGenBlocked, Severity: contract.SeverityError, Message: msg,
 			Location: first.Location, URI: first.URI, Hint: "domainforge validate"}
 		if !req.dryRun {
-			return Result[GenOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: []contract.Problem{*blocked}}
+			return Result[GenOut]{}, contract.Problems(contract.ExitInvalid, []contract.Problem{*blocked})
 		}
 		blocked.Severity = contract.SeverityWarning
 		blocked.Message = strings.Replace(blocked.Message, "so nothing was generated", "so a real run would generate nothing", 1)

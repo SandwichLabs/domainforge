@@ -14,6 +14,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // Backend is the storage under a Browser: the browser's origin-private file
@@ -120,13 +121,13 @@ func TooLarge(dir, why string) error {
 
 // NotFound is a project directory that is not in the browser's storage.
 func NotFound(dir string) error {
-	return contract.Fail(contract.ExitNotFound, "project.not_found",
+	return contract.Fail(contract.ExitNotFound, model.CodeProjectNotFound,
 		"project "+dir+" is not in this browser's storage", "pick or create a project")
 }
 
 // Unreadable is a project the browser's storage could not read (exit 4).
 func Unreadable(dir, why string) error {
-	return contract.Fail(contract.ExitUnavailable, "project.unreadable",
+	return contract.Fail(contract.ExitUnavailable, model.CodeUnreadable,
 		"cannot read project "+dir+" from this browser's storage: "+why, "run the command again")
 }
 

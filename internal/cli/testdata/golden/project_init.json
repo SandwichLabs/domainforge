@@ -31,7 +31,7 @@
     {
       "code": "init.default_namespace",
       "severity": "info",
-      "message": "the namespace defaults to com.example.checkout; every meta URI starts with it. To use your own, change project.namespace in domainforge.yaml (DomainForge rewrites the URIs on the next write), or init with --namespace",
+      "message": "the namespace defaults to com.example.checkout; every meta URI starts with it. To use your own, change project.namespace in domainforge.yaml (DomainForge rewrites the URIs on the next write), or give init a namespace",
       "location": "domainforge.yaml"
     }
   ],

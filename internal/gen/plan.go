@@ -363,7 +363,7 @@ func Apply(fsys model.FS, pl *Plan) error {
 	for _, f := range pl.Files {
 		if f.Status != StatusUnchanged && f.Status != StatusStale {
 			if err := linkedDir(fsys, f.Path); err != nil {
-				return writeFailed(f.Path, err)
+				return model.WriteFailed(f.Path, err)
 			}
 		}
 	}
@@ -383,10 +383,10 @@ func Apply(fsys model.FS, pl *Plan) error {
 	for _, f := range pl.Files {
 		if f.Status == StatusRemoved {
 			if err := linkedDir(fsys, f.Path); err != nil {
-				return writeFailed(f.Path, err)
+				return model.WriteFailed(f.Path, err)
 			}
 			if err := fsys.Remove(f.Path); err != nil && !errors.Is(err, fs.ErrNotExist) {
-				return writeFailed(f.Path, err)
+				return model.WriteFailed(f.Path, err)
 			}
 		}
 	}
@@ -403,15 +403,15 @@ func Apply(fsys model.FS, pl *Plan) error {
 // is refused: it would carry the write out of the output directory.
 func writeAtomic(fsys model.FS, name string, data []byte) error {
 	if err := linkedDir(fsys, name); err != nil {
-		return writeFailed(name, err)
+		return model.WriteFailed(name, err)
 	}
 	tmp, err := model.WriteTemp(fsys, name, data)
 	if err != nil {
-		return writeFailed(name, err)
+		return model.WriteFailed(name, err)
 	}
 	if err := fsys.Rename(tmp, name); err != nil {
 		_ = fsys.Remove(tmp)
-		return writeFailed(name, err)
+		return model.WriteFailed(name, err)
 	}
 	return nil
 }
@@ -429,11 +429,4 @@ func linkedDir(fsys fs.FS, name string) error {
 		}
 	}
 	return nil
-}
-
-func writeFailed(name string, err error) error {
-	return &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
-		Code: model.CodeWriteFailed, Severity: contract.SeverityError, Location: name,
-		Message: fmt.Sprintf("cannot write %s: %v", name, err),
-	}}}
 }

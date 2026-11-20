@@ -281,7 +281,7 @@ func (m *Model) fieldSels() []selection {
 // syncField records the field under the cursor.
 func (m *Model) syncField() {
 	fs := m.fieldSels()
-	m.fieldRow = min(max(m.fieldRow, 0), max(len(fs)-1, 0))
+	m.fieldRow = moveRow(m.fieldRow, 0, len(fs))
 	m.fieldSel = selection{}
 	if len(fs) > 0 {
 		m.fieldSel = fs[m.fieldRow]
@@ -298,7 +298,7 @@ func (m *Model) restoreSelection() {
 		if i := find(xs, ls.sel); i >= 0 {
 			ls.cursor = i
 		}
-		ls.cursor = min(max(ls.cursor, 0), max(len(xs)-1, 0))
+		ls.cursor = moveRow(ls.cursor, 0, len(xs))
 		if len(xs) > 0 {
 			ls.sel = xs[ls.cursor]
 		}
@@ -316,7 +316,7 @@ func (m *Model) selectionChanged() tea.Cmd {
 	for p := range m.lists {
 		ls := &m.lists[p]
 		xs := m.sels(p)
-		ls.cursor = min(max(ls.cursor, 0), max(len(xs)-1, 0))
+		ls.cursor = moveRow(ls.cursor, 0, len(xs))
 		ls.sel = selection{}
 		if len(xs) > 0 {
 			ls.sel = xs[ls.cursor]
@@ -339,7 +339,7 @@ func (m *Model) moveCursor(d int) tea.Cmd {
 	if n == 0 {
 		return nil
 	}
-	ls.cursor = min(max(ls.cursor+d, 0), n-1)
+	ls.cursor = moveRow(ls.cursor, d, n)
 	m.lastList = m.focus
 	m.scroll, m.fieldRow, m.lcRow, m.ruleRow = 0, 0, 0, 0
 	return m.selectionChanged()
@@ -469,11 +469,11 @@ func (m *Model) mainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 				return cmd, true
 			}
 		case "Lifecycle":
-			if cmd, ok := m.lifecycleKey(k); ok {
+			if cmd, ok := m.lifecycleTabKey(k); ok {
 				return cmd, true
 			}
 		case "Rules":
-			if cmd, ok := m.rulesKey(k); ok {
+			if cmd, ok := m.rulesTabKey(k); ok {
 				return cmd, true
 			}
 		}

@@ -14,16 +14,6 @@ updates:
       go-minor-patch:
         update-types: [minor, patch]
 
-  # Kronk pins a matching llama.cpp release; bump it by hand after re-running
-  # the spike, so only security updates arrive automatically here.
-  - package-ecosystem: gomod
-    directory: /spikes/kronk
-    schedule:
-      interval: monthly
-    open-pull-requests-limit: 0
-    commit-message:
-      prefix: "deps(spike)"
-
   - package-ecosystem: github-actions
     directory: /
     schedule:

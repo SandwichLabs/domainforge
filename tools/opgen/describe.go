@@ -3,6 +3,7 @@ package main
 import (
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 	"unicode"
 
@@ -48,7 +49,50 @@ type field struct {
 	Optional bool
 }
 
-func describe(ds []core.Describer) ([]op, error) { return describeIn(ds, corePkg) }
+func describe(ds []core.Describer) ([]op, error) {
+	ops, err := describeIn(ds, corePkg)
+	if err != nil {
+		return nil, err
+	}
+	if err := checkGroups(ops, core.GroupSummaries()); err != nil {
+		return nil, err
+	}
+	return ops, nil
+}
+
+// checkGroups fails on a group (a path segment but the last) that has no
+// summary: its command would have no help line.
+func checkGroups(ops []op, summaries map[string]string) error {
+	for _, o := range ops {
+		for _, g := range o.Path[:len(o.Path)-1] {
+			if summaries[g] == "" {
+				return fmt.Errorf("operation %q: the group %q has no summary in core.GroupSummaries", o.Name, g)
+			}
+		}
+	}
+	return nil
+}
+
+// group is a noun group and its one-line help.
+type group struct{ Name, Summary string }
+
+// groupsOf lists the groups ops' paths make, sorted by name, with their
+// summaries.
+func groupsOf(ops []op) []group {
+	summaries := core.GroupSummaries()
+	seen := map[string]bool{}
+	var out []group
+	for _, o := range ops {
+		for _, g := range o.Path[:len(o.Path)-1] {
+			if !seen[g] {
+				seen[g] = true
+				out = append(out, group{g, summaries[g]})
+			}
+		}
+	}
+	slices.SortFunc(out, func(a, b group) int { return strings.Compare(a.Name, b.Name) })
+	return out
+}
 
 // describeIn is describe with the package input types must live in; tests
 // pass their own so the tag checks can be exercised.

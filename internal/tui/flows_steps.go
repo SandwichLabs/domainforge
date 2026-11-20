@@ -58,7 +58,7 @@ func (m *Model) stepRows() []stepRow {
 func (m *Model) syncSteps() {
 	fw := &m.fw
 	rows := m.stepRows()
-	fw.stepRow = min(max(fw.stepRow, 0), max(len(rows)-1, 0))
+	fw.stepRow = moveRow(fw.stepRow, 0, len(rows))
 	fw.stepSel = ""
 	if len(rows) > 0 {
 		fw.stepSel = rows[fw.stepRow].key()

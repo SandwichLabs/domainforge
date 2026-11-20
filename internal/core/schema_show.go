@@ -90,7 +90,7 @@ func TermID(s string) (string, error) {
 		s = strings.TrimPrefix(s, p)
 	}
 	if s == "" || strings.ContainsAny(s, " /:") {
-		return "", contract.Fail(contract.ExitUsage, "schema.bad_id",
+		return "", usage(CodeSchemaBadID,
 			fmt.Sprintf("%q is not a schema.org term; use a name like schema:Order", s),
 			`domainforge schema search "<what you are modelling>"`)
 	}
@@ -99,7 +99,7 @@ func TermID(s string) (string, error) {
 
 // TermNotFound is the error a SchemaDB returns for an unknown term.
 func TermNotFound(id string) error {
-	return contract.Fail(contract.ExitNotFound, "schema.not_found",
+	return contract.Fail(contract.ExitNotFound, CodeSchemaNotFound,
 		id+" is not in the schema.org database",
 		`domainforge schema search "`+strings.TrimPrefix(id, "schema:")+`"`)
 }

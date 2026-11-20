@@ -17,6 +17,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/embed"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
+	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
 
@@ -162,15 +163,8 @@ func TestSchemaMap_ChecksKinds(t *testing.T) {
 // with the fake embedder or none.
 func checkoutVocabDB(t *testing.T, emb embed.Embedder) core.SchemaDB {
 	t.Helper()
-	f, err := os.Open(filepath.Join(filepath.Dir(miniJSONLD), "checkout-30.1.jsonld"))
-	require.NoError(t, err)
-	defer func() { _ = f.Close() }()
-	v, err := schemaorg.Parse(f)
-	require.NoError(t, err)
 	path := filepath.Join(t.TempDir(), "checkout.db")
-	require.NoError(t, schemadb.Build(context.Background(), path, v, emb, schemadb.BuildInfo{
-		SchemaOrgVersion: "30.1", BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC),
-	}))
+	require.NoError(t, schemadbtest.BuildCheckout(path, emb))
 	opts := schemadb.Options{}
 	if emb != nil {
 		opts.Embedder = func(context.Context, embed.Model) (embed.Embedder, error) { return emb, nil }

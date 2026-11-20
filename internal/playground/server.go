@@ -83,12 +83,10 @@ func isLoopback(host string) bool {
 	return ip != nil && ip.IsLoopback()
 }
 
-// Handler is the playground's routes, with the security headers and,
-// unless o.AllowRemote, the Host check (a page on another site cannot
-// reach it by rebinding a name to 127.0.0.1). Serve decides the check from
-// the address it bound instead.
-func Handler(o Options) http.Handler { return handler(o, !o.AllowRemote) }
-
+// handler is the playground's routes, with the security headers and, when
+// hostCheck, the Host check (a page on another site cannot reach it by
+// rebinding a name to 127.0.0.1). Serve decides the check from the address
+// it bound.
 func handler(o Options, hostCheck bool) http.Handler {
 	mux := http.NewServeMux()
 	if o.API != nil {

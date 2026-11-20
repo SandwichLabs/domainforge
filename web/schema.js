@@ -26,7 +26,7 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { confirm, panel, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { IGNORED, frag, cmd, cliOf, plural, pick, windowStart, done } from "./session.js";
+import { IGNORED, frag, cmd, cliOf, plural, pick, windowStart, done, envOf, cancelled } from "./session.js";
 import { openPalette as palette, BAR_KEY } from "./palette.js";
 import { glyphOf } from "./domain.js";
 
@@ -47,7 +47,7 @@ const shortList = (ids, sep = " | ") => (ids || []).map(short).join(sep);
 
 // kebabWords is model.Kebab's word split with spaces: OrderItem -> "order
 // item", HTTPServer -> "http server".
-export function kebabWords(name) {
+function kebabWords(name) {
   const s = String(name ?? "");
   let out = "";
   const sep = () => { if (out && !out.endsWith(" ")) out += " "; };
@@ -126,10 +126,6 @@ export function createSchema(ctx, P) {
   };
   const doc = () => P.doc();
 
-  function env(res) {
-    try { return JSON.parse(res.stdout); } catch { return null; }
-  }
-  const cancelled = (e) => !!e && (e.problems || []).some((p) => p.code === "run.cancelled");
 
   // ---- db status ---------------------------------------------------------
 
@@ -141,7 +137,7 @@ export function createSchema(ctx, P) {
     page.busy++;
     render();
     bridge.send("run", { argv: ["--json", "db", "status"], files: {} }).then((res) => {
-      const e = env(res);
+      const e = envOf(res);
       if (e && e.ok && e.data && e.data.active) {
         SC.status = "ready";
         SC.version = e.data.active;
@@ -214,7 +210,7 @@ export function createSchema(ctx, P) {
     done.then((res) => {
       if (!SC.run || SC.run.id !== id) return; // a newer search replaced it
       SC.run = null;
-      const e = env(res);
+      const e = envOf(res);
       if (cancelled(e)) return;
       SC.lastArgv = argv;
       SC.lastStdout = res.stdout || "";
@@ -284,7 +280,7 @@ export function createSchema(ctx, P) {
     done.then((res) => {
       if (SC.termReads.get(key) !== rid) return;
       SC.termReads.delete(key);
-      const e = env(res);
+      const e = envOf(res);
       if (cancelled(e)) return;
       SC.terms.set(key, { data: e && e.ok ? e.data : null, problems: (e && e.problems) || [], error: e ? "" : res.error || res.stderr || "failed" });
       while (SC.terms.size > MAX_TERMS) SC.terms.delete(SC.terms.keys().next().value);
@@ -318,7 +314,7 @@ export function createSchema(ctx, P) {
       done.then((res) => {
         if (!SC.suggRead || SC.suggRead.id !== id) return;
         SC.suggRead = null;
-        const e = env(res);
+        const e = envOf(res);
         if (cancelled(e)) return;
         SC.sugg = { key, objId: frag(r.o.meta), type, data: e && e.ok ? e.data : null, problems: (e && e.problems) || [], error: e ? "" : res.error || res.stderr || "failed" };
       }).finally(() => {
@@ -514,7 +510,7 @@ export function createSchema(ctx, P) {
     const m = mapping();
     if (m.gone) return goneFor();
     if (m.why) return toast(m.why);
-    const blockedWhy = P.gate();
+    const blockedWhy = P.blocked();
     if (blockedWhy) return toast(blockedWhy);
     if ((m.r.o.schema || "") !== m.type) return mapObject(m);
     // Mapped already: m applies the boxes, which only the Properties tab
@@ -595,7 +591,7 @@ export function createSchema(ctx, P) {
     const m = mapping();
     if (m.gone) return goneFor();
     if (m.why) return toast(m.why.replace(/^m /, "a ").replace("then m maps", "then a maps"));
-    const blockedWhy = P.gate();
+    const blockedWhy = P.blocked();
     if (blockedWhy) return toast(blockedWhy);
     // a acts on the suggestions the Properties tab shows; elsewhere it opens it.
     if (curTab() !== "Properties") return openProperties("The suggestions for " + oneLine(m.r.ref) + ": a accepts every one scoring " + ACCEPT_FLOOR.toFixed(2) + " or more");

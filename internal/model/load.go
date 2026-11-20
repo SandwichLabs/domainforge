@@ -48,7 +48,7 @@ func Load(fsys fs.FS) (*Project, error) {
 		return nil, err
 	}
 	if len(l.probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: capProblems(l.probs)}
+		return nil, contract.Problems(contract.ExitInvalid, capProblems(l.probs))
 	}
 	p.loaded, p.notes = l.hashes, l.notes
 	return p, nil
@@ -112,7 +112,7 @@ func (l *loader) project() (*Project, error) {
 	d := l.dec(ProjectFile)
 	top := d.mapping(root, ProjectFile) // other keys are tool config
 	if len(l.probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: l.probs}
+		return nil, contract.Problems(contract.ExitInvalid, l.probs)
 	}
 	if top["project"] == nil {
 		return nil, notAProject(ProjectFile + " has no project: section")

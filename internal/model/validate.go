@@ -178,11 +178,6 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 	return AnnotateURIs(p, v.probs)
 }
 
-// HasErrors reports whether any problem is an error.
-func HasErrors(probs []contract.Problem) bool {
-	return slices.ContainsFunc(probs, func(p contract.Problem) bool { return p.Severity == contract.SeverityError })
-}
-
 type validator struct {
 	p     *Project
 	r     *Resolution
@@ -330,15 +325,14 @@ func (b *blocker) name(loc, what, name string) bool {
 
 // long reports names that are longer than MaxNameLen (glossary terms,
 // requirement IDs) and references whose dot-separated parts are (state
-// names, events, contexts), and whether it did.
-func (b *blocker) long(loc, what string, vals ...string) bool {
+// names, events, contexts), the first one only.
+func (b *blocker) long(loc, what string, vals ...string) {
 	for _, v := range vals {
 		if RefTooLong(v) {
 			b.add(CodeInvalidName, loc, "%s names %s, %d bytes long; a name has at most %d", what, Clip(v), len(v), MaxNameLen)
-			return true
+			return
 		}
 	}
-	return false
 }
 
 // text reports strings that are not valid UTF-8.

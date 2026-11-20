@@ -68,7 +68,7 @@ func SchemaSuggest() Op[SchemaSuggestIn, SchemaSuggestOut] {
 
 func runSchemaSuggest(ctx context.Context, d Deps, in SchemaSuggestIn) (Result[SchemaSuggestOut], error) {
 	if in.Limit < 0 || in.Limit > maxSuggestLimit {
-		return Result[SchemaSuggestOut]{}, contract.Fail(contract.ExitUsage, "schema.search.bad_limit",
+		return Result[SchemaSuggestOut]{}, usage(CodeSearchBadLimit,
 			fmt.Sprintf("limit must be between 1 and %d, got %d", maxSuggestLimit, in.Limit), "")
 	}
 	p, _, err := loadProject(d)
@@ -96,7 +96,7 @@ func runSchemaSuggest(ctx context.Context, d Deps, in SchemaSuggestIn) (Result[S
 	}
 	matcher, ok := d.Schema.(PropertyMatcher)
 	if !ok {
-		return Result[SchemaSuggestOut]{}, contract.Fail(contract.ExitUnavailable, "db.unavailable",
+		return Result[SchemaSuggestOut]{}, contract.Fail(contract.ExitUnavailable, CodeDBUnavailable,
 			"this schema.org source cannot list a type's properties", "use the domainforge CLI")
 	}
 	texts := make([]string, len(o.Fields))
