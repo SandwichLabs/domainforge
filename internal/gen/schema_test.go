@@ -16,6 +16,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/expr"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 func jsonDoc(t *testing.T, data []byte) any {
@@ -571,7 +572,7 @@ contexts:
 	assert.Contains(t, schemas, "PaymentsMoney2")
 
 	// Converges: a second run, and a run on the plan's result, change nothing.
-	dir := newDirFS(t.TempDir())
+	dir := modeltest.NewDirFS(t.TempDir())
 	pl, err := PlanRun(dir, p, out, TargetNames())
 	require.NoError(t, err)
 	require.NoError(t, Apply(dir, pl))

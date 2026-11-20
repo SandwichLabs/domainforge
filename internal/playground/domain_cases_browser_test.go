@@ -12,40 +12,7 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
-
-	"github.com/SandwichLabs/domainforge/internal/cliform"
 )
-
-// hold queues every reply from the worker until release: a write stays in
-// flight while the test presses keys.
-func (b tab) hold() {
-	b.t.Helper()
-	eval[bool](b, `(() => {
-		const br = dfPage.bridge;
-		window.__orig = br.worker.onmessage;
-		window.__held = [];
-		br.worker.onmessage = (e) => { if (e.data && e.data.id !== undefined) window.__held.push(e); else window.__orig(e); };
-		return true;
-	})()`)
-}
-
-func (b tab) release() {
-	b.t.Helper()
-	eval[bool](b, `(() => {
-		dfPage.bridge.worker.onmessage = window.__orig;
-		for (const e of window.__held) window.__orig(e);
-		window.__held = [];
-		return true;
-	})()`)
-}
-
-// press sends keys without waiting for idle (a write may be held).
-func (b tab) press(keys ...string) {
-	b.t.Helper()
-	for _, k := range keys {
-		b.do(chromedp.KeyEvent(k))
-	}
-}
 
 // A write in flight disables the write buttons, and the keys typed
 // meanwhile are ignored, counted in the status: none acts, then or after
@@ -438,28 +405,6 @@ func TestBrowser_DomainPaletteLinesParse(t *testing.T) {
 	}
 }
 
-// paletteLines are the CLI forms the open palette shows, whole.
-func (b tab) paletteLines() []string {
-	b.t.Helper()
-	lines := eval[[]string](b, `[...document.querySelectorAll("dialog[open] #palette-list .cli")].map(e => e.title || e.textContent)`)
-	require.NotEmpty(b.t, lines)
-	return lines
-}
-
-// parseLine reads a palette's CLI form back as the command bar would; a
-// line that is not a command (a note) is nil. No line shows an empty word.
-func parseLine(t *testing.T, l string) []string {
-	t.Helper()
-	if !strings.HasPrefix(l, "domainforge ") {
-		return nil
-	}
-	cmdPart, _, _ := strings.Cut(l, "; ") // "…; schema map … each"
-	argv, err := cliform.Split(strings.TrimPrefix(cmdPart, "domainforge "))
-	require.NoError(t, err, l)
-	assert.NotContains(t, argv, "", "an empty word in %q", l)
-	return argv
-}
-
 // Schema's and Generate's palettes build their CLI forms the same way: a
 // multi-word query is one word, quoted.
 func TestBrowser_SchemaAndGeneratePaletteLinesParse(t *testing.T) {
@@ -493,4 +438,24 @@ func TestBrowser_SchemaAndGeneratePaletteLinesParse(t *testing.T) {
 	}
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
+}
+
+// The toggles' CLI forms say the flag value they send.
+func TestBrowser_FieldToggleCLIForms(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.applied("toggle-cli", fixDoc)
+	one.click(`#l-contexts [data-name="Shop"]`)
+	one.click(`#l-objects [data-name="Order"]`)
+	one.keys(kb.Enter, "j", "j", "j")
+	require.Equal(t, "basket", one.state().Field)
+	title := func(id string) string { return eval[string](one, fmt.Sprintf(`document.getElementById(%q).title`, id)) }
+	assert.Equal(t, "domainforge object field edit Shop.Order.basket --custom", title("tb-custom"))
+	assert.Equal(t, "domainforge object field edit Shop.Order.basket --required", title("tb-required"))
+	one.keys(".", " ")
+	assert.Equal(t, "domainforge object field edit Shop.Order.basket --custom=false", title("tb-custom"))
+	assert.Equal(t, "domainforge object field edit Shop.Order.basket --required=false", title("tb-required"))
+	one.keys(".")
+	assert.Equal(t, expectLine([]string{"object", "field", "edit", "Shop.Order.basket", "--custom=false"}), one.lastLine())
 }

@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -142,8 +143,8 @@ func TestLocate_ContextObjectFieldTerm(t *testing.T) {
 // (a move in the base plan) makes it return the whole plan. Simulate loads
 // what a plan would leave on disk.
 func TestNarrow_OnlyContentOnlyNormalisation(t *testing.T) {
-	plans := func(t *testing.T, tree map[string]string, add string) (*Changes, *Changes, *memFS) {
-		fsys := newMemFS(tree)
+	plans := func(t *testing.T, tree map[string]string, add string) (*Changes, *Changes, *modeltest.MemFS) {
+		fsys := modeltest.NewMemFS(tree)
 		p, err := Load(fsys)
 		require.NoError(t, err)
 		RefreshURIs(p)

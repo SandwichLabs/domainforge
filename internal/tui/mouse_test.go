@@ -232,38 +232,6 @@ func TestMouse_WheelWaitsBehindAWrite(t *testing.T) {
 	assert.Equal(t, "s:lifecycle/Refunded", h.m.lcSel, "the wheel moved up from the new state, after the write")
 }
 
-// The palette names the element each Lifecycle and Rules verb acts on,
-// and offers no verb whose key does something else in the tab.
-func TestPalette_LifecycleAndRulesVerbs(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	orderFields(h)
-	toLifecycle(h)
-	h.press("j") // Placed
-	labels := func() []string {
-		var out []string
-		for _, c := range h.m.domainCommands() {
-			out = append(out, c.label+" ["+c.key+"]")
-		}
-		return out
-	}
-	l := labels()
-	assert.Contains(t, l, "Add a state to Ordering.Order#lifecycle [n]")
-	assert.Contains(t, l, "Toggle terminal on Ordering.Order#lifecycle/Placed [T]")
-	assert.Contains(t, l, "Delete state Ordering.Order#lifecycle/Placed [d]")
-	for _, x := range l {
-		assert.NotContains(t, x, "New object", "n adds a state here")
-		assert.NotContains(t, x, "Delete object", "d removes the state here")
-	}
-	h.press("]")
-	l = labels()
-	assert.Contains(t, l, "Add a rule to Ordering.Order [n]")
-	assert.Contains(t, l, "Run R-001's tests [t]")
-	for _, x := range l {
-		assert.NotContains(t, x, "Spec lines", "t runs the tests here")
-		assert.NotContains(t, x, "(Trace)")
-	}
-}
-
 // A wheel flood while busy never pushes typed keys out of the buffer.
 func TestMouse_WheelFloodKeepsKeys(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)

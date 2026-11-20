@@ -15,6 +15,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 // readOnlyFiles is a Files over a directory that never writes: checkWrite
@@ -30,18 +31,7 @@ func (readOnlyFiles) Remove(string) error            { return errors.New("read o
 func copyTree(t *testing.T) string {
 	t.Helper()
 	src, dst := filepath.Join("..", "..", "examples", "checkout"), t.TempDir()
-	require.NoError(t, filepath.WalkDir(src, func(p string, d fs.DirEntry, err error) error {
-		rel, _ := filepath.Rel(src, p)
-		if err != nil || d.IsDir() || rel == "model.yaml" {
-			return err
-		}
-		data, err := os.ReadFile(p)
-		if err != nil {
-			return err
-		}
-		require.NoError(t, os.MkdirAll(filepath.Join(dst, filepath.Dir(rel)), 0o755))
-		return os.WriteFile(filepath.Join(dst, rel), data, 0o644)
-	}))
+	modeltest.CopyTree(t, src, dst, func(p string) bool { return p != "model.yaml" })
 	return dst
 }
 

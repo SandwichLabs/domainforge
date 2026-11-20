@@ -43,6 +43,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/SandwichLabs/domainforge/internal/projects"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
@@ -321,7 +322,7 @@ func dirIn(_ *testing.T, dir string) map[string]any { return map[string]any{"dir
 // checkoutBeside copies the checkout example to source/, beside proj/.
 func checkoutBeside(t *testing.T, dir string) {
 	t.Helper()
-	copyTree(t, exampleDir, filepath.Join(filepath.Dir(dir), "source"), func(p string) bool { return p != "model.yaml" })
+	modeltest.CopyTree(t, exampleDir, filepath.Join(filepath.Dir(dir), "source"), func(p string) bool { return p != "model.yaml" })
 }
 
 // kindSamples names one element of each kind in the checkout example, and
@@ -455,31 +456,14 @@ func newSandbox(t *testing.T, project string) sandbox {
 	require.NoError(t, os.WriteFile(filepath.Join(root, "outside", "keep.txt"), []byte("outside\n"), 0o644))
 	switch project {
 	case "", "checkout":
-		copyTree(t, exampleDir, s.dir, func(p string) bool { return p != "model.yaml" })
+		modeltest.CopyTree(t, exampleDir, s.dir, func(p string) bool { return p != "model.yaml" })
 	case "spec":
-		copyTree(t, specDir, s.dir, func(string) bool { return true })
+		modeltest.CopyTree(t, specDir, s.dir, func(string) bool { return true })
 	case "empty":
 	default:
 		t.Fatalf("unknown project %q", project)
 	}
 	return s
-}
-
-func copyTree(t *testing.T, src, dst string, keep func(string) bool) {
-	t.Helper()
-	require.NoError(t, fs.WalkDir(os.DirFS(src), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || !keep(p) {
-			return err
-		}
-		data, err := os.ReadFile(filepath.Join(src, p))
-		if err != nil {
-			return err
-		}
-		if err := os.MkdirAll(filepath.Join(dst, filepath.Dir(p)), 0o755); err != nil {
-			return err
-		}
-		return os.WriteFile(filepath.Join(dst, p), data, 0o644)
-	}))
 }
 
 // prepared is a sandbox with the fixture's prep applied, and its input.

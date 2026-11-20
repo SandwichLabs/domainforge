@@ -345,3 +345,71 @@ func TestBrowser_GenerateSideBySide(t *testing.T) {
 		}
 	}
 }
+
+// The toggle: aria-pressed is what is drawn, a disabled toggle points at
+// the note saying why, a click keeps the focus on it; toggling from a
+// removal row lands on the removed line; long lines carry their full text
+// and the grid scrolls sideways.
+func TestBrowser_GenerateSideBySideReview(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.applied("side-review", sideDoc())
+	ok(t, one.run("gen all --json"))
+	long := strings.Repeat("a long description ", 30)
+	for _, line := range []string{
+		"object field rm Shop.Order.b --yes",
+		"object field edit Shop.Order.g --type string",
+		"object field edit Shop.Order.k --description '" + long + "'",
+	} {
+		ok(t, one.run(line))
+	}
+	one.generateWS()
+	one.selectOutput("gen/schemas/Order.json")
+	one.gkeys("3", "]", "s")
+	st := one.side()
+	require.True(t, st.SideOn)
+
+	// The pair row of g's change (left removed, right added): s goes to
+	// the removed line.
+	pair := -1
+	for i, r := range st.SideRows {
+		if r.L != nil && r.R != nil && r.L.Kind == "-" {
+			pair = i
+			break
+		}
+	}
+	require.GreaterOrEqual(t, pair, 0)
+	one.gkeys("<")
+	for one.side().Row < pair {
+		one.gkeys("j")
+	}
+	one.gkeys("s")
+	g := one.gen()
+	assert.Equal(t, "-"+st.SideRows[pair].L.Text, g.Diff[g.Row], "the removed line, not the one added beside it")
+
+	// A click on the toggle keeps the focus on it.
+	one.click(`#g-side-toggle`)
+	assert.True(t, one.side().SideOn)
+	assert.Equal(t, "g-side-toggle", eval[string](one, `document.activeElement.id`))
+
+	// Long lines: the full text as the cell's title; the grid scrolls.
+	title := eval[string](one, `(() => { const c = [...document.querySelectorAll("#g-side td.txt")].find((x) => x.textContent.includes("a long description")); return c ? c.title : "" })()`)
+	assert.Contains(t, title, strings.TrimSpace(long))
+	assert.True(t, eval[bool](one, `(() => { const w = document.getElementById("g-side").parentElement; return w.scrollWidth > w.clientWidth })()`), "scrolls sideways")
+	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), eval[int](one, `document.documentElement.clientWidth`), "the page does not")
+
+	// Narrow: aria-pressed false (unified is drawn), the toggle described
+	// by the note; also when side by side was never chosen.
+	one.do(chromedp.EmulateViewport(1000, 900))
+	poll[bool](one, `!dfPage.generate.state.sideOn && !!document.getElementById("g-side-note")`, wait)
+	assert.Equal(t, "false", eval[string](one, `document.getElementById("g-side-toggle").getAttribute("aria-pressed")`))
+	assert.Equal(t, "g-side-note", eval[string](one, `document.getElementById("g-side-toggle").getAttribute("aria-describedby")`))
+	one.do(chromedp.EmulateViewport(1360, 1000))
+	poll[bool](one, `dfPage.generate.state.sideOn`, wait)
+	one.gkeys("s")
+	one.do(chromedp.EmulateViewport(1000, 900))
+	poll[bool](one, `!!document.getElementById("g-side-note")`, wait)
+	assert.Equal(t, "g-side-note", eval[string](one, `document.getElementById("g-side-toggle").getAttribute("aria-describedby")`))
+	assert.Contains(t, eval[string](one, `document.getElementById("g-side-note").textContent`), "Side by side needs the workspace 1100 px wide")
+}

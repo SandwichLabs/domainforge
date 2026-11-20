@@ -259,35 +259,19 @@ func pjCases() []pjCase {
 	}
 }
 
-func TestProjects_Golden(t *testing.T) {
-	for _, tc := range pjCases() {
-		t.Run(tc.name, func(t *testing.T) {
-			w := newPJWorld(t)
-			h := w.harness(tc.start, tc.w, tc.h, tc.opts...)
-			tc.drive(w, h)
-			golden(t, tc.name+".txt", h.frame())
-		})
-	}
+func (tc pjCase) frame() frameCase {
+	return frameCase{tc.name, func(t *testing.T, extra ...opt) *harness {
+		w := newPJWorld(t)
+		h := w.harness(tc.start, tc.w, tc.h, append(tc.opts, extra...)...)
+		tc.drive(w, h)
+		return h
+	}}
 }
 
+func TestProjects_Golden(t *testing.T) { goldenFrames(t, frames(pjCases())) }
+
 // Every Projects state is pure ASCII with ASCII glyphs.
-func TestProjects_ASCII(t *testing.T) {
-	for _, tc := range pjCases() {
-		t.Run(tc.name, func(t *testing.T) {
-			w := newPJWorld(t)
-			h := w.harness(tc.start, tc.w, tc.h, append(tc.opts, withTheme(ThemeDark, GlyphsASCII))...)
-			tc.drive(w, h)
-			// One frame, checked rune by rune: a message argument is
-			// evaluated on every call, so it must not render again.
-			f := h.frame()
-			for i, r := range f {
-				if r > 0x7e || (r < 0x20 && r != '\n') {
-					t.Fatalf("non-ASCII %q at %d in:\n%s", r, i, f)
-				}
-			}
-		})
-	}
-}
+func TestProjects_ASCII(t *testing.T) { asciiFrames(t, frames(pjCases())) }
 
 // Every Projects state, dialog and form fits every size.
 func TestProjects_FitsEverySize(t *testing.T) {

@@ -14,7 +14,10 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
+
+var _ FS = (*modeltest.MemFS)(nil)
 
 func problemCode(t *testing.T, err error) string {
 	t.Helper()
@@ -57,13 +60,13 @@ func TestSave_RoundTripsHostileText(t *testing.T) {
 	_, err = Save(p, fsys, testIDs())
 	require.NoError(t, err)
 	again, err := Load(fsys)
-	require.NoError(t, err, string(fsys.files[RequirementsFile]))
+	require.NoError(t, err, string(fsys.Files[RequirementsFile]))
 	for i, h := range hostile {
 		assert.Equal(t, h, again.Requirements[i].Body, "%q", h)
 		assert.Equal(t, h, again.Requirements[i].Title, "%q", h)
 		assert.Equal(t, []string{h}, again.Requirements[i].Acceptance, "%q", h)
 	}
-	assert.Contains(t, string(fsys.files[RequirementsFile]), `body: "\tcode\nmore"`)
+	assert.Contains(t, string(fsys.Files[RequirementsFile]), `body: "\tcode\nmore"`)
 	ch, err := Save(again, fsys, testIDs())
 	require.NoError(t, err)
 	assert.True(t, ch.Empty(), "%v", ops(ch))
@@ -99,41 +102,41 @@ func TestLoad_RefusesExtraDocuments(t *testing.T) {
 func TestPlan_Conflicts(t *testing.T) {
 	cases := []struct {
 		name  string
-		setup func(p *Project, fsys *memFS)
+		setup func(p *Project, fsys *modeltest.MemFS)
 		file  string
 	}{
-		{"a file to update changed since Load", func(p *Project, fsys *memFS) {
+		{"a file to update changed since Load", func(p *Project, fsys *modeltest.MemFS) {
 			p.Glossary[0].Definition = "changed here"
-			fsys.files[GlossaryFile] = append(fsys.files[GlossaryFile], "# edited elsewhere\n"...)
+			fsys.Files[GlossaryFile] = append(fsys.Files[GlossaryFile], "# edited elsewhere\n"...)
 		}, GlossaryFile},
-		{"a file to remove changed since Load", func(p *Project, fsys *memFS) {
+		{"a file to remove changed since Load", func(p *Project, fsys *modeltest.MemFS) {
 			p.Contexts[0].Objects = p.Contexts[0].Objects[1:] // drop Customer
-			fsys.files["contexts/ordering/objects/customer.yaml"] = []byte("name: Customer\nkind: aggregate\n")
+			fsys.Files["contexts/ordering/objects/customer.yaml"] = []byte("name: Customer\nkind: aggregate\n")
 		}, "contexts/ordering/objects/customer.yaml"},
-		{"a loaded file was deleted", func(p *Project, fsys *memFS) {
-			delete(fsys.files, "contexts/ordering/objects/money.yaml")
+		{"a loaded file was deleted", func(p *Project, fsys *modeltest.MemFS) {
+			delete(fsys.Files, "contexts/ordering/objects/money.yaml")
 		}, "contexts/ordering/objects/money.yaml"},
-		{"a model file appeared where Save writes", func(p *Project, fsys *memFS) {
+		{"a model file appeared where Save writes", func(p *Project, fsys *modeltest.MemFS) {
 			p.Contexts[0].Description = "changed"
-			fsys.files["contexts/ordering/objects/refund.yaml"] = []byte("name: Refund\nkind: event\n")
+			fsys.Files["contexts/ordering/objects/refund.yaml"] = []byte("name: Refund\nkind: event\n")
 		}, "contexts/ordering/objects/refund.yaml"},
-		{"a file it would create already exists", func(p *Project, fsys *memFS) {
+		{"a file it would create already exists", func(p *Project, fsys *modeltest.MemFS) {
 			p.Contexts[0].Objects = append(p.Contexts[0].Objects, &Object{Name: "Refund", Kind: KindEvent})
-			fsys.files["contexts/ordering/objects/refund.yaml"] = []byte("name: Refund\nkind: event\n")
+			fsys.Files["contexts/ordering/objects/refund.yaml"] = []byte("name: Refund\nkind: event\n")
 		}, "contexts/ordering/objects/refund.yaml"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
 			p, tree := loadExample(t)
-			fsys := newMemFS(tree)
+			fsys := modeltest.NewMemFS(tree)
 			c.setup(p, fsys)
-			before := fsys.paths()
+			before := fsys.Paths()
 			_, err := Save(p, fsys, testIDs())
 			assert.Equal(t, CodeConflict, problemCode(t, err))
 			assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
 			assert.Equal(t, reloadHint, contract.ProblemsOf(err)[0].Hint)
 			assert.Equal(t, c.file, contract.ProblemsOf(err)[0].Location)
-			assert.Equal(t, before, fsys.paths(), "nothing written")
+			assert.Equal(t, before, fsys.Paths(), "nothing written")
 		})
 	}
 }
@@ -142,13 +145,13 @@ func TestPlan_Conflicts(t *testing.T) {
 // directory Save does not touch is left alone without a conflict.
 func TestSave_NeverRemovesFilesItDidNotLoad(t *testing.T) {
 	p, tree := loadExample(t)
-	fsys := newMemFS(tree)
-	fsys.files["contexts/payments/objects/refund.yaml"] = []byte("name: Refund\nkind: event\n")
+	fsys := modeltest.NewMemFS(tree)
+	fsys.Files["contexts/payments/objects/refund.yaml"] = []byte("name: Refund\nkind: event\n")
 	p.Glossary[0].Definition = "changed"
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"update glossary.yaml"}, ops(ch))
-	assert.Contains(t, fsys.paths(), "contexts/payments/objects/refund.yaml")
+	assert.Contains(t, fsys.Paths(), "contexts/payments/objects/refund.yaml")
 }
 
 // A project built in memory (init) has no baseline: it creates files but
@@ -158,11 +161,11 @@ func TestSave_InMemoryProjectCreatesButDoesNotOverwrite(t *testing.T) {
 	newProject := func() *Project {
 		return &Project{Name: "Shop", Namespace: "com.example.shop", Contexts: []*Context{{Name: "Sales"}}}
 	}
-	fsys := newMemFS(map[string]string{ProjectFile: "offline: true # local\n"})
+	fsys := modeltest.NewMemFS(map[string]string{ProjectFile: "offline: true # local\n"})
 	ch, err := Save(newProject(), fsys, testIDs())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"create contexts/sales/context.yaml", "update domainforge.yaml", "create glossary.yaml", "create requirements.yaml"}, ops(ch))
-	assert.Contains(t, string(fsys.files[ProjectFile]), "offline: true # local\n")
+	assert.Contains(t, string(fsys.Files[ProjectFile]), "offline: true # local\n")
 
 	_, err = Save(newProject(), fsys, SystemULIDs())
 	assert.Equal(t, CodeConflict, problemCode(t, err), "a second init over the first")
@@ -172,9 +175,9 @@ func TestSave_InMemoryProjectCreatesButDoesNotOverwrite(t *testing.T) {
 // either its old bytes or its new ones, and the result lists what was done.
 func TestApply_FailurePartwayLosesNothing(t *testing.T) {
 	p, tree := loadExample(t)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	require.NoError(t, RenameObject(p, findObject(p, "Ordering", "Order"), "Purchase"))
-	fsys.failWrite = func(name string) error {
+	fsys.FailWrite = func(name string) error {
 		if strings.Contains(name, "payment.yaml") {
 			return errors.New("disk full")
 		}
@@ -189,13 +192,13 @@ func TestApply_FailurePartwayLosesNothing(t *testing.T) {
 		assert.NotContains(t, c.Path, "payment.yaml")
 	}
 	for name, data := range tree {
-		got, ok := fsys.files[name]
+		got, ok := fsys.Files[name]
 		assert.True(t, ok, "%s was lost", name)
 		if name == "contexts/payments/objects/payment.yaml" {
 			assert.Equal(t, data, string(got))
 		}
 	}
-	for name := range fsys.files {
+	for name := range fsys.Files {
 		assert.False(t, strings.HasSuffix(name, ".tmp"), "temporary file %s left behind", name)
 	}
 }
@@ -204,7 +207,7 @@ func TestApply_FailurePartwayLosesNothing(t *testing.T) {
 // agree; Save without an identity source fails cleanly.
 func TestPlan_IsPure(t *testing.T) {
 	p, tree := loadExample(t)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	require.NoError(t, RenameObject(p, findObject(p, "Ordering", "Order"), "Purchase"))
 	before, err := json.Marshal(p)
 	require.NoError(t, err)
@@ -252,7 +255,7 @@ func changeFor(ch *Changes, path string) Change {
 // After Save the project's positions describe the files as written.
 func TestSave_UpdatesPositions(t *testing.T) {
 	p, tree := loadExample(t)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	order := findObject(p, "Ordering", "Order")
 	order.Fields = append([]*Field{{Name: "number", Type: "string", Required: true}}, order.Fields...)
 	p.Glossary = append([]*Term{{Name: "Basket", Definition: "Not used."}}, p.Glossary...)
@@ -296,14 +299,14 @@ func TestLoad_ErrorsAreTyped(t *testing.T) {
 		"syntax":       "project: [\n",
 		"invalid utf8": "project:\n  name: \xff\xfe\n",
 	} {
-		_, err := Load(newMemFS(map[string]string{ProjectFile: body}))
+		_, err := Load(modeltest.NewMemFS(map[string]string{ProjectFile: body}))
 		assert.Equal(t, CodeParseError, problemCode(t, err), name)
 		assert.Equal(t, contract.ExitInvalid, contract.ExitCode(err), name)
 	}
 
 	p, tree := loadExample(t)
 	p.Glossary[0].Definition = "bad \xff text"
-	_, err = Plan(p, newMemFS(tree))
+	_, err = Plan(p, modeltest.NewMemFS(tree))
 	assert.Equal(t, CodeInvalid, problemCode(t, err))
 }
 
@@ -316,17 +319,17 @@ func TestPlan_RefusesNonASCIINames(t *testing.T) {
 	} {
 		p, tree := loadExample(t)
 		mut(p)
-		_, err := Plan(p, newMemFS(tree))
+		_, err := Plan(p, modeltest.NewMemFS(tree))
 		assert.Equal(t, CodeInvalidName, problemCode(t, err))
 		assert.Contains(t, contract.ProblemsOf(err)[0].Message, "not an identifier")
 	}
 }
 
 func TestSave_KeepsCommentsOfACommentOnlyProjectFile(t *testing.T) {
-	fsys := newMemFS(map[string]string{ProjectFile: "# Settings for this repo.\n"})
+	fsys := modeltest.NewMemFS(map[string]string{ProjectFile: "# Settings for this repo.\n"})
 	_, err := Save(&Project{Name: "Shop", Namespace: "com.example.shop"}, fsys, testIDs())
 	require.NoError(t, err)
-	got := string(fsys.files[ProjectFile])
+	got := string(fsys.Files[ProjectFile])
 	assert.True(t, strings.HasPrefix(got, "# Settings for this repo.\n"), got)
 	assert.Contains(t, got, "project:\n  name: Shop\n")
 }
@@ -344,7 +347,7 @@ func TestResolve_CopiedContextKeepsReferencesLocal(t *testing.T) {
 			tree["contexts/returns/"+rest] = body
 		}
 	}
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	p, err := Load(fsys)
 	require.NoError(t, err)
 	returns := p.Contexts[2]
@@ -361,7 +364,7 @@ func TestResolve_CopiedContextKeepsReferencesLocal(t *testing.T) {
 
 	_, err = Save(p, fsys, testIDs())
 	require.NoError(t, err)
-	assert.Contains(t, string(fsys.files["contexts/returns/objects/order.yaml"]), "OrderLine: df://com.example.checkout/returns/OrderLine#")
+	assert.Contains(t, string(fsys.Files["contexts/returns/objects/order.yaml"]), "OrderLine: df://com.example.checkout/returns/OrderLine#")
 	assert.Empty(t, Resolve(p).Problems())
 }
 
@@ -371,7 +374,7 @@ func TestLoad_NotesIgnoredFilesAndInvalidIDs(t *testing.T) {
 	tree["contexts/ordering/objects/old/x.yaml"] = "name: X\n"
 	tree["contexts/ordering/objects/money.yaml"] = strings.Replace(tree["contexts/ordering/objects/money.yaml"],
 		"#01M7N59SS620QHFB5GH7HC54W6\n", "#money\n", 1)
-	p, err := Load(newMemFS(tree))
+	p, err := Load(modeltest.NewMemFS(tree))
 	require.NoError(t, err)
 	probs := Validate(t.Context(), p, Options{})
 	got := codes(probs)
@@ -389,7 +392,7 @@ func TestLoad_NotesIgnoredFilesAndInvalidIDs(t *testing.T) {
 func TestValidate_ReservedAndCrossContextRules(t *testing.T) {
 	p, tree := loadExample(t)
 	findObject(p, "Ordering", "Money").Name = "string"
-	_, err := Plan(p, newMemFS(tree))
+	_, err := Plan(p, modeltest.NewMemFS(tree))
 	assert.Equal(t, CodeReservedName, problemCode(t, err))
 
 	p, _ = loadExample(t)
@@ -414,8 +417,8 @@ func TestSave_CreateInsideACaseAliasedDirectoryIsStable(t *testing.T) {
 	for k, v := range tree {
 		moved[strings.Replace(k, "contexts/ordering/", "contexts/Ordering/", 1)] = v
 	}
-	fsys := newMemFS(moved)
-	fsys.caseless = true
+	fsys := modeltest.NewMemFS(moved)
+	fsys.Caseless = true
 	p, err := Load(fsys)
 	require.NoError(t, err)
 	p.Contexts[0].Objects = append(p.Contexts[0].Objects, &Object{Name: "Coupon", Kind: KindValueObject})
@@ -426,7 +429,7 @@ func TestSave_CreateInsideACaseAliasedDirectoryIsStable(t *testing.T) {
 		ch, err = Save(p, fsys, testIDs())
 		require.NoError(t, err)
 		assert.True(t, ch.Empty(), "%v", ops(ch))
-		assert.Contains(t, fsys.paths(), "contexts/Ordering/objects/coupon.yaml")
+		assert.Contains(t, fsys.Paths(), "contexts/Ordering/objects/coupon.yaml")
 	}
 	again, err := Load(fsys)
 	require.NoError(t, err)
@@ -439,13 +442,13 @@ func TestSave_CreateInsideACaseAliasedDirectoryIsStable(t *testing.T) {
 // with the same project once space is freed.
 func TestSave_RetriesAfterAFailurePartway(t *testing.T) {
 	p, tree := loadExample(t)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	require.NoError(t, RenameObject(p, findObject(p, "Ordering", "Order"), "Purchase"))
 	p.Glossary[0].Definition = "Changed."
 	p.Requirements[0].Title = "Changed."
 	p.Contexts[1].Description = "Changed."
 	written := 0
-	fsys.failWrite = func(name string) error {
+	fsys.FailWrite = func(name string) error {
 		if !strings.HasSuffix(name, ".tmp") {
 			return nil
 		}
@@ -463,11 +466,11 @@ func TestSave_RetriesAfterAFailurePartway(t *testing.T) {
 	assert.Equal(t, CodeWriteFailed, problemCode(t, err))
 	assert.Len(t, done.Files, 3)
 
-	fsys.failWrite = nil
+	fsys.FailWrite = nil
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err, "retry")
 	assert.NotEmpty(t, ch.Files)
-	assert.NotContains(t, fsys.paths(), "contexts/ordering/objects/order.yaml")
+	assert.NotContains(t, fsys.Paths(), "contexts/ordering/objects/order.yaml")
 
 	again, err := Load(fsys)
 	require.NoError(t, err)
@@ -480,7 +483,7 @@ func TestSave_RetriesAfterAFailurePartway(t *testing.T) {
 // Plan as a dry run, then Commit that same plan.
 func TestCommit_AppliesAPlanAndUpdatesTheProject(t *testing.T) {
 	p, tree := loadExample(t)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	p.Contexts[0].Objects = append(p.Contexts[0].Objects, &Object{Name: "Coupon", Kind: KindValueObject})
 	require.NoError(t, AssignIDs(p, testIDs()))
 	plan, err := Plan(p, fsys)
@@ -549,8 +552,8 @@ func TestSimulate_CaseAliasedDirectory(t *testing.T) {
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
-			fsys := newMemFS(moved)
-			fsys.caseless = true
+			fsys := modeltest.NewMemFS(moved)
+			fsys.Caseless = true
 			p, err := Load(fsys)
 			require.NoError(t, err)
 			c.change(t, p)

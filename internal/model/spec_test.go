@@ -5,6 +5,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -13,7 +14,7 @@ import (
 // in canonical form: change it with the CLI, then run task test.
 func TestSpec_IsValidAndCanonical(t *testing.T) {
 	tree := readTree(t, os.DirFS("../../spec"))
-	p, err := Load(newMemFS(tree))
+	p, err := Load(modeltest.NewMemFS(tree))
 	require.NoError(t, err)
 	assert.Equal(t, "dev.sandwichlabs.domainforge", p.Namespace)
 
@@ -23,7 +24,7 @@ func TestSpec_IsValidAndCanonical(t *testing.T) {
 		assert.Equal(t, CodeSchemaUnchecked, pr.Code, "%+v", pr)
 	}
 
-	ch, err := Plan(p, newMemFS(tree))
+	ch, err := Plan(p, modeltest.NewMemFS(tree))
 	require.NoError(t, err)
 	assert.True(t, ch.Empty(), "spec/ is not in canonical form; run domainforge fmt --project spec: %v", ops(ch))
 }
@@ -31,7 +32,7 @@ func TestSpec_IsValidAndCanonical(t *testing.T) {
 // Every term, context and object in spec/ says what it is, and so does
 // every field description written there: no empty or token text.
 func TestSpec_SaysWhatThingsAre(t *testing.T) {
-	p, err := Load(newMemFS(readTree(t, os.DirFS("../../spec"))))
+	p, err := Load(modeltest.NewMemFS(readTree(t, os.DirFS("../../spec"))))
 	require.NoError(t, err)
 	const least = 20
 	check := func(what, text string) {

@@ -8,6 +8,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 func codes(probs []contract.Problem) []string {
@@ -39,7 +40,7 @@ func TestResolve_HandRenameStillResolves(t *testing.T) {
 	_, tree := loadExample(t)
 	const path = "contexts/ordering/objects/customer.yaml"
 	tree[path] = strings.Replace(tree[path], "name: Customer\n", "name: Client\n", 1)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	p, err := Load(fsys)
 	require.NoError(t, err)
 
@@ -60,8 +61,8 @@ func TestResolve_HandRenameStillResolves(t *testing.T) {
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
 	assert.Equal(t, []string{"move contexts/ordering/objects/client.yaml <- " + path, "update contexts/ordering/objects/order.yaml"}, ops(ch))
-	assert.Contains(t, string(fsys.files["contexts/ordering/objects/order.yaml"]), "type: ref Client\n")
-	assert.Contains(t, string(fsys.files["contexts/ordering/objects/client.yaml"]), "uri: df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2\n")
+	assert.Contains(t, string(fsys.Files["contexts/ordering/objects/order.yaml"]), "type: ref Client\n")
+	assert.Contains(t, string(fsys.Files["contexts/ordering/objects/client.yaml"]), "uri: df://com.example.checkout/ordering/Client#01M7N59SS61J86K35R45YFVYD2\n")
 
 	p, err = Load(fsys)
 	require.NoError(t, err)
@@ -72,7 +73,7 @@ func TestResolve_HandRenameStillResolves(t *testing.T) {
 // plus RewriteStaleNames: references in other files follow, across contexts.
 func TestRename_MovesTheFileAndRewritesReferences(t *testing.T) {
 	p, tree := loadExample(t)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	order := findObject(p, "Ordering", "Order")
 	id := order.ID
 	order.Name = "Purchase"
@@ -83,14 +84,14 @@ func TestRename_MovesTheFileAndRewritesReferences(t *testing.T) {
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
 	assert.Contains(t, ops(ch), "move contexts/ordering/objects/purchase.yaml <- contexts/ordering/objects/order.yaml")
-	assert.Contains(t, string(fsys.files["contexts/ordering/objects/purchase.yaml"]), "uri: df://com.example.checkout/ordering/Purchase#"+id)
-	assert.Contains(t, string(fsys.files["contexts/payments/objects/payment.yaml"]), "type: ref Ordering.Purchase\n")
-	assert.Contains(t, string(fsys.files["contexts/ordering/objects/order-line.yaml"]), "aggregate: Purchase\n")
+	assert.Contains(t, string(fsys.Files["contexts/ordering/objects/purchase.yaml"]), "uri: df://com.example.checkout/ordering/Purchase#"+id)
+	assert.Contains(t, string(fsys.Files["contexts/payments/objects/payment.yaml"]), "type: ref Ordering.Purchase\n")
+	assert.Contains(t, string(fsys.Files["contexts/ordering/objects/order-line.yaml"]), "aggregate: Purchase\n")
 }
 
 func TestRename_ContextMovesItsDirectory(t *testing.T) {
 	p, tree := loadExample(t)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	p.Contexts[1].Name = "Billing"           // Payments
 	assert.Equal(t, 2, RewriteStaleNames(p)) // the relation, and the CapturePayment step's Payments.Payment
 	ch, err := Save(p, fsys, testIDs())
@@ -101,9 +102,9 @@ func TestRename_ContextMovesItsDirectory(t *testing.T) {
 		"update contexts/ordering/context.yaml",
 		"update contexts/ordering/flows/place-order.yaml",
 	}, ops(ch))
-	assert.False(t, fsys.dirs["contexts/payments"], "the emptied directory is removed")
-	assert.Contains(t, string(fsys.files["contexts/ordering/context.yaml"]), "  - to: Billing\n")
-	assert.Contains(t, string(fsys.files["contexts/billing/objects/payment.yaml"]), "uri: df://com.example.checkout/billing/Payment#")
+	assert.False(t, fsys.Dirs["contexts/payments"], "the emptied directory is removed")
+	assert.Contains(t, string(fsys.Files["contexts/ordering/context.yaml"]), "  - to: Billing\n")
+	assert.Contains(t, string(fsys.Files["contexts/billing/objects/payment.yaml"]), "uri: df://com.example.checkout/billing/Payment#")
 
 	p, err = Load(fsys)
 	require.NoError(t, err)
@@ -131,7 +132,7 @@ func TestResolve_CopiedFileGetsANewIdentity(t *testing.T) {
 	_, tree := loadExample(t)
 	tree["contexts/ordering/objects/refund.yaml"] = strings.Replace(
 		tree["contexts/ordering/objects/order-placed.yaml"], "name: OrderPlaced\n", "name: Refund\n", 1)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	p, err := Load(fsys)
 	require.NoError(t, err)
 	probs := Resolve(p).Problems()
@@ -169,7 +170,7 @@ func TestPlan_RefusesFilesThatWouldCollide(t *testing.T) {
 		t.Run(c.name, func(t *testing.T) {
 			p, tree := loadExample(t)
 			c.mut(p)
-			_, err := Plan(p, newMemFS(tree))
+			_, err := Plan(p, modeltest.NewMemFS(tree))
 			require.Error(t, err)
 			assert.Equal(t, contract.ExitInvalid, contract.ExitCode(err))
 			assert.Equal(t, c.code, contract.ProblemsOf(err)[0].Code)
@@ -184,7 +185,7 @@ func TestResolve_CopyNeverTakesTheOriginalsIdentity(t *testing.T) {
 	_, tree := loadExample(t)
 	tree["contexts/ordering/objects/invoice.yaml"] = strings.Replace(
 		tree["contexts/ordering/objects/order.yaml"], "name: Order\n", "name: Invoice\n", 1)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	p, err := Load(fsys)
 	require.NoError(t, err)
 	order, invoice := findObject(p, "Ordering", "Order"), findObject(p, "Ordering", "Invoice")
@@ -234,8 +235,8 @@ func TestSave_CaseInsensitiveDiskKeepsFilesWhoseNameOnlyChangesCase(t *testing.T
 		moved[strings.Replace(k, "contexts/ordering/", "contexts/Ordering/", 1)] = v
 	}
 	for _, caseless := range []bool{false, true} {
-		fsys := newMemFS(moved)
-		fsys.caseless = caseless
+		fsys := modeltest.NewMemFS(moved)
+		fsys.Caseless = caseless
 		p, err := Load(fsys)
 		require.NoError(t, err)
 		ch, err := Save(p, fsys, testIDs())
@@ -244,17 +245,17 @@ func TestSave_CaseInsensitiveDiskKeepsFilesWhoseNameOnlyChangesCase(t *testing.T
 			// contexts/ordering/… is contexts/Ordering/…: written in place
 			// (here, not at all: the bytes are equal), never removed.
 			assert.True(t, ch.Empty(), "%v", ops(ch))
-			assert.Contains(t, fsys.paths(), "contexts/Ordering/objects/order.yaml")
+			assert.Contains(t, fsys.Paths(), "contexts/Ordering/objects/order.yaml")
 		} else {
 			assert.Contains(t, ops(ch), "move contexts/ordering/objects/order.yaml <- contexts/Ordering/objects/order.yaml")
-			assert.Contains(t, fsys.paths(), "contexts/ordering/objects/order.yaml")
-			assert.False(t, fsys.dirs["contexts/Ordering"])
+			assert.Contains(t, fsys.Paths(), "contexts/ordering/objects/order.yaml")
+			assert.False(t, fsys.Dirs["contexts/Ordering"])
 		}
 		again, err := Load(fsys)
 		require.NoError(t, err, "caseless=%v", caseless)
 		require.Len(t, again.Contexts, 2)
 		assert.Len(t, again.Contexts[0].Objects, 10, "caseless=%v", caseless)
-		assert.Len(t, fsys.files, len(tree), "caseless=%v: %v", caseless, fsys.paths())
+		assert.Len(t, fsys.Files, len(tree), "caseless=%v: %v", caseless, fsys.Paths())
 
 		// A change inside the capitalised directory updates it in place.
 		again.Contexts[0].Description = "Orders."
@@ -278,7 +279,7 @@ func TestResolve_UndecidedCopyNamesBothFiles(t *testing.T) {
 	delete(tree, orderFile)
 	tree["contexts/ordering/objects/invoice.yaml"] = strings.Replace(src, "name: Order\n", "name: Invoice\n", 1)
 	tree["contexts/ordering/objects/purchase-order.yaml"] = strings.Replace(src, "name: Order\n", "name: PurchaseOrder\n", 1)
-	p, err := Load(newMemFS(tree))
+	p, err := Load(modeltest.NewMemFS(tree))
 	require.NoError(t, err)
 	var found bool
 	for _, pr := range Resolve(p).Problems() {
@@ -317,7 +318,7 @@ func TestResolve_DuplicateIDHintOffersTheOtherChoice(t *testing.T) {
 			for f, name := range tc.files {
 				tree[dir+f] = strings.Replace(src, "name: Order\n", "name: "+name+"\n", 1)
 			}
-			p, err := Load(newMemFS(tree))
+			p, err := Load(modeltest.NewMemFS(tree))
 			require.NoError(t, err)
 			var found bool
 			for _, pr := range Resolve(p).Problems() {

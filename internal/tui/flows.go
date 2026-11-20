@@ -21,7 +21,6 @@ package tui
 import (
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -858,6 +857,3 @@ func (m *Model) fwWait(msg tea.Msg) bool {
 	}
 	return false
 }
-
-// plainCount is n things, for the panels' right-hand counts.
-func plainCount(n int, what string) string { return strconv.Itoa(n) + " " + what + plural(n) }

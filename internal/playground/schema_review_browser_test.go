@@ -8,8 +8,6 @@ package playground
 // cause, a chain refused part way, db status failing, and held write keys.
 
 import (
-	"encoding/json"
-	"fmt"
 	"regexp"
 	"strings"
 	"testing"
@@ -19,73 +17,6 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
-
-// purchaseFields is each Purchase field's schema mapping, from export.
-func (b tab) purchaseFields() map[string]string {
-	b.t.Helper()
-	var env struct {
-		Data struct {
-			Contexts []struct {
-				Name    string `json:"name"`
-				Objects []struct {
-					Name   string `json:"name"`
-					Fields []struct {
-						Name   string `json:"name"`
-						Schema string `json:"schema"`
-					} `json:"fields"`
-				} `json:"objects"`
-			} `json:"contexts"`
-		} `json:"data"`
-	}
-	raw := eval[string](b, `dfPage.send("run", {argv: ["export", "--json"]}).then(r => r.stdout)`)
-	require.NoError(b.t, json.Unmarshal([]byte(raw), &env), raw)
-	out := map[string]string{}
-	for _, c := range env.Data.Contexts {
-		for _, o := range c.Objects {
-			if c.Name == "Ordering" && o.Name == "Purchase" {
-				for _, f := range o.Fields {
-					out[f.Name] = f.Schema
-				}
-			}
-		}
-	}
-	return out
-}
-
-// rewrite replaces the worker's run replies whose argv (joined by spaces)
-// equals line with a failed envelope (exit 1, nothing written).
-func (b tab) rewrite(line, code, message string) {
-	b.t.Helper()
-	env, _ := json.Marshal(map[string]any{"ok": false, "data": nil, "next": []string{},
-		"problems": []map[string]string{{"code": code, "severity": "error", "message": message}}})
-	eval[bool](b, fmt.Sprintf(`(() => {
-		const br = dfPage.bridge;
-		const orig = br.worker.onmessage;
-		window.__unrewrite = () => { br.worker.onmessage = orig; };
-		br.worker.onmessage = (e) => {
-			const d = e.data;
-			if (d && d.id !== undefined && Array.isArray(d.argv) && d.argv.join(" ") === %q) {
-				return orig({data: Object.assign({}, d, {exit: 1, stdout: %q, stderr: "", wrote: false, inproc: undefined})});
-			}
-			orig(e);
-		};
-		return true;
-	})()`, line, string(env)+"\n"))
-}
-
-// releaseWhere delivers the held replies a JS predicate on the reply's
-// data accepts (the rest stay held, and holding goes on); it returns how
-// many it delivered.
-func (b tab) releaseWhere(pred string) int {
-	b.t.Helper()
-	return eval[int](b, `(() => {
-		const keep = [];
-		let n = 0;
-		for (const e of window.__held) { if ((`+pred+`)(e.data)) { window.__orig(e); n++; } else keep.push(e); }
-		window.__held = keep;
-		return n;
-	})()`)
-}
 
 // Two fields shared a fragment (a hand-copied meta URI): the first map of
 // the chain gives the copy its own, and the second must still map the

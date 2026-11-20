@@ -4,6 +4,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 	"go.yaml.in/yaml/v3"
@@ -23,7 +24,7 @@ db:
   auto_pull: false
 # Foot comment.
 `
-	fsys := newMemFS(map[string]string{ProjectFile: before})
+	fsys := modeltest.NewMemFS(map[string]string{ProjectFile: before})
 	p, err := Load(fsys)
 	require.NoError(t, err)
 	p.Name = "Shop Floor"
@@ -43,12 +44,12 @@ db:
   auto_pull: false
 # Foot comment.
 `
-	assert.Equal(t, want, string(fsys.files[ProjectFile]))
+	assert.Equal(t, want, string(fsys.Files[ProjectFile]))
 
 	// Unchanged project and meta: the file is not touched, odd spacing and
 	// all.
 	const spaced = "project:\n    name: Shop\n    namespace: com.example.shop\n\n\nmeta:\n    uri: df://com.example.shop#01M7N59SS6VRP4VDZM64HVR4P1\n\noffline: true\n"
-	fsys = newMemFS(map[string]string{ProjectFile: spaced})
+	fsys = modeltest.NewMemFS(map[string]string{ProjectFile: spaced})
 	p, err = Load(fsys)
 	require.NoError(t, err)
 	ch, err := Save(p, fsys, testIDs())
@@ -56,7 +57,7 @@ db:
 	for _, c := range ch.Files {
 		assert.NotEqual(t, ProjectFile, c.Path)
 	}
-	assert.Equal(t, spaced, string(fsys.files[ProjectFile]))
+	assert.Equal(t, spaced, string(fsys.Files[ProjectFile]))
 }
 
 func TestRenderProjectFile_CreatesAndUpdates(t *testing.T) {
@@ -269,7 +270,7 @@ func TestRenderProjectFile_GenCRLFAndBOM(t *testing.T) {
 		assert.Contains(t, string(got), "# ns")
 		assert.Contains(t, string(got), "# end")
 		assert.Equal(t, map[string]string{"version": "3.1.1"}, readGen(t, got)["openapi"].Settings)
-		fsys := newMemFS(map[string]string{ProjectFile: string(got)})
+		fsys := modeltest.NewMemFS(map[string]string{ProjectFile: string(got)})
 		_, err = Load(fsys)
 		require.NoError(t, err)
 	}
@@ -288,7 +289,7 @@ func FuzzRenderProjectFileGen(f *testing.F) {
 		if err != nil || len(doc.Content) == 0 {
 			return
 		}
-		if _, err := Load(newMemFS(map[string]string{ProjectFile: cur})); err != nil {
+		if _, err := Load(modeltest.NewMemFS(map[string]string{ProjectFile: cur})); err != nil {
 			return
 		}
 		p := &Project{Name: "Shop", Namespace: "com.example.shop", ID: "01M7N59SS6VRP4VDZM64HVR4P1"}
@@ -301,7 +302,7 @@ func FuzzRenderProjectFileGen(f *testing.F) {
 		if err != nil {
 			return // a refusal (an anchor this change would drop) is fine
 		}
-		q, err := Load(newMemFS(map[string]string{ProjectFile: string(got)}))
+		q, err := Load(modeltest.NewMemFS(map[string]string{ProjectFile: string(got)}))
 		if err != nil {
 			t.Fatalf("the result does not load: %v\n%s", err, got)
 		}

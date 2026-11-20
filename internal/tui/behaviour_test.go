@@ -366,20 +366,6 @@ func TestCopyReferenceAndLaterKeys(t *testing.T) {
 	assert.True(t, h.quit)
 }
 
-func TestProblemsOverlayListsTheFailure(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	h.selectObject("Ordering", "Order")
-	h.press("r", "ctrl+u")
-	h.typ("Customer") // taken
-	h.press("enter")
-	require.NotNil(t, h.m.form)
-	h.press("esc", "!")
-	f := h.frame()
-	assert.Contains(t, f, "The last command failed")
-	h.press("esc")
-	assert.Equal(t, overlayNone, h.m.overlay)
-}
-
 func TestMouseFocusesAPanel(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	h.frame()

@@ -15,11 +15,12 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 func storeDeps(t *testing.T, dir string) Deps {
 	t.Helper()
-	f := openRoot(t, dir)
+	f := modeltest.OpenRoot(t, dir)
 	return Deps{Files: func() (Files, error) { return f, nil }}
 }
 

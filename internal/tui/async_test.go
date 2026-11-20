@@ -340,39 +340,6 @@ func addTerm(t *testing.T, h *harness, name string) {
 	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(b), "terms:\n", "terms:\n  - name: "+name+"\n", 1)), 0o644))
 }
 
-// The problems overlay: enter goes to the element, . applies a fix.
-func TestProblems_JumpAndQuickFix(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	h.press("2", "n")
-	h.typ("Basket")
-	h.press("enter", "right", "enter", "tab", "enter") // an entity with no aggregate
-	h.press("!")
-	ps := h.m.problemList()
-	i := -1
-	for j, p := range ps {
-		if p.Code == "ddd.entity_without_aggregate" {
-			i = j
-		}
-	}
-	require.GreaterOrEqual(t, i, 0)
-	for range i {
-		h.press("j")
-	}
-	h.press("enter")
-	assert.Equal(t, overlayNone, h.m.overlay)
-	assert.Equal(t, focusMain, h.m.focus)
-	_, o := h.m.selObject()
-	assert.Equal(t, "Basket", o.Name)
-
-	h.press("!")
-	for range i {
-		h.press("j")
-	}
-	h.press(".") // Ordering has two aggregates: the edit form opens
-	require.NotNil(t, h.m.form)
-	assert.Equal(t, "Edit Ordering.Basket", h.m.form.title)
-}
-
 // Clicking the header's counts opens the problems.
 func TestHeaderCountsOpenProblems(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)

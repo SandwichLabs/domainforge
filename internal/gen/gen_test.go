@@ -3,7 +3,6 @@ package gen
 import (
 	"encoding/json"
 	"flag"
-	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
@@ -12,6 +11,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 var update = flag.Bool("update", false, "rewrite examples/checkout/gen")
@@ -34,52 +34,13 @@ func generate(t *testing.T, p *model.Project, ov map[string]Override) *Output {
 	return out
 }
 
-// dirFS is a model.FS on a directory, for the tests.
-type dirFS struct {
-	fs.FS
-	dir string
-}
-
-func newDirFS(dir string) dirFS { return dirFS{os.DirFS(dir), dir} }
-
-func (d dirFS) ReadFile(name string) ([]byte, error) { return fs.ReadFile(d.FS, name) }
-
-func (d dirFS) WriteFile(name string, data []byte) error {
-	p := filepath.Join(d.dir, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	return os.WriteFile(p, data, 0o644)
-}
-func (d dirFS) WriteNew(name string, data []byte) error {
-	p := filepath.Join(d.dir, filepath.FromSlash(name))
-	if err := os.MkdirAll(filepath.Dir(p), 0o755); err != nil {
-		return err
-	}
-	f, err := os.OpenFile(p, os.O_WRONLY|os.O_CREATE|os.O_EXCL, 0o644)
-	if err != nil {
-		return err
-	}
-	_, err = f.Write(data)
-	if cerr := f.Close(); err == nil {
-		err = cerr
-	}
-	return err
-}
-func (d dirFS) Rename(o, n string) error {
-	return os.Rename(filepath.Join(d.dir, filepath.FromSlash(o)), filepath.Join(d.dir, filepath.FromSlash(n)))
-}
-func (d dirFS) Remove(name string) error {
-	return os.Remove(filepath.Join(d.dir, filepath.FromSlash(name)))
-}
-
 // The checkout example's generated files are committed in
 // examples/checkout/gen: generating again changes nothing, byte for byte
 // (go test ./internal/gen -update rewrites them).
 func TestExample_GeneratedFilesAreCurrent(t *testing.T) {
 	p := loadExample(t)
 	out := generate(t, p, nil)
-	fsys := newDirFS(exampleDir)
+	fsys := modeltest.NewDirFS(exampleDir)
 	pl, err := PlanRun(fsys, p, out, TargetNames())
 	require.NoError(t, err)
 	if *update {
@@ -106,7 +67,7 @@ func TestPlan_Ownership(t *testing.T) {
 	p := loadExample(t)
 	out := generate(t, p, nil)
 	dir := t.TempDir()
-	fsys := newDirFS(dir)
+	fsys := modeltest.NewDirFS(dir)
 	pl, err := PlanRun(fsys, p, out, TargetNames())
 	require.NoError(t, err)
 	assert.False(t, pl.NeedsConfirmation())
@@ -171,7 +132,7 @@ func TestPlan_DistrustsTheManifest(t *testing.T) {
 	p := loadExample(t)
 	out := generate(t, p, nil)
 	dir := t.TempDir()
-	fsys := newDirFS(dir)
+	fsys := modeltest.NewDirFS(dir)
 	pl, err := PlanRun(fsys, p, out, TargetNames())
 	require.NoError(t, err)
 	require.NoError(t, Apply(fsys, pl))
@@ -200,7 +161,7 @@ func TestPlan_DistrustsTheManifest(t *testing.T) {
 			assert.NotEqual(t, StatusRemoved, f.Status, "%s: %s", bad.Path, f.Path)
 		}
 		// Restore a good manifest for the next case.
-		pl, err = PlanRun(newDirFS(t.TempDir()), p, out, TargetNames())
+		pl, err = PlanRun(modeltest.NewDirFS(t.TempDir()), p, out, TargetNames())
 		require.NoError(t, err)
 		require.NoError(t, fsys.WriteFile(ManifestFile, pl.Files[len(pl.Files)-1].New))
 	}

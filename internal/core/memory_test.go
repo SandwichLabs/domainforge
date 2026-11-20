@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 )
@@ -84,7 +85,7 @@ func TestApply_LargeDocumentPeakHeapIsNearValidate(t *testing.T) {
 		t.Skip("applies a 1 MB document")
 	}
 	dir := t.TempDir()
-	files := openRoot(t, dir)
+	files := modeltest.OpenRoot(t, dir)
 	d := Deps{Files: func() (Files, error) { return files, nil }}
 	ctx := context.Background()
 	_, err := Init().Run(ctx, d, InitIn{Name: "Big"})

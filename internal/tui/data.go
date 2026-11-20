@@ -552,3 +552,42 @@ func (m *Model) gitCmd() tea.Cmd {
 		return gitMsg{epoch: epoch, info: info, ok: ok}
 	}
 }
+
+// schemaMsg handles a read's result and the search debounce's tick.
+func (m *Model) schemaMsg(msg tea.Msg) tea.Cmd {
+	switch msg := msg.(type) {
+	case readMsg:
+		m.reading = max(m.reading-1, 0)
+		return msg.apply(m)
+	case searchTickMsg:
+		if msg.seq == m.sch.seq {
+			return tea.Batch(m.startSearch(), m.replay())
+		}
+	}
+	return nil
+}
+
+// wants starts the reads the workspace on screen needs and does not have:
+// Generate's targets, dry run, history and traces, Domain's Trace tab. It
+// runs after every message, so each read has a busy flag.
+func (m *Model) wants() tea.Cmd {
+	if m.ws == wsProjects {
+		return m.pjWants() // with or without a project open
+	}
+	if m.snap.state != stateReady {
+		return nil
+	}
+	switch m.ws {
+	case wsGenerate:
+		return m.genWants()
+	case wsFlows:
+		return m.fwWants()
+	case wsRules:
+		return m.rwWants()
+	case wsDomain:
+		// A jump (trace, Lint, the palette) selects without loading the
+		// detail; detailCmd is a no-op when it is loaded or on its way.
+		return tea.Batch(m.detailCmd(m.selKey()), m.traceWants())
+	}
+	return nil
+}

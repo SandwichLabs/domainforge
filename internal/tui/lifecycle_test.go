@@ -487,3 +487,21 @@ func TestLifecycle_CreateRowFollowsCoreRule(t *testing.T) {
 		assert.Equal(t, before, h.lastLog(), "nothing ran: %s", typed)
 	}
 }
+
+// Domain's Lifecycle tab keeps the transition's row above its guard form.
+func TestLifecycle_GuardFormNamesTheTransition(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	orderFields(h)
+	toLifecycle(h)
+	for range 20 {
+		if h.m.lcSel == "t:lifecycle/Placed:PaymentReceived:Paid" {
+			break
+		}
+		h.press("j")
+	}
+	h.press("c")
+	require.NotNil(t, h.m.form)
+	f := h.frame()
+	assert.Contains(t, f, "Placed → Paid  on PaymentReceived")
+	assert.Contains(t, f, "λ if")
+}

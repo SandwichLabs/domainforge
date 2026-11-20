@@ -7,11 +7,12 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 // A project written by hand, with no meta: at all.
-func handWritten() *memFS {
-	return newMemFS(map[string]string{
+func handWritten() *modeltest.MemFS {
+	return modeltest.NewMemFS(map[string]string{
 		ProjectFile:                      minimalProject,
 		"contexts/ordering/context.yaml": "name: Ordering\n",
 		"contexts/ordering/objects/order.yaml": "name: Order\nkind: aggregate\nfields:\n" +
@@ -43,8 +44,8 @@ func TestRenameObject_WithoutMetaAndInMemory(t *testing.T) {
 
 	_, err = Save(p, fsys, testIDs())
 	require.NoError(t, err)
-	assert.NotContains(t, fsys.paths(), "contexts/ordering/objects/order.yaml")
-	assert.Contains(t, fsys.paths(), "contexts/ordering/objects/purchase.yaml")
+	assert.NotContains(t, fsys.Paths(), "contexts/ordering/objects/order.yaml")
+	assert.Contains(t, fsys.Paths(), "contexts/ordering/objects/purchase.yaml")
 }
 
 func TestRenameContext_RewritesQualifiedReferencesAndRelations(t *testing.T) {

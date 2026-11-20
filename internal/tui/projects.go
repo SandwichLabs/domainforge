@@ -1067,14 +1067,6 @@ func (m *Model) deleteFiles(e core.ProjectInfo, st *deleteState, typed string) t
 		}})
 }
 
-// plurals is one or many by n.
-func plurals(n int, one, many string) string {
-	if n == 1 {
-		return one
-	}
-	return many
-}
-
 // ago is how long before now t was, in a few characters.
 func ago(now time.Time, rfc string) string {
 	t, err := time.Parse(time.RFC3339, rfc)

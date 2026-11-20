@@ -813,38 +813,3 @@ func (m *Model) projectsCommands() []palCmd {
 	add("Remove "+name+" from the list", "x", cliLineAt("project.forget", core.ProjectRegIn{Dir: dir}, ""))
 	return out
 }
-
-// aimedKey is a palette command's key that acts on a value shown in its
-// label (space in Generate flips one): dispatched only while what it
-// aims at is still as the label said (spaceAim).
-type aimedKey struct {
-	k          tea.KeyPressMsg
-	aim, label string
-}
-
-// spaceAim is what space in Generate acts on now: the Settings row under
-// the cursor with its value, or [1]'s target with its enabled state; ""
-// when neither.
-func (m *Model) spaceAim() string {
-	if m.inSettings() {
-		if t, rows, i := m.setCur(); t != nil {
-			return t.Name + "." + rows[i].id + "=" + rows[i].value
-		}
-		return ""
-	}
-	if m.gw.focus == gTargets {
-		if name, on := m.genTargetName(); name != "" {
-			return name + ".enabled=" + strconv.FormatBool(on)
-		}
-	}
-	return ""
-}
-
-// replayAimed dispatches an aimedKey, or says why not: what it aimed at
-// changed since the palette showed it.
-func (m *Model) replayAimed(a aimedKey) tea.Cmd {
-	if m.ws == wsGenerate && m.mode() == modeNormal && m.spaceAim() != a.aim {
-		return m.say("Not done: " + a.label + " " + m.g.dash + " the value changed since the palette showed it")
-	}
-	return m.altKey(a.k)
-}

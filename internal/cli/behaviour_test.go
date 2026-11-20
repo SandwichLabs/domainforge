@@ -215,3 +215,87 @@ func TestBehaviour_References(t *testing.T) {
 	assert.Contains(t, show("flow", "show", "PlaceOrder"), `"command": "TakePayment"`)
 	assert.Contains(t, show("machine", "list"), "Ordering.Order#fulfilment")
 }
+
+// Renaming a field lists every expression that may read it: in objects
+// that embed its object, and guards of transitions its object fires.
+func TestRename_ListsExpressionReadersEverywhere(t *testing.T) {
+	p := example(t)
+	also := func(args ...string) []string {
+		var out core.EditOut
+		require.NoError(t, json.Unmarshal(p.ok(t, args...).Data, &out))
+		return out.Also
+	}
+	assert.Equal(t, []string{"rule R-001", "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"},
+		also("rename", "Ordering.Money.amount", "value", "--dry-run"))
+	assert.Equal(t, []string{"transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"},
+		also("rename", "Ordering.PaymentReceived.amount", "paid", "--dry-run"))
+	// A state's rename lists its transitions under their new names, and
+	// removing the status field lists the machine bound to it.
+	assert.Contains(t, also("rename", "Ordering.Order#lifecycle/Placed", "Submitted", "--dry-run"),
+		"transition Ordering.Order#lifecycle/Draft:OrderPlaced:Submitted")
+	assert.Contains(t, also("rm", "Ordering.Order.status", "--dry-run"), "machine Ordering.Order#lifecycle")
+}
+
+// The same event spelt Ordering.PaymentReceived is the transition already
+// there, not a second one.
+func TestTransition_OwnContextEventIsCanonical(t *testing.T) {
+	p := example(t)
+	r := p.run("machine", "transition", "add", "machine:Ordering.Order", "Placed", "Paid", "--event", "Ordering.PaymentReceived", "--json")
+	assert.Equal(t, contract.ExitConflict, r.code, r.stdout)
+	assert.Contains(t, envelope(t, r).Problems[0].Message, "Placed:PaymentReceived:Paid already exists")
+}
+
+func TestReviewNits(t *testing.T) {
+	p := example(t)
+	// Simulate tells an unknown event from one no transition takes.
+	var sim struct {
+		Steps []struct{ Outcome, Note string }
+	}
+	require.NoError(t, json.Unmarshal(p.ok(t, "machine", "simulate", "Ordering.Order", "--event", "Nope", "--event", "OrderShipped").Data, &sim))
+	assert.Equal(t, "unknown", sim.Steps[0].Outcome)
+	assert.Equal(t, "rejected", sim.Steps[1].Outcome)
+	// An ad-hoc expression that cannot be evaluated is not a pass.
+	r := p.run("rule", "test", "Ordering.Order", "--expression", "total.amount > 0.0", "--payload", "{}", "--json")
+	assert.Equal(t, contract.ExitInvalid, r.code)
+	assert.Contains(t, envelope(t, r).Problems[0].Message, "could not be evaluated")
+	// Unknown payload keys are warned about.
+	env := p.ok(t, "rule", "test", "Ordering.Order", "--expression", "true", "--payload", `{"totl": 1, "total": {"amont": 1}}`)
+	require.Len(t, env.Problems, 1)
+	assert.Equal(t, "model.unknown_payload_key", env.Problems[0].Code)
+	assert.Contains(t, env.Problems[0].Message, "payload.total.amont, payload.totl")
+	// A fractional bound on an integer is refused.
+	r = p.run("object", "field", "edit", "Ordering.OrderLine.quantity", "--min", "1.5", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code)
+	// Too many events, or too large a payload, is model.too_large.
+	args := []string{"machine", "simulate", "Ordering.Order", "--json"}
+	for range 1001 {
+		args = append(args, "--event", "OrderPlaced")
+	}
+	r = p.run(args...)
+	assert.Equal(t, contract.ExitUsage, r.code)
+	assert.Equal(t, "model.too_large", envelope(t, r).Problems[0].Code)
+	r = p.run("rule", "test", "R-001", "--payload", `{"x": "`+strings.Repeat("a", 70_000)+`"}`, "--json")
+	assert.Equal(t, "model.too_large", envelope(t, r).Problems[0].Code)
+}
+
+// The case and failure commands change one case or failure at a time.
+func TestCaseAndFailureCommands(t *testing.T) {
+	p := example(t)
+	p.ok(t, "rule", "case", "edit", "R-001", "total too low", "--name", "short total", "--expect", "fail")
+	r := p.run("rule", "case", "rm", "R-001", "short total", "--json")
+	assert.Equal(t, contract.ExitUsage, r.code, "a removal needs yes")
+	p.ok(t, "rule", "case", "rm", "R-001", "short total", "--yes")
+	var rule core.RuleShowOut
+	require.NoError(t, json.Unmarshal(p.ok(t, "rule", "show", "R-001").Data, &rule))
+	assert.Len(t, rule.Cases, 1)
+	r = p.run("rule", "case", "rm", "R-001", "7", "--yes", "--json")
+	assert.Equal(t, contract.ExitNotFound, r.code)
+
+	p.ok(t, "flow", "step", "edit", "Ordering.PlaceOrder/PlaceOrder", "--actor", "Shopper", "--policy", "")
+	p.ok(t, "flow", "failure", "rm", "Ordering.PlaceOrder/CapturePayment", "1", "--yes")
+	var flow core.FlowShowOut
+	require.NoError(t, json.Unmarshal(p.ok(t, "flow", "show", "PlaceOrder").Data, &flow))
+	assert.Equal(t, "Shopper", flow.Steps[0].Actor)
+	assert.Empty(t, flow.Steps[0].Policy)
+	assert.Empty(t, flow.Steps[1].Failures)
+}

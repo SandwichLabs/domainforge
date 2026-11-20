@@ -15,6 +15,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 const exampleDir = "../../examples/checkout"
@@ -55,7 +56,7 @@ func readTree(t *testing.T, fsys fs.FS) map[string]string {
 func loadExample(t *testing.T) (*Project, map[string]string) {
 	t.Helper()
 	tree := readTree(t, os.DirFS(exampleDir))
-	p, err := Load(newMemFS(tree))
+	p, err := Load(modeltest.NewMemFS(tree))
 	require.NoError(t, err)
 	return p, tree
 }
@@ -75,18 +76,18 @@ func TestExample_ValidatesWithoutErrors(t *testing.T) {
 func TestExample_RoundTripsByteForByte(t *testing.T) {
 	p, tree := loadExample(t)
 
-	ch, err := Plan(p, newMemFS(tree))
+	ch, err := Plan(p, modeltest.NewMemFS(tree))
 	require.NoError(t, err)
 	assert.True(t, ch.Empty(), "unchanged project should write nothing: %+v", ch)
 
 	p, _ = loadExample(t)
 	p.Detach()
-	empty := newMemFS(nil)
+	empty := modeltest.NewMemFS(nil)
 	_, err = Save(p, empty, testIDs())
 	require.NoError(t, err)
 	got := map[string]string{}
-	for _, k := range empty.paths() {
-		got[k] = string(empty.files[k])
+	for _, k := range empty.Paths() {
+		got[k] = string(empty.Files[k])
 	}
 	assert.Equal(t, tree, got)
 }
@@ -94,7 +95,7 @@ func TestExample_RoundTripsByteForByte(t *testing.T) {
 // A project written without meta gets identities on the first Save; a second
 // Load and Save changes nothing.
 func TestSave_MintsIdentityOnceThenIsStable(t *testing.T) {
-	fsys := newMemFS(map[string]string{
+	fsys := modeltest.NewMemFS(map[string]string{
 		"domainforge.yaml":              "project:\n  name: Shop\n  namespace: com.example.shop\n",
 		"contexts/sales/context.yaml":   "name: Sales\n",
 		"contexts/sales/objects/x.yaml": "name: Cart\nkind: aggregate\nfields:\n  - {name: id, type: uuid, identity: true}\n  - {name: lines, type: list CartLine}\n",
@@ -115,7 +116,7 @@ func TestSave_MintsIdentityOnceThenIsStable(t *testing.T) {
 	assert.Equal(t, []string{
 		"contexts/sales/context.yaml", "contexts/sales/objects/cart-line.yaml", "contexts/sales/objects/cart.yaml",
 		"domainforge.yaml", "glossary.yaml", "requirements.yaml",
-	}, fsys.paths())
+	}, fsys.Paths())
 	assert.True(t, IsULID(p.Contexts[0].Objects[0].ID))
 	assert.Equal(t, "df://com.example.shop/sales/Cart#"+p.Contexts[0].Objects[0].ID, p.Contexts[0].Objects[0].URI)
 
