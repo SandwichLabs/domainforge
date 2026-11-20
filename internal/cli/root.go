@@ -130,8 +130,10 @@ type app struct {
 	deps core.Deps
 	// closeSeams closes the seams setup built into deps (nil before).
 	closeSeams func() error
-	stdout     io.Writer
-	stderr     io.Writer
+	// yesFlags confirm the operation runOp runs (confirmFlags).
+	yesFlags string
+	stdout   io.Writer
+	stderr   io.Writer
 
 	// global flags that are not config keys
 	configFile string

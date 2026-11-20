@@ -497,7 +497,13 @@ func eventRef(p *model.Project, c *model.Context, o *model.Object, ev string, cr
 func eventIn(p *model.Project, c *model.Context, lookup func(*model.Resolution, string) *model.Object, ev string, create bool) (string, *model.Object, error) {
 	ev = model.CanonicalEvent(c, strings.TrimSpace(ev))
 	r := model.Resolve(p)
-	must, err := CheckEventName(ev, c.Name, func(n string) bool { return r.ContextNamed(n) != nil }, eventKind(r, lookup), create)
+	kindOf := func(name string) (string, bool) {
+		if e := lookup(r, name); e != nil {
+			return e.Kind, true
+		}
+		return "", false
+	}
+	must, err := CheckEventName(ev, c.Name, func(n string) bool { return r.ContextNamed(n) != nil }, kindOf, create)
 	if err != nil || !must {
 		return ev, nil, err
 	}
@@ -506,59 +512,40 @@ func eventIn(p *model.Project, c *model.Context, lookup func(*model.Resolution, 
 	return ev, made, nil
 }
 
-// eventKind is CheckEventName's kindOf over a resolution.
-func eventKind(r *model.Resolution, lookup func(*model.Resolution, string) *model.Object) func(string) (string, bool) {
-	return func(name string) (string, bool) {
-		if e := lookup(r, name); e != nil {
-			return e.Kind, true
-		}
-		return "", false
-	}
-}
-
-// applyEvents checks the event references an apply document wrote or
-// changed (model.ApplyResult.Events) with CheckEventName, the edit
-// commands' rule, against one resolution of the merged model: a name that
-// is not an event name (machine.bad_event), a context that does not exist
-// or a qualified name that names nothing (machine.unknown_event), an
-// object that is not an event (machine.not_an_event). Each refusal is
-// reported at its document line and the apply is refused (exit 2 when one
-// is machine.bad_event, as the edit commands, else 1). Unlike the edit
-// commands, a bare name that names nothing is neither created nor refused,
-// for transitions and flows alike: rm never rewrites references, so an
-// export of a project the edit commands left that way must apply back
-// unchanged (validate reports it). References the document does not write
-// or change are validate's too.
-func applyEvents(p *model.Project, res model.ApplyResult) error {
-	if len(res.Events) == 0 {
-		return nil
-	}
-	r := model.Resolve(p)
-	exists := func(n string) bool { return r.ContextNamed(n) != nil }
+// applyEvents refuses the event names an apply document wrote or changed
+// (model.ApplyResult.Events) that no command can write: neither an
+// identifier nor Context.Event (machine.bad_event, exit 2), each at its
+// document line. Everything else CheckEventName refuses (an unknown
+// context or event, an object that is not an event) is a dangling
+// reference like any other here: rm never rewrites references and object
+// edit --kind changes what they name, so the commands write such states,
+// and an export must apply back (states the commands can write
+// round-trip). validate reports them, and the apply goes ahead.
+func applyEvents(res model.ApplyResult) error {
 	var probs []contract.Problem
-	exit := contract.ExitInvalid
 	for _, u := range res.Events {
-		var lookup func(*model.Resolution, string) *model.Object
-		if u.Transition != nil {
-			obj := u.Object
-			lookup = func(r *model.Resolution, n string) *model.Object { return r.Object(obj, n) }
-		} else {
-			f := u.Flow
-			lookup = func(r *model.Resolution, n string) *model.Object { return r.FlowObject(f, n) }
-		}
-		ev := model.CanonicalEvent(u.Context, strings.TrimSpace(u.Event))
-		if _, err := CheckEventName(ev, u.Context.Name, exists, eventKind(r, lookup), true); err != nil {
+		if err := checkEventSyntax(strings.TrimSpace(u.Event)); err != nil {
 			for _, pr := range contract.ProblemsOf(err) {
 				pr.Location = u.Location
 				probs = append(probs, pr)
 			}
-			if contract.ExitCode(err) == contract.ExitUsage {
-				exit = contract.ExitUsage
-			}
 		}
 	}
 	if len(probs) > 0 {
-		return &contract.Error{Exit: exit, Problems: probs}
+		return &contract.Error{Exit: contract.ExitUsage, Problems: probs}
+	}
+	return nil
+}
+
+// checkEventSyntax is CheckEventName's first rule: an identifier
+// (PaymentReceived) or Context.Event, else machine.bad_event.
+func checkEventSyntax(ev string) error {
+	ctx, name, qualified := strings.Cut(ev, ".")
+	if !qualified {
+		name = ev
+	}
+	if !model.IsIdentifier(name) || (qualified && !model.IsIdentifier(ctx)) {
+		return usage(CodeBadEvent, fmt.Sprintf("%q is not an event name: give an identifier (PaymentReceived) or Context.Event", ev), "")
 	}
 	return nil
 }
@@ -570,12 +557,12 @@ func applyEvents(p *model.Project, res model.ApplyResult) error {
 // resolves to (as the transition reads it) and whether a bare new name
 // would be created. It reports whether the event must be created.
 func CheckEventName(ev, home string, contextExists func(string) bool, kindOf func(string) (string, bool), create bool) (bool, error) {
+	if err := checkEventSyntax(ev); err != nil {
+		return false, err
+	}
 	ctx, name, qualified := strings.Cut(ev, ".")
 	if !qualified {
 		ctx, name = home, ev
-	}
-	if !model.IsIdentifier(name) || (qualified && !model.IsIdentifier(ctx)) {
-		return false, usage(CodeBadEvent, fmt.Sprintf("%q is not an event name: give an identifier (PaymentReceived) or Context.Event", ev), "")
 	}
 	if qualified && !contextExists(ctx) {
 		return false, contract.Fail(contract.ExitInvalid, model.CodeUnknownEvent, fmt.Sprintf("there is no context %s for the event %s", ctx, ev), "domainforge context list")

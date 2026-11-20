@@ -5,7 +5,7 @@
 // (session.js): the snapshot, the undo stack, the write gate and the busy
 // rule of the open project.
 import { Bridge } from "./bridge.js";
-import { createSession } from "./session.js";
+import { createSession, quote } from "./session.js";
 import { createDomain } from "./domain.js";
 import { createSchema } from "./schema.js";
 import { createGenerate } from "./generate.js";
@@ -266,12 +266,6 @@ function goBack() {
   return true;
 }
 
-// quote is cliform.Quote: one shell word, single-quoted when it needs to
-// be. Only for prefilling the command bar; Go splits what is run.
-function quote(s) {
-  if (s !== "" && !s.startsWith("=") && /^[A-Za-z0-9\-_./:,=@+%]+$/.test(s)) return s;
-  return "'" + s.replaceAll("'", "'\\''") + "'";
-}
 
 const session = createSession({ bridge, page, say, setLast, log, setCounts });
 page.session = session;
@@ -805,6 +799,10 @@ function dispatch(ev) {
       switchTo("generate");
       generate.focus();
     } else if (ev.key === "l") switchTo("command");
+    else if (ev.key === "c") {
+      say("The output is the Log workspace now: g l");
+      session.toast("The output is the Log workspace now: g l");
+    }
     else if (ev.key !== "Escape") say("g " + ev.key + ": that workspace arrives in a later slice");
     return true;
   }

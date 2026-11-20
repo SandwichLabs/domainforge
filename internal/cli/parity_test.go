@@ -144,7 +144,7 @@ func TestParity_ProjectOperations(t *testing.T) {
 	const refund = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
 	const lifecycle = "contexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        machines:\n          - name: lifecycle\n            transitions:\n"
 	const newEvent = lifecycle + "              - {from: Paid, to: Refunded, event: RefundIssued}\n"
-	const badEvent = newEvent + "              - {from: Paid, to: Cancelled, event: Customer}\n"
+	const badEvent = newEvent + "              - {from: Paid, to: Cancelled, event: Customer}\n              - {from: Paid, to: Cancelled, event: \"x y\"}\n"
 	empty := func(t *testing.T) string { return t.TempDir() }
 	missing := func(t *testing.T) string { return filepath.Join(t.TempDir(), "new", "project") }
 	initialised := func(t *testing.T) string {

@@ -29,6 +29,10 @@ func TestBrowser_LogTabAndBarKey(t *testing.T) {
 		eval[bool](one, `(() => { document.activeElement.blur(); return true })()`)
 	}
 	bar("domain")
+	// The old key says where the workspace went.
+	one.keys("g", "c")
+	assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`))
+	assert.Contains(t, one.state().Toast, "g l")
 	one.schemaWS()
 	bar("schema")
 	one.generateWS()

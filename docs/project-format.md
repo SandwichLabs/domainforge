@@ -600,10 +600,10 @@ event instead.
 - exactly one initial state (`machine.no_initial`, `machine.multiple_initial`: errors);
 - every transition names states of the machine (`machine.unknown_state`:
   error) and an event object (`machine.unknown_event`: error;
-  `machine.not_an_event`: warning; the edit commands and `apply` refuse
-  both, and a name that is not an identifier or `Context.Event`, before
-  writing: docs/contract.md, Machines, rules, flows, and apply and export
-  above; `validate` reports hand-written files);
+  `machine.not_an_event`: warning; the edit commands refuse both, and a
+  name that is not an identifier or `Context.Event`, before writing:
+  docs/contract.md, Machines, rules, flows; `apply` refuses only the
+  malformed name and reports the others: apply and export above);
 - the machine is bound to a field the object has (`machine.unknown_field`:
   error) whose enum matches the states (`machine.state_mismatch`: warning);
 - every state is reachable from the initial one (`machine.unreachable_state`:
@@ -833,29 +833,22 @@ contexts:
   when their parent lists that kind (`machines:`, `states:`,
   `transitions:`, `rules:`, `flows:`, `steps:`) or the document is a whole
   model.
-- **Events follow the edit commands' rule, with one difference.** Each
-  event the document writes or changes (a new transition or one whose
-  event changed, a step's `event:`, a new failure's `event:`), read after
-  the document's renames and against every object it defines, is checked
-  as `machine transition add` and `flow step add` check theirs: a name that
-  is neither an identifier nor `Context.Event` is `machine.bad_event`; a
-  context that does not exist or a qualified name that names nothing is
-  `machine.unknown_event`; an object that is not an event is
-  `machine.not_an_event`. Any of these refuses the whole apply (nothing is
-  written; each is reported at its `document:line`; exit 2 when one is
-  `machine.bad_event`, else 1). The difference: a bare name that names
-  nothing is neither created (as `machine transition add` would) nor
-  refused (as `flow step add` would), for transitions and flows alike;
-  `validate` reports it (`machine.unknown_event`). `rm` never rewrites
-  references, so the edit commands leave such names behind, and an export
-  of that project must apply back, into itself or into an empty project.
-  A transition with no event, and every reference the document does not
-  write or change, are left to `validate` too, so export then apply into
-  the same project is always a no-op. One state the edit commands can
-  reach does not apply into an empty project: `object edit --kind` on an
-  event a transition uses leaves `machine.not_an_event` (a warning), and
-  into an empty project every transition is new, so apply refuses it
-  there until the reference or the kind is fixed.
+- **Event names.** Each event name the document writes or changes (a new
+  transition or one whose event changed, a step's `event:`, a new
+  failure's `event:`) must be one a command can write: an identifier or
+  `Context.Event`. Anything else is `machine.bad_event` and refuses the
+  whole apply (exit 2, nothing written, each at its `document:line`);
+  `init --template` and `project duplicate` refuse it the same way. An
+  event that names nothing (an unknown context, a qualified or bare name
+  that names no object) or an object that is not an event is a dangling
+  reference like any other: apply never creates the event (unlike
+  `machine transition add`) and never refuses (unlike the edit commands),
+  it reports `machine.unknown_event` or `machine.not_an_event` with
+  `ok: true`, as `validate` does. The commands write such states (`rm`
+  never rewrites references; `object edit --kind` and `object mv` change
+  what a name means), and states the commands can write round-trip:
+  export then apply reproduces them, into the same project (a no-op) or
+  into an empty one.
 - **Add and update only.** `apply` never deletes. Elements missing from the
   document are kept, so a partial document is a safe patch.
 - **Delete candidates are warnings.** For each element the document leaves

@@ -425,15 +425,10 @@ func TestBrowser_DomainPaletteLinesParse(t *testing.T) {
 		one.do(chromedp.Focus(chromedp.ID("l-terms")))
 		one.keys(":")
 		one.dialog("Command palette")
-		lines := eval[[]string](one, `[...document.querySelectorAll("#palette-list .cli")].map(e => e.title || e.textContent)`)
-		require.NotEmpty(t, lines)
+		lines := one.paletteLines()
 		assert.Contains(t, lines, tc.edit)
 		for _, l := range lines {
-			if !strings.HasPrefix(l, "domainforge ") {
-				continue
-			}
-			argv, err := cliform.Split(strings.TrimPrefix(l, "domainforge "))
-			require.NoError(t, err, l)
+			argv := parseLine(t, l)
 			if strings.Contains(l, "term edit") || strings.Contains(l, "term rename") || strings.Contains(l, "term rm") {
 				assert.Contains(t, argv, tc.name, l)
 			}
@@ -441,4 +436,61 @@ func TestBrowser_DomainPaletteLinesParse(t *testing.T) {
 		one.do(chromedp.KeyEvent(kb.Escape))
 		one.closed()
 	}
+}
+
+// paletteLines are the CLI forms the open palette shows, whole.
+func (b tab) paletteLines() []string {
+	b.t.Helper()
+	lines := eval[[]string](b, `[...document.querySelectorAll("dialog[open] #palette-list .cli")].map(e => e.title || e.textContent)`)
+	require.NotEmpty(b.t, lines)
+	return lines
+}
+
+// parseLine reads a palette's CLI form back as the command bar would; a
+// line that is not a command (a note) is nil. No line shows an empty word.
+func parseLine(t *testing.T, l string) []string {
+	t.Helper()
+	if !strings.HasPrefix(l, "domainforge ") {
+		return nil
+	}
+	cmdPart, _, _ := strings.Cut(l, "; ") // "…; schema map … each"
+	argv, err := cliform.Split(strings.TrimPrefix(cmdPart, "domainforge "))
+	require.NoError(t, err, l)
+	assert.NotContains(t, argv, "", "an empty word in %q", l)
+	return argv
+}
+
+// Schema's and Generate's palettes build their CLI forms the same way: a
+// multi-word query is one word, quoted.
+func TestBrowser_SchemaAndGeneratePaletteLinesParse(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("palette-sg")
+	one.schemaWS()
+	one.query("customer order")
+	one.do(chromedp.KeyEvent(kb.Enter))
+	one.settled()
+	one.skeys(":")
+	one.dialog("Command palette")
+	found := false
+	for _, l := range one.paletteLines() {
+		if argv := parseLine(t, l); len(argv) > 2 && argv[0] == "schema" && argv[1] == "search" {
+			assert.Equal(t, "customer order", argv[2], l)
+			found = true
+		}
+	}
+	assert.True(t, found, "the search lines name the query")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+
+	one.generateWS()
+	eval[bool](one, `(() => { document.activeElement && document.activeElement.blur(); return true })()`)
+	one.do(chromedp.KeyEvent(":"))
+	one.dialog("Command palette")
+	for _, l := range one.paletteLines() {
+		parseLine(t, l)
+	}
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
 }

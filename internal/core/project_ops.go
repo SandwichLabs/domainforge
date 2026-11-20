@@ -138,7 +138,11 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 // files must hold no project (the callers check).
 func createProject(ctx context.Context, d Deps, files Files, p *model.Project, doc *model.Document, dryRun bool) ([]FileChange, error) {
 	if doc != nil {
-		if _, err := model.ApplyDocument(p, doc); err != nil {
+		res, err := model.ApplyDocument(p, doc)
+		if err != nil {
+			return nil, err
+		}
+		if err := applyEvents(res); err != nil { // as apply refuses them
 			return nil, err
 		}
 	}
@@ -334,7 +338,7 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 		if res, err = model.ApplyDocument(p, doc); err != nil {
 			return err
 		}
-		return applyEvents(p, res)
+		return applyEvents(res)
 	})
 	if err != nil {
 		return Result[ApplyOut]{}, err

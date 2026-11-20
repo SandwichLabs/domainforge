@@ -544,7 +544,7 @@ func (a *applier) transitions(c *Context, o *Object, m *Machine, dm *DocMachine)
 		}
 		seen[t] = true
 		if on != "" && (a.made[t] || t.Event != on) {
-			a.events = append(a.events, EventUse{Context: c, Object: o, Transition: t, Event: on,
+			a.events = append(a.events, EventUse{Event: on,
 				Location: a.docLoc(dt.line, MachineRef(o, m)+"/"+key)})
 		}
 		t.From, t.To, t.Event = from, to, on
@@ -704,7 +704,7 @@ func (a *applier) stepRefs(c *Context, f *Flow, s *Step, ds *DocStep) {
 		old, line := s.Event, ds.line
 		a.pending = append(a.pending, func() {
 			if s.Event != old || a.made[s] {
-				a.flowEvents = append(a.flowEvents, EventUse{Context: c, Flow: f, Event: s.Event, Location: a.docLoc(line, elem)})
+				a.flowEvents = append(a.flowEvents, EventUse{Event: s.Event, Location: a.docLoc(line, elem)})
 			}
 		})
 	}
@@ -722,7 +722,7 @@ func (a *applier) stepRefs(c *Context, f *Flow, s *Step, ds *DocStep) {
 				a.pending = append(a.pending, func() {
 					fl.Event = a.objectRef(c, fl.Event)
 					if !had[[2]string{fl.When, fl.Event}] {
-						a.flowEvents = append(a.flowEvents, EventUse{Context: c, Flow: f, Event: fl.Event, Location: a.docLoc(line, elem)})
+						a.flowEvents = append(a.flowEvents, EventUse{Event: fl.Event, Location: a.docLoc(line, elem)})
 					}
 				})
 			}

@@ -104,9 +104,22 @@ func (b tab) gkeys(keys ...string) {
 // generateWS switches to Generate with g o and waits for its dry run.
 func (b tab) generateWS() {
 	b.t.Helper()
-	eval[bool](b, `(() => { document.activeElement && document.activeElement.blur(); return true })()`)
-	b.do(chromedp.KeyEvent("g"), chromedp.KeyEvent("o"))
-	poll[bool](b, `dfPage.workspace === "generate"`, wait)
+	// g is ignored while the page is busy (a reload after the example or
+	// a write still landing under the parallel suite): wait for it to be
+	// idle, press g o, and press again if it was ignored, a bounded few
+	// times, as generated() does for w.
+	for try := 0; ; try++ {
+		poll[bool](b, `dfPage.busy === 0 && !dfPage.switching`, wait)
+		eval[bool](b, `(() => { document.activeElement && document.activeElement.blur(); return true })()`)
+		b.do(chromedp.KeyEvent("g"), chromedp.KeyEvent("o"))
+		_, err := chromedp.Run(b.ctx, chromedp.Poll[bool](`dfPage.workspace === "generate"`, chromedp.WithPollingTimeout(2*time.Second), chromedp.WithPollingInterval(50*time.Millisecond)))
+		if err == nil {
+			break
+		}
+		if try == 3 {
+			b.t.Fatalf("g o did not open Generate: workspace %q, busy %d", eval[string](b, `dfPage.workspace`), eval[int](b, `dfPage.busy`))
+		}
+	}
 	b.genSettled()
 }
 

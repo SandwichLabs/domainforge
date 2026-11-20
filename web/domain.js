@@ -20,7 +20,7 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { openForm as openFormRaw, confirm, panel, anyOpen, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { WIN, IGNORED, frag, uriFrag, cmd, plural, summary, pick, AMBIG, windowStart, done } from "./session.js";
+import { WIN, IGNORED, frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, windowStart, done } from "./session.js";
 import { openPalette as palette, BAR_KEY } from "./palette.js";
 import { lifecycleEditor, trKey } from "./lifecycle.js";
 import { cancelChecks, recheckAll, settled as exprSettled, states as exprStates } from "./expr.js";
@@ -1603,7 +1603,6 @@ export function createDomain(ctx, P) {
   };
   const RULE_CODES = new Set([QF.typeError, QF.failed, QF.payload]);
   const FIXABLE = new Set(Object.values(QF));
-  const cliOf = (argv) => "domainforge " + ctx.lineOf(argv);
 
   // behaviourOf finds the rule or the transition (a guard) a problem is
   // about, as the TUI's ruleOfProblem: by its URI's fragment when exactly
@@ -1861,7 +1860,7 @@ export function createDomain(ctx, P) {
     const k = t ? t.kind : "";
     const kindCmd = { context: ["context"], object: ["object"], term: ["term"], req: ["req"], field: ["object", "field"] }[k] || [];
     const listP = S.focus === "main" ? S.last : S.focus;
-    const newCli = inFields() ? cliOf(cmd(["object", "field", "add"], [(resolve(target("object")) || {}).ref || "", "NAME", "TYPE"]))
+    const newCli = inFields() ? cliOf(cmd(["object", "field", "add"], [(resolve(target("object")) || {}).ref || "CTX.OBJECT", "NAME", "TYPE"]))
       : { contexts: () => cliOf(cmd(["context", "add"], ["NAME"])), objects: () => cliOf(cmd(["object", "add"], [(S.sel.contexts.name || "CTX") + ".NAME"], [["--kind", "KIND"]])), terms: () => cliOf(cmd(["term", "add"], ["NAME"])), reqs: () => cliOf(cmd(["req", "add"], [], [["--title", "TITLE"]])) }[listP]?.() || "";
     return [
       { id: "new", key: "n", write: true, title: () => (inFields() ? "+ Field" : "+ New"), cli: () => newCli, run: newItem },

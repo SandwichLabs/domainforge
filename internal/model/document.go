@@ -550,23 +550,18 @@ type ApplyResult struct {
 	Updated []string
 	// Problems are warnings: apply.not_in_document and apply.id_in_use.
 	Problems []contract.Problem
-	// Events are the event references the document wrote or changed (a
-	// new transition or one whose event changed, a step's event, a new
-	// failure's), in document order, transitions first; references the
-	// project already had are not listed. The caller checks them with the
-	// edit commands' rule (core: apply refuses a bad one).
+	// Events are the event names the document wrote or changed (a new
+	// transition or one whose event changed, a step's event, a new
+	// failure's), transitions first; names the project already had are not
+	// listed. The caller refuses one no command can write (core: apply
+	// and createProject refuse machine.bad_event).
 	Events []EventUse
 }
 
-// EventUse is one event reference an apply document wrote, resolved
-// against the document's renames.
+// EventUse is one event name an apply document wrote or changed.
 type EventUse struct {
-	Context    *Context
-	Object     *Object     // a transition's object; nil for a flow
-	Transition *Transition // the transition, or nil
-	Flow       *Flow       // the flow of a step or failure, or nil
-	Event      string      // as the model now holds it
-	Location   string      // the document line: model.yaml:12 (Order#lifecycle/...)
+	Event    string // as the model now holds it
+	Location string // the document line: document:12 (Order#lifecycle/...)
 }
 
 // ApplyDocument merges doc into p in memory (docs/project-format.md, apply
