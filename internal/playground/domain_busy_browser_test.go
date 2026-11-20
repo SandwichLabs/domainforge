@@ -95,6 +95,7 @@ func busyTriggers() []busyTrigger {
 }
 
 func TestBrowser_DomainBusyMatrix(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	for _, c := range busyCauses() {
 		one := s.tab(t, nil)
@@ -140,6 +141,7 @@ func TestBrowser_DomainBusyMatrix(t *testing.T) {
 // click that writes leaves the focus on the row, not the page; a jump to
 // another object's field keeps the cursor of the object it left.
 func TestBrowser_DomainToolbarAndJumps(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("toolbar")

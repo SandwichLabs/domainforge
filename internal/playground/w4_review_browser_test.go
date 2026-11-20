@@ -23,6 +23,7 @@ import (
 // write is refused (and a request sent for the old project is refused by
 // the worker once the import switched): nothing lands in either project.
 func TestBrowser_WriteDuringImport(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.example("crud", "old")
@@ -81,6 +82,7 @@ func (b tab) heldSwitch(to string, start func()) {
 }
 
 func TestBrowser_SwitchWithDryRunHeld(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.example("crud", "catalog")
@@ -128,6 +130,7 @@ func TestBrowser_SwitchWithDryRunHeld(t *testing.T) {
 // directory and the next tab that lists projects removes it; a directory
 // without domainforge.yaml is hidden and does not open.
 func TestBrowser_UnfinishedImport(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.example("crud", "keep")
@@ -150,6 +153,7 @@ func TestBrowser_UnfinishedImport(t *testing.T) {
 // Hostile text from the model reaches Generate's Preview, Diff, Trace and
 // the overwrite confirm as text, format characters escaped.
 func TestBrowser_GenerateHostileText(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("hostile")
@@ -213,6 +217,7 @@ func TestBrowser_GenerateHostileText(t *testing.T) {
 // The bridge refuses a guard it cannot check (never drops it), and a
 // wrong one refuses gen <target> with nothing written.
 func TestBrowser_Guards(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.example("commerce", "guards")

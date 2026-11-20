@@ -35,6 +35,7 @@ func (b tab) mappingView(name string) {
 }
 
 func TestBrowser_SchemaBusyMatrix(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	status := func(one tab, msg string) {
 		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)

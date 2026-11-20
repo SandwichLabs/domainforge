@@ -23,6 +23,12 @@
   --sel-track: #444444; /* the score bar's track on the selected row (the board's) */
   --sel-error: #FF8A80;
   --on-error: #FFFFFF;
+  /* Expression roles (the guard editor's highlighting): 4.5:1 or more on
+     the dialog's surface in both themes; operators are ink. */
+  --hl-ident: #0B4F9C;
+  --hl-func: #17702F;
+  --hl-str: #8A4500;
+  --hl-num: #6E2A8C;
   /* Diff lines (Generate): a tint under ink text; the sign says it too. */
   --add-bg: #E3F2E6;
   --del-bg: #FBE6E3;
@@ -45,6 +51,7 @@
     --sel-bg: #F2EFE6; --sel-fg: #12110E; --sel-dim: #4D4436; --sel-accent: #5C4A00; --sel-error: #A30000; --on-error: #000000;
     --sel-track: #CFC8B8;
     --add-bg: #15281C; --del-bg: #2E1A1C;
+    --hl-ident: #8FC1FF; --hl-func: #6FD08A; --hl-str: #F2B266; --hl-num: #DDA8F5;
     color-scheme: dark;
   }
 }
@@ -54,6 +61,7 @@
   --sel-bg: #F2EFE6; --sel-fg: #12110E; --sel-dim: #4D4436; --sel-accent: #5C4A00; --sel-error: #A30000; --on-error: #000000;
   --sel-track: #CFC8B8;
   --add-bg: #15281C; --del-bg: #2E1A1C;
+  --hl-ident: #8FC1FF; --hl-func: #6FD08A; --hl-str: #F2B266; --hl-num: #DDA8F5;
 }
 
 * { box-sizing: border-box; }
@@ -224,6 +232,9 @@ dialog .field.check label { margin: 0; }
 dialog .field.check input { width: 22px; height: 22px; accent-color: var(--ink); }
 dialog .hint { font-size: 12px; margin-top: 2px; }
 dialog .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+/* The form's buttons sit above a pop-up list, so a list never takes their
+   click. */
+dialog .actions { position: relative; z-index: 6; background: var(--surface); }
 .btn.danger { background: var(--error); color: var(--on-error); border-color: var(--ink); }
 dl.help { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; padding: 12px; margin: 0; font-size: 13px; }
 dl.help dt { font-family: var(--mono); font-weight: 700; }
@@ -237,6 +248,34 @@ dl.help dd { margin: 0; }
 .palette .row.on .dim, .palette .row.on .key { color: var(--sel-dim); }
 .palette .row.off { opacity: .7; }
 .entry.action .cmdline { color: var(--ink); }
+
+/* The Lifecycle tab (W5): a listbox of the machines' rows. */
+.rows.lc { max-height: none; border-top: 2px solid var(--ink); }
+.lc .row.sel:not(.on) { background: var(--paper); }
+.lc .lc-head { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 8px 12px 2px; border-bottom: 0; }
+.lc .row .ev { font-weight: 700; }
+.lc .row .guard { font-size: 12px; }
+.lc .row .glyph.init { color: var(--good); }
+.row.on .glyph.init { color: var(--sel-fg); }
+.lc-problems { margin-top: 8px; }
+/* The expression input: a mirror in role colours under a transparent
+   input (aria-hidden; the input is the control). */
+.expr-wrap { position: relative; background: var(--surface); }
+.expr-mirror { position: absolute; inset: 0; margin: 0; padding: 0 10px; border: 2px solid transparent; white-space: pre; overflow: hidden; pointer-events: none; font-family: var(--mono); font-size: 13px; line-height: 40px; color: var(--ink); z-index: 0; }
+dialog .field input.expr-input { position: relative; z-index: 1; background: transparent; color: transparent; caret-color: var(--ink); font-family: var(--mono); font-size: 13px; line-height: 40px; }
+.hl-0, .hl-3 { color: var(--ink); }
+.hl-1 { color: var(--hl-ident); }
+.hl-2 { color: var(--hl-func); font-weight: 700; }
+.hl-4 { color: var(--hl-str); }
+.hl-5 { color: var(--hl-num); }
+.expr-check { font-family: var(--mono); font-size: 13px; margin-top: 4px; overflow-wrap: anywhere; }
+.expr-check:empty { display: none; }
+/* The picker's and the completion's lists pop up over what follows (a
+   list that pushed the form down would move the button under a click as
+   the input lost the focus). */
+.picker-wrap, .expr-field { position: relative; }
+.completions, .picker { position: absolute; left: 0; right: 0; z-index: 5; max-height: 30vh; margin-top: 2px; background: var(--surface); box-shadow: 4px 4px 0 0 var(--ink); }
+.picker .row.create { font-weight: 700; }
 
 @media (max-width: 640px) {
   .top, .tabs, .bar, .keys, .banner { padding-left: 16px; padding-right: 16px; }

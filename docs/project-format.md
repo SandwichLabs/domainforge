@@ -600,7 +600,9 @@ event instead.
 - exactly one initial state (`machine.no_initial`, `machine.multiple_initial`: errors);
 - every transition names states of the machine (`machine.unknown_state`:
   error) and an event object (`machine.unknown_event`: error;
-  `machine.not_an_event`: warning);
+  `machine.not_an_event`: warning; the edit commands refuse both, and a name
+  that is not an identifier or `Context.Event`, before writing:
+  docs/contract.md, Machines, rules, flows);
 - the machine is bound to a field the object has (`machine.unknown_field`:
   error) whose enum matches the states (`machine.state_mismatch`: warning);
 - every state is reachable from the initial one (`machine.unreachable_state`:

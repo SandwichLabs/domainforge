@@ -50,6 +50,7 @@ func (b tab) press(keys ...string) {
 // the write lands; once idle, keys work. A dialog's submit while busy is
 // refused inline.
 func TestBrowser_DomainBusy(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("busy")
@@ -109,6 +110,7 @@ func TestBrowser_DomainBusy(t *testing.T) {
 // through the worker behind the page's back, with the ping another tab's
 // write sends (W1's journey covers the real lock handover).
 func TestBrowser_DomainStaleTarget(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("stale")
@@ -170,6 +172,7 @@ func TestBrowser_DomainStaleTarget(t *testing.T) {
 // other tab's writes. When the lock comes to it, it turns writable once
 // its snapshot is current.
 func TestBrowser_DomainReadOnlyTab(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("shared")
@@ -230,6 +233,7 @@ func TestBrowser_DomainReadOnlyTab(t *testing.T) {
 // 500 objects in one context: the list renders a window of rows, not 500,
 // and moves with the cursor; the filter finds the rest.
 func TestBrowser_DomainBig(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.create("big")
@@ -309,6 +313,7 @@ func TestBrowser_DomainBig(t *testing.T) {
 // characters are dropped from single-line cells; a very long name does not
 // widen the page; a name that looks like a flag goes after "--".
 func TestBrowser_DomainHostileNames(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.create("hostile")
@@ -361,6 +366,7 @@ const contrast = `(() => {
 // Accessibility: 44 px targets, labelled controls, text contrast of at
 // least 4.5:1 in light and dark, a live region only for short status.
 func TestBrowser_DomainAccessibility(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("a11y")

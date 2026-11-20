@@ -15,6 +15,7 @@ import (
 
 	tea "charm.land/bubbletea/v2"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
@@ -100,6 +101,12 @@ func (m *Model) transitionForm(t machTarget, from, at string, sel lcSelect, toFi
 		fields: []*formField{choiceField("From", states, from), to, on, guard},
 		hint:   "on: an event of " + t.c.Name + " (" + m.g.updown + " picks; + create new makes one) " + m.g.dot + " if: an optional CEL guard " + m.g.dot + " enter add " + m.g.dot + " esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
+			// core's event rule, inline before sending (a name that is not
+			// one, a non-event, an unknown context), with core's message.
+			if err := m.checkEvent(t.c, v[2]); err != nil {
+				m.form.busy, m.form.err, m.form.cur = false, contract.ProblemsOf(err)[0].Message, 2
+				return nil
+			}
 			in := core.MachineTransitionAddIn{Machine: mref, From: v[0], To: v[1], Event: v[2], Guard: v[3]}
 			return runOp(m, core.MachineTransitionAdd(), in, opSpec[core.EditOut]{
 				then: func(m *Model, out core.EditOut) tea.Cmd {
@@ -266,4 +273,31 @@ func (m *Model) removeState(t machTarget, s *model.DocState) tea.Cmd {
 func (m *Model) removeTransition(t machTarget, tr *model.DocTransition) tea.Cmd {
 	ref := t.trRef(tr)
 	return confirmRemove(m, "transition "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "transition", DryRun: true}, core.RmIn{Ref: ref, Kind: "transition", Yes: true})
+}
+
+// checkEvent is core's event rule (core.CheckEventName) over the snapshot:
+// the event a transition of an object of c would name, created when it is
+// a new bare name.
+func (m *Model) checkEvent(c *model.DocContext, ev string) error {
+	ev = strings.TrimSpace(ev)
+	if rest, ok := strings.CutPrefix(ev, c.Name+"."); ok && model.IsIdentifier(rest) {
+		ev = rest
+	}
+	doc := &m.snap.doc
+	exists := func(n string) bool {
+		return slices.ContainsFunc(doc.Contexts, func(dc *model.DocContext) bool { return dc.Name == n })
+	}
+	kindOf := func(n string) (string, bool) {
+		ctx, name, ok := strings.Cut(n, ".")
+		if !ok {
+			ctx, name = "", n
+		}
+		o, _ := docObject(doc, c, ctx, name)
+		if o == nil {
+			return "", false
+		}
+		return deref(o.Kind), true
+	}
+	_, err := core.CheckEventName(ev, c.Name, exists, kindOf, true)
+	return err
 }

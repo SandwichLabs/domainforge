@@ -187,6 +187,7 @@ func (b tab) checkout(name string) {
 }
 
 func TestBrowser_DomainJourney(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("checkout")

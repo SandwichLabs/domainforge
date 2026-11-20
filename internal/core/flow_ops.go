@@ -217,8 +217,12 @@ func FlowStepAdd() Op[FlowStepAddIn, EditOut] {
 					}
 					return exists(el.label(), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
 				}
+				ev, err := flowEvent(p, el, in.Event)
+				if err != nil {
+					return err
+				}
 				el.step = &model.Step{Command: cmd, Actor: strings.TrimSpace(in.Actor), Aggregate: strings.TrimSpace(in.Aggregate),
-					Event: strings.TrimSpace(in.Event), Policy: strings.TrimSpace(in.Policy)}
+					Event: ev, Policy: strings.TrimSpace(in.Policy)}
 				el.flow.Steps = append(el.flow.Steps, el.step)
 				return nil
 			})
@@ -264,7 +268,11 @@ func FlowFailureAdd() Op[FlowFailureAddIn, EditOut] {
 						return exists("the failure "+quote(when)+" of "+el.label(), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
 					}
 				}
-				el.step.Failures = append(el.step.Failures, &model.Failure{When: when, Event: strings.TrimSpace(in.Event),
+				ev, err := flowEvent(p, el, in.Event)
+				if err != nil {
+					return err
+				}
+				el.step.Failures = append(el.step.Failures, &model.Failure{When: when, Event: ev,
 					Compensation: strings.TrimSpace(in.Compensation)})
 				return nil
 			})
@@ -303,7 +311,13 @@ func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
 				}
 				setPtr(&el.step.Actor, in.Actor)
 				setPtr(&el.step.Aggregate, in.Aggregate)
-				setPtr(&el.step.Event, in.Event)
+				if in.Event != nil {
+					ev, err := flowEvent(p, el, *in.Event)
+					if err != nil {
+						return err
+					}
+					el.step.Event = ev
+				}
 				setPtr(&el.step.Policy, in.Policy)
 				return nil
 			})
@@ -357,4 +371,17 @@ func FlowFailureRm() Op[FlowFailureRmIn, EditOut] {
 			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
 		},
 	}
+}
+
+// flowEvent settles the event a flow step or failure names (eventIn: an
+// existing event object, never created; empty is none).
+func flowEvent(p *model.Project, el element, ev string) (string, error) {
+	if strings.TrimSpace(ev) == "" {
+		return "", nil
+	}
+	f := el.flow
+	if _, _, err := eventIn(p, el.ctx, func(r *model.Resolution, n string) *model.Object { return r.FlowObject(f, n) }, ev, false); err != nil {
+		return "", err
+	}
+	return strings.TrimSpace(ev), nil // as written: flows keep their spelling
 }

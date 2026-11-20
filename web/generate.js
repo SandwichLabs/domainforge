@@ -22,7 +22,7 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { confirm, openForm, panel, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { IGNORED, WIN, cmd, plural, windowStart } from "./session.js";
+import { IGNORED, WIN, cmd, plural, windowStart, done as doneText } from "./session.js";
 import { openPalette as palette } from "./palette.js";
 
 const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings"];
@@ -320,7 +320,7 @@ export function createGenerate(ctx, P) {
 
   function report(r, done) {
     if (!r || r.refused) return;
-    if (r.ok) toast("✓ " + done);
+    if (r.ok) toast(doneText(done, r.problems));
     else toast("✖ " + problemText(r.problems));
   }
 
@@ -363,6 +363,8 @@ export function createGenerate(ctx, P) {
     const ps = r.problems || [];
     if (r.ok) {
       const n = ((r.data && r.data.files) || []).filter((f) => writes(f) && f.path !== "gen/.manifest").length;
+      // A run's problems are its findings (the Lint tab), not problems the
+      // write introduced into the model: ✓.
       return toast("✓ Wrote " + plural(n, "file") + " · Export .zip keeps them (no git in the browser)");
     }
     if (ps[0] && ps[0].code === "gen.changed_since_dry_run") {
@@ -418,7 +420,7 @@ export function createGenerate(ctx, P) {
         const r = await P.write(cmd(["gen", "set"], [name, key, v.value]));
         if (r.refused) return { error: r.refused };
         if (!r.ok) return { problems: r.problems };
-        toast("✓ Set " + name + " " + key);
+        toast(doneText("Set " + name + " " + key, r.problems));
         return true;
       },
       onDone: () => focusPanel("main", true),

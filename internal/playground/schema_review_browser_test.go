@@ -91,6 +91,7 @@ func (b tab) releaseWhere(pred string) int {
 // the chain gives the copy its own, and the second must still map the
 // field the row showed (the capture is taken when the job is built).
 func TestBrowser_SchemaSharedFragmentChain(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.mappingView("sharedfrag")
@@ -117,6 +118,7 @@ func TestBrowser_SchemaSharedFragmentChain(t *testing.T) {
 // Space on a focused box toggles that box's row (the cursor goes there),
 // and the row says it is checked.
 func TestBrowser_SchemaFocusedBox(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.mappingView("box")
@@ -135,6 +137,7 @@ func TestBrowser_SchemaFocusedBox(t *testing.T) {
 // A palette opened before the workspace got busy ignores the choice (and
 // counts it) while busy, in Schema and in Domain.
 func TestBrowser_PaletteWhileBusy(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.mappingView("palbusy")
@@ -177,6 +180,7 @@ func TestBrowser_PaletteWhileBusy(t *testing.T) {
 
 // Toasts escape what they interpolate as rows do.
 func TestBrowser_ToastsEscaped(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.schemaWS()
@@ -188,6 +192,7 @@ func TestBrowser_ToastsEscaped(t *testing.T) {
 // a on an unmapped object maps it first; when that fails, nothing else is
 // written.
 func TestBrowser_SchemaAcceptStopsOnObjectFailure(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.newPurchase("objfail")
@@ -210,6 +215,7 @@ func TestBrowser_SchemaAcceptStopsOnObjectFailure(t *testing.T) {
 // Accept all is one busy span: keys pressed while its writes and reloads
 // are in flight, and between them, are ignored.
 func TestBrowser_SchemaChainIsBusy(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.mappingView("chainbusy")
@@ -238,6 +244,7 @@ func TestBrowser_SchemaChainIsBusy(t *testing.T) {
 // A command-bar run that lands between two writes of a chain stops it:
 // "1 of 4 done, then refused".
 func TestBrowser_SchemaChainRefused(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.mappingView("chainref")
@@ -267,6 +274,7 @@ func TestBrowser_SchemaChainRefused(t *testing.T) {
 // db status failing (the server unreachable): Schema says so and never
 // searches; Check again asks again.
 func TestBrowser_SchemaDBStatusFailed(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.rewrite("--json db status", "db.unavailable", "the schema server did not answer")
@@ -286,6 +294,7 @@ func TestBrowser_SchemaDBStatusFailed(t *testing.T) {
 
 // A held m, a or u writes once per press, never per auto-repeat.
 func TestBrowser_SchemaHeldWriteKeys(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.mappingView("held")
@@ -300,6 +309,7 @@ func TestBrowser_SchemaHeldWriteKeys(t *testing.T) {
 // Domain's s runs one search (none for the previous query), and boxes
 // checked on the preview of an unmapped object survive m mapping it.
 func TestBrowser_SchemaOneSearchAndKeptBoxes(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.newPurchase("kept")

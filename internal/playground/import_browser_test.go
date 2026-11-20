@@ -69,6 +69,7 @@ func (b tab) projectNames() []string {
 // Each refusal names what is wrong, imports nothing and leaves no
 // project behind; the open project stays open.
 func TestBrowser_ImportRefusals(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.example("crud", "keep")
@@ -147,6 +148,7 @@ func TestBrowser_ImportRefusals(t *testing.T) {
 
 // One apply document becomes a project: init, then apply -f with it.
 func TestBrowser_ImportDocument(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	model, err := os.ReadFile(filepath.Join(repoRoot(), "examples", "checkout", "model.yaml"))
@@ -163,6 +165,7 @@ func TestBrowser_ImportDocument(t *testing.T) {
 
 // Every example in one click: it validates and generates.
 func TestBrowser_Examples(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	for _, tpl := range [][2]string{{"commerce", "checkout"}, {"booking", "booking"}, {"crud", "catalog"}, {"event-sourced", "accounts"}} {
@@ -189,6 +192,7 @@ func TestBrowser_Examples(t *testing.T) {
 // element shown (by name, since the fragment is shared), never on the
 // other one.
 func TestBrowser_ImportDuplicateFragment(t *testing.T) {
+	t.Parallel()
 	order, err := os.ReadFile(filepath.Join(repoRoot(), "examples", "checkout", "contexts", "ordering", "objects", "order.yaml"))
 	require.NoError(t, err)
 	// aa- sorts first: a first match by fragment would find the copy.
@@ -261,6 +265,7 @@ func TestBrowser_ImportDuplicateFragment(t *testing.T) {
 // flight they are refused (nothing opens, nothing is created), and work
 // once it lands.
 func TestBrowser_ImportWhileBusy(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("busyimport")

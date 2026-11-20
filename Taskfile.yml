@@ -106,7 +106,7 @@ tasks:
     desc: "Playground exit test: headless Chrome drives domainforge serve (create, apply, reload, second tab, schema search, validate)"
     deps: [web:chrome]
     cmds:
-      - go test -tags browser -run '^TestBrowser' -count=1 -timeout 10m ./internal/playground/ {{.CLI_ARGS}}
+      - go test -tags browser -run '^TestBrowser' -count=1 -parallel 4 -timeout 10m ./internal/playground/ {{.CLI_ARGS}}
 
   wasm:smoke:
     desc: Run `version --json` in the wasm build with a browser-style (no fs) runtime

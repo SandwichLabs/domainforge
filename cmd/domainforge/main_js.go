@@ -53,6 +53,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/cliform"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/exprlex"
 	"github.com/SandwichLabs/domainforge/internal/schemaapi"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/store"
@@ -103,6 +104,8 @@ func main() {
 	}))
 	api.Set("split", js.FuncOf(split))
 	api.Set("line", js.FuncOf(line))
+	api.Set("exprLex", js.FuncOf(exprLex))
+	api.Set("maxCheckExpr", core.MaxCheckExpr)
 	api.Set("maxDocumentBytes", core.MaxDocumentBytes)
 	api.Set("maxFiles", maxFiles)
 	api.Set("maxArchive", bundle.MaxArchive)
@@ -395,6 +398,33 @@ func line(_ js.Value, argv []js.Value) any {
 		args = append(args, a.String())
 	}
 	return cliform.Line(args)
+}
+
+// exprLex is the expression editor's lexer (internal/exprlex, the TUI's)
+// for the page: exprLex(text, cursor) is {roles, in_string, token_start,
+// token}, counted in UTF-16 units, or {error} for text over
+// core.MaxCheckExpr units (rule check and the guard flags refuse it
+// anyway). Pure and quick, so the worker answers it outside its queue.
+func exprLex(_ js.Value, argv []js.Value) (res any) {
+	// A panic here would kill the instance (a js.FuncOf callback): it is an
+	// error result instead.
+	defer func() {
+		if p := recover(); p != nil {
+			res = map[string]any{"error": fmt.Sprintf("internal: %v", p)}
+		}
+	}()
+	if len(argv) == 0 || argv[0].Type() != js.TypeString {
+		return map[string]any{"error": "exprLex needs a string"}
+	}
+	if strLen(argv[0]) > core.MaxCheckExpr {
+		return map[string]any{"error": "too_large"}
+	}
+	cursor := strLen(argv[0])
+	if len(argv) > 1 && argv[1].Type() == js.TypeNumber {
+		cursor = argv[1].Int()
+	}
+	l := exprlex.LexUTF16(argv[0].String(), cursor)
+	return map[string]any{"roles": l.Roles, "in_string": l.InString, "token_start": l.TokenStart, "token": l.Token}
 }
 
 // async runs fn in its own goroutine under the command lock (it may await

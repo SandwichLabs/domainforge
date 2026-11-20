@@ -458,3 +458,32 @@ func TestRules_EnforcementGlyphsASCII(t *testing.T) {
 	assert.Equal(t, "~", stripANSI(h.m.enforcementGlyph(model.EnforceExtension, false)))
 	assert.Equal(t, "d", stripANSI(h.m.enforcementGlyph(model.EnforceDocs, false)))
 }
+
+// The create row follows core's event rule, checked inline before anything
+// is sent and shown with core's message: a name that is not one, an object
+// that is not an event, a context that does not exist.
+func TestLifecycle_CreateRowFollowsCoreRule(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	orderFields(h)
+	toLifecycle(h)
+	h.press(">", "n")
+	require.NotNil(t, h.m.form)
+	h.press("tab")
+	h.typ("Cancelled")
+	h.press("tab")
+	before := h.lastLog()
+	for typed, want := range map[string]string{
+		"Money":        "Money in Ordering is value_object, not an event",
+		"Bad Name":     "is not an event name",
+		"Nowhere.Gone": "there is no context Nowhere",
+	} {
+		h.press("ctrl+u")
+		h.typ(typed)
+		h.press("down")
+		require.True(t, h.m.form.field().creating(), typed)
+		h.press("enter")
+		require.NotNil(t, h.m.form, "the form stays open: %s", typed)
+		assert.Contains(t, h.m.form.err, want, typed)
+		assert.Equal(t, before, h.lastLog(), "nothing ran: %s", typed)
+	}
+}

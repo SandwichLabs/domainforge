@@ -20,8 +20,10 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { openForm as openFormRaw, confirm, panel, anyOpen, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { WIN, IGNORED, frag, uriFrag, cmd, plural, summary, pick, AMBIG, windowStart } from "./session.js";
+import { WIN, IGNORED, frag, uriFrag, cmd, plural, summary, pick, AMBIG, windowStart, done } from "./session.js";
 import { openPalette as palette } from "./palette.js";
+import { lifecycleEditor, trKey } from "./lifecycle.js";
+import { cancelChecks, recheckAll, settled as exprSettled, states as exprStates } from "./expr.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
 const TITLES = { contexts: "Contexts", objects: "Objects", terms: "Language", reqs: "Requirements" };
@@ -98,6 +100,15 @@ export function createDomain(ctx, P) {
     reading: null, // {key, id}: the lazy read in flight
     toast: "",
     gpending: false,
+    // The Lifecycle tab's cursor: a row index and its key (the TUI's
+    // lcRow.key: m:machine, s:machine/State, t:machine/From:Event:To, the
+    // add rows +s:machine, +t:machine, +m), restored by key after a reload;
+    // per object (another object starts at the top).
+    lcRow: 0,
+    lcSel: "",
+    lcObj: "",
+    lcWin: 0,
+    recent: [], // events picked this session in a transition form, latest first
   };
 
   // loaded runs after each snapshot load (session.js): problems by
@@ -106,6 +117,9 @@ export function createDomain(ctx, P) {
     indexProblems();
     S.details.clear();
     restore();
+    // A ✓/✖ under an open expression field was for the snapshot before:
+    // blanked and checked again.
+    recheckAll();
   }
 
   // Problems by element identity (URI fragment): the worst severity.
@@ -173,6 +187,7 @@ export function createDomain(ctx, P) {
       S.sel[p] = selOf(p, xs[S.cur[p]]);
     }
     syncField(true);
+    syncLc(true);
   }
 
   // record notes the elements under the cursors (after a move).
@@ -188,6 +203,7 @@ export function createDomain(ctx, P) {
       }
     }
     syncField(false);
+    syncLc(false);
   }
 
   function selObject() {
@@ -220,6 +236,52 @@ export function createDomain(ctx, P) {
     S.field = f ? { id: frag(f.meta), name: f.name, shared: shared(frag(f.meta)) } : { id: "", name: "" };
   }
 
+  // lcRows are the selected object's Lifecycle rows: per machine its row,
+  // its states, an add row, its transitions, an add row; then the row that
+  // adds a lifecycle.
+  function lcRows(o) {
+    const out = [];
+    if (!o) return out;
+    for (const m of o.machines || []) {
+      out.push({ kind: "machine", key: "m:" + m.name, m });
+      for (const st of m.states || []) out.push({ kind: "state", key: "s:" + m.name + "/" + st.name, m, s: st });
+      out.push({ kind: "+s", key: "+s:" + m.name, m });
+      for (const t of m.transitions || []) out.push({ kind: "transition", key: "t:" + m.name + "/" + trKey(t), m, tr: t });
+      out.push({ kind: "+t", key: "+t:" + m.name, m });
+    }
+    out.push({ kind: "+m", key: "+m" });
+    return out;
+  }
+  function lcRowNow() {
+    const so = selObject();
+    return so ? lcRows(so.o)[S.lcRow] || null : null;
+  }
+  // syncLc keeps the Lifecycle cursor on its row: by key after a reload
+  // (byKey), else where it moved; another object starts at the top.
+  function syncLc(byKey) {
+    const so = selObject();
+    const rows = so ? lcRows(so.o) : [];
+    const key = so ? objKey(so.c, so.o) : "";
+    if (key !== S.lcObj) {
+      S.lcObj = key;
+      S.lcRow = 0;
+      S.lcWin = 0;
+      S.lcSel = "";
+      byKey = false;
+    }
+    if (byKey && S.lcSel) {
+      const i = rows.findIndex((r) => r.key === S.lcSel);
+      if (i >= 0) S.lcRow = i;
+    }
+    S.lcRow = Math.min(Math.max(S.lcRow, 0), Math.max(rows.length - 1, 0));
+    S.lcSel = rows[S.lcRow] ? rows[S.lcRow].key : "";
+  }
+  // lcSelect puts the cursor on what a write made, by key.
+  const lcSelect = (key) => {
+    S.lcSel = key;
+    syncLc(true);
+  };
+
   function selKind() {
     return selected(S.last) ? KIND_OF[S.last] : "";
   }
@@ -230,11 +292,13 @@ export function createDomain(ctx, P) {
     return TABS[k][t];
   }
   const inFields = () => S.focus === "main" && selKind() === "object" && curTab() === "Fields";
+  const inLc = () => S.focus === "main" && selKind() === "object" && curTab() === "Lifecycle";
 
   // ---- targets: what an action acts on ---------------------------------
 
   // target captures the selected element (or the Fields row) by identity.
   function target(kind = "") {
+    if (!kind && inLc()) return lcTarget(lcRowNow());
     const k = kind || (inFields() ? "field" : selKind());
     const c = selected("contexts");
     switch (k) {
@@ -259,6 +323,22 @@ export function createDomain(ctx, P) {
       }
     }
     return null;
+  }
+
+  // lcTarget captures a Lifecycle row by identity: the object (as Schema's
+  // for: does), the machine, and the state or transition (fragment and
+  // name; a transition's name is From:Event:To). An add row of a machine
+  // is the machine; the add-a-lifecycle row is the object.
+  function lcTarget(row) {
+    const so = selObject();
+    if (!row || !so) return null;
+    if (row.kind === "+m") return target("object");
+    const obj = P.objectOf(so.c, so.o);
+    const cap = (x, name) => ({ id: frag(x.meta), name, shared: shared(frag(x.meta)) });
+    const t = { kind: "machine", obj, mach: cap(row.m, row.m.name), row: row.kind };
+    if (row.kind === "state") return { ...t, kind: "state", el: cap(row.s, row.s.name) };
+    if (row.kind === "transition") return { ...t, kind: "transition", el: cap(row.tr, trKey(row.tr)) };
+    return t;
   }
 
   // resolve finds a captured target in the current snapshot by identity
@@ -300,6 +380,24 @@ export function createDomain(ctx, P) {
         const q = at(d.requirements, t, (y) => y.id, (y) => y.id);
         return q ? { ref: q.id, q } : null;
       }
+      case "machine":
+      case "state":
+      case "transition": {
+        const co = P.findObject(t.obj);
+        if (P.missed) missed = P.missed;
+        if (!co) return null;
+        const m = at(co.o.machines || [], t.mach, byFrag, (x) => x.name);
+        if (!m) return null;
+        const mref = co.ref + "#" + m.name;
+        const base = { c: co.c, o: co.o, m, objRef: co.ref };
+        if (t.kind === "machine") return { ...base, ref: mref };
+        if (t.kind === "state") {
+          const st = at(m.states || [], t.el, byFrag, (x) => x.name);
+          return st ? { ...base, s: st, ref: mref + "/" + st.name } : null;
+        }
+        const tr = at(m.transitions || [], t.el, byFrag, trKey);
+        return tr ? { ...base, tr, ref: mref + "/" + trKey(tr) } : null;
+      }
     }
     return null;
   }
@@ -309,6 +407,7 @@ export function createDomain(ctx, P) {
     if (t.kind === "object") return "object " + t.ctxName + "." + t.name;
     if (t.kind === "field") return "field " + t.ctxName + "." + t.objName + "." + t.name;
     if (t.kind === "req") return "requirement " + t.name;
+    if (t.mach) return t.kind + " " + t.obj.ctxName + "." + t.obj.name + "#" + t.mach.name + (t.el ? "/" + t.el.name : "");
     return t.kind + " " + t.name;
   }
 
@@ -341,7 +440,7 @@ export function createDomain(ctx, P) {
     if (r.refused) return { error: r.refused };
     if (!r.ok) return { problems: r.problems };
     if (select) select(r.data);
-    toast("✓ " + oneLine(summary(r.data)));
+    toast(done(oneLine(summary(r.data)), r.problems));
     render();
     return true;
   }
@@ -545,7 +644,7 @@ export function createDomain(ctx, P) {
     } finally {
       if (tab && document.activeElement !== $(tab)) quietFocus($(tab), { preventScroll: true });
       else if (pane) {
-        const want = (inFields() && $("d-grid")) || body;
+        const want = (inFields() && $("d-grid")) || (inLc() && $("d-lc")) || body;
         if (document.activeElement !== want) quietFocus(want, { preventScroll: true });
       }
     }
@@ -614,6 +713,7 @@ export function createDomain(ctx, P) {
     body.setAttribute("aria-labelledby", "t-" + t);
     fill(body, tabBody(k, names[t], x));
     if (k === "object" && names[t] === "Fields" && S.focus === "main") $("fr-" + S.fieldRow)?.scrollIntoView({ block: "nearest" });
+    if (k === "object" && names[t] === "Lifecycle" && S.focus === "main") $("lc-" + S.lcRow)?.scrollIntoView({ block: "nearest" });
   }
 
   function para(label, text) {
@@ -791,19 +891,152 @@ export function createDomain(ctx, P) {
 
   const gridEl = h("table", { id: "d-grid", role: "grid", tabindex: "0", "aria-readonly": "true", class: "grid fields" });
 
-  function lifecycle(o) {
-    const ms = o.machines || [];
-    if (!ms.length) return h("p", { class: "muted" }, "No state machine. (Editing lifecycles arrives with the Flows workspace; domainforge machine add works now.)");
-    const out = [];
-    for (const m of ms) {
-      out.push(h("h3", {}, "Machine " + oneLine(m.name) + (m.field ? " · field " + oneLine(m.field) : "")));
-      if (m.description) out.push(h("p", { class: "muted" }, clean(m.description)));
-      out.push(h("ul", { class: "states" }, (m.states || []).map((s) => h("li", {}, (s.initial ? "▶ " : "") + oneLine(s.name) + (s.terminal ? " ■" : ""), s.description ? h("span", { class: "dim" }, "  " + oneLine(s.description, 120)) : null))));
-      out.push(h("table", { class: "grid" }, h("thead", {}, h("tr", {}, ["From", "To", "On", "Command", "Guard"].map((s) => h("th", {}, s)))),
-        h("tbody", {}, (m.transitions || []).map((t) => h("tr", {}, h("td", {}, cell(t.from)), h("td", {}, cell(t.to)), h("td", {}, cell(t.event || "")), h("td", {}, cell(t.command || "")), h("td", { class: "mono" }, cell(t.guard || "")))))));
+  // The Lifecycle tab (W5, the TUI's behaviour.go): one persistent
+  // listbox (like the Fields grid, so a dialog opened from it gives the
+  // focus back to it) whose aria-activedescendant is the row under the
+  // cursor; rows are 44 px options, windowed like the lists. ✖/⚠ mark a
+  // row validate has problems with (by URI fragment), and the cursor row's
+  // problems show under the list.
+  const lcEl = h("ul", { id: "d-lc", role: "listbox", tabindex: "0", class: "list rows lc" });
+  const sevMark = (meta) => {
+    const sev = worst([frag(meta)]);
+    return sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t", title: sev, "aria-label": sev }, sev === "error" ? "✖" : "⚠") : null;
+  };
+  function lcRowEl(r, i, sel, on) {
+    const li = h("li", { role: "option", id: "lc-" + i, "data-lc": r.key, "data-index": i, "aria-selected": sel ? "true" : "false", class: "row lc-" + r.kind.replace("+", "add-") + (on ? " on" : "") + (sel ? " sel" : "") });
+    switch (r.kind) {
+      case "machine": {
+        put(li, h("span", { class: "glyph", "aria-hidden": "true" }, "⟳"), cell(r.m.name, "strong"),
+          r.m.field ? h("span", { class: "dim" }, " field " + oneLine(r.m.field, 60)) : null,
+          r.m.description ? cell(" · " + r.m.description, "dim grow", 120) : h("span", { class: "grow" }), sevMark(r.m.meta));
+        li.setAttribute("aria-label", "machine " + oneLine(r.m.name) + (r.m.field ? ", on field " + oneLine(r.m.field) : ""));
+        break;
+      }
+      case "state": {
+        const st = r.s;
+        const mark = st.initial ? "▶" : st.terminal ? "■" : "";
+        put(li, h("span", { class: "glyph " + (st.initial ? "init" : st.terminal ? "term" : ""), "aria-hidden": "true" }, mark), cell(st.name, "strong"),
+          st.initial ? h("span", { class: "dim" }, "initial") : null, st.terminal ? h("span", { class: "dim" }, "terminal") : null,
+          st.description ? cell(st.description, "dim grow", 120) : h("span", { class: "grow" }), sevMark(st.meta));
+        li.setAttribute("aria-label", "state " + oneLine(st.name) + (st.initial ? ", initial" : "") + (st.terminal ? ", terminal" : ""));
+        break;
+      }
+      case "transition": {
+        const t = r.tr;
+        put(li, sevMark(t.meta) || h("span", { class: "glyph", "aria-hidden": "true" }),
+          cell(t.from, "strong"), h("span", { class: "dim" }, "—"), cell(t.event || "", "ev"), h("span", { class: "dim" }, "→"), cell(t.to, "strong"),
+          t.command ? h("span", { class: "dim" }, "(" + oneLine(t.command, 60) + ")") : null,
+          t.guard ? h("span", { class: "grow guard mono" }, h("span", { class: "dim" }, "if "), cell(t.guard, "", 200)) : h("span", { class: "grow" }));
+        li.setAttribute("aria-label", "transition " + oneLine(t.from) + " to " + oneLine(t.to) + " on " + oneLine(t.event || "") + (t.guard ? ", if " + oneLine(t.guard, 200) : ""));
+        break;
+      }
+      case "+s": put(li, h("span", { class: "dim grow" }, "+ add a state (n)")); break;
+      case "+t": put(li, h("span", { class: "dim grow" }, "+ add a transition (n)")); break;
+      default: put(li, h("span", { class: "dim grow" }, "+ add a lifecycle (n)"));
     }
-    out.push(h("p", { class: "muted small" }, "Read-only here in W2: states and transitions are edited in the Flows workspace (later), or with domainforge machine …."));
+    li.onclick = () => {
+      S.lcRow = i;
+      S.focus = "main";
+      syncLc(false);
+      render();
+      quietFocus(lcEl);
+    };
+    return li;
+  }
+
+  function lifecycle(o) {
+    const rows = lcRows(o);
+    const n = rows.length;
+    const focused = inLc();
+    S.lcWin = windowStart(S.lcRow, S.lcWin, n);
+    const start = S.lcWin;
+    const end = Math.min(n, start + WIN);
+    const els = [];
+    for (let i = start; i < end; i++) {
+      const r = rows[i];
+      const prev = rows[i - 1];
+      // Section heads: the machine's States and Transitions.
+      const first = i === start || !prev;
+      if ((r.kind === "state" || r.kind === "+s") && (first || prev.kind === "machine")) els.push(h("li", { role: "presentation", class: "lc-head dim" }, "States"));
+      if ((r.kind === "transition" || r.kind === "+t") && (first || prev.kind === "+s")) els.push(h("li", { role: "presentation", class: "lc-head dim" }, "Transitions"));
+      els.push(lcRowEl(r, i, i === S.lcRow, focused && i === S.lcRow));
+    }
+    lcEl.setAttribute("aria-label", "Lifecycle of " + oneLine(o.name));
+    if (n) lcEl.setAttribute("aria-activedescendant", "lc-" + S.lcRow);
+    else lcEl.removeAttribute("aria-activedescendant");
+    fill(lcEl, els);
+    const out = [];
+    if (!(o.machines || []).length) out.push(h("p", { class: "muted" }, "No lifecycle yet: its states and the events that move between them."));
+    if (start > 0) {
+      const up = h("button", { type: "button", class: "btn plain more", id: "lu-lc" }, "↑ " + start + " earlier");
+      up.onclick = () => { S.lcRow = Math.max(S.lcWin - WIN, 0); S.lcWin = S.lcRow; S.focus = "main"; syncLc(false); render(); focusMain(); };
+      out.push(up);
+    }
+    out.push(lcEl);
+    if (end < n) {
+      const down = h("button", { type: "button", class: "btn plain more", id: "lm-lc" }, "↓ " + (n - end) + " more");
+      down.onclick = () => { S.lcRow = Math.min(S.lcWin + WIN, n - 1); S.lcWin = S.lcRow; S.focus = "main"; syncLc(false); render(); focusMain(); };
+      out.push(down);
+    }
+    // The cursor row's problems (the TUI's strip).
+    const r = rows[S.lcRow];
+    const meta = r && (r.tr || r.s || (r.kind === "machine" && r.m) || null);
+    const ps = meta ? problemsFor([frag(meta.meta)]) : [];
+    if (ps.length) out.push(h("div", { class: "lc-problems" }, problemList(ps.slice(0, 3))));
+    out.push(h("p", { class: "muted small" }, focused
+      ? "n add · enter on a state: a transition from it · c guard · I/T initial/terminal · r rename · d remove · u undo"
+      : "enter focuses the lifecycle: n adds, I/T mark initial/terminal, c edits a guard, d removes"));
     return out;
+  }
+
+  // The lifecycle editor's verbs (lifecycle.js), on the row under the
+  // cursor: each captures its target by identity now and re-resolves it
+  // when it fires.
+  const LC = lifecycleEditor({
+    bridge, page, doc, openForm, confirm, edit, write, toast, resolve, gone, label, removalLines, shared,
+    get recent() { return S.recent; },
+    removed: () => focusSelection(),
+  });
+  // lcSel is where a verb's write puts the cursor (by key, in the machine
+  // the verb captured; a machine renamed meanwhile is followed by name).
+  function lcSel(t) {
+    const mach = () => (resolve(t) || {}).m?.name || t.mach.name;
+    return {
+      added: (name) => lcSelect("+s:" + name),
+      machine: (name) => lcSelect("m:" + name),
+      state: (name) => lcSelect("s:" + mach() + "/" + name),
+      transition: (key) => lcSelect("t:" + mach() + "/" + key),
+    };
+  }
+  function lcNew(enter = false) {
+    const r = lcRowNow();
+    const t = target();
+    if (!r || !t) return toast("Select an object to edit its lifecycle");
+    if (r.kind === "+m") return LC.machineForm(t, lcSel({ mach: { name: "" } }));
+    const mt = { kind: "machine", obj: t.obj, mach: t.mach, row: t.row }; // the row's machine
+    if (r.kind === "state" && enter) return LC.transitionForm(mt, r.s.name, lcSel(mt));
+    if (r.kind === "+t" || r.kind === "transition") return LC.transitionForm(mt, "", lcSel(mt));
+    return LC.stateForm(mt, lcSel(mt)); // a machine, a state or the add-a-state row
+  }
+  function lcMark(initial) {
+    const t = target();
+    if (!t || t.kind !== "state") return toast("Select a state: I marks it initial, T terminal");
+    return LC.markState(t, initial);
+  }
+  function lcGuard() {
+    const t = target();
+    if (!t || t.kind !== "transition") return toast("Select a transition: c edits its guard");
+    return LC.guardForm(t, lcSel(t));
+  }
+  function lcRename() {
+    const t = target();
+    if (!t || (t.kind !== "state" && t.kind !== "machine") || t.row !== t.kind) return toast("Select a state or a machine to rename it");
+    return LC.renameForm(t, lcSel(t));
+  }
+  function lcRemove() {
+    const t = target();
+    if (!t || t.row !== t.kind) return toast("Select a state, a transition or a machine to remove it");
+    return LC.remove(t);
   }
 
   // ---- forms: one per action, each one core op -------------------------
@@ -980,7 +1213,7 @@ export function createDomain(ctx, P) {
     if (!n) return gone(t);
     const res = await write(cmd(verb, [n.ref], [["--yes"]]));
     if (res.ok) {
-      toast("✓ Deleted " + oneLine(label(t)));
+      toast(done("Deleted " + oneLine(label(t)), res.problems));
       focusSelection(); // the row that took its place
     }
     else if (!res.refused) toast("Can't delete " + oneLine(label(t)) + ": " + oneLine(problemText(res.problems)));
@@ -1104,7 +1337,7 @@ export function createDomain(ctx, P) {
     if (r.f.identity) return toast(oneLine(r.ref) + " is an identity field, always required: clear Identity (e) to make it optional");
     const on = !r.f.required;
     const res = await write(cmd(["object", "field", "edit"], [r.ref], [[on ? "--required" : "--required=false"]]));
-    if (res.ok) toast("✓ " + oneLine(r.ref) + (on ? " is required" : " is optional"));
+    if (res.ok) toast(done(oneLine(r.ref) + (on ? " is required" : " is optional"), res.problems));
     else if (!res.refused) toast(oneLine(problemText(res.problems)));
     return null;
   }
@@ -1121,7 +1354,7 @@ export function createDomain(ctx, P) {
     const j = i + d;
     if (j < 0 || j >= fs.length) return toast(d < 0 ? "It is the first field" : "It is the last field");
     const res = await write(cmd(["object", "field", "mv"], [r.ref], [[d < 0 ? "--before" : "--after", fs[j].name]]));
-    if (res.ok) toast("✓ Moved " + oneLine(r.ref));
+    if (res.ok) toast(done("Moved " + oneLine(r.ref), res.problems));
     else if (!res.refused) toast(oneLine(problemText(res.problems)));
     return null;
   }
@@ -1297,6 +1530,8 @@ export function createDomain(ctx, P) {
     ["1 2 3 4", "focus Contexts, Objects, Language, Requirements"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "drill into the details"], ["esc h", "back to the list; esc clears a filter"],
     ["[ ]", "previous, next tab"], ["n", "new (in Fields: a field)"], ["e", "edit"], ["r", "rename (references follow)"], ["d", "delete (asks first)"],
     ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["space", "Fields: toggle Req"], ["J K", "Fields: move the field down, up"],
+    ["Lifecycle: n", "add a state, a transition or a lifecycle (the row says which)"], ["Lifecycle: enter", "on a state: a transition from it"],
+    ["Lifecycle: I T", "mark the state initial, terminal"], ["Lifecycle: c", "edit the transition's guard"], ["Lifecycle: r d", "rename a state or machine; remove a state, transition or machine"],
     ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], ["g d  g s  g o  g c", "Domain, Schema, Generate, Command"], ["esc", "back to Schema or Generate, when it sent you here"], ["?", "this help"],
   ];
 
@@ -1308,7 +1543,39 @@ export function createDomain(ctx, P) {
 
   // actions are the palette's commands (and the toolbar's buttons): each
   // with its key and its CLI form for the element it acts on now.
+  // lcActions are the Lifecycle tab's commands, for the row under the
+  // cursor (the toolbar and the palette while the tab has the focus).
+  function lcActions() {
+    const r = lcRowNow();
+    const t = target();
+    const rr = t ? resolve(t) : null;
+    const ref = oneLine((rr && rr.ref) || "");
+    const kind = r ? r.kind : "";
+    const newTitle = { "+m": "+ Lifecycle", "+t": "+ Transition", transition: "+ Transition" }[kind] || "+ State";
+    const newCli = kind === "+m" ? "domainforge machine add " + ref + "#lifecycle --field FIELD"
+      : kind === "+t" || kind === "transition" ? "domainforge machine transition add " + oneLine(((rr && rr.objRef) || "") + "#" + ((r && r.m && r.m.name) || "")) + " FROM TO --event EVENT"
+        : "domainforge machine state add " + oneLine(((rr && rr.objRef) || "") + "#" + ((r && r.m && r.m.name) || "")) + " NAME";
+    const on = (k, why) => () => (k.includes(kind) ? "" : why);
+    return [
+      { id: "lc-new", key: "n", write: true, title: () => newTitle, cli: () => newCli, enabled: () => (r ? "" : "Select an object"), run: () => lcNew() },
+      { id: "lc-from", key: "enter", write: true, palette: true, title: () => "Transition from this state", cli: () => "domainforge machine transition add " + oneLine(((rr && rr.objRef) || "") + "#" + ((r && r.m && r.m.name) || "")) + " " + oneLine((r && r.s && r.s.name) || "FROM") + " TO --event EVENT", enabled: on(["state"], "Select a state"), run: () => lcNew(true) },
+      { id: "lc-initial", key: "I", write: true, title: () => "Initial", cli: () => (kind === "state" ? "domainforge machine state edit " + ref + (r.s.initial ? " --initial=false" : " --initial") : ""), enabled: on(["state"], "Select a state"), run: () => lcMark(true) },
+      { id: "lc-terminal", key: "T", write: true, title: () => "Terminal", cli: () => (kind === "state" ? "domainforge machine state edit " + ref + (r.s.terminal ? " --terminal=false" : " --terminal") : ""), enabled: on(["state"], "Select a state"), run: () => lcMark(false) },
+      { id: "lc-guard", key: "c", write: true, title: () => "Guard", cli: () => (kind === "transition" ? "domainforge machine transition edit " + ref + " --guard EXPR" : ""), enabled: on(["transition"], "Select a transition"), run: lcGuard },
+      { id: "lc-rename", key: "r", write: true, title: () => "Rename", cli: () => (kind === "state" || kind === "machine" ? "domainforge rename " + ref + " NEW --kind " + kind : ""), enabled: on(["state", "machine"], "Select a state or a machine"), run: lcRename },
+      { id: "lc-remove", key: "d", write: true, title: () => "Remove", cli: () => (["state", "transition", "machine"].includes(kind) ? "domainforge rm " + ref + " --kind " + kind + " --yes" : ""), enabled: on(["state", "transition", "machine"], "Select a state, a transition or a machine"), run: lcRemove },
+    ];
+  }
+
   function actions() {
+    if (inLc()) {
+      const keep = new Set(["undo", "redo", "schema", "problems", "help", "command", "bar"]);
+      return [...lcActions(), ...baseActions().filter((a) => keep.has(a.id))];
+    }
+    return baseActions();
+  }
+
+  function baseActions() {
     const t = target();
     const ref = t ? (resolve(t) || {}).ref || "" : "";
     const k = t ? t.kind : "";
@@ -1338,7 +1605,7 @@ export function createDomain(ctx, P) {
   }
 
   function toolbarActions() {
-    return actions().filter((a) => !a.palette || (inFields() && ["required", "up", "down"].includes(a.id)) || (a.id === "move" && selKind() === "object" && !inFields()));
+    return actions().filter((a) => !a.palette || (inFields() && ["required", "up", "down"].includes(a.id)) || (a.id === "move" && selKind() === "object" && !inFields() && !inLc()));
   }
 
   // openPalette is the shared palette (palette.js) over Domain's commands
@@ -1379,6 +1646,11 @@ export function createDomain(ctx, P) {
         S.fieldRow = Math.min(Math.max(S.fieldRow + d, 0), Math.max(n - 1, 0));
         syncField(false);
         render();
+      } else if (inLc()) {
+        const n = lcRows(selObject()?.o).length;
+        S.lcRow = Math.min(Math.max(S.lcRow + d, 0), Math.max(n - 1, 0));
+        syncLc(false);
+        render();
       } else {
         $("d-body").scrollBy(0, d > 0 ? 60 : -60);
       }
@@ -1405,7 +1677,7 @@ export function createDomain(ctx, P) {
   // focusMain focuses the main pane: the Fields grid when it shows, else
   // the tab panel.
   function focusMain() {
-    const g = inFields() && $("d-grid");
+    const g = (inFields() && $("d-grid")) || (inLc() && $("d-lc"));
     quietFocus(g || $("d-body"));
   }
 
@@ -1438,6 +1710,16 @@ export function createDomain(ctx, P) {
     const onButton = el instanceof HTMLButtonElement;
     const writes = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, u: () => undoRedo(false), U: () => undoRedo(true) };
     if (inFields()) Object.assign(writes, { " ": toggleRequired, J: () => moveField(1), K: () => moveField(-1), Enter: editField });
+    if (inLc()) {
+      // The Lifecycle tab's verbs (the TUI's lifecycleKey): n adds what the
+      // row asks for, enter on a state (or an add row) starts a transition
+      // (or the add), I/T mark, c edits a guard, r renames, d removes; e
+      // has no use here.
+      delete writes.e;
+      Object.assign(writes, { n: () => lcNew(), I: () => lcMark(true), T: () => lcMark(false), c: lcGuard, r: lcRename, d: lcRemove });
+      const row = lcRowNow();
+      if (row && row.kind !== "transition" && row.kind !== "machine") writes.Enter = () => lcNew(true);
+    }
     if (Object.hasOwn(writes, k)) return { write: true, undo: k === "u" || k === "U", run: writes[k] };
     switch (k) {
       case "j": case "ArrowDown": return { run: () => move(1) };
@@ -1507,7 +1789,7 @@ export function createDomain(ctx, P) {
   // row, a view tab, a button of the pane.
   function handledClick(el) {
     if (!el || !el.closest) return false;
-    if (el.closest("#ws-domain li.row[data-index], #d-body tr[data-field], #d-tabs [role=tab]")) return true;
+    if (el.closest("#ws-domain li.row[data-index], #d-body tr[data-field], #d-lc li[data-lc], #d-tabs [role=tab]")) return true;
     const b = el.closest("button");
     return !!b && wsEl.contains(b);
   }
@@ -1599,6 +1881,7 @@ export function createDomain(ctx, P) {
     for (const p of LISTS) $("s-" + p).classList.toggle("on", S.focus === p);
     $("d-main").classList.toggle("on", S.focus === "main");
     for (const tr of document.querySelectorAll("#d-body tr.sel")) tr.classList.toggle("on", S.focus === "main");
+    for (const li of document.querySelectorAll("#d-lc li.sel")) li.classList.toggle("on", S.focus === "main");
   }
   $("d-tabs").addEventListener("keydown", (ev) => {
     if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
@@ -1627,6 +1910,11 @@ export function createDomain(ctx, P) {
     S.fieldWin = 0;
     S.fieldObj = "";
     fieldBy.clear();
+    S.lcRow = 0;
+    S.lcSel = "";
+    S.lcObj = "";
+    S.lcWin = 0;
+    S.recent = [];
     S.focus = "contexts";
     S.last = "contexts";
   }
@@ -1639,6 +1927,10 @@ export function createDomain(ctx, P) {
     reset,
     toast,
     idle() { if (S.toast.startsWith(IGNORED)) toast(""); },
+    // A write or reload is about to queue: the live checks in flight are
+    // cancelled (it never waits behind one; a cancelled check shows
+    // nothing).
+    writing() { cancelChecks(); },
   });
 
   const api = {
@@ -1673,8 +1965,14 @@ export function createDomain(ctx, P) {
         gen: S.gen, focus: S.focus, last: S.last, kind: selKind(), tab: curTab(), ref: t ? (resolve(t) || {}).ref || "" : "",
         field: S.field.name, writing: S.writing, hold: S.hold, toast: S.toast, undo: stack.undo.length, redo: stack.redo.length, ignored: P.ignored,
         filter: { ...S.filter },
+        lc: S.lcSel, lcRow: S.lcRow, lcRows: (() => { const so = selObject(); return so ? lcRows(so.o).map((r) => r.key) : []; })(),
+        recent: [...S.recent],
       };
     },
+    // The open forms' expression fields (expr.js): settled when each shows
+    // the check for what it holds (no pause pending, nothing in flight).
+    get exprSettled() { return exprSettled(); },
+    get exprStates() { return exprStates(); },
     get anyDialog() { return anyOpen(); },
   };
   return api;

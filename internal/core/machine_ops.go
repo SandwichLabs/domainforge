@@ -447,7 +447,10 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 					return err
 				}
 				el.kind = KindTransition
-				ev := model.CanonicalEvent(el.ctx, ev)
+				ev, created, err := eventRef(p, el.ctx, el.obj, ev, true)
+				if err != nil {
+					return err
+				}
 				t := &model.Transition{From: strings.TrimSpace(in.From), To: strings.TrimSpace(in.To), Event: ev, Command: strings.TrimSpace(in.Command),
 					Guard: strings.TrimSpace(in.Guard), Actions: cleanList(in.Action), Description: strings.TrimSpace(in.Description)}
 				if el.tr = model.TransitionKeyed(el.mach, t.Key()); el.tr != nil {
@@ -458,7 +461,7 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 				}
 				el.tr = t
 				el.mach.Transitions = append(el.mach.Transitions, t)
-				if created := ensureEvent(p, el.ctx, el.obj, ev); created != nil {
+				if created != nil {
 					also = append(also, relate(RelCreated, objEl(el.ctx, created).ref(p))...)
 				}
 				return nil
@@ -472,15 +475,74 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 	}
 }
 
-// ensureEvent creates the event object name names, in o's context, when
-// it is unqualified and names nothing yet; it returns the object made.
-func ensureEvent(p *model.Project, c *model.Context, o *model.Object, name string) *model.Object {
-	if strings.Contains(name, ".") || !model.IsIdentifier(name) || model.Resolve(p).Object(o, name) != nil {
-		return nil
+// CodeBadEvent is an event name that is neither an identifier nor
+// Context.Event (usage, exit 2).
+const CodeBadEvent = "machine.bad_event"
+
+// eventRef settles the event a transition (or a flow step) of o names, the
+// one rule every front end gets: a bare identifier names an object of o's
+// context (created, kind event, when create and it names nothing yet);
+// Context.Event names an existing object of that context (never created
+// there). Anything else is machine.bad_event (exit 2); a context that does
+// not exist, or a qualified name that names nothing, is
+// machine.unknown_event, and an object that is not an event is
+// machine.not_an_event (exit 1: refused, never written). Validate keeps
+// reporting hand-written files. It returns the name as written (own-context
+// qualified names made bare) and the object it created, if any.
+func eventRef(p *model.Project, c *model.Context, o *model.Object, ev string, create bool) (string, *model.Object, error) {
+	return eventIn(p, c, func(r *model.Resolution, name string) *model.Object { return r.Object(o, name) }, ev, create)
+}
+
+// eventIn is eventRef with the lookup a flow uses (its context's objects).
+func eventIn(p *model.Project, c *model.Context, lookup func(*model.Resolution, string) *model.Object, ev string, create bool) (string, *model.Object, error) {
+	ev = model.CanonicalEvent(c, strings.TrimSpace(ev))
+	r := model.Resolve(p)
+	kindOf := func(name string) (string, bool) {
+		if e := lookup(r, name); e != nil {
+			return e.Kind, true
+		}
+		return "", false
 	}
-	ev := &model.Object{Name: name, Kind: model.KindEvent}
-	c.Objects = append(c.Objects, ev)
-	return ev
+	must, err := CheckEventName(ev, c.Name, func(n string) bool { return r.ContextNamed(n) != nil }, kindOf, create)
+	if err != nil || !must {
+		return ev, nil, err
+	}
+	made := &model.Object{Name: ev, Kind: model.KindEvent}
+	c.Objects = append(c.Objects, made)
+	return ev, made, nil
+}
+
+// CheckEventName is eventRef's rule over what a front end knows, so the
+// TUI and the playground refuse inline, before sending, with core's
+// message: ev as written (own-context names already bare), the context it
+// is named from, whether a context exists, the kind of the object a name
+// resolves to (as the transition reads it) and whether a bare new name
+// would be created. It reports whether the event must be created.
+func CheckEventName(ev, home string, contextExists func(string) bool, kindOf func(string) (string, bool), create bool) (bool, error) {
+	ctx, name, qualified := strings.Cut(ev, ".")
+	if !qualified {
+		ctx, name = home, ev
+	}
+	if !model.IsIdentifier(name) || (qualified && !model.IsIdentifier(ctx)) {
+		return false, usage(CodeBadEvent, fmt.Sprintf("%q is not an event name: give an identifier (PaymentReceived) or Context.Event", ev), "")
+	}
+	if qualified && !contextExists(ctx) {
+		return false, contract.Fail(contract.ExitInvalid, model.CodeUnknownEvent, fmt.Sprintf("there is no context %s for the event %s", ctx, ev), "domainforge context list")
+	}
+	kind, found := kindOf(ev)
+	switch {
+	case !found && (qualified || !create):
+		return false, contract.Fail(contract.ExitInvalid, model.CodeUnknownEvent, fmt.Sprintf("%s is not an object in %s", name, ctx),
+			"domainforge object add "+quote(ctx+"."+name)+" --kind event")
+	case !found:
+		return true, nil
+	case kind != model.KindEvent:
+		if kind == "" {
+			kind = "an object"
+		}
+		return false, contract.Fail(contract.ExitInvalid, model.CodeNotAnEvent, fmt.Sprintf("%s in %s is %s, not an event", name, ctx, kind), "")
+	}
+	return false, nil
 }
 
 // MachineTransitionEditIn changes a transition.
@@ -519,8 +581,12 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 					return err
 				}
 				if in.Event != nil {
-					el.tr.Event = model.CanonicalEvent(el.ctx, strings.TrimSpace(*in.Event))
-					if created := ensureEvent(p, el.ctx, el.obj, el.tr.Event); created != nil {
+					ev, created, err := eventRef(p, el.ctx, el.obj, *in.Event, true)
+					if err != nil {
+						return err
+					}
+					el.tr.Event = ev
+					if created != nil {
 						also = append(also, relate(RelCreated, objEl(el.ctx, created).ref(p))...)
 					}
 				}

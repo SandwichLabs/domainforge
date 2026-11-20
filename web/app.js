@@ -28,7 +28,7 @@ const page = {
   running: 0, // the id of the command in flight (Cancel)
   counts: 0, // snapshot loads (each runs validate for the counts; the exit test checks when)
   workspace: "command",
-  limits: { files: 16, bytes: 16 << 20, archive: 272 << 20 }, // the bridge's, from the engine
+  limits: { files: 16, bytes: 16 << 20, archive: 272 << 20, expr: 4096 }, // the bridge's, from the engine
   switching: 0, // an open, create, example, import or remove of a project is in flight
   templates: [], // init --template's, from the engine
   lastExport: null, // {name, files, size, url}: the last zip handed to the browser (the exit test)

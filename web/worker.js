@@ -92,7 +92,7 @@ const engine = (async () => {
   postMessage(status({
     engine: "ready",
     load_ms: Math.round(performance.now() - t0),
-    limits: { files: self.domainforge.maxFiles, bytes: self.domainforge.maxDocumentBytes, archive: self.domainforge.maxArchive },
+    limits: { files: self.domainforge.maxFiles, bytes: self.domainforge.maxDocumentBytes, archive: self.domainforge.maxArchive, expr: self.domainforge.maxCheckExpr },
     templates: JSON.parse(self.domainforge.templates || "[]"),
   }));
   return self.domainforge;
@@ -415,6 +415,20 @@ self.onmessage = (e) => {
       cancelled = true;
     }
     postMessage({ id: msg.id, ok: true, cancelled });
+    return;
+  }
+  // exprLex is not queued either: the expression editor's lexer (pure Go,
+  // no project, no OPFS) answers at once, so highlighting never waits
+  // behind a run. {text, cursor} -> {roles, in_string, token_start, token}.
+  if (msg.type === "exprLex") {
+    // Always one reply: a throw (the engine gone mid-call) is an error reply.
+    engine.then((df) => {
+      try {
+        postMessage({ id: msg.id, ok: true, ...df.exprLex(String(msg.text ?? ""), Number(msg.cursor) || 0) });
+      } catch (err) {
+        postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) });
+      }
+    }).catch((err) => postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) }));
     return;
   }
   const handler = handlers[msg.type];
