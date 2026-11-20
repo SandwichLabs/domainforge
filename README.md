@@ -475,6 +475,19 @@ edit is one CLI command, shown on the "Last:" line, so the page teaches the
 CLI as you click; the command bar still runs anything (`g c` shows its
 output).
 
+An object's Lifecycle tab edits its state machines as the TUI does: each
+machine's states and transitions are rows (`enter` focuses them, `j`/`k`
+move). `n` on an add row adds a lifecycle, a state or a transition; `enter`
+on a state starts a transition from it (From, To, the event, an optional
+guard); `I`/`T` mark a state initial or terminal; `c` edits a transition's
+guard; `r` renames a state (its transitions follow) or a machine; `d`
+removes a state, transition or machine after a confirm. The event is picked
+from the context's events (type to filter); an event that does not exist
+yet is made only by choosing "+ create new event". A guard is highlighted
+as you type, completes field paths (`self.`, `event.`, embedded objects;
+`↑`/`↓` pick) and is type-checked on each pause (`rule check`), with the
+result under the field.
+
 The Schema workspace (`g s`, or `s` on an object in Domain) searches
 schema.org as you type: Hybrid, Keyword or Semantic, the CLI's query
 prefixes (`type:`, `prop:`, `k:`, `s:`, `sub:Type`), each result with its

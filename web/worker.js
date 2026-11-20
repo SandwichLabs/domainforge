@@ -417,6 +417,16 @@ self.onmessage = (e) => {
     postMessage({ id: msg.id, ok: true, cancelled });
     return;
   }
+  // exprLex is not queued either: the expression editor's lexer (pure Go,
+  // no project, no OPFS) answers at once, so highlighting never waits
+  // behind a run. {text, cursor} -> {roles, in_string, token_start, token}.
+  if (msg.type === "exprLex") {
+    engine.then(
+      (df) => postMessage({ id: msg.id, ok: true, ...df.exprLex(String(msg.text ?? ""), Number(msg.cursor) || 0) }),
+      (err) => postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) }),
+    );
+    return;
+  }
   const handler = handlers[msg.type];
   if (msg.type === "run" && typeof msg.id === "number") queued.set(msg.id, Array.isArray(msg.argv) ? msg.argv : null);
   queue = queue

@@ -14,138 +14,33 @@ package tui
 import (
 	"slices"
 	"strings"
-	"unicode"
 
 	"charm.land/lipgloss/v2"
 
+	"github.com/SandwichLabs/domainforge/internal/exprlex"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-// Highlight roles of an expression's runes.
+// Highlight roles of an expression's runes: the shared lexer's
+// (internal/exprlex, which the browser playground uses through the bridge).
 const (
-	hlPlain uint8 = iota
-	hlIdent
-	hlFunc
-	hlOp
-	hlString
-	hlNumber
+	hlPlain  = exprlex.Plain
+	hlIdent  = exprlex.Ident
+	hlFunc   = exprlex.Func
+	hlOp     = exprlex.Op
+	hlString = exprlex.String
+	hlNumber = exprlex.Number
 )
 
-func isIdentStart(r rune) bool { return r == '_' || unicode.IsLetter(r) }
-func isIdentPart(r rune) bool  { return r == '_' || unicode.IsLetter(r) || unicode.IsDigit(r) }
+func isIdentStart(r rune) bool { return exprlex.IsIdentStart(r) }
+func isIdentPart(r rune) bool  { return exprlex.IsIdentPart(r) }
 
 // exprRoles gives each rune of s its role.
-func exprRoles(s []rune) []uint8 {
-	roles := make([]uint8, len(s))
-	for i := 0; i < len(s); {
-		r := s[i]
-		var j int
-		var role uint8
-		switch {
-		case r == '"' || r == '\'':
-			j, role = stringEnd(s, i), hlString
-		case unicode.IsDigit(r) || (r == '.' && i+1 < len(s) && unicode.IsDigit(s[i+1]) && (i == 0 || !isIdentPart(s[i-1]))):
-			j, role = numberEnd(s, i), hlNumber
-		case isIdentStart(r):
-			j, role = identEnd(s, i)
-		case r == ' ':
-			i++
-			continue
-		default:
-			j, role = i+1, hlOp
-		}
-		fill(roles, i, j, role)
-		i = j
-	}
-	return roles
-}
-
-// stringEnd is where the string literal at i ends (after its closing
-// quote, or at the end of s).
-func stringEnd(s []rune, i int) int {
-	q, j := s[i], i+1
-	for j < len(s) && s[j] != q {
-		if s[j] == '\\' && j+1 < len(s) {
-			j++
-		}
-		j++
-	}
-	return min(j+1, len(s))
-}
+func exprRoles(s []rune) []uint8 { return exprlex.Roles(s) }
 
 // inString reports whether the end of r (the cursor) is inside a string
-// literal, as the lexer reads them: a quote opens one that only the same
-// quote closes, a backslash escapes the next rune, so "it's" and 'a\'b'
-// are closed.
-func inString(r []rune) bool {
-	for i := 0; i < len(r); i++ {
-		if r[i] != '"' && r[i] != '\'' {
-			continue
-		}
-		q, j := r[i], i+1
-		for j < len(r) && r[j] != q {
-			if r[j] == '\\' {
-				j++
-			}
-			j++
-		}
-		if j >= len(r) {
-			return true // no closing quote before the cursor
-		}
-		i = j
-	}
-	return false
-}
-
-// numberEnd is where the number literal at i ends: digits, a point, an
-// exponent with its sign, a u suffix, hex digits after 0x.
-func numberEnd(s []rune, i int) int {
-	j := i
-	hex := false
-	for j < len(s) {
-		c := s[j]
-		switch {
-		case unicode.IsDigit(c) || c == '.' || c == 'u':
-		case c == 'x' && j == i+1 && s[i] == '0':
-			hex = true
-		case c == 'e' || c == 'E':
-		case (c == '+' || c == '-') && j > i && (s[j-1] == 'e' || s[j-1] == 'E') && !hex:
-		case hex && strings.ContainsRune("abcdefABCDEF", c):
-		default:
-			return j
-		}
-		j++
-	}
-	return j
-}
-
-// identEnd is where the identifier at i ends, and its role: a literal
-// keyword, the in operator, a function (before "("), else an identifier.
-func identEnd(s []rune, i int) (int, uint8) {
-	j := i
-	for j < len(s) && isIdentPart(s[j]) {
-		j++
-	}
-	k := j
-	for k < len(s) && s[k] == ' ' {
-		k++
-	}
-	switch word := string(s[i:j]); {
-	case word == "true" || word == "false" || word == "null":
-		return j, hlNumber
-	case word == "in":
-		return j, hlOp
-	case k < len(s) && s[k] == '(':
-		return j, hlFunc
-	}
-	return j, hlIdent
-}
-
-func fill(roles []uint8, from, to int, role uint8) {
-	for k := from; k < to; k++ {
-		roles[k] = role
-	}
-}
+// literal.
+func inString(r []rune) bool { return exprlex.InString(r) }
 
 // hlStyle is a role's style.
 func (st styles) hlStyle(role uint8) lipgloss.Style {
@@ -203,13 +98,7 @@ func (in *input) viewExpr(st styles, focused bool, w int) string {
 
 // tokenStart is where the field path before the cursor starts (letters,
 // digits, _ and .), for completion.
-func (in *input) tokenStart() int {
-	i := in.pos
-	for i > 0 && (isIdentPart(in.val[i-1]) || in.val[i-1] == '.') {
-		i--
-	}
-	return i
-}
+func (in *input) tokenStart() int { return exprlex.TokenStart(in.val, in.pos) }
 
 // replaceToken puts s in place of the path before the cursor.
 func (in *input) replaceToken(s string) {

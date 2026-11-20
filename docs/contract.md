@@ -574,7 +574,9 @@ field names, so a page or a hosted deployment later reads the same JSON.
 
 The page posts `{id, type, ...}` to the worker (`web/worker.js`) and gets
 exactly one reply `{id, ...}` per request, in the order sent: the worker
-handles one request at a time, except `cancel` `{target}`, which is
+handles one request at a time, except `exprLex` (the expression editor's
+lexer, pure and quick, answered at once so highlighting never waits behind
+a run) and `cancel` `{target}`, which is
 answered at once (`{ok, cancelled}`): a target run in flight has its
 context cancelled, a target still queued is answered at once (out of
 order) with exit 4 and `run.cancelled` and never runs, and any other target
@@ -595,6 +597,7 @@ error}` and the page offers a reload.
 |---|---|---|
 | `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?`; `stamp?`; `guard?`; `expect?` | `{argv, line, exit, stdout, stderr, wrote, inproc?, stamp?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files, `stamp` (with `stamp: true`) the fingerprint of the project's files as the command loaded them |
 | `cancel` | `target`: a run's id | `{ok, cancelled}` at once |
+| `exprLex` | `text`, `cursor` (UTF-16 units) | `{ok, roles, in_string, token_start, token}` at once (`internal/exprlex`, the TUI's lexer): `roles` has one digit per UTF-16 unit (0 plain, 1 identifier, 2 function, 3 operator, 4 string, 5 number); `in_string` and `token_start`/`token` (the field path before the cursor) are for completion; text over `core.MaxCheckExpr` units is `{ok, error: "too_large"}` |
 | `attach` | `files: {path: content}` | `{ok, files: n}`: the files every later run's file flags read (a run's own `files` replace them) |
 | `list` | | `{ok, projects: [names], project, writable}`: only finished projects (a `domainforge.yaml`, no import marker); imports that never finished are removed here by a tab that can take their lock |
 | `create` | `project` | `{ok, project, writable}`: made in OPFS and opened (an empty directory of that name is reused) |

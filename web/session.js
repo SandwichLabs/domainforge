@@ -248,6 +248,11 @@ export function createSession(ctx) {
       for (const o of c.objects || []) {
         add(o.meta);
         for (const f of o.fields || []) add(f.meta);
+        for (const m of o.machines || []) {
+          add(m.meta);
+          for (const st of m.states || []) add(st.meta);
+          for (const t of m.transitions || []) add(t.meta);
+        }
       }
     }
     for (const t of d.glossary) add(t.meta);

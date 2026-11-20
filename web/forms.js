@@ -57,7 +57,7 @@ function shell(title, cls = "") {
 }
 
 // openForm opens a form. fields: [{name, label, type: text | textarea |
-// select | checkbox, value, options: [[value, label]] | [value], hint,
+// select | checkbox | custom (widget: picker.js, expr.js), value, options: [[value, label]] | [value], hint,
 // suggest: [values] (a datalist), required}]. onSubmit(values, handle)
 // resolves true to close, or {problems} / {error} to show them and stay
 // open. handle.initial is what the controls held when the form opened,
@@ -70,6 +70,7 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
   const form = h("form", { class: "fields", novalidate: true });
   const err = h("div", { class: "error-text", role: "alert", id: id + "-err" });
   const inputs = {};
+  const widgets = [];
   if (note) form.append(h("p", { class: "muted note" }, clean(note)));
   fields.forEach((f, i) => {
     const fid = id + "-f" + i;
@@ -85,6 +86,13 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
         if (v === (f.value ?? "")) opt.selected = true;
         input.append(opt);
       }
+    } else if (f.type === "custom") {
+      // A widget of its own (picker.js, expr.js): f.widget is {input (the
+      // labelled control), el (what goes in the row), value(), describedBy?,
+      // dispose?()}.
+      input = f.widget.input;
+      input.id = fid;
+      widgets.push(f.widget);
     } else if (f.type === "checkbox") {
       input = h("input", { id: fid, type: "checkbox" });
       input.checked = !!f.value;
@@ -98,12 +106,13 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
       }
     }
     input.name = f.name;
-    input.setAttribute("aria-describedby", (f.hint ? fid + "-h " : "") + id + "-err");
+    input.setAttribute("aria-describedby", (f.hint ? fid + "-h " : "") + (f.widget && f.widget.describedBy ? f.widget.describedBy + " " : "") + id + "-err");
     if (f.required) input.setAttribute("aria-required", "true");
     inputs[f.name] = input;
     const label = h("label", { for: fid }, f.label);
     const row = h("div", { class: "field" + (f.type === "checkbox" ? " check" : "") });
     if (f.type === "checkbox") row.append(input, label);
+    else if (f.type === "custom") row.append(label, f.widget.el);
     else row.append(label, input);
     if (f.hint) row.append(h("div", { class: "muted hint", id: fid + "-h" }, f.hint));
     form.append(row);
@@ -119,7 +128,10 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
     close,
     values() {
       const v = {};
-      for (const [k, el] of Object.entries(inputs)) v[k] = el.type === "checkbox" ? el.checked : el.value;
+      for (const f of fields) {
+        const el = inputs[f.name];
+        v[f.name] = f.type === "custom" ? f.widget.value() : el.type === "checkbox" ? el.checked : el.value;
+      }
       return v;
     },
     error(text) { err.textContent = text; },
@@ -127,6 +139,9 @@ export function openForm({ title, fields, submitLabel = "Save", note = "", onSub
     initial: null,
   };
   handle.initial = handle.values();
+  // A widget lets go of what it holds (timers, a check in flight) when the
+  // dialog closes, however it closes.
+  dlg.addEventListener("close", () => { for (const w of widgets) if (w.dispose) w.dispose(); });
   cancel.onclick = () => handle.close();
   form.addEventListener("submit", async (ev) => {
     ev.preventDefault();
