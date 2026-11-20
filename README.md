@@ -60,7 +60,7 @@ Semantic search embeds queries through any OpenAI-compatible embeddings
 server (`POST {embed.url}/embeddings`): llama-server, Ollama or Workers AI.
 DomainForge links no model runtime, so the binary is static. The server must
 run the model the database was built with, EmbeddingGemma 2. Before trusting
-a server, DomainForge embeds one stored term and compares the vectors; a
+a server, DomainForge embeds three stored terms and compares the vectors; a
 different model is refused and search falls back to keyword results.
 
 Build a database, install it, start a server, then search. Building with
@@ -90,9 +90,10 @@ still used).
 For servers that need a key (Workers AI), put the key in
 `DOMAINFORGE_EMBED_API_KEY`, or name another variable with
 `embed.api_key_env`; keys are never config values, and are sent only over
-https or to localhost. `embed.url` and `embed.api_key_env` come from flags,
-the environment or your user config, never a project's `domainforge.yaml`,
-so a cloned repo cannot send your key or queries elsewhere. Ollama and Workers AI need
+https or to localhost. `embed.url` and `embed.api_key_env` (like `db.url` and `db.auto_pull`) come
+from flags, the environment or your user config, never a project's
+`domainforge.yaml`, so a cloned repo cannot send your key or queries elsewhere
+(see [Configuration](#configuration)). Ollama and Workers AI need
 `embed.model` set to their name for the model. Workers AI hosts EmbeddingGemma
 300m, not EmbeddingGemma 2, so it fails the vector check against today's
 database.

@@ -145,7 +145,7 @@ tasks:
       - go test -tags smoke -run '^TestSmoke' -count=1 -timeout 5m ./internal/tui/ {{.CLI_ARGS}}
 
   example:
-    desc: "Phase 2 exit check: build examples/checkout from scratch with CRUD commands only (needs jq)"
+    desc: "The checkout example's exit check: build examples/checkout from scratch with CRUD commands only (needs jq)"
     deps: [build]
     cmds:
       - scripts/checkout.sh dist/domainforge

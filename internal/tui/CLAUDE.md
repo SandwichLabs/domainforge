@@ -14,3 +14,7 @@ Read [docs/tui.md](../../docs/tui.md) before changing anything here (the keys as
 - `View` draws a copy; every model, disk or operation string goes through `oneLine` or `clean`/`wrap`, glyphs
   through `glyphs.text`, and click boxes are recorded where they are drawn. The lifecycle and rule editors are
   shared (`lifecycle_edit.go`, `rules_edit.go`): never fork a second copy.
+- No schema read that could auto-pull (search, show, tree, suggest) runs before `db status` says a database is
+  installed (`sch.status == dbReady`, through `enterSchema` or `withDB`).
+- Archived projects are read-only in one place: `runOp` refuses their writes (`tui.read_only`); never add a
+  second check elsewhere, and never a write that bypasses `runOp`.

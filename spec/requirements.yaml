@@ -179,7 +179,7 @@ requirements:
     body: 'The Schema workspace in HTML: hybrid search on the playground server, term detail, tree and mapping suggestions.'
     acceptance:
       - Nothing is read before db status says the server has a database; without one the workspace says so and offers Check again.
-      - Search is debounced, a newer query cancels the one in flight, and keys that act on a result wait for the current query's results.
+      - Search is debounced and a newer query cancels the one in flight; until the current query's results land, keys and clicks that act on a result are ignored with a notice ("The results are updating…"), never queued.
       - A type shows Definition, Properties, Examples and Used by with the schema tree breadcrumb; a property shows its domain and range.
       - 'Domain''s s opens Schema for the object: mapping suggestions are accepted, singly or all, through schema map, and c creates an object from a type.'
   - id: REQ-030

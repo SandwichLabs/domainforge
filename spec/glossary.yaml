@@ -64,7 +64,7 @@ terms:
     definition: The resolved settings - flag over DOMAINFORGE_* variable over the project's domainforge.yaml over the user config file over the default.
     synonyms: [Configuration]
   - name: Target
-    definition: A generator output format - OpenAPI 3.1 or JSON Schema (phase 5).
+    definition: A generator output format - OpenAPI 3.1 or JSON Schema.
   - name: Lifecycle
     definition: An object's states over time - a state machine bound to its status field, with one initial state, terminal states, and transitions fired by domain events.
     synonyms: [State machine]

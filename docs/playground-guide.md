@@ -7,6 +7,8 @@ It is internal for now and runs locally:
 task web:serve            # builds dist/domainforge and dist/web, then serves http://127.0.0.1:8765
 ```
 
+## Projects
+
 Open the URL, create a project with the picker (it runs `init` for you) and
 type commands in the command bar at the bottom: `version`, `--help`,
 `apply -f -` with the document in the Input panel, `object add …`,
@@ -18,6 +20,8 @@ below). A second tab on the same project is read-only until the first lets
 go. The picker's New from example makes a project from one of `init`'s
 templates in one click (commerce as `checkout`, booking, crud as `catalog`,
 event-sourced as `accounts`; change the name first if you like).
+
+## Domain
 
 The Domain workspace (`g d`, the default) is the TUI's Domain workspace in
 the page: contexts, the selected context's objects, the language (with
@@ -39,6 +43,8 @@ edit is one CLI command, shown on the "Last:" line, so the page teaches the
 CLI as you click; the command bar still runs anything (`;` focuses it
 from any workspace; the Log workspace, `g l`, shows its output).
 
+### Lifecycle
+
 An object's Lifecycle tab edits its state machines as the TUI does: each
 machine's states and transitions are rows (`enter` focuses them, `j`/`k`
 move). `n` on an add row adds a lifecycle, a state or a transition; `enter`
@@ -52,6 +58,8 @@ as you type, completes field paths (`self.`, `event.`, embedded objects;
 `↑`/`↓` pick) and is type-checked on each pause (`rule check`), with the
 result under the field.
 
+## Schema
+
 The Schema workspace (`g s`, or `s` on an object in Domain) searches
 schema.org as you type: Hybrid, Keyword or Semantic, the CLI's query
 prefixes (`type:`, `prop:`, `k:`, `s:`, `sub:Type`), each result with its
@@ -62,6 +70,8 @@ Properties tab maps its fields: `space` checks a suggested row and `m` maps
 the checked ones, `a` accepts every suggestion scoring 0.60 or more; each is
 one `schema map` (or `unmap`) on the "Last:" line, undoable from either
 workspace. `c` creates an object from the type in Domain's form.
+
+## Generate
 
 The Generate workspace (`g o`) runs `gen all --dry-run` as soon as it is
 shown and after every change: [1] Targets (`space` enables or disables
@@ -78,6 +88,8 @@ again) when the model or the outputs changed since. Domain's Trace tab opens
 a generated line here. There is no git in the browser, so no history or
 commit: export the zip and commit from the CLI.
 
+## Export and import
+
 Export .zip (header) downloads the open project as a zip that opens
 unchanged in the CLI: unzip it and `domainforge validate` passes and `gen
 all --dry-run` finds nothing new. The same project always zips to the same
@@ -88,6 +100,8 @@ checks the archive first (at most 10 000 entries, 16 MiB per entry, 256
 MiB in all, no links, no paths that climb out) and imports nothing when it
 refuses, saying why.
 
+## The server
+
 Schema search, show, tree, suggest and validation's term checks go to the
 server's `/api/schema/*`, backed by your local database (`domainforge db
 pull` first) and your `embed.*` settings; the browser downloads nothing.
@@ -95,3 +109,27 @@ pull` first) and your `embed.*` settings; the browser downloads nothing.
 port; anything else needs `--allow-remote`, and over plain http a remote
 page gets no storage). `task web:smoke` drives the page in headless Chrome
 (`task web:chrome` fetches the pinned build into `~/.cache`).
+
+## Keys
+
+Keys work outside text fields and dialogs, never with ctrl, meta or alt.
+
+| Key | Action |
+|---|---|
+| `g d`, `g s`, `g o`, `g l` | Domain, Schema, Generate, Log (the `g` prefix lapses after 1.5 s) |
+| `1`–`4`, `j`/`k`, arrows, `<`/`>` | focus a panel; move; top and bottom |
+| `enter`/`l`, `esc`/`h`, `[`/`]` | open the main pane; back; previous or next tab |
+| `n`, `e`, `r`, `d`, `m`, `L`, `/` | add, edit, rename, delete, move, link, filter (Domain) |
+| `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
+| `u`, `U` | undo, redo (ctrl+r reloads the page) |
+| `:`, `;` | the command palette; focus the command bar (in every workspace) |
+| `!`, `?` | the problems list (`.` applies a row's fix); help |
+
+## Layout and themes
+
+The page follows the SandwichLabs brutalist boards, in light or dark (the
+system's `prefers-color-scheme`). Every button is at least 44 px, the focus
+ring is ink, and the ⚠/✖ counts in the header are buttons that open the
+problems list. Generate's side-by-side diff (`s`) needs a workspace at least
+1100 px wide; narrower, the Diff is unified with a note. The playground is
+tested in Chrome only.

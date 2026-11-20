@@ -10,9 +10,9 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 
 | Working in | Read first |
 |---|---|
-| `internal/tui` | [docs/tui.md](docs/tui.md) (internals), [docs/tui-guide.md](docs/tui-guide.md) (keys) |
-| `web/`, `internal/playground`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/schemaapi`, `internal/bundle` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
-| `internal/model`, `internal/core/edit.go`, `load.go`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec) |
+| `internal/tui`, `internal/cli/tui.go`, `internal/exprlex`, `internal/cliform` | [docs/tui.md](docs/tui.md) (internals), [docs/tui-guide.md](docs/tui-guide.md) (keys) |
+| `web/`, `internal/playground`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/schemaapi`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
+| `internal/model`, `internal/expr`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec) |
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md) |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
 
@@ -135,14 +135,14 @@ scripts/              wasm-smoke.mjs, checkout.sh (the checkout example built fr
 - `internal/cli/parity_test.go` runs each case through the CLI (`--json`) and MCP; the JSON must be identical.
 - **Wasm** ([playground.md](docs/playground.md#the-wasm-build)): what cannot run in a browser goes behind
   `//go:build !js` (the MCP SDK, the TUI, `os.Root`, `serve`); `task wasm:smoke` uses Go's browser
-  `wasm_exec.js` with no fs (`wasm_exec_node.js` would hide such bugs).
+  `wasm_exec.js` with no fs (`wasm_exec_node.js` would hide such bugs). Never block inside a `js.FuncOf`
+  callback (a fatal deadlock): anything that awaits a promise runs in the Run goroutine.
 
 ## Conventions
 
 These follow Slaw (`../vibe`) and deli:
 
-- `internal/` not `pkg/`.
-- No package-level mutable state. The command tree is built per `Run` with its own `viper.New()`.
+- `internal/` not `pkg/`. No package-level mutable state: each `Run` builds its tree with its own `viper.New()`.
 - `log/slog` is injected through `core.Deps`. Logs are JSON on stderr, at error level unless `--verbose`.
 - Wrap errors with `%w` and a lowercase context phrase, and compare with `errors.Is` and `errors.As`.
 - Errors that reach the user are `*contract.Error`, carrying an exit code and problems:
@@ -153,8 +153,7 @@ These follow Slaw (`../vibe`) and deli:
   `testdata/golden` (rewrite them with `-update`). Isolate config with
   `t.Setenv("XDG_CONFIG_HOME", t.TempDir())`.
 - Lint with golangci-lint v2 (`.golangci.yml` is the Slaw base set) pinned to v2.14.0. GitHub Actions are
-  pinned to commit SHAs.
-- Releases come from native-matrix builds, with no GoReleaser.
+  pinned to commit SHAs. Releases come from native-matrix builds, with no GoReleaser.
 - No binaries or bulk data in git: `scripts/check-blobs.sh` fails on any binary or any file over 512 KiB, in
   `task check`, CI (every commit of a PR) and the pre-commit hook. Databases go to `dist/` or `./data`.
 - Secrets (the Cloudflare account ID and token) live in `.env`, which is git-ignored. They are never config
@@ -198,7 +197,8 @@ with a test, before calling a change done:
   exhausting memory or time. Add a fuzz or bomb case.
 - **Filesystem reality.** Symlinks (at the target, a parent and a temp name), case-insensitive disks, a
   project in a subdirectory of the git repo, hand renames and hand-added or copied files, files that changed
-  since Load. Never write through a link; never remove what was not loaded.
+  since Load. Never write through a link; never remove what was not loaded. Temporary files go through
+  `model.WriteTemp` (a random name, `Files.WriteNew`), never `WriteFile` at a predictable name.
 - **Round trips.** Dry run equals the real run; a second run changes nothing; export → apply is a no-op; CLI
   and MCP agree (parity case). A new element kind or op goes through the generic tests, not just its own.
 

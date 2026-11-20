@@ -7,6 +7,8 @@ lazygit-style frame: numbered list panels on the left, the selected item's
 detail on the right, the command log and the keys of what has focus at the
 bottom.
 
+## Domain
+
 The Domain workspace lists `[1]` Contexts, `[2]` Objects of the selected
 context (◆ aggregate, ● entity, ○ value object, ↯ event, ⚙ service; ⇄ when
 mapped to schema.org), `[3]` Language and `[4]` Requirements. An object's
@@ -27,6 +29,8 @@ reloads by itself; with a form open a banner offers `ctrl+l` (reload,
 dropping the form), and saving over the changed file asks first. Outside a
 project it opens on Projects, where `n` creates one.
 
+## Projects
+
 The Projects workspace (`g p`) lists `[1]` Recent projects (name, path,
 when last opened and a problem badge; archived ones dimmed) and `[2]`
 Templates. A project's tabs are Overview (counts, problems, last
@@ -39,6 +43,8 @@ history), `D` duplicates, `r` renames, `a` archives (reversible; an
 archived project opens read-only), `d` removes it from the list or deletes
 its files (after showing how many and asking for its name), `x` removes it
 from the list.
+
+## The core journey
 
 The core journey, keyboard only (what `task tui:smoke` runs):
 
@@ -69,6 +75,8 @@ The core journey, keyboard only (what `task tui:smoke` runs):
    goes back to its element.
 9. `q` quits.
 
+## Keys
+
 | Key | Action |
 |---|---|
 | `j`/`k`, arrows, `<`/`>` | move; top and bottom |
@@ -86,6 +94,36 @@ The core journey, keyboard only (what `task tui:smoke` runs):
 | `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
 | `!`, `@`, `+`, `R` | problems panel (`enter` goes to the source, `.` applies a quick fix, `f` filters by severity), command log, screen mode (normal, half, full), reload |
 | `?`, `q`, `ctrl+z` | help, quit (it waits for a write in flight), suspend (from a job-control shell) |
+
+## Schema
+
+The Schema workspace (`g s`, or `s` on an object in Domain) searches
+schema.org as you type: `[1]` Search (the query line, then each hit's
+name, parent, fused score bar and its `K` keyword and `S` semantic
+signals; `N of M · T ms` below), `[2]` Hierarchy (the focused type's
+ancestors and subtypes) and `[3]` In this project (the terms the project
+maps to, and what maps to them). The main pane's tabs are Definition,
+Properties (own and inherited, `/` filters), Examples and Used by for a
+type, Definition and Domain/Range for a property. Searches are debounced
+(150 ms), paint keyword results first and merge the semantic ones when
+they land; a newer query cancels the one in flight, and a search never
+holds the keys. The header shows `schema.org <version> · semantic on|off`
+(`?` says how to fix semantic search when it is off). Schema never
+downloads a database: without one it shows `domainforge db pull`.
+
+| Schema key | Action |
+|---|---|
+| `/` or `i` | edit the query; prefixes narrow it: `k:` keyword, `s:` semantic, `type:` or `prop:`, `sub:Intangible` one branch |
+| `w`, `p`, `o`, `y` | why matched (matched words and the closest sentence), include pending terms, open on schema.org, copy the id |
+| `m` | map the object Schema was opened for to the focused type (asks before replacing a mapping), then open the mapping view |
+| `c` | create a domain object from the type (context, name and kind), and map it |
+| mapping view | `space` accepts the row's suggestion (or unmaps), `←`/`→` other candidates, `a` accepts every one scoring 0.6 or more, `x` marks the field custom, `r` sets its type to the object mapped to the property's expected type, `esc` back to the object in Domain |
+
+`s` on an object pre-fills the query with `type:`, its name and its
+description; the Fields table's schema.org cell then suggests the mapped
+type's properties for the field.
+
+## Flows
 
 The Flows workspace (`g f`, or `f` on an object with a lifecycle in
 Domain; `esc` in a panel goes back, `h`/`left` never leave Flows) shows
@@ -126,6 +164,8 @@ transition stays highlighted (and `c`, `d` act on it) until `j`/`k`.
 | `o` | open the machine, state or transition in Domain (`esc` comes back) |
 | `e`, `F`, `d`, `r` | in a flow: edit the step, add a failure to it, delete the step or the failure, rename the step |
 
+## Rules
+
 The Rules workspace (`g r`, or `o` on a rule in Domain's Rules tab; `esc`
 in a panel goes back) lists every rule: `[1]` Rule sets (each context,
 then each object with rules, a count and ✖ when a rule there fails a test
@@ -159,48 +199,7 @@ reload.
 | `/` | filter `[1]` or `[2]` (`enter` keeps it, `esc` clears it) |
 | `enter`, `.` | on `[3]`: go to the problem's rule (its Tests for a failing case); its quick fix (a type error opens the editor, a failing case runs the tests) |
 
-The Schema workspace (`g s`, or `s` on an object in Domain) searches
-schema.org as you type: `[1]` Search (the query line, then each hit's
-name, parent, fused score bar and its `K` keyword and `S` semantic
-signals; `N of M · T ms` below), `[2]` Hierarchy (the focused type's
-ancestors and subtypes) and `[3]` In this project (the terms the project
-maps to, and what maps to them). The main pane's tabs are Definition,
-Properties (own and inherited, `/` filters), Examples and Used by for a
-type, Definition and Domain/Range for a property. Searches are debounced
-(150 ms), paint keyword results first and merge the semantic ones when
-they land; a newer query cancels the one in flight, and a search never
-holds the keys. The header shows `schema.org <version> · semantic on|off`
-(`?` says how to fix semantic search when it is off). Schema never
-downloads a database: without one it shows `domainforge db pull`.
-
-| Schema key | Action |
-|---|---|
-| `/` or `i` | edit the query; prefixes narrow it: `k:` keyword, `s:` semantic, `type:` or `prop:`, `sub:Intangible` one branch |
-| `w`, `p`, `o`, `y` | why matched (matched words and the closest sentence), include pending terms, open on schema.org, copy the id |
-| `m` | map the object Schema was opened for to the focused type (asks before replacing a mapping), then open the mapping view |
-| `c` | create a domain object from the type (context, name and kind), and map it |
-| mapping view | `space` accepts the row's suggestion (or unmaps), `←`/`→` other candidates, `a` accepts every one scoring 0.6 or more, `x` marks the field custom, `r` sets its type to the object mapped to the property's expected type, `esc` back to the object in Domain |
-
-`s` on an object pre-fills the query with `type:`, its name and its
-description; the Fields table's schema.org cell then suggests the mapped
-type's properties for the field.
-
-At 120×36 and up the full frame shows (the command log from 30 rows); at
-80–119 columns the left stack is 28 columns, tab labels are short and the
-command log hides (`@` shows it); under 80 columns or 24 rows one pane
-fills the screen (`enter` swaps to the detail, `esc` back). Below 40×10
-the screen asks to be enlarged, and only `q` works. `tui.theme` picks
-`dark`, `light`, `high-contrast` or `mono` (`auto` follows the terminal's
-background; `NO_COLOR` is mono): every color reads on its ground and on
-the cursor row (text 4.5:1, signal colors 3:1 with a glyph beside them;
-high contrast 7:1 and 4.5:1). `tui.glyphs` is `unicode` or `ascii`
-(`auto`: ASCII when the locale is not UTF-8 or `TERM` is `linux` or
-`dumb`). With `tui.mouse` on (the default), a click focuses a panel, a row
-or a main-pane tab, the wheel scrolls what is under it, and the workspace
-tabs and the header's counts are clickable, in every workspace; hold
-shift and drag to select text (most terminals), or turn `tui.mouse` off.
-Inputs are the TUI's own, drawn without a blink timer, not `huh` forms:
-they edit a cell in place and keep the golden frames deterministic.
+## Generate
 
 The Generate workspace (`g o`) runs a dry run as soon as it opens (and
 again after any change): `[1]` Targets (enabled, output, up to date,
@@ -227,3 +226,22 @@ the source of the line under the cursor.
 
 `H` (the brief's post-generate hook) is not configurable yet: `gen:` has
 no hook key.
+
+## Layout and themes
+
+At 120×36 and up the full frame shows (the command log from 30 rows); at
+80–119 columns the left stack is 28 columns, tab labels are short and the
+command log hides (`@` shows it); under 80 columns or 24 rows one pane
+fills the screen (`enter` swaps to the detail, `esc` back). Below 40×10
+the screen asks to be enlarged, and only `q` works. `tui.theme` picks
+`dark`, `light`, `high-contrast` or `mono` (`auto` follows the terminal's
+background; `NO_COLOR` is mono): every color reads on its ground and on
+the cursor row (text 4.5:1, signal colors 3:1 with a glyph beside them;
+high contrast 7:1 and 4.5:1). `tui.glyphs` is `unicode` or `ascii`
+(`auto`: ASCII when the locale is not UTF-8 or `TERM` is `linux` or
+`dumb`). With `tui.mouse` on (the default), a click focuses a panel, a row
+or a main-pane tab, the wheel scrolls what is under it, and the workspace
+tabs and the header's counts are clickable, in every workspace; hold
+shift and drag to select text (most terminals), or turn `tui.mouse` off.
+Inputs are the TUI's own, drawn without a blink timer, not `huh` forms:
+they edit a cell in place and keep the golden frames deterministic.
