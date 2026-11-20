@@ -12,7 +12,7 @@ relations:
   - to: Generation
     kind: customer_supplier
     role: downstream
-    note: Generate commands will run the targets.
+    note: Generate commands run the targets and trace their output.
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/tooling#01M7NJCZBB0PBYG0JQ6P6NX06F
   refs:

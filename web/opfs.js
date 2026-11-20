@@ -1,7 +1,7 @@
 // The OPFS half of the browser's core.Files (internal/store/opfs_js.go
 // calls these; each returns a promise the Go side awaits) and the project
 // directories the picker manages. Projects live in OPFS projects/<name>/.
-// Semantics (W1's spike, Chrome): createWritable + close replaces a file
+// Semantics (the playground's OPFS spike, Chrome): createWritable + close replaces a file
 // atomically (abort keeps the old bytes); move() replaces its target; names
 // are case-sensitive; there are no links.
 "use strict";

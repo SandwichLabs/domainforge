@@ -2,7 +2,7 @@
 
 package tui
 
-// The phase 6 exit test (task tui:smoke): the real binary, in a
+// The TUI's exit test (task tui:smoke): the real binary, in a
 // pseudo-terminal, driven keyboard-only through the brief's core journey,
 // with the screen read through a terminal emulator (charmbracelet/x/vt).
 // Every wait is a bounded poll on what the screen shows; nothing sleeps a

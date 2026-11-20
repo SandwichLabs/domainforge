@@ -2,7 +2,7 @@
 // CLI (cmd/domainforge/main_js.go), and the project's Web Lock. Requests
 // are {id, type, ...} and each gets one reply {id, ...}; they are handled
 // one at a time in arrival order, so writes are exclusive by construction.
-// docs/contract.md has the protocol; CLAUDE.md (Browser playground) the
+// docs/contract.md has the protocol; docs/playground.md the
 // rules.
 "use strict";
 

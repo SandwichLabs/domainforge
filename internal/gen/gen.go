@@ -1,5 +1,5 @@
 // Package gen generates OpenAPI 3.1 and JSON Schema 2020-12 from a project
-// model (docs/project-format.md, Generation), with a trace from every line
+// model (docs/generation.md), with a trace from every line
 // of the output back to the model element it came from.
 //
 // The package is plain Go and builds for GOOS=js. It never touches the

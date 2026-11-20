@@ -1,6 +1,6 @@
-// The Generate workspace (W4): the TUI's Generate workspace in HTML
+// The Generate workspace: the TUI's Generate workspace in HTML
 // (internal/tui/generate*.go and gensettings.go), in the playground's
-// brutalist look. CLAUDE.md (Browser playground, Generate workspace) has
+// brutalist look. docs/playground.md (Generate) has
 // the rules; in short:
 //
 //   - The dry run (gen all --dry-run, or gen <target> --dry-run after x) is

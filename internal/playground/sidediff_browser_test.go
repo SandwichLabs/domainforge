@@ -2,7 +2,7 @@
 
 package playground
 
-// W6: Generate's side-by-side diff (the TUI's s): rows against the native
+// Generate's side-by-side diff (the TUI's s): rows against the native
 // CLI's hunks for a file with a hunk of only removals, an uneven
 // replacement and a hunk of only additions; the toggle and its persistence,
 // the narrow fallback, J/K, windowing on a large diff, hostile text,

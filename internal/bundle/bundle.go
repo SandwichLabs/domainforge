@@ -1,5 +1,5 @@
-// Package bundle is the playground's zip export and import (CLAUDE.md,
-// Browser playground, Zip export and import): a project's files as one
+// Package bundle is the playground's zip export and import (docs/playground.md,
+// Zip export and import): a project's files as one
 // deterministic zip, and a zip read back into a new project under caps
 // checked before anything is extracted. It is plain Go over fs.FS and
 // core.Files, so it builds for js (cmd/domainforge/main_js.go wires it to

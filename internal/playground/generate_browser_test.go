@@ -2,7 +2,7 @@
 
 package playground
 
-// The Generate workspace's and the zip's exit test (W4, task web:smoke):
+// The Generate workspace's and the zip's exit test (task web:smoke):
 // the checkout example made in the browser from its template, generated
 // with w, exported as a zip that the native CLI validates and finds
 // nothing new to generate in, imported back as a new project that

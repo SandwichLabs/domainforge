@@ -166,15 +166,31 @@ requirements:
   - id: REQ-028
     title: Playground Domain workspace
     status: done
-    body: 'W2: the Domain workspace in HTML with the TUI''s panels and keymap: contexts, objects, language, requirements and the object''s tabs, editing through the same operations, with undo from the in-process fields.'
+    body: 'The Domain workspace in HTML with the TUI''s panels and keymap: contexts, objects, language, requirements and the object''s tabs, editing through the same operations, with undo from the in-process fields.'
+    acceptance:
+      - Contexts, objects, language and requirements list in panels 1-4 with the TUI keys (1-4, j/k, enter, [/], g prefix), and an object shows its Overview, Fields, Relations, Lifecycle, Trace and Source tabs.
+      - 'Every edit (add, edit, rename, move, link, remove, field edits and reorder, lifecycle states and transitions with guards) is one core operation whose CLI line shows on the Last: line; removals dry-run first and confirm what goes with them.'
+      - u and U undo and redo through project restore with the in-process bytes; a stacked file changed by another tab or the command bar clears the stack.
+      - While busy, input the workspace would handle is ignored and counted, and every action re-resolves its target by identity before it sends.
+      - The problems list jumps to each problem and . applies its quick fix; the palette (:) lists actions, elements and fixes with their CLI forms.
   - id: REQ-029
     title: Playground Schema workspace
     status: done
-    body: 'W3: the Schema workspace in HTML: hybrid search on the playground server, term detail, tree and mapping suggestions.'
+    body: 'The Schema workspace in HTML: hybrid search on the playground server, term detail, tree and mapping suggestions.'
+    acceptance:
+      - Nothing is read before db status says the server has a database; without one the workspace says so and offers Check again.
+      - Search is debounced and a newer query cancels the one in flight; until the current query's results land, keys and clicks that act on a result are ignored with a notice ("The results are updating…"), never queued.
+      - A type shows Definition, Properties, Examples and Used by with the schema tree breadcrumb; a property shows its domain and range.
+      - 'Domain''s s opens Schema for the object: mapping suggestions are accepted, singly or all, through schema map, and c creates an object from a type.'
   - id: REQ-030
     title: Playground Generate workspace, zip import and export, examples
     status: done
-    body: 'W4: the Generate workspace with previews and diffs, zip import and export that open unchanged in the CLI, and bundled example projects.'
+    body: The Generate workspace with previews and diffs, zip import and export that open unchanged in the CLI, and bundled example projects.
+    acceptance:
+      - Generate runs gen all --dry-run as a read when shown and after each change; Preview, Diff (unified or side by side), Trace, Lint and Settings show its result.
+      - w writes only while the dry run is current and the files have not changed since (gen.changed_since_dry_run); hand-edited files are confirmed first.
+      - Export .zip is deterministic and the CLI opens it unchanged; import checks every entry against the caps and writes a new project all or nothing.
+      - New from example creates a project from each of init's templates (commerce, booking, crud, event-sourced).
   - id: REQ-031
     title: Playground lifecycle editing
     status: done

@@ -1,0 +1,135 @@
+# The browser playground: a guide
+
+The playground runs the real CLI, compiled to WebAssembly, in a browser tab.
+It is internal for now and runs locally:
+
+```sh
+task web:serve            # builds dist/domainforge and dist/web, then serves http://127.0.0.1:8765
+```
+
+## Projects
+
+Open the URL, create a project with the picker (it runs `init` for you) and
+type commands in the command bar at the bottom: `version`, `--help`,
+`apply -f -` with the document in the Input panel, `object add …`,
+`schema search 'customer order'`, `gen all`. Output is what a terminal
+shows; add `--json` for the envelope. Projects are the same YAML files the
+CLI writes, kept in the browser's private storage (OPFS), so they survive a
+reload but live only in that browser until you export them (Export .zip,
+below). A second tab on the same project is read-only until the first lets
+go. The picker's New from example makes a project from one of `init`'s
+templates in one click (commerce as `checkout`, booking, crud as `catalog`,
+event-sourced as `accounts`; change the name first if you like).
+
+## Domain
+
+The Domain workspace (`g d`, the default) is the TUI's Domain workspace in
+the page: contexts, the selected context's objects, the language (with
+forbidden synonyms flagged) and requirements on the left (`1`–`4`, `j`/`k`,
+or click), and the selection's details on the right (`enter`, then `[`/`]`
+for the Overview, Fields, Relations, Lifecycle, Trace and Source tabs).
+`n` adds, `e` edits, `r` renames (references follow), `d` deletes after a
+confirm that lists what else it changes, `/` filters, `:` opens the command
+palette, `!` the problems, `?` the keys, and `u`/`U` undo and redo. In the
+problems list each row says how to fix it and `.` applies the fix: an
+entity's only possible aggregate or an unknown schema.org mapping (marked
+custom) is one write; a forbidden synonym opens the rename, an aggregate
+missing from the glossary the new-term form, a guard that does not
+type-check its guard editor; a rule's type error or failing case puts the
+`rule edit`/`rule report` command in the command bar (there is no Rules
+workspace in the browser). In the Fields table `.` marks a field custom
+(deliberately unmapped) or not. Every
+edit is one CLI command, shown on the "Last:" line, so the page teaches the
+CLI as you click; the command bar still runs anything (`;` focuses it
+from any workspace; the Log workspace, `g l`, shows its output).
+
+### Lifecycle
+
+An object's Lifecycle tab edits its state machines as the TUI does: each
+machine's states and transitions are rows (`enter` focuses them, `j`/`k`
+move). `n` on an add row adds a lifecycle, a state or a transition; `enter`
+on a state starts a transition from it (From, To, the event, an optional
+guard); `I`/`T` mark a state initial or terminal; `c` edits a transition's
+guard; `r` renames a state (its transitions follow) or a machine; `d`
+removes a state, transition or machine after a confirm. The event is picked
+from the context's events (type to filter); an event that does not exist
+yet is made only by choosing "+ create new event". A guard is highlighted
+as you type, completes field paths (`self.`, `event.`, embedded objects;
+`↑`/`↓` pick) and is type-checked on each pause (`rule check`), with the
+result under the field.
+
+## Schema
+
+The Schema workspace (`g s`, or `s` on an object in Domain) searches
+schema.org as you type: Hybrid, Keyword or Semantic, the CLI's query
+prefixes (`type:`, `prop:`, `k:`, `s:`, `sub:Type`), each result with its
+score, K/S match markers and why it matched (`w`). The selected type shows
+its definition, breadcrumb, properties and the project's objects mapped to
+it (Used by). Opened from an object, `m` maps the object to the type and the
+Properties tab maps its fields: `space` checks a suggested row and `m` maps
+the checked ones, `a` accepts every suggestion scoring 0.60 or more; each is
+one `schema map` (or `unmap`) on the "Last:" line, undoable from either
+workspace. `c` creates an object from the type in Domain's form.
+
+## Generate
+
+The Generate workspace (`g o`) runs `gen all --dry-run` as soon as it is
+shown and after every change: [1] Targets (`space` enables or disables
+one), [2] Outputs (each file of the dry run: `+` new, `~` changed, `=`
+unchanged, `−` removed, `!` stale, `✎` edited by hand) and the file's tabs:
+Preview, Diff (`J`/`K` between hunks; `s` or the toggle shows it side by
+side, old left and new right, when the workspace is at least 1100 px wide,
+and the page remembers the choice), Trace (`t` traces the line under the
+cursor to the model element; enter goes there in Domain), Lint (the run's
+findings) and Settings (the target's `gen set`/`gen unset` keys, undoable).
+`x` dry-runs one target, `X` all; `w` writes what the dry run showed, asks
+before replacing a file edited by hand, and refuses (then runs the dry run
+again) when the model or the outputs changed since. Domain's Trace tab opens
+a generated line here. There is no git in the browser, so no history or
+commit: export the zip and commit from the CLI.
+
+## Export and import
+
+Export .zip (header) downloads the open project as a zip that opens
+unchanged in the CLI: unzip it and `domainforge validate` passes and `gen
+all --dry-run` finds nothing new. The same project always zips to the same
+bytes; "Generated specs only" keeps just `gen/` and its manifest. Import
+takes such a zip (or a zipped project folder) or one apply document
+(`.yaml`/`.json`, which is `init` then `apply -f`) into a new project; it
+checks the archive first (at most 10 000 entries, 16 MiB per entry, 256
+MiB in all, no links, no paths that climb out) and imports nothing when it
+refuses, saying why.
+
+## The server
+
+Schema search, show, tree, suggest and validation's term checks go to the
+server's `/api/schema/*`, backed by your local database (`domainforge db
+pull` first) and your `embed.*` settings; the browser downloads nothing.
+`domainforge serve` listens on loopback only (`--addr 127.0.0.1:0` picks a
+port; anything else needs `--allow-remote`, and over plain http a remote
+page gets no storage). `task web:smoke` drives the page in headless Chrome
+(`task web:chrome` fetches the pinned build into `~/.cache`).
+
+## Keys
+
+Keys work outside text fields and dialogs, never with ctrl, meta or alt.
+
+| Key | Action |
+|---|---|
+| `g d`, `g s`, `g o`, `g l` | Domain, Schema, Generate, Log (the `g` prefix lapses after 1.5 s) |
+| `1`–`4`, `j`/`k`, arrows, `<`/`>` | focus a panel; move; top and bottom |
+| `enter`/`l`, `esc`/`h`, `[`/`]` | open the main pane; back; previous or next tab |
+| `n`, `e`, `r`, `d`, `m`, `L`, `/` | add, edit, rename, delete, move, link, filter (Domain) |
+| `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
+| `u`, `U` | undo, redo (ctrl+r reloads the page) |
+| `:`, `;` | the command palette; focus the command bar (in every workspace) |
+| `!`, `?` | the problems list (`.` applies a row's fix); help |
+
+## Layout and themes
+
+The page follows the SandwichLabs brutalist boards, in light or dark (the
+system's `prefers-color-scheme`). Every button is at least 44 px, the focus
+ring is ink, and the ⚠/✖ counts in the header are buttons that open the
+problems list. Generate's side-by-side diff (`s`) needs a workspace at least
+1100 px wide; narrower, the Diff is unified with a note. The playground is
+tested in Chrome only.

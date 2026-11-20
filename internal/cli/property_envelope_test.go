@@ -124,7 +124,7 @@ func envelopeProblems(stdout string, code int) []string {
 			add("a failure without an error problem")
 		} else if exits, ok := docExits()[firstErr]; ok && code != contract.ExitInternal && !slices.Contains(exits, code) &&
 			// An edit that would leave a structural error is refused with
-			// exit 1 listing it (docs/contract.md, Edits: Gating).
+			// exit 1 listing it (docs/project-format.md, Edits: Gating).
 			(code != contract.ExitInvalid || !model.Structural(firstErr)) {
 			add("problem " + firstErr + " exits " + strconv.Itoa(code) + "; docs/contract.md says " + fmtInts(exits))
 		}

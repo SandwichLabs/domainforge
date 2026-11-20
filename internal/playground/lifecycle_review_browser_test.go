@@ -2,7 +2,7 @@
 
 package playground
 
-// The W5 review's cases: form options and fields resolved by identity at
+// The lifecycle review's cases: form options and fields resolved by identity at
 // submit, core's event rule inline, the guard editor's overwrite refusal
 // and live event, completion after typing, Escape on a list, write toasts
 // that carry the problems a write introduced, the lists never covering the

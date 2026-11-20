@@ -143,7 +143,7 @@ jobs:
           ./dist/domainforge agent describe --json > catalog.json
           jq -e '.ok == true and (.data.operations | length) > 0 and (.data.exit_codes | length) == 7' catalog.json
 
-  # Phase 6 exit test: the real binary in a pseudo-terminal, driven
+  # The TUI's exit test: the real binary in a pseudo-terminal, driven
   # keyboard-only through the TUI journey (with key bursts) at 120x36 and
   # 80x24, the screen read through a terminal emulator, and the model it
   # wrote compared with a golden export. macOS runs as build-smoke does: on
@@ -223,7 +223,7 @@ jobs:
 
       - run: task web:smoke
 
-  # Phase 5 exit test: the generated OpenAPI passes a third-party linter.
+  # Generation's exit test: the generated OpenAPI passes a third-party linter.
   # examples/checkout/gen is committed, and a Go test fails if it is not
   # what the model generates, so this lints real output. Rules turned off
   # are listed, with reasons, in scripts/redocly.yaml.

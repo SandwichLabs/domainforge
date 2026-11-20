@@ -23,7 +23,7 @@ import (
 )
 
 // The seams the browser playground's bridge uses: WorkDir, ReadFile,
-// Refuse and Results (docs: CLAUDE.md, Browser playground).
+// Refuse and Results (docs/playground.md).
 
 func (p *project) runOpts(mod func(*Options), args ...string) result {
 	p.t.Helper()

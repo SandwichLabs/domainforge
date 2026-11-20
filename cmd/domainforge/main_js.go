@@ -31,7 +31,7 @@
 // validates again only then). A panic is the internal-error result (exit
 // 70; the envelope with --json), never a stack.
 //
-// CLAUDE.md (Browser playground) and docs/contract.md have the protocol.
+// docs/contract.md has the protocol and docs/playground.md the rules.
 package main
 
 import (

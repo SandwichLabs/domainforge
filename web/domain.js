@@ -1,6 +1,6 @@
-// The Domain workspace (W2): the TUI's Domain workspace in HTML
-// (internal/tui/domain.go and friends). CLAUDE.md (Browser playground,
-// Domain workspace) has the rules; in short:
+// The Domain workspace: the TUI's Domain workspace in HTML
+// (internal/tui/domain.go and friends). docs/playground.md
+// (Domain) has the rules; in short:
 //
 //   - The snapshot is three runs through the worker, sent together so they
 //     queue back to back: export, validate and term list --usage. Never a
@@ -2052,7 +2052,7 @@ export function createDomain(ctx, P) {
     return true;
   }
 
-  // The busy rule (CLAUDE.md, Domain workspace, Busy): while the
+  // The busy rule (docs/playground.md, Domain, Busy and targets): while the
   // workspace is busy (its write, the reload after it, any outside reload,
   // a command-bar run), every key and click it would handle, navigation
   // included, is ignored: not queued, so nothing typed or clicked then has

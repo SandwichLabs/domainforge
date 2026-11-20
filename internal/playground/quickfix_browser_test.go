@@ -2,7 +2,7 @@
 
 package playground
 
-// W6: the problems list's quick fixes (the TUI's quickFixFor and
+// The problems list's quick fixes (the TUI's quickFixFor and
 // ruleQuickFix) in the playground: each fix end to end on a project made
 // to have its problem, the write's line and bytes against the native CLI
 // running the same command, undo; the element removed in another tab, busy,

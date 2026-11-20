@@ -72,7 +72,7 @@ Codes in use:
 | Mappings | `schema.wrong_kind` (exit 2: a property for an object, a type for a field), `schema.not_found` (exit 3), `model.schema_unchecked` (a warning: mapped with no database to check against), `schema.out_of_domain` (a warning, also from `validate`: a field's property is not defined on its object's type or any supertype) |
 | Config | `config.unknown_key`, `config.invalid` (exit 2: `config set` refuses a value `config.Load` would, an `embed.url` that is not an http(s) URL with a host, an `embed.api_key_env` that is not a variable name, and a file it cannot edit safely), `config.unsupported_file` (exit 2: the user file is not `.yaml`/`.yml`), `config.unavailable` (exit 4: no config files on this platform, the browser), `config.unreadable`, `config.write_failed` (exit 4), `config.overridden` (a warning from `config set`: an environment variable or the project file outranks the user file for that key) |
 | Agents | `agent.unknown_operation` (exit 3: `agent describe --op` names nothing), `agent.bad_markers` (exit 5: a file has the `domainforge:begin`/`end` marker lines other than once each, in order), `agent.not_text` (exit 5: the file is not UTF-8 text, e.g. UTF-16) |
-| Generation | `gen.blocked` (exit 1: the model has errors, so a run that writes generates nothing; a warning on a dry run), `gen.bad_config`, `gen.unknown_target` (exit 2: a `gen:` entry in `domainforge.yaml`, `--set` or `--output` that is not valid, located at the target's line), `gen.overwrites_edit` and `gen.not_generated` (warnings: a generated file edited by hand, or a file at a generated path the generators did not write; replacing or removing either needs `yes`, else `confirm.required`, exit 2), `gen.bad_manifest` (warning: `gen/.manifest` does not read), `gen.stale_output` (info: a file the manifest lists for a target that ran, outside where it writes now, as after its output moved: status `stale`, never written or removed; remove it by hand), `gen.disabled` (info: `gen all` skipped a disabled target), `gen.not_found` (exit 3: `gen trace` of a file no target generates), `gen.bad_location` (exit 2: not `FILE[:LINE\|#POINTER]`, or past the end), `gen.trace_stale` (warning: the file on disk is not what the model generates now). `gen enable` and `gen disable` (CLI only) set `gen.<target>.enabled` in `domainforge.yaml` through the edit path, so they report `action` (`unchanged` when the target already is so) and dry-run like any edit; `gen set TARGET KEY VALUE` and `gen unset TARGET KEY` (CLI only, the same way; `element_ref.kind` is `setting`, its label `setting TARGET.KEY`) set or remove `gen.<target>.output` (key `output`) or `gen.<target>.settings.<key>`: an unknown target is `gen.unknown_target`, a key the target does not declare (`gen unset` also takes any key the file sets under the target's `settings`, to remove it, and `settings.KEY` for that key as written, whatever it is), `enabled` (hint: `gen enable\|disable`), an empty value (hint: `gen unset`), control characters, Unicode format characters (Cf: a byte order mark, bidirectional controls, zero-width characters) or invalid UTF-8, a value not in the setting's list, not `true`/`false` for a yes/no, a URL with spaces, an output outside the project, over or inside a model file, with a name over 255 bytes or starting or ending with a space, through a symbolic link, inside a file, or a file where a directory goes (or the reverse), or a change after which `gen:` would not resolve (overlapping outputs) or `gen targets` would fail is `gen.bad_config`, a value over 1 KiB `model.too_large` (all exit 2); problems the `gen:` section already had are not refused, so a hand edit can be repaired; a set or unset that leaves `gen:` as it was but writes the project's pending normalisation (a hand rename) reports `updated` with the files (the text output's headline: "Normalised N files; setting T.K unchanged."). Text output and the TUI show Cf characters from hand-written files escaped (`\u202e`). `gen targets` also lists `generated`: every file `gen/.manifest` lists, and the manifest. `gen settings` (CLI only, read-only) lists each target's keys as the file sets them (the default otherwise) with `kind`, `values`, `doc`, `declared` (false for a key the target does not have) and each key's `problem`, and the problems `gen targets` would fail with as data (exit 0), so a `gen:` section that does not resolve can be shown and repaired. `gen locate ELEMENT` (CLI only, read-only) is `gen trace` the other way round: every run of generated lines whose source is the element or an element inside it (`direct: false`, a field of the object), by file then line. Findings, what a target cannot express natively: `gen.rule_extension`, `gen.rule_docs` (info), `gen.unresolved_type`, `gen.no_identity`, `gen.constraint_dropped`, `gen.pattern_dialect`, `gen.lifecycle_unbound`, `gen.unknown_event`, `gen.renamed_operation` (an operationId or path another operation has; this one gets a longer name), `gen.patch_transition` (with `transitions: patch`, a guard or an event payload a PATCH cannot carry) (warnings). `generate`'s diffs are capped: none for a new file, at most 8 KiB per file (`truncated: true`). See [project-format.md](project-format.md#generation) |
+| Generation | `gen.blocked` (exit 1: the model has errors, so a run that writes generates nothing; a warning on a dry run), `gen.bad_config`, `gen.unknown_target` (exit 2: a `gen:` entry in `domainforge.yaml`, `--set` or `--output` that is not valid, located at the target's line), `gen.overwrites_edit` and `gen.not_generated` (warnings: a generated file edited by hand, or a file at a generated path the generators did not write; replacing or removing either needs `yes`, else `confirm.required`, exit 2), `gen.bad_manifest` (warning: `gen/.manifest` does not read), `gen.stale_output` (info: a file the manifest lists for a target that ran, outside where it writes now, as after its output moved: status `stale`, never written or removed; remove it by hand), `gen.disabled` (info: `gen all` skipped a disabled target), `gen.not_found` (exit 3: `gen trace` of a file no target generates), `gen.bad_location` (exit 2: not `FILE[:LINE\|#POINTER]`, or past the end), `gen.trace_stale` (warning: the file on disk is not what the model generates now). `gen enable` and `gen disable` (CLI only) set `gen.<target>.enabled` in `domainforge.yaml` through the edit path, so they report `action` (`unchanged` when the target already is so) and dry-run like any edit; `gen set TARGET KEY VALUE` and `gen unset TARGET KEY` (CLI only, the same way; `element_ref.kind` is `setting`, its label `setting TARGET.KEY`) set or remove `gen.<target>.output` (key `output`) or `gen.<target>.settings.<key>`: an unknown target is `gen.unknown_target`, a key the target does not declare (`gen unset` also takes any key the file sets under the target's `settings`, to remove it, and `settings.KEY` for that key as written, whatever it is), `enabled` (hint: `gen enable\|disable`), an empty value (hint: `gen unset`), control characters, Unicode format characters (Cf: a byte order mark, bidirectional controls, zero-width characters) or invalid UTF-8, a value not in the setting's list, not `true`/`false` for a yes/no, a URL with spaces, an output outside the project, over or inside a model file, with a name over 255 bytes or starting or ending with a space, through a symbolic link, inside a file, or a file where a directory goes (or the reverse), or a change after which `gen:` would not resolve (overlapping outputs) or `gen targets` would fail is `gen.bad_config`, a value over 1 KiB `model.too_large` (all exit 2); problems the `gen:` section already had are not refused, so a hand edit can be repaired; a set or unset that leaves `gen:` as it was but writes the project's pending normalisation (a hand rename) reports `updated` with the files (the text output's headline: "Normalised N files; setting T.K unchanged."). Text output and the TUI show Cf characters from hand-written files escaped (`\u202e`). `gen targets` also lists `generated`: every file `gen/.manifest` lists, and the manifest. `gen settings` (CLI only, read-only) lists each target's keys as the file sets them (the default otherwise) with `kind`, `values`, `doc`, `declared` (false for a key the target does not have) and each key's `problem`, and the problems `gen targets` would fail with as data (exit 0), so a `gen:` section that does not resolve can be shown and repaired. `gen locate ELEMENT` (CLI only, read-only) is `gen trace` the other way round: every run of generated lines whose source is the element or an element inside it (`direct: false`, a field of the object), by file then line. Findings, what a target cannot express natively: `gen.rule_extension`, `gen.rule_docs` (info), `gen.unresolved_type`, `gen.no_identity`, `gen.constraint_dropped`, `gen.pattern_dialect`, `gen.lifecycle_unbound`, `gen.unknown_event`, `gen.renamed_operation` (an operationId or path another operation has; this one gets a longer name), `gen.patch_transition` (with `transitions: patch`, a guard or an event payload a PATCH cannot carry) (warnings). `generate`'s diffs are capped: none for a new file, at most 8 KiB per file (`truncated: true`). See [generation.md](generation.md) |
 | Edit info | `model.pending_fmt` (info: other files await `fmt`; the edit left them alone), `model.normalised` (info: the edit also wrote pending layout changes, listed) |
 
 ## Exit codes
@@ -106,8 +106,8 @@ files edited by hand. Other writes leave it unset, since `apply`, `rename`,
 `fmt` and the rest change what is there and are not promised to be
 additive.
 
-Tools today (22; the plan keeps the list to about 20, and phase 5 adds its
-two): `version`,
+Tools today (22; `TestMCP_ToolCount` caps the list, so a new tool needs a
+reason): `version`,
 `schema_search`, `schema_show`, `schema_tree`, `db_status`, `db_pull`,
 `embed_status`, `embed_pull`, `project_init`, `validate`, `model_get` (CLI
 `export`), `model_apply` (CLI `apply`), `model_fmt` (CLI `fmt`), `model_rm`
@@ -208,179 +208,20 @@ error (exit 2) for them too.
 
 ## Edits
 
-The edit commands share one write path (`internal/core/edit.go`), so they
-behave alike:
-
-- **`--dry-run`** (`dry_run`) returns the same data, with unified diffs,
-  and writes nothing.
-- **An edit writes only the files its own change touches** when what else
-  is pending is content only. The project is first normalised in memory
-  (identities for elements without one, meta URIs refreshed) and planned.
-  If that plan only updates files in place, each file keeping its element
-  (a comment written by hand, a field with no identity yet, a reference to
-  an element renamed by hand whose file was renamed too), only files whose outcome differs between it
-  and the plan after the change are written (and any file that newly
-  writes an identity a written file refers to); the rest is left for `fmt`
-  and reported once as `model.pending_fmt` (info, hint `domainforge fmt`).
-  If it creates, deletes or moves a file, or moves an identity between
-  files (a rename or swap by hand, a copied or added file), the edit writes
-  the whole normalisation with its change, as `fmt` would, and reports
-  `model.normalised` (info) listing the extra files. If the project has a
-  structural problem (a reserved or invalid name, two files for one name),
-  the edit that fixes it writes the whole changed model, gated as usual on
-  the result; an unrelated edit is refused until it is fixed.
-  Stale names in references are left for `fmt` either way.
-- **Safety net.** Before writing, an edit loads its planned result in
-  memory. It is refused with `model.conflict` (exit 5, hint `domainforge
-  fmt`) and nothing is written if an element the files held would be lost
-  though the change kept it, an element the change removed would remain, or
-  the files would gain a structural problem (a duplicate name or identity,
-  a file that does not read) they do not have now. `apply` and `fmt` get
-  the same check without the removal case: no element on disk may
-  disappear and no structural problem may appear.
-- **`action`** says whether the change altered the model: `unchanged` when
-  it did not (an add with `--if-not-exists` of an existing element, an edit
-  to the current values), whatever else is pending.
-- **Gating.** A change that would leave a structural error is refused
-  (exit 1, every problem listed); semantic problems (an unknown type, say)
-  come back with `ok: true`, as for `apply`. A conflict with the disk
-  (`model.conflict`, exit 5) is found before any confirmation.
-- **Problems are what the change introduces**: those validation finds after
-  it, on the normalised project, that it did not find before, matched by
-  code, element URI and message. For a rename or move, the renamed
-  element's old and new names are blanked out of messages before matching,
-  so a problem that only changes its wording is not new; problems about
-  its name itself (`glossary.*`, `model.invalid_name`) are always reported.
-  `validate` reports everything; `totals` counts it (below). `apply` and
-  `fmt` go through the same path without normalising first, write every
-  file that differs and report every problem, as before.
-- **Confirmation.** Removals (`rm`, `context rm`, `object rm`, `object
-  field rm`, `term rm`, `req rm`) need `yes` (`--yes`). Without it nothing
-  is written, and the error (exit 2) is a `confirm.required` problem
-  followed by every problem the removal would leave, so an agent can see
-  what breaks before confirming; its hint is the command with `--yes`. A
-  dry run needs no `yes`, nor does removing a relation (`rm 'A -> B'`,
-  `context unrelate`) or a link (`req unlink`): nothing refers to those. On
-  a terminal (stdin and stderr), without `--no-input` and in text mode, the
-  CLI asks instead: what needs confirming in a few words, what it would
-  break, then `Go ahead? [y/N]`. `project delete` is never asked: it needs
-  the name typed too (`--confirm-name`). Messages name no CLI flags; the
-  text renderer appends the flags that confirm to a `confirm.required`
-  message, keyed on the code and the command's input: `(--yes)`, or
-  `(--yes --confirm-name NAME)` for `project delete`.
-- **Idempotency.** Adds fail with `model.exists` (exit 5) unless
-  `--if-not-exists`, which then changes nothing (`action: unchanged`). A
-  context or object whose name differs only in case or underscores
-  (`Order_Line`, `orderline`) counts as the same. Linking, relating,
-  mapping and editing to the current values change nothing too.
-- **The result** (`EditOut`) has the `action` (`created`, `updated`,
-  `renamed`, `moved`, `removed`, `unchanged`), the `element` as it is named
-  now and its `uri`, with `element_ref` (`kind`, `label`, `uri`, `paths`:
-  the files that hold it) for programs; `also` and `also_refs`: elements
-  removed with it (a context's objects and flows, a machine's states and
-  transitions, a flow's steps, a requirement's links) and
-  references it broke (`rm`) or rewrote (`rename`, `object mv`); each
-  `also_refs` entry says which in `relation`: `removed`, `broken` (kept,
-  now pointing at a missing element), `rewritten`, `created` (a
-  transition's new event), `changed` (another state no longer initial),
-  `linked` or `unlinked` (`req link`, `req unlink`, `rule link`, `rule
-  unlink`); text output prints it
-  after the element, `also object Payments.Payment (removed)`; `files`;
-  and `totals` (`errors`, `warnings`, `info`): every problem in the model
-  after the write, so a front end can update its summary without
-  validating again. They count the model as written plus the pending
-  normalisation (identities, refreshed URIs); when `model.pending_fmt` is
-  reported, `validate` on the files may differ by the `meta.*` warnings
-  that normalisation would clear.
-- **Reads and downloads.** Edits, `schema map` and `validate` never
-  download the schema database: they check through the installed one or
-  report `model.schema_unchecked`. `schema search` and `schema suggest`
-  may install it first when `db.auto_pull` and `db.url` are set, as the
-  first search always could.
-- **`context edit`** changes a context's description (`--description`;
-  empty clears). **`object show --source`** (`source`) also returns the
-  object's file as it is on disk, for front ends that show it (an
-  unreadable file is `file.unreadable`, exit 4). **`term list --usage`**
-  adds `usage`: per term, in glossary order, the objects and fields named
-  like it or a synonym (`used_by`) and like a forbidden word
-  (`forbidden_uses`), in one read (`term show` per term gives the same).
-- **References** by meta URI must carry the project's namespace and the
-  path shape of the element's kind (`df://ns/ctx`, `/ctx/Object`,
-  `/ctx/Object/field`, `/glossary/Term`, `/requirements/REQ-nnn`); others
-  are `model.not_found`.
+The edit commands share one write path, and what it guarantees (dry runs,
+narrowed writes, the safety net, gating, the problems a change introduces,
+confirmation, idempotency and the `EditOut` result) is specified once, in
+[project-format.md](project-format.md#edits).
 
 ## TUI
 
-The TUI (`domainforge tui`, native only) is a front end like the CLI: it
-runs the operations in process with the same `Deps`, so it reports the
-same problems and writes through the same edit path. It has no output of
-its own. Its command log shows each change as the command line that does
-the same, rendered from the operation's input by `internal/cliform`
-(generated by `tools/opgen`); a test parses every operation's rendering
-with the real command tree and checks it yields the same input. Without a
-terminal (stdin and stdout) `tui` fails with `tui.no_terminal` (exit 2). The
-command log adds `--project <dir>` when the TUI was opened on a directory
-other than the current one. Quitting (q, ctrl+c, SIGINT, SIGTERM, SIGHUP)
-waits for a write in flight; a second request does not. Reads it starts
-for you are logged too: a search (refined as you type, it replaces the
-previous search line), and `schema suggest` when the mapping view opens.
-Its searches never pass `--for`, so they read the database only and a
-write never waits for one.
-The Schema workspace runs `db status` before any search, show, tree or
-suggest and, with no database installed, shows `domainforge db pull`
-instead of searching: it never downloads one (even with `db.auto_pull`).
-The Generate workspace runs `gen all --dry-run` (a read: it never holds
-input) when shown and again after any change; writing is `gen all` or `gen
-<target>`, `--yes` only after a confirm that lists the hand-edited files;
-committing is `git add -- FILES && git commit -m MSG -- FILES` of exactly
-the generated files git reports changed (the manifest's files, the
-manifest, and anything a write removed), with `--literal-pathspecs`; the
-commit gets the terminal (hooks, a signing pinentry), and is never pushed.
-Outside a repository it is off. A write refuses when the model or the
-generated files changed since the dry run shown, and the dry run runs
-again for review.
-The Flows workspace reads state machines and flows from the snapshot
-(`export`); its Analysis tab runs `machine analyze`, its Source tab
-`object show --source`, and its simulator `machine simulate` with the
-whole history each step (one log line per simulation, replaced as it
-grows); none of them writes. Its guard editor type-checks the expression
-on each pause in typing with `rule check --object Context.Object --expr
-EXPR [--event Event] [--new-event]` (CLI only, read-only, not logged),
-the guard's variables as validate has them: the object's fields, `self`
-and, with an event, its payload as `event`. An event that names nothing
-reads as `dyn`, except with `--new-event` (the new-transition form passes
-it): then it is the event `machine transition add` would create, with no
-fields, so the check agrees with `validate` after the add.
-The Rules workspace reads every rule, field constraint and guard from the
-snapshot; its reads run only when asked: `rule report [--rule R-nnn]`
-(`t`, `T`), `rule scaffold R-nnn` (`S`) and `gen locate <rule>` (the
-Output tab, once per rule and snapshot). Its expression editor checks with
-`rule check` as the guard editor does. Removing a case named by its number
-(it has no name) is refused with `tui.changed_since_shown` (exit 5) when
-the project changed since the case was shown, and refused outright when a
-sibling is named that number (written by hand). Accepting scaffolded cases
-is one `rule case add --case … --case …` (one write, one undo step).
-Unlinking a requirement asks first.
-Undo and redo (`u`, `ctrl+r`) restore the bytes a model write replaced
-through `project restore`, logged as `(undo: restore N files: …)`; they
-cover model files only, not generated ones.
-The Projects workspace lists the list of projects (`project list`) with a
-problem badge per visible row (`project show DIR`, one at a time, never
-logged) and, for the selected project, its git state and log; templates
-come from the binary. Its changes are the project commands, logged: `n`
-is `init … --project DIR` then `project open DIR`, `D` `project
-duplicate`, `r` and Settings' `e` `project edit` (with `--project DIR` for
-a project other than the open one; such a write is never on the undo
-stack), `a` `project archive|unarchive`, `d` `project forget` or a dry run
-of `project delete` then `project delete DIR --confirm-name NAME --yes`,
-`x` `project forget`. Opening a project switches the whole session to it
-(its files, git, a fresh undo history) and records it with `project open`.
-An archived project opens read-only: every write to it is refused in the
-TUI (`tui.read_only`), as are `$EDITOR` and the commit.
+The TUI (`domainforge tui`, native only) runs the same operations in
+process; what it runs and logs for each workspace is in
+[tui.md](tui.md#what-it-runs). `project restore` (below) is its undo.
 
-### Projects
+## Projects
 
-The project commands (CLI only; `project restore` above is the TUI's undo)
+The project commands (CLI only; `project restore` below is the TUI's undo)
 manage projects as a whole. The **list of projects** is user data, not
 config: `projects.json` in the data directory (`$XDG_DATA_HOME/domainforge`,
 `~/Library/Application Support/domainforge` on macOS), each entry an
@@ -479,12 +320,13 @@ kept when it is rewritten.
 (the default), `crud`, `commerce` (the checkout example), `booking` and
 `event-sourced` ([project-format.md](project-format.md#templates)).
 
-### project restore
+## project restore
 
 `domainforge project restore --file restore.json --yes` (CLI only) puts
-model files back to recorded bytes. It is the TUI's undo and redo, and the
-one write besides `init` that does not render the model: what it writes is
-the record.
+model files back to recorded bytes. It is the undo and redo of the TUI and
+the playground, and one of the writes that skip the edit path
+([model-internals.md](model-internals.md#writes-that-skip-edit)): it does not
+render the model; what it writes is the record.
 
 ```json
 {"files": [
