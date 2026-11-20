@@ -203,7 +203,7 @@ func (in SchemaSearchIn) normalize() (SearchQuery, error) {
 		return q, err
 	}
 	if q.Text == "" {
-		return q, contract.Fail(contract.ExitUsage, "schema.search.empty_query",
+		return q, usage(CodeSearchEmptyQuery,
 			"a search query is required", `domainforge schema search "customer order"`)
 	}
 	if q.Limit == 0 {
@@ -231,30 +231,30 @@ func (in SchemaSearchIn) normalize() (SearchQuery, error) {
 // from 1 to 100, a known mode and scope, and sub as a CURIE.
 func (q SearchQuery) Validate() error {
 	if strings.TrimSpace(q.Text) == "" {
-		return contract.Fail(contract.ExitUsage, "schema.search.empty_query",
+		return usage(CodeSearchEmptyQuery,
 			"a search query is required", `domainforge schema search "customer order"`)
 	}
 	if q.Limit < 1 || q.Limit > maxSearchLimit {
-		return contract.Fail(contract.ExitUsage, "schema.search.bad_limit",
+		return usage(CodeSearchBadLimit,
 			fmt.Sprintf("limit must be between 1 and %d, got %d", maxSearchLimit, q.Limit), "")
 	}
 	switch q.Mode {
 	case ModeHybrid, ModeKeyword, ModeSemantic:
 	default:
-		return contract.Fail(contract.ExitUsage, "schema.search.bad_mode",
+		return usage(CodeSearchBadMode,
 			fmt.Sprintf("mode must be hybrid, keyword or semantic, got %q", q.Mode), "")
 	}
 	switch q.Scope {
 	case "", ScopeType, ScopeProperty:
 	default:
-		return contract.Fail(contract.ExitUsage, "schema.search.bad_scope",
+		return usage(CodeSearchBadScope,
 			fmt.Sprintf("scope must be type or property, got %q", q.Scope), "")
 	}
 	if q.Sub != "" {
 		if id, err := TermID(q.Sub); err != nil {
 			return err
 		} else if id != q.Sub {
-			return contract.Fail(contract.ExitUsage, "schema.search.bad_sub",
+			return usage(CodeSearchBadSub,
 				fmt.Sprintf("sub must be a CURIE such as %s, got %q", id, q.Sub), "")
 		}
 	}
@@ -270,7 +270,7 @@ func agree(name, flag, prefix string) (string, error) {
 	case flag == "":
 		return prefix, nil
 	}
-	return "", contract.Fail(contract.ExitUsage, "schema.search.conflict",
+	return "", usage(CodeSearchConflict,
 		fmt.Sprintf("the query asks for %s %s but the %s option says %s", name, prefix, name, flag), "")
 }
 

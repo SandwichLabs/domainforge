@@ -65,9 +65,6 @@ func RequirementWithID(p *Project, id string) *Requirement {
 	return nil
 }
 
-// ContextOf returns the context o belongs to, or nil.
-func ContextOf(p *Project, o *Object) *Context { return contextOf(p, o) }
-
 // NextRequirementID is the ID req add gives a new requirement: one more
 // than the highest number in use, at least three digits (REQ-001).
 func NextRequirementID(p *Project) string {
@@ -427,36 +424,6 @@ func RequirementLinks(p *Project, id string) []Reference {
 		}
 	}
 	return out
-}
-
-// FindByFragment returns the element whose identity is frag: one of a
-// context, an object (with its context), a field (with both) or a term.
-// All are nil when no element has it.
-func FindByFragment(p *Project, frag string) (c *Context, o *Object, f *Field, t *Term) {
-	if frag == "" {
-		return nil, nil, nil, nil
-	}
-	for _, term := range p.Glossary {
-		if term.ID == frag {
-			return nil, nil, nil, term
-		}
-	}
-	for _, cc := range p.Contexts {
-		if cc.ID == frag {
-			return cc, nil, nil, nil
-		}
-		for _, oo := range cc.Objects {
-			if oo.ID == frag {
-				return cc, oo, nil, nil
-			}
-			for _, ff := range oo.Fields {
-				if ff.ID == frag {
-					return cc, oo, ff, nil
-				}
-			}
-		}
-	}
-	return nil, nil, nil, nil
 }
 
 // Located is an element found by its identity: Kind says which pointers

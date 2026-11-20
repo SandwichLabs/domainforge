@@ -480,7 +480,7 @@ func (a *applier) machines(c *Context, o *Object, do *DocObject) {
 	for _, m := range o.Machines {
 		if !seen[m] {
 			ref := c.Name + "." + MachineRef(o, m)
-			a.missing(machineLoc(c, o, m), "machine "+ref, MachineURI(a.p, c, o, m), "domainforge rm "+quoteArg(ref))
+			a.missing(machineLoc(c, o, m), "machine "+ref, MachineURI(a.p, c, o, m), "domainforge rm "+QuoteArg(ref))
 		}
 	}
 }
@@ -516,7 +516,7 @@ func (a *applier) states(c *Context, o *Object, m *Machine, dm *DocMachine) {
 	for _, s := range m.States {
 		if !seen[s] {
 			ref := mref + "/" + s.Name
-			a.missing(stateLoc(c, o, m, s), "state "+ref, StateURI(a.p, c, o, m, s), "domainforge rm "+quoteArg(ref))
+			a.missing(stateLoc(c, o, m, s), "state "+ref, StateURI(a.p, c, o, m, s), "domainforge rm "+QuoteArg(ref))
 		}
 	}
 }
@@ -559,7 +559,7 @@ func (a *applier) transitions(c *Context, o *Object, m *Machine, dm *DocMachine)
 	for _, t := range m.Transitions {
 		if !seen[t] {
 			ref := mref + "/" + t.Key()
-			a.missing(transitionLoc(c, o, m, t), "transition "+ref, TransitionURI(a.p, c, o, m, t), "domainforge rm "+quoteArg(ref))
+			a.missing(transitionLoc(c, o, m, t), "transition "+ref, TransitionURI(a.p, c, o, m, t), "domainforge rm "+QuoteArg(ref))
 		}
 	}
 }
@@ -606,7 +606,7 @@ func (a *applier) rules(c *Context, o *Object, do *DocObject) {
 	}
 	for _, r := range o.Rules {
 		if !seen[r] {
-			a.missing(ruleLoc(c, o, r), "rule "+r.ID, RuleURI(a.p, c, o, r), "domainforge rm "+quoteArg(r.ID))
+			a.missing(ruleLoc(c, o, r), "rule "+r.ID, RuleURI(a.p, c, o, r), "domainforge rm "+QuoteArg(r.ID))
 		}
 	}
 }
@@ -641,7 +641,7 @@ func (a *applier) flows(c *Context, dc *DocContext) {
 	for _, f := range c.Flows {
 		if !seen[f] {
 			ref := c.Name + "." + f.Name
-			a.missing(flowLoc(c, f), "flow "+ref, FlowURI(a.p, c, f), "domainforge rm "+quoteArg("flow:"+ref))
+			a.missing(flowLoc(c, f), "flow "+ref, FlowURI(a.p, c, f), "domainforge rm "+QuoteArg("flow:"+ref))
 		}
 	}
 }
@@ -677,7 +677,7 @@ func (a *applier) steps(c *Context, f *Flow, df *DocFlow) {
 	for _, s := range f.Steps {
 		if !seen[s] {
 			ref := fref + "/" + s.Command
-			a.missing(stepLoc(c, f, s), "step "+ref, StepURI(a.p, c, f, s), "domainforge rm "+quoteArg("flow:"+ref))
+			a.missing(stepLoc(c, f, s), "step "+ref, StepURI(a.p, c, f, s), "domainforge rm "+QuoteArg("flow:"+ref))
 		}
 	}
 }

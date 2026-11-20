@@ -71,8 +71,3 @@ func templateDocument(name string) (*model.Document, error) {
 	doc.Project, doc.Meta = nil, nil
 	return doc, nil
 }
-
-// TemplateSource is a template's document as embedded, for tests.
-func TemplateSource(name string) ([]byte, error) {
-	return templateFS.ReadFile("templates/" + name + ".yaml")
-}

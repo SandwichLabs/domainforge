@@ -5,7 +5,6 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -191,7 +190,7 @@ func resolve(p *model.Project, ref, kind string) (element, error) {
 	} else if found[0].ctx != nil {
 		hint = "qualify it: " + strings.TrimPrefix(labels[0], found[0].kind+" ")
 	}
-	return element{}, contract.Fail(contract.ExitUsage, CodeAmbiguous,
+	return element{}, usage(CodeAmbiguous,
 		fmt.Sprintf("%q names more than one element: %s", ref, strings.Join(labels, ", ")), hint)
 }
 

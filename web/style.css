@@ -32,10 +32,15 @@
   /* Diff lines (Generate): a tint under ink text; the sign says it too. */
   --add-bg: #E3F2E6;
   --del-bg: #FBE6E3;
+  /* The scrim behind a modal dialog, the same in both themes. */
+  --backdrop: rgba(0, 0, 0, .35);
   --mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, "Courier New", monospace;
   --sans: "Space Grotesk", system-ui, -apple-system, "Segoe UI", sans-serif;
   color-scheme: light;
 }
+/* Dark is declared twice with the same values: for a system set to dark
+   (unless the page is set light) and for the page set dark. Change one,
+   change the other. */
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --ground: #12110E;
@@ -144,12 +149,16 @@ textarea { width: 100%; border: 2px solid var(--ink); border-radius: 0; padding:
 .keys b { color: var(--accent); }
 
 dialog { width: min(560px, calc(100vw - 32px)); padding: 0; border: 2px solid var(--ink); box-shadow: 4px 4px 0 0 var(--ink); background: var(--surface); color: var(--ink); }
-dialog::backdrop { background: rgba(0, 0, 0, .35); }
+dialog::backdrop { background: var(--backdrop); }
 .list { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 13px; }
 .list li { display: flex; gap: 8px; align-items: center; padding: 4px 12px; border-bottom: 1px solid var(--rule); }
 .list li.current { background: var(--paper); font-weight: 700; }
 .list .empty { color: var(--muted); padding: 12px; }
 .create { padding: 12px; display: flex; flex-direction: column; gap: 6px; }
+.examples li { flex-wrap: wrap; }
+.examples .example-name { flex: 0 1 160px; min-height: 44px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); }
+#import-dlg .field input[type="file"] { min-height: 44px; }
+#import-dlg .field input[type="text"] { width: 100%; min-height: 44px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); }
 
 /* The Domain workspace: the left stack (contexts, objects, language,
    requirements) and the main pane; flex-wrap stacks them on a phone. */
@@ -250,7 +259,7 @@ dl.help dd { margin: 0; }
 .palette .row.off { opacity: .7; }
 .entry.action .cmdline { color: var(--ink); }
 
-/* The Lifecycle tab (W5): a listbox of the machines' rows. */
+/* The Lifecycle tab: a listbox of the machines' rows. */
 .rows.lc { max-height: none; border-top: 2px solid var(--ink); }
 .lc .row.sel:not(.on) { background: var(--paper); }
 .lc .lc-head { font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; padding: 8px 12px 2px; border-bottom: 0; }
@@ -285,7 +294,7 @@ dialog .field input.expr-input { position: relative; z-index: 1; background: tra
   .palette .row .cli, .palette .row .grp { display: none; }
 }
 
-/* The Schema workspace (W3, WebSchema board): the Search panel and the
+/* The Schema workspace (the WebSchema board): the Search panel and the
    type's main pane; flex-wrap stacks them on a phone. */
 .work.schema { flex-wrap: wrap; gap: 20px; align-items: flex-start; }
 .search-panel { flex: 1 1 380px; min-width: 0; display: flex; flex-direction: column; }
@@ -327,7 +336,7 @@ table.props td.box input { width: 18px; height: 18px; margin: 0; accent-color: v
   .results .row .parent { display: none; }
 }
 
-/* The Generate workspace (W4): the Domain board's frame with the TUI
+/* The Generate workspace: the Domain board's frame with the TUI
    Generate board's panels (Targets, Outputs, History) and tabs (Preview,
    Diff, Trace, Lint, Settings); flex-wrap stacks them on a phone. */
 .work.generate { flex-wrap: wrap; gap: 20px; align-items: flex-start; }
@@ -355,11 +364,7 @@ ul.sources .plainrow.on, #g-lint .plainrow.on { background: var(--paper); box-sh
 table.settings tbody tr { height: 44px; cursor: pointer; }
 table.settings tr.sel { background: var(--paper); }
 table.settings tr.on td:first-child { box-shadow: inset 4px 0 0 var(--ink); padding-left: 8px; }
-.examples li { flex-wrap: wrap; }
-.examples .example-name { flex: 0 1 160px; min-height: 44px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); }
-#import-dlg .field input[type="file"] { min-height: 44px; }
-#import-dlg .field input[type="text"] { width: 100%; min-height: 44px; padding: 0 10px; border: 2px solid var(--ink); border-radius: 0; font-size: 13px; color: var(--ink); background: var(--surface); }
-/* The Diff tab's head row and the side-by-side grid (W6): old left, new
+/* The Diff tab's head row and the side-by-side grid: old left, new
    right, each side its line number, sign and text; the tints and the
    cursor are the unified rows'. */
 .diffhead { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }

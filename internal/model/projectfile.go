@@ -95,7 +95,7 @@ func parseProjectFile(data []byte) (*yaml.Node, error) {
 		d.fail(root, "the top level must be a mapping")
 	}
 	if len(probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+		return nil, contract.Problems(contract.ExitInvalid, probs)
 	}
 	var doc yaml.Node
 	if len(data) > 0 {

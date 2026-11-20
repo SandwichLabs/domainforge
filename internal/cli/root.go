@@ -199,6 +199,11 @@ func newApp(opts Options, stdout, stderr io.Writer) *app {
 	return &app{opts: opts, v: viper.New(), stdout: stdout, stderr: stderr}
 }
 
+// globalFlagKeys maps the config keys that global flags set to the flags.
+func globalFlagKeys() map[string]string {
+	return map[string]string{"output": "output", "no_input": "no-input", "offline": "offline"}
+}
+
 func newRootCmd(a *app) *cobra.Command {
 	root := &cobra.Command{
 		Use:   "domainforge",
@@ -229,7 +234,7 @@ func newRootCmd(a *app) *cobra.Command {
 	pf.BoolVarP(&a.quiet, "quiet", "q", false, "print only results, no warnings")
 	pf.BoolVarP(&a.verbose, "verbose", "v", false, "write debug logs to stderr")
 	pf.StringVar(&a.configFile, "config", "", "user config file (default: ~/.config/domainforge/config.yaml)")
-	for key, name := range map[string]string{"output": "output", "no_input": "no-input", "offline": "offline"} {
+	for key, name := range globalFlagKeys() {
 		_ = a.v.BindPFlag(key, pf.Lookup(name))
 	}
 
@@ -308,8 +313,6 @@ func (a *app) setup(cmd *cobra.Command) error {
 	}
 	if a.opts.OpenFiles != nil {
 		a.deps.OpenFiles = a.openFiles
-	}
-	if a.opts.OpenFiles != nil {
 		a.deps.Files = sync.OnceValues(func() (core.Files, error) { return a.projectFiles(dir) })
 	}
 	log.Debug("configured", "command", cmd.CommandPath(), "output", cfg.Output)
@@ -378,7 +381,7 @@ func group(root *cobra.Command, path ...string) *cobra.Command {
 		if next == nil {
 			next = &cobra.Command{
 				Use:   name,
-				Short: groupSummaries[name],
+				Short: groupSummary(name),
 				// An unknown verb is a usage error, not a silent help screen.
 				Args: usageArgs(cobra.NoArgs),
 				RunE: func(cmd *cobra.Command, _ []string) error { return cmd.Help() },
@@ -388,30 +391,6 @@ func group(root *cobra.Command, path ...string) *cobra.Command {
 		cur = next
 	}
 	return cur
-}
-
-// groupSummaries are the Short help for noun groups.
-var groupSummaries = map[string]string{
-	"schema":     "Search schema.org and map fields to it",
-	"db":         "Install and inspect the schema.org database",
-	"embed":      "Install and inspect the embedding model",
-	"context":    "Add, show, rename, relate and remove bounded contexts",
-	"object":     "Add, show, change, move and remove objects",
-	"field":      "Add, change, rename, reorder and remove an object's fields",
-	"term":       "Add, show, change, rename and remove glossary terms",
-	"req":        "Add, show, change, link and remove requirements",
-	"machine":    "Add, show, change, analyse and simulate state machines (lifecycles)",
-	"state":      "Add and change a machine's states",
-	"transition": "Add and change a machine's transitions",
-	"flow":       "Add and show flows (use cases) and their steps",
-	"step":       "Add and change a flow's steps",
-	"failure":    "Add and remove a step's failure paths",
-	"rule":       "Add, show, change and test business rules",
-	"case":       "Add, change and remove a rule's test cases",
-	"gen":        "Generate OpenAPI and JSON Schema from the model, and trace them back to it",
-	"project":    "List, show, edit, duplicate, archive and delete projects; restore files (the TUI's undo)",
-	"agent":      "Describe the commands for agents and write agent guidance",
-	"config":     "Show and change configuration",
 }
 
 // withFlags is a fresh Viper with the command line's config keys set.

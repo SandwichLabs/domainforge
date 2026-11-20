@@ -142,7 +142,7 @@ func runAgentDescribe(_ context.Context, d Deps, in AgentDescribeIn) (Result[Cat
 			return Result[Catalog]{Data: c, Next: []string{"domainforge " + op.Command + " --help"}}, nil
 		}
 	}
-	return Result[Catalog]{}, contract.Fail(contract.ExitNotFound, "agent.unknown_operation",
+	return Result[Catalog]{}, contract.Fail(contract.ExitNotFound, CodeAgentUnknownOperation,
 		fmt.Sprintf("there is no operation %q; give a name (object.add), a command (object add) or an MCP tool (model_apply)", want),
 		"domainforge agent describe")
 }

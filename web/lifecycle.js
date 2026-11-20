@@ -2,7 +2,7 @@
 // internal/tui/lifecycle_edit.go has them, for the Domain workspace's
 // Lifecycle tab (and later Flows): one implementation, one core op per
 // action (one log line, one undo step), every write through the session's
-// write and its gate(). Each verb takes captures by identity (the machine,
+// write and its blocked(). Each verb takes captures by identity (the machine,
 // state or transition, and its object, captured when the verb was invoked)
 // and re-resolves them right before it sends (host.resolve; gone is
 // refused with a notice and nothing sent), and a select callback that puts
@@ -23,7 +23,7 @@ export const trKey = (t) => t.from + ":" + (t.event || "") + ":" + t.to;
 // eventChoices are the events a transition of m can name: those picked
 // this session first, then the machine's own (latest first), then the
 // context's other event objects.
-export function eventChoices(c, m, recent) {
+function eventChoices(c, m, recent) {
   const known = new Set();
   for (const o of c.objects || []) if (o.kind === "event") known.add(o.name);
   for (const t of m.transitions || []) if (t.event) known.add(t.event);

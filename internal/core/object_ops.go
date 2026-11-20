@@ -213,7 +213,7 @@ func ObjectShow() Op[ObjectShowIn, ObjectShowOut] {
 				src, err := files.ReadFile(file)
 				if err != nil {
 					return Result[ObjectShowOut]{}, &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
-						Code: "file.unreadable", Severity: contract.SeverityError,
+						Code: CodeFileUnreadable, Severity: contract.SeverityError,
 						Message: "cannot read " + file + ": " + err.Error(), Location: file,
 					}}}
 				}

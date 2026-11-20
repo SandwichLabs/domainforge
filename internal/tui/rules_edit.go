@@ -107,7 +107,7 @@ const newRuleAt = "newrule"
 // against the chosen object as it is typed.
 func (m *Model) ruleForm(ref string, pick bool, sel ruleSelect) tea.Cmd {
 	var fields []*formField
-	objOf := func(f *form) string { return ref }
+	objOf := func(*form) string { return ref }
 	if pick {
 		objs := m.objectsByRef()
 		if len(objs) == 0 {

@@ -169,7 +169,7 @@ func (m *Model) pjProject() *core.ProjectInfo {
 // pjTemplate is the Templates row under the cursor.
 func (m *Model) pjTemplate() core.TemplateInfo {
 	ts := core.ProjectTemplates()
-	return ts[min(max(m.pj.cur[pjTemplates], 0), len(ts)-1)]
+	return ts[moveRow(m.pj.cur[pjTemplates], 0, len(ts))]
 }
 
 // pjShowsTemplate reports whether the main pane describes a template.
@@ -197,7 +197,7 @@ func (m *Model) pjMove(d int) {
 	if n == 0 {
 		return
 	}
-	pj.cur[p] = min(max(pj.cur[p]+d, 0), n-1)
+	pj.cur[p] = moveRow(pj.cur[p], d, n)
 	if p == pjRecent {
 		pj.sel = m.pjList()[pj.cur[p]].Path
 	}
@@ -219,7 +219,7 @@ func (m *Model) pjRestore() {
 	if i := slices.IndexFunc(l, func(e core.ProjectInfo) bool { return e.Path == pj.sel }); i >= 0 {
 		pj.cur[pjRecent] = i
 	} else {
-		pj.cur[pjRecent] = min(max(pj.cur[pjRecent], 0), max(len(l)-1, 0))
+		pj.cur[pjRecent] = moveRow(pj.cur[pjRecent], 0, len(l))
 		if len(l) > 0 {
 			pj.sel = l[pj.cur[pjRecent]].Path
 		} else {
@@ -246,10 +246,10 @@ func (m *Model) pjInvalidate(paths ...string) {
 	}
 }
 
-// projWants starts the reads the Projects workspace lacks: the list, a
+// pjWants starts the reads the Projects workspace lacks: the list, a
 // badge for a visible row without one (one at a time), and the selected
 // project's git state and, on Activity, its log.
-func (m *Model) projWants() tea.Cmd {
+func (m *Model) pjWants() tea.Cmd {
 	pj := &m.pj
 	if m.o.Deps.Projects != nil && !pj.listDone && !pj.listBusy {
 		return m.loadProjList()
@@ -320,14 +320,14 @@ func (m *Model) loadProjList() tea.Cmd {
 			pj.canon[e.Path] = m.absDir(e.Path)
 		}
 		m.pjRestore()
-		return m.replay() // keys that waited for the list (projWait)
+		return m.replay() // keys that waited for the list (pjWait)
 	})
 }
 
-// projWait holds keys and clicks aimed at Projects' list while it has not
+// pjWait holds keys and clicks aimed at Projects' list while it has not
 // loaded: a cursor move or a verb must act on the rows the user will see,
 // never on the session's project alone before the others arrive.
-func (m *Model) projWait(msg tea.Msg) bool {
+func (m *Model) pjWait(msg tea.Msg) bool {
 	if m.o.Deps.Projects == nil || m.pj.listDone || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone {
 		return false
 	}
@@ -1008,7 +1008,7 @@ func (m *Model) deleteDryRun(e core.ProjectInfo, st *deleteState) tea.Cmd {
 					return nil // the form it was for is gone
 				}
 				st.out = out
-				m.form.title = st.title(m)
+				m.form.title = st.title()
 				m.form.busy = false
 				m.form.err = fmt.Sprintf("the project's files changed since: it now removes %d %s; type its name again to delete them",
 					len(out.Files), plurals(len(out.Files), "file", "files"))
@@ -1016,7 +1016,7 @@ func (m *Model) deleteDryRun(e core.ProjectInfo, st *deleteState) tea.Cmd {
 				return nil
 			}
 			st := &deleteState{out: out}
-			m.form = &form{create: true, at: "project:delete", title: st.title(m),
+			m.form = &form{create: true, at: "project:delete", title: st.title(),
 				fields: []*formField{textField("Name", "")},
 				hint:   "other files in the directory stay " + m.g.dot + " enter delete " + m.g.dot + " esc cancel",
 				submit: func(m *Model, v []string) tea.Cmd { return m.deleteFiles(e, st, v[0]) }}
@@ -1033,7 +1033,7 @@ func (m *Model) deleteDryRun(e core.ProjectInfo, st *deleteState) tea.Cmd {
 // deleteState is what the delete form shows and passes: the dry run.
 type deleteState struct{ out core.ProjectDeleteOut }
 
-func (st *deleteState) title(m *Model) string {
+func (st *deleteState) title() string {
 	n := len(st.out.Files)
 	return fmt.Sprintf("Delete %d %s of %s: type its name", n, plurals(n, "file", "files"), oneLine(st.out.Name))
 }

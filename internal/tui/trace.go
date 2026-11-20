@@ -16,8 +16,8 @@ import (
 // generation in memory, so it needs nothing written). enter on a spec line
 // opens it in Generate's Preview.
 
-// domainTrace is the Trace tab's state.
-type domainTrace struct {
+// locateState is the Trace tab's state.
+type locateState struct {
 	ref  string // the object the locations are for
 	snap int    // the snapshot generation they are for
 	busy bool
@@ -60,7 +60,7 @@ func (m *Model) traceWants() tea.Cmd {
 
 // locateElem loads gen locate of the element ref into tr, once per snapshot:
 // Domain's Trace tab and the Rules workspace's Output tab.
-func (m *Model) locateElem(tr *domainTrace, ref string) tea.Cmd {
+func (m *Model) locateElem(tr *locateState, ref string) tea.Cmd {
 	if tr.busy || (tr.ref == ref && tr.snap == m.snap.gen) {
 		return nil
 	}

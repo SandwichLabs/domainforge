@@ -66,7 +66,7 @@ type EmptyIn struct{}
 // as unavailable, not as a bug.
 func needAssets(d Deps, _ string) error {
 	if d.Assets == nil {
-		return contract.Fail(contract.ExitUnavailable, "assets.unavailable",
+		return contract.Fail(contract.ExitUnavailable, CodeAssetsUnavailable,
 			"databases and models cannot be installed here", "use the domainforge CLI")
 	}
 	return nil

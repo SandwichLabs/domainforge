@@ -17,7 +17,6 @@ package core
 
 import (
 	"context"
-	"io/fs"
 	"log/slog"
 	"reflect"
 	"sync/atomic"
@@ -81,24 +80,15 @@ type Deps struct {
 }
 
 // Files is the project-file seam: the OS directory natively, browser storage
-// (OPFS) in the playground. Names are slash-separated and relative to the
-// project root. Open must support directories (fs.ReadDir lists
-// contexts/), WriteFile creates missing parent directories, Rename replaces
-// its target (atomically where the platform can: model writes a temporary
-// file and renames it over the real one), and Remove deletes a file or an
-// empty directory. internal/model reads and writes projects through this
-// shape (model.FS) without importing core.
-type Files interface {
-	fs.ReadFileFS
-	WriteFile(name string, data []byte) error
-	// WriteNew creates name (and its parent directories) only if nothing
-	// is there: an existing file, directory or symbolic link, even a
-	// dangling one, is fs.ErrExist, so a planted link is never written
-	// through. Temporary files are written with it.
-	WriteNew(name string, data []byte) error
-	Rename(oldname, newname string) error
-	Remove(name string) error
-}
+// (OPFS) in the playground. It is model.FS, the shape internal/model reads
+// and writes projects through without importing core: names are
+// slash-separated and relative to the project root, Open must support
+// directories (fs.ReadDir lists contexts/), WriteFile creates missing
+// parent directories, WriteNew creates only what is not there, Rename
+// replaces its target (atomically where the platform can: model writes a
+// temporary file and renames it over the real one), and Remove deletes a
+// file or an empty directory.
+type Files = model.FS
 
 // SchemaDB is the schema.org seam: the local SQLite database natively, the
 // hosted search API in the playground. Unknown terms are a *contract.Error

@@ -288,9 +288,9 @@ func (m *Model) reprefill() {
 	}
 }
 
-// reanchor keeps for: and the mapping view on their object, by identity,
+// schemaReanchor keeps for: and the mapping view on their object, by identity,
 // across a reload (a rename or move in Domain, or on disk).
-func (m *Model) reanchor() {
+func (m *Model) schemaReanchor() {
 	s := &m.sch
 	if s.forID == "" {
 		return
@@ -323,16 +323,16 @@ func (m *Model) schemaMsg(msg tea.Msg) tea.Cmd {
 	return nil
 }
 
-// queryKey is what results are for: the query line and the pending
+// queryID is what results are for: the query line and the pending
 // setting.
-func (s *schemaWS) queryKey() string {
+func (s *schemaWS) queryID() string {
 	return s.query.String() + "\x00" + strconv.FormatBool(s.pending)
 }
 
 // stale reports whether the results shown are not (yet) the current
 // query's: an edit's search has not started, or its results have not
 // landed.
-func (s *schemaWS) stale() bool { return s.debouncing || s.ranKey != s.queryKey() }
+func (s *schemaWS) stale() bool { return s.debouncing || s.ranKey != s.queryID() }
 
 // waitResults reports whether an input event acts on a result while the
 // results shown are stale: such keys wait in the input buffer (and the rest
@@ -347,13 +347,13 @@ func (m *Model) waitResults(msg tea.Msg) bool {
 	}
 	switch m.ws {
 	case wsProjects:
-		return m.projWait(msg)
+		return m.pjWait(msg)
 	case wsGenerate:
 		return m.genWait(msg)
 	case wsFlows:
-		return m.flowsWait(msg)
+		return m.fwWait(msg)
 	case wsRules:
-		return m.rulesWait(msg)
+		return m.rwWait(msg)
 	}
 	s := &m.sch
 	if c, ok := msg.(tea.MouseClickMsg); ok {
@@ -425,7 +425,7 @@ func (m *Model) startSearch() tea.Cmd {
 	s.gen++
 	s.seq++
 	s.wantSearch, s.debouncing, s.resume = false, false, false
-	line, key := s.query.String(), s.queryKey()
+	line, key := s.query.String(), s.queryID()
 	in := core.ParseSearchQuery(line)
 	if strings.TrimSpace(in.Query) == "" {
 		s.searching, s.semantic, s.err, s.probs = false, false, nil, nil
@@ -512,7 +512,7 @@ func (m *Model) searchDone(line, key string, res core.Result[core.SchemaSearchOu
 			ps = []contract.Problem{{Code: "internal", Severity: contract.SeverityError, Message: err.Error()}}
 		}
 		s.res, s.sel, s.ranKey = nil, "", key
-		if hasCode(ps, "db.unavailable") {
+		if hasCode(ps, core.CodeDBUnavailable) {
 			s.status, s.ran = dbMissing, ""
 			return nil
 		}
@@ -580,7 +580,7 @@ func (m *Model) suggestTypes(key string) tea.Cmd {
 		s.searching, s.ranKey = false, key
 		if err != nil {
 			s.err = contract.ProblemsOf(err)
-			if hasCode(s.err, "db.unavailable") {
+			if hasCode(s.err, core.CodeDBUnavailable) {
 				s.status, s.err = dbMissing, nil
 			}
 			return m.replay()
@@ -596,7 +596,7 @@ func (m *Model) suggestTypes(key string) tea.Cmd {
 // hitChanged records the focused hit and re-anchors the hierarchy on it.
 func (m *Model) hitChanged() {
 	s := &m.sch
-	s.cursor = min(max(s.cursor, 0), max(len(s.res)-1, 0))
+	s.cursor = moveRow(s.cursor, 0, len(s.res))
 	s.sel = ""
 	if s.cursor < len(s.res) {
 		s.sel = s.res[s.cursor].ID
@@ -933,7 +933,7 @@ func (m *Model) hierIndex(id string) int {
 // schemaMove moves the focused list's cursor, or scrolls the main pane.
 func (m *Model) schemaMove(d int) tea.Cmd {
 	s := &m.sch
-	clamp := func(c, n int) int { return min(max(c+d, 0), max(n-1, 0)) }
+	clamp := func(c, n int) int { return moveRow(c, d, n) }
 	switch s.focus {
 	case focusMain:
 		s.scroll = max(min(s.scroll+d, 1<<20), 0)
@@ -942,7 +942,7 @@ func (m *Model) schemaMove(d int) tea.Cmd {
 		if s.sel != "" || d == 0 {
 			s.cursor = clamp(s.cursor, len(s.res))
 		} else {
-			s.cursor = min(max(s.cursor, 0), max(len(s.res)-1, 0)) // the first move selects the row under the cursor
+			s.cursor = moveRow(s.cursor, 0, len(s.res)) // the first move selects the row under the cursor
 		}
 		s.last = sSearch
 		m.hitChanged()
@@ -958,8 +958,8 @@ func (m *Model) schemaMove(d int) tea.Cmd {
 	return m.termCmd(m.focusTerm())
 }
 
-// queryKey edits the query line (or the Properties filter).
-func (m *Model) queryKey(k tea.KeyPressMsg) tea.Cmd {
+// queryLineKey edits the query line (or the Properties filter).
+func (m *Model) queryLineKey(k tea.KeyPressMsg) tea.Cmd {
 	s := &m.sch
 	if s.propEd {
 		switch k.String() {

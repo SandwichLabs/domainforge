@@ -134,7 +134,7 @@ func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOp
 		n.set("x-schema-org", str(SchemaOrgIRI(o.Schema)))
 	}
 	props := obj(nil)
-	required := list(nil)
+	required := list()
 	root := o.Kind == model.KindAggregate
 	status := statusFields(o)
 	for _, f := range o.Fields {
@@ -143,7 +143,7 @@ func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOp
 		}
 		fs := g.fieldSchema(c, o, f, opt)
 		if sh.kind == shapePatch {
-			fs = g.patchField(c, o, f, fs, opt)
+			fs = g.patchField(o, f, fs, opt)
 		}
 		props.set(f.Name, fs)
 		need := f.Required || (sh.kind == shapeRead && root && (f.Identity || status[f.Name]))
@@ -192,7 +192,7 @@ func (g *generator) withDocRules(c *model.Context, o *model.Object, desc string)
 // patchField turns a field's schema into its merge-patch form: an
 // embedded object refers to its own patch schema, and an optional field
 // may also be null, which removes it. A list is replaced whole.
-func (g *generator) patchField(c *model.Context, o *model.Object, f *model.Field, fs *Node, opt schemaOpts) *Node {
+func (g *generator) patchField(o *model.Object, f *model.Field, fs *Node, opt schemaOpts) *Node {
 	t, err := model.ParseType(f.Type)
 	if err == nil && !t.List && !t.Ref && t.Primitive == "" && opt.patchRefTo != nil {
 		if target := g.r.Object(o, t.Target()); target != nil && g.names[target] != "" {
@@ -204,11 +204,11 @@ func (g *generator) patchField(c *model.Context, o *model.Object, f *model.Field
 	}
 	if ref := fs.take("$ref"); ref != nil {
 		// anyOf around the reference; the field's other keywords stay.
-		fs.set("anyOf", list(nil, obj(nil).set("$ref", ref), obj(nil).set("type", str("null"))))
+		fs.set("anyOf", list(obj(nil).set("$ref", ref), obj(nil).set("type", str("null"))))
 		return fs
 	}
 	if typ := fs.take("type"); typ != nil {
-		fs.insertAfter("description", "type", list(nil, typ, str("null")))
+		fs.insertAfter("description", "type", list(typ, str("null")))
 	}
 	if enum := fs.get("enum"); enum != nil {
 		enum.add(&Node{kind: kindNull})
@@ -273,7 +273,7 @@ func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *m
 			return
 		}
 		tc := g.r.ContextOf(target)
-		g.identity(n, tc, target, opt, src)
+		g.identity(n, tc, target, opt)
 		n.set("x-domainforge-ref", str(tc.Name+"."+target.Name))
 		return
 	case t.Primitive == "":
@@ -287,7 +287,7 @@ func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *m
 		return
 	}
 	if f.Identity && opt.ids != "model" {
-		g.identity(n, c, o, opt, src)
+		g.identity(n, c, o, opt)
 	} else {
 		g.primitive(n, t.Primitive, opt)
 	}
@@ -299,7 +299,7 @@ func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *m
 		enum = statusValues(o, f)
 	}
 	if len(enum) > 0 {
-		vals := list(nil)
+		vals := list()
 		for _, v := range enum {
 			vals.add(enumValue(t.Primitive, v))
 		}
@@ -379,7 +379,7 @@ func (g *generator) primitive(n *Node, prim string, opt schemaOpts) {
 
 // identity fills n with the schema of o's identity: its identity field's
 // type (ids: model), or the strategy the target sets.
-func (g *generator) identity(n *Node, c *model.Context, o *model.Object, opt schemaOpts, at *Source) {
+func (g *generator) identity(n *Node, c *model.Context, o *model.Object, opt schemaOpts) {
 	switch opt.ids {
 	case "uuid":
 		n.set("type", str("string")).set("format", str("uuid"))
@@ -482,7 +482,7 @@ func (g *generator) rulesExtension(c *model.Context, o *model.Object) *Node {
 			e.set("requirements", strs(r.Requirements...))
 		}
 		if out == nil {
-			out = list(nil)
+			out = list()
 		}
 		out.add(e)
 		g.find(CodeRuleExtension, contract.SeverityInfo, src,
@@ -498,7 +498,7 @@ func (g *generator) lifecycleExtension(c *model.Context, o *model.Object) *Node 
 	if len(o.Machines) == 0 {
 		return nil
 	}
-	out := list(nil)
+	out := list()
 	for _, m := range o.Machines {
 		msrc := g.src.machine(c, o, m)
 		f := model.FieldNamed(o, m.Field)
@@ -511,7 +511,7 @@ func (g *generator) lifecycleExtension(c *model.Context, o *model.Object) *Node 
 		if m.Description != "" {
 			mn.set("description", str(m.Description))
 		}
-		states := list(nil)
+		states := list()
 		for _, s := range m.States {
 			sn := obj(g.src.state(c, o, m, s)).set("name", str(s.Name)).set("value", str(wire(s.Name)))
 			if s.Initial {
@@ -523,7 +523,7 @@ func (g *generator) lifecycleExtension(c *model.Context, o *model.Object) *Node 
 			states.add(sn)
 		}
 		mn.set("states", states)
-		trs := list(nil)
+		trs := list()
 		for _, t := range m.Transitions {
 			tsrc := g.src.transition(c, o, m, t)
 			tn := obj(tsrc).set("from", str(wire(t.From))).set("to", str(wire(t.To))).set("event", str(t.Event))

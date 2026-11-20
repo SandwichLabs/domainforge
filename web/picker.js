@@ -12,7 +12,7 @@ import { h, fill, oneLine } from "./dom.js";
 // fuzzy is the TUI's fuzzy match (internal/tui/palette.go): the letters of
 // q in order in s, scored for runs, word starts and capitals; scattered
 // letters are no match. Returns the score, or -1.
-export function fuzzy(q, s) {
+function fuzzy(q, s) {
   const qr = [...q.toLowerCase()];
   const orig = [...s];
   const sr = [...s.toLowerCase()];

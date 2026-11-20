@@ -46,7 +46,7 @@ func readFileFlag(cmd *cobra.Command, a *app, flag, path string, dst *string) er
 			"--"+flag+": "+path+" does not exist", "")
 	case err != nil:
 		return &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
-			Code: "file.unreadable", Severity: contract.SeverityError,
+			Code: core.CodeFileUnreadable, Severity: contract.SeverityError,
 			Message: "--" + flag + ": cannot read " + path + ": " + err.Error(), Location: path,
 		}}}
 	}

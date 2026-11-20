@@ -37,8 +37,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/cliform"
 	"github.com/SandwichLabs/domainforge/internal/embed"
-	"github.com/SandwichLabs/domainforge/internal/schemadb"
-	"github.com/SandwichLabs/domainforge/internal/schemaorg"
+	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 )
 
 const (
@@ -53,20 +52,15 @@ const (
 
 func repoRoot() string { return filepath.Join("..", "..") }
 
-// chromeVersion is the pinned chrome-headless-shell (Taskfile.yml's
-// CHROME_VERSION: bump both).
-const chromeVersion = "157.0.8103.78"
-
-// chrome finds the browser: DOMAINFORGE_CHROME, or the pinned
-// chrome-headless-shell task web:chrome installs. Never an unpinned one
+// chrome finds the browser DOMAINFORGE_CHROME names: task web:smoke sets
+// it to the pinned chrome-headless-shell task web:chrome installs
+// (Taskfile.yml's CHROME_VERSION), CI to the same. Never an unpinned one
 // from PATH: the test must run the browser it was written against.
 func chrome(t *testing.T) string {
 	t.Helper()
 	p := os.Getenv("DOMAINFORGE_CHROME")
 	if p == "" {
-		home, err := os.UserHomeDir()
-		require.NoError(t, err)
-		p = filepath.Join(home, ".cache", "domainforge-chrome", chromeVersion, "chrome-headless-shell-linux64", "chrome-headless-shell")
+		t.Fatal("DOMAINFORGE_CHROME is not set: run task web:smoke, which sets it to the pinned Chrome")
 	}
 	if st, err := os.Stat(p); err != nil || st.IsDir() || st.Mode()&0o111 == 0 {
 		t.Fatalf("no Chrome at %s: run task web:chrome, or set DOMAINFORGE_CHROME", p)
@@ -144,13 +138,7 @@ func isolated(t *testing.T, home string) []string {
 	data := filepath.Join(home, "data")
 	dbDir := filepath.Join(data, "domainforge", "db", "v1")
 	require.NoError(t, os.MkdirAll(dbDir, 0o755))
-	f, err := os.Open(filepath.Join(repoRoot(), "internal", "schemaorg", "testdata", "checkout-30.1.jsonld"))
-	require.NoError(t, err)
-	defer func() { _ = f.Close() }()
-	v, err := schemaorg.Parse(f)
-	require.NoError(t, err)
-	require.NoError(t, schemadb.Build(context.Background(), filepath.Join(dbDir, "schemaorg-30.1.db"), v, embed.Fake{Dims: 1024},
-		schemadb.BuildInfo{SchemaOrgVersion: "30.1", BuiltAt: time.Date(2026, 11, 16, 0, 0, 0, 0, time.UTC)}))
+	require.NoError(t, schemadbtest.BuildCheckout(filepath.Join(dbDir, "schemaorg-30.1.db"), embed.Fake{Dims: 1024}))
 	return []string{
 		"HOME=" + home,
 		"XDG_CONFIG_HOME=" + filepath.Join(home, "config"),

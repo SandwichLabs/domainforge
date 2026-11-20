@@ -15,7 +15,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"testing/fstest"
 
 	"go.yaml.in/yaml/v3"
 
@@ -40,6 +39,10 @@ const reloadHint = "reload the project and run the command again"
 type FS interface {
 	fs.ReadFileFS
 	WriteFile(name string, data []byte) error
+	// WriteNew creates name (and its parent directories) only if nothing
+	// is there: an existing file, directory or symbolic link, even a
+	// dangling one, is fs.ErrExist, so a planted link is never written
+	// through. Temporary files are written with it.
 	WriteNew(name string, data []byte) error
 	Rename(oldname, newname string) error
 	Remove(name string) error
@@ -73,9 +76,6 @@ type Changes struct {
 	next     *Project          // the planned model, URIs and positions settled
 	baseline map[string]string // the load baseline once applied
 }
-
-// Empty reports whether there is nothing to do.
-func (c *Changes) Empty() bool { return len(c.Files) == 0 }
 
 // Save gives new elements identities from ids (AssignIDs), plans the write
 // (Plan) and applies it (Apply). Afterwards p's URIs, refs and positions
@@ -161,7 +161,7 @@ func foldApplied(base map[string]string, done *Changes) map[string]string {
 // It does not rewrite stale names in references; see RewriteStaleNames.
 func Plan(p *Project, fsys fs.FS) (*Changes, error) {
 	if probs := blockingProblems(p); len(probs) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+		return nil, contract.Problems(contract.ExitInvalid, probs)
 	}
 	if err := checkIDs(p); err != nil {
 		return nil, err
@@ -181,7 +181,7 @@ func Plan(p *Project, fsys fs.FS) (*Changes, error) {
 		}
 	}
 	if len(bad) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitInternal, Problems: bad}
+		return nil, contract.Problems(contract.ExitInternal, bad)
 	}
 	ch, err := diff(fsys, p.loaded, files)
 	if err != nil {
@@ -267,9 +267,9 @@ func sameJSON(a, b any) bool {
 }
 
 // readBack parses one rendered file strictly, as Load would.
-func readBack(file string, data []byte) (*yaml.Node, decoder, func() string) {
+func readBack(data []byte) (*yaml.Node, decoder, func() string) {
 	var probs []contract.Problem
-	d := decoder{file: file, probs: &probs}
+	d := decoder{probs: &probs}
 	root := d.parse(data)
 	return root, d, func() string {
 		if len(probs) > 0 {
@@ -281,7 +281,7 @@ func readBack(file string, data []byte) (*yaml.Node, decoder, func() string) {
 
 func verifyObject(o *Object) func([]byte) string {
 	return func(data []byte) string {
-		root, d, failed := readBack("", data)
+		root, d, failed := readBack(data)
 		got := decodeObject(d, root)
 		if msg := failed(); msg != "" {
 			return msg
@@ -315,7 +315,7 @@ func verifyObject(o *Object) func([]byte) string {
 
 func verifyFlow(f *Flow) func([]byte) string {
 	return func(data []byte) string {
-		root, d, failed := readBack("", data)
+		root, d, failed := readBack(data)
 		got := decodeFlow(d, root)
 		if msg := failed(); msg != "" {
 			return msg
@@ -333,7 +333,7 @@ func verifyFlow(f *Flow) func([]byte) string {
 
 func verifyContext(c *Context) func([]byte) string {
 	return func(data []byte) string {
-		root, d, failed := readBack("", data)
+		root, d, failed := readBack(data)
 		got, _ := decodeContext(d, root)
 		if msg := failed(); msg != "" {
 			return msg
@@ -353,7 +353,7 @@ func verifyContext(c *Context) func([]byte) string {
 
 func verifyGlossary(p *Project) func([]byte) string {
 	return func(data []byte) string {
-		root, d, failed := readBack("", data)
+		root, d, failed := readBack(data)
 		got := decodeGlossary(d, root)
 		if msg := failed(); msg != "" {
 			return msg
@@ -370,7 +370,7 @@ func verifyGlossary(p *Project) func([]byte) string {
 
 func verifyRequirements(p *Project) func([]byte) string {
 	return func(data []byte) string {
-		root, d, failed := readBack("", data)
+		root, d, failed := readBack(data)
 		got := decodeRequirements(d, root)
 		if msg := failed(); msg != "" {
 			return msg
@@ -387,7 +387,7 @@ func verifyRequirements(p *Project) func([]byte) string {
 
 func verifyProject(p *Project) func([]byte) string {
 	return func(data []byte) string {
-		root, d, failed := readBack("", data)
+		root, d, failed := readBack(data)
 		top := d.mapping(root, ProjectFile)
 		if msg := failed(); msg != "" {
 			return msg
@@ -448,7 +448,7 @@ func diff(fsys fs.FS, baseline map[string]string, files []rendered) (*Changes, e
 		return nil, err
 	}
 	if len(pl.conflicts) > 0 {
-		return nil, &contract.Error{Exit: contract.ExitConflict, Problems: pl.conflicts}
+		return nil, contract.Problems(contract.ExitConflict, pl.conflicts)
 	}
 	slices.SortFunc(ch.Files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	ch.baseline = pl.next
@@ -731,7 +731,7 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 			continue
 		}
 		if err := writeAtomic(fsys, c.Path, c.Data); err != nil {
-			return done, writeFailed(c.Path, err)
+			return done, WriteFailed(c.Path, err)
 		}
 		if c.Op == OpMove {
 			pending[c.From] = len(done.Files)
@@ -752,7 +752,7 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 			continue
 		}
 		if err := fsys.Remove(gone); err != nil {
-			return done, writeFailed(gone, err)
+			return done, WriteFailed(gone, err)
 		}
 		if i, ok := pending[gone]; ok {
 			done.Files[i] = c
@@ -770,7 +770,7 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 			continue
 		}
 		if err := fsys.Remove(d); err != nil {
-			return done, writeFailed(d, err)
+			return done, WriteFailed(d, err)
 		}
 	}
 	slices.SortFunc(done.Files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
@@ -835,7 +835,8 @@ func WriteTemp(fsys FS, name string, data []byte) (string, error) {
 	return "", last
 }
 
-func writeFailed(name string, err error) *contract.Error {
+// WriteFailed is the error for a file that did not write (exit 4).
+func WriteFailed(name string, err error) *contract.Error {
 	return &contract.Error{Exit: contract.ExitUnavailable, Err: err, Problems: []contract.Problem{{
 		Code: CodeWriteFailed, Severity: contract.SeverityError, Location: name,
 		Message: fmt.Sprintf("cannot write %s: %v", name, err),
@@ -1377,7 +1378,7 @@ func (c *Changes) Simulate(fsys fs.FS) (*Project, error) {
 		loc, _, err := dirs.locate(name)
 		return loc, err
 	}
-	files := fstest.MapFS{}
+	files := mapFS{}
 	for name := range c.source.loaded {
 		data, err := readOptional(fsys, name)
 		if err != nil {
@@ -1390,7 +1391,7 @@ func (c *Changes) Simulate(fsys fs.FS) (*Project, error) {
 		if err != nil {
 			return nil, err
 		}
-		files[loc] = &fstest.MapFile{Data: data}
+		files[loc] = data
 	}
 	for _, ch := range c.Files {
 		to, err := at(ch.Path)
@@ -1406,9 +1407,9 @@ func (c *Changes) Simulate(fsys fs.FS) (*Project, error) {
 				return nil, err
 			}
 			delete(files, from)
-			files[to] = &fstest.MapFile{Data: ch.Data}
+			files[to] = ch.Data
 		default:
-			files[to] = &fstest.MapFile{Data: ch.Data}
+			files[to] = ch.Data
 		}
 	}
 	return Load(newFoldFS(files))
@@ -1418,11 +1419,11 @@ func (c *Changes) Simulate(fsys fs.FS) (*Project, error) {
 // a name is the entry spelled exactly so, else the first one equal to it
 // ignoring case.
 type foldFS struct {
-	m    fstest.MapFS
+	m    mapFS
 	dirs *dirCache
 }
 
-func newFoldFS(m fstest.MapFS) foldFS { return foldFS{m: m, dirs: newDirCache(m)} }
+func newFoldFS(m mapFS) foldFS { return foldFS{m: m, dirs: newDirCache(m)} }
 
 func (f foldFS) Open(name string) (fs.File, error) {
 	file, err := f.m.Open(name)

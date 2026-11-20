@@ -217,7 +217,7 @@ func (h *handler) lookup(w http.ResponseWriter, r *http.Request) {
 		}
 	}
 	if h.d.Schema == nil {
-		h.fail(w, contract.Fail(contract.ExitUnavailable, "db.unavailable", "the server has no schema.org database", ""))
+		h.fail(w, contract.Fail(contract.ExitUnavailable, core.CodeDBUnavailable, "the server has no schema.org database", ""))
 		return
 	}
 	set, err := h.d.Schema.Lookup(r.Context(), req.IDs)
@@ -250,7 +250,7 @@ func (h *handler) match(w http.ResponseWriter, r *http.Request) {
 	}
 	m, ok := h.d.Schema.(core.PropertyMatcher)
 	if !ok {
-		h.fail(w, contract.Fail(contract.ExitUnavailable, "db.unavailable",
+		h.fail(w, contract.Fail(contract.ExitUnavailable, core.CodeDBUnavailable,
 			"this schema.org source cannot list a type's properties", "use the domainforge CLI"))
 		return
 	}
@@ -323,7 +323,7 @@ func statusOf(exit int, problems []contract.Problem) int {
 // becomes on the wire: the API is unavailable, with a generic message, so
 // no exit 70 and no internal error text ever reaches a client.
 func serverFailed() error {
-	return contract.Fail(contract.ExitUnavailable, "db.unavailable",
+	return contract.Fail(contract.ExitUnavailable, core.CodeDBUnavailable,
 		"the schema API failed on the server; its log has the details", "run the command again")
 }
 

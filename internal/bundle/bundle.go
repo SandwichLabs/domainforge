@@ -28,10 +28,13 @@ import (
 const (
 	MaxEntries = store.MaxBrowserEntries // entries in the archive, and files plus implied directories imported
 	MaxTotal   = store.MaxBrowserBytes   // bytes uncompressed, all entries together
-	MaxEntry   = 16 << 20                // bytes uncompressed, one entry
-	MaxDepth   = store.MaxBrowserDepth   // directories along an imported path
-	MaxPath    = 1024                    // bytes in one entry's name
-	MaxSegment = 255                     // bytes in one segment of an imported path
+	// MaxEntry is one file of the archive; it equals core.MaxDocumentBytes
+	// (an apply document) but is a different limit: an entry is any project
+	// or generated file, not a document.
+	MaxEntry   = 16 << 20              // bytes uncompressed, one entry
+	MaxDepth   = store.MaxBrowserDepth // directories along an imported path
+	MaxPath    = gen.MaxPath           // bytes in one entry's name (what file systems take, as for gen's output)
+	MaxSegment = gen.MaxSegment        // bytes in one segment of an imported path
 	// MaxArchive bounds the archive itself before it is parsed: the
 	// entries' bytes (stored, at worst) plus room for their headers.
 	MaxArchive = MaxTotal + 16<<20

@@ -158,7 +158,7 @@ func (m *Model) settingsKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	t, rows, i := m.setCur()
 	move := func(d int) {
 		if len(rows) > 0 {
-			gw.setKey = rows[min(max(i+d, 0), len(rows)-1)].id
+			gw.setKey = rows[moveRow(i, d, len(rows))].id
 		}
 	}
 	switch s := k.String(); {

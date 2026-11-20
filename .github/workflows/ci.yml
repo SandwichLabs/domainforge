@@ -1,9 +1,11 @@
 name: CI
 
-# Phase 0 exit tests run here: `domainforge version --json` on Linux and
-# macOS, and the browser wasm build with its size recorded. macOS minutes cost
-# 10x on a private repo, so (as in Slaw) the macOS smoke build runs on push to
-# main and on manual dispatch, not on every PR.
+# The local gate (task check) runs here, with the smoke tests as their own
+# jobs: `domainforge version --json` on Linux and macOS, the browser wasm
+# build with its size recorded, the property tests, the TUI and browser
+# smoke tests and the OpenAPI lint. macOS minutes cost 10x on a private
+# repo, so (as in Slaw) the macOS smoke build runs on push to main and on
+# manual dispatch, not on every PR.
 on:
   pull_request:
   push:
@@ -167,7 +169,7 @@ jobs:
 
       - run: task tui:smoke
 
-  # The browser playground's exit test (W1): headless Chrome drives
+  # The browser playground's tests (task web:smoke): headless Chrome drives
   # domainforge serve through the command bar, OPFS and the second-tab lock
   # (internal/playground/browser_test.go). It runs the pinned
   # chrome-headless-shell (Taskfile.yml's CHROME_VERSION and CHROME_SHA256,

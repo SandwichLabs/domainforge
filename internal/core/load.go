@@ -2,7 +2,9 @@ package core
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"io/fs"
 	"slices"
 	"strings"
 
@@ -32,7 +34,7 @@ type FileChange struct {
 // project storage as unavailable.
 func needFiles(d Deps) (Files, error) {
 	if d.Files == nil {
-		return nil, contract.Fail(contract.ExitUnavailable, "project.unavailable",
+		return nil, contract.Fail(contract.ExitUnavailable, CodeProjectUnavailable,
 			"there is no project storage here", "use the domainforge CLI")
 	}
 	return d.Files()
@@ -234,3 +236,18 @@ func countSeverities(probs []contract.Problem) (errs, warns, infos int) {
 	}
 	return errs, warns, infos
 }
+
+// noFiles is a directory that does not exist yet, for a dry run: nothing
+// reads, and nothing may be written.
+type noFiles struct{}
+
+func (noFiles) Open(name string) (fs.File, error) {
+	return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
+}
+func (noFiles) ReadFile(name string) ([]byte, error) {
+	return nil, &fs.PathError{Op: "read", Path: name, Err: fs.ErrNotExist}
+}
+func (noFiles) WriteFile(string, []byte) error { return errors.ErrUnsupported }
+func (noFiles) WriteNew(string, []byte) error  { return errors.ErrUnsupported }
+func (noFiles) Rename(string, string) error    { return errors.ErrUnsupported }
+func (noFiles) Remove(string) error            { return errors.ErrUnsupported }

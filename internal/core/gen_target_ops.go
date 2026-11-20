@@ -196,9 +196,9 @@ func noKey(t *gen.Target, key string) error {
 }
 
 // shownName is a name as an error echoes it: "(not shown)" when it is
-// long or has hidden characters.
+// longer than gen.MaxEcho or has hidden characters.
 func shownName(s string) string {
-	if len(s) > 64 || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f || unicode.Is(unicode.Cf, r) }) {
+	if len(s) > gen.MaxEcho || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f || unicode.Is(unicode.Cf, r) }) {
 		return "(not shown)"
 	}
 	return s
@@ -332,7 +332,7 @@ func setGenKey(g *model.GenTarget, key string, v *string) bool {
 func genChangeProblems(d Deps, p *model.Project, files Files, before error, was []*model.GenTarget) error {
 	_, after := gen.Resolve(p, nil)
 	if added := newGenProblems(before, after); len(added) > 0 {
-		return &contract.Error{Exit: contract.ExitUsage, Problems: added}
+		return contract.Problems(contract.ExitUsage, added)
 	}
 	if after != nil {
 		return nil
@@ -354,7 +354,7 @@ func genChangeProblems(d Deps, p *model.Project, files Files, before error, was 
 		probs[j] = contract.Problem{Code: gen.CodeBadConfig, Severity: contract.SeverityError, Location: pr.Location,
 			Message: "with this change gen targets would fail: " + pr.Message, Hint: "domainforge gen targets"}
 	}
-	return &contract.Error{Exit: contract.ExitUsage, Problems: probs}
+	return contract.Problems(contract.ExitUsage, probs)
 }
 
 // planTargets is what gen targets does with p: resolve, generate and plan

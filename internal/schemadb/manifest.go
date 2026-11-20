@@ -2,6 +2,7 @@ package schemadb
 
 import (
 	"cmp"
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -45,6 +46,13 @@ func (m Manifest) Find(version string) (Release, bool) {
 
 // FileName is the installed file name for a schema.org version.
 func FileName(version string) string { return "schemaorg-" + version + ".db" }
+
+// ReleaseName is the published name of a compressed database: named by its
+// SHA-256 (the first 12 hex digits), so a published file is never
+// overwritten.
+func ReleaseName(version, sha string) string {
+	return fmt.Sprintf("schemaorg-%s-%s.db.zst", version, sha[:12])
+}
 
 // CompareVersions orders schema.org versions numerically: "9.0" < "29.4" < "30.1".
 func CompareVersions(a, b string) int {

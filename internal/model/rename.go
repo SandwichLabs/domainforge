@@ -134,7 +134,7 @@ func contextOf(p *Project, o *Object) *Context {
 func checkRename(loc, what, name string) error {
 	b := &blocker{}
 	if b.name(loc, what, name) {
-		return &contract.Error{Exit: contract.ExitInvalid, Problems: b.probs}
+		return contract.Problems(contract.ExitInvalid, b.probs)
 	}
 	return nil
 }

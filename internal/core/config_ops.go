@@ -91,7 +91,7 @@ func ConfigGet() Op[ConfigGetIn, ConfigSetting] {
 				return Result[ConfigSetting]{}, err
 			}
 			key := strings.TrimSpace(in.Key)
-			if _, err := config.CheckValue(key, ""); isProblem(err, "config.unknown_key") {
+			if _, err := config.CheckValue(key, ""); isProblem(err, config.CodeUnknownKey) {
 				return Result[ConfigSetting]{}, err
 			}
 			settings, probs := cf.Settings()
@@ -147,8 +147,8 @@ func runConfigSet(_ context.Context, d Deps, in ConfigSetIn) (Result[ConfigSetOu
 	}
 	paths := cf.Paths()
 	if !config.YAMLFile(paths.User) {
-		return Result[ConfigSetOut]{}, contract.Fail(contract.ExitUsage, "config.unsupported_file",
-			fmt.Sprintf("config set edits YAML files (.yaml or .yml) only, and %s is not one; edit it by hand, or convert it to YAML and point --config at it", paths.User),
+		return Result[ConfigSetOut]{}, usage(CodeConfigUnsupportedFile,
+			fmt.Sprintf("config set edits YAML files (.yaml or .yml) only, and %s is not one; edit it by hand, or convert it to YAML and make that the user config file", paths.User),
 			"domainforge config path")
 	}
 	old, err := cf.ReadUser()
@@ -175,7 +175,7 @@ func runConfigSet(_ context.Context, d Deps, in ConfigSetIn) (Result[ConfigSetOu
 	}
 	if out.Action != ActionUnchanged && !in.DryRun {
 		if err := cf.WriteUser(data); err != nil {
-			return Result[ConfigSetOut]{}, contract.Fail(contract.ExitUnavailable, "config.write_failed",
+			return Result[ConfigSetOut]{}, contract.Fail(contract.ExitUnavailable, CodeConfigWriteFailed,
 				fmt.Sprintf("cannot write %s: %v", paths.User, err), "domainforge config path")
 		}
 	}
@@ -186,7 +186,7 @@ func runConfigSet(_ context.Context, d Deps, in ConfigSetIn) (Result[ConfigSetOu
 		if s.Key == key && (s.Source == config.SourceEnv || s.Source == config.SourceProject) {
 			by := map[string]string{config.SourceEnv: s.Env, config.SourceProject: "the project's " + config.ProjectFile}[s.Source]
 			probs = append(probs, contract.Problem{
-				Code: "config.overridden", Severity: contract.SeverityWarning,
+				Code: CodeConfigOverridden, Severity: contract.SeverityWarning,
 				Message: fmt.Sprintf("%s is also set by %s, which takes precedence over the user config file", key, by),
 				Hint:    "domainforge config get " + key,
 			})
@@ -225,7 +225,7 @@ func ConfigPath() Op[ConfigPathIn, ConfigPathOut] {
 
 func needConfig(d Deps) (ConfigFiles, error) {
 	if d.Config == nil {
-		return nil, contract.Fail(contract.ExitUnavailable, "config.unavailable",
+		return nil, contract.Fail(contract.ExitUnavailable, CodeConfigUnavailable,
 			"there are no config files on this platform", "use the domainforge CLI")
 	}
 	return d.Config, nil

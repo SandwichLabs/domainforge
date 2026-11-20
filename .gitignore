@@ -31,7 +31,8 @@
 *.tgz
 *.zip
 
-# Kronk spike: downloaded models, native libraries, results scratch
+# The retired Kronk spike's local scratch (models, native libraries): drop
+# this once no checkout still has it.
 /spikes/kronk/.cache/
 /.cache/
 

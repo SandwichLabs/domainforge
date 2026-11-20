@@ -112,13 +112,13 @@ func (m *Model) inTab(name string) bool {
 // syncBehaviour records the rows under the Lifecycle and Rules cursors.
 func (m *Model) syncBehaviour() {
 	rows := m.lcRows()
-	m.lcRow = min(max(m.lcRow, 0), max(len(rows)-1, 0))
+	m.lcRow = moveRow(m.lcRow, 0, len(rows))
 	m.lcSel = ""
 	if len(rows) > 0 {
 		m.lcSel = rows[m.lcRow].key()
 	}
 	rules := m.ruleRows()
-	m.ruleRow = min(max(m.ruleRow, 0), max(len(rules)-1, 0))
+	m.ruleRow = moveRow(m.ruleRow, 0, len(rules))
 	m.ruleSel = ""
 	if len(rules) > 0 {
 		m.ruleSel = ruleKey(rules[m.ruleRow])
@@ -155,8 +155,8 @@ func rowMove(k string) (int, bool) {
 	return 0, false
 }
 
-// lifecycleKey handles keys in the focused Lifecycle tab.
-func (m *Model) lifecycleKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
+// lifecycleTabKey handles keys in the focused Lifecycle tab.
+func (m *Model) lifecycleTabKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	rows := m.lcRows()
 	if d, ok := rowMove(k.String()); ok {
 		m.lcRow = moveRow(m.lcRow, d, len(rows))
@@ -411,8 +411,8 @@ func keepInView(lines []string, at, h int) []string {
 	return lines
 }
 
-// rulesKey handles keys in the focused Rules tab.
-func (m *Model) rulesKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
+// rulesTabKey handles keys in the focused Rules tab.
+func (m *Model) rulesTabKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	rows := m.ruleRows()
 	if d, ok := rowMove(k.String()); ok {
 		m.ruleRow = moveRow(m.ruleRow, d, len(rows))

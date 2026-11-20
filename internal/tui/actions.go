@@ -34,21 +34,21 @@ func (m *Model) selFile() string {
 
 // guardOverwrite stops a submit when the file the form edits changed on
 // disk since it opened: a confirm asks before the form's values overwrite
-// it (Cancel is the default).
-func (m *Model) guardOverwrite(k tea.KeyPressMsg) (tea.Cmd, bool) {
+// it (Cancel is the default). It reports whether it stopped the submit.
+func (m *Model) guardOverwrite(k tea.KeyPressMsg) bool {
 	f := m.form
 	submit := k.String() == "enter" && (f.row || f.cur == len(f.fields)-1)
 	if !submit || f.busy || f.overwriteOK || f.create {
-		return nil, false
+		return false
 	}
 	if f.watch == "" {
 		// The element's file is not known yet: any change to the project
 		// since the form opened counts.
 		if m.diskStamp == "" || m.diskStamp == f.projectStamp {
-			return nil, false
+			return false
 		}
 	} else if now, ok := m.disk[f.watch]; !ok || now == f.watchStamp {
-		return nil, false
+		return false
 	}
 	m.confirm = &confirmBox{
 		title:  "It changed on disk",
@@ -64,7 +64,7 @@ func (m *Model) guardOverwrite(k tea.KeyPressMsg) (tea.Cmd, bool) {
 			return cmd
 		},
 	}
-	return nil, true
+	return true
 }
 
 // problemList is what the problems panel lists, in order: the last failed
@@ -195,14 +195,7 @@ type target struct {
 // locate finds a problem's element by its URI's identity, else by the
 // element its location names in parentheses (Order.total, R-001).
 func (m *Model) locate(p contract.Problem) (target, bool) {
-	frag := ""
-	if _, f, ok := strings.Cut(p.URI, "#"); ok {
-		frag = f
-	}
-	elem := ""
-	if i := strings.LastIndexByte(p.Location, '('); i >= 0 && strings.HasSuffix(p.Location, ")") {
-		elem = p.Location[i+1 : len(p.Location)-1]
-	}
+	frag, elem := model.Fragment(p.URI), locElement(p.Location)
 	if strings.Contains(p.URI, "/requirements/") {
 		elem = p.URI[strings.LastIndexByte(p.URI, '/')+1:]
 	}

@@ -321,7 +321,7 @@ func compress(dbPath, version string, builtAt time.Time) (schemadb.Release, erro
 		return schemadb.Release{}, fmt.Errorf("write %s: %w", tmpPath, err)
 	}
 	sum := hex.EncodeToString(h.Sum(nil))
-	zPath := filepath.Join(filepath.Dir(dbPath), ReleaseName(version, sum))
+	zPath := filepath.Join(filepath.Dir(dbPath), schemadb.ReleaseName(version, sum))
 	if err := os.Rename(tmpPath, zPath); err != nil {
 		return schemadb.Release{}, fmt.Errorf("rename %s: %w", tmpPath, err)
 	}
@@ -329,11 +329,6 @@ func compress(dbPath, version string, builtAt time.Time) (schemadb.Release, erro
 		SchemaOrgVersion: version, Path: filepath.Base(zPath), SHA256: sum,
 		Bytes: st.Size(), BuiltAt: builtAt.UTC().Format(time.RFC3339),
 	}, nil
-}
-
-// ReleaseName is the published name of a compressed database.
-func ReleaseName(version, sha string) string {
-	return fmt.Sprintf("schemaorg-%s-%s.db.zst", version, sha[:12])
 }
 
 // loadManifest reads the manifest to merge into: src when set (a published

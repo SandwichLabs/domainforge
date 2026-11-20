@@ -89,7 +89,7 @@ func RuleScaffold() Op[RuleScaffoldIn, RuleScaffoldOut] {
 					probs = append(probs, contract.Problem{Code: model.CodeRuleTypeError, Severity: contract.SeverityError, URI: el.uri(p),
 						Message: fmt.Sprintf("%s: %s (line %d, column %d)", rl.ID, is.Message, is.Line, is.Column)})
 				}
-				return Result[RuleScaffoldOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+				return Result[RuleScaffoldOut]{}, contract.Problems(contract.ExitInvalid, probs)
 			}
 			s := &scaffolder{r: r}
 			valid := s.object(el.obj, 0, []*model.Object{el.obj})

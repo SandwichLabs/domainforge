@@ -76,11 +76,11 @@ func CheckValue(key, raw string) (any, error) {
 		if keyShape.MatchString(key) && len(key) <= 64 {
 			what = fmt.Sprintf("there is no config key %q", key)
 		}
-		return nil, contract.Fail(contract.ExitUsage, "config.unknown_key",
+		return nil, contract.Fail(contract.ExitUsage, CodeUnknownKey,
 			what+"; keys: "+strings.Join(Keys, ", "), "domainforge config list")
 	}
 	bad := func(msg, example string) error {
-		return contract.Fail(contract.ExitUsage, "config.invalid", msg, "domainforge config set "+key+" "+example)
+		return contract.Fail(contract.ExitUsage, CodeInvalid, msg, "domainforge config set "+key+" "+example)
 	}
 	if KeyType(key) == "bool" {
 		b, err := strconv.ParseBool(raw)
@@ -194,7 +194,7 @@ func Explain(src Sources, flags map[string]string) ([]Setting, []contract.Proble
 	merged := viper.New()
 	setDefaults(merged, src)
 	if err := bindEnv(merged); err != nil {
-		probs = append(probs, warning("", err.Error(), ""))
+		probs = append(probs, warning("", err.Error()))
 	}
 	for k, v := range flags {
 		merged.Set(k, v)
@@ -206,7 +206,7 @@ func Explain(src Sources, flags map[string]string) ([]Setting, []contract.Proble
 		if user = readLayer(paths.User, &probs); user != nil {
 			merged.SetConfigFile(paths.User)
 			if err := merged.ReadInConfig(); err != nil {
-				probs = append(probs, warning(paths.User, err.Error(), ""))
+				probs = append(probs, warning(paths.User, err.Error()))
 			}
 		}
 		if paths.Project != "" {
@@ -257,7 +257,7 @@ func mergeProject(merged, project *viper.Viper, path string, probs *[]contract.P
 		if project.IsSet(k) {
 			banned = append(banned, k)
 			*probs = append(*probs, contract.Problem{
-				Code: "config.invalid", Severity: contract.SeverityWarning, Location: path,
+				Code: CodeInvalid, Severity: contract.SeverityWarning, Location: path,
 				Message: k + " cannot be set in a project file, so DomainForge refuses to run here; remove it",
 				Hint:    "domainforge config set " + k + " VALUE",
 			})
@@ -266,7 +266,7 @@ func mergeProject(merged, project *viper.Viper, path string, probs *[]contract.P
 	if len(banned) == 0 {
 		merged.SetConfigFile(path)
 		if err := merged.MergeInConfig(); err != nil {
-			*probs = append(*probs, warning(path, err.Error(), ""))
+			*probs = append(*probs, warning(path, err.Error()))
 		}
 		return
 	}
@@ -287,7 +287,7 @@ func mergeProject(merged, project *viper.Viper, path string, probs *[]contract.P
 		}
 	}
 	if err := merged.MergeConfigMap(settings); err != nil {
-		*probs = append(*probs, warning(path, err.Error(), ""))
+		*probs = append(*probs, warning(path, err.Error()))
 	}
 }
 
@@ -310,8 +310,8 @@ func decoded(v *viper.Viper, key string) string {
 
 func rawValue(v *viper.Viper, key string) string { return format(v.Get(key)) }
 
-func warning(loc, msg, hint string) contract.Problem {
-	return contract.Problem{Code: "config.invalid", Severity: contract.SeverityWarning, Location: loc, Message: msg, Hint: hint}
+func warning(loc, msg string) contract.Problem {
+	return contract.Problem{Code: CodeInvalid, Severity: contract.SeverityWarning, Location: loc, Message: msg}
 }
 
 // readLayer reads one config file on its own; a missing file is no layer.
@@ -322,7 +322,7 @@ func readLayer(path string, probs *[]contract.Problem) *viper.Viper {
 	v := viper.New()
 	v.SetConfigFile(path)
 	if err := v.ReadInConfig(); err != nil {
-		*probs = append(*probs, warning(path, fmt.Sprintf("cannot read %s, so its settings are left out: %v", path, err), ""))
+		*probs = append(*probs, warning(path, fmt.Sprintf("cannot read %s, so its settings are left out: %v", path, err)))
 		return nil
 	}
 	return v

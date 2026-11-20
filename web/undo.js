@@ -6,9 +6,10 @@
 // written) unless every file still holds the "after" bytes; redo puts the
 // "after" bytes back the same way.
 
-export const MAX_UNDO = 100;
+const MAX_UNDO = 100;
 
-function bytes(b64) {
+// b64bytes decodes base64 to bytes (null: absent).
+export function b64bytes(b64) {
   if (typeof b64 !== "string") return null; // absent
   const bin = atob(b64);
   const out = new Uint8Array(bin.length);
@@ -28,7 +29,7 @@ const strict = new TextDecoder("utf-8", { fatal: true, ignoreBOM: true });
 
 // side is one version of a file: its text (null: absent) and hash.
 async function side(b64) {
-  const b = bytes(b64);
+  const b = b64bytes(b64);
   if (b === null) return { text: null, sha: "" };
   return { text: strict.decode(b), sha: await sha256(b) };
 }

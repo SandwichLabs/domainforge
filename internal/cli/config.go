@@ -110,7 +110,7 @@ func (s *configStore) WriteUser(data []byte) error {
 // command line.
 func (a *app) changedFlags(cmd *cobra.Command) map[string]string {
 	out := map[string]string{}
-	for key, name := range map[string]string{"output": "output", "no_input": "no-input", "offline": "offline"} {
+	for key, name := range globalFlagKeys() {
 		if f := cmd.Flags().Lookup(name); f != nil && f.Changed {
 			out[key] = f.Value.String()
 		}

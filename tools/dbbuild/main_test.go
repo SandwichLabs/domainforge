@@ -35,7 +35,7 @@ func TestBuildNamesDownloadByHash(t *testing.T) {
 	man := build(t, options{version: "30.1", out: out})
 	require.Len(t, man.Databases, 1)
 	rel := man.Databases[0]
-	assert.Equal(t, ReleaseName("30.1", rel.SHA256), rel.Path)
+	assert.Equal(t, schemadb.ReleaseName("30.1", rel.SHA256), rel.Path)
 	assert.FileExists(t, filepath.Join(out, "v1", rel.Path))
 	assert.NoFileExists(t, filepath.Join(out, "v1", rel.Path+".tmp"))
 	assert.Equal(t, "30.1", man.Latest)

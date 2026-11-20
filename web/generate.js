@@ -21,14 +21,14 @@
 //   - No git in the browser: no history, no commit (the panel says so).
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { confirm, openForm, panel, problemText } from "./forms.js";
-import { line as undoLine } from "./undo.js";
-import { IGNORED, WIN, cmd, cliOf, plural, windowStart, done as doneText } from "./session.js";
+import { line as undoLine, b64bytes } from "./undo.js";
+import { IGNORED, WIN, cmd, cliOf, plural, windowStart, done as doneText, envOf, cancelled } from "./session.js";
 import { openPalette as palette, BAR_KEY } from "./palette.js";
 
 const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings"];
 // SIDE_MIN is the workspace width side by side needs (the TUI's 140
 // columns); narrower, the diff is unified and says why.
-export const SIDE_MIN = 1100;
+const SIDE_MIN = 1100;
 const UPDATING = "The run is updating: try again when it lands";
 const NO_GIT = "No git in the browser: export the zip and commit from the CLI (or the TUI's c)";
 // Lookups keyed by data are Maps.
@@ -40,13 +40,6 @@ const stateOf = (s) => STATE.get(s) || ["?", String(s || "")];
 // left alone outside where its target writes now).
 const writes = (f) => f.status !== "unchanged" && f.status !== "stale";
 
-function b64bytes(s) {
-  if (typeof s !== "string") return null;
-  const bin = atob(s);
-  const out = new Uint8Array(bin.length);
-  for (let i = 0; i < bin.length; i++) out[i] = bin.charCodeAt(i);
-  return out;
-}
 const utf8 = new TextDecoder("utf-8", { ignoreBOM: true });
 
 export function createGenerate(ctx, P) {
@@ -92,10 +85,6 @@ export function createGenerate(ctx, P) {
   };
 
   const visible = () => page.workspace === "generate";
-  const env = (res) => {
-    try { return JSON.parse(res.stdout); } catch { return null; }
-  };
-  const cancelled = (e) => !!e && (e.problems || []).some((p) => p.code === "run.cancelled");
   const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
   // current: the run shown is the current snapshot's.
   const current = () => !!G.run && !G.running && !G.again && G.run.gen === P.S.gen;
@@ -121,7 +110,7 @@ export function createGenerate(ctx, P) {
     done.then((res) => {
       if (!G.running || G.running.id !== id) return; // a newer run replaced it
       G.running = null;
-      const e = env(res);
+      const e = envOf(res);
       if (cancelled(e)) {
         G.again = true; // asked again when idle
         return;
@@ -156,8 +145,8 @@ export function createGenerate(ctx, P) {
     Promise.all(reads.map((r) => r.done)).then(([t, s]) => {
       if (!G.infoRead || G.infoRead.gen !== gen || G.infoRead.ids[0] !== reads[0].id) return;
       G.infoRead = null;
-      const et = env(t);
-      const es = env(s);
+      const et = envOf(t);
+      const es = envOf(s);
       if (cancelled(et) || cancelled(es)) return;
       G.info = {
         gen,
@@ -187,7 +176,7 @@ export function createGenerate(ctx, P) {
     done.then((res) => {
       if (!G.traceRead || G.traceRead.id !== id) return;
       G.traceRead = null;
-      const e = env(res);
+      const e = envOf(res);
       if (cancelled(e)) return;
       G.traces.set(at, { data: e && e.ok ? e.data : null, problems: (e && e.problems) || [], error: e ? "" : res.error || res.stderr || "failed" });
     }).finally(() => {

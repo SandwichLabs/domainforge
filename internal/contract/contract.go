@@ -97,6 +97,9 @@ func Fail(exit int, code, message, hint string) *Error {
 	}}}
 }
 
+// Problems is a failure with exit code exit and the problems probs.
+func Problems(exit int, probs []Problem) *Error { return &Error{Exit: exit, Problems: probs} }
+
 // CodeCancelled is the problem code of a command cancelled while it ran
 // (the playground's Cancel, a context cancelled under an operation).
 const CodeCancelled = "run.cancelled"

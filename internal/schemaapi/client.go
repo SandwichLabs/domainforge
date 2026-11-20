@@ -159,7 +159,7 @@ func (c *Client) DBStatus(ctx context.Context) (core.DBInfo, error) {
 // unavailable is how a broken transport reports: the database is not
 // reachable (exit 4), never a bug.
 func (c *Client) unavailable(why string) error {
-	return contract.Fail(contract.ExitUnavailable, "db.unavailable",
+	return contract.Fail(contract.ExitUnavailable, core.CodeDBUnavailable,
 		"the schema API is not available: "+why, "start it with: domainforge serve")
 }
 
@@ -178,7 +178,7 @@ func (c *Client) failed(parent, ctx context.Context, what string) error {
 		return contract.Cancelled(parent.Err())
 	}
 	if ctx.Err() != nil {
-		return contract.Fail(contract.ExitUnavailable, "db.unavailable",
+		return contract.Fail(contract.ExitUnavailable, core.CodeDBUnavailable,
 			"the schema API did not answer within "+c.timeout().String(),
 			"check that domainforge serve is running and its embeddings server answers; then run the command again")
 	}
@@ -248,7 +248,7 @@ func (c *Client) callIn(parent, ctx context.Context, method, path string, query 
 			// A bug on the server is not one here: the API failed.
 			return nil, c.unavailable("the server failed (HTTP " + strconv.Itoa(resp.StatusCode) + ")")
 		}
-		return nil, &contract.Error{Exit: exit, Problems: env.Problems}
+		return nil, contract.Problems(exit, env.Problems)
 	}
 	if err := json.Unmarshal(env.Data, out); err != nil {
 		return nil, c.unavailable("the response data does not decode")

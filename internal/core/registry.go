@@ -5,6 +5,7 @@ import (
 	"io"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // Projects is the registry seam: the user's list of known projects (the
@@ -77,12 +78,12 @@ func atDir(d Deps, dir string, create bool) (Deps, func(), error) {
 		return d, func() {}, nil
 	}
 	if d.OpenFiles == nil {
-		return d, nil, contract.Fail(contract.ExitUnavailable, "project.unavailable",
+		return d, nil, contract.Fail(contract.ExitUnavailable, CodeProjectUnavailable,
 			"there is no project storage here", "use the domainforge CLI")
 	}
 	files, err := d.OpenFiles(dir, create)
 	if err != nil {
-		return d, nil, contract.Fail(contract.ExitNotFound, "project.not_found",
+		return d, nil, contract.Fail(contract.ExitNotFound, model.CodeProjectNotFound,
 			"cannot open the directory "+dir+": "+err.Error(), "")
 	}
 	out := d

@@ -167,17 +167,13 @@ func stamped[In, Out any](op core.Op[In, Out], paths []string, model, generated 
 	return op
 }
 
-// codeChangedSince refuses a write whose dry run is no longer what the
-// files are (TUI only).
-const codeChangedSince = "gen.changed_since_dry_run"
-
 // guarded wraps a write so it refuses when the model or the generated
 // files changed since the dry run shown: w writes exactly what was shown.
 func guarded[In any](op core.Op[In, core.GenOut], paths []string, model, generated string) core.Op[In, core.GenOut] {
 	run := op.Run
 	op.Run = func(ctx context.Context, d core.Deps, in In) (core.Result[core.GenOut], error) {
 		if now, _ := fingerprint(d); now != model || genStamp(d, paths) != generated {
-			return core.Result[core.GenOut]{}, contract.Fail(contract.ExitConflict, codeChangedSince,
+			return core.Result[core.GenOut]{}, contract.Fail(contract.ExitConflict, core.CodeGenChangedSince,
 				"the model or the generated files changed since the dry run shown; nothing was written: review the new dry run, then write", "")
 		}
 		return run(ctx, d, in)
@@ -190,7 +186,7 @@ func guarded[In any](op core.Op[In, core.GenOut], paths []string, model, generat
 // runs after every message, so each read has a busy flag.
 func (m *Model) wants() tea.Cmd {
 	if m.ws == wsProjects {
-		return m.projWants() // with or without a project open
+		return m.pjWants() // with or without a project open
 	}
 	if m.snap.state != stateReady {
 		return nil
@@ -616,7 +612,7 @@ func (m *Model) clampGenRow() {
 	default:
 		n = len(m.diffRows())
 	}
-	gw.row = min(max(gw.row, 0), max(n-1, 0))
+	gw.row = moveRow(gw.row, 0, n)
 }
 
 // blockReason is why w is off: the model has errors.
@@ -801,7 +797,7 @@ func (m *Model) genSetTab(t int) {
 // genMove moves the cursor of the focused panel, or of the main pane.
 func (m *Model) genMove(d int) tea.Cmd {
 	gw := &m.gw
-	clamp := func(v, n int) int { return min(max(v, 0), max(n-1, 0)) }
+	clamp := func(v, n int) int { return moveRow(v, 0, n) }
 	switch gw.focus {
 	case gTargets:
 		gw.tCur = clamp(gw.tCur+d, m.targetRows())
@@ -825,7 +821,7 @@ func (m *Model) genMove(d int) tea.Cmd {
 			gw.lintRow = clamp(gw.lintRow+d, len(m.lintProblems()))
 		case tabSettings:
 			if _, rows, i := m.setCur(); len(rows) > 0 {
-				gw.setKey = rows[min(max(i+d, 0), len(rows)-1)].key
+				gw.setKey = rows[moveRow(i, d, len(rows))].key
 			}
 		default:
 			gw.row += d
@@ -948,7 +944,7 @@ func (m *Model) genWriteRun(yes bool) tea.Cmd {
 		},
 		fail: func(m *Model, ps []contract.Problem) (bool, tea.Cmd) {
 			switch {
-			case len(ps) > 0 && ps[0].Code == codeChangedSince:
+			case len(ps) > 0 && ps[0].Code == core.CodeGenChangedSince:
 				m.gw.runSnap = -1 // run it again, for review
 				m.fail(ps)
 				return true, m.say("The files changed since that dry run: review the new one, then w")

@@ -6,9 +6,10 @@ import (
 	"charm.land/bubbles/v2/key"
 )
 
-// keymap is the global keymap of the brief. The same verbs mean the same
-// thing in every workspace; the footer and the help overlay are built from
-// these bindings' help text.
+// keymap is the global keymap (the UX brief's). The same verbs mean the
+// same thing in every workspace; the help overlay's Everywhere and Domain
+// sections are built from these bindings' help text, while each footer
+// writes its own hints (hints, and each workspace's *Hints).
 type keymap struct {
 	Up, Down, Top, Bottom              key.Binding
 	NextPanel, PrevPanel, Panel        key.Binding

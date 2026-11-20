@@ -5,15 +5,14 @@
 // (session.js): the snapshot, the undo stack, the write gate and the busy
 // rule of the open project.
 import { Bridge } from "./bridge.js";
-import { createSession, quote } from "./session.js";
+import { createSession, quote, plural } from "./session.js";
 import { createDomain } from "./domain.js";
 import { createSchema } from "./schema.js";
 import { createGenerate } from "./generate.js";
 import { anyOpen } from "./forms.js";
 import { openPalette, BAR_KEY } from "./palette.js";
-import { oneLine } from "./dom.js";
+import { h, oneLine, $ } from "./dom.js";
 
-const $ = (id) => document.getElementById(id);
 const bridge = new Bridge("worker.js");
 
 // What the page knows; window.dfPage exposes it read-only for the browser
@@ -235,7 +234,7 @@ function switchTo(ws, back = "") {
   if (!WORKSPACES.includes(ws)) ws = "domain";
   const was = page.workspace;
   page.workspace = ws;
-  page.back = backWS = back;
+  backWS = back;
   store.set("workspace", ws);
   for (const w of WORKSPACES) {
     $("ws-" + w).hidden = w !== ws;
@@ -277,10 +276,6 @@ const domain = createDomain({
   notice,
   switchTo,
   focusBar: () => $("cmd").focus(),
-  prefill: (argv) => {
-    $("cmd").value = argv.map(quote).join(" ");
-    $("cmd").focus();
-  },
   // A quick fix with no workspace here (a rule's): the command, not run.
   prefillLine: (text) => {
     $("cmd").value = text;
@@ -567,7 +562,7 @@ $("export-form").addEventListener("submit", async (ev) => {
     const url = download(name, bytes);
     page.lastExport = { name, files: res.files, size: bytes.byteLength, url };
     $("export-dlg").close();
-    const text = "Exported " + name + ": " + res.files.length + " file" + (res.files.length === 1 ? "" : "s") + ", " + bytes.byteLength + " bytes";
+    const text = "Exported " + name + ": " + plural(res.files.length, "file") + ", " + bytes.byteLength + " bytes";
     log({ shown: "(export " + name + ")", exit: 0, summary: text });
     say(text);
     session.toast(text);
@@ -651,7 +646,7 @@ $("import-form").addEventListener("submit", async (ev) => {
     $("import-dlg").close();
     const skipped = res.skipped || [];
     const text = zip
-      ? "Imported " + res.files + " file" + (res.files === 1 ? "" : "s") + " into " + name + (skipped.length ? "; skipped " + skipped.length + ": " + skipped.slice(0, 5).map((x) => x.path + " (" + x.why + ")").join(", ") + (skipped.length > 5 ? ", …" : "") : "")
+      ? "Imported " + plural(res.files, "file") + " into " + name + (skipped.length ? "; skipped " + skipped.length + ": " + skipped.slice(0, 5).map((x) => x.path + " (" + x.why + ")").join(", ") + (skipped.length > 5 ? ", …" : "") : "")
       : "Imported " + f.name + " into " + name + " (init, then apply -f)";
     await loadProjects();
     await refreshCounts();
@@ -660,7 +655,7 @@ $("import-form").addEventListener("submit", async (ev) => {
     const ps = (session.S.snap && session.S.snap.problems) || [];
     const nErr = ps.filter((p) => p.severity === "error").length;
     const nWarn = ps.filter((p) => p.severity === "warning").length;
-    const full = text + " · validate: " + nErr + " error" + (nErr === 1 ? "" : "s") + ", " + nWarn + " warning" + (nWarn === 1 ? "" : "s") + (nErr + nWarn ? " (⚠ ✖ in the header list them)" : "");
+    const full = text + " · validate: " + plural(nErr, "error") + ", " + plural(nWarn, "warning") + (nErr + nWarn ? " (⚠ ✖ in the header list them)" : "");
     // Names from the archive are shown escaped, as rows show model text.
     log({ shown: oneLine("(import " + f.name + " → " + name + ")"), exit: 0, summary: oneLine(full, 2000) });
     say(full);
@@ -727,8 +722,20 @@ function gDone() {
   gPending = false;
   clearTimeout(gTimer);
   $("g-pending").hidden = true;
-  $("g-pending-s").hidden = true;
-  $("g-pending-o").hidden = true;
+}
+
+// The workspaces' footers end with the keys they share, written once
+// here; the g hint is one element, moved into the footer on screen when
+// g is pressed (Log's footer lists its own keys and shows no hint).
+const SHARED_KEYS = [[":", "command palette"], [BAR_KEY, "command bar"], ["u U", "undo redo"], ["?", "help"]];
+for (const w of ["domain", "schema", "generate"]) {
+  $("keys-" + w).append(...SHARED_KEYS.map(([k, what]) => h("span", {}, h("b", {}, k), " " + what)));
+}
+function gShow() {
+  if (page.workspace === "command") return;
+  const hint = $("g-pending");
+  $("keys-" + page.workspace).append(hint);
+  hint.hidden = false;
 }
 
 // NOT_TEXT are the input types whose keys are the workspace's: a checkbox
@@ -816,7 +823,7 @@ function dispatch(ev) {
     gPending = true;
     clearTimeout(gTimer);
     gTimer = setTimeout(gDone, 1500);
-    for (const id of ["g-pending", "g-pending-s", "g-pending-o"]) $(id).hidden = page.workspace === "command";
+    gShow();
     return true;
   }
   const ws = current();

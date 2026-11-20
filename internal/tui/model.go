@@ -259,7 +259,7 @@ type Model struct {
 	pal     *palette // the command palette, while open
 	recent  []string // the palette's recent picks, newest first
 	probF   int      // the problems panel's severity filter
-	trace   domainTrace
+	trace   locateState
 
 	undo, redo []undoEntry // the session's undo stack and what undo undid
 	// backWS is the workspace a jump came from (trace, palette): esc in
@@ -845,7 +845,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 	m.restoreSelection()
 	m.restoreFlows()
 	m.restoreRules()
-	m.reanchor()
+	m.schemaReanchor()
 	return tea.Batch(m.detailCmd(m.selKey()), register, m.replay(), toast)
 }
 
@@ -997,8 +997,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	case m.overlay != overlayNone:
 		return m.overlayKey(k)
 	case m.form != nil:
-		if cmd, ok := m.guardOverwrite(k); ok {
-			return cmd
+		if m.guardOverwrite(k) {
+			return nil
 		}
 		cmd, done := m.form.handle(m, k)
 		if done {
@@ -1008,7 +1008,7 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	case m.filtering:
 		return m.filterKey(k)
 	case m.sch.editingInput(m.ws) != nil:
-		return m.queryKey(k)
+		return m.queryLineKey(k)
 	case m.pendingG:
 		return m.goTo(s)
 	}
@@ -1065,7 +1065,7 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	case wsFlows:
 		return m.flowsKey(k)
 	case wsRules:
-		return m.rulesWSKey(k)
+		return m.rulesKey(k)
 	case wsProjects:
 		return m.projectsKey(k)
 	}

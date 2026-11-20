@@ -1304,7 +1304,7 @@ func (m *Model) hints() [][2]string {
 		return m.schemaHints()
 	case wsGenerate:
 		if m.snap.state == stateReady {
-			return m.genHints()
+			return m.generateHints()
 		}
 	case wsFlows:
 		if m.snap.state == stateReady {
@@ -1476,7 +1476,7 @@ func (m *Model) helpLines() []string {
 	lines = append(lines, m.flowsHelp()...)
 	lines = append(lines, m.rulesHelp()...)
 	lines = append(lines, m.schemaHelp()...)
-	lines = append(lines, m.genHelp()...)
+	lines = append(lines, m.generateHelp()...)
 	lines = append(lines, " "+st.bold.Render("Palette, problems, undo"),
 		"   "+st.key.Render(fit(": ctrl+p", 11, ""))+st.text.Render("command palette: commands (key and CLI form), elements, schema.org types, recent"),
 		"   "+st.key.Render(fit("!", 11, ""))+st.text.Render("problems: enter goes to the source, . quick fix, f filters by severity"),

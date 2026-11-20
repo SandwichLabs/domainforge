@@ -502,7 +502,7 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 			probs = append(probs, contract.Problem{Code: model.CodeRuleTypeError, Severity: contract.SeverityError,
 				Message: fmt.Sprintf("%s: %s (line %d, column %d)", out.Rule, is.Message, is.Line, is.Column), URI: el.uri(p)})
 		}
-		return Result[RuleTestOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+		return Result[RuleTestOut]{}, contract.Problems(contract.ExitInvalid, probs)
 	}
 	results, err := ruleTestResults(ctx, el, in, compiled, payload)
 	if err != nil {
@@ -527,7 +527,7 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 		probs = append(probs, contract.Problem{Code: model.CodeRuleTestFailed, Severity: contract.SeverityError, Message: msg, URI: el.uri(p)})
 	}
 	if len(probs) > 0 {
-		return Result[RuleTestOut]{}, &contract.Error{Exit: contract.ExitInvalid, Problems: probs}
+		return Result[RuleTestOut]{}, contract.Problems(contract.ExitInvalid, probs)
 	}
 	warn := []contract.Problem{}
 	if in.Payload != "" {

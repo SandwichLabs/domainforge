@@ -116,3 +116,32 @@ func Operations() []Describer {
 		ConfigPath(),
 	}
 }
+
+// GroupSummaries are the one-line help of the noun groups the operations'
+// paths make (schema, context, machine…): every segment of a path but the
+// last needs one. tools/opgen emits them with the commands and fails on a
+// group without a summary.
+func GroupSummaries() map[string]string {
+	return map[string]string{
+		"schema":     "Search schema.org and map fields to it",
+		"db":         "Install and inspect the schema.org database",
+		"embed":      "Install and inspect the embedding model",
+		"context":    "Add, show, rename, relate and remove bounded contexts",
+		"object":     "Add, show, change, move and remove objects",
+		"field":      "Add, change, rename, reorder and remove an object's fields",
+		"term":       "Add, show, change, rename and remove glossary terms",
+		"req":        "Add, show, change, link and remove requirements",
+		"machine":    "Add, show, change, analyse and simulate state machines (lifecycles)",
+		"state":      "Add and change a machine's states",
+		"transition": "Add and change a machine's transitions",
+		"flow":       "Add and show flows (use cases) and their steps",
+		"step":       "Add and change a flow's steps",
+		"failure":    "Add and remove a step's failure paths",
+		"rule":       "Add, show, change and test business rules",
+		"case":       "Add, change and remove a rule's test cases",
+		"gen":        "Generate OpenAPI and JSON Schema from the model, and trace them back to it",
+		"project":    "List, show, edit, duplicate, archive and delete projects; restore files (the TUI's undo)",
+		"agent":      "Describe the commands for agents and write agent guidance",
+		"config":     "Show and change configuration",
+	}
+}

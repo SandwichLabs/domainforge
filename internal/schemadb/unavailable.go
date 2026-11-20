@@ -35,7 +35,7 @@ func NotInstalled() Unavailable {
 
 // Err is the error every method returns.
 func (u Unavailable) Err() error {
-	return contract.Fail(contract.ExitUnavailable, "db.unavailable", u.Message, u.Hint)
+	return contract.Fail(contract.ExitUnavailable, core.CodeDBUnavailable, u.Message, u.Hint)
 }
 
 // Search implements core.SchemaDB.

@@ -3,8 +3,6 @@ package core
 import (
 	"context"
 	"fmt"
-
-	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
 const (
@@ -65,7 +63,7 @@ func runSchemaTree(ctx context.Context, d Deps, in SchemaTreeIn) (Result[SchemaT
 		depth = defaultTreeDepth
 	}
 	if depth < 0 || depth > maxTreeDepth {
-		return Result[SchemaTreeOut]{}, contract.Fail(contract.ExitUsage, "schema.tree.bad_depth",
+		return Result[SchemaTreeOut]{}, usage(CodeTreeBadDepth,
 			fmt.Sprintf("depth must be between 1 and %d, got %d", maxTreeDepth, in.Depth), "")
 	}
 	if d.Schema == nil {

@@ -112,12 +112,6 @@ func ComputeContext(oldName, newName string, old, new []byte, n int) File {
 	return f
 }
 
-// Unified renders a unified diff of old and new, or "" when they are the
-// same.
-func Unified(oldName, newName string, old, new []byte) string {
-	return Compute(oldName, newName, old, new).Unified()
-}
-
 // Unified renders f as a unified diff, or "" when it is empty.
 func (f File) Unified() string {
 	if f.Empty() {

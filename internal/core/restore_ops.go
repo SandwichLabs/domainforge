@@ -70,7 +70,7 @@ func runRestore(ctx context.Context, d Deps, in RestoreIn) (Result[EditOut], err
 	}
 	n := len(ch.Files)
 	if n > 0 && !in.Yes && !in.DryRun {
-		return Result[EditOut]{}, contract.Fail(contract.ExitUsage, CodeConfirmRequired,
+		return Result[EditOut]{}, usage(CodeConfirmRequired,
 			fmt.Sprintf("restoring %d %s needs confirmation: confirm to replace or remove %s", n, plural(n, "file", "files"), plural(n, "it", "them")),
 			"domainforge project restore --file - --yes")
 	}

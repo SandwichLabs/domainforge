@@ -128,7 +128,7 @@ func (m *Model) searchPanel(w, h int) []string {
 	case len(s.res) == 0 && s.ran != "":
 		body = []string{" " + st.muted.Render(g.text("No match for that "+g.dash+" try fewer words, s: to search by meaning, or p for pending terms."))}
 	case len(s.res) == 0:
-		body = m.searchGuide(iw)
+		body = m.searchGuide()
 	default:
 		body = m.resultLines(iw, max(h-2-len(lines)-1, 1))
 		if s.suggested {
@@ -188,15 +188,14 @@ func (m *Model) searchSubtitle(w int) string {
 	return st.muted.Render(fit(oneLine(strings.Join(parts, " "+g.dot+" ")), w, g.ellipsis))
 }
 
-func (m *Model) searchGuide(iw int) []string {
+func (m *Model) searchGuide() []string {
 	st, g := m.st, m.g
 	lines := []string{" " + st.muted.Render("Type what you are modelling: / or i edits the query.")}
-	if c, o := m.objectByRef(m.sch.forRef); o != nil {
+	if _, o := m.objectByRef(m.sch.forRef); o != nil {
 		msg := "Suggested types for " + m.sch.forRef + " load here " + g.dash + " or type a query."
 		if sc := deref(o.Schema); sc != "" {
 			msg = m.sch.forRef + " is mapped to " + sc + ": type a query to find another type."
 		}
-		_ = c
 		lines = []string{" " + st.muted.Render(m.g.text(msg))}
 	}
 	lines = append(lines, "", " "+st.muted.Render("Prefixes narrow it:"))

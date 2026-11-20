@@ -27,19 +27,32 @@ func main() {
 	}
 }
 
+// output is one generated file, relative to the repository root, and its
+// renderer.
+type output struct {
+	path   string
+	render func([]op) ([]byte, error)
+}
+
+// outputs are the files opgen writes; TestGeneratedFilesAreCurrent checks
+// the same list.
+func outputs() []output {
+	return []output{
+		{"internal/cli/zz_ops_gen.go", renderCLI},
+		{"internal/mcp/zz_tools_gen.go", renderMCP},
+		{"internal/core/zz_catalog_gen.json", renderCatalog},
+		{"internal/cliform/zz_cliform_gen.go", renderCLIForm},
+	}
+}
+
 func run(root string) error {
 	ops, err := describe(core.Operations())
 	if err != nil {
 		return err
 	}
-	files := map[string]func([]op) ([]byte, error){
-		"internal/cli/zz_ops_gen.go":         renderCLI,
-		"internal/mcp/zz_tools_gen.go":       renderMCP,
-		"internal/core/zz_catalog_gen.json":  renderCatalog,
-		"internal/cliform/zz_cliform_gen.go": renderCLIForm,
-	}
-	for rel, render := range files {
-		src, err := render(ops)
+	for _, o := range outputs() {
+		rel := o.path
+		src, err := o.render(ops)
 		if err != nil {
 			return fmt.Errorf("render %s: %w", rel, err)
 		}

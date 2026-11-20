@@ -8,7 +8,7 @@
 //     queue back to back: export, validate and term list --usage.
 //   - Every write is one core op sent as argv with --json and inproc, so the
 //     reply carries the files' bytes for undo; every write goes through
-//     write and its gate() (read-only, busy, the project loads).
+//     write and its blocked() (read-only, busy, the project loads).
 //   - Busy: a write and the reload after it, any outside reload, a chain of
 //     writes (one action that writes several times) and a command-bar run.
 //     While busy, the workspaces ignore their keys and clicks (ignore and
@@ -21,9 +21,9 @@ import { problemText } from "./forms.js";
 import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js";
 
 export const WIN = 100; // list rows rendered at once
-export const BUSY = "Busy: a write is in flight";
+const BUSY = "Busy: a write is in flight";
 export const IGNORED = "Busy — input ignored";
-export const SWITCHING = "Busy: another project is opening (an import, an example or the picker)";
+const SWITCHING = "Busy: another project is opening (an import, an example or the picker)";
 
 // frag is the identity part of a meta URI (after #), or "".
 export function frag(meta) {
@@ -54,6 +54,16 @@ export function quote(s) {
   if (s !== "" && !s.startsWith("=") && /^[A-Za-z0-9\-_./:,=@+%]+$/.test(s)) return s;
   return "'" + s.replaceAll("'", "'\\''") + "'";
 }
+
+// envOf is a run's JSON envelope, or null when its stdout is not one (an
+// engine failure, a command without --json).
+export function envOf(res) {
+  try { return JSON.parse(res.stdout); } catch { return null; }
+}
+
+// cancelled: the envelope is a run cancelled before it finished
+// (run.cancelled), which shows nothing rather than a guess.
+export const cancelled = (env) => !!env && (env.problems || []).some((p) => p.code === "run.cancelled");
 
 // cliOf is argv as a palette or toolbar shows it: "domainforge " and
 // cliform.Line's words. An empty word shows as ph (a placeholder), never
@@ -207,12 +217,9 @@ export function createSession(ctx) {
     const runs = [["export", "--json"], ["validate", "--json"], ["term", "list", "--usage", "--json"]]
       .map((argv) => bridge.send("run", { argv, files: {} }));
     const [ex, va, tl] = await Promise.all(runs);
-    const env = (r) => {
-      try { return JSON.parse(r.stdout); } catch { return null; }
-    };
-    const e1 = env(ex);
-    const e2 = env(va);
-    const e3 = env(tl);
+    const e1 = envOf(ex);
+    const e2 = envOf(va);
+    const e3 = envOf(tl);
     const problems = (e2 && e2.problems) || (e1 && e1.problems) || [];
     let warnings = 0;
     let errors = 0;
@@ -308,9 +315,13 @@ export function createSession(ctx) {
 
   // ---- writes ---------------------------------------------------------
 
-  // blocked says why a write cannot run now ("" when it can). chained: the
-  // write is the next of a chain already running (chain), which holds the
-  // other writes but not its own.
+  // blocked says why a write cannot run now ("" when it can): every write
+  // the workspaces send goes through write, and write through blocked, so
+  // no path (a key, the palette, the toolbar, a click, a dialog's submit)
+  // writes while busy or read-only; each action resolves its captured
+  // target by identity right before it calls write. chained: the write is
+  // the next of a chain already running (chain), which holds the other
+  // writes but not its own.
   function blocked(chained = false) {
     if (!page.project) return "Open a project first";
     if (page.error) return "The engine failed: reload the page";
@@ -321,22 +332,13 @@ export function createSession(ctx) {
     return "";
   }
 
-  // gate says why a write cannot run now ("" when it can): every write
-  // the workspaces send goes through write, and write through gate, so no
-  // path (a key, the palette, the toolbar, a click, a dialog's submit)
-  // writes while busy or read-only; each action resolves its captured
-  // target by identity right before it calls write.
-  function gate(chained = false) {
-    return blocked(chained);
-  }
-
   // write runs one operation (argv without --json) and, when it wrote,
   // reloads the snapshot before it returns. opts: label (shown after the
   // line), stdin, noUndo, dryRun (a removal's dry run: no reload, no log),
   // chained (the next write of a chain), guard (the stamp of the files the
   // write must still find).
   async function write(argv, opts = {}) {
-    const why = gate(!!opts.chained);
+    const why = blocked(!!opts.chained);
     if (why) {
       toast(why);
       return { ok: false, refused: why, problems: [] };
@@ -360,8 +362,7 @@ export function createSession(ctx) {
         return { ok: false, problems: [{ severity: "error", message: res.error || "the engine failed" }] };
       }
       const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
-      let env = null;
-      try { env = JSON.parse(res.stdout); } catch { /* not an envelope */ }
+      const env = envOf(res);
       const ok = res.exit === 0 && !!env && env.ok === true;
       const problems = (env && env.problems) || (res.stderr ? [{ severity: "error", message: res.stderr.trim() }] : []);
       if (!opts.dryRun) {
@@ -505,7 +506,6 @@ export function createSession(ctx) {
     reload,
     get loading() { return !!loading; },
     blocked,
-    gate,
     write,
     chain,
     undoRedo,

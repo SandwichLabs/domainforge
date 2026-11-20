@@ -216,7 +216,7 @@ func (m *Model) syncFlows() {
 	fw := &m.fw
 	for p := range numFlowPanels {
 		xs := m.fwItems(p)
-		fw.cur[p] = min(max(fw.cur[p], 0), max(len(xs)-1, 0))
+		fw.cur[p] = moveRow(fw.cur[p], 0, len(xs))
 		fw.sel[p] = selection{}
 		if len(xs) > 0 {
 			fw.sel[p] = xs[fw.cur[p]]
@@ -238,7 +238,7 @@ func (m *Model) restoreFlows() {
 			fw.cur[p] = i
 		}
 		xs := m.fwItems(p)
-		fw.cur[p] = min(max(fw.cur[p], 0), max(len(xs)-1, 0))
+		fw.cur[p] = moveRow(fw.cur[p], 0, len(xs))
 		if len(xs) > 0 {
 			fw.sel[p] = xs[fw.cur[p]]
 		}
@@ -844,10 +844,10 @@ func (m *Model) analysisJump() tea.Cmd {
 	return m.say("This finding is about the machine itself")
 }
 
-// flowsWait reports whether a key acts on a simulation step in flight: the
+// fwWait reports whether a key acts on a simulation step in flight: the
 // next event's picker depends on the state it reaches, so such keys wait
 // (and everything behind them) until it lands.
-func (m *Model) flowsWait(msg tea.Msg) bool {
+func (m *Model) fwWait(msg tea.Msg) bool {
 	k, ok := msg.(tea.KeyPressMsg)
 	if !ok || !m.fw.sim.busy || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone {
 		return false
