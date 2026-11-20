@@ -165,7 +165,7 @@ func setDefaults(v *viper.Viper, src Sources) {
 	// The environment variable holding the server's API key, if it needs one.
 	// The key itself is never a config value.
 	v.SetDefault("embed.api_key_env", EnvPrefix+"_EMBED_API_KEY")
-	// Where model pull saves the GGUF for a local server.
+	// Where embed pull saves the GGUF for a local server.
 	v.SetDefault("embed.dir", filepath.Join(DataDir(), "models"))
 	v.SetDefault("tui.theme", "auto")
 	v.SetDefault("tui.mouse", true)

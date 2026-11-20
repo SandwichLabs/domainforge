@@ -48,6 +48,20 @@ export function cmd(path, args, flags = []) {
   return [...out, ...args, ...f];
 }
 
+// quote is cliform.Quote: one shell word, single-quoted when it needs to
+// be. Only for showing and prefilling lines; Go splits what is run.
+export function quote(s) {
+  if (s !== "" && !s.startsWith("=") && /^[A-Za-z0-9\-_./:,=@+%]+$/.test(s)) return s;
+  return "'" + s.replaceAll("'", "'\\''") + "'";
+}
+
+// cliOf is argv as a palette or toolbar shows it: "domainforge " and
+// cliform.Line's words. An empty word shows as ph (a placeholder), never
+// as '', so a line names nothing it would not run with.
+export function cliOf(argv, ph = "ARG") {
+  return "domainforge " + argv.map((a) => quote(a === "" ? ph : a)).join(" ");
+}
+
 export function plural(n, word) {
   return n + " " + word + (n === 1 ? "" : "s");
 }

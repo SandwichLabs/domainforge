@@ -22,8 +22,8 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { confirm, openForm, panel, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { IGNORED, WIN, cmd, plural, windowStart, done as doneText } from "./session.js";
-import { openPalette as palette } from "./palette.js";
+import { IGNORED, WIN, cmd, cliOf, plural, windowStart, done as doneText } from "./session.js";
+import { openPalette as palette, BAR_KEY } from "./palette.js";
 
 const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings"];
 // SIDE_MIN is the workspace width side by side needs (the TUI's 140
@@ -1137,7 +1137,7 @@ export function createGenerate(ctx, P) {
     ["[ ]", "previous, next tab: Preview, Diff, Trace, Lint, Settings"], ["x", "dry run the focused target"], ["X", "dry run every enabled target"], ["w", "write the files the dry run shows"],
     ["space", "Targets: enable or disable the target"], ["t", "trace the line under the cursor"], ["J K", "next, previous hunk"], ["s", "Diff: side by side or unified (side by side from " + SIDE_MIN + " px)"],
     ["Settings", "enter edits, space flips, x unsets"], ["u U", "undo, redo (targets and settings; generated files are not undone)"],
-    ["c", "commit: not in the browser (no git)"], ["!", "the Lint tab"], [":", "command palette"], ["g d  g s  g o  g c", "Domain, Schema, Generate, Command"], ["?", "this help"],
+    ["c", "commit: not in the browser (no git)"], ["!", "the Lint tab"], [":", "command palette"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["?", "this help"],
   ];
 
   function openHelp() {
@@ -1154,11 +1154,11 @@ export function createGenerate(ctx, P) {
     const only = G.run ? G.run.only : G.only;
     const runOff = () => (current() ? "" : UPDATING);
     return [
-      { id: "dry", key: "x", toolbar: true, title: () => "Dry run " + (t ? t.name : "target"), cli: () => "domainforge gen " + (t ? oneLine(t.name) : "TARGET") + " --dry-run", enabled: () => (page.writable ? (t ? "" : "No target") : "Read-only: the dry run needs the project's lock"), run: () => (t ? dryRun(t.name) : null) },
-      { id: "dryall", key: "X", toolbar: true, title: () => "Dry run all", cli: () => "domainforge gen all --dry-run", enabled: () => (page.writable ? "" : "Read-only: the dry run needs the project's lock"), run: () => dryRun("") },
-      { id: "write", key: "w", write: true, toolbar: true, title: () => "Write files", cli: () => "domainforge gen " + (only ? oneLine(only) : "all"), enabled: () => runOff() || (errors() ? plural(errors(), "error") + ": write is off" : ""), run: () => write() },
-      { id: "toggle", key: "space", write: true, toolbar: true, title: () => (t && t.enabled ? "Disable " : "Enable ") + (t ? t.name : "target"), cli: () => "domainforge gen " + (t && t.enabled ? "disable " : "enable ") + (t ? oneLine(t.name) : "TARGET"), enabled: () => (t ? "" : "No target"), run: () => (t ? toggleTarget(t.name, t.enabled) : null) },
-      { id: "trace", key: "t", title: () => "Trace the line", cli: () => "domainforge gen trace " + (traceAt() ? oneLine(traceAt()) : "FILE:LINE"), enabled: () => runOff() || (traceAt() ? "" : "No generated line under the cursor"), run: traceKey },
+      { id: "dry", key: "x", toolbar: true, title: () => "Dry run " + (t ? t.name : "target"), cli: () => cliOf(cmd(["gen", (t && t.name) || "TARGET"], [], [["--dry-run"]])), enabled: () => (page.writable ? (t ? "" : "No target") : "Read-only: the dry run needs the project's lock"), run: () => (t ? dryRun(t.name) : null) },
+      { id: "dryall", key: "X", toolbar: true, title: () => "Dry run all", cli: () => cliOf(cmd(["gen", "all"], [], [["--dry-run"]])), enabled: () => (page.writable ? "" : "Read-only: the dry run needs the project's lock"), run: () => dryRun("") },
+      { id: "write", key: "w", write: true, toolbar: true, title: () => "Write files", cli: () => cliOf(cmd(["gen", only || "all"], [])), enabled: () => runOff() || (errors() ? plural(errors(), "error") + ": write is off" : ""), run: () => write() },
+      { id: "toggle", key: "space", write: true, toolbar: true, title: () => (t && t.enabled ? "Disable " : "Enable ") + (t ? t.name : "target"), cli: () => cliOf(cmd(["gen", t && t.enabled ? "disable" : "enable"], [(t && t.name) || "TARGET"])), enabled: () => (t ? "" : "No target"), run: () => (t ? toggleTarget(t.name, t.enabled) : null) },
+      { id: "trace", key: "t", title: () => "Trace the line", cli: () => cliOf(cmd(["gen", "trace"], [traceAt() || "FILE:LINE"])), enabled: () => runOff() || (traceAt() ? "" : "No generated line under the cursor"), run: traceKey },
       { id: "next", key: "J", title: () => "Next hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(true) },
       { id: "prev", key: "K", title: () => "Previous hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(false) },
       { id: "side", key: "s", title: () => (G.side ? "Diff: unified" : "Diff: side by side"), cli: () => "", enabled: () => (wide() ? "" : "Side by side needs the workspace " + SIDE_MIN + " px wide"), run: toggleSide },
@@ -1168,7 +1168,8 @@ export function createGenerate(ctx, P) {
       ...TABS.map((name, i) => ({ id: "tab-" + i, key: "", title: () => "Show " + name, cli: () => "", run: () => { G.tab = i; focusPanel("main"); } })),
       { id: "help", key: "?", title: () => "Help: keys", cli: () => "", run: openHelp },
       { id: "domain", key: "g d", title: () => "Domain workspace", cli: () => "", run: () => ctx.switchTo("domain") },
-      { id: "command", key: "g c", title: () => "Command workspace (output)", cli: () => "", run: () => ctx.switchTo("command") },
+      { id: "command", key: "g l", title: () => "Log workspace (command output)", cli: () => "", run: () => ctx.switchTo("command") },
+      { id: "bar", key: BAR_KEY, title: () => "Focus the command bar", cli: () => "", run: () => ctx.focusBar() },
     ];
   }
 

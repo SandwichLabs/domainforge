@@ -537,7 +537,7 @@ func embedFailed(ctx context.Context, err error) error {
 	}
 	return contract.Fail(contract.ExitUnavailable, "embed.unavailable",
 		"the embedding server failed: "+err.Error(),
-		"start the embedding server, or check embed.url (domainforge model status)")
+		"start the embedding server, or check embed.url (domainforge embed status)")
 }
 
 func (db *DB) vectors(ctx context.Context) ([]idVec, error) {

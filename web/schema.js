@@ -26,8 +26,8 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { confirm, panel, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { IGNORED, frag, cmd, plural, pick, windowStart, done } from "./session.js";
-import { openPalette as palette } from "./palette.js";
+import { IGNORED, frag, cmd, cliOf, plural, pick, windowStart, done } from "./session.js";
+import { openPalette as palette, BAR_KEY } from "./palette.js";
 import { glyphOf } from "./domain.js";
 
 const LIMIT = 20; // results per search, as the TUI's
@@ -1174,7 +1174,7 @@ export function createSchema(ctx, P) {
     ["enter space l", "open the result in the main pane"], ["esc h", "back to the results; esc there returns to Domain when it sent you"],
     ["[ ]", "previous, next tab"], ["m", "map: the object to the type, or (Properties) the checked rows"], ["space", "Properties: check or uncheck the row"],
     ["a", "accept all suggestions scoring 0.60 or more"], ["w", "why matched: keyword terms, ranks, the closest sentence"], ["c", "create an object from the type (in Domain)"],
-    ["u U", "undo, redo (one history with Domain)"], [":", "command palette"], ["g d  g s  g o  g c", "Domain, Schema, Generate, Command"], ["?", "this help"],
+    ["u U", "undo, redo (one history with Domain)"], [":", "command palette"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["?", "this help"],
     ["query", "plain text is the mode's; type: prop: k: s: sub:Type p: narrow it"],
   ];
 
@@ -1193,18 +1193,18 @@ export function createSchema(ctx, P) {
     const type = x ? x.id : "schema:TYPE";
     const objMapped = !!(r && x && r.o.schema === x.id);
     return [
-      { id: "map", key: "m", write: true, toolbar: true, title: () => (objMapped ? "Map selected" : "Map to type"), cli: () => (objMapped ? "domainforge schema map " + oneLine(ref) + ".FIELD schema:property" : "domainforge schema map " + oneLine(ref) + " " + oneLine(type)), enabled: () => (SC.forT ? (x ? "" : "Search for a type first") : "Open Schema from an object (Domain, s)"), run: () => (stale() ? toast(UPDATING) : mapKey()) },
-      { id: "accept", key: "a", write: true, title: () => "Accept all suggestions", cli: () => "domainforge schema suggest " + oneLine(ref) + " --type " + oneLine(type) + "; schema map … each", enabled: () => (SC.forT && x ? "" : "Open Schema from an object and pick a type"), run: () => (stale() ? toast(UPDATING) : acceptAll()) },
-      { id: "create", key: "c", write: true, toolbar: true, title: () => "Create object", cli: () => "domainforge object add CTX." + oneLine(x ? x.label || short(x.id) : "NAME") + " --kind aggregate --schema " + oneLine(type), enabled: () => (x && isTypeKind(x.kind) ? "" : "Pick a type first"), run: () => (stale() ? toast(UPDATING) : create()) },
+      { id: "map", key: "m", write: true, toolbar: true, title: () => (objMapped ? "Map selected" : "Map to type"), cli: () => (objMapped ? cliOf(cmd(["schema", "map"], [ref + ".FIELD", "schema:property"])) : cliOf(cmd(["schema", "map"], [ref, type]))), enabled: () => (SC.forT ? (x ? "" : "Search for a type first") : "Open Schema from an object (Domain, s)"), run: () => (stale() ? toast(UPDATING) : mapKey()) },
+      { id: "accept", key: "a", write: true, title: () => "Accept all suggestions", cli: () => cliOf(cmd(["schema", "suggest"], [ref], [["--type", type]])) + "; schema map … each", enabled: () => (SC.forT && x ? "" : "Open Schema from an object and pick a type"), run: () => (stale() ? toast(UPDATING) : acceptAll()) },
+      { id: "create", key: "c", write: true, toolbar: true, title: () => "Create object", cli: () => cliOf(cmd(["object", "add"], ["CTX." + ((x && (x.label || short(x.id))) || "NAME")], [["--kind", "aggregate"], ["--schema", type]])), enabled: () => (x && isTypeKind(x.kind) ? "" : "Pick a type first"), run: () => (stale() ? toast(UPDATING) : create()) },
       { id: "undo", key: "u", write: true, toolbar: true, title: () => "Undo", cli: () => (stack.undo.length ? undoLine(stack.undo.at(-1), "undo") : "nothing to undo"), enabled: () => (stack.undo.length ? "" : "Nothing to undo"), run: () => P.undoRedo(false) },
       { id: "redo", key: "U", write: true, toolbar: true, title: () => "Redo", cli: () => (stack.redo.length ? undoLine(stack.redo.at(-1), "redo") : "nothing to redo"), enabled: () => (stack.redo.length ? "" : "Nothing to redo"), run: () => P.undoRedo(true) },
-      ...MODES.map(([m, label]) => ({ id: "mode-" + m, key: "", title: () => "Search mode: " + label, cli: () => "domainforge schema search QUERY" + (m === "hybrid" ? "" : " --mode " + m), run: () => setMode(m) })),
-      { id: "query", key: "/", title: () => "Edit the query", cli: () => "domainforge schema search " + oneLine(SC.query || "QUERY"), run: startQuery },
-      { id: "why", key: "w", title: () => (SC.why ? "Hide why matched" : "Show why matched"), cli: () => "domainforge schema search QUERY --why", run: () => { SC.why = !SC.why; render(); } },
+      ...MODES.map(([m, label]) => ({ id: "mode-" + m, key: "", title: () => "Search mode: " + label, cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"], m === "hybrid" ? [] : [["--mode", m]]), "QUERY"), run: () => setMode(m) })),
+      { id: "query", key: "/", title: () => "Edit the query", cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"]), "QUERY"), run: startQuery },
+      { id: "why", key: "w", title: () => (SC.why ? "Hide why matched" : "Show why matched"), cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"], [["--why"]]), "QUERY"), run: () => { SC.why = !SC.why; render(); } },
       { id: "help", key: "?", title: () => "Help: keys", cli: () => "", run: openHelp },
       { id: "domain", key: "g d", title: () => "Domain workspace", cli: () => "", run: () => ctx.switchTo("domain") },
-      { id: "command", key: "g c", title: () => "Command workspace (output)", cli: () => "", run: () => ctx.switchTo("command") },
-      { id: "bar", key: "", title: () => "Focus the command bar", cli: () => "", run: () => ctx.focusBar() },
+      { id: "command", key: "g l", title: () => "Log workspace (command output)", cli: () => "", run: () => ctx.switchTo("command") },
+      { id: "bar", key: BAR_KEY, title: () => "Focus the command bar", cli: () => "", run: () => ctx.focusBar() },
     ];
   }
 

@@ -32,7 +32,7 @@
   <button type="button" disabled title="arrives in a later slice">Flows <span class="key">g f</span></button>
   <button type="button" disabled title="arrives in a later slice">Rules <span class="key">g r</span></button>
   <button type="button" id="ws-tab-generate" data-ws="generate">Generate <span class="key">g o</span></button>
-  <button type="button" id="ws-tab-command" data-ws="command">Command <span class="key">g c</span></button>
+  <button type="button" id="ws-tab-command" data-ws="command">Log <span class="key">g l</span></button>
 </nav>
 
 <div class="banner" id="banner">This project is stored only in this browser. Export it to keep it or to open it in the CLI.</div>
@@ -153,10 +153,10 @@
   </section>
 </main>
 
-<main class="work" id="ws-command" aria-label="Command workspace">
+<main class="work" id="ws-command" aria-label="Log workspace">
   <section class="panel output-panel" aria-label="Output">
     <div class="panel-head"><span class="grow">Output</span><span id="engine">loading the engine…</span><button type="button" id="clear" class="btn plain">Clear</button></div>
-    <div id="output" class="output" role="group" tabindex="0" aria-label="Command output"></div>
+    <div id="output" class="output" role="group" tabindex="0" aria-label="Log: command output"></div>
     <div id="run-status" class="sr-only" role="status" aria-live="polite"></div>
   </section>
 </main>
@@ -179,16 +179,16 @@
 </div>
 
 <footer class="keys" id="keys-command">
-  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>:</b> command bar</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>;</b> command bar</span><span><b>:</b> command palette</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
 </footer>
 <footer class="keys" id="keys-domain" hidden>
-  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>:</b> command palette</span><span><b>u U</b> undo redo</span><span><b>!</b> problems · <b>.</b> quick fix</span><span><b>?</b> help</span><span id="g-pending" hidden><b>g</b> … d Domain · s Schema · o Generate · c Command</span>
+  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>:</b> command palette</span><span><b>;</b> command bar</span><span><b>u U</b> undo redo</span><span><b>!</b> problems · <b>.</b> quick fix</span><span><b>?</b> help</span><span id="g-pending" hidden><b>g</b> … d Domain · s Schema · o Generate · l Log</span>
 </footer>
 <footer class="keys" id="keys-generate" hidden>
-  <span><b>x X</b> dry run</span><span><b>w</b> write files</span><span><b>space</b> toggle target</span><span><b>t</b> trace</span><span><b>J K</b> next/prev hunk</span><span><b>s</b> side by side</span><span><b>[ ]</b> tabs</span><span><b>?</b> help</span><span id="g-pending-o" hidden><b>g</b> … d Domain · s Schema · o Generate · c Command</span>
+  <span><b>x X</b> dry run</span><span><b>w</b> write files</span><span><b>space</b> toggle target</span><span><b>t</b> trace</span><span><b>J K</b> next/prev hunk</span><span><b>s</b> side by side</span><span><b>[ ]</b> tabs</span><span><b>:</b> command palette</span><span><b>;</b> command bar</span><span><b>?</b> help</span><span id="g-pending-o" hidden><b>g</b> … d Domain · s Schema · o Generate · l Log</span>
 </footer>
 <footer class="keys" id="keys-schema" hidden>
-  <span><b>/</b> edit query</span><span><b>m</b> map</span><span><b>space</b> accept</span><span><b>w</b> why matched</span><span><b>c</b> create object</span><span><b>?</b> help</span><span id="g-pending-s" hidden><b>g</b> … d Domain · s Schema · o Generate · c Command</span>
+  <span><b>/</b> edit query</span><span><b>m</b> map</span><span><b>space</b> accept</span><span><b>w</b> why matched</span><span><b>c</b> create object</span><span><b>:</b> command palette</span><span><b>;</b> command bar</span><span><b>?</b> help</span><span id="g-pending-s" hidden><b>g</b> … d Domain · s Schema · o Generate · l Log</span>
 </footer>
 
 </div>

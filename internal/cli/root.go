@@ -30,13 +30,14 @@ import (
 // Options is the platform wiring the entry point (native or wasm) supplies.
 type Options struct {
 	Build buildinfo.Info
-	// Schema builds the schema.org seam once configuration is loaded. It
-	// must not touch the disk itself; the SchemaDB it returns opens lazily.
-	// If the SchemaDB is an io.Closer, Run closes it before returning.
-	Schema func(Env) core.SchemaDB
-	// Assets builds the install seam (db and model commands); nil where
-	// nothing can be installed.
-	Assets func(Env) core.Assets
+	// Seams builds the schema.org seam and the install seam (db and embed
+	// commands) of one environment once configuration is loaded, from one
+	// source, so an install through the Assets it returns is seen by the
+	// SchemaDB (an MCP session's db_pull reaches its search). It must not
+	// touch the disk itself; the SchemaDB opens lazily. Assets is nil where
+	// nothing can be installed. If the SchemaDB is an io.Closer, whoever
+	// asked for the seams closes it (app.seams).
+	Seams func(Env) (core.SchemaDB, core.Assets)
 	// OpenFiles opens the project-file seam for a directory. Nil means the
 	// platform has no project storage yet (the wasm build, for now).
 	OpenFiles func(dir string) (core.Files, error)
@@ -100,14 +101,39 @@ type Env struct {
 	Progress func(format string, args ...any)
 }
 
+// SchemaOnly is a Seams for a platform (or a test) that has a schema
+// seam and nothing to install.
+func SchemaOnly(schema func(Env) core.SchemaDB) func(Env) (core.SchemaDB, core.Assets) {
+	return func(env Env) (core.SchemaDB, core.Assets) { return schema(env), nil }
+}
+
+// seams builds the schema and install seams for env from Options.Seams,
+// with the func that closes them (the SchemaDB when it is an io.Closer).
+// Every front end that needs its own seams (setup, the TUI, a TUI session,
+// serve) goes through it, so both always come from one source.
+func (a *app) seams(env Env) (core.SchemaDB, core.Assets, func() error) {
+	if a.opts.Seams == nil {
+		return nil, nil, func() error { return nil }
+	}
+	db, as := a.opts.Seams(env)
+	if c, ok := db.(io.Closer); ok {
+		return db, as, c.Close
+	}
+	return db, as, func() error { return nil }
+}
+
 // app is the state one command tree shares. It is built per Run.
 type app struct {
-	opts   Options
-	v      *viper.Viper
-	cfg    config.Config
-	deps   core.Deps
-	stdout io.Writer
-	stderr io.Writer
+	opts Options
+	v    *viper.Viper
+	cfg  config.Config
+	deps core.Deps
+	// closeSeams closes the seams setup built into deps (nil before).
+	closeSeams func() error
+	// yesFlags confirm the operation runOp runs (confirmFlags).
+	yesFlags string
+	stdout   io.Writer
+	stderr   io.Writer
 
 	// global flags that are not config keys
 	configFile string
@@ -136,8 +162,8 @@ func Run(ctx context.Context, args []string, stdout, stderr io.Writer, opts Opti
 	if c := cancelled(err); c != nil {
 		err = c
 	}
-	if c, ok := a.deps.Schema.(io.Closer); ok {
-		if cerr := c.Close(); cerr != nil && a.deps.Log != nil {
+	if a.closeSeams != nil {
+		if cerr := a.closeSeams(); cerr != nil && a.deps.Log != nil {
 			a.deps.Log.Warn("closing the schema database", "err", cerr)
 		}
 	}
@@ -276,12 +302,7 @@ func (a *app) setup(cmd *cobra.Command) error {
 		return nil
 	}
 	env := Env{Config: cfg, Log: log, Progress: a.progress}
-	if a.opts.Schema != nil {
-		a.deps.Schema = a.opts.Schema(env)
-	}
-	if a.opts.Assets != nil {
-		a.deps.Assets = a.opts.Assets(env)
-	}
+	a.deps.Schema, a.deps.Assets, a.closeSeams = a.seams(env)
 	if a.opts.Projects != nil {
 		a.deps.Projects = a.opts.Projects(env)
 	}
@@ -373,7 +394,7 @@ func group(root *cobra.Command, path ...string) *cobra.Command {
 var groupSummaries = map[string]string{
 	"schema":     "Search schema.org and map fields to it",
 	"db":         "Install and inspect the schema.org database",
-	"model":      "Install and inspect the embedding model",
+	"embed":      "Install and inspect the embedding model",
 	"context":    "Add, show, rename, relate and remove bounded contexts",
 	"object":     "Add, show, change, move and remove objects",
 	"field":      "Add, change, rename, reorder and remove an object's fields",

@@ -5,6 +5,10 @@
 import { h, put, fill, cell } from "./dom.js";
 import { panel } from "./forms.js";
 
+// BAR_KEY focuses the command bar from every workspace (app.js); bound
+// nowhere else. Each palette's "Focus the command bar" shows it.
+export const BAR_KEY = ";";
+
 // score ranks a palette entry for a query: an exact name, then a prefix,
 // then a substring, then the letters in order (fuzzy); -1 is no match.
 export function score(q, text, extra) {

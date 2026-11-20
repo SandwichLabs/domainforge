@@ -13,7 +13,7 @@ It is one Go core behind four front ends:
 - a browser playground that runs the same core as WebAssembly.
 
 > **Status: phase 1 (schema database and search).** `schema search`, `show`
-> and `tree`, and the `db` and `model` commands work against a locally built
+> and `tree`, and the `db` and `embed` commands work against a locally built
 > database. There is no public download location yet (`deploy/data` is ready
 > for the distribution pass), so set `db.url` to an internal mirror or install
 > a database with `db pull --from` (see below).
@@ -71,14 +71,14 @@ llama-server --embeddings -m path/to/embeddinggemma-2-Q8_0.gguf --port 8080 &
 task db:build MODEL=path/to/embeddinggemma-2-Q8_0.gguf   # dist/db/v1/
 ./dist/domainforge db pull --from dist/db/v1/schemaorg-30.1.db
 export DOMAINFORGE_EMBED_URL=http://127.0.0.1:8080/v1
-./dist/domainforge model status   # check: ok, similarity 1.0
+./dist/domainforge embed status   # check: ok, similarity 1.0
 ./dist/domainforge schema search "customer purchase with line items"
 ./dist/domainforge schema show Order
 ./dist/domainforge schema tree OrderStatus
 ./dist/domainforge mcp            # the same operations as MCP tools on stdio
 ```
 
-`model pull` downloads the exact GGUF the database names, for a local server
+`embed pull` downloads the exact GGUF the database names, for a local server
 to load. With no `embed.url`, search is keyword only.
 
 Or keep releases in `./data`, the local stand-in for the data bucket:
@@ -480,8 +480,8 @@ type-check its guard editor; a rule's type error or failing case puts the
 workspace in the browser). In the Fields table `.` marks a field custom
 (deliberately unmapped) or not. Every
 edit is one CLI command, shown on the "Last:" line, so the page teaches the
-CLI as you click; the command bar still runs anything (`g c` shows its
-output).
+CLI as you click; the command bar still runs anything (`;` focuses it
+from any workspace; the Log workspace, `g l`, shows its output).
 
 An object's Lifecycle tab edits its state machines as the TUI does: each
 machine's states and transitions are rows (`enter` focuses them, `j`/`k`

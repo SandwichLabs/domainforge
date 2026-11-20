@@ -641,7 +641,7 @@ func (m *Model) lintView(iw, ih int) []string {
 		if loc == "" {
 			loc = p.URI
 		}
-		left := st.on(s, cur).Render(gl+" "+oneLine(p.Code)) + st.on(st.muted, cur).Render("  "+truncMiddle(oneLine(loc), max(iw/2, 8), g.ellipsis))
+		left := st.on(s, cur).Render(gl+" "+oneLine(p.Code)) + st.on(st.muted, cur).Render("  "+truncPath(oneLine(loc), max(iw/2, 8), g.ellipsis))
 		out = append(out, " "+m.row(left, "", iw-2, cur))
 		out = append(out, "   "+st.text.Render(fitStyled(oneLine(p.Message), iw-4, g.ellipsis)))
 	}

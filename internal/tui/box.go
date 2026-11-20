@@ -33,18 +33,33 @@ func fit(s string, w int, ell string) string {
 	return s
 }
 
-// truncMiddle shortens a plain path to w cells with the ellipsis in the
-// middle, so the file name stays visible.
-func truncMiddle(s string, w int, ell string) string {
-	if width(s) <= w || w <= width(ell)+2 {
+// truncMid shortens s to w cells with ell in the middle, so both ends
+// stay visible: the tail keeps num/den of the cells left after ell (a path
+// passes 2, 3 so its file name shows; a name 1, 2). It is cut by display
+// width, never by rune or byte, so a wide rune at a cut is dropped whole;
+// at most width ell+2 it cuts on the right instead.
+func truncMid(s string, w int, ell string, num, den int) string {
+	sw, ew := ansi.StringWidth(s), ansi.StringWidth(ell)
+	if sw <= w {
 		return s
 	}
-	keep := w - width(ell)
-	right := keep * 2 / 3
-	left := keep - right
-	r := []rune(s)
-	return string(r[:left]) + ell + string(r[len(r)-right:])
+	if w <= ew+2 {
+		return truncRight(s, w, ell)
+	}
+	keep := w - ew
+	head := ansi.Truncate(s, keep-keep*num/den, "")
+	room := keep - ansi.StringWidth(head)
+	cut := sw - room
+	tail := ansi.TruncateLeft(s, cut, "")
+	for ansi.StringWidth(tail) > room && cut < sw { // a wide rune at the cut: cut it whole
+		cut++
+		tail = ansi.TruncateLeft(s, cut, "")
+	}
+	return head + ell + tail
 }
+
+// truncPath is truncMid for a path: the file name stays visible.
+func truncPath(s string, w int, ell string) string { return truncMid(s, w, ell, 2, 3) }
 
 // spread puts left and right on one line of width w, right-aligned; left
 // is cut first when they do not fit.

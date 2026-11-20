@@ -4,7 +4,6 @@ package cli
 
 import (
 	"fmt"
-	"io"
 
 	"github.com/spf13/cobra"
 
@@ -33,15 +32,9 @@ func newServeCmd(a *app) *cobra.Command {
 			// built with auto-pull off.
 			env := Env{Config: a.cfg, Log: deps.Log, Progress: a.progress}
 			env.Config.DB.AutoPull = false
-			if a.opts.Schema != nil {
-				deps.Schema = a.opts.Schema(env)
-				if c, ok := deps.Schema.(io.Closer); ok {
-					defer func() { _ = c.Close() }()
-				}
-			}
-			if a.opts.Assets != nil {
-				deps.Assets = a.opts.Assets(env)
-			}
+			var closeSeams func() error
+			deps.Schema, deps.Assets, closeSeams = a.seams(env)
+			defer func() { _ = closeSeams() }()
 			o.API, o.Log, o.Warn = schemaapi.Handler(deps), deps.Log, cmd.ErrOrStderr()
 			err := playground.Serve(cmd.Context(), o, func(url string) {
 				_, _ = fmt.Fprintln(cmd.OutOrStdout(), url)

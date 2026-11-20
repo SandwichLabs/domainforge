@@ -188,7 +188,7 @@ const refundDoc = "contexts:\n  - name: Payments\n    objects:\n      - {name: R
 // exemptOps are operations no fixture runs, with the reason.
 var exemptOps = map[string]string{
 	"db.pull":    "installs the schema database: network and the data directory, covered by db_test.go",
-	"model.pull": "reports the embedding server, network only, covered by db_test.go",
+	"embed.pull": "reports the embedding server, network only, covered by db_test.go",
 }
 
 // fixtures has at least one valid call of every operation not in exemptOps
@@ -200,7 +200,7 @@ var fixtures = map[string][]fixture{
 	"schema.show":         {{in: map[string]any{"id": "Order"}, schema: allTerms}},
 	"schema.tree":         {{in: map[string]any{"id": "Order"}, schema: searcher, fails: true}},
 	"db.status":           {{fails: true}}, // no assets seam in tests: db.unavailable
-	"model.status":        {{fails: true}},
+	"embed.status":        {{fails: true}},
 	"init":                {{project: "empty", in: map[string]any{"name": "Shop"}}},
 	"validate":            {{}},
 	"export":              {{}},
@@ -598,7 +598,7 @@ func cliRun(t testing.TB, dir, opName string, in map[string]any, o *runOpts) res
 	root := filepath.Dir(dir)
 	code := Run(context.Background(), full, &out, &errb, Options{
 		Build:     testBuild,
-		Schema:    func(Env) core.SchemaDB { return schema },
+		Seams:     SchemaOnly(func(Env) core.SchemaDB { return schema }),
 		OpenFiles: files,
 		MakeDir:   jailedMkdir(root),
 		Projects:  func(Env) core.Projects { return sandboxRegistry(root, o.registry) },

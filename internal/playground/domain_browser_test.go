@@ -428,7 +428,7 @@ func TestBrowser_DomainJourney(t *testing.T) {
 	assert.Equal(t, "Ordering.Order", one.state().Ref)
 
 	// s opens Schema for the object (W3), esc comes back; ? and ! open the
-	// keys and the problems; g c and g d switch.
+	// keys and the problems; g l and g d switch.
 	one.keys("s")
 	assert.Equal(t, "schema", eval[string](one, `dfPage.workspace`))
 	assert.Equal(t, "Ordering.Order", eval[string](one, `dfPage.schema.state.forRef`))
@@ -445,7 +445,7 @@ func TestBrowser_DomainJourney(t *testing.T) {
 	one.dialog("Problems")
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
-	one.keys("g", "c")
+	one.keys("g", "l")
 	assert.Equal(t, "command", eval[string](one, `dfPage.workspace`))
 	one.keys("g", "d")
 	assert.Equal(t, "domain", eval[string](one, `dfPage.workspace`))

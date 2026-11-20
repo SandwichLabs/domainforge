@@ -142,7 +142,7 @@ func (m *Model) pjRecentRow(e core.ProjectInfo, i, w int) string {
 	room := w - 2 - width(name) - width(right) - 2
 	left := name
 	if room >= 8 {
-		left += st.on(st.muted, cur).Render(" " + truncMiddle(oneLine(m.shortPath(e.Path)), room-1, g.ellipsis))
+		left += st.on(st.muted, cur).Render(" " + truncPath(oneLine(m.shortPath(e.Path)), room-1, g.ellipsis))
 	}
 	return mark + spread(left, right, w-2, g.ellipsis)
 }

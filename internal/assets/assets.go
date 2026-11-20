@@ -204,7 +204,7 @@ func (m *Manager) release(ctx context.Context, version string) (schemadb.Release
 	return rel, base, nil
 }
 
-// modelFile is the model the active database needs and where model pull
+// modelFile is the model the active database needs and where embed pull
 // puts it.
 type modelFile struct {
 	embed.Model

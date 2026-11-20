@@ -58,10 +58,10 @@ func TestTUI_SessionResolvesItsProjectsConfig(t *testing.T) {
 		Build:     testBuild,
 		OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
 		MakeDir:   func(dir string) error { return os.MkdirAll(dir, 0o755) },
-		Schema: func(env Env) core.SchemaDB {
+		Seams: SchemaOnly(func(env Env) core.SchemaDB {
 			dbDirs = append(dbDirs, env.Config.DB.Dir)
 			return nil
-		},
+		}),
 	}
 	a := newApp(opts, io.Discard, io.Discard)
 	root := newRootCmd(a)

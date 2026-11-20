@@ -10,10 +10,12 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
+	"github.com/SandwichLabs/domainforge/internal/config"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
@@ -85,7 +87,7 @@ func isolate(t *testing.T) {
 
 func run(t *testing.T, schema core.SchemaDB, args ...string) result {
 	t.Helper()
-	return runWith(t, Options{Schema: func(Env) core.SchemaDB { return schema }}, args...)
+	return runWith(t, Options{Seams: SchemaOnly(func(Env) core.SchemaDB { return schema })}, args...)
 }
 
 func runWith(t *testing.T, opts Options, args ...string) result {
@@ -179,4 +181,52 @@ func TestRun_EveryOperationHasACommand(t *testing.T) {
 		assert.Empty(t, rest, m.Name)
 		assert.Equal(t, m.Name, cmd.Annotations["operation"])
 	}
+}
+
+// The text renderer names the flags that confirm a confirm.required
+// problem, keyed on the code and the operation's input, never on core's
+// wording: --yes, or --yes --confirm-name NAME where the name must be
+// typed too (project delete).
+func TestWriteProblems_ConfirmRequiredNamesTheFlags(t *testing.T) {
+	for _, msg := range []string{
+		"removing object Sales.Order needs confirmation: confirm the removal to go ahead; it leaves no problems behind",
+		"replacing or removing 1 file edited by hand needs confirmation: confirm the overwrite to go ahead; the files are listed after this one",
+		"restoring 2 files needs confirmation: confirm to replace or remove them",
+	} {
+		var b bytes.Buffer
+		writeProblems(&b, []contract.Problem{{Code: core.CodeConfirmRequired, Severity: contract.SeverityError, Message: msg}}, confirmFlags(core.RmIn{}))
+		assert.Equal(t, "error: "+msg+" (--yes)\n", b.String())
+	}
+	var b bytes.Buffer
+	msg := "deleting project Shop removes 3 files: confirm, and type the project's name"
+	writeProblems(&b, []contract.Problem{{Code: core.CodeConfirmRequired, Severity: contract.SeverityError, Message: msg}}, confirmFlags(core.ProjectDeleteIn{}))
+	assert.Equal(t, "error: "+msg+" (--yes --confirm-name NAME)\n", b.String())
+	b.Reset()
+	writeProblems(&b, []contract.Problem{{Code: "model.not_found", Severity: contract.SeverityError, Message: "confirm the removal"}}, "--yes")
+	assert.Equal(t, "error: confirm the removal\n", b.String())
+}
+
+// The terminal prompt says what needs confirming in a few words (core's
+// message up to its first : or ;), then lists what would break, then asks.
+func TestConfirm_ShortFormThenTheListThenAsks(t *testing.T) {
+	var b bytes.Buffer
+	a := &app{stderr: &b}
+	cmd := &cobra.Command{}
+	cmd.SetIn(strings.NewReader("y\n"))
+	err := &contract.Error{Exit: contract.ExitUsage, Problems: []contract.Problem{
+		{Code: core.CodeConfirmRequired, Severity: contract.SeverityError, Message: "removing object Sales.Money needs confirmation: confirm the removal to go ahead; it would leave 1 problem, listed after this one"},
+		{Code: "model.unknown_type", Severity: contract.SeverityError, Message: "OrderLine.price: type Money"},
+	}}
+	assert.True(t, a.confirm(cmd, err))
+	assert.Equal(t, "removing object Sales.Money needs confirmation\nerror: OrderLine.price: type Money\nGo ahead? [y/N] ", b.String())
+}
+
+// project delete needs the name typed as well: the CLI never offers a y/N
+// it would then refuse (project.confirm_name); it says which flags to give.
+func TestConfirm_ProjectDeleteNeverPrompts(t *testing.T) {
+	a := &app{opts: Options{Interactive: true, StderrTerminal: true}}
+	a.cfg.Output = config.OutputText
+	err := &contract.Error{Exit: contract.ExitUsage, Problems: []contract.Problem{{Code: core.CodeConfirmRequired, Severity: contract.SeverityError, Message: "x"}}}
+	assert.True(t, a.canConfirm(err, core.RmIn{}))
+	assert.False(t, a.canConfirm(err, core.ProjectDeleteIn{}))
 }

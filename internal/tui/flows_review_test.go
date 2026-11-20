@@ -311,9 +311,9 @@ func TestLifecycle_GuardFormNamesTheTransition(t *testing.T) {
 
 // A long state name is cut in the middle in its box: both ends show.
 func TestDiagram_LongNamesKeepBothEnds(t *testing.T) {
-	assert.Equal(t, "AwaitingC…firmation", truncMid("AwaitingCustomerConfirmation", 19, "…"))
-	assert.Equal(t, "Short", truncMid("Short", 19, "…"))
-	got := truncMid("待ち待ち待ち待ち待ち待ち", 9, "…")
+	assert.Equal(t, "AwaitingC…firmation", truncMid("AwaitingCustomerConfirmation", 19, "…", 1, 2))
+	assert.Equal(t, "Short", truncMid("Short", 19, "…", 1, 2))
+	got := truncMid("待ち待ち待ち待ち待ち待ち", 9, "…", 1, 2)
 	assert.LessOrEqual(t, width(got), 9)
 	assert.True(t, strings.HasPrefix(got, "待ち") && strings.HasSuffix(got, "ち"), got)
 }

@@ -68,6 +68,6 @@ func TestAssetOpsWithoutAssetsAreUnavailable(t *testing.T) {
 	_, err := DBStatus().Run(context.Background(), Deps{}, EmptyIn{})
 	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
 	assert.Equal(t, "assets.unavailable", contract.ProblemsOf(err)[0].Code)
-	_, err = ModelPull().Run(context.Background(), Deps{}, EmptyIn{})
+	_, err = EmbedPull().Run(context.Background(), Deps{}, EmptyIn{})
 	assert.Equal(t, contract.ExitUnavailable, contract.ExitCode(err))
 }

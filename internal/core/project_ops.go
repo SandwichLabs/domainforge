@@ -7,8 +7,6 @@ import (
 	"io/fs"
 	"slices"
 	"strings"
-	"unicode"
-	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
@@ -47,18 +45,21 @@ func Init() Op[InitIn, InitOut] {
 
 func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 	name := strings.TrimSpace(in.Name)
-	if name == "" {
-		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_name",
-			"the project needs a name", "domainforge init Checkout")
+	initHint := func(field string) string {
+		switch field {
+		case "namespace":
+			return "domainforge init " + quote(name) + " --namespace com.example.checkout"
+		case "version":
+			return "domainforge init " + quote(name) + " --schemaorg-version " + DefaultSchemaorgVersion
+		}
+		return "domainforge init Checkout"
 	}
-	if strings.IndexFunc(name, unicode.IsControl) >= 0 || !utf8.ValidString(name) {
-		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_name",
-			fmt.Sprintf("the project name %q has control characters or line breaks", name), "domainforge init Checkout")
+	var given *string
+	if in.SchemaorgVersion != "" {
+		given = &in.SchemaorgVersion
 	}
-	if v := in.SchemaorgVersion; v != "" && !isVersion(v) {
-		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_version",
-			fmt.Sprintf("%q is not a schema.org release; give digits and dots, like 30.1", v),
-			"domainforge init "+quote(name)+" --schemaorg-version "+DefaultSchemaorgVersion)
+	if err := checkProjectIdentity(&name, nil, given, initHint); err != nil {
+		return Result[InitOut]{}, err
 	}
 	if in.Template != "" && !slices.Contains(Templates(), in.Template) {
 		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_template",
@@ -70,9 +71,8 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 	if ns == "" {
 		k := model.Kebab(name)
 		if k == "" {
-			return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_namespace",
-				fmt.Sprintf("no namespace can be made from the name %q; give one", name),
-				"domainforge init "+quote(name)+" --namespace com.example.project")
+			return Result[InitOut]{}, usage("project.bad_namespace",
+				fmt.Sprintf("no namespace can be made from the name %q; give one", name), initHint("namespace"))
 		}
 		ns = "com.example." + k
 		probs = append(probs, contract.Problem{
@@ -82,10 +82,8 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 			Location: model.ProjectFile,
 		})
 	}
-	if !model.IsNamespace(ns) {
-		return Result[InitOut]{}, contract.Fail(contract.ExitUsage, "init.bad_namespace",
-			fmt.Sprintf("the namespace %q must be reverse-DNS style, like com.example.checkout", ns),
-			"domainforge init "+quote(name)+" --namespace com.example.checkout")
+	if err := checkProjectIdentity(nil, &ns, nil, initHint); err != nil {
+		return Result[InitOut]{}, err
 	}
 	version := in.SchemaorgVersion
 	if version == "" {
@@ -140,7 +138,11 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 // files must hold no project (the callers check).
 func createProject(ctx context.Context, d Deps, files Files, p *model.Project, doc *model.Document, dryRun bool) ([]FileChange, error) {
 	if doc != nil {
-		if _, err := model.ApplyDocument(p, doc); err != nil {
+		res, err := model.ApplyDocument(p, doc)
+		if err != nil {
+			return nil, err
+		}
+		if err := applyEvents(res); err != nil { // as apply refuses them
 			return nil, err
 		}
 	}
@@ -333,8 +335,10 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 		if err != nil {
 			return err
 		}
-		res, err = model.ApplyDocument(p, doc)
-		return err
+		if res, err = model.ApplyDocument(p, doc); err != nil {
+			return err
+		}
+		return applyEvents(res)
 	})
 	if err != nil {
 		return Result[ApplyOut]{}, err

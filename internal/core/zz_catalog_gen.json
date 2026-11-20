@@ -246,10 +246,10 @@
       "output_type": "DBInfo"
     },
     {
-      "name": "model.status",
-      "command": "model status",
-      "usage": "domainforge model status",
-      "tool": "model_status",
+      "name": "embed.status",
+      "command": "embed status",
+      "usage": "domainforge embed status",
+      "tool": "embed_status",
       "summary": "Show the embedding model semantic search uses",
       "read_only": true,
       "destructive": false,
@@ -262,10 +262,10 @@
       "output_type": "ModelInfo"
     },
     {
-      "name": "model.pull",
-      "command": "model pull",
-      "usage": "domainforge model pull",
-      "tool": "model_pull",
+      "name": "embed.pull",
+      "command": "embed pull",
+      "usage": "domainforge embed pull",
+      "tool": "embed_pull",
       "summary": "Download the embedding model for a local embeddings server",
       "read_only": false,
       "destructive": false,
@@ -9098,7 +9098,7 @@
         },
         "path": {
           "type": "string",
-          "description": "where model pull saves the GGUF, for a local server to load"
+          "description": "where embed pull saves the GGUF, for a local server to load"
         },
         "installed": {
           "type": "boolean",

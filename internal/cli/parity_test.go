@@ -142,6 +142,9 @@ func TestParity_ProjectOperations(t *testing.T) {
 	modelYAML, err := os.ReadFile(filepath.Join(exampleDir, "model.yaml"))
 	require.NoError(t, err)
 	const refund = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
+	const lifecycle = "contexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        machines:\n          - name: lifecycle\n            transitions:\n"
+	const newEvent = lifecycle + "              - {from: Paid, to: Refunded, event: RefundIssued}\n"
+	const badEvent = newEvent + "              - {from: Paid, to: Cancelled, event: Customer}\n              - {from: Paid, to: Cancelled, event: \"x y\"}\n"
 	empty := func(t *testing.T) string { return t.TempDir() }
 	missing := func(t *testing.T) string { return filepath.Join(t.TempDir(), "new", "project") }
 	initialised := func(t *testing.T) string {
@@ -176,6 +179,10 @@ func TestParity_ProjectOperations(t *testing.T) {
 			"model_apply", map[string]any{"document": string(modelYAML)}},
 		{"apply dry run", copyExample, nil, []string{"apply", "-f", "-", "--dry-run"}, refund,
 			"model_apply", map[string]any{"document": refund, "dry_run": true}},
+		{"apply bad event", copyExample, nil, []string{"apply", "-f", "-"}, badEvent,
+			"model_apply", map[string]any{"document": badEvent}},
+		{"apply unknown bare event", copyExample, nil, []string{"apply", "-f", "-"}, newEvent,
+			"model_apply", map[string]any{"document": newEvent}},
 		{"apply no document", copyExample, nil, []string{"apply"}, "", "model_apply", map[string]any{"document": ""}},
 		{"apply parse error", copyExample, nil, []string{"apply", "-f", "-"}, "contexts: {}\n",
 			"model_apply", map[string]any{"document": "contexts: {}\n"}},

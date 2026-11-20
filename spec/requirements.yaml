@@ -52,7 +52,7 @@ requirements:
   - id: REQ-010
     title: Browser playground
     status: done
-    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap).
+    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap). It has the Domain, Schema, Generate and Log workspaces; Projects, Flows and Rules are disabled tabs until REQ-033 (draft).
   - id: REQ-011
     title: apply never deletes
     status: done
@@ -183,3 +183,10 @@ requirements:
     title: Playground quick fixes and side-by-side diff
     status: done
     body: 'W6: the problems list''s quick fixes in the playground (the TUI''s quickFixFor and ruleQuickFix: . on a row, each row''s fix hint, palette entries with CLI forms; one write through the gate, or the form, guard editor or command-bar line that fixes it; the element found by identity when . is pressed), Fields'' . (toggle custom), and a side-by-side view of Generate''s diffs (s, old left and new right, from 1100 px, kept per viewer).'
+  - id: REQ-033
+    title: Browser Projects, Flows and Rules workspaces
+    status: draft
+    body: 'The playground''s disabled Projects, Flows and Rules tabs become workspaces that mirror the TUI''s, on the shared session and the same core operations as Domain, Schema and Generate: Projects over the browser''s OPFS projects (list, open, duplicate, delete), Flows with the machine diagram, swimlanes and the simulator, Rules with the rule editor, cases and test runs.'
+    acceptance:
+      - 'Each workspace runs only core operations through the worker, and every edit is one CLI command on the Last: line, replayed natively to the same export.'
+      - The busy, identity and windowing rules and the exit test cover them as they do Domain, Schema and Generate.

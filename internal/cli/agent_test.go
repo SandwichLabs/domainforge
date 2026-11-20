@@ -257,7 +257,7 @@ func TestAgentGuide_ClaimsMatchTheCatalog(t *testing.T) {
 		for _, f := range op.Flags {
 			props[f.Property] = true
 		}
-		if !op.ReadOnly && op.Name != "db.pull" && op.Name != "model.pull" {
+		if !op.ReadOnly && op.Name != "db.pull" && op.Name != "embed.pull" {
 			assert.True(t, props["dry_run"], "the guide says every write but the downloads takes --dry-run; %s does not", op.Command)
 		}
 		if strings.HasSuffix(op.Command, " add") {

@@ -356,7 +356,8 @@ func TestCRUD_ConfirmsOnATerminal(t *testing.T) {
 		_, err := os.Stat(filepath.Join(dir, "contexts", "ordering", "objects", "money.yaml"))
 		assert.Equal(t, tc.removed, os.IsNotExist(err), "%+v", tc)
 		if tc.interactive {
-			assert.Contains(t, r.stderr, "Go ahead with removing object Ordering.Money? [y/N] ")
+			assert.Contains(t, r.stderr, "removing object Ordering.Money needs confirmation")
+			assert.Contains(t, r.stderr, "\nGo ahead? [y/N] ")
 			assert.Equal(t, 1, strings.Count(r.stderr, "OrderLine.price: type Money"), "what would break is shown once")
 		}
 	}

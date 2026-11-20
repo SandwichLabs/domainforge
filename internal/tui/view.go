@@ -808,7 +808,7 @@ func (m *Model) objectOverview(iw int) []string {
 		lines = append(lines, m.kv("Rules", st.text.Render(strings.Join(rs, ", "))))
 	}
 	if d := m.detailFor(); d.object != nil {
-		lines = append(lines, m.kv("File", st.muted.Render(truncMiddle(d.object.File, iw-16, g.ellipsis))))
+		lines = append(lines, m.kv("File", st.muted.Render(truncPath(d.object.File, iw-16, g.ellipsis))))
 	}
 	lines = append(lines, m.kv("Reference", st.link.Render(oneLine(objRef(c, o)))), "")
 	desc := deref(o.Description)

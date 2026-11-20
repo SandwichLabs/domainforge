@@ -101,31 +101,31 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Version, "version", "", "schema.org version to install (default: the manifest's latest)")
 		group(root, "db").AddCommand(cmd)
 	}
-	{ // model.status
+	{ // embed.status
 		var in core.EmptyIn
 		cmd := &cobra.Command{
 			Use:         "status",
 			Short:       "Show the embedding model semantic search uses",
 			Args:        usageArgs(cobra.ExactArgs(0)),
-			Annotations: map[string]string{"operation": "model.status", "read_only": "true"},
+			Annotations: map[string]string{"operation": "embed.status", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return runOp(cmd, a, core.ModelStatus(), in)
+				return runOp(cmd, a, core.EmbedStatus(), in)
 			},
 		}
-		group(root, "model").AddCommand(cmd)
+		group(root, "embed").AddCommand(cmd)
 	}
-	{ // model.pull
+	{ // embed.pull
 		var in core.EmptyIn
 		cmd := &cobra.Command{
 			Use:         "pull",
 			Short:       "Download the embedding model for a local embeddings server",
 			Args:        usageArgs(cobra.ExactArgs(0)),
-			Annotations: map[string]string{"operation": "model.pull", "read_only": "false"},
+			Annotations: map[string]string{"operation": "embed.pull", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				return runOp(cmd, a, core.ModelPull(), in)
+				return runOp(cmd, a, core.EmbedPull(), in)
 			},
 		}
-		group(root, "model").AddCommand(cmd)
+		group(root, "embed").AddCommand(cmd)
 	}
 	{ // init
 		var in core.InitIn

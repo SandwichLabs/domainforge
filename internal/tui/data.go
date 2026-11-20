@@ -24,7 +24,7 @@ import (
 // the project files: writes take it alone, one at a time (two writes never
 // race into model.conflict), and reads of the project share it, so a read
 // never sees a write half committed. Reads of the schema.org database alone
-// (search, show, tree, db and model status) take no lock: a slow search
+// (search, show, tree, db and embed status) take no lock: a slow search
 // never delays a write.
 
 type executor struct{ mu sync.RWMutex }
@@ -52,7 +52,7 @@ func readsProject(op string, in any) bool {
 	case "schema.search":
 		s, _ := in.(core.SchemaSearchIn)
 		return s.For != ""
-	case "schema.show", "schema.tree", "db.status", "model.status":
+	case "schema.show", "schema.tree", "db.status", "embed.status":
 		return false
 	}
 	return true

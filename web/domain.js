@@ -20,8 +20,8 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { openForm as openFormRaw, confirm, panel, anyOpen, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { WIN, IGNORED, frag, uriFrag, cmd, plural, summary, pick, AMBIG, windowStart, done } from "./session.js";
-import { openPalette as palette } from "./palette.js";
+import { WIN, IGNORED, frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, windowStart, done } from "./session.js";
+import { openPalette as palette, BAR_KEY } from "./palette.js";
 import { lifecycleEditor, trKey } from "./lifecycle.js";
 import { cancelChecks, recheckAll, settled as exprSettled, states as exprStates } from "./expr.js";
 
@@ -1603,7 +1603,6 @@ export function createDomain(ctx, P) {
   };
   const RULE_CODES = new Set([QF.typeError, QF.failed, QF.payload]);
   const FIXABLE = new Set(Object.values(QF));
-  const cliOf = (argv) => "domainforge " + ctx.lineOf(argv);
 
   // behaviourOf finds the rule or the transition (a guard) a problem is
   // about, as the TUI's ruleOfProblem: by its URI's fragment when exactly
@@ -1809,7 +1808,7 @@ export function createDomain(ctx, P) {
     ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["space", "Fields: toggle Req"], [".", "Fields: toggle Custom (deliberately unmapped); in the problems list: the quick fix"], ["J K", "Fields: move the field down, up"],
     ["Lifecycle: n", "add a state, a transition or a lifecycle (the row says which)"], ["Lifecycle: enter", "on a state: a transition from it"],
     ["Lifecycle: I T", "mark the state initial, terminal"], ["Lifecycle: c", "edit the transition's guard"], ["Lifecycle: r d", "rename a state or machine; remove a state, transition or machine"],
-    ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], ["g d  g s  g o  g c", "Domain, Schema, Generate, Command"], ["esc", "back to Schema or Generate, when it sent you here"], ["?", "this help"],
+    ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["esc", "back to Schema or Generate, when it sent you here"], ["?", "this help"],
   ];
 
   function openHelp() {
@@ -1826,21 +1825,22 @@ export function createDomain(ctx, P) {
     const r = lcRowNow();
     const t = target();
     const rr = t ? resolve(t) : null;
-    const ref = oneLine((rr && rr.ref) || "");
+    const ref = (rr && rr.ref) || "";
     const kind = r ? r.kind : "";
+    const mref = ((rr && rr.objRef) || "") + "#" + ((r && r.m && r.m.name) || "");
     const newTitle = { "+m": "+ Lifecycle", "+t": "+ Transition", transition: "+ Transition" }[kind] || "+ State";
-    const newCli = kind === "+m" ? "domainforge machine add " + ref + "#lifecycle --field FIELD"
-      : kind === "+t" || kind === "transition" ? "domainforge machine transition add " + oneLine(((rr && rr.objRef) || "") + "#" + ((r && r.m && r.m.name) || "")) + " FROM TO --event EVENT"
-        : "domainforge machine state add " + oneLine(((rr && rr.objRef) || "") + "#" + ((r && r.m && r.m.name) || "")) + " NAME";
+    const newCli = kind === "+m" ? cliOf(cmd(["machine", "add"], [ref + "#lifecycle"], [["--field", "FIELD"]]))
+      : kind === "+t" || kind === "transition" ? cliOf(cmd(["machine", "transition", "add"], [mref, "FROM", "TO"], [["--event", "EVENT"]]))
+        : cliOf(cmd(["machine", "state", "add"], [mref, "NAME"]));
     const on = (k, why) => () => (k.includes(kind) ? "" : why);
     return [
       { id: "lc-new", key: "n", write: true, title: () => newTitle, cli: () => newCli, enabled: () => (r ? "" : "Select an object"), run: () => lcNew() },
-      { id: "lc-from", key: "enter", write: true, palette: true, title: () => "Transition from this state", cli: () => "domainforge machine transition add " + oneLine(((rr && rr.objRef) || "") + "#" + ((r && r.m && r.m.name) || "")) + " " + oneLine((r && r.s && r.s.name) || "FROM") + " TO --event EVENT", enabled: on(["state"], "Select a state"), run: () => lcNew(true) },
-      { id: "lc-initial", key: "I", write: true, title: () => "Initial", cli: () => (kind === "state" ? "domainforge machine state edit " + ref + (r.s.initial ? " --initial=false" : " --initial") : ""), enabled: on(["state"], "Select a state"), run: () => lcMark(true) },
-      { id: "lc-terminal", key: "T", write: true, title: () => "Terminal", cli: () => (kind === "state" ? "domainforge machine state edit " + ref + (r.s.terminal ? " --terminal=false" : " --terminal") : ""), enabled: on(["state"], "Select a state"), run: () => lcMark(false) },
-      { id: "lc-guard", key: "c", write: true, title: () => "Guard", cli: () => (kind === "transition" ? "domainforge machine transition edit " + ref + " --guard EXPR" : ""), enabled: on(["transition"], "Select a transition"), run: lcGuard },
-      { id: "lc-rename", key: "r", write: true, title: () => "Rename", cli: () => (kind === "state" || kind === "machine" ? "domainforge rename " + ref + " NEW --kind " + kind : ""), enabled: on(["state", "machine"], "Select a state or a machine"), run: lcRename },
-      { id: "lc-remove", key: "d", write: true, title: () => "Remove", cli: () => (["state", "transition", "machine"].includes(kind) ? "domainforge rm " + ref + " --kind " + kind + " --yes" : ""), enabled: on(["state", "transition", "machine"], "Select a state, a transition or a machine"), run: lcRemove },
+      { id: "lc-from", key: "enter", write: true, palette: true, title: () => "Transition from this state", cli: () => cliOf(cmd(["machine", "transition", "add"], [mref, (r && r.s && r.s.name) || "FROM", "TO"], [["--event", "EVENT"]])), enabled: on(["state"], "Select a state"), run: () => lcNew(true) },
+      { id: "lc-initial", key: "I", write: true, title: () => "Initial", cli: () => (kind === "state" ? cliOf(cmd(["machine", "state", "edit"], [ref], [[r.s.initial ? "--initial=false" : "--initial"]])) : ""), enabled: on(["state"], "Select a state"), run: () => lcMark(true) },
+      { id: "lc-terminal", key: "T", write: true, title: () => "Terminal", cli: () => (kind === "state" ? cliOf(cmd(["machine", "state", "edit"], [ref], [[r.s.terminal ? "--terminal=false" : "--terminal"]])) : ""), enabled: on(["state"], "Select a state"), run: () => lcMark(false) },
+      { id: "lc-guard", key: "c", write: true, title: () => "Guard", cli: () => (kind === "transition" ? cliOf(cmd(["machine", "transition", "edit"], [ref], [["--guard", "EXPR"]])) : ""), enabled: on(["transition"], "Select a transition"), run: lcGuard },
+      { id: "lc-rename", key: "r", write: true, title: () => "Rename", cli: () => (kind === "state" || kind === "machine" ? cliOf(cmd(["rename"], [ref, "NEW"], [["--kind", kind]])) : ""), enabled: on(["state", "machine"], "Select a state or a machine"), run: lcRename },
+      { id: "lc-remove", key: "d", write: true, title: () => "Remove", cli: () => (["state", "transition", "machine"].includes(kind) ? cliOf(cmd(["rm"], [ref], [["--kind", kind], ["--yes"]])) : ""), enabled: on(["state", "transition", "machine"], "Select a state, a transition or a machine"), run: lcRemove },
     ];
   }
 
@@ -1858,29 +1858,29 @@ export function createDomain(ctx, P) {
     const ref = rt ? rt.ref || "" : "";
     const fieldNow = rt && rt.f ? rt.f : null; // what the toggles send depends on it
     const k = t ? t.kind : "";
-    const kindCmd = { context: "context", object: "object", term: "term", req: "req", field: "object field" }[k] || "";
+    const kindCmd = { context: ["context"], object: ["object"], term: ["term"], req: ["req"], field: ["object", "field"] }[k] || [];
     const listP = S.focus === "main" ? S.last : S.focus;
-    const newCli = inFields() ? "domainforge object field add " + oneLine((resolve(target("object")) || {}).ref || "") + " NAME TYPE"
-      : { contexts: "domainforge context add NAME", objects: "domainforge object add " + oneLine(S.sel.contexts.name || "CTX") + ".NAME --kind KIND", terms: "domainforge term add NAME", reqs: "domainforge req add --title TITLE" }[listP];
+    const newCli = inFields() ? cliOf(cmd(["object", "field", "add"], [(resolve(target("object")) || {}).ref || "CTX.OBJECT", "NAME", "TYPE"]))
+      : { contexts: () => cliOf(cmd(["context", "add"], ["NAME"])), objects: () => cliOf(cmd(["object", "add"], [(S.sel.contexts.name || "CTX") + ".NAME"], [["--kind", "KIND"]])), terms: () => cliOf(cmd(["term", "add"], ["NAME"])), reqs: () => cliOf(cmd(["req", "add"], [], [["--title", "TITLE"]])) }[listP]?.() || "";
     return [
       { id: "new", key: "n", write: true, title: () => (inFields() ? "+ Field" : "+ New"), cli: () => newCli, run: newItem },
-      { id: "edit", key: "e", write: true, title: () => "Edit", cli: () => (k ? "domainforge " + kindCmd + " edit " + oneLine(ref) : ""), enabled: () => (t ? "" : "Select something to edit"), run: editItem },
-      { id: "rename", key: "r", write: true, title: () => "Rename", cli: () => (k && k !== "req" ? "domainforge " + kindCmd + " rename " + oneLine(ref) + " NEW" : ""), enabled: () => (!t ? "Select something to rename" : k === "req" ? "Requirement IDs are fixed" : ""), run: renameItem },
-      { id: "delete", key: "d", write: true, title: () => "Delete", cli: () => (k ? "domainforge " + kindCmd + " rm " + oneLine(ref) + " --yes" : ""), enabled: () => (t ? "" : "Select something to delete"), run: deleteItem },
-      { id: "move", key: "m", write: true, palette: true, title: () => "Move object", cli: () => (k === "object" ? "domainforge object mv " + oneLine(ref) + " CONTEXT" : ""), enabled: () => (k === "object" ? "" : "Select an object"), run: moveObject },
-      { id: "link", key: "L", write: true, palette: true, title: () => "Link requirement", cli: () => "domainforge req link REQ-nnn OBJECT", enabled: () => (k === "object" || k === "req" ? "" : "Select an object or a requirement"), run: linkReq },
-      { id: "required", key: "space", write: true, palette: true, title: () => "Toggle Req", cli: () => "domainforge object field edit " + oneLine(ref) + (fieldNow && fieldNow.required ? " --required=false" : " --required"), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleRequired },
-      { id: "custom", key: ".", write: true, palette: true, title: () => "Toggle Custom", cli: () => (k === "field" ? "domainforge object field edit " + oneLine(ref) + (fieldNow && fieldNow.custom ? " --custom=false" : " --custom") : ""), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleCustom },
-      { id: "up", key: "K", write: true, palette: true, title: () => "Move field up", cli: () => "domainforge object field mv " + oneLine(ref) + " --before FIELD", enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: () => moveField(-1) },
-      { id: "down", key: "J", write: true, palette: true, title: () => "Move field down", cli: () => "domainforge object field mv " + oneLine(ref) + " --after FIELD", enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: () => moveField(1) },
+      { id: "edit", key: "e", write: true, title: () => "Edit", cli: () => (k ? cliOf(cmd([...kindCmd, "edit"], [ref])) : ""), enabled: () => (t ? "" : "Select something to edit"), run: editItem },
+      { id: "rename", key: "r", write: true, title: () => "Rename", cli: () => (k && k !== "req" ? cliOf(cmd([...kindCmd, "rename"], [ref, "NEW"])) : ""), enabled: () => (!t ? "Select something to rename" : k === "req" ? "Requirement IDs are fixed" : ""), run: renameItem },
+      { id: "delete", key: "d", write: true, title: () => "Delete", cli: () => (k ? cliOf(cmd([...kindCmd, "rm"], [ref], [["--yes"]])) : ""), enabled: () => (t ? "" : "Select something to delete"), run: deleteItem },
+      { id: "move", key: "m", write: true, palette: true, title: () => "Move object", cli: () => (k === "object" ? cliOf(cmd(["object", "mv"], [ref, "CONTEXT"])) : ""), enabled: () => (k === "object" ? "" : "Select an object"), run: moveObject },
+      { id: "link", key: "L", write: true, palette: true, title: () => "Link requirement", cli: () => cliOf(cmd(["req", "link"], k === "req" ? [ref, "OBJECT"] : k === "object" ? ["REQ-nnn", ref] : ["REQ-nnn", "OBJECT"])), enabled: () => (k === "object" || k === "req" ? "" : "Select an object or a requirement"), run: linkReq },
+      { id: "required", key: "space", write: true, palette: true, title: () => "Toggle Req", cli: () => cliOf(cmd(["object", "field", "edit"], [k === "field" ? ref : "FIELD"], [[fieldNow && fieldNow.required ? "--required=false" : "--required"]])), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleRequired },
+      { id: "custom", key: ".", write: true, palette: true, title: () => "Toggle Custom", cli: () => (k === "field" ? cliOf(cmd(["object", "field", "edit"], [ref], [[fieldNow && fieldNow.custom ? "--custom=false" : "--custom"]])) : ""), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleCustom },
+      { id: "up", key: "K", write: true, palette: true, title: () => "Move field up", cli: () => cliOf(cmd(["object", "field", "mv"], [k === "field" ? ref : "FIELD"], [["--before", "FIELD"]])), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: () => moveField(-1) },
+      { id: "down", key: "J", write: true, palette: true, title: () => "Move field down", cli: () => cliOf(cmd(["object", "field", "mv"], [k === "field" ? ref : "FIELD"], [["--after", "FIELD"]])), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: () => moveField(1) },
       { id: "undo", key: "u", write: true, title: () => "Undo", cli: () => (stack.undo.length ? undoLine(stack.undo.at(-1), "undo") : "nothing to undo"), enabled: () => (stack.undo.length ? "" : "Nothing to undo"), run: () => undoRedo(false) },
       { id: "redo", key: "U", write: true, title: () => "Redo", cli: () => (stack.redo.length ? undoLine(stack.redo.at(-1), "redo") : "nothing to redo"), enabled: () => (stack.redo.length ? "" : "Nothing to redo"), run: () => undoRedo(true) },
-      { id: "schema", key: "s", palette: true, title: () => "Find schema.org type", cli: () => (k === "object" ? "domainforge schema suggest " + oneLine(ref) : ""), enabled: () => (k === "object" ? "" : "Select an object"), run: findSchema },
+      { id: "schema", key: "s", palette: true, title: () => "Find schema.org type", cli: () => (k === "object" ? cliOf(cmd(["schema", "suggest"], [ref])) : ""), enabled: () => (k === "object" ? "" : "Select an object"), run: findSchema },
       { id: "filter", key: "/", palette: true, title: () => "Filter the list", cli: () => "", run: () => startFilter() },
       { id: "problems", key: "!", palette: true, title: () => "Problems", cli: () => "domainforge validate", run: openProblems },
       { id: "help", key: "?", palette: true, title: () => "Help: keys", cli: () => "", run: openHelp },
-      { id: "command", key: "g c", palette: true, title: () => "Command workspace (output)", cli: () => "", run: () => ctx.switchTo("command") },
-      { id: "bar", key: "", palette: true, title: () => "Focus the command bar", cli: () => "", run: () => ctx.focusBar() },
+      { id: "command", key: "g l", palette: true, title: () => "Log workspace (command output)", cli: () => "", run: () => ctx.switchTo("command") },
+      { id: "bar", key: BAR_KEY, palette: true, title: () => "Focus the command bar", cli: () => "", run: () => ctx.focusBar() },
     ];
   }
 

@@ -600,9 +600,10 @@ event instead.
 - exactly one initial state (`machine.no_initial`, `machine.multiple_initial`: errors);
 - every transition names states of the machine (`machine.unknown_state`:
   error) and an event object (`machine.unknown_event`: error;
-  `machine.not_an_event`: warning; the edit commands refuse both, and a name
-  that is not an identifier or `Context.Event`, before writing:
-  docs/contract.md, Machines, rules, flows);
+  `machine.not_an_event`: warning; the edit commands refuse both, and a
+  name that is not an identifier or `Context.Event`, before writing:
+  docs/contract.md, Machines, rules, flows; `apply` refuses only the
+  malformed name and reports the others: apply and export above);
 - the machine is bound to a field the object has (`machine.unknown_field`:
   error) whose enum matches the states (`machine.state_mismatch`: warning);
 - every state is reachable from the initial one (`machine.unreachable_state`:
@@ -832,6 +833,22 @@ contexts:
   when their parent lists that kind (`machines:`, `states:`,
   `transitions:`, `rules:`, `flows:`, `steps:`) or the document is a whole
   model.
+- **Event names.** Each event name the document writes or changes (a new
+  transition or one whose event changed, a step's `event:`, a new
+  failure's `event:`) must be one a command can write: an identifier or
+  `Context.Event`. Anything else is `machine.bad_event` and refuses the
+  whole apply (exit 2, nothing written, each at its `document:line`);
+  `init --template` and `project duplicate` refuse it the same way. An
+  event that names nothing (an unknown context, a qualified or bare name
+  that names no object) or an object that is not an event is a dangling
+  reference like any other: apply never creates the event (unlike
+  `machine transition add`) and never refuses (unlike the edit commands),
+  it reports `machine.unknown_event` or `machine.not_an_event` with
+  `ok: true`, as `validate` does. The commands write such states (`rm`
+  never rewrites references; `object edit --kind` and `object mv` change
+  what a name means), and states the commands can write round-trip:
+  export then apply reproduces them, into the same project (a no-op) or
+  into an empty one.
 - **Add and update only.** `apply` never deletes. Elements missing from the
   document are kept, so a partial document is a safe patch.
 - **Delete candidates are warnings.** For each element the document leaves
@@ -901,9 +918,11 @@ the project's `meta:`), `glossary.yaml` (`terms: []`) and
   `model.conflict` (exit 5).
 - The directory must exist. A model file already under `contexts/` is
   `model.conflict` too: init does not adopt files it did not write.
-- The name may not contain control characters or line breaks
-  (`init.bad_name`); `--schemaorg-version` is digits and dots
-  (`init.bad_version`).
+- The name may not be empty, contain control characters or line breaks,
+  or be longer than 128 bytes (`project.bad_name`); the namespace is
+  reverse-DNS (`project.bad_namespace`); `--schemaorg-version` is digits
+  and dots (`project.bad_version`). `project edit` and `project duplicate`
+  check the same way with the same codes.
 
 ### Templates
 

@@ -78,9 +78,9 @@ func run(t *testing.T, dir string, args ...string) (int, map[string]any) {
 	t.Setenv("XDG_DATA_HOME", t.TempDir())
 	code := cli.Run(context.Background(), append([]string{"--json", "--project", dir}, args...), &out, &errb, cli.Options{
 		OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
-		Schema: func(cli.Env) core.SchemaDB {
+		Seams: cli.SchemaOnly(func(cli.Env) core.SchemaDB {
 			return schemadb.Unavailable{Message: "none", Hint: "none"}
-		},
+		}),
 	})
 	var env map[string]any
 	require.NoError(t, json.Unmarshal(out.Bytes(), &env), "%s %s", out.String(), errb.String())

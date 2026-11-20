@@ -512,6 +512,44 @@ func eventIn(p *model.Project, c *model.Context, lookup func(*model.Resolution, 
 	return ev, made, nil
 }
 
+// applyEvents refuses the event names an apply document wrote or changed
+// (model.ApplyResult.Events) that no command can write: neither an
+// identifier nor Context.Event (machine.bad_event, exit 2), each at its
+// document line. Everything else CheckEventName refuses (an unknown
+// context or event, an object that is not an event) is a dangling
+// reference like any other here: rm never rewrites references and object
+// edit --kind changes what they name, so the commands write such states,
+// and an export must apply back (states the commands can write
+// round-trip). validate reports them, and the apply goes ahead.
+func applyEvents(res model.ApplyResult) error {
+	var probs []contract.Problem
+	for _, u := range res.Events {
+		if err := checkEventSyntax(strings.TrimSpace(u.Event)); err != nil {
+			for _, pr := range contract.ProblemsOf(err) {
+				pr.Location = u.Location
+				probs = append(probs, pr)
+			}
+		}
+	}
+	if len(probs) > 0 {
+		return &contract.Error{Exit: contract.ExitUsage, Problems: probs}
+	}
+	return nil
+}
+
+// checkEventSyntax is CheckEventName's first rule: an identifier
+// (PaymentReceived) or Context.Event, else machine.bad_event.
+func checkEventSyntax(ev string) error {
+	ctx, name, qualified := strings.Cut(ev, ".")
+	if !qualified {
+		name = ev
+	}
+	if !model.IsIdentifier(name) || (qualified && !model.IsIdentifier(ctx)) {
+		return usage(CodeBadEvent, fmt.Sprintf("%q is not an event name: give an identifier (PaymentReceived) or Context.Event", ev), "")
+	}
+	return nil
+}
+
 // CheckEventName is eventRef's rule over what a front end knows, so the
 // TUI and the playground refuse inline, before sending, with core's
 // message: ev as written (own-context names already bare), the context it
@@ -519,12 +557,12 @@ func eventIn(p *model.Project, c *model.Context, lookup func(*model.Resolution, 
 // resolves to (as the transition reads it) and whether a bare new name
 // would be created. It reports whether the event must be created.
 func CheckEventName(ev, home string, contextExists func(string) bool, kindOf func(string) (string, bool), create bool) (bool, error) {
+	if err := checkEventSyntax(ev); err != nil {
+		return false, err
+	}
 	ctx, name, qualified := strings.Cut(ev, ".")
 	if !qualified {
 		ctx, name = home, ev
-	}
-	if !model.IsIdentifier(name) || (qualified && !model.IsIdentifier(ctx)) {
-		return false, usage(CodeBadEvent, fmt.Sprintf("%q is not an event name: give an identifier (PaymentReceived) or Context.Event", ev), "")
 	}
 	if qualified && !contextExists(ctx) {
 		return false, contract.Fail(contract.ExitInvalid, model.CodeUnknownEvent, fmt.Sprintf("there is no context %s for the event %s", ctx, ev), "domainforge context list")

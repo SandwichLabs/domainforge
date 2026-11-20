@@ -12,6 +12,8 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/cliform"
 )
 
 // hold queues every reply from the worker until release: a write stays in
@@ -397,6 +399,98 @@ func TestBrowser_DomainAccessibility(t *testing.T) {
 		one.do(chromedp.KeyEvent(kb.Tab))
 	}
 	assert.True(t, eval[bool](one, `!!document.activeElement.closest("dialog[open]")`), "Tab stays in the dialog")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+}
+
+// Every CLI form the palette shows is a command line the bar takes
+// (cliform.Split reads it back) naming the element as it is, quoted: a term
+// with a space, one that looks like a flag (C1: they were concatenated).
+func TestBrowser_DomainPaletteLinesParse(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("palette-lines")
+	one.domain()
+	one.do(chromedp.Focus(chromedp.ID("l-terms")))
+	for _, tc := range []struct{ name, edit string }{
+		{"Order Line", "domainforge term edit 'Order Line'"},
+		{"--yes", "domainforge term edit -- --yes"},
+	} {
+		one.keys("n")
+		one.dialog("New term")
+		one.fill(map[string]string{"name": tc.name, "def": "x"})
+		one.closed()
+		require.Equal(t, tc.name, one.state().Ref, one.state().Toast)
+		one.do(chromedp.Focus(chromedp.ID("l-terms")))
+		one.keys(":")
+		one.dialog("Command palette")
+		lines := one.paletteLines()
+		assert.Contains(t, lines, tc.edit)
+		for _, l := range lines {
+			argv := parseLine(t, l)
+			if strings.Contains(l, "term edit") || strings.Contains(l, "term rename") || strings.Contains(l, "term rm") {
+				assert.Contains(t, argv, tc.name, l)
+			}
+		}
+		one.do(chromedp.KeyEvent(kb.Escape))
+		one.closed()
+	}
+}
+
+// paletteLines are the CLI forms the open palette shows, whole.
+func (b tab) paletteLines() []string {
+	b.t.Helper()
+	lines := eval[[]string](b, `[...document.querySelectorAll("dialog[open] #palette-list .cli")].map(e => e.title || e.textContent)`)
+	require.NotEmpty(b.t, lines)
+	return lines
+}
+
+// parseLine reads a palette's CLI form back as the command bar would; a
+// line that is not a command (a note) is nil. No line shows an empty word.
+func parseLine(t *testing.T, l string) []string {
+	t.Helper()
+	if !strings.HasPrefix(l, "domainforge ") {
+		return nil
+	}
+	cmdPart, _, _ := strings.Cut(l, "; ") // "…; schema map … each"
+	argv, err := cliform.Split(strings.TrimPrefix(cmdPart, "domainforge "))
+	require.NoError(t, err, l)
+	assert.NotContains(t, argv, "", "an empty word in %q", l)
+	return argv
+}
+
+// Schema's and Generate's palettes build their CLI forms the same way: a
+// multi-word query is one word, quoted.
+func TestBrowser_SchemaAndGeneratePaletteLinesParse(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("palette-sg")
+	one.schemaWS()
+	one.query("customer order")
+	one.do(chromedp.KeyEvent(kb.Enter))
+	one.settled()
+	one.skeys(":")
+	one.dialog("Command palette")
+	found := false
+	for _, l := range one.paletteLines() {
+		if argv := parseLine(t, l); len(argv) > 2 && argv[0] == "schema" && argv[1] == "search" {
+			assert.Equal(t, "customer order", argv[2], l)
+			found = true
+		}
+	}
+	assert.True(t, found, "the search lines name the query")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+
+	one.generateWS()
+	eval[bool](one, `(() => { document.activeElement && document.activeElement.blur(); return true })()`)
+	one.do(chromedp.KeyEvent(":"))
+	one.dialog("Command palette")
+	for _, l := range one.paletteLines() {
+		parseLine(t, l)
+	}
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
 }

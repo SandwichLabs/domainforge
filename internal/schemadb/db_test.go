@@ -207,7 +207,7 @@ func TestHybridFallsBackToKeyword(t *testing.T) {
 		"no provider":    {Options{}, "search.semantic_disabled"},
 		"model mismatch": {Options{Embedder: fakeEmbedder(embed.Fake{ModelID: "other"})}, "search.semantic_disabled"},
 		"not installed": {Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
-			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", "model not installed", "domainforge model pull")
+			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", "model not installed", "domainforge embed pull")
 		}}, "search.semantic_disabled"},
 	}
 	for name, tc := range cases {
@@ -323,7 +323,7 @@ func TestEmbedderRetriedAfterFailure(t *testing.T) {
 	db := openMini(t, Options{Embedder: func(context.Context, embed.Model) (embed.Embedder, error) {
 		calls++
 		if calls == 1 {
-			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", "not installed", "domainforge model pull")
+			return nil, contract.Fail(contract.ExitUnavailable, "embed.unavailable", "not installed", "domainforge embed pull")
 		}
 		return embed.Fake{}, nil
 	}})

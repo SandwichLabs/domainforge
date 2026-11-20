@@ -302,7 +302,7 @@ func options(req request, inproc *string, opened *[]*store.Browser, stamp *strin
 		Recover:       true,
 		WorkDir:       req.project,
 		Stdin:         strings.NewReader(req.stdin),
-		Schema: func(cli.Env) core.SchemaDB {
+		Seams: cli.SchemaOnly(func(cli.Env) core.SchemaDB {
 			if req.api != "" {
 				return &schemaapi.Client{Base: req.api}
 			}
@@ -310,7 +310,7 @@ func options(req request, inproc *string, opened *[]*store.Browser, stamp *strin
 				Message: "the schema API is not connected",
 				Hint:    "open the playground through domainforge serve",
 			}
-		},
+		}),
 		ReadFile: func(p string) (io.ReadCloser, error) {
 			if s, ok := req.files[p]; ok {
 				return io.NopCloser(strings.NewReader(s)), nil

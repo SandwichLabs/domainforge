@@ -95,7 +95,7 @@ func (p *project) run(args ...string) result {
 	p.t.Helper()
 	schema := p.schema
 	return runWith(p.t, Options{
-		Schema:    func(Env) core.SchemaDB { return schema },
+		Seams:     SchemaOnly(func(Env) core.SchemaDB { return schema }),
 		OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
 		IDs:       p.ids,
 		Stdin:     strings.NewReader(p.stdin),
@@ -522,9 +522,9 @@ func TestProject_SchemaChecksNeverDownload(t *testing.T) {
 		{"object", "field", "add", "Ordering.Customer", "phone", "string", "--schema", "telephone"},
 	} {
 		r := runWith(t, Options{
-			Schema: func(env Env) core.SchemaDB {
+			Seams: SchemaOnly(func(env Env) core.SchemaDB {
 				return assets.New(env.Config, env.Log, assets.Options{Version: "test"}).SchemaDB()
-			},
+			}),
 			OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
 			IDs:       seededIDs(byte(5 + i)), // each write mints its own
 			Stdin:     strings.NewReader("glossary: [{name: Refund}]\n"),
