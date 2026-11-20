@@ -97,6 +97,20 @@ func (b tab) submit() {
 	b.click(`dialog[open] button[type=submit]`)
 }
 
+// escForm presses Escape until the open dialog closes: the first may
+// close an open picker or completion list (at most three).
+func (b tab) escForm() {
+	b.t.Helper()
+	for range 3 {
+		b.do(chromedp.KeyEvent(kb.Escape))
+		b.idle()
+		if !b.dialogOpen() {
+			return
+		}
+	}
+	b.closed()
+}
+
 // submitted submits the open dialog and waits for it to close (saying why
 // when it stays open).
 func (b tab) submitted() {
@@ -156,6 +170,7 @@ func (b tab) lcTo(key string) {
 }
 
 func TestBrowser_LifecycleJourney(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("lifecycle")
@@ -211,8 +226,7 @@ func TestBrowser_LifecycleJourney(t *testing.T) {
 	poll[bool](one, `document.querySelector("dialog[open] [name=guard]").value === "self.to"`, wait)
 	one.exprSettled() // the lex of the text shown has landed
 	assert.Equal(t, "1111311", one.exprs()[0].Roles, "highlighted: identifiers around the dot operator")
-	one.do(chromedp.KeyEvent(kb.Escape))
-	one.closed()
+	one.escForm()
 	one.idle()
 	assert.Equal(t, before, one.files(), "a cancelled guard editor writes nothing")
 
@@ -348,8 +362,7 @@ func TestBrowser_LifecycleJourney(t *testing.T) {
 	one.keys("d")
 	one.dialog("Remove machine Ordering.Customer#lifecycle?")
 	assert.Contains(t, eval[string](one, `document.querySelector("dialog[open]").textContent`), "Removes 2 states, 1 transition with it.")
-	one.do(chromedp.KeyEvent(kb.Escape))
-	one.closed()
+	one.escForm()
 	one.idle()
 
 	// What the workspace did, line by line: the native CLI doing the same

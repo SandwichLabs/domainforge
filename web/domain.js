@@ -20,10 +20,10 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { openForm as openFormRaw, confirm, panel, anyOpen, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { WIN, IGNORED, frag, uriFrag, cmd, plural, summary, pick, AMBIG, windowStart } from "./session.js";
+import { WIN, IGNORED, frag, uriFrag, cmd, plural, summary, pick, AMBIG, windowStart, done } from "./session.js";
 import { openPalette as palette } from "./palette.js";
 import { lifecycleEditor, trKey } from "./lifecycle.js";
-import { cancelChecks, settled as exprSettled, states as exprStates } from "./expr.js";
+import { cancelChecks, recheckAll, settled as exprSettled, states as exprStates } from "./expr.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
 const TITLES = { contexts: "Contexts", objects: "Objects", terms: "Language", reqs: "Requirements" };
@@ -117,6 +117,9 @@ export function createDomain(ctx, P) {
     indexProblems();
     S.details.clear();
     restore();
+    // A ✓/✖ under an open expression field was for the snapshot before:
+    // blanked and checked again.
+    recheckAll();
   }
 
   // Problems by element identity (URI fragment): the worst severity.
@@ -437,7 +440,7 @@ export function createDomain(ctx, P) {
     if (r.refused) return { error: r.refused };
     if (!r.ok) return { problems: r.problems };
     if (select) select(r.data);
-    toast("✓ " + oneLine(summary(r.data)));
+    toast(done(oneLine(summary(r.data)), r.problems));
     render();
     return true;
   }
@@ -990,7 +993,7 @@ export function createDomain(ctx, P) {
   // cursor: each captures its target by identity now and re-resolves it
   // when it fires.
   const LC = lifecycleEditor({
-    bridge, page, doc, openForm, confirm, edit, write, toast, resolve, gone, label, removalLines,
+    bridge, page, doc, openForm, confirm, edit, write, toast, resolve, gone, label, removalLines, shared,
     get recent() { return S.recent; },
     removed: () => focusSelection(),
   });
@@ -1210,7 +1213,7 @@ export function createDomain(ctx, P) {
     if (!n) return gone(t);
     const res = await write(cmd(verb, [n.ref], [["--yes"]]));
     if (res.ok) {
-      toast("✓ Deleted " + oneLine(label(t)));
+      toast(done("Deleted " + oneLine(label(t)), res.problems));
       focusSelection(); // the row that took its place
     }
     else if (!res.refused) toast("Can't delete " + oneLine(label(t)) + ": " + oneLine(problemText(res.problems)));
@@ -1334,7 +1337,7 @@ export function createDomain(ctx, P) {
     if (r.f.identity) return toast(oneLine(r.ref) + " is an identity field, always required: clear Identity (e) to make it optional");
     const on = !r.f.required;
     const res = await write(cmd(["object", "field", "edit"], [r.ref], [[on ? "--required" : "--required=false"]]));
-    if (res.ok) toast("✓ " + oneLine(r.ref) + (on ? " is required" : " is optional"));
+    if (res.ok) toast(done(oneLine(r.ref) + (on ? " is required" : " is optional"), res.problems));
     else if (!res.refused) toast(oneLine(problemText(res.problems)));
     return null;
   }
@@ -1351,7 +1354,7 @@ export function createDomain(ctx, P) {
     const j = i + d;
     if (j < 0 || j >= fs.length) return toast(d < 0 ? "It is the first field" : "It is the last field");
     const res = await write(cmd(["object", "field", "mv"], [r.ref], [[d < 0 ? "--before" : "--after", fs[j].name]]));
-    if (res.ok) toast("✓ Moved " + oneLine(r.ref));
+    if (res.ok) toast(done("Moved " + oneLine(r.ref), res.problems));
     else if (!res.refused) toast(oneLine(problemText(res.problems)));
     return null;
   }

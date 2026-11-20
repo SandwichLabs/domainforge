@@ -59,7 +59,7 @@ export function picker({ what, choices, onChange = () => {} }) {
 
   const typed = () => input.value.trim();
   const filtered = () => {
-    const q = input.value.toLowerCase();
+    const q = input.value.trim().toLowerCase(); // as typed() reads it
     if (!q) return choices;
     return choices.map((c, i) => ({ c, i, sc: fuzzy(q, c) })).filter((x) => x.sc >= 0)
       .sort((a, b) => b.sc - a.sc || a.i - b.i).map((x) => x.c);
@@ -90,14 +90,17 @@ export function picker({ what, choices, onChange = () => {} }) {
 
   const draw = () => {
     const fl = filtered();
-    const rows = fl.slice(0, 50).map((c, i) => {
+    // A window of 50 rows that keeps the chosen one in it.
+    const start = Math.max(0, Math.min(choice - 25, fl.length - 50));
+    const rows = fl.slice(start, start + 50).map((c, j) => {
+      const i = start + j;
       const li = h("li", { role: "option", id: id + "-o" + i, "aria-selected": i === choice ? "true" : "false", class: "row" + (i === choice ? " on" : ""), "data-value": c }, h("span", { class: "grow" }, oneLine(c, 120)));
       li.onmousedown = (ev) => ev.preventDefault(); // the input keeps the focus
       li.onclick = () => { choice = i; draw(); changed(); };
       return li;
     });
     const cr = createRow();
-    if (cr >= 0) {
+    if (cr >= 0 && cr < start + 51) {
       const on = choice === cr;
       const li = h("li", { role: "option", id: id + "-o" + cr, "aria-selected": on ? "true" : "false", class: "row create" + (on ? " on" : ""), "data-create": "true" },
         h("span", { class: "grow" }, "+ create new " + what + " " + oneLine(typed(), 120)));
@@ -129,6 +132,14 @@ export function picker({ what, choices, onChange = () => {} }) {
   input.addEventListener("blur", () => { open = false; draw(); });
   input.addEventListener("keydown", (ev) => {
     if (ev.isComposing || ev.keyCode === 229) return; // an IME is composing: its keys are not ours
+    if (ev.key === "Escape" && !ul.hidden) {
+      // Escape closes the list first, not the dialog.
+      open = false;
+      draw();
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
     if (ev.key !== "ArrowDown" && ev.key !== "ArrowUp") return;
     const n = count();
     open = true;

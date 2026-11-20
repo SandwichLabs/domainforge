@@ -60,6 +60,15 @@ export function summary(data) {
   return what + also;
 }
 
+// done is a successful write's toast: ✓ and what it did, or, when the write
+// introduced problems (the envelope of a write that went ahead carries the
+// problems the change introduced), ⚠ with their count and the first one.
+export function done(text, problems) {
+  const ps = (problems || []).filter((p) => p && (p.severity === "error" || p.severity === "warning"));
+  if (!ps.length) return "✓ " + text;
+  return "⚠ " + text + " — " + plural(ps.length, "problem") + " it introduced: " + oneLine(ps[0].message, 200) + (ps.length > 1 ? " (! lists them)" : "");
+}
+
 // windowStart is the first row of a window of size rows over n rows that
 // keeps cur in view, moving start as little as possible: lists render only
 // that window, so 500 objects (or 3,000 fields) stay bounded.

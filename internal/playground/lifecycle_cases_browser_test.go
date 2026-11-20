@@ -78,6 +78,7 @@ func lcTriggers() []busyTrigger {
 // Every way input reaches the Lifecycle tab while it is busy for each
 // reason is ignored, counted, and has no effect afterwards.
 func TestBrowser_LifecycleBusyMatrix(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	for _, c := range lcCauses() {
 		one := s.tab(t, nil)
@@ -123,6 +124,7 @@ func TestBrowser_LifecycleBusyMatrix(t *testing.T) {
 // follows the identity. An event chosen from the list that no longer
 // exists is refused rather than created.
 func TestBrowser_LifecycleStaleTarget(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("lc-stale")
@@ -140,8 +142,7 @@ func TestBrowser_LifecycleStaleTarget(t *testing.T) {
 	one.submit()
 	assert.Contains(t, one.formError(), "is gone")
 	assert.Contains(t, one.state().Toast, "state Ordering.Order#lifecycle/Shipped is gone")
-	one.do(chromedp.KeyEvent(kb.Escape))
-	one.closed()
+	one.escForm()
 	one.idle()
 	assert.Equal(t, files, one.files(), "nothing written")
 	assert.Equal(t, n, sent(), "nothing sent")
@@ -186,8 +187,7 @@ func TestBrowser_LifecycleStaleTarget(t *testing.T) {
 	one.submit()
 	assert.Contains(t, one.formError(), "event OrderDelivered does not exist")
 	assert.Equal(t, n, sent())
-	one.do(chromedp.KeyEvent(kb.Escape))
-	one.closed()
+	one.escForm()
 	one.idle()
 	assert.NotContains(t, one.rows("objects"), "OrderDelivered")
 }
@@ -196,6 +196,7 @@ func TestBrowser_LifecycleStaleTarget(t *testing.T) {
 // navigates, every verb is refused with the reason, the write buttons are
 // disabled, and nothing opens.
 func TestBrowser_LifecycleReadOnlyTab(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("lc-shared")
@@ -221,6 +222,7 @@ func TestBrowser_LifecycleReadOnlyTab(t *testing.T) {
 // markup, bidi and zero-width characters) is shown as text, escaped, in
 // the rows and in the guard editor.
 func TestBrowser_LifecycleHostileText(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("lc-hostile")
@@ -242,8 +244,7 @@ func TestBrowser_LifecycleHostileText(t *testing.T) {
 	assert.True(t, eval[bool](one, `window.__pwned === undefined`))
 	// A guard over the cap is refused by core, not lexed.
 	assert.Equal(t, "too_large", eval[string](one, `dfPage.send("exprLex", {text: "x".repeat(5000), cursor: 0}).then(r => r.error || "")`))
-	one.do(chromedp.KeyEvent(kb.Escape))
-	one.closed()
+	one.escForm()
 }
 
 // The live check: a burst of typing runs one check; with the replies held,
@@ -251,6 +252,7 @@ func TestBrowser_LifecycleHostileText(t *testing.T) {
 // starting (a write in another tab) cancels the check in flight, which then
 // shows nothing.
 func TestBrowser_LifecycleCheckLatestWins(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("lc-check")
@@ -282,12 +284,12 @@ func TestBrowser_LifecycleCheckLatestWins(t *testing.T) {
 	one.typeIn("guard", "self.total.amount > 1", true)
 	poll[bool](one, `dfPage.domain.exprStates[0].result === "checking…"`, wait)
 	eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: {type: "status", files: "changed"}}); return true })()`)
+	assert.Equal(t, "", one.exprs()[0].Result, "a cancelled check shows nothing")
 	one.release()
 	one.idle()
 	one.exprSettled()
-	assert.Equal(t, "", one.exprs()[0].Result, "a cancelled check shows nothing")
-	one.do(chromedp.KeyEvent(kb.Escape))
-	one.closed()
+	assert.Contains(t, one.exprs()[0].Result, "type-checks", "the reload checks it again")
+	one.escForm()
 }
 
 // Accessibility: the rows are a labelled listbox of 44 px options whose
@@ -295,6 +297,7 @@ func TestBrowser_LifecycleCheckLatestWins(t *testing.T) {
 // light and dark, the guard editor's highlighting included; a phone has
 // no horizontal scroll.
 func TestBrowser_LifecycleAccessibility(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("lc-a11y")
@@ -322,8 +325,7 @@ func TestBrowser_LifecycleAccessibility(t *testing.T) {
 			assert.GreaterOrEqual(t, w.Ratio, 4.5, "%s (form %v): %s", theme, open, w.Where)
 			if open {
 				assert.True(t, eval[bool](one, `[...document.querySelectorAll("dialog[open] input, dialog[open] select")].every(e => e.labels && e.labels.length)`), "labelled")
-				one.do(chromedp.KeyEvent(kb.Escape))
-				one.closed()
+				one.escForm()
 				one.idle()
 			}
 		}
@@ -339,6 +341,7 @@ func TestBrowser_LifecycleAccessibility(t *testing.T) {
 // command act on the row shown; every step undoes back to the original
 // bytes.
 func TestBrowser_LifecycleMachinesAndClicks(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("lc-machines")
@@ -410,6 +413,7 @@ func TestBrowser_LifecycleMachinesAndClicks(t *testing.T) {
 
 // The verbs on a transition row while busy: c, d and n are ignored too.
 func TestBrowser_LifecycleBusyOnTransition(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	causes := lcCauses()
 	for _, c := range []lcCause{causes[3], causes[6]} { // ping, cmdread
@@ -444,6 +448,7 @@ func TestBrowser_LifecycleBusyOnTransition(t *testing.T) {
 // guard. The picker's and the completion's lists are 44 px, labelled
 // options with contrast in both themes.
 func TestBrowser_LifecycleEventRecheckAndLists(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("lc-recheck")
@@ -486,6 +491,5 @@ func TestBrowser_LifecycleEventRecheckAndLists(t *testing.T) {
 			assert.GreaterOrEqual(t, w.Ratio, 4.5, "%s %s: %s", theme, list, w.Where)
 		}
 	}
-	one.do(chromedp.KeyEvent(kb.Escape))
-	one.closed()
+	one.escForm()
 }

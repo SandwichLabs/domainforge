@@ -405,7 +405,14 @@ func line(_ js.Value, argv []js.Value) any {
 // token}, counted in UTF-16 units, or {error} for text over
 // core.MaxCheckExpr units (rule check and the guard flags refuse it
 // anyway). Pure and quick, so the worker answers it outside its queue.
-func exprLex(_ js.Value, argv []js.Value) any {
+func exprLex(_ js.Value, argv []js.Value) (res any) {
+	// A panic here would kill the instance (a js.FuncOf callback): it is an
+	// error result instead.
+	defer func() {
+		if p := recover(); p != nil {
+			res = map[string]any{"error": fmt.Sprintf("internal: %v", p)}
+		}
+	}()
 	if len(argv) == 0 || argv[0].Type() != js.TypeString {
 		return map[string]any{"error": "exprLex needs a string"}
 	}

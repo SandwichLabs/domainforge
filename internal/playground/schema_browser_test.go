@@ -190,6 +190,7 @@ func fakeEmbeddings(t *testing.T) string {
 // arguments on the same database, row for row; a prefix that contradicts
 // the mode is core's conflict, inline.
 func TestBrowser_SchemaSearchModes(t *testing.T) {
+	t.Parallel()
 	s := newSession(t, "DOMAINFORGE_EMBED_URL="+fakeEmbeddings(t))
 	out, code := native(t, s.bin, s.env, s.tmp, "model", "status", "--json")
 	require.Equal(t, 0, code, out)
@@ -312,6 +313,7 @@ func (b tab) actionLines(n int) []string {
 // files writes the same bytes. Undo from Domain and redo from Schema walk
 // the one history.
 func TestBrowser_SchemaMapping(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.newPurchase("mapping")
@@ -432,6 +434,7 @@ func TestBrowser_SchemaMapping(t *testing.T) {
 // with --schema) and esc comes back; Used by lists the objects mapped to
 // the type and opens one in Domain.
 func TestBrowser_SchemaCreateAndUsedBy(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("create")
@@ -481,6 +484,7 @@ func (b tab) inputBurst(q string) {
 // act on a result are ignored, with a notice, while the results are not
 // the current query's.
 func TestBrowser_SchemaLatestWins(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.newPurchase("latest")

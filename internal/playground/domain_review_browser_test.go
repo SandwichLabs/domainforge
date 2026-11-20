@@ -92,6 +92,7 @@ func (b tab) dialogOpen() bool { return eval[bool](b, `!!document.querySelector(
 // element of the checkout example, the object rows and the Overview first
 // (an object without an aggregate used to render "null").
 func TestBrowser_DomainNoNullText(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("nulls")
@@ -143,6 +144,7 @@ func TestBrowser_DomainNoNullText(t *testing.T) {
 // restore tell them apart by name; when even the name does not, the action
 // is refused, naming meta.duplicate_id.
 func TestBrowser_DomainDuplicateIdentity(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("dup")
@@ -196,6 +198,7 @@ func TestBrowser_DomainDuplicateIdentity(t *testing.T) {
 // leaving the Fields grid for a list shows the list's actions, and a jump
 // from the palette lands on the list it names.
 func TestBrowser_DomainFocusIntent(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("intent")
@@ -239,6 +242,7 @@ func TestBrowser_DomainFocusIntent(t *testing.T) {
 // cursor is per object; a press that never comes up does not hold back the
 // filter's render.
 func TestBrowser_DomainFocusAfterWrite(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("after")
@@ -296,6 +300,7 @@ func TestBrowser_DomainFocusAfterWrite(t *testing.T) {
 // composing keys are not the workspace's (the global keys, the palette,
 // the filter).
 func TestBrowser_DomainRepeatAndIME(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("repeat")
@@ -344,6 +349,7 @@ func TestBrowser_DomainRepeatAndIME(t *testing.T) {
 // A click on a row or a toolbar button while a filter has focus lands:
 // the filter's blur does not rebuild the rows under the pointer.
 func TestBrowser_DomainClickFromFilter(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("filterclick")
@@ -376,6 +382,7 @@ func TestBrowser_DomainClickFromFilter(t *testing.T) {
 // drops the newline) and a CRLF description (a textarea makes it LF) are
 // not sent when only another field changed.
 func TestBrowser_DomainUnchangedFields(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("unchanged")
@@ -409,6 +416,7 @@ func TestBrowser_DomainUnchangedFields(t *testing.T) {
 // the chips and the context's Overview render with a generic label and
 // nothing throws.
 func TestBrowser_DomainPrototypeKinds(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("proto")
@@ -441,6 +449,7 @@ func TestBrowser_DomainPrototypeKinds(t *testing.T) {
 // Undo and redo of an edit to a file with a byte order mark put back the
 // exact bytes, the mark included.
 func TestBrowser_DomainUndoBOM(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("bom")
@@ -470,6 +479,7 @@ func TestBrowser_DomainUndoBOM(t *testing.T) {
 // An undo whose file changed behind the workspace's back (no reload yet)
 // hits model.conflict: nothing is written and both stacks are cleared.
 func TestBrowser_DomainUndoConflict(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("conflict")
@@ -492,6 +502,7 @@ func TestBrowser_DomainUndoConflict(t *testing.T) {
 // active descendant is the row under the cursor; space on an identity
 // field writes nothing.
 func TestBrowser_DomainFocusAndGrid(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("focus")
@@ -590,6 +601,7 @@ func TestBrowser_DomainFocusAndGrid(t *testing.T) {
 // are shown escaped, as the CLI and the TUI show them; the g prefix lapses
 // after 1.5 s.
 func TestBrowser_DomainFormatCharsAndG(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("format")
@@ -617,6 +629,7 @@ func TestBrowser_DomainFormatCharsAndG(t *testing.T) {
 // The problems list jumps by fragment first, then a context-qualified
 // name; a bare name that two contexts share goes nowhere.
 func TestBrowser_DomainLocate(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.create("locate")

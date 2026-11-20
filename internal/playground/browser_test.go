@@ -336,6 +336,7 @@ func ok(t *testing.T, e entry) {
 }
 
 func TestBrowser_Journey(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	tmp, home, url, bin, env := s.tmp, s.home, s.url, s.bin, s.env
 	start := time.Now()
@@ -401,7 +402,9 @@ func TestBrowser_Journey(t *testing.T) {
 	// Reload: the project is still in OPFS, and this tab gets its lock back.
 	one.do(chromedp.Reload())
 	one.ready()
-	poll[bool](one, `dfPage.project === "checkout" && dfPage.writable`, wait)
+	// Writable, and the open's own loads done: a Run clicked while the
+	// project still opens is refused (busy), which a loaded machine shows.
+	poll[bool](one, `dfPage.project === "checkout" && dfPage.writable && dfPage.busy === 0 && !dfPage.switching`, wait)
 	shown := one.run("object show Ordering.Order --json")
 	ok(t, shown)
 	assert.Contains(t, shown.Stdout, `"description": "Again."`)
@@ -413,9 +416,10 @@ func TestBrowser_Journey(t *testing.T) {
 	defer cancel2()
 	two := tab{t, ctx2}
 	two.load(url)
-	poll[bool](two, `dfPage.project === "checkout" && !dfPage.writable`, wait)
+	// !writable holds before the lock is decided too, so wait until the
+	// page shows the read-only state (chip visible, notice up).
+	poll[bool](two, `dfPage.project === "checkout" && !dfPage.writable && !document.getElementById("lock-state").hidden && document.getElementById("notice").textContent.includes("another tab")`, wait)
 	assert.Equal(t, "read-only", eval[string](two, `document.getElementById("lock-state").textContent`))
-	assert.Contains(t, eval[string](two, `document.getElementById("notice").textContent`), "another tab")
 	before := eval[string](two, `dfPage.send("files").then(r => JSON.stringify(r.files))`)
 	list := two.run("object list --json")
 	ok(t, list)
@@ -511,6 +515,7 @@ func TestBrowser_Journey(t *testing.T) {
 // project the lock holder removed: it closes it, says so, and the picker
 // no longer lists it.
 func TestBrowser_RemovedInAnotherTab(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.create("gone")
@@ -534,6 +539,7 @@ func TestBrowser_RemovedInAnotherTab(t *testing.T) {
 // too many entries is project.too_large, a directory gone is
 // project.not_found, never everything as not found.
 func TestBrowser_ProjectLoadErrors(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.create("deep")
@@ -567,6 +573,7 @@ func TestBrowser_ProjectLoadErrors(t *testing.T) {
 // project's lock (never by a read-only one), and the files request never
 // lists them; a failed write leaves no file it created.
 func TestBrowser_TempFiles(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.create("sweep")
@@ -637,6 +644,7 @@ func TestBrowser_TempFiles(t *testing.T) {
 // an inline error, and no command carries them; a dead engine answers
 // every request at once and the page offers a reload.
 func TestBrowser_AttachLimitsAndEngineDeath(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.create("limits")
@@ -751,6 +759,7 @@ func hung(t *testing.T) string {
 // 4), one still queued is answered run.cancelled at once and never runs,
 // and an unknown id is a no-op. The Cancel button does the first.
 func TestBrowser_Cancel(t *testing.T) {
+	t.Parallel()
 	s := newSession(t, "DOMAINFORGE_EMBED_URL="+hung(t))
 	one := s.tab(t, nil)
 	got := eval[string](one, `(async () => {

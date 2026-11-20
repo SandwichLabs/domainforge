@@ -35,6 +35,7 @@ func (b tab) generated(name string) {
 // tab writing the project's storage directly) between the dry run and w:
 // the write is refused, nothing is written, and the dry run runs again.
 func TestBrowser_GenerateStaleRunRefused(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("stale")
@@ -68,6 +69,7 @@ func TestBrowser_GenerateStaleRunRefused(t *testing.T) {
 // A generated file edited by hand: the run marks it, and w asks first,
 // listing it; Cancel writes nothing, Overwrite writes with --yes.
 func TestBrowser_GenerateHandEdited(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("edited")
@@ -106,6 +108,7 @@ func TestBrowser_GenerateHandEdited(t *testing.T) {
 // Targets and settings are ordinary writes: one op each, through the
 // gate, on the shared undo stack.
 func TestBrowser_GenerateSettingsAndUndo(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("settings")
@@ -170,6 +173,7 @@ func TestBrowser_GenerateSettingsAndUndo(t *testing.T) {
 // the dry run after a change is held, w, J, K, t and enter on a file are
 // ignored with a notice, and nothing is written.
 func TestBrowser_GenerateRunUpdating(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("updating")
@@ -273,6 +277,7 @@ func genTriggers() []genTrigger {
 // Every way input reaches Generate, while it is busy for each reason, is
 // ignored and counted: no write, no move, no switch; once idle it works.
 func TestBrowser_GenerateBusyMatrix(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	for _, c := range genCauses() {
 		one := s.tab(t, nil)
@@ -321,6 +326,7 @@ func TestBrowser_GenerateBusyMatrix(t *testing.T) {
 // lock): the targets and settings show, the writes are refused, and the
 // workspace says why.
 func TestBrowser_GenerateReadOnlyTab(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("ro")
@@ -347,6 +353,7 @@ func TestBrowser_GenerateReadOnlyTab(t *testing.T) {
 // Domain's Trace tab opens a generated line in Generate's Preview (esc
 // comes back); Lint's finding jumps to its element in Domain.
 func TestBrowser_GenerateJumps(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("jumps")
@@ -394,6 +401,7 @@ func TestBrowser_GenerateJumps(t *testing.T) {
 // Generate and the new dialogs is labelled and at least 44 px, the tabs
 // and the lines say what is selected.
 func TestBrowser_GeneratePhoneAndA11y(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.generated("a11y")

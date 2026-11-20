@@ -253,6 +253,7 @@ func (b tab) selectOutput(path string) {
 }
 
 func TestBrowser_GenerateExit(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	dl := one.downloads()

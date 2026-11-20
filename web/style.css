@@ -232,6 +232,9 @@ dialog .field.check label { margin: 0; }
 dialog .field.check input { width: 22px; height: 22px; accent-color: var(--ink); }
 dialog .hint { font-size: 12px; margin-top: 2px; }
 dialog .actions { display: flex; flex-wrap: wrap; gap: 8px; justify-content: flex-end; }
+/* The form's buttons sit above a pop-up list, so a list never takes their
+   click. */
+dialog .actions { position: relative; z-index: 6; background: var(--surface); }
 .btn.danger { background: var(--error); color: var(--on-error); border-color: var(--ink); }
 dl.help { display: grid; grid-template-columns: max-content 1fr; gap: 6px 16px; padding: 12px; margin: 0; font-size: 13px; }
 dl.help dt { font-family: var(--mono); font-weight: 700; }

@@ -75,7 +75,11 @@ func RuleCheck() Op[RuleCheckIn, RuleCheckOut] {
 			if in.NewEvent && ev != "" {
 				// What the add will do: the event, created with no fields
 				// (in memory only; nothing is written).
-				ensureEvent(p, c, o, model.CanonicalEvent(c, ev))
+				// An event name the add would refuse is refused here too,
+				// with core's message (eventRef: the one rule).
+				if _, _, err := eventRef(p, c, o, ev, true); err != nil {
+					return Result[RuleCheckOut]{}, err
+				}
 			}
 			sc, err := newScope(d, p)
 			if err != nil {

@@ -12,7 +12,7 @@
 // toast, resolve(t), gone(t), label(t), removalLines(data, problems),
 // recent: [] (the events picked this session, latest first)}.
 import { oneLine } from "./dom.js";
-import { cmd } from "./session.js";
+import { cmd, done, frag, pick, AMBIG } from "./session.js";
 import { problemText } from "./forms.js";
 import { picker } from "./picker.js";
 import { exprField, guardScope, docObject } from "./expr.js";
@@ -43,6 +43,19 @@ function eventExists(doc, c, ev) {
   return !!(dot < 0 ? docObject(doc, c, "", ev) : docObject(doc, c, ev.slice(0, dot), ev.slice(dot + 1)));
 }
 
+// capture records elements offered in a form (states, fields) by identity:
+// {id, name, shared}; resolveIn finds one now (pick): its current name, or
+// why not (gone, or a copy shares its identity).
+function capture(xs, shared) {
+  return xs.map((x) => ({ id: frag(x.meta), name: x.name, shared: shared(frag(x.meta)) }));
+}
+function resolveIn(xs, cap, what) {
+  const i = pick(xs || [], cap, (x) => frag(x.meta), (x) => x.name);
+  if (i >= 0) return { name: xs[i].name };
+  if (i === AMBIG) return { error: what + " " + oneLine(cap.name) + " shares its identity with a copy (meta.duplicate_id): nothing was changed" };
+  return { error: what + " " + oneLine(cap.name) + " is gone (removed or changed since the form opened): nothing was changed" };
+}
+
 export function lifecycleEditor(host) {
   const { bridge, page } = host;
 
@@ -61,6 +74,7 @@ export function lifecycleEditor(host) {
     const r = host.resolve(ot);
     if (!r) return host.gone(ot);
     const fields = (r.o.fields || []).map((f) => f.name);
+    const fieldCaps = capture(r.o.fields || [], host.shared);
     if (!fields.length) return host.toast("Add the field that holds the state first: the Fields tab, n");
     const def = fields.find((f) => f === "status" || f === "state") || fields[0];
     const taken = new Set((r.o.machines || []).map((m) => m.name));
@@ -72,7 +86,11 @@ export function lifecycleEditor(host) {
         if (!n) return host.gone(ot);
         const name = v.name.trim();
         if (!name) return { error: "give the machine a name: lifecycle" };
-        return host.edit(cmd(["machine", "add"], [n.ref + "#" + name], [["--field", v.field]]), () => sel.added(name));
+        // The field chosen, by identity: renamed since, its new name; gone,
+        // refused.
+        const f = resolveIn(n.o.fields, fieldCaps[fields.indexOf(v.field)] || { name: v.field }, "field");
+        if (f.error) return { error: f.error };
+        return host.edit(cmd(["machine", "add"], [n.ref + "#" + name], [["--field", f.name]]), () => sel.added(name));
       } });
   }
 
@@ -108,6 +126,7 @@ export function lifecycleEditor(host) {
     const r = host.resolve(mt);
     if (!r) return host.gone(mt);
     const states = (r.m.states || []).map((s) => s.name);
+    const stateCaps = capture(r.m.states || [], host.shared);
     if (!states.length) return host.toast("Add the lifecycle's states first: n on the add-a-state row");
     const initial = ((r.m.states || []).find((s) => s.initial) || {}).name || "";
     if (!from || !states.includes(from)) from = initial || states[0];
@@ -125,10 +144,16 @@ export function lifecycleEditor(host) {
         { name: "to", label: "→ To", type: "select", value: "", options: [["", "(choose the state it enters)"], ...states.map((s) => [s, s])] },
         { name: "on", label: "on (event)", type: "custom", widget: on },
         { name: "guard", label: "if (guard)", type: "custom", widget: guard }],
-      onSubmit: (v) => {
+      onSubmit: async (v) => {
         const n = host.resolve(mt);
         if (!n) return host.gone(mt);
         if (!v.to) return { error: "choose the state it enters (To)" };
+        // From and To as offered, by identity: renamed since, the new
+        // names; gone, refused.
+        const from = resolveIn(n.m.states, stateCaps[states.indexOf(v.from)], "state");
+        if (from.error) return { error: from.error };
+        const to = resolveIn(n.m.states, stateCaps[states.indexOf(v.to)], "state");
+        if (to.error) return { error: to.error };
         const ev = v.on;
         if (!ev) return { error: on.missing() };
         // An event chosen from the list must still exist: core creates any
@@ -139,10 +164,19 @@ export function lifecycleEditor(host) {
         }
         const flags = [["--event", ev]];
         if (v.guard.trim()) flags.push(["--guard", v.guard.trim()]);
-        return host.edit(cmd(["machine", "transition", "add"], [n.ref, v.from, v.to], flags), (data) => {
+        const argv = cmd(["machine", "transition", "add"], [n.ref, from.name, to.name], flags);
+        // A new event follows core's rule (an identifier or Context.Event,
+        // never a non-event or an unknown context): the dry run asks core
+        // before anything is sent, and its message shows inline.
+        if (on.creating()) {
+          const dry = await host.write([...argv, "--dry-run"], { dryRun: true });
+          if (dry.refused) return { error: dry.refused };
+          if (!dry.ok) return { problems: dry.problems };
+        }
+        return host.edit(argv, (data) => {
           // The transition as core named it (an own-context Context.Event
           // is stored bare).
-          let key = v.from + ":" + ev + ":" + v.to;
+          let key = from.name + ":" + ev + ":" + to.name;
           const el = String((data && data.element) || "");
           const i = el.lastIndexOf("/");
           if (i >= 0) key = el.slice(i + 1);
@@ -160,12 +194,13 @@ export function lifecycleEditor(host) {
     if (!r) return host.gone(tt);
     const was = r.tr.guard || "";
     const ev = r.tr.event || "";
+    const liveEvent = () => ((host.resolve(tt) || {}).tr || {}).event || "";
     const g = exprField({ bridge, page, value: was, checkNow: true,
       scope: () => {
         const n = host.resolve(tt);
         return n ? guardScope(host.doc(), n.c, n.o, n.tr.event || "") : null;
       },
-      check: { object: () => (host.resolve(tt) || {}).objRef || "", event: () => ev } });
+      check: { object: () => (host.resolve(tt) || {}).objRef || "", event: liveEvent } });
     return host.openForm({ title: "Guard of " + oneLine(r.ref), submitLabel: "Save", cls: "wide",
       note: "A CEL condition over the fields, self and event (the " + ev + " payload); empty clears it.",
       fields: [{ name: "guard", label: "if (guard)", type: "custom", widget: g }],
@@ -173,6 +208,10 @@ export function lifecycleEditor(host) {
         const n = host.resolve(tt);
         if (!n) return host.gone(tt);
         const text = v.guard.trim();
+        // Changed since the form opened (another tab): refused, showing
+        // the guard now, rather than written over unseen.
+        const now = n.tr.guard || "";
+        if (now !== was) return { error: "The guard changed since the form opened; it is now: " + (now ? oneLine(now, 300) : "(none)") + ". Cancel and edit it again." };
         if (text === initial.guard.trim()) {
           host.toast("The guard is unchanged");
           return true;
@@ -209,7 +248,7 @@ export function lifecycleEditor(host) {
     const flag = initial ? "--initial" : "--terminal";
     const res = await host.write(cmd(["machine", "state", "edit"], [r.ref], [[on ? flag : flag + "=false"]]));
     const what = initial ? "initial" : "terminal";
-    if (res.ok) host.toast("✓ " + oneLine(r.s.name) + (on ? " is " + what : " is no longer " + what));
+    if (res.ok) host.toast(done(oneLine(r.s.name) + (on ? " is " + what : " is no longer " + what), res.problems));
     else if (!res.refused) host.toast(oneLine(problemText(res.problems)));
     return null;
   }
@@ -230,7 +269,7 @@ export function lifecycleEditor(host) {
     if (!n) return host.gone(t);
     const res = await host.write(cmd(["rm"], [n.ref], [["--kind", t.kind], ["--yes"]]));
     if (res.ok) {
-      host.toast("✓ Removed " + oneLine(what));
+      host.toast(done("Removed " + oneLine(what), res.problems));
       host.removed();
     } else if (!res.refused) host.toast("Can't remove " + oneLine(what) + ": " + oneLine(problemText(res.problems)));
     return null;

@@ -134,6 +134,12 @@ export function cancelChecks() {
   for (const f of live) f.cancel();
 }
 
+// recheckAll blanks every open field's result and checks it again: a
+// snapshot reload may have changed what it reads (Domain's loaded hook).
+export function recheckAll() {
+  for (const f of live) f.recheck();
+}
+
 // settled reports whether every open expression field shows the result for
 // what it holds: no pause pending, no check or lex in flight.
 export function settled() {
@@ -153,9 +159,11 @@ let seq = 0;
 // the completion scope now. value is the initial text; checkNow runs the
 // check at once (the guard editor shows the current guard's problem).
 export function exprField({ bridge, page, value = "", scope, check, checkNow = false }) {
+  const max = (page.limits && page.limits.expr) || 4096; // core.MaxCheckExpr (bytes)
   const id = "ex-" + ++seq;
   const input = h("input", { type: "text", id, class: "expr-input", role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": id + "-c", spellcheck: "false", autocomplete: "off" });
   input.value = value;
+  input.maxLength = max; // UTF-16 units; the bytes are checked below
   const mirror = h("pre", { class: "expr-mirror", "aria-hidden": "true" });
   const ul = h("ul", { id: id + "-c", role: "listbox", class: "list palette completions", "aria-label": "Completions" });
   ul.hidden = true;
@@ -218,8 +226,11 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
   };
   // pick puts suggestion i (or, past the list, the word as typed) in
   // place of the path before the cursor.
+  const fresh = () => !!lexed && lexed.text === input.value && lexed.cursor === (input.selectionStart ?? input.value.length);
   const pick = (i) => {
-    if (!lexed) return;
+    // A pick starts only from a lex of exactly what the input holds now
+    // (typing since would replace the wrong word).
+    if (typedTok === null && !fresh()) return;
     if (typedTok === null) typedTok = { start: lexed.token_start, word: lexed.token };
     const word = i >= 0 && i < sugg.length ? sugg[i] : typedTok.word;
     const cur = input.selectionStart ?? input.value.length;
@@ -257,6 +268,14 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
     result.textContent = line;
   };
   const cancel = () => {
+    if (C.timer) {
+      // A pause pending: no check runs for it (shows nothing, like a
+      // cancelled one) until the next edit or a recheck.
+      clearTimeout(C.timer);
+      C.timer = 0;
+      C.cancelled = true;
+      drawResult();
+    }
     if (C.run) {
       bridge.send("cancel", { target: C.run.id });
       C.run = null;
@@ -271,6 +290,11 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
     C.cancelled = false;
     const s = C.seq;
     const text = input.value;
+    if (new TextEncoder().encode(text).length > max) {
+      Object.assign(C, { ranSeq: s, busy: false, valid: false, issues: [], failed: "an expression is at most " + max + " bytes; this one has " + new TextEncoder().encode(text).length });
+      drawResult();
+      return;
+    }
     if (!text.trim()) {
       // No expression: nothing to check, nothing to show.
       Object.assign(C, { ranSeq: s, busy: false, valid: true, issues: [], failed: "" });
@@ -329,7 +353,14 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
     schedule();
   };
 
-  input.addEventListener("input", () => { openList = true; edited(true); });
+  input.addEventListener("input", () => {
+    // The list was for the text before: gone until the lex of this one.
+    sugg = [];
+    suggIdx = -1;
+    openList = true;
+    drawCompletions();
+    edited(true);
+  });
   for (const t of ["scroll", "select"]) input.addEventListener(t, () => { mirror.scrollLeft = input.scrollLeft; });
   input.addEventListener("keyup", (ev) => {
     mirror.scrollLeft = input.scrollLeft;
@@ -340,7 +371,16 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
   input.addEventListener("blur", () => { openList = false; typedTok = null; drawCompletions(); });
   input.addEventListener("keydown", (ev) => {
     if (ev.isComposing || ev.keyCode === 229) return; // an IME is composing: its keys are not ours
-    if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && (sugg.length || typedTok !== null)) {
+    if (ev.key === "Escape" && !ul.hidden) {
+      // Escape closes the list first, not the dialog.
+      openList = false;
+      typedTok = null;
+      drawCompletions();
+      ev.preventDefault();
+      ev.stopPropagation();
+      return;
+    }
+    if ((ev.key === "ArrowDown" || ev.key === "ArrowUp") && (typedTok !== null || (sugg.length && fresh()))) {
       openList = true;
       const n = sugg.length;
       let i = suggIdx;
@@ -354,6 +394,12 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
 
   const api = {
     cancel,
+    // recheck: blank the result and check again (a reload).
+    recheck: () => {
+      C.ranSeq = 0;
+      if (input.value.trim()) schedule();
+      else drawResult();
+    },
     settled: () => !C.timer && !C.busy && lexing === 0 && (!input.value.trim() || current() || C.cancelled),
     state: () => ({ id, text: input.value, seq: C.seq, ranSeq: C.ranSeq, busy: C.busy, valid: C.valid, issues: C.issues, failed: C.failed, runs: C.runs, result: result.textContent, completions: [...sugg], roles: lexed && lexed.text === input.value ? lexed.roles : "" }),
   };

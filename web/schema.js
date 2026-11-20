@@ -26,7 +26,7 @@
 import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { confirm, panel, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
-import { IGNORED, frag, cmd, plural, pick, windowStart } from "./session.js";
+import { IGNORED, frag, cmd, plural, pick, windowStart, done } from "./session.js";
 import { openPalette as palette } from "./palette.js";
 import { glyphOf } from "./domain.js";
 
@@ -424,6 +424,7 @@ export function createSchema(ctx, P) {
   async function runJobs(jobs) {
     let ok = 0;
     const failed = [];
+    const introduced = []; // problems the writes that went ahead introduced
     let stopped = "";
     await P.chain(async () => {
       for (const j of jobs) {
@@ -437,7 +438,10 @@ export function createSchema(ctx, P) {
           stopped = r.refused;
           break;
         }
-        if (r.ok) ok++;
+        if (r.ok) {
+          ok++;
+          introduced.push(...(r.problems || []));
+        }
         else {
           failed.push(j.what + ": " + problemText(r.problems));
           // The fields' maps need the object's: when it fails, the rest
@@ -449,14 +453,14 @@ export function createSchema(ctx, P) {
         }
       }
     });
-    return { ok, failed, stopped, n: jobs.length };
+    return { ok, failed, stopped, n: jobs.length, introduced };
   }
 
   function report(what, out) {
     if (out.stopped === "failed") toast(what + ": " + out.failed[0] + "; stopped, nothing else written");
     else if (out.stopped) toast(what + ": " + out.ok + " of " + out.n + " done, then refused: " + out.stopped);
     else if (out.failed.length) toast(what + ": " + out.ok + " of " + out.n + " done; failed: " + out.failed.join("; "));
-    else toast("✓ " + what + ": " + plural(out.ok, "write"));
+    else toast(done(what + ": " + plural(out.ok, "write"), out.introduced));
   }
 
   // fieldJob maps (term) or unmaps (term "") one field of the for: object,
@@ -544,7 +548,7 @@ export function createSchema(ctx, P) {
       // Boxes checked on the preview stay checked: m maps them next.
       const kept = [...SC.want.values()].filter(Boolean).length;
       SC.tab.type = TYPE_TABS.indexOf("Properties");
-      toast("✓ Mapped " + what + ": the Properties tab maps its fields" + (kept ? "; " + plural(kept, "checked row") + " kept: m maps them" : ""));
+      toast(done("Mapped " + what + ": the Properties tab maps its fields" + (kept ? "; " + plural(kept, "checked row") + " kept: m maps them" : ""), r.problems));
     } else toast("Can't map " + oneLine(what) + ": " + oneLine(problemText(r.problems)));
     render();
   }

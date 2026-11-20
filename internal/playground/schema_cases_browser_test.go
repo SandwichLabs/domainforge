@@ -16,6 +16,7 @@ import (
 // No database on the server: Schema says so with the server's answer and
 // never searches (the playground never downloads one); its keys say why.
 func TestBrowser_SchemaNoDatabase(t *testing.T) {
+	t.Parallel()
 	s := newSession(t, "XDG_DATA_HOME="+t.TempDir())
 	one := s.tab(t, nil)
 	one.create("nodb")
@@ -41,6 +42,7 @@ func TestBrowser_SchemaNoDatabase(t *testing.T) {
 
 // A read-only tab searches (reads), but every mapping is refused up front.
 func TestBrowser_SchemaReadOnlyTab(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.newPurchase("ro")
@@ -72,6 +74,7 @@ func TestBrowser_SchemaReadOnlyTab(t *testing.T) {
 // The for: object follows its identity: a rename shows the new name and
 // the mapping acts on it; once removed, m and a refuse and send nothing.
 func TestBrowser_SchemaForTarget(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.newPurchase("fortarget")
@@ -101,6 +104,7 @@ func TestBrowser_SchemaForTarget(t *testing.T) {
 // and format characters in what the server echoes are text, escaped as
 // the CLI shows them; the page fits a phone; the basics of accessibility.
 func TestBrowser_SchemaHostileAndA11y(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.schemaWS()
@@ -173,6 +177,7 @@ func (b tab) holdMatching(word string) {
 // landed, the new suggest has not), space, m and a say so and change
 // nothing.
 func TestBrowser_SchemaStaleSuggestions(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.mappingView("stalesugg")
@@ -202,6 +207,7 @@ func TestBrowser_SchemaStaleSuggestions(t *testing.T) {
 // A box counts only for the row it was checked on: once the field is
 // renamed and its name reused by a new field, m does not map the new one.
 func TestBrowser_SchemaCheckedRowIdentity(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.mappingView("rowid")
@@ -226,6 +232,7 @@ func TestBrowser_SchemaCheckedRowIdentity(t *testing.T) {
 // esc that goes back where a jump came from is the workspace's key: while
 // busy it is ignored, both ways.
 func TestBrowser_SchemaBusyEscape(t *testing.T) {
+	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.newPurchase("esc") // Schema, from Domain's s: esc goes back
