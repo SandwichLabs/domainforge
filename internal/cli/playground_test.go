@@ -29,7 +29,7 @@ func (p *project) runOpts(mod func(*Options), args ...string) result {
 	p.t.Helper()
 	schema := p.schema
 	o := Options{
-		Schema:    func(Env) core.SchemaDB { return schema },
+		Seams:     SchemaOnly(func(Env) core.SchemaDB { return schema }),
 		OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
 		IDs:       p.ids,
 		Stdin:     strings.NewReader(p.stdin),
@@ -179,7 +179,7 @@ func TestPlayground_BrowserFilesBuildTheExample(t *testing.T) {
 	diskIDs := seededIDs(7)
 	for _, args := range steps {
 		r := runWith(t, Options{
-			Schema:    func(Env) core.SchemaDB { return knownTerms{} },
+			Seams:     SchemaOnly(func(Env) core.SchemaDB { return knownTerms{} }),
 			OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
 			IDs:       diskIDs, ReadFile: readFile, WorkDir: disk,
 		}, args...)
@@ -193,7 +193,7 @@ func TestPlayground_BrowserFilesBuildTheExample(t *testing.T) {
 	ids := seededIDs(7)
 	for i, args := range steps {
 		r := runWith(t, Options{
-			Schema: func(Env) core.SchemaDB { return knownTerms{} },
+			Seams: SchemaOnly(func(Env) core.SchemaDB { return knownTerms{} }),
 			OpenFiles: func(d string) (core.Files, error) {
 				require.Equal(t, dir, d)
 				return store.OpenBrowser(b, d, nil)

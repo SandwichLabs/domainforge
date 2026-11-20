@@ -166,6 +166,12 @@ func TestMCP_ToolCount(t *testing.T) {
 	assert.LessOrEqual(t, len(tools), 22, strings.Join(tools, ", "))
 	assert.Contains(t, tools, "rule_test")
 	assert.Contains(t, tools, "machine_simulate")
+	// The embedding model's tools are embed_*, never model_* (model_* is the
+	// model being designed: model_apply, model_rm, …).
+	assert.Contains(t, tools, "embed_status")
+	assert.Contains(t, tools, "embed_pull")
+	assert.NotContains(t, tools, "model_status")
+	assert.NotContains(t, tools, "model_pull")
 }
 
 // References name every new kind, by name and by meta URI, and rm and

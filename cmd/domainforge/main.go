@@ -22,14 +22,24 @@ import (
 
 func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
-	build := buildinfo.Get()
+	code := cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, options(buildinfo.Get()))
+	stop()
+	os.Exit(code)
+}
+
+// options is the native wiring.
+func options(build buildinfo.Info) cli.Options {
 	manager := func(env cli.Env) *assets.Manager {
 		return assets.New(env.Config, env.Log, assets.Options{Version: build.Version, Progress: env.Progress})
 	}
-	code := cli.Run(ctx, os.Args[1:], os.Stdout, os.Stderr, cli.Options{
-		Build:     build,
-		Schema:    func(env cli.Env) core.SchemaDB { return manager(env).SchemaDB() },
-		Assets:    func(env cli.Env) core.Assets { return manager(env) },
+	return cli.Options{
+		Build: build,
+		// One manager per environment: its lazy database sees the
+		// installs made through it.
+		Seams: func(env cli.Env) (core.SchemaDB, core.Assets) {
+			m := manager(env)
+			return m.SchemaDB(), m
+		},
 		OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
 		MakeDir:   func(dir string) error { return os.MkdirAll(dir, 0o755) },
 		Projects:  func(cli.Env) core.Projects { return projects.Open(config.DataDir(), nil) },
@@ -43,7 +53,5 @@ func main() {
 		StderrTerminal: term.IsTerminal(int(os.Stderr.Fd())),
 		StdoutTerminal: term.IsTerminal(int(os.Stdout.Fd())),
 		Stdin:          os.Stdin,
-	})
-	stop()
-	os.Exit(code)
+	}
 }

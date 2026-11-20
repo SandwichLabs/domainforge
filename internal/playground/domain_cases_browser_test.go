@@ -12,6 +12,8 @@ import (
 	"github.com/chromedp/chromedp/kb"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/cliform"
 )
 
 // hold queues every reply from the worker until release: a write stays in
@@ -399,4 +401,44 @@ func TestBrowser_DomainAccessibility(t *testing.T) {
 	assert.True(t, eval[bool](one, `!!document.activeElement.closest("dialog[open]")`), "Tab stays in the dialog")
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
+}
+
+// Every CLI form the palette shows is a command line the bar takes
+// (cliform.Split reads it back) naming the element as it is, quoted: a term
+// with a space, one that looks like a flag (C1: they were concatenated).
+func TestBrowser_DomainPaletteLinesParse(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("palette-lines")
+	one.domain()
+	one.do(chromedp.Focus(chromedp.ID("l-terms")))
+	for _, tc := range []struct{ name, edit string }{
+		{"Order Line", "domainforge term edit 'Order Line'"},
+		{"--yes", "domainforge term edit -- --yes"},
+	} {
+		one.keys("n")
+		one.dialog("New term")
+		one.fill(map[string]string{"name": tc.name, "def": "x"})
+		one.closed()
+		require.Equal(t, tc.name, one.state().Ref, one.state().Toast)
+		one.do(chromedp.Focus(chromedp.ID("l-terms")))
+		one.keys(":")
+		one.dialog("Command palette")
+		lines := eval[[]string](one, `[...document.querySelectorAll("#palette-list .cli")].map(e => e.title || e.textContent)`)
+		require.NotEmpty(t, lines)
+		assert.Contains(t, lines, tc.edit)
+		for _, l := range lines {
+			if !strings.HasPrefix(l, "domainforge ") {
+				continue
+			}
+			argv, err := cliform.Split(strings.TrimPrefix(l, "domainforge "))
+			require.NoError(t, err, l)
+			if strings.Contains(l, "term edit") || strings.Contains(l, "term rename") || strings.Contains(l, "term rm") {
+				assert.Contains(t, argv, tc.name, l)
+			}
+		}
+		one.do(chromedp.KeyEvent(kb.Escape))
+		one.closed()
+	}
 }

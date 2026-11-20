@@ -10,6 +10,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -85,7 +86,7 @@ func isolate(t *testing.T) {
 
 func run(t *testing.T, schema core.SchemaDB, args ...string) result {
 	t.Helper()
-	return runWith(t, Options{Schema: func(Env) core.SchemaDB { return schema }}, args...)
+	return runWith(t, Options{Seams: SchemaOnly(func(Env) core.SchemaDB { return schema })}, args...)
 }
 
 func runWith(t *testing.T, opts Options, args ...string) result {
@@ -178,5 +179,42 @@ func TestRun_EveryOperationHasACommand(t *testing.T) {
 		require.NoError(t, err, m.Name)
 		assert.Empty(t, rest, m.Name)
 		assert.Equal(t, m.Name, cmd.Annotations["operation"])
+	}
+}
+
+// The text renderer names --yes for every confirm.required problem, keyed
+// on the code alone: core's message text (which names no flag, and differs
+// between removals, generated files, restore and project delete) is never
+// rewritten.
+func TestWriteProblems_ConfirmRequiredNamesTheFlag(t *testing.T) {
+	for _, msg := range []string{
+		"removing object Sales.Order needs confirmation: confirm the removal to go ahead; it leaves no problems behind",
+		"replacing or removing 1 file edited by hand needs confirmation: confirm the overwrite to go ahead; the files are listed after this one",
+		"restoring 2 files needs confirmation: confirm to replace or remove them",
+		"deleting project Shop removes 3 files: confirm, and type the project's name",
+	} {
+		var b bytes.Buffer
+		writeProblems(&b, []contract.Problem{{Code: core.CodeConfirmRequired, Severity: contract.SeverityError, Message: msg}})
+		assert.Equal(t, "error: "+msg+" (--yes)\n", b.String())
+	}
+	var b bytes.Buffer
+	writeProblems(&b, []contract.Problem{{Code: "model.not_found", Severity: contract.SeverityError, Message: "confirm the removal"}})
+	assert.Equal(t, "error: confirm the removal\n", b.String())
+}
+
+// The terminal prompt shows core's message whole, whatever its wording
+// (project delete's has no "needs confirmation"), then asks.
+func TestConfirm_ShowsTheMessageWhole(t *testing.T) {
+	for _, msg := range []string{
+		"removing object Sales.Order needs confirmation: confirm the removal to go ahead; it leaves no problems behind",
+		"deleting project Shop removes 3 files: confirm, and type the project's name",
+	} {
+		var b bytes.Buffer
+		a := &app{stderr: &b}
+		cmd := &cobra.Command{}
+		cmd.SetIn(strings.NewReader("y\n"))
+		err := &contract.Error{Exit: contract.ExitUsage, Problems: []contract.Problem{{Code: core.CodeConfirmRequired, Severity: contract.SeverityError, Message: msg}}}
+		assert.True(t, a.confirm(cmd, err))
+		assert.Equal(t, msg+"\nGo ahead? [y/N] ", b.String())
 	}
 }

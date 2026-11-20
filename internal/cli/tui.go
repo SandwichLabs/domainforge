@@ -55,15 +55,9 @@ func openTUI(a *app, cmd *cobra.Command, workspace string) error {
 	deps := a.deps
 	deps.Log = slog.New(slog.DiscardHandler)
 	quiet := Env{Config: a.cfg, Log: deps.Log, Progress: func(string, ...any) {}}
-	if a.opts.Schema != nil {
-		deps.Schema = a.opts.Schema(quiet)
-		if c, ok := deps.Schema.(io.Closer); ok {
-			defer func() { _ = c.Close() }()
-		}
-	}
-	if a.opts.Assets != nil {
-		deps.Assets = a.opts.Assets(quiet)
-	}
+	var closeSeams func() error
+	deps.Schema, deps.Assets, closeSeams = a.seams(quiet)
+	defer func() { _ = closeSeams() }()
 	err := tui.Run(cmd.Context(), tui.Options{
 		Deps: deps, Theme: a.cfg.TUI.Theme, Glyphs: a.cfg.TUI.Glyphs, Mouse: a.cfg.TUI.Mouse,
 		Workspace: workspace, Dir: a.dir, Git: tui.GitCommand(a.dir), GitRun: tui.GitRunner(a.dir), GitCmd: tui.GitExec(a.dir), ProjectFlag: a.projectFlag(),
@@ -168,18 +162,9 @@ func (a *app) sessionDeps(deps core.Deps, flags map[string]string, dir string) (
 		return deps, func() {}, nil
 	}
 	quiet := Env{Config: cfg, Log: deps.Log, Progress: func(string, ...any) {}}
-	closeSeams := func() {}
-	if a.opts.Schema != nil {
-		db := a.opts.Schema(quiet)
-		deps.Schema = db
-		if c, ok := db.(io.Closer); ok {
-			closeSeams = func() { _ = c.Close() }
-		}
-	}
-	if a.opts.Assets != nil {
-		deps.Assets = a.opts.Assets(quiet)
-	}
-	return deps, closeSeams, nil
+	var closeSeams func() error
+	deps.Schema, deps.Assets, closeSeams = a.seams(quiet)
+	return deps, func() { _ = closeSeams() }, nil
 }
 
 func checkWorkspace(workspace string) error {

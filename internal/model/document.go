@@ -550,6 +550,23 @@ type ApplyResult struct {
 	Updated []string
 	// Problems are warnings: apply.not_in_document and apply.id_in_use.
 	Problems []contract.Problem
+	// Events are the event references the document wrote or changed (a
+	// new transition or one whose event changed, a step's event, a new
+	// failure's), in document order, transitions first; references the
+	// project already had are not listed. The caller checks them with the
+	// edit commands' rule (core: apply refuses a bad one).
+	Events []EventUse
+}
+
+// EventUse is one event reference an apply document wrote, resolved
+// against the document's renames.
+type EventUse struct {
+	Context    *Context
+	Object     *Object     // a transition's object; nil for a flow
+	Transition *Transition // the transition, or nil
+	Flow       *Flow       // the flow of a step or failure, or nil
+	Event      string      // as the model now holds it
+	Location   string      // the document line: model.yaml:12 (Order#lifecycle/...)
 }
 
 // ApplyDocument merges doc into p in memory (docs/project-format.md, apply
@@ -598,7 +615,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 	RewriteStaleNames(q)
 	refreshURIs(q)
 	*p = *q
-	res := ApplyResult{Created: a.created, Updated: []string{}, Problems: AnnotateURIs(p, a.warns)}
+	res := ApplyResult{Created: a.created, Updated: []string{}, Problems: AnnotateURIs(p, a.warns), Events: append(a.events, a.flowEvents...)}
 	for _, key := range a.order {
 		if was, ok := a.initial[key]; ok && ownJSON(key) != was {
 			res.Updated = append(res.Updated, a.before[key].label())
@@ -658,6 +675,8 @@ type applier struct {
 	// stateAlias is, per machine, old state names -> renamed state.
 	stateAlias map[*Machine]map[string]*State
 	pending    []func() // reference updates, run after every element exists
+	events     []EventUse
+	flowEvents []EventUse // recorded by pending, after every transition's
 }
 
 func (a *applier) snapshot() {

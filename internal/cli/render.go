@@ -77,8 +77,8 @@ func (a *app) canConfirm(err error) bool {
 func (a *app) confirm(cmd *cobra.Command, err error) bool {
 	ps := contract.ProblemsOf(err)
 	writeProblems(a.stderr, ps[1:])
-	msg, _, _ := strings.Cut(ps[0].Message, " needs confirmation")
-	_, _ = fmt.Fprintf(a.stderr, "Go ahead with %s? [y/N] ", printable(msg))
+	// Keyed on the code alone: core's wording differs by operation.
+	_, _ = fmt.Fprintf(a.stderr, "%s\nGo ahead? [y/N] ", printable(ps[0].Message))
 	line, _ := bufio.NewReader(cmd.InOrStdin()).ReadString('\n')
 	answer := strings.ToLower(strings.TrimSpace(line))
 	return answer == "y" || answer == "yes"
@@ -146,8 +146,7 @@ func writeProblems(w io.Writer, ps []contract.Problem) {
 	for _, p := range ps {
 		msg := p.Message
 		if p.Code == core.CodeConfirmRequired {
-			msg = strings.Replace(msg, "confirm the removal", "confirm the removal (--yes)", 1)
-			msg = strings.Replace(msg, "confirm the overwrite", "confirm the overwrite (--yes)", 1)
+			msg += " (--yes)" // core's messages name no flag
 		}
 		_, _ = fmt.Fprintf(w, "%s: %s\n", p.Severity, printable(msg))
 		if p.Location != "" {

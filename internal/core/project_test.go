@@ -3,6 +3,7 @@ package core
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -98,4 +99,28 @@ func TestQuote(t *testing.T) {
 	assert.Equal(t, "Checkout", quote("Checkout"))
 	assert.Equal(t, "'My Shop'", quote("My Shop"))
 	assert.Equal(t, `'it'\''s'`, quote("it's"))
+}
+
+// init checks a project's identity like project edit and duplicate do, with
+// the same codes: a name over model.MaxNameLen bytes is refused at once.
+func TestInit_ChecksIdentityLikeProjectEdit(t *testing.T) {
+	long := strings.Repeat("n", model.MaxNameLen+1)
+	for _, tc := range []struct {
+		in   InitIn
+		code string
+	}{
+		{InitIn{Name: ""}, "project.bad_name"},
+		{InitIn{Name: "a\nb"}, "project.bad_name"},
+		{InitIn{Name: long}, "project.bad_name"},
+		{InitIn{Name: "Shop", Namespace: "not a namespace"}, "project.bad_namespace"},
+		{InitIn{Name: "!!!"}, "project.bad_namespace"},
+		{InitIn{Name: "Shop", SchemaorgVersion: "v30"}, "project.bad_version"},
+	} {
+		_, err := Init().Run(context.Background(), Deps{}, tc.in)
+		require.Error(t, err, "%+v", tc.in)
+		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), "%+v", tc.in)
+		assert.Equal(t, tc.code, contract.ProblemsOf(err)[0].Code, "%+v", tc.in)
+	}
+	_, err := ProjectEdit().Run(context.Background(), Deps{}, ProjectEditIn{Name: &long})
+	assert.Equal(t, "project.bad_name", codeOf(err))
 }

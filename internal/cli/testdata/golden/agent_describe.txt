@@ -5,8 +5,8 @@ schema show              schema_show       Describe a schema.org type, property 
 schema tree              schema_tree       Show a schema.org term's ancestors and descendants
 db status                db_status         Show installed schema.org databases
 db pull                  db_pull           Download, verify and install the schema.org database
-model status             model_status      Show the embedding model semantic search uses
-model pull               model_pull        Download the embedding model for a local embeddings server
+embed status             embed_status      Show the embedding model semantic search uses
+embed pull               embed_pull        Download the embedding model for a local embeddings server
 init                     project_init      Create a DomainForge project in the project directory
 validate                 validate          Check the project model and report problems
 export                   model_get         Return the whole model as one document, the shape apply reads

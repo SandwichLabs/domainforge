@@ -514,7 +514,7 @@ func TestSchema_SemanticOffChip(t *testing.T) {
 	h.press("?")
 	help := stripANSI(strings.Join(h.m.helpLines(), "\n"))
 	assert.Contains(t, help, "Semantic search is off")
-	assert.Contains(t, help, "domainforge model status")
+	assert.Contains(t, help, "domainforge embed status")
 }
 
 // o opens the term on schema.org through the opener seam; p includes

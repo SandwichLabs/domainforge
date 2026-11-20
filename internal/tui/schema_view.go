@@ -1096,9 +1096,9 @@ func (m *Model) schemaHelp() []string {
 		for _, l := range wrap(s.semMsg, 80) {
 			lines = append(lines, "     "+st.muted.Render(g.text(l)))
 		}
-		fix := "domainforge model status shows why; set embed.url to an embeddings server"
+		fix := "domainforge embed status shows why; set embed.url to an embeddings server"
 		if s.semHint != "" {
-			fix = s.semHint + "; domainforge model status shows why"
+			fix = s.semHint + "; domainforge embed status shows why"
 		}
 		for _, l := range wrap("fix: "+fix, 80) {
 			lines = append(lines, "     "+st.text.Render(l))

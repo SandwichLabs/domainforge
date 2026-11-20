@@ -192,7 +192,7 @@ func fakeEmbeddings(t *testing.T) string {
 func TestBrowser_SchemaSearchModes(t *testing.T) {
 	t.Parallel()
 	s := newSession(t, "DOMAINFORGE_EMBED_URL="+fakeEmbeddings(t))
-	out, code := native(t, s.bin, s.env, s.tmp, "model", "status", "--json")
+	out, code := native(t, s.bin, s.env, s.tmp, "embed", "status", "--json")
 	require.Equal(t, 0, code, out)
 	require.Contains(t, out, `"check": "ok"`, "the fake embeddings server passes the parity check")
 	one := s.tab(t, nil)

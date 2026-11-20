@@ -1,5 +1,5 @@
 // The playground page: a project picker, the workspaces (Domain, Schema,
-// and Command, whose output is exactly what a terminal shows: stdout, then
+// and Log, whose output is exactly what a terminal shows: stdout, then
 // stderr, then the exit code when it is not 0) and the command bar that
 // runs the real CLI in the worker. Domain and Schema share one session
 // (session.js): the snapshot, the undo stack, the write gate and the busy
@@ -10,6 +10,7 @@ import { createDomain } from "./domain.js";
 import { createSchema } from "./schema.js";
 import { createGenerate } from "./generate.js";
 import { anyOpen } from "./forms.js";
+import { openPalette, BAR_KEY } from "./palette.js";
 import { oneLine } from "./dom.js";
 
 const $ = (id) => document.getElementById(id);
@@ -245,7 +246,7 @@ function switchTo(ws, back = "") {
     else tab.removeAttribute("aria-current");
   }
   $("schema-info").hidden = ws !== "schema";
-  // Toasts go to the workspace on screen; Command keeps the last one.
+  // Toasts go to the workspace on screen; Log keeps the last one.
   if (ws === "domain") session.activate(domain.view);
   else if (ws === "schema") session.activate(schema.view);
   else if (ws === "generate") session.activate(generate.view);
@@ -339,6 +340,7 @@ const generate = createGenerate({
   say,
   store,
   switchTo,
+  focusBar: () => $("cmd").focus(),
   // jump: Trace's source or Lint's finding in Domain; esc there comes back.
   jump: (p) => {
     if (!domain.locate(p)) return false;
@@ -740,7 +742,7 @@ function gDone() {
 // input keeps its keys (the file picker's enter and space open it).
 const NOT_TEXT = new Set(["checkbox"]);
 
-// current is the workspace whose keys apply (null: Command).
+// current is the workspace whose keys apply (null: Log).
 function current() {
   if (page.workspace === "domain") return domain;
   if (page.workspace === "schema") return schema;
@@ -802,8 +804,14 @@ function dispatch(ev) {
     } else if (ev.key === "o") {
       switchTo("generate");
       generate.focus();
-    } else if (ev.key === "c") switchTo("command");
+    } else if (ev.key === "l") switchTo("command");
     else if (ev.key !== "Escape") say("g " + ev.key + ": that workspace arrives in a later slice");
+    return true;
+  }
+  // ; focuses the command bar in every workspace (BAR_KEY; bound nowhere
+  // else, so it never shadows a workspace's key).
+  if (ev.key === BAR_KEY) {
+    $("cmd").focus();
     return true;
   }
   if (ev.key === "g") {
@@ -819,11 +827,27 @@ function dispatch(ev) {
     // esc that the workspace has no use for goes back where a jump came from.
     return ev.key === "Escape" && goBack();
   }
+  // : is the palette everywhere; Log's lists the workspaces and the bar.
   if (ev.key === ":") {
-    $("cmd").focus();
+    logPalette();
     return true;
   }
   return false;
+}
+
+// logPalette is the Log workspace's palette: it has no elements, so its
+// commands are the switches, the command bar and clearing the output.
+function logPalette() {
+  openPalette({
+    entries: [
+      { group: "Commands", text: "Focus the command bar", key: BAR_KEY, cli: "", run: () => $("cmd").focus() },
+      { group: "Commands", text: "Domain workspace", key: "g d", cli: "", run: () => switchTo("domain") },
+      { group: "Commands", text: "Schema workspace", key: "g s", cli: "", run: () => { switchTo("schema"); schema.focus(); } },
+      { group: "Commands", text: "Generate workspace", key: "g o", cli: "", run: () => { switchTo("generate"); generate.focus(); } },
+      { group: "Commands", text: "Clear the output", key: "", cli: "", run: () => $("clear").click() },
+    ],
+    toast: say,
+  });
 }
 
 for (const w of WORKSPACES) {
@@ -899,5 +923,6 @@ if (!window.isSecureContext) {
   if (last && page.projects.includes(last)) await openProject(last);
   if (page.workspace === "domain" && page.project) $("l-contexts").focus();
   else if (page.workspace === "schema") schema.focus();
+  else if (page.workspace === "generate" && page.project) generate.focus();
   else $("cmd").focus();
 })();

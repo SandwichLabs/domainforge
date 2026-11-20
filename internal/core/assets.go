@@ -54,7 +54,7 @@ type ModelInfo struct {
 	Similarity float32 `json:"similarity" jsonschema:"cosine similarity of the server's vector for a stored term to the database's; 0.95 or more passes"`
 	ID         string  `json:"id" jsonschema:"model the active database needs; empty when no database is installed"`
 	Dims       int     `json:"dims" jsonschema:"vector dimensions"`
-	Path       string  `json:"path" jsonschema:"where model pull saves the GGUF, for a local server to load"`
+	Path       string  `json:"path" jsonschema:"where embed pull saves the GGUF, for a local server to load"`
 	Installed  bool    `json:"installed" jsonschema:"the model file is present and verified"`
 	Bytes      int64   `json:"bytes" jsonschema:"model file size, or download size when not installed"`
 }
@@ -123,50 +123,50 @@ func DBPull() Op[DBPullIn, DBInfo] {
 			if err != nil {
 				return Result[DBInfo]{}, fmt.Errorf("db.pull: %w", err)
 			}
-			return Result[DBInfo]{Data: st, Next: []string{"domainforge model pull", `domainforge schema search "customer order"`}}, nil
+			return Result[DBInfo]{Data: st, Next: []string{"domainforge embed pull", `domainforge schema search "customer order"`}}, nil
 		},
 	}
 }
 
-// ModelStatus reports the embedding model and checks the server.
-func ModelStatus() Op[EmptyIn, ModelInfo] {
+// EmbedStatus reports the embedding model and checks the server.
+func EmbedStatus() Op[EmptyIn, ModelInfo] {
 	return Op[EmptyIn, ModelInfo]{
-		Meta: Meta{Name: "model.status", Path: []string{"model", "status"}, Tool: "model_status",
+		Meta: Meta{Name: "embed.status", Path: []string{"embed", "status"}, Tool: "embed_status",
 			Summary: "Show the embedding model semantic search uses", ReadOnly: true},
 		Run: func(ctx context.Context, d Deps, _ EmptyIn) (Result[ModelInfo], error) {
-			if err := needAssets(d, "model.status"); err != nil {
+			if err := needAssets(d, "embed.status"); err != nil {
 				return Result[ModelInfo]{}, err
 			}
 			st, err := d.Assets.ModelStatus(ctx)
 			if err != nil {
-				return Result[ModelInfo]{}, fmt.Errorf("model.status: %w", err)
+				return Result[ModelInfo]{}, fmt.Errorf("embed.status: %w", err)
 			}
 			next := []string{}
 			if st.ID != "" && st.Check != "ok" && !st.Installed {
-				next = append(next, "domainforge model pull")
+				next = append(next, "domainforge embed pull")
 			}
 			return Result[ModelInfo]{Data: st, Next: next}, nil
 		},
 	}
 }
 
-// ModelPull downloads the embedding model for a local server.
-func ModelPull() Op[EmptyIn, ModelInfo] {
+// EmbedPull downloads the embedding model for a local server.
+func EmbedPull() Op[EmptyIn, ModelInfo] {
 	return Op[EmptyIn, ModelInfo]{
-		Meta: Meta{Name: "model.pull", Path: []string{"model", "pull"}, Tool: "model_pull",
+		Meta: Meta{Name: "embed.pull", Path: []string{"embed", "pull"}, Tool: "embed_pull",
 			Summary: "Download the embedding model for a local embeddings server"},
 		Run: func(ctx context.Context, d Deps, _ EmptyIn) (Result[ModelInfo], error) {
-			if err := needAssets(d, "model.pull"); err != nil {
+			if err := needAssets(d, "embed.pull"); err != nil {
 				return Result[ModelInfo]{}, err
 			}
 			st, err := d.Assets.ModelPull(ctx)
 			if err != nil {
-				return Result[ModelInfo]{}, fmt.Errorf("model.pull: %w", err)
+				return Result[ModelInfo]{}, fmt.Errorf("embed.pull: %w", err)
 			}
 			return Result[ModelInfo]{Data: st, Next: []string{
 				fmt.Sprintf("llama-server --embeddings -m %q --port 8080", st.Path),
 				"set embed.url to http://127.0.0.1:8080/v1 (user config or DOMAINFORGE_EMBED_URL)",
-				"domainforge model status",
+				"domainforge embed status",
 			}}, nil
 		},
 	}

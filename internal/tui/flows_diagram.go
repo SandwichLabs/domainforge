@@ -450,7 +450,7 @@ func (l *layout) name(n string) string {
 			lead += " "
 		}
 	}
-	return lead + truncMid(oneLine(n), maxBoxName-ansi.StringWidth(lead), l.g.ellipsis)
+	return lead + truncMid(oneLine(n), maxBoxName-ansi.StringWidth(lead), l.g.ellipsis, 1, 2)
 }
 
 // place gives each column its x and width, and each channel's edges their
@@ -639,26 +639,6 @@ func pick(heavy bool, a, b string) string {
 		return a
 	}
 	return b
-}
-
-// truncMid cuts s to w cells with ell in the middle, keeping its start
-// and its end.
-func truncMid(s string, w int, ell string) string {
-	sw, ew := ansi.StringWidth(s), ansi.StringWidth(ell)
-	if sw <= w {
-		return s
-	}
-	if w <= ew+2 {
-		return truncRight(s, w, ell)
-	}
-	keep := w - ew
-	left := (keep + 1) / 2
-	head := ansi.Truncate(s, left, "")
-	tail := ansi.TruncateLeft(s, sw-(keep-ansi.StringWidth(head)), "")
-	for ansi.StringWidth(head)+ew+ansi.StringWidth(tail) > w && tail != "" {
-		tail = ansi.TruncateLeft(tail, 1, "") // a wide rune at the cut
-	}
-	return head + ell + tail
 }
 
 // truncRight cuts s to w cells, ending in ell when cut.

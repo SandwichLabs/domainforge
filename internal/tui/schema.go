@@ -197,7 +197,7 @@ func (m *Model) schemaFor(ref, query string) tea.Cmd {
 }
 
 // enterSchema runs once, when Schema is first shown: db status says
-// whether a database is installed (it never downloads one); model status
+// whether a database is installed (it never downloads one); embed status
 // whether semantic search works. Without the assets seam the first search
 // tells.
 func (m *Model) enterSchema() tea.Cmd {
@@ -222,7 +222,7 @@ func (m *Model) enterSchema() tea.Cmd {
 		}
 		if s.prefilled != "" && s.query.String() == s.prefilled {
 			// The pre-filled query depends on semantic search being on:
-			// ask first, then search (model status is bounded).
+			// ask first, then search (embed status is bounded).
 			return m.modelStatus(func(m *Model) tea.Cmd {
 				m.reprefill()
 				return m.startSearch()
@@ -232,11 +232,11 @@ func (m *Model) enterSchema() tea.Cmd {
 	})
 }
 
-// modelStatus fills the semantic chip from model status, then runs next.
+// modelStatus fills the semantic chip from embed status, then runs next.
 // Its server check is bounded by searchTimeout.
 func (m *Model) modelStatus(next func(m *Model) tea.Cmd) tea.Cmd {
 	ctx, cancel := context.WithTimeout(m.ctx, searchTimeout)
-	return readOp(m, ctx, core.ModelStatus(), core.EmptyIn{}, func(m *Model, res core.Result[core.ModelInfo], err error, _ string) tea.Cmd {
+	return readOp(m, ctx, core.EmbedStatus(), core.EmptyIn{}, func(m *Model, res core.Result[core.ModelInfo], err error, _ string) tea.Cmd {
 		cancel()
 		s := &m.sch
 		switch {
@@ -244,7 +244,7 @@ func (m *Model) modelStatus(next func(m *Model) tea.Cmd) tea.Cmd {
 		case res.Data.Check == "ok":
 			s.sem = semOn
 		default:
-			s.sem, s.semMsg, s.semHint = semOff, res.Data.Check, "check embed.url; domainforge model status"
+			s.sem, s.semMsg, s.semHint = semOff, res.Data.Check, "check embed.url; domainforge embed status"
 		}
 		if next != nil {
 			return next(m)
@@ -504,7 +504,7 @@ func (m *Model) searchDone(line, key string, res core.Result[core.SchemaSearchOu
 		if errors.Is(err, context.DeadlineExceeded) && s.ranKey == key {
 			// The hybrid pass timed out: the keyword results stand.
 			s.sem, s.semMsg = semOff, fmt.Sprintf("semantic search took over %s; showing keyword results", searchTimeout)
-			s.semHint = "check the embeddings server (domainforge model status)"
+			s.semHint = "check the embeddings server (domainforge embed status)"
 			return nil
 		}
 		ps := contract.ProblemsOf(err)

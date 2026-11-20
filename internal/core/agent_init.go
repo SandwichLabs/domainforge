@@ -325,7 +325,7 @@ const agentGuide = "## DomainForge\n\n" +
 	"- Pass `--json` and branch on `ok`, problem `code`s and the exit code, never on message text.\n" +
 	"- Pass `--no-input`: nothing prompts (it is the default without a terminal).\n" +
 	"- Removals need `--yes`; without it nothing is removed and the error lists what would break.\n" +
-	"- Every write except the downloads (`db pull`, `model pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.\n" +
+	"- Every write except the downloads (`db pull`, `embed pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.\n" +
 	"- Adds take `--if-not-exists`, so retries are safe.\n" +
 	"- Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate`, `generate`, `trace` and more.\n"
 

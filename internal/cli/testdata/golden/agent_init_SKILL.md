@@ -114,7 +114,7 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 - Pass `--json` and branch on `ok`, problem `code`s and the exit code, never on message text.
 - Pass `--no-input`: nothing prompts (it is the default without a terminal).
 - Removals need `--yes`; without it nothing is removed and the error lists what would break.
-- Every write except the downloads (`db pull`, `model pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.
+- Every write except the downloads (`db pull`, `embed pull`) takes `--dry-run`, which returns the same result (with unified diffs for model files) and writes nothing.
 - Adds take `--if-not-exists`, so retries are safe.
 - Over MCP (`domainforge mcp`) the model operations are tools: `model_get`, `model_apply`, `validate`, `schema_search`, `model_rm`, `model_rename`, `rule_test`, `machine_simulate`, `generate`, `trace` and more.
 <!-- domainforge:end -->

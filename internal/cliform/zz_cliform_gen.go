@@ -49,18 +49,18 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.DBPullIn, not %T", op, in)
 		}
 		return argsDBPull(v), nil
-	case "model.status":
+	case "embed.status":
 		v, ok := in.(core.EmptyIn)
 		if !ok {
 			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
 		}
-		return argsModelStatus(v), nil
-	case "model.pull":
+		return argsEmbedStatus(v), nil
+	case "embed.pull":
 		v, ok := in.(core.EmptyIn)
 		if !ok {
 			return nil, fmt.Errorf("operation %s takes core.EmptyIn, not %T", op, in)
 		}
-		return argsModelPull(v), nil
+		return argsEmbedPull(v), nil
 	case "init":
 		v, ok := in.(core.InitIn)
 		if !ok {
@@ -720,15 +720,15 @@ func argsDBPull(in core.DBPullIn) []string {
 	return b.done()
 }
 
-// argsModelStatus renders a model.status input.
-func argsModelStatus(in core.EmptyIn) []string {
-	b := builder{path: []string{"model", "status"}}
+// argsEmbedStatus renders a embed.status input.
+func argsEmbedStatus(in core.EmptyIn) []string {
+	b := builder{path: []string{"embed", "status"}}
 	return b.done()
 }
 
-// argsModelPull renders a model.pull input.
-func argsModelPull(in core.EmptyIn) []string {
-	b := builder{path: []string{"model", "pull"}}
+// argsEmbedPull renders a embed.pull input.
+func argsEmbedPull(in core.EmptyIn) []string {
+	b := builder{path: []string{"embed", "pull"}}
 	return b.done()
 }
 

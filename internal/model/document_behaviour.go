@@ -543,6 +543,10 @@ func (a *applier) transitions(c *Context, o *Object, m *Machine, dm *DocMachine)
 			a.created = append(a.created, label)
 		}
 		seen[t] = true
+		if on != "" && (a.made[t] || t.Event != on) {
+			a.events = append(a.events, EventUse{Context: c, Object: o, Transition: t, Event: on,
+				Location: a.docLoc(dt.line, MachineRef(o, m)+"/"+key)})
+		}
 		t.From, t.To, t.Event = from, to, on
 		setStr(&t.Command, dt.Command)
 		setStr(&t.Guard, dt.Guard)
@@ -665,29 +669,7 @@ func (a *applier) steps(c *Context, f *Flow, df *DocFlow) {
 		seen[s] = true
 		setStr(&s.Actor, ds.Actor)
 		setStr(&s.Policy, ds.Policy)
-		ref := func(dst *string, v *string) {
-			if v != nil {
-				name := *v
-				a.pending = append(a.pending, func() {
-					*dst = name
-					if name != "" {
-						*dst = a.objectRef(c, name)
-					}
-				})
-			}
-		}
-		ref(&s.Aggregate, ds.Aggregate)
-		ref(&s.Event, ds.Event)
-		if ds.Failures != nil {
-			s.Failures = nil
-			for _, dfl := range ds.Failures {
-				fl := &Failure{When: dfl.When, Event: dfl.Event, Compensation: dfl.Compensation}
-				s.Failures = append(s.Failures, fl)
-				if fl.Event != "" {
-					a.pending = append(a.pending, func() { fl.Event = a.objectRef(c, fl.Event) })
-				}
-			}
-		}
+		a.stepRefs(c, f, s, ds)
 	}
 	if df.Steps == nil && !a.whole {
 		return
@@ -696,6 +678,54 @@ func (a *applier) steps(c *Context, f *Flow, df *DocFlow) {
 		if !seen[s] {
 			ref := fref + "/" + s.Command
 			a.missing(stepLoc(c, f, s), "step "+ref, StepURI(a.p, c, f, s), "domainforge rm "+quoteArg("flow:"+ref))
+		}
+	}
+}
+
+// stepRefs sets the references a document step writes (aggregate, event,
+// failures), resolved after every element exists, and records the events
+// it wrote or changed for the caller's check (ApplyResult.Events).
+func (a *applier) stepRefs(c *Context, f *Flow, s *Step, ds *DocStep) {
+	ref := func(dst *string, v *string) {
+		if v != nil {
+			name := *v
+			a.pending = append(a.pending, func() {
+				*dst = name
+				if name != "" {
+					*dst = a.objectRef(c, name)
+				}
+			})
+		}
+	}
+	ref(&s.Aggregate, ds.Aggregate)
+	ref(&s.Event, ds.Event)
+	elem := f.Name + "/" + ds.Command
+	if ds.Event != nil && *ds.Event != "" {
+		old, line := s.Event, ds.line
+		a.pending = append(a.pending, func() {
+			if s.Event != old || a.made[s] {
+				a.flowEvents = append(a.flowEvents, EventUse{Context: c, Flow: f, Event: s.Event, Location: a.docLoc(line, elem)})
+			}
+		})
+	}
+	if ds.Failures != nil {
+		had := map[[2]string]bool{}
+		for _, fl := range s.Failures {
+			had[[2]string{fl.When, fl.Event}] = true
+		}
+		s.Failures = nil
+		for _, dfl := range ds.Failures {
+			fl := &Failure{When: dfl.When, Event: dfl.Event, Compensation: dfl.Compensation}
+			s.Failures = append(s.Failures, fl)
+			if fl.Event != "" {
+				line := ds.line
+				a.pending = append(a.pending, func() {
+					fl.Event = a.objectRef(c, fl.Event)
+					if !had[[2]string{fl.When, fl.Event}] {
+						a.flowEvents = append(a.flowEvents, EventUse{Context: c, Flow: f, Event: fl.Event, Location: a.docLoc(line, elem)})
+					}
+				})
+			}
 		}
 	}
 }

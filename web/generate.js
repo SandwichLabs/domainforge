@@ -23,7 +23,7 @@ import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
 import { confirm, openForm, panel, problemText } from "./forms.js";
 import { line as undoLine } from "./undo.js";
 import { IGNORED, WIN, cmd, plural, windowStart, done as doneText } from "./session.js";
-import { openPalette as palette } from "./palette.js";
+import { openPalette as palette, BAR_KEY } from "./palette.js";
 
 const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings"];
 // SIDE_MIN is the workspace width side by side needs (the TUI's 140
@@ -1137,7 +1137,7 @@ export function createGenerate(ctx, P) {
     ["[ ]", "previous, next tab: Preview, Diff, Trace, Lint, Settings"], ["x", "dry run the focused target"], ["X", "dry run every enabled target"], ["w", "write the files the dry run shows"],
     ["space", "Targets: enable or disable the target"], ["t", "trace the line under the cursor"], ["J K", "next, previous hunk"], ["s", "Diff: side by side or unified (side by side from " + SIDE_MIN + " px)"],
     ["Settings", "enter edits, space flips, x unsets"], ["u U", "undo, redo (targets and settings; generated files are not undone)"],
-    ["c", "commit: not in the browser (no git)"], ["!", "the Lint tab"], [":", "command palette"], ["g d  g s  g o  g c", "Domain, Schema, Generate, Command"], ["?", "this help"],
+    ["c", "commit: not in the browser (no git)"], ["!", "the Lint tab"], [":", "command palette"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["?", "this help"],
   ];
 
   function openHelp() {
@@ -1168,7 +1168,8 @@ export function createGenerate(ctx, P) {
       ...TABS.map((name, i) => ({ id: "tab-" + i, key: "", title: () => "Show " + name, cli: () => "", run: () => { G.tab = i; focusPanel("main"); } })),
       { id: "help", key: "?", title: () => "Help: keys", cli: () => "", run: openHelp },
       { id: "domain", key: "g d", title: () => "Domain workspace", cli: () => "", run: () => ctx.switchTo("domain") },
-      { id: "command", key: "g c", title: () => "Command workspace (output)", cli: () => "", run: () => ctx.switchTo("command") },
+      { id: "command", key: "g l", title: () => "Log workspace (command output)", cli: () => "", run: () => ctx.switchTo("command") },
+      { id: "bar", key: BAR_KEY, title: () => "Focus the command bar", cli: () => "", run: () => ctx.focusBar() },
     ];
   }
 

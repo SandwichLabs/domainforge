@@ -600,9 +600,10 @@ event instead.
 - exactly one initial state (`machine.no_initial`, `machine.multiple_initial`: errors);
 - every transition names states of the machine (`machine.unknown_state`:
   error) and an event object (`machine.unknown_event`: error;
-  `machine.not_an_event`: warning; the edit commands refuse both, and a name
-  that is not an identifier or `Context.Event`, before writing:
-  docs/contract.md, Machines, rules, flows);
+  `machine.not_an_event`: warning; the edit commands and `apply` refuse
+  both, and a name that is not an identifier or `Context.Event`, before
+  writing: docs/contract.md, Machines, rules, flows, and apply and export
+  above; `validate` reports hand-written files);
 - the machine is bound to a field the object has (`machine.unknown_field`:
   error) whose enum matches the states (`machine.state_mismatch`: warning);
 - every state is reachable from the initial one (`machine.unreachable_state`:
@@ -832,6 +833,29 @@ contexts:
   when their parent lists that kind (`machines:`, `states:`,
   `transitions:`, `rules:`, `flows:`, `steps:`) or the document is a whole
   model.
+- **Events follow the edit commands' rule, with one difference.** Each
+  event the document writes or changes (a new transition or one whose
+  event changed, a step's `event:`, a new failure's `event:`), read after
+  the document's renames and against every object it defines, is checked
+  as `machine transition add` and `flow step add` check theirs: a name that
+  is neither an identifier nor `Context.Event` is `machine.bad_event`; a
+  context that does not exist or a qualified name that names nothing is
+  `machine.unknown_event`; an object that is not an event is
+  `machine.not_an_event`. Any of these refuses the whole apply (nothing is
+  written; each is reported at its `document:line`; exit 2 when one is
+  `machine.bad_event`, else 1). The difference: a bare name that names
+  nothing is neither created (as `machine transition add` would) nor
+  refused (as `flow step add` would), for transitions and flows alike;
+  `validate` reports it (`machine.unknown_event`). `rm` never rewrites
+  references, so the edit commands leave such names behind, and an export
+  of that project must apply back, into itself or into an empty project.
+  A transition with no event, and every reference the document does not
+  write or change, are left to `validate` too, so export then apply into
+  the same project is always a no-op. One state the edit commands can
+  reach does not apply into an empty project: `object edit --kind` on an
+  event a transition uses leaves `machine.not_an_event` (a warning), and
+  into an empty project every transition is new, so apply refuses it
+  there until the reference or the kind is fixed.
 - **Add and update only.** `apply` never deletes. Elements missing from the
   document are kept, so a partial document is a safe patch.
 - **Delete candidates are warnings.** For each element the document leaves
@@ -901,9 +925,11 @@ the project's `meta:`), `glossary.yaml` (`terms: []`) and
   `model.conflict` (exit 5).
 - The directory must exist. A model file already under `contexts/` is
   `model.conflict` too: init does not adopt files it did not write.
-- The name may not contain control characters or line breaks
-  (`init.bad_name`); `--schemaorg-version` is digits and dots
-  (`init.bad_version`).
+- The name may not be empty, contain control characters or line breaks,
+  or be longer than 128 bytes (`project.bad_name`); the namespace is
+  reverse-DNS (`project.bad_namespace`); `--schemaorg-version` is digits
+  and dots (`project.bad_version`). `project edit` and `project duplicate`
+  check the same way with the same codes.
 
 ### Templates
 

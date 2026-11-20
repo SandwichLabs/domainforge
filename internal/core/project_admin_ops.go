@@ -352,20 +352,21 @@ func runProjectEdit(ctx context.Context, d Deps, in ProjectEditIn) (Result[EditO
 	if in.Name == nil && in.Namespace == nil && in.SchemaorgVersion == nil {
 		return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of name, namespace and schemaorg_version", "")
 	}
+	var name *string
 	if in.Name != nil {
-		if err := checkProjectName(strings.TrimSpace(*in.Name), "domainforge project edit --name Checkout"); err != nil {
-			return Result[EditOut]{}, err
+		n := strings.TrimSpace(*in.Name)
+		name = &n
+	}
+	if err := checkProjectIdentity(name, in.Namespace, in.SchemaorgVersion, func(field string) string {
+		switch field {
+		case "namespace":
+			return "domainforge project edit --namespace com.example.checkout"
+		case "version":
+			return "domainforge project edit --schemaorg-version " + DefaultSchemaorgVersion
 		}
-	}
-	if in.Namespace != nil && !model.IsNamespace(*in.Namespace) {
-		return Result[EditOut]{}, usage("project.bad_namespace",
-			fmt.Sprintf("the namespace %q must be reverse-DNS style, like com.example.checkout", *in.Namespace),
-			"domainforge project edit --namespace com.example.checkout")
-	}
-	if in.SchemaorgVersion != nil && !isVersion(*in.SchemaorgVersion) {
-		return Result[EditOut]{}, usage("project.bad_version",
-			fmt.Sprintf("%q is not a schema.org release; give digits and dots, like 30.1", *in.SchemaorgVersion),
-			"domainforge project edit --schemaorg-version "+DefaultSchemaorgVersion)
+		return "domainforge project edit --name Checkout"
+	}); err != nil {
+		return Result[EditOut]{}, err
 	}
 	e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 		if in.Name != nil {
@@ -394,16 +395,32 @@ func runProjectEdit(ctx context.Context, d Deps, in ProjectEditIn) (Result[EditO
 	return res, nil
 }
 
-// checkProjectName refuses an empty name or one with control characters.
-func checkProjectName(name, hint string) error {
-	if name == "" {
-		return usage("init.bad_name", "the project needs a name", hint)
+// checkProjectIdentity checks the parts of a project's identity that are
+// given (nil skips one) for init, project edit and project duplicate, so
+// they refuse alike: a name that is empty, has control characters or line
+// breaks, or is longer than model.MaxNameLen bytes is project.bad_name; a
+// namespace that is not reverse-DNS project.bad_namespace; a schema.org
+// release that is not digits and dots project.bad_version (all exit 2).
+// hint gives the hint for "name", "namespace" or "version".
+func checkProjectIdentity(name, namespace, version *string, hint func(field string) string) error {
+	if name != nil {
+		n := *name
+		switch {
+		case n == "":
+			return usage("project.bad_name", "the project needs a name", hint("name"))
+		case strings.IndexFunc(n, func(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) }) >= 0 || !utf8.ValidString(n):
+			return usage("project.bad_name", fmt.Sprintf("the project name %q has control characters or line breaks", n), hint("name"))
+		case len(n) > model.MaxNameLen:
+			return usage("project.bad_name", fmt.Sprintf("the project name is longer than %d bytes", model.MaxNameLen), hint("name"))
+		}
 	}
-	if strings.IndexFunc(name, func(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) }) >= 0 || !utf8.ValidString(name) {
-		return usage("init.bad_name", fmt.Sprintf("the project name %q has control characters or line breaks", name), hint)
+	if namespace != nil && !model.IsNamespace(*namespace) {
+		return usage("project.bad_namespace",
+			fmt.Sprintf("the namespace %q must be reverse-DNS style, like com.example.checkout", *namespace), hint("namespace"))
 	}
-	if len(name) > model.MaxNameLen {
-		return usage("init.bad_name", fmt.Sprintf("the project name is longer than %d bytes", model.MaxNameLen), hint)
+	if version != nil && !isVersion(*version) {
+		return usage("project.bad_version",
+			fmt.Sprintf("%q is not a schema.org release; give digits and dots, like 30.1", *version), hint("version"))
 	}
 	return nil
 }
@@ -457,16 +474,16 @@ func runProjectDuplicate(ctx context.Context, d Deps, in ProjectDuplicateIn) (Re
 		name = src.Name + " Copy"
 	}
 	hint := "domainforge project duplicate " + quote(in.Source) + " " + quote(in.Dest) + " --name Copy"
-	if err := checkProjectName(name, hint); err != nil {
+	var given *string
+	if in.Namespace != "" {
+		given = &in.Namespace
+	}
+	if err := checkProjectIdentity(&name, given, nil, func(string) string { return hint }); err != nil {
 		return Result[ProjectDuplicateOut]{}, err
 	}
 	ns := src.Namespace
-	if in.Namespace != "" {
-		if !model.IsNamespace(in.Namespace) {
-			return Result[ProjectDuplicateOut]{}, usage("project.bad_namespace",
-				fmt.Sprintf("the namespace %q must be reverse-DNS style, like com.example.checkout", in.Namespace), hint)
-		}
-		ns = in.Namespace
+	if given != nil {
+		ns = *given
 	}
 	if s, t := realPath(d, in.Source), realPath(d, in.Dest); nestedIn(t, s) || nestedIn(s, t) {
 		return Result[ProjectDuplicateOut]{}, usage("project.nested",

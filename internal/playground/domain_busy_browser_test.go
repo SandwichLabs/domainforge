@@ -89,7 +89,7 @@ func busyTriggers() []busyTrigger {
 			one.do(chromedp.KeyEvent(":Move field down"))
 			one.press(kb.Enter)
 		}},
-		{name: "gprefix", counted: true, input: func(one tab) { one.press("g", "c") }},
+		{name: "gprefix", counted: true, input: func(one tab) { one.press("g", "l") }},
 		{name: "filter", counted: true, input: func(one tab) { one.do(chromedp.KeyEvent("/Ord")) }},
 	}
 }

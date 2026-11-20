@@ -71,7 +71,7 @@ func lcTriggers() []busyTrigger {
 			one.do(chromedp.KeyEvent(":Initial"))
 			one.press(kb.Enter)
 		}},
-		{name: "gprefix", counted: true, input: func(one tab) { one.press("g", "c") }},
+		{name: "gprefix", counted: true, input: func(one tab) { one.press("g", "l") }},
 	}
 }
 
@@ -361,7 +361,7 @@ func TestBrowser_LifecycleMachinesAndClicks(t *testing.T) {
 	one.do(chromedp.Focus(chromedp.ID("d-lc")))
 	one.keys(":")
 	one.dialog("Command palette")
-	assert.Contains(t, eval[string](one, `document.getElementById("palette-list").textContent`), "domainforge machine state edit Ordering.Order#lifecycle/Shipped --terminal=false", "the CLI form says what the command does now")
+	assert.Contains(t, eval[[]string](one, `[...document.querySelectorAll("#palette-list .cli")].map(e => e.title || e.textContent)`), expectLine([]string{"machine", "state", "edit", "Ordering.Order#lifecycle/Shipped", "--terminal=false"}), "the CLI form says what the command does now, as the Last: line shows it")
 	one.do(chromedp.SendKeys(chromedp.ID("palette-q"), "Terminal"))
 	poll[bool](one, `document.querySelector("#palette-list [aria-selected=true]").textContent.includes("Terminal")`, wait)
 	one.do(chromedp.KeyEvent(kb.Enter))
