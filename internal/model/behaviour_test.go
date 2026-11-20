@@ -13,14 +13,15 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 // behaviourProject is the checkout example, which has an Order lifecycle,
 // rules with cases, a field constraint and a flow, loaded from memory.
-func behaviourProject(t *testing.T) (*Project, *memFS) {
+func behaviourProject(t *testing.T) (*Project, *modeltest.MemFS) {
 	t.Helper()
 	_, tree := loadExample(t)
-	fsys := newMemFS(tree)
+	fsys := modeltest.NewMemFS(tree)
 	p, err := Load(fsys)
 	require.NoError(t, err)
 	return p, fsys
@@ -53,7 +54,7 @@ func TestBehaviour_SavesAndLoadsBack(t *testing.T) {
 	assert.Equal(t, "Payments.Payment", f.Steps[1].Aggregate)
 	assert.Equal(t, "OrderCancelled", f.Steps[1].Failures[0].Event)
 
-	orderFile := string(fsys.files["contexts/ordering/objects/order.yaml"])
+	orderFile := string(fsys.Files["contexts/ordering/objects/order.yaml"])
 	for _, want := range []string{
 		"machines:\n  - name: lifecycle\n    field: status\n",
 		"      - from: Placed\n        to: Paid\n        event: PaymentReceived\n        command: pay\n        guard: event.amount == total\n",
@@ -67,11 +68,11 @@ func TestBehaviour_SavesAndLoadsBack(t *testing.T) {
 	} {
 		assert.Contains(t, orderFile, want)
 	}
-	flowFile := string(fsys.files["contexts/ordering/flows/place-order.yaml"])
+	flowFile := string(fsys.Files["contexts/ordering/flows/place-order.yaml"])
 	assert.Contains(t, flowFile, "  uri: df://com.example.checkout/ordering/flow:PlaceOrder#")
 	assert.Contains(t, flowFile, "    CapturePayment: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#")
 	assert.Contains(t, flowFile, "    Payments.Payment: df://com.example.checkout/payments/Payment#")
-	assert.Contains(t, string(fsys.files["contexts/ordering/objects/order-line.yaml"]), "    min: 1\n    max: 99\n")
+	assert.Contains(t, string(fsys.Files["contexts/ordering/objects/order-line.yaml"]), "    min: 1\n    max: 99\n")
 
 	// A second save writes nothing.
 	ch, err := Save(p, fsys, testIDs())
@@ -380,7 +381,7 @@ func TestBehaviour_Validate(t *testing.T) {
 			assert.NotEmpty(t, added[i].Location)
 
 			if Structural(tc.code) {
-				_, err := Plan(p, newMemFS(nil))
+				_, err := Plan(p, modeltest.NewMemFS(nil))
 				assert.Error(t, err, "a structural problem blocks the write")
 			}
 		})

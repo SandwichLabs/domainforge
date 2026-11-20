@@ -11,6 +11,7 @@ import (
 	"archive/zip"
 	"bytes"
 	"encoding/json"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
@@ -294,4 +295,137 @@ func TestBrowser_ImportWhileBusy(t *testing.T) {
 	assert.Equal(t, []string{"busyimport"}, one.projectNames())
 	one.click(`#example-list li[data-template='booking'] button`)
 	poll[bool](one, `dfPage.project === "later" && dfPage.busy === 0`, wait)
+}
+
+// An import in flight: Esc keeps its dialog, Cancel is off, a command-bar
+// write is refused (and a request sent for the old project is refused by
+// the worker once the import switched): nothing lands in either project.
+func TestBrowser_WriteDuringImport(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.example("crud", "old")
+	zipPath := writeTemp(t, "new.zip", checkoutZip(t, nil))
+	one.click("#import-button")
+	one.dialog("Import")
+	one.do(chromedp.SetUploadFiles(chromedp.ID("import-file"), []string{zipPath}), chromedp.SetValue(chromedp.ID("import-name"), "new"))
+	eval[bool](one, `(() => { const w = dfPage.bridge.worker; const post = w.postMessage.bind(w); window.__posted = []; w.postMessage = (m, ...r) => { window.__posted.push(m.type); return post(m, ...r); }; return true })()`)
+	one.hold()
+	one.rawClick("#import-go")
+	poll[bool](one, `dfPage.switching > 0 && window.__posted.includes("import")`, wait)
+	one.do(chromedp.KeyEvent(kb.Escape))
+	assert.True(t, one.dialogOpen(), "Esc does not close the dialog mid-import")
+	assert.True(t, eval[bool](one, `document.getElementById("import-cancel").disabled`))
+	// A request the page sends for the open project now (queued behind
+	// the import in the worker).
+	eval[bool](one, `(() => { window.__late = dfPage.send("run", {argv: ["--json", "term", "add", "Zed"]}); return true })()`)
+	// The command bar refuses while the switch is in flight.
+	n := eval[int](one, `dfPage.entries.length`)
+	// (The modal dialog makes the bar inert to the pointer; submit it as
+	// a script would.)
+	one.do(chromedp.SetValue(chromedp.ID("cmd"), "term add Zed"))
+	eval[bool](one, `(() => { document.getElementById("cmd-form").requestSubmit(); return true })()`)
+	assert.Contains(t, eval[string](one, `document.getElementById("notice-text").textContent`), "another project is opening")
+	assert.Equal(t, n, eval[int](one, `dfPage.entries.length`), "the bar sent nothing")
+	one.release()
+	poll[bool](one, `dfPage.project === "new" && dfPage.busy === 0 && !document.querySelector("dialog[open]")`, wait)
+	late := eval[string](one, `window.__late.then(r => r.stdout)`)
+	assert.Contains(t, late, `"project.switched"`, "the worker refused the request for the old project")
+	for name, f := range map[string]map[string]string{"new": one.files()} {
+		assert.NotContains(t, f["glossary.yaml"], "Zed", name)
+	}
+	require.True(t, eval[bool](one, `dfPage.send("open", {project: "old"}).then(r => r.ok)`))
+	poll[bool](one, `dfPage.busy === 0`, wait)
+	assert.NotContains(t, eval[string](one, `dfPage.send("files", {}).then(r => r.files["glossary.yaml"] || "")`), "Zed")
+	// The worker refuses any request naming another project.
+	out := eval[string](one, `dfPage.send("run", {argv: ["--json", "validate"], expect: "elsewhere"}).then(r => r.stdout)`)
+	assert.Contains(t, out, `"project.switched"`)
+	assert.Equal(t, "project.switched", eval[string](one, `dfPage.send("export", {expect: "elsewhere"}).then(r => r.code)`))
+}
+
+// heldSwitch runs switch with every worker reply held, then delivers all
+// but the dry run's until the switch lands, then the dry run's: whatever
+// order they come in, Generate shows the new project's run only.
+func (b tab) heldSwitch(to string, start func()) {
+	b.t.Helper()
+	b.hold()
+	b.press("X") // a dry run, held
+	poll[bool](b, `dfPage.generate.state.running`, wait)
+	start()
+	poll[bool](b, fmt.Sprintf(`(() => { window.__orig && (() => { const keep = []; for (const e of window.__held) { if (!(e.data.argv || []).includes("--dry-run")) window.__orig(e); else keep.push(e); } window.__held = keep; })(); return dfPage.project === %q && dfPage.switching === 0 })()`, to), wait)
+	b.release()
+	poll[bool](b, `dfPage.busy === 0 && dfPage.switching === 0`, wait)
+	eval[bool](b, `(() => { for (const d of document.querySelectorAll("dialog[open]")) d.close(); return true })()`)
+	b.generateWS()
+}
+
+// A dry run held across a switch (picker, example, import) never shows on
+// the new project.
+func TestBrowser_SwitchWithDryRunHeld(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.example("crud", "catalog")
+	one.example("commerce", "shop")
+	one.generateWS()
+	hasOrder := func() bool {
+		for _, f := range one.gen().Files {
+			if strings.Contains(f.Path, "Order") {
+				return true
+			}
+		}
+		return false
+	}
+	require.True(t, hasOrder())
+
+	// The picker.
+	one.heldSwitch("catalog", func() {
+		one.rawClick("#project-button")
+		poll[bool](one, `(() => { for (const e of window.__held) if (Array.isArray(e.data.projects)) { window.__orig(e); } window.__held = window.__held.filter((e) => !Array.isArray(e.data.projects)); return document.getElementById("projects").open && !!document.querySelector("#project-list li[data-project='catalog'] [data-action=open]") })()`, wait)
+		one.rawClick(`#project-list li[data-project='catalog'] [data-action=open]`)
+	})
+	assert.False(t, hasOrder(), "the old project's dry run never shows")
+	assert.Equal(t, "catalog", eval[string](one, `dfPage.project`))
+
+	// An example.
+	one.heldSwitch("booking", func() {
+		eval[bool](one, `(() => { document.getElementById("projects").showModal(); document.querySelector("#example-list li[data-template='booking'] input").value = "booking"; return true })()`)
+		one.rawClick(`#example-list li[data-template='booking'] button`)
+	})
+	assert.Contains(t, fmt.Sprint(one.gen().Files), "Booking")
+	assert.NotContains(t, fmt.Sprint(one.gen().Files), "Item.json")
+
+	// An import.
+	zipPath := writeTemp(t, "shop.zip", checkoutZip(t, nil))
+	one.heldSwitch("imported", func() {
+		eval[bool](one, `(() => { document.getElementById("import-dlg").showModal(); return true })()`)
+		one.do(chromedp.SetUploadFiles(chromedp.ID("import-file"), []string{zipPath}), chromedp.SetValue(chromedp.ID("import-name"), "imported"))
+		one.rawClick("#import-go")
+	})
+	assert.True(t, hasOrder())
+	assert.NotContains(t, fmt.Sprint(one.gen().Files), "Booking")
+}
+
+// A tab closed mid-import leaves the import marker: the picker hides that
+// directory and the next tab that lists projects removes it; a directory
+// without domainforge.yaml is hidden and does not open.
+func TestBrowser_UnfinishedImport(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.example("crud", "keep")
+	for _, f := range [][2]string{{"half", ".domainforge-import"}, {"half", "contexts/a/context.yaml"}, {"bare", "contexts/a/context.yaml"}} {
+		opfs[bool](one, `const parts = ["projects", `+fmt.Sprintf("%q", f[0])+`, ...`+fmt.Sprintf("%q", f[1])+`.split("/")];
+			let d = root;
+			for (const p of parts.slice(0, -1)) d = await d.getDirectoryHandle(p, {create: true});
+			const w = await (await d.getFileHandle(parts.at(-1), {create: true})).createWritable();
+			await w.write("x\n");
+			await w.close();
+			return true;`)
+	}
+	assert.Equal(t, []string{"keep"}, one.projectNames())
+	gone := opfs[bool](one, `try { await (await root.getDirectoryHandle("projects")).getDirectoryHandle("half"); return false } catch { return true }`)
+	assert.True(t, gone, "the unfinished import was removed")
+	assert.Contains(t, eval[string](one, `dfPage.send("open", {project: "bare"}).then(r => r.error || "")`), "no domainforge.yaml")
+	assert.Equal(t, "keep", eval[string](one, `dfPage.project`))
 }

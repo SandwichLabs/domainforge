@@ -16,14 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-type lcCause struct {
-	name   string
-	writes int
-	prep   func(one tab)
-	start  func(one tab)
-}
-
-func lcCauses() []lcCause {
+func lcCauses() []cause {
 	status := func(one tab, msg string) {
 		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
 		poll[bool](one, `dfPage.domain.state.hold > 0`, wait)
@@ -43,7 +36,7 @@ func lcCauses() []lcCause {
 		}
 	}
 	marked := func(one tab) { one.keys("T") } // an undo entry
-	return []lcCause{
+	return []cause{
 		{name: "own", writes: 1, start: key("T")},
 		{name: "undo", writes: 1, prep: marked, start: key("u")},
 		{name: "redo", writes: 1, prep: func(one tab) { marked(one); one.keys("u") }, start: key("U")},
@@ -54,8 +47,8 @@ func lcCauses() []lcCause {
 	}
 }
 
-func lcTriggers() []busyTrigger {
-	return []busyTrigger{
+func lcTriggers() []trigger {
+	return []trigger{
 		{name: "mark", counted: true, input: func(one tab) { one.press("I") }},
 		{name: "add", counted: true, input: func(one tab) { one.press("n") }},
 		{name: "enter", counted: true, input: func(one tab) { one.press(kb.Enter) }},
@@ -416,7 +409,7 @@ func TestBrowser_LifecycleBusyOnTransition(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
 	causes := lcCauses()
-	for _, c := range []lcCause{causes[3], causes[6]} { // ping, cmdread
+	for _, c := range []cause{causes[3], causes[6]} { // ping, cmdread
 		one := s.tab(t, nil)
 		one.checkout("lc-tbusy-" + c.name)
 		one.lifecycleOf("Ordering", "Order")

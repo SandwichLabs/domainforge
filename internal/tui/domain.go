@@ -949,13 +949,6 @@ func (m *Model) deleteItem() tea.Cmd {
 	return nil
 }
 
-func plural(n int) string {
-	if n == 1 {
-		return ""
-	}
-	return "s"
-}
-
 func (m *Model) deleteField() tea.Cmd {
 	ref := m.fieldRef()
 	if ref == "" {

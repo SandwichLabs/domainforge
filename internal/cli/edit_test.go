@@ -505,3 +505,11 @@ func TestCopyAndHandRename_FileNameDecidesWhichIsTheCopy(t *testing.T) {
 	assert.Contains(t, read("contexts/ordering/objects/order-line.yaml"), "aggregate: PurchaseOrder\n")
 	assert.Contains(t, read("contexts/payments/objects/payment.yaml"), "type: ref Ordering.PurchaseOrder\n")
 }
+
+// A flow file added by hand is pending normalisation, like an object file.
+func TestEdit_HandAddedFlowIsPending(t *testing.T) {
+	p := example(t)
+	require.NoError(t, os.WriteFile(filepath.Join(p.dir, "contexts/ordering/flows/refund.yaml"), []byte("name: Refund\n"), 0o644))
+	env := p.ok(t, "object", "edit", "Ordering.Money", "--description", "An amount in a currency.")
+	assert.Equal(t, []string{"model.pending_fmt"}, problemCodes(env.Problems))
+}

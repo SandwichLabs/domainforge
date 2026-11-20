@@ -8,7 +8,6 @@ import (
 	"os/exec"
 	"path/filepath"
 	"slices"
-	"strconv"
 	"strings"
 	"testing"
 
@@ -205,64 +204,4 @@ func TestGenerate_WriteRefusesAStaleDryRun(t *testing.T) {
 	require.NotNil(t, h.m.gw.run)
 	h.press("w")
 	assert.Contains(t, h.read("gen/openapi.yaml"), "memo:", "the reviewed run is written")
-}
-
-// Palette verbs are labelled from the element the key acts on: from
-// Generate, the Domain selection; in the Fields table, the field.
-func TestPalette_VerbsNameWhatTheyActOn(t *testing.T) {
-	find := func(h *harness, key string) palItem {
-		h.t.Helper()
-		for _, it := range h.m.paletteCommands() {
-			if it.key == key && strings.HasPrefix(it.id, "cmd:"+strconv.Itoa(wsDomain)+":") {
-				return it
-			}
-		}
-		h.t.Fatalf("no %s command", key)
-		return palItem{}
-	}
-	h := newHarness(t, "checkout", 120, 36)
-	h.selectObject("Ordering", "Money")
-	h.press("g", "o", ":")
-	it := find(h, "d")
-	assert.Equal(t, "Delete object Ordering.Money", it.label)
-	assert.Equal(t, "domainforge rm Ordering.Money --yes", it.cli)
-	h.typ("delete object ordering.money")
-	h.press("enter")
-	require.NotNil(t, h.m.confirm)
-	assert.Equal(t, "Delete object Ordering.Money?", h.m.confirm.title)
-	h.press("esc")
-
-	h2 := newHarness(t, "checkout", 120, 36)
-	onPlacedAt(h2)
-	h2.press("g", "o", ":")
-	it = find(h2, "d")
-	assert.Equal(t, "Delete field Ordering.Order.placedAt", it.label)
-	assert.Equal(t, "domainforge rm Ordering.Order.placedAt --yes", it.cli)
-	assert.Equal(t, "Rename field Ordering.Order.placedAt", find(h2, "r").label)
-	h2.typ("delete field")
-	h2.press("enter")
-	require.NotNil(t, h2.m.confirm)
-	assert.Equal(t, "Delete field Ordering.Order.placedAt?", h2.m.confirm.title)
-	h2.press("esc")
-
-	// A term: no object verbs.
-	h3 := newHarness(t, "checkout", 120, 36)
-	h3.press("3", ":")
-	for _, it := range h3.m.paletteCommands() {
-		assert.NotEqual(t, "m", it.key, it.label)
-	}
-}
-
-// Undo in the palette shows what the log will.
-func TestPalette_UndoShowsTheLogLine(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	addNotes(h)
-	h.press(":")
-	h.typ("undo")
-	items := h.m.paletteItems()
-	require.NotEmpty(t, items)
-	assert.Equal(t, "u", items[0].key)
-	assert.Equal(t, "(undo: restore 1 file: contexts/ordering/objects/order.yaml)", items[0].cli)
-	h.press("enter")
-	assert.Equal(t, items[0].cli, h.lastLog())
 }

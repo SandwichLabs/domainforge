@@ -137,24 +137,6 @@ func (m *Model) restoreBehaviour() {
 	m.syncBehaviour()
 }
 
-// moveRow moves a row cursor by d over n rows (top and bottom included).
-func moveRow(cur, d, n int) int { return min(max(cur+d, 0), max(n-1, 0)) }
-
-// rowMove maps the movement keys to a cursor delta.
-func rowMove(k string) (int, bool) {
-	switch k {
-	case "j", "down":
-		return 1, true
-	case "k", "up":
-		return -1, true
-	case "<", "home":
-		return -1 << 30, true
-	case ">", "end":
-		return 1 << 30, true
-	}
-	return 0, false
-}
-
 // lifecycleTabKey handles keys in the focused Lifecycle tab.
 func (m *Model) lifecycleTabKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	rows := m.lcRows()

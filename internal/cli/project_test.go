@@ -25,6 +25,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
@@ -64,17 +65,7 @@ func (knownTerms) Show(_ context.Context, id string) (core.SchemaTerm, error) {
 func copyExample(t *testing.T) string {
 	t.Helper()
 	dst := t.TempDir()
-	require.NoError(t, fs.WalkDir(os.DirFS(exampleDir), ".", func(p string, d fs.DirEntry, err error) error {
-		if err != nil || d.IsDir() || p == "model.yaml" {
-			return err
-		}
-		data, err := os.ReadFile(filepath.Join(exampleDir, p))
-		if err != nil {
-			return err
-		}
-		require.NoError(t, os.MkdirAll(filepath.Join(dst, filepath.Dir(p)), 0o755))
-		return os.WriteFile(filepath.Join(dst, p), data, 0o644)
-	}))
+	modeltest.CopyTree(t, exampleDir, dst, func(p string) bool { return p != "model.yaml" })
 	return dst
 }
 

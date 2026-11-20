@@ -7,18 +7,19 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 const minimalProject = "project:\n  name: Shop\n  namespace: com.example.shop\n"
 
-func withProject(files map[string]string) *memFS {
+func withProject(files map[string]string) *modeltest.MemFS {
 	if _, ok := files[ProjectFile]; !ok {
 		files[ProjectFile] = minimalProject
 	}
-	return newMemFS(files)
+	return modeltest.NewMemFS(files)
 }
 
-func loadProblems(t *testing.T, fsys *memFS) []contract.Problem {
+func loadProblems(t *testing.T, fsys *modeltest.MemFS) []contract.Problem {
 	t.Helper()
 	p, err := Load(fsys)
 	require.Error(t, err)
@@ -34,7 +35,7 @@ func TestLoad_RefusesADirectoryThatIsNotAProject(t *testing.T) {
 		"tool config only":    {ProjectFile: "offline: true\n"},
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, err := Load(newMemFS(files))
+			_, err := Load(modeltest.NewMemFS(files))
 			require.Error(t, err)
 			assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
 			assert.Equal(t, CodeProjectNotFound, contract.ProblemsOf(err)[0].Code)
@@ -132,9 +133,9 @@ func TestSave_QuotesStringsThatLookLikeOtherTypes(t *testing.T) {
 	p.Contexts[0].Objects[0].Fields[0].Enum[4] = "~"
 	_, err = Save(p, fsys, testIDs())
 	require.NoError(t, err)
-	assert.Contains(t, string(fsys.files["contexts/a/objects/o.yaml"]), `enum: ["yes", "no", "true", "1.0", "~"]`)
+	assert.Contains(t, string(fsys.Files["contexts/a/objects/o.yaml"]), `enum: ["yes", "no", "true", "1.0", "~"]`)
 	// An unchanged value keeps the form it was written in.
-	assert.Contains(t, string(fsys.files[ProjectFile]), "schemaorg_version: 30.1\n")
+	assert.Contains(t, string(fsys.Files[ProjectFile]), "schemaorg_version: 30.1\n")
 
 	again, err := Load(fsys)
 	require.NoError(t, err)

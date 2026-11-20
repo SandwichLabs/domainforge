@@ -328,31 +328,61 @@ func goldenCases() []goldenCase {
 	}
 }
 
-func TestGolden_Frames(t *testing.T) {
-	for _, tc := range goldenCases() {
+// frameCase is one golden state of any of the golden tables (goldenCases,
+// schemaGoldenCases, pjCases): run opens its harness, with extra options
+// last, and drives it to the state drawn.
+type frameCase struct {
+	name string
+	run  func(t *testing.T, extra ...opt) *harness
+}
+
+// frames turns a golden table's rows into frame cases.
+func frames[C interface{ frame() frameCase }](cases []C) []frameCase {
+	out := make([]frameCase, 0, len(cases))
+	for _, c := range cases {
+		out = append(out, c.frame())
+	}
+	return out
+}
+
+func (tc goldenCase) frame() frameCase {
+	return frameCase{tc.name, func(t *testing.T, extra ...opt) *harness {
+		h := newHarness(t, tc.project, tc.w, tc.h, append(tc.opts, extra...)...)
+		tc.drive(h)
+		return h
+	}}
+}
+
+// goldenFrames compares each case's frame with its golden file.
+func goldenFrames(t *testing.T, cases []frameCase) {
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t, tc.project, tc.w, tc.h, tc.opts...)
-			tc.drive(h)
-			golden(t, tc.name+".txt", h.frame())
+			golden(t, tc.name+".txt", tc.run(t).frame())
 		})
 	}
 }
 
-// ASCII glyphs keep every golden state pure ASCII: nothing the TUI draws
-// itself bypasses the glyph table.
-func TestASCIIGlyphsAreASCII(t *testing.T) {
-	for _, tc := range goldenCases() {
+// asciiFrames checks that each case is pure ASCII with ASCII glyphs.
+func asciiFrames(t *testing.T, cases []frameCase) {
+	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
-			h := newHarness(t, tc.project, tc.w, tc.h, append(tc.opts, withTheme(ThemeDark, GlyphsASCII))...)
-			tc.drive(h)
-			for i, r := range h.frame() {
+			// One frame, checked rune by rune: a message argument is
+			// evaluated on every call, so it must not render again.
+			f := tc.run(t, withTheme(ThemeDark, GlyphsASCII)).frame()
+			for i, r := range f {
 				if r > 0x7e || (r < 0x20 && r != '\n') {
-					t.Fatalf("non-ASCII %q at %d in:\n%s", r, i, h.frame())
+					t.Fatalf("non-ASCII %q at %d in:\n%s", r, i, f)
 				}
 			}
 		})
 	}
 }
+
+func TestGolden_Frames(t *testing.T) { goldenFrames(t, frames(goldenCases())) }
+
+// ASCII glyphs keep every golden state pure ASCII: nothing the TUI draws
+// itself bypasses the glyph table.
+func TestASCIIGlyphsAreASCII(t *testing.T) { asciiFrames(t, frames(goldenCases())) }
 
 // One frame keeps its ANSI escapes, so a change to the theme's roles or
 // how they are applied shows up in review.

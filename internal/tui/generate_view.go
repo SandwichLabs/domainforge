@@ -68,20 +68,6 @@ func (m *Model) genPanel(p, w, h int) []string {
 	return m.historyPanel(w, h)
 }
 
-// window keeps cursor in view of h rows: the offset to draw from.
-func window(cursor, off, n, h int) int {
-	if h <= 0 {
-		return 0
-	}
-	if cursor < off {
-		off = cursor
-	}
-	if cursor >= off+h {
-		off = cursor - h + 1
-	}
-	return min(max(off, 0), max(n-h, 0))
-}
-
 func (m *Model) panelTitle(p int, busy bool) string {
 	t := "[" + strconv.Itoa(p+1) + "] " + genPanelTitles[p]
 	if busy {
@@ -906,67 +892,4 @@ func (m *Model) generateHelp() []string {
 		out = append(out, "   "+st.key.Render(fit(r[0], 11, ""))+st.text.Render(r[1]))
 	}
 	return append(out, "")
-}
-
-// objectTrace is Domain's Trace tab for an object: requirements, the
-// object, the generated lines that come from it.
-func (m *Model) objectTrace(iw, ih int) []string {
-	st, g := m.st, m.g
-	c, o := m.selObject()
-	var out []string
-	out = append(out, " "+st.bold.Render("Requirements"))
-	if len(o.Requirements) == 0 {
-		out = append(out, "   "+st.muted.Render("none linked "+g.dash+" L links one"))
-	}
-	for _, id := range o.Requirements {
-		title, status := "", ""
-		for _, q := range m.snap.doc.Requirements {
-			if q.ID == id {
-				title, status = deref(q.Title), deref(q.Status)
-			}
-		}
-		out = append(out, "   "+st.muted.Render(oneLine(id))+" "+st.text.Render(oneLine(title))+"  "+m.statusGlyph(status, false)+" "+st.muted.Render(oneLine(status)))
-	}
-	gl, _ := g.kind(deref(o.Kind))
-	file := ""
-	if d := m.detailFor(); d.object != nil {
-		file = d.object.File
-	}
-	out = append(out, "   "+st.muted.Render(g.arrow), " "+st.bold.Render("Object"),
-		"   "+st.accent.Render(gl)+" "+st.text.Render(oneLine(objRef(c, o)))+"  "+st.muted.Render(oneLine(file)),
-		"   "+st.muted.Render(g.arrow))
-	tr := m.trace
-	loc := m.traceShown()
-	switch {
-	case loc == nil && len(tr.err) > 0 && tr.ref == m.selRef():
-		return append(out, " "+st.er.Render(fitStyled(g.errG+" "+oneLine(tr.err[0].Message), iw-2, g.ellipsis)))
-	case loc == nil || tr.busy:
-		return append(out, " "+st.bold.Render("Spec lines")+"  "+st.accent.Render(m.spinGlyph())+" "+st.muted.Render("generating in memory"+g.ellipsis))
-	}
-	out = append(out, " "+st.bold.Render("Spec lines")+st.muted.Render(fmt.Sprintf("  %d %s enter opens one in Generate %s Preview", len(loc.Locations), g.dot, g.crumb)))
-	if len(loc.Locations) == 0 {
-		return append(out, "   "+st.muted.Render("No target generates anything from it."))
-	}
-	head := len(out)
-	var rows []string
-	for i, l := range loc.Locations {
-		cur := m.focus == focusMain && i == tr.row
-		mark := "  "
-		if cur {
-			mark = st.accent.Render(g.cursor) + " "
-		}
-		span := oneLine(l.File) + ":" + strconv.Itoa(l.From)
-		if l.To > l.From {
-			span += "-" + strconv.Itoa(l.To)
-		}
-		label := oneLine(l.Label)
-		if l.Direct {
-			label = oneLine(l.Kind)
-		}
-		left := mark + st.on(st.text, cur).Render(span) + st.on(st.muted, cur).Render("  "+oneLine(strings.TrimSpace(l.Text)))
-		rows = append(rows, " "+m.row(left, st.on(st.muted, cur).Render(label), iw-3, cur))
-	}
-	vis := max(ih-head, 1)
-	start := window(tr.row, 0, len(rows), vis)
-	return append(out, rows[start:]...)
 }

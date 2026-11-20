@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 // applyDoc parses src and applies it to p, failing the test on an error.
@@ -49,7 +50,7 @@ func TestExport_ApplyRoundTripsTheExample(t *testing.T) {
 			assert.Empty(t, res.Updated)
 			assert.Empty(t, res.Problems)
 			require.NoError(t, AssignIDs(q, nil), "every element keeps its identity")
-			ch, err := Plan(q, newMemFS(tree))
+			ch, err := Plan(q, modeltest.NewMemFS(tree))
 			require.NoError(t, err)
 			assert.True(t, ch.Empty(), "%v", ops(ch))
 		})
@@ -68,7 +69,7 @@ func TestExport_ApplyIntoAnEmptyProjectKeepsIdentities(t *testing.T) {
 	// terms, requirements, contexts, objects, fields, a machine with its
 	// states and transitions, rules, a flow and its steps
 	assert.Len(t, res.Created, 3+2+2+11+23+1+7+7+2+1+2)
-	fs := newMemFS(nil)
+	fs := modeltest.NewMemFS(nil)
 	_, err = Save(fresh, fs, nil) // nil: nothing may need a new identity
 	require.NoError(t, err)
 	assert.Equal(t, tree, readTree(t, fs))
@@ -91,7 +92,7 @@ func TestApply_ModelYAMLBuildsTheExample(t *testing.T) {
 	data, err := os.ReadFile(exampleDir + "/model.yaml")
 	require.NoError(t, err)
 
-	fsys, ids := newMemFS(nil), testIDs()
+	fsys, ids := modeltest.NewMemFS(nil), testIDs()
 	p := &Project{Name: "Checkout", Namespace: "com.example.checkout", SchemaorgVersion: "30.1"}
 	_, err = Save(p, fsys, ids)
 	require.NoError(t, err)
@@ -356,7 +357,7 @@ contexts:
 	}, codesAt(res.Problems))
 	assert.Empty(t, res.Updated)
 	require.NoError(t, AssignIDs(p, nil))
-	ch, err := Plan(p, newMemFS(tree))
+	ch, err := Plan(p, modeltest.NewMemFS(tree))
 	require.NoError(t, err)
 	assert.True(t, ch.Empty(), "%v", ops(ch))
 
@@ -450,7 +451,7 @@ func TestApply_RenamesAreConsistentAndIdempotent(t *testing.T) {
 				assert.NotEqual(t, CodeStaleName, pr.Code, "%+v", pr)
 			}
 
-			fsys := newMemFS(tree)
+			fsys := modeltest.NewMemFS(tree)
 			_, err := Save(p, fsys, testIDs())
 			require.NoError(t, err)
 			again, err := Load(fsys)
@@ -558,7 +559,7 @@ func TestAliasesOfCollectionsAreRefused(t *testing.T) {
 
 	_, tree := loadExample(t)
 	tree["contexts/ordering/objects/money.yaml"] = "name: Money\nkind: value_object\nfields:\n  - &f {name: amount, type: decimal}\n  - *f\n"
-	_, err = Load(newMemFS(tree))
+	_, err = Load(modeltest.NewMemFS(tree))
 	assert.Equal(t, []string{"model.parse_error contexts/ordering/objects/money.yaml:5"}, codesAt(contract.ProblemsOf(err)))
 }
 
@@ -640,7 +641,7 @@ func TestApply_SwapsAndChains(t *testing.T) {
 			applyDoc(t, p, tc.doc)
 			tc.check(t, p)
 			assert.False(t, BlocksWrite(validateNoCEL(p)))
-			fsys := newMemFS(tree)
+			fsys := modeltest.NewMemFS(tree)
 			_, err := Save(p, fsys, testIDs())
 			require.NoError(t, err)
 			again, err := Load(fsys)

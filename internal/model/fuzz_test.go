@@ -3,6 +3,8 @@ package model
 import (
 	"os"
 	"testing"
+
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 // FuzzLoadSave: whatever loads, saves; what is saved loads again, and a
@@ -22,7 +24,7 @@ func FuzzLoadSave(f *testing.F) {
 		"name: A\n", "name: O\nkind: event\nfields:\n  - {name: a, type: string, enum: [yes, \"\\r\"]}\n")
 	f.Add("project: {name: x, namespace: a.b}\n", "", "", "name: A\ndescription: \"\\u2028\"\n", "name: A1\nkind: entity\naggregate: A1\n")
 	f.Fuzz(func(t *testing.T, project, glossary, reqs, ctx, obj string) {
-		fsys := newMemFS(map[string]string{
+		fsys := modeltest.NewMemFS(map[string]string{
 			ProjectFile: project, GlossaryFile: glossary, RequirementsFile: reqs,
 			"contexts/a/context.yaml": ctx, "contexts/a/objects/o.yaml": obj,
 		})

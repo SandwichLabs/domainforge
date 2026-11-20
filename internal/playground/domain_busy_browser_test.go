@@ -21,25 +21,7 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// rawClick clicks with real mouse events without waiting for idle (the
-// worker's replies may be held).
-func (b tab) rawClick(css string) {
-	b.t.Helper()
-	require.NoError(b.t, clickCSS(b.ctx, css), "click %s", css)
-}
-
-func (b tab) actions() int {
-	return eval[int](b, `document.querySelectorAll("#output .entry.action").length`)
-}
-
-type busyCause struct {
-	name   string
-	writes int // the workspace writes the cause itself sends
-	prep   func(one tab)
-	start  func(one tab)
-}
-
-func busyCauses() []busyCause {
+func busyCauses() []cause {
 	status := func(one tab, msg string) {
 		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
 		poll[bool](one, `dfPage.domain.state.hold > 0`, wait)
@@ -59,7 +41,7 @@ func busyCauses() []busyCause {
 		}
 	}
 	toggled := func(one tab) { one.keys("j", "j", " ", "<", "j") } // an undo entry; back on customer
-	return []busyCause{
+	return []cause{
 		{name: "own", writes: 1, prep: func(one tab) { one.keys("j") }, start: key(" ")},
 		{name: "undo", writes: 1, prep: toggled, start: key("u")},
 		{name: "redo", writes: 1, prep: func(one tab) { toggled(one); one.keys("u") }, start: key("U")},
@@ -70,14 +52,8 @@ func busyCauses() []busyCause {
 	}
 }
 
-type busyTrigger struct {
-	name    string
-	input   func(one tab)
-	counted bool // its events reach the workspace (a disabled button gets none)
-}
-
-func busyTriggers() []busyTrigger {
-	return []busyTrigger{
+func busyTriggers() []trigger {
+	return []trigger{
 		{name: "verb", counted: true, input: func(one tab) { one.press("J") }},
 		{name: "nav", counted: true, input: func(one tab) { one.press("j", kb.ArrowLeft) }},
 		{name: "click", counted: true, input: func(one tab) { one.rawClick(`#l-objects [data-name="Money"]`) }},

@@ -5,11 +5,13 @@ package cli
 import (
 	"bufio"
 	"encoding/json"
+	"io"
 	"os"
 	"path/filepath"
 	"strings"
 	"testing"
 
+	"github.com/spf13/cobra"
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
@@ -361,4 +363,19 @@ func TestCRUD_ConfirmsOnATerminal(t *testing.T) {
 			assert.Equal(t, 1, strings.Count(r.stderr, "OrderLine.price: type Money"), "what would break is shown once")
 		}
 	}
+}
+
+// Every command group has help of its own.
+func TestGroupsHaveSummaries(t *testing.T) {
+	root := newRootCmd(newApp(Options{}, io.Discard, io.Discard))
+	var walk func(c *cobra.Command)
+	walk = func(c *cobra.Command) {
+		for _, sub := range c.Commands() {
+			if sub.HasSubCommands() {
+				assert.NotEmpty(t, sub.Short, sub.CommandPath())
+				walk(sub)
+			}
+		}
+	}
+	walk(root)
 }

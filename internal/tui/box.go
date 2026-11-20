@@ -3,9 +3,11 @@
 package tui
 
 import (
+	"strconv"
 	"strings"
 
 	"charm.land/lipgloss/v2"
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -204,4 +206,66 @@ func wrap(s string, w int) []string {
 		out = append(out, strings.Split(lipgloss.Wrap(para, w, ""), "\n")...)
 	}
 	return out
+}
+
+// moveRow moves a row cursor by d over n rows (top and bottom included).
+func moveRow(cur, d, n int) int { return min(max(cur+d, 0), max(n-1, 0)) }
+
+// rowMove maps the movement keys to a cursor delta.
+func rowMove(k string) (int, bool) {
+	switch k {
+	case "j", "down":
+		return 1, true
+	case "k", "up":
+		return -1, true
+	case "<", "home":
+		return -1 << 30, true
+	case ">", "end":
+		return 1 << 30, true
+	}
+	return 0, false
+}
+
+func plural(n int) string {
+	if n == 1 {
+		return ""
+	}
+	return "s"
+}
+
+// plurals is one or many by n.
+func plurals(n int, one, many string) string {
+	if n == 1 {
+		return one
+	}
+	return many
+}
+
+// plainCount is n things, for the panels' right-hand counts.
+func plainCount(n int, what string) string { return strconv.Itoa(n) + " " + what + plural(n) }
+
+// window keeps cursor in view of h rows: the offset to draw from.
+func window(cursor, off, n, h int) int {
+	if h <= 0 {
+		return 0
+	}
+	if cursor < off {
+		off = cursor
+	}
+	if cursor >= off+h {
+		off = cursor - h + 1
+	}
+	return min(max(off, 0), max(n-h, 0))
+}
+
+func firstError(ps []contract.Problem) string {
+	for _, p := range ps {
+		if p.Severity == contract.SeverityError {
+			return p.Message
+		}
+	}
+	if len(ps) > 0 {
+		return ps[0].Message
+	}
+	return "failed"
 }

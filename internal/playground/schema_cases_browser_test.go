@@ -156,23 +156,6 @@ func TestBrowser_SchemaHostileAndA11y(t *testing.T) {
 	assert.Greater(t, eval[int](one, `document.getElementById("sc-main").getBoundingClientRect().top`), eval[int](one, `document.getElementById("s-search").getBoundingClientRect().top`), "the type pane is below the search")
 }
 
-// holdMatching holds the worker's run replies whose argv includes word
-// (the rest go through) until release.
-func (b tab) holdMatching(word string) {
-	b.t.Helper()
-	eval[bool](b, `(() => {
-		const br = dfPage.bridge;
-		window.__orig = br.worker.onmessage;
-		window.__held = [];
-		br.worker.onmessage = (e) => {
-			const d = e.data;
-			if (d && d.id !== undefined && Array.isArray(d.argv) && d.argv.includes(`+fmt.Sprintf("%q", word)+`)) window.__held.push(e);
-			else window.__orig(e);
-		};
-		return true;
-	})()`)
-}
-
 // While the mapping suggestions are not the current snapshot's (a reload
 // landed, the new suggest has not), space, m and a say so and change
 // nothing.

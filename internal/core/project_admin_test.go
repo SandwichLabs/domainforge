@@ -21,6 +21,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 // memProjects is an in-memory registry (the native one is
@@ -72,7 +73,7 @@ func regDeps(t *testing.T, dir string, reg Projects) Deps {
 		if _, err := os.Stat(d); err != nil {
 			return nil, err
 		}
-		return openRoot(t, d), nil
+		return modeltest.OpenRoot(t, d), nil
 	}
 	return Deps{
 		Files: func() (Files, error) { return open(dir, false) }, ProjectDir: dir, OpenFiles: open, Projects: reg,
@@ -474,7 +475,7 @@ func TestProjectDelete(t *testing.T) {
 	})
 	t.Run("a hostile manifest cannot reach outside gen", func(t *testing.T) {
 		dir, d := checkoutDeps(t, nil)
-		files := openRoot(t, dir)
+		files := modeltest.OpenRoot(t, dir)
 		man := gen.ReadManifest(files)
 		require.NotNil(t, man)
 		require.NoError(t, os.MkdirAll(filepath.Join(dir, "src"), 0o755))

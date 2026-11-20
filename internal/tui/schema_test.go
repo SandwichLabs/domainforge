@@ -167,29 +167,17 @@ func (tc schemaCase) harness(t *testing.T, extra ...opt) *harness {
 	return newHarness(t, "checkout", tc.w, tc.h, append(append([]opt{dbOpt}, tc.opts...), extra...)...)
 }
 
-func TestGolden_SchemaFrames(t *testing.T) {
-	for _, tc := range schemaGoldenCases() {
-		t.Run(tc.name, func(t *testing.T) {
-			h := tc.harness(t)
-			tc.drive(h)
-			golden(t, tc.name+".txt", h.frame())
-		})
-	}
+func (tc schemaCase) frame() frameCase {
+	return frameCase{tc.name, func(t *testing.T, extra ...opt) *harness {
+		h := tc.harness(t, extra...)
+		tc.drive(h)
+		return h
+	}}
 }
 
-func TestASCIIGlyphsAreASCII_Schema(t *testing.T) {
-	for _, tc := range schemaGoldenCases() {
-		t.Run(tc.name, func(t *testing.T) {
-			h := tc.harness(t, withTheme(ThemeDark, GlyphsASCII))
-			tc.drive(h)
-			for i, r := range h.frame() {
-				if r > 0x7e || (r < 0x20 && r != '\n') {
-					t.Fatalf("non-ASCII %q at %d in:\n%s", r, i, h.frame())
-				}
-			}
-		})
-	}
-}
+func TestGolden_SchemaFrames(t *testing.T) { goldenFrames(t, frames(schemaGoldenCases())) }
+
+func TestASCIIGlyphsAreASCII_Schema(t *testing.T) { asciiFrames(t, frames(schemaGoldenCases())) }
 
 // The key journey: Domain s, pick a type, m, then space, x, r and a in the
 // mapping view, and esc back to the object, now mapped, with the files

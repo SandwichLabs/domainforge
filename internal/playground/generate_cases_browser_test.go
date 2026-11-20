@@ -18,31 +18,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// generated makes the checkout example, generates it with w and leaves
-// Generate settled on an up-to-date run.
-func (b tab) generated(name string) {
-	b.t.Helper()
-	b.example("commerce", name)
-	b.generateWS()
-	b.gkeys("1")
-	// Under the parallel suite the first dry run can still be landing when
-	// w is pressed: w is then ignored ("the run is updating"). Press it
-	// again once settled; any other toast is a failure.
-	for try := 0; ; try++ {
-		b.gkeys("w")
-		toast := eval[string](b, `dfPage.generate.state.toast || ""`)
-		if strings.HasPrefix(toast, "✓ Wrote") {
-			break
-		}
-		if try == 2 || !strings.Contains(toast, "updating") {
-			b.t.Fatalf("w did not write: toast %q, state %+v", toast, b.gen())
-		}
-	}
-	b.genSettled()
-	st := b.gen()
-	require.Equal(b.t, 0, st.Totals["new"]+st.Totals["changed"])
-}
-
 // The model or an output changed behind the page's back (here by another
 // tab writing the project's storage directly) between the dry run and w:
 // the write is refused, nothing is written, and the dry run runs again.
@@ -216,14 +191,7 @@ func TestBrowser_GenerateRunUpdating(t *testing.T) {
 	assert.True(t, one.gen().Current)
 }
 
-type genCause struct {
-	name   string
-	writes int
-	prep   func(one tab)
-	start  func(one tab)
-}
-
-func genCauses() []genCause {
+func genCauses() []cause {
 	status := func(one tab, msg string) {
 		eval[bool](one, `(() => { dfPage.bridge.worker.onmessage({data: Object.assign({type: "status"}, `+msg+`)}); return true })()`)
 		poll[bool](one, `dfPage.generate.state.hold > 0`, wait)
@@ -250,7 +218,7 @@ func genCauses() []genCause {
 		one.ping()
 		one.genSettled()
 	}
-	return []genCause{
+	return []cause{
 		{name: "write", writes: 1, prep: pending, start: key("w")},
 		{name: "toggle", writes: 1, prep: none, start: key(" ")},
 		{name: "undo", writes: 1, prep: func(one tab) { one.gkeys(" ") }, start: key("u")},
@@ -261,14 +229,8 @@ func genCauses() []genCause {
 	}
 }
 
-type genTrigger struct {
-	name    string
-	counted bool
-	input   func(one tab)
-}
-
-func genTriggers() []genTrigger {
-	return []genTrigger{
+func genTriggers() []trigger {
+	return []trigger{
 		{name: "write", counted: true, input: func(one tab) { one.press("w") }},
 		{name: "toggle", counted: true, input: func(one tab) { one.press(" ") }},
 		{name: "nav", counted: true, input: func(one tab) { one.press("k", "2") }},
@@ -457,4 +419,94 @@ func TestBrowser_GeneratePhoneAndA11y(t *testing.T) {
 	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), 390, "no sideways scroll on a phone")
 	one.click("#g-tab-1")
 	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), 390, "nor with the diff shown")
+}
+
+// Hostile text from the model reaches Generate's Preview, Diff, Trace and
+// the overwrite confirm as text, format characters escaped.
+func TestBrowser_GenerateHostileText(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("hostile")
+	const evil = "Evil\u202e <img src=x onerror=alert(1)> \u200b end"
+	one.behind("object", "edit", "Ordering.Order", "--description", evil)
+	ok(t, one.run("gen set openapi output gen/<b>x</b>.yaml"))
+	one.generateWS()
+	one.selectOutput("gen/<b>x</b>.yaml")
+	one.gkeys("l")
+	noMarkup := func(where string) {
+		assert.Equal(t, 0, eval[int](one, `document.querySelectorAll("#ws-generate img, #ws-generate b, dialog img, dialog b").length`), where)
+	}
+	noMarkup("preview")
+	body := eval[string](one, `document.getElementById("g-body").textContent`)
+	i := strings.Index(one.gen().Preview, "<img")
+	require.GreaterOrEqual(t, i, 0)
+	line := strings.Count(one.gen().Preview[:i], "\n")
+	for range line {
+		one.do(chromedp.KeyEvent("j"))
+	}
+	one.genSettled()
+	body = eval[string](one, `document.getElementById("g-body").textContent`)
+	assert.Contains(t, body, `Evil\u202e <img`, "the generator escapes it; the page shows that text")
+	assert.NotContains(t, body, "\u202e", "never the raw control")
+	one.gkeys("t")
+	poll[bool](one, `dfPage.generate.state.trace.length > 0`, wait)
+	assert.Contains(t, eval[string](one, `document.getElementById("g-body").textContent`), `Evil\u202e`)
+	noMarkup("trace")
+	one.click("#g-tab-1")
+	noMarkup("diff")
+	assert.NotContains(t, eval[string](one, `document.getElementById("g-body").textContent`), "\u202e", "never raw")
+
+	// The overwrite confirm names the hand-edited file as text.
+	one.gkeys("1", "w")
+	poll[bool](one, `dfPage.generate.state.toast.startsWith("✓ Wrote")`, wait)
+	one.genSettled()
+	one.plant("hostile", "gen/<b>x</b>.yaml", []byte(one.files()["gen/<b>x</b>.yaml"]+"# mine\u202e <img src=x> \u200b\n"))
+	one.ping()
+	one.generateWS()
+	one.do(chromedp.KeyEvent("w"))
+	one.dialog("Overwrite hand edits?")
+	assert.Contains(t, eval[string](one, `document.querySelector("dialog[open]").textContent`), "gen/<b>x</b>.yaml")
+	noMarkup("confirm")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+	// The hand edit (raw on disk) is the old side of the diff: escaped here.
+	one.genSettled()
+	one.selectOutput("gen/<b>x</b>.yaml")
+	one.click("#g-tab-1")
+	one.genSettled()
+	for k := 0; k < 3 && !strings.Contains(eval[string](one, `document.getElementById("g-body").textContent`), "# mine"); k++ {
+		one.gkeys("3", ">")
+	}
+	text := eval[string](one, `document.getElementById("g-body").textContent`)
+	assert.Contains(t, text, `# mine\u202e <img src=x> \u200b`, "format characters shown escaped")
+	assert.NotContains(t, text, "\u202e")
+	assert.NotContains(t, text, "\u200b")
+	noMarkup("diff of the hand edit")
+}
+
+// The bridge refuses a guard it cannot check (never drops it), and a
+// wrong one refuses gen <target> with nothing written.
+func TestBrowser_Guards(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.example("commerce", "guards")
+	before := one.files()
+	for _, g := range []string{`"00"`, `"` + strings.Repeat("a", 64) + `"`} {
+		out := eval[string](one, `dfPage.send("run", {argv: ["--json", "gen", "openapi"], guard: `+g+`}).then(r => r.exit + " " + r.stdout)`)
+		assert.True(t, strings.HasPrefix(out, "5 "), out)
+		assert.Contains(t, out, "gen.changed_since_dry_run")
+	}
+	for _, g := range []string{`""`, `"` + strings.Repeat("a", 200) + `"`, `5`, `{}`} {
+		out := eval[string](one, `dfPage.send("run", {argv: ["--json", "gen", "openapi"], guard: `+g+`}).then(r => r.exit + " " + r.stderr)`)
+		assert.True(t, strings.HasPrefix(out, "2 "), "%s: %s", g, out)
+		assert.Contains(t, out, "guard is not a stamp", g)
+	}
+	assert.Equal(t, before, one.files(), "nothing was written")
+	// The right stamp lets it through.
+	stamp := eval[string](one, `dfPage.send("run", {argv: ["--json", "gen", "openapi", "--dry-run"], stamp: true}).then(r => r.stamp)`)
+	require.Len(t, stamp, 64)
+	assert.Equal(t, 0, eval[int](one, `dfPage.send("run", {argv: ["--json", "gen", "openapi"], guard: `+fmt.Sprintf("%q", stamp)+`}).then(r => r.exit)`))
+	assert.Contains(t, one.files(), "gen/openapi.yaml")
 }

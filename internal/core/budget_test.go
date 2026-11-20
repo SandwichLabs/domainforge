@@ -4,9 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"io/fs"
-	"os"
-	"path"
 	"testing"
 	"time"
 
@@ -14,45 +11,8 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
-
-// rootFiles is a Files over a directory (os.Root), as store.OSFiles is.
-type rootFiles struct {
-	root *os.Root
-	fs.ReadFileFS
-}
-
-func openRoot(t *testing.T, dir string) rootFiles {
-	t.Helper()
-	r, err := os.OpenRoot(dir)
-	require.NoError(t, err)
-	t.Cleanup(func() { _ = r.Close() })
-	rfs, ok := r.FS().(fs.ReadFileFS)
-	require.True(t, ok)
-	return rootFiles{r, rfs}
-}
-
-func (f rootFiles) WriteFile(name string, data []byte) error {
-	if dir := path.Dir(name); dir != "." {
-		if err := f.root.MkdirAll(dir, 0o755); err != nil {
-			return err
-		}
-	}
-	return f.root.WriteFile(name, data, 0o644)
-}
-func (f rootFiles) WriteNew(name string, data []byte) error {
-	if _, err := f.root.Lstat(name); err == nil {
-		return fs.ErrExist
-	}
-	return f.WriteFile(name, data)
-}
-func (f rootFiles) Rename(oldname, newname string) error { return f.root.Rename(oldname, newname) }
-func (f rootFiles) Remove(name string) error             { return f.root.Remove(name) }
-
-// Lstat and ReadLink make rootFiles an fs.ReadLinkFS, as the native store
-// is.
-func (f rootFiles) Lstat(name string) (fs.FileInfo, error) { return f.root.Lstat(name) }
-func (f rootFiles) ReadLink(name string) (string, error)   { return f.root.Readlink(name) }
 
 // slowEngine's first fast evaluations pass at once; later ones run until
 // the validation's budget is spent.
@@ -84,7 +44,7 @@ func (x slowExpr) Eval(ctx context.Context, _ map[string]any) (bool, error) {
 // new: the cases neither reached are one rule.unchecked warning.
 func TestEdit_RuleBudgetIsPaidOnceAndAgrees(t *testing.T) {
 	dir := t.TempDir()
-	files := openRoot(t, dir)
+	files := modeltest.OpenRoot(t, dir)
 	o := &model.Object{Name: "Item", Kind: model.KindAggregate, Fields: []*model.Field{{Name: "n", Type: "integer"}}}
 	for i := range 4 {
 		r := &model.Rule{ID: fmt.Sprintf("R-%03d", i+1), Expression: "n >= 0"}
@@ -143,7 +103,7 @@ func (x cancellingExpr) Eval(context.Context, map[string]any) (bool, error) {
 // waits behind the rule budget.
 func TestProjectShow_StopsRunningCasesWhenCancelled(t *testing.T) {
 	dir := t.TempDir()
-	files := openRoot(t, dir)
+	files := modeltest.OpenRoot(t, dir)
 	o := &model.Object{Name: "Item", Kind: model.KindAggregate, Fields: []*model.Field{{Name: "n", Type: "integer"}}}
 	r := &model.Rule{ID: "R-001", Expression: "n >= 0"}
 	for j := range 50 {

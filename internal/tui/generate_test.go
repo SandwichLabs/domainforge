@@ -249,89 +249,6 @@ func TestDomainTraceTab(t *testing.T) {
 	assert.Contains(t, h.frame(), strings.TrimSpace(l.Text))
 }
 
-// The palette: fuzzy over commands (key and CLI form) and elements; enter
-// runs a command as its key or jumps to an element; q is text in it.
-func TestPalette_RunAndJump(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	h.press(":")
-	assert.Equal(t, modePalette, h.m.mode())
-	h.typ("dry run every")
-	items := h.m.paletteItems()
-	require.NotEmpty(t, items)
-	assert.Equal(t, "Dry run every target", items[0].label)
-	assert.Equal(t, "domainforge gen all --dry-run", items[0].cli)
-	assert.Contains(t, h.frame(), "PALETTE")
-	h.press("enter")
-	assert.Nil(t, h.m.pal)
-	assert.Equal(t, wsGenerate, h.m.ws)
-	assert.Equal(t, "domainforge gen all --dry-run", h.lastLog())
-
-	h.press("ctrl+p")
-	h.typ("orderline q")
-	assert.False(t, h.quit, "q is text in the palette")
-	for range 2 {
-		h.press("backspace")
-	}
-	items = h.m.paletteItems()
-	require.NotEmpty(t, items)
-	assert.Equal(t, "Ordering.OrderLine", items[0].label, "fuzzy")
-	h.press("enter")
-	assert.Equal(t, wsDomain, h.m.ws)
-	_, o := h.m.selObject()
-	assert.Equal(t, "OrderLine", o.Name)
-
-	h.press(":")
-	items = h.m.paletteItems()
-	assert.Equal(t, grpRecent, items[0].group, "recent picks first")
-	assert.Equal(t, "Ordering.OrderLine", items[0].label)
-	h.press("esc")
-	assert.Nil(t, h.m.pal)
-}
-
-// tab previews an element behind the palette without closing it.
-func TestPalette_TabPreviews(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	h.press(":")
-	h.typ("REQ-002")
-	h.press("tab")
-	require.NotNil(t, h.m.pal)
-	assert.Equal(t, "REQ-002", h.m.selRef())
-}
-
-// The problems panel lists gen.* findings after validate's; enter on one
-// opens Generate's Lint; f filters by severity.
-func TestProblems_PanelGenFindingsAndFilter(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	h.press("g", "o", "!")
-	ps := h.m.problemList()
-	i := -1
-	for j, p := range ps {
-		if strings.HasPrefix(p.Code, "gen.") {
-			i = j
-			break
-		}
-	}
-	require.GreaterOrEqual(t, i, 0, "the dry run's findings are listed")
-	assert.Contains(t, h.frame(), "generate")
-	for range i {
-		h.press("j")
-	}
-	h.press("enter")
-	assert.Equal(t, overlayNone, h.m.overlay)
-	assert.Equal(t, wsGenerate, h.m.ws)
-	assert.Equal(t, tabLint, h.m.gw.tab)
-
-	h.press("!", "f")
-	assert.Equal(t, "errors", probFilters[h.m.probF].name)
-	assert.Empty(t, h.m.problemList())
-	assert.Contains(t, h.frame(), "No errors")
-	h.press("f", "f")
-	assert.Equal(t, "info", probFilters[h.m.probF].name)
-	for _, p := range h.m.problemList() {
-		assert.Equal(t, "info", string(p.Severity))
-	}
-}
-
 // modelFiles reads every model file of the project.
 func modelFiles(t *testing.T, dir string) map[string]string {
 	t.Helper()
@@ -350,68 +267,6 @@ func modelFiles(t *testing.T, dir string) map[string]string {
 		return nil
 	}))
 	return out
-}
-
-// Undo and redo of several edits (a field added, an object renamed with
-// its references, an object deleted) restore the files byte for byte.
-func TestUndoRedo_RestoresTheFiles(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	start := modelFiles(t, h.dir)
-	addNotes(h)
-	h.selectObject("Ordering", "Money")
-	h.press("r", "ctrl+u")
-	h.typ("Amount")
-	h.press("enter")
-	require.True(t, h.exists("contexts/ordering/objects/amount.yaml"))
-	h.selectObject("Payments", "Payment")
-	h.press("d", "tab", "enter")
-	require.False(t, h.exists("contexts/payments/objects/payment.yaml"))
-	end := modelFiles(t, h.dir)
-	require.Len(t, h.m.undo, 3)
-
-	h.press("u")
-	assert.Contains(t, h.lastLog(), "(undo: restore 2 files: contexts/ordering/flows/place-order.yaml, contexts/payments/objects/payment.yaml)")
-	assert.Contains(t, h.m.toast, "Undid: object rm Payments.Payment --yes")
-	h.press("u", "u")
-	assert.Equal(t, start, modelFiles(t, h.dir), "three undos: as it was")
-	assert.Empty(t, h.m.undo)
-	require.Len(t, h.m.redo, 3)
-	_, o := h.m.selObject()
-	require.NotNil(t, o)
-
-	h.press("ctrl+r", "ctrl+r", "ctrl+r")
-	assert.Equal(t, end, modelFiles(t, h.dir), "three redos: as it was after")
-	h.press("ctrl+r")
-	assert.Equal(t, "Nothing to redo", h.m.toast)
-	h.press("u", "u", "u")
-	assert.Equal(t, start, modelFiles(t, h.dir))
-
-	// A new edit drops what could be redone.
-	addNotes(h)
-	assert.Empty(t, h.m.redo)
-}
-
-// Undo is refused, and the history cleared, when a file it would restore
-// changed on disk: at once if the poll has not noticed, with a toast when
-// it has.
-func TestUndo_RefusedAfterAnExternalChange(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	addNotes(h)
-	changed := h.read("contexts/ordering/objects/order.yaml") + "# by hand\n"
-	h.write("contexts/ordering/objects/order.yaml", changed)
-	h.press("u")
-	assert.Contains(t, h.m.toast, "Can't undo")
-	assert.Contains(t, h.m.toast, "changed")
-	assert.Equal(t, changed, h.read("contexts/ordering/objects/order.yaml"), "nothing restored")
-	assert.Empty(t, h.m.undo)
-
-	h2 := newHarness(t, "checkout", 120, 36)
-	addNotes(h2)
-	h2.write("contexts/ordering/objects/order.yaml", h2.read("contexts/ordering/objects/order.yaml")+"# by hand\n")
-	h2.send(pollTickMsg{})
-	assert.Contains(t, h2.m.toast, "Undo history cleared: contexts/ordering/objects/order.yaml changed on disk")
-	h2.press("u")
-	assert.Equal(t, "Nothing to undo", h2.m.toast)
 }
 
 // slowSearch blocks a search until its context ends (or 10 s pass).
@@ -470,16 +325,4 @@ func TestQuit_CancelsSlowReads(t *testing.T) {
 	case <-time.After(3 * time.Second):
 		t.Fatal("quitting left the read running")
 	}
-}
-
-// A palette command waits like its key: w from the palette after a model
-// change writes the dry run of the change, not the one shown before it.
-func TestPalette_CommandWaitsForTheDryRun(t *testing.T) {
-	h := newHarness(t, "checkout", 120, 36)
-	h.press("g", "o", "g", "d")
-	addNotes(h)
-	h.press(":")
-	h.typ("write the generated")
-	h.press("enter")
-	assert.Contains(t, h.read("gen/openapi.yaml"), "notes:")
 }

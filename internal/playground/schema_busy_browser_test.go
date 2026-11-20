@@ -23,17 +23,6 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// mappingView opens Schema for Ordering.Purchase on schema:Order, mapped,
-// with the Properties tab focused.
-func (b tab) mappingView(name string) {
-	b.t.Helper()
-	b.newPurchase(name)
-	b.query("type: order")
-	b.to("schema:Order")
-	b.skeys(kb.Enter, "m")
-	poll[bool](b, `dfPage.schema.state.suggFresh && dfPage.schema.state.tab === "Properties"`, wait)
-}
-
 func TestBrowser_SchemaBusyMatrix(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
