@@ -32,6 +32,7 @@ const (
 	CodeSearchConflict        = "schema.search.conflict"    // a query prefix and an option that disagree (exit 2)
 	CodeSchemaBadID           = "schema.bad_id"             // a schema.org id that is not a term name (exit 2)
 	CodeSchemaNotFound        = "schema.not_found"          // a term the database does not have (exit 3)
+	CodeSemanticDisabled      = "search.semantic_disabled"  // warning: a search ran keyword-only, and why
 	CodeTreeBadDepth          = "schema.tree.bad_depth"     // a tree depth out of range (exit 2)
 	CodeInitBadTemplate       = "init.bad_template"         // init with a template that is not one (exit 2)
 	CodeInitDefaultNamespace  = "init.default_namespace"    // info: init chose the namespace

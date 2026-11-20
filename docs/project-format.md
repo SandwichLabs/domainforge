@@ -1126,7 +1126,7 @@ placed`, embedded as a query) with the property's stored vector, through
 the same embedding server and parity check as search; without one, `mode`
 is `keyword` and a `search.semantic_disabled` warning says why. The
 weights are a first guess, checked against a subset of the real schema.org
-30.1 vocabulary (`internal/schemaorg/testdata/checkout-30.1.jsonld`, the
+30.1 vocabulary (`internal/schemadb/schemadbtest/testdata/checkout-30.1.jsonld`, the
 terms the checkout example touches; `TestSchemaSuggest_RealVocabulary`)
 keyword-only and with the fake embedder; they are untested with a real
 embedding server, and the plan's labelled set should retune them.

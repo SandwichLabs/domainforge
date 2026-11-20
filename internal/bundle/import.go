@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"testing/fstest"
 	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -259,7 +258,7 @@ func (sc *scanned) vouched(wrapper string) (map[string]string, error) {
 		if err != nil {
 			return nil, err
 		}
-		if m := gen.ReadManifest(fstest.MapFS{gen.ManifestFile: {Data: data}}); m != nil {
+		if m := gen.ReadManifest(model.MapFS(map[string][]byte{gen.ManifestFile: data})); m != nil {
 			for _, me := range m.Files {
 				if !InLayout(me.Path) {
 					out[me.Path] = me.SHA256

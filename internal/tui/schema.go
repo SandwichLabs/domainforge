@@ -528,9 +528,9 @@ func (m *Model) searchDone(line, key string, res core.Result[core.SchemaSearchOu
 	switch {
 	case res.Data.Mode == core.ModeHybrid || res.Data.Mode == core.ModeSemantic:
 		s.sem, s.semMsg, s.semHint = semOn, "", ""
-	case hasCode(res.Problems, "search.semantic_disabled"):
+	case hasCode(res.Problems, core.CodeSemanticDisabled):
 		for _, p := range res.Problems {
-			if p.Code == "search.semantic_disabled" {
+			if p.Code == core.CodeSemanticDisabled {
 				s.sem, s.semMsg, s.semHint = semOff, p.Message, p.Hint
 			}
 		}

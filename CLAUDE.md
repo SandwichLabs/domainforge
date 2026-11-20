@@ -200,7 +200,7 @@ These follow Slaw (`../vibe`) and deli:
 
 - The prompt formats in `internal/embed` (`QueryFormat`, `DocumentFormat`) are part of the database contract and are stored in its meta table. Workers AI must use the same ones.
 - The model a database needs (ID, SHA-256, URL, dims) lives in the database's meta table, not the manifest.
-- Tests never need the real model: `embed.Fake` plus `internal/schemaorg/testdata/mini.jsonld` build a fixture database. `checkout-30.1.jsonld` is a subset of the real 30.1 vocabulary (the terms the checkout example touches, comments cut to 160 characters), extracted from a built database, for tests that need real domains and labels (suggest, `schema.out_of_domain`). Use `embed.Fake{Dims: 1024}` with it: at 64 dimensions word collisions rank noise.
+- Tests never need the real model: `embed.Fake` plus `internal/schemaorg/testdata/mini.jsonld` build a fixture database. `internal/schemadb/schemadbtest/testdata/checkout-30.1.jsonld` (embedded; `schemadbtest.BuildCheckout` builds it) is a subset of the real 30.1 vocabulary (the terms the checkout example touches, comments cut to 160 characters), extracted from a built database, for tests that need real domains and labels (suggest, `schema.out_of_domain`). Use `embed.Fake{Dims: 1024}` with it: at 64 dimensions word collisions rank noise.
 - MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
 
 ## Project model

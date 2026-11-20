@@ -331,7 +331,7 @@ func (a *app) projectFiles(dir string) (core.Files, error) {
 	if err != nil {
 		// The directory itself is missing or unreadable: init would not
 		// help, so there is no hint.
-		return nil, contract.Fail(contract.ExitNotFound, "project.not_found",
+		return nil, contract.Fail(contract.ExitNotFound, model.CodeProjectNotFound,
 			"cannot open project directory "+dir+": "+err.Error(), "")
 	}
 	return files, nil

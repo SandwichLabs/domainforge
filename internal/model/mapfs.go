@@ -12,14 +12,20 @@ import (
 
 // mapFS is a read-only file system in memory: file names (slash-separated,
 // fs.ValidPath) to their bytes. Directories are implied by the names under
-// them and list their entries sorted by name, as fs.ReadDir does. Simulate
+// them and list their entries sorted by name, as fs.ReadDir does; a name
+// that is a file stays one even when other names are under it. Simulate
 // loads a planned result from one; production code must not depend on
 // testing/fstest.
 type mapFS map[string][]byte
 
+// MapFS is files (names as fs.ValidPath has them, to their bytes) as a
+// read-only fs.FS: directories implied, listed sorted.
+func MapFS(files map[string][]byte) fs.FS { return mapFS(files) }
+
 func (m mapFS) Open(name string) (fs.File, error) {
 	if !fs.ValidPath(name) {
-		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrInvalid}
+		// As fstest.MapFS: no such name can be in the map.
+		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}
 	}
 	if data, ok := m[name]; ok {
 		return &mapFile{info: mapInfo{name: path.Base(name), size: int64(len(data))}, r: bytes.NewReader(data)}, nil
@@ -35,7 +41,10 @@ func (m mapFS) Open(name string) (fs.File, error) {
 			continue
 		}
 		first, _, sub := strings.Cut(rest, "/")
-		dirs[first] = dirs[first] || sub
+		_, isFile := m[prefix+first]
+		// A name that is a file and also prefixes others lists as the file
+		// (it opens as one), as fstest.MapFS lists it.
+		dirs[first] = (dirs[first] || sub) && !isFile
 	}
 	if len(dirs) == 0 && name != "." {
 		return nil, &fs.PathError{Op: "open", Path: name, Err: fs.ErrNotExist}

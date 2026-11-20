@@ -5,11 +5,10 @@
 package schemadbtest
 
 import (
+	"bytes"
 	"context"
+	_ "embed"
 	"fmt"
-	"os"
-	"path/filepath"
-	"runtime"
 	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/embed"
@@ -17,24 +16,23 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
 )
 
+// checkoutJSONLD is a subset of the real schema.org 30.1 vocabulary: the
+// terms the checkout example touches, comments cut to 160 characters,
+// extracted from a built database. Embedded, so no build or test flag
+// (-trimpath) can lose its path.
+//
+//go:embed testdata/checkout-30.1.jsonld
+var checkoutJSONLD []byte
+
 // CheckoutVersion is the schema.org release of the checkout fixture.
 const CheckoutVersion = "30.1"
 
 // BuildCheckout builds the checkout subset of schema.org 30.1
-// (internal/schemaorg/testdata/checkout-30.1.jsonld) at path, with the
+// (testdata/checkout-30.1.jsonld, embedded) at path, with the
 // embedder emb (embed.Fake{Dims: 1024}, CLAUDE.md) or none. The build date
 // is fixed, so two builds are the same database.
 func BuildCheckout(path string, emb embed.Embedder) error {
-	_, self, _, ok := runtime.Caller(0)
-	if !ok {
-		return fmt.Errorf("locate the checkout fixture: no caller information")
-	}
-	f, err := os.Open(filepath.Join(filepath.Dir(self), "..", "..", "schemaorg", "testdata", "checkout-30.1.jsonld"))
-	if err != nil {
-		return fmt.Errorf("open the checkout fixture: %w", err)
-	}
-	defer func() { _ = f.Close() }()
-	v, err := schemaorg.Parse(f)
+	v, err := schemaorg.Parse(bytes.NewReader(checkoutJSONLD))
 	if err != nil {
 		return fmt.Errorf("parse the checkout fixture: %w", err)
 	}

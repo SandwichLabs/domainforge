@@ -105,12 +105,16 @@ tasks:
   web:smoke:
     desc: "Playground browser tests: headless Chrome drives domainforge serve (projects, Domain, lifecycle, Schema, Generate, import, quick fixes, Log; CLI_ARGS go to go test)"
     deps: [web:chrome]
+    preconditions:
+      - sh: '[ "$(uname -s)" = Linux ] || [ -n "$DOMAINFORGE_CHROME" ]'
+        msg: "set DOMAINFORGE_CHROME to a Chrome/Chromium binary (the pinned chrome-headless-shell is linux64 only)"
     env:
       # The one place the pinned browser's path is known: the test runs
-      # whatever DOMAINFORGE_CHROME names (CI sets it the same way). The
-      # pinned build is linux64; elsewhere the test skips unless it is set.
+      # whatever DOMAINFORGE_CHROME names (CI sets it the same way) and
+      # fails when it is unset or names no binary. The pinned build is
+      # linux64; elsewhere the precondition asks for DOMAINFORGE_CHROME.
       DOMAINFORGE_CHROME:
-        sh: if [ "$(uname -s)" = Linux ]; then echo "${DOMAINFORGE_CHROME:-{{.CHROME_DIR}}/{{.CHROME_VERSION}}/chrome-headless-shell-linux64/chrome-headless-shell}"; else echo "${DOMAINFORGE_CHROME:-}"; fi
+        sh: if [ "$(uname -s)" = Linux ]; then echo "${DOMAINFORGE_CHROME:-{{.CHROME_DIR}}/{{.CHROME_VERSION}}/chrome-headless-shell-linux64/chrome-headless-shell}"; else echo "$DOMAINFORGE_CHROME"; fi
     cmds:
       - go test -tags browser -run '^TestBrowser' -count=1 -parallel 4 -timeout 10m ./internal/playground/ {{.CLI_ARGS}}
 
@@ -191,7 +195,7 @@ tasks:
       - git config core.hooksPath .githooks
 
   check:
-    desc: "blobs, fmt, tidy, gen:check, vet, lint, build, wasm, test: the local gate (CIs check job, less govulncheck; the smoke tests are their own tasks)"
+    desc: "blobs, fmt, tidy, gen:check, vet, lint, build, wasm, test: the local gate (CI's check job, less govulncheck; the smoke tests are their own tasks)"
     cmds:
       - task: blobs
       - task: fmt

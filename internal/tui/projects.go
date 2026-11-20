@@ -16,6 +16,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // The Projects workspace (S13): [1] Recent projects (the list of projects
@@ -492,7 +493,7 @@ func sessionProblems(dir string, err error) []contract.Problem {
 	if errors.As(err, &ce) && len(ce.Problems) > 0 {
 		return ce.Problems
 	}
-	return []contract.Problem{{Code: "project.not_found", Severity: contract.SeverityError, Message: "cannot open " + dir + ": " + err.Error()}}
+	return []contract.Problem{{Code: model.CodeProjectNotFound, Severity: contract.SeverityError, Message: "cannot open " + dir + ": " + err.Error()}}
 }
 
 // switchTo rebuilds the model on session s, keeping what belongs to the
@@ -740,7 +741,7 @@ func (m *Model) createProject(name, dir, template, version string) tea.Cmd {
 		d := m.o.Deps
 		d.ProjectDir = abs
 		d.Files = func() (core.Files, error) {
-			return nil, contract.Fail(contract.ExitNotFound, "project.not_found", abs+" does not exist yet", "")
+			return nil, contract.Fail(contract.ExitNotFound, model.CodeProjectNotFound, abs+" does not exist yet", "")
 		}
 		s = Session{Deps: d, Dir: abs}
 	}

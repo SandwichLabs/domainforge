@@ -1989,7 +1989,7 @@ export function createDomain(ctx, P) {
     const writes = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, u: () => undoRedo(false), U: () => undoRedo(true) };
     if (inFields()) Object.assign(writes, { " ": toggleRequired, ".": toggleCustom, J: () => moveField(1), K: () => moveField(-1), Enter: editField });
     if (inLc()) {
-      // The Lifecycle tab's verbs (the TUI's lifecycleKey): n adds what the
+      // The Lifecycle tab's verbs (the TUI's lifecycleTabKey): n adds what the
       // row asks for, enter on a state (or an add row) starts a transition
       // (or the add), I/T mark, c edits a guard, r renames, d removes; e
       // has no use here.

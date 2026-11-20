@@ -670,3 +670,30 @@ func TestValidate_InvalidTypeIsStructural(t *testing.T) {
 	assert.Contains(t, codesAt(probs), "model.invalid_type contexts/ordering/objects/order.yaml:7 (Order.id)")
 	assert.True(t, BlocksWrite(probs))
 }
+
+func TestQuoteArg(t *testing.T) {
+	for in, want := range map[string]string{
+		"Checkout": "Checkout", "Ordering.Order": "Ordering.Order", "R-001": "R-001",
+		"": "''", "My Shop": "'My Shop'", "it's": `'it'\''s'`, "a#b": "'a#b'",
+	} {
+		assert.Equal(t, want, QuoteArg(in), "%q", in)
+	}
+}
+
+// A hand-written relation with an empty target, left out of a whole
+// document: apply's hint quotes the empty argument, so the command it
+// shows has the argument count it needs.
+func TestApply_NotInDocumentHintQuotesAnEmptyName(t *testing.T) {
+	p, _ := loadExample(t)
+	doc := Export(p)
+	p.Contexts[0].Relations = append(p.Contexts[0].Relations, &Relation{To: "", Kind: "partnership"})
+	res, err := ApplyDocument(p, doc)
+	require.NoError(t, err)
+	var hints []string
+	for _, pr := range res.Problems {
+		if pr.Code == CodeNotInDocument && strings.Contains(pr.Message, "relation") {
+			hints = append(hints, pr.Hint)
+		}
+	}
+	assert.Equal(t, []string{"domainforge context unrelate " + p.Contexts[0].Name + " ''"}, hints)
+}
