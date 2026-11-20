@@ -286,6 +286,15 @@ const domain = createDomain({
     $("cmd").value = argv.map(quote).join(" ");
     $("cmd").focus();
   },
+  // A quick fix with no workspace here (a rule's): the command, not run.
+  prefillLine: (text) => {
+    $("cmd").value = text;
+    $("cmd").focus();
+  },
+  // lineOf is argv as the command bar takes it (cliform.Quote per word).
+  lineOf: (argv) => argv.map(quote).join(" "),
+  // swallow: a key a dialog acted on; its keypress must not type.
+  swallow: (k) => { swallow = k; },
   runLine: (line) => {
     switchTo("command");
     run(line);
@@ -328,6 +337,7 @@ const generate = createGenerate({
   bridge,
   page,
   say,
+  store,
   switchTo,
   // jump: Trace's source or Lint's finding in Domain; esc there comes back.
   jump: (p) => {

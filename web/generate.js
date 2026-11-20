@@ -26,6 +26,9 @@ import { IGNORED, WIN, cmd, plural, windowStart, done as doneText } from "./sess
 import { openPalette as palette } from "./palette.js";
 
 const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings"];
+// SIDE_MIN is the workspace width side by side needs (the TUI's 140
+// columns); narrower, the diff is unified and says why.
+export const SIDE_MIN = 1100;
 const UPDATING = "The run is updating: try again when it lands";
 const NO_GIT = "No git in the browser: export the zip and commit from the CLI (or the TUI's c)";
 // Lookups keyed by data are Maps.
@@ -63,6 +66,12 @@ export function createGenerate(ctx, P) {
     traceAt: "", // the Trace tab's FILE:LINE
     lines: new Map(), // path -> [lines] of the run shown
     rows: new Map(), // path -> diff rows of the run shown
+    srows: new Map(), // path -> side-by-side rows of the run shown
+    // side: the viewer chose side by side (s, the toggle); kept per viewer
+    // (localStorage, which may be missing) and across projects.
+    side: !!(ctx.store && ctx.store.get("gen.side", false)),
+    shownSide: false, // the layout the last render drew (a resize may change it)
+    shownWide: false, // whether it was drawn wide enough (the toggle and the note)
     focus: "outputs", // targets, outputs or main
     last: "outputs",
     tCur: 0,
@@ -72,7 +81,7 @@ export function createGenerate(ctx, P) {
     sel: "", // the focused output, by path
     tab: 0,
     row: 0, // the cursor in Preview or Diff
-    rowTab: 0, // which tab row is in (0 Preview, 1 Diff)
+    rowTab: 0, // which layout row is in (0 Preview, 1 Diff unified, 2 Diff side by side)
     win: 0,
     lintRow: 0,
     srcRow: 0, // the Trace tab's source under the cursor
@@ -128,6 +137,7 @@ export function createGenerate(ctx, P) {
       };
       G.lines.clear();
       G.rows.clear();
+      G.srows.clear();
       G.traces.clear();
       syncOutputs();
     }).finally(() => {
@@ -274,13 +284,81 @@ export function createGenerate(ctx, P) {
     return rows;
   }
 
+  // sideRows are the file's hunks side by side (the TUI's sideRows): a
+  // header per hunk, then rows of the old line (left) and the new line
+  // (right): an unchanged line on both sides, a run of removed lines
+  // beside the added lines that replace it, row by row, the longer run's
+  // rest against blanks. new and old are the row's line numbers (0: none).
+  function sideRows(f) {
+    if (!f) return [];
+    let rows = G.srows.get(f.path);
+    if (rows) return rows;
+    rows = [];
+    const heads = diffRows(f).filter((r) => r.head);
+    (f.hunks || []).forEach((hk, hi) => {
+      rows.push({ head: true, text: heads[hi].text });
+      const ls = hk.lines || [];
+      const pair = (l, r) => rows.push({ l, r, old: l ? l.old || 0 : 0, new: r ? r.new || 0 : 0 });
+      for (let i = 0; i < ls.length; i++) {
+        const l = ls[i];
+        if (l.kind === "+") pair(null, l);
+        else if (l.kind !== "-") pair(l, l);
+        else {
+          let j = i;
+          while (j < ls.length && ls[j].kind === "-") j++;
+          let k = j;
+          while (k < ls.length && ls[k].kind === "+") k++;
+          for (let n = 0; n < Math.max(j - i, k - j); n++) pair(i + n < j ? ls[i + n] : null, j + n < k ? ls[j + n] : null);
+          i = k - 1;
+        }
+      }
+    });
+    G.srows.set(f.path, rows);
+    return rows;
+  }
+
+  // wide: the workspace is wide enough for side by side; sideOn: it is
+  // drawn so.
+  const wide = () => wsEl.clientWidth >= SIDE_MIN;
+  const sideOn = () => G.side && wide();
+  // rowsOf are the Diff rows of a layout (1 unified, 2 side by side).
+  const rowsOf = (f, tab) => (tab === 2 ? sideRows(f) : diffRows(f));
+
+  // remap moves the cursor to the layout tab draws (0 Preview, 1 or 2 the
+  // Diff's), onto the same line: a hunk's header to its header, a line by
+  // its new number, else its old one; else the top.
+  function remap(f, tab) {
+    if (G.rowTab === tab) return;
+    const from = G.rowTab;
+    const want = from === 0 ? { new: G.row + 1 } : rowsOf(f, from)[G.row] || {};
+    G.rowTab = tab;
+    if (tab === 0) {
+      G.row = Math.max((want.new || 1) - 1, 0);
+      return;
+    }
+    const rows = rowsOf(f, tab);
+    // A removed line is found by its old number (its new one is none, or
+    // the addition beside it, which is another line).
+    const removal = from === 1 ? want.kind === "-" : !!(want.l && want.l.kind === "-");
+    const byOld = () => rows.findIndex((r) => !r.head && r.old === want.old);
+    const byNew = () => rows.findIndex((r) => r.new === want.new);
+    let i = -1;
+    if (want.head) {
+      const nth = rowsOf(f, from).slice(0, G.row + 1).filter((r) => r.head).length;
+      for (let k = 0, seen = 0; k < rows.length; k++) if (rows[k].head && ++seen === nth) { i = k; break; }
+    } else if (removal && want.old) i = byOld();
+    else if (want.new) i = byNew();
+    else if (want.old) i = byOld();
+    G.row = i >= 0 ? i : 0;
+  }
+
   // cursorLine is the generated line under the cursor (Preview's, or the
   // Diff row's new line); 0 when none (a removed line, a header).
   function cursorLine() {
     const f = file();
     if (!f || f.status === "removed") return 0;
     if (G.rowTab === 0) return linesOf(f).length ? G.row + 1 : 0;
-    const r = diffRows(f)[G.row];
+    const r = rowsOf(f, G.rowTab)[G.row];
     return r && !r.head && r.new ? r.new : 0;
   }
   const traceAt = () => {
@@ -596,6 +674,14 @@ export function createGenerate(ctx, P) {
   // The lines view is one element for the session, focusable, with the
   // line under the cursor as its aria-activedescendant.
   const linesEl = h("div", { id: "g-lines", role: "listbox", tabindex: "0", class: "lines mono", "aria-label": "Lines" });
+  // The side-by-side diff is one grid for the session too: column headers,
+  // read-only, the cursor row as its aria-activedescendant.
+  const sideBody = h("tbody", {});
+  const sideEl = h("table", { id: "g-side", role: "grid", tabindex: "0", class: "lines side mono", "aria-label": "Diff, side by side", "aria-readonly": "true" },
+    h("thead", {}, h("tr", { role: "row" }, ["Old line", "Old", "New line", "New"].map((x) => h("th", { scope: "col", role: "columnheader" }, x)))), sideBody);
+  // The grid scrolls sideways in its own box when lines are long.
+  const sideWrap = h("div", { class: "hscroll" }, sideEl);
+  const viewEl = () => (sideEl.isConnected ? sideEl : linesEl);
 
   function renderMain() {
     const f = file();
@@ -623,9 +709,9 @@ export function createGenerate(ctx, P) {
     }));
     if (tabFocus) $(tabFocus)?.focus({ preventScroll: true });
     const body = $("g-body");
-    const keep = document.activeElement === linesEl;
+    const keep = document.activeElement === linesEl || document.activeElement === sideEl;
     fill(body, ...tabBody(f));
-    if (keep && linesEl.isConnected) linesEl.focus({ preventScroll: true });
+    if (keep && (linesEl.isConnected || sideEl.isConnected)) viewEl().focus({ preventScroll: true });
   }
 
   function tabBody(f) {
@@ -655,7 +741,7 @@ export function createGenerate(ctx, P) {
     G.win = windowStart(G.row, G.win, ls.length);
     const end = Math.min(ls.length, G.win + WIN);
     const rows = [];
-    for (let i = G.win; i < end; i++) rows.push(lineRow(i, i === G.row, h("span", { class: "no" }, String(i + 1)), h("span", { class: "txt" }, oneLine(ls[i], 2000))));
+    for (let i = G.win; i < end; i++) rows.push(lineRow(i, i === G.row, h("span", { class: "no" }, String(i + 1)), h("span", { class: "txt", title: oneLine(ls[i], 20000) }, oneLine(ls[i], 2000))));
     fill(linesEl, ...rows);
     linesEl.setAttribute("aria-activedescendant", "gl-" + G.row);
     return [h("p", { class: "muted small" }, "Lines " + (G.win + 1) + "–" + end + " of " + ls.length + " · t traces the line under the cursor"), linesEl];
@@ -663,19 +749,32 @@ export function createGenerate(ctx, P) {
 
   // cursorFromDiff is the Diff cursor's line in the new file (for Preview).
   function cursorFromDiff() {
-    const r = diffRows(file())[G.row];
+    const r = rowsOf(file(), G.rowTab)[G.row];
     return r && r.new ? r.new : 1;
   }
 
-  function diffTab(f) {
-    const rows = diffRows(f);
-    if (!rows.length) return [h("p", { class: "muted" }, f.status === "stale" ? "Stale: a file the manifest lists outside where its target writes now; a run leaves it (remove it by hand)." : "Unchanged: the file is what the model generates.")];
-    if (G.rowTab !== 1) {
-      const want = G.row + 1;
-      const i = rows.findIndex((r) => r.new === want);
-      G.row = i >= 0 ? i : 0;
-      G.rowTab = 1;
+  // sideToggle is the Diff tab's side-by-side button (aria-pressed: the
+  // viewer's choice; disabled while the workspace is too narrow).
+  function sideToggle() {
+    // aria-pressed is what is drawn; disabled, the note under it says why.
+    const b = h("button", { type: "button", id: "g-side-toggle", class: "btn small", "aria-pressed": sideOn() ? "true" : "false" }, "Side by side", " ", h("span", { class: "key" }, "s"));
+    if (!wide()) {
+      b.disabled = true;
+      b.title = "Side by side needs the workspace " + SIDE_MIN + " px wide";
+      b.setAttribute("aria-describedby", "g-side-note");
     }
+    b.onclick = () => toggleSide();
+    return b;
+  }
+
+  function diffTab(f) {
+    const side = sideOn();
+    G.shownSide = side;
+    G.shownWide = wide();
+    const rows = rowsOf(f, side ? 2 : 1);
+    if (!rows.length) return [h("p", { class: "muted" }, f.status === "stale" ? "Stale: a file the manifest lists outside where its target writes now; a run leaves it (remove it by hand)." : "Unchanged: the file is what the model generates.")];
+    remap(f, side ? 2 : 1);
+    if (side) return sideTab(f, rows);
     G.row = Math.min(Math.max(G.row, 0), rows.length - 1);
     G.win = windowStart(G.row, G.win, rows.length);
     const end = Math.min(rows.length, G.win + WIN);
@@ -689,14 +788,61 @@ export function createGenerate(ctx, P) {
       const kind = r.kind === "+" ? "add" : r.kind === "-" ? "del" : "ctx";
       const row = lineRow(i, i === G.row, h("span", { class: "no" }, r.old ? String(r.old) : ""), h("span", { class: "no" }, r.new ? String(r.new) : ""),
         h("span", { class: "sign", "aria-label": kind === "add" ? "added" : kind === "del" ? "removed" : null }, r.kind === "-" ? "−" : r.kind === "+" ? "+" : " "),
-        h("span", { class: "txt" }, oneLine(r.text, 2000)));
+        h("span", { class: "txt", title: oneLine(r.text, 20000) }, oneLine(r.text, 2000)));
       row.classList.add(kind);
       out.push(row);
     }
     fill(linesEl, ...out);
     linesEl.setAttribute("aria-activedescendant", "gl-" + G.row);
     const hunks = rows.filter((r) => r.head).length;
-    return [h("p", { class: "muted small" }, "+" + f.added + " −" + f.removed + " · " + plural(hunks, "hunk") + " · J K next, previous hunk · rows " + (G.win + 1) + "–" + end + " of " + rows.length), linesEl];
+    const narrow = !wide() ? h("p", { class: "muted small", id: "g-side-note" }, (G.side ? "Unified: side" : "Side") + " by side needs the workspace " + SIDE_MIN + " px wide (it is " + wsEl.clientWidth + " px).") : null;
+    return [h("div", { class: "diffhead" }, h("p", { class: "muted small grow" }, "+" + f.added + " −" + f.removed + " · " + plural(hunks, "hunk") + " · J K next, previous hunk · rows " + (G.win + 1) + "–" + end + " of " + rows.length), sideToggle()), narrow, linesEl];
+  }
+
+  // sideTab draws the side-by-side rows in a window of WIN around the
+  // cursor: one persistent grid with column headers, the cursor row its
+  // aria-activedescendant; each side has its line number, the sign as text
+  // and the text, tinted like the unified rows.
+  function sideTab(f, rows) {
+    G.row = Math.min(Math.max(G.row, 0), rows.length - 1);
+    G.win = windowStart(G.row, G.win, rows.length);
+    const end = Math.min(rows.length, G.win + WIN);
+    const half = (l, newSide) => {
+      if (!l) return [h("td", { class: "no" }, ""), h("td", { class: "txt blank" }, "")];
+      const kind = l.kind === "+" ? "add" : l.kind === "-" ? "del" : "ctx";
+      const no = newSide ? l.new : l.old;
+      return [h("td", { class: "no " + kind }, no ? String(no) : ""),
+        h("td", { class: "txt " + kind, title: oneLine(l.text, 20000) }, h("span", { class: "sign", "aria-label": kind === "add" ? "added" : kind === "del" ? "removed" : null }, kind === "add" ? "+" : kind === "del" ? "−" : " "), " ", oneLine(l.text, 2000))];
+    };
+    const out = [];
+    for (let i = G.win; i < end; i++) {
+      const r = rows[i];
+      const on = i === G.row;
+      const tr = h("tr", { role: "row", id: "gs-" + i, class: "line" + (on ? " on" : "") + (r.head ? " head" : ""), "aria-selected": on ? "true" : "false" });
+      if (r.head) put(tr, h("td", { class: "txt hunk", colspan: "4" }, r.text));
+      else put(tr, ...half(r.l, false), ...half(r.r, true));
+      out.push(tr);
+    }
+    fill(sideBody, ...out);
+    sideEl.setAttribute("aria-activedescendant", "gs-" + G.row);
+    const hunks = rows.filter((r) => r.head).length;
+    return [h("div", { class: "diffhead" }, h("p", { class: "muted small grow" }, "+" + f.added + " −" + f.removed + " · " + plural(hunks, "hunk") + " · side by side, old left, new right · J K next, previous hunk · rows " + (G.win + 1) + "–" + end + " of " + rows.length), sideToggle()), sideWrap];
+  }
+
+  // toggleSide is s and the toggle: side by side or unified, kept for this
+  // viewer. Refused while the workspace is too narrow (the TUI's).
+  function toggleSide() {
+    const onToggle = document.activeElement && document.activeElement.id === "g-side-toggle";
+    if (!wide()) return toast("Side by side needs the workspace " + SIDE_MIN + " px wide (it is " + wsEl.clientWidth + " px)");
+    G.side = !G.side;
+    if (ctx.store) ctx.store.set("gen.side", G.side);
+    const f = file();
+    if (f && G.rowTab !== 0) remap(f, sideOn() ? 2 : 1);
+    toast(G.side ? "Diff: side by side (s for unified)" : "Diff: unified (s for side by side)");
+    render();
+    if (onToggle && $("g-side-toggle")) $("g-side-toggle").focus();
+    else if (G.focus === "main") focusPanel("main", true);
+    return null;
   }
 
   function traceTab(f) {
@@ -766,7 +912,7 @@ export function createGenerate(ctx, P) {
     if (!quiet) render();
     if (p === "targets") $("l-targets").focus();
     else if (p === "outputs") $("l-outputs").focus();
-    else (linesEl.isConnected ? linesEl : $("g-body")).focus();
+    else (linesEl.isConnected || sideEl.isConnected ? viewEl() : $("g-body")).focus();
   }
 
   // followTarget: the Settings tab shows [1]'s target while [1] has the
@@ -841,11 +987,13 @@ export function createGenerate(ctx, P) {
       G.tab = 1;
       G.focus = "main";
     }
-    const rows = diffRows(file());
-    if (G.rowTab !== 1) {
-      G.rowTab = 1;
+    const f = file();
+    const lay = sideOn() ? 2 : 1;
+    const rows = rowsOf(f, lay);
+    if (G.rowTab === 0) {
+      G.rowTab = lay;
       G.row = 0;
-    }
+    } else remap(f, lay);
     const d = down ? 1 : -1;
     for (let i = G.row + d; i >= 0 && i < rows.length; i += d) {
       if (rows[i].head) {
@@ -922,6 +1070,7 @@ export function createGenerate(ctx, P) {
       case "t": return { run: traceKey };
       case "J": return { run: () => nextHunk(true) };
       case "K": return { run: () => nextHunk(false) };
+      case "s": return { run: toggleSide };
       case "c": return { run: () => toast("Commit is off: " + NO_GIT) };
       case "H": return { run: () => toast("No post-generate hook: domainforge.yaml's gen: has no hook setting yet") };
       case "!": return { run: () => { G.tab = TABS.indexOf("Lint"); focusPanel("main"); } };
@@ -957,28 +1106,36 @@ export function createGenerate(ctx, P) {
   // handledClick: a click Generate acts on.
   function handledClick(el) {
     if (!el || !el.closest) return false;
-    if (el.closest("#l-targets li.row, #l-outputs li.row, #g-tabs [role=tab], #g-settings tr, #g-lines .line")) return true;
+    if (el.closest("#l-targets li.row, #l-outputs li.row, #g-tabs [role=tab], #g-settings tr, #g-lines .line, #g-side tr.line")) return true;
     const b = el.closest("button");
     return !!b && wsEl.contains(b);
   }
   P.guard(wsEl, handledClick);
 
   // A click on a line moves the cursor there.
-  linesEl.addEventListener("click", (ev) => {
-    const row = ev.target.closest && ev.target.closest(".line");
-    if (!row) return;
-    G.row = Number(row.id.slice(3));
-    G.focus = "main";
-    render();
-    linesEl.focus();
-  });
+  for (const el of [linesEl, sideEl]) {
+    el.addEventListener("click", (ev) => {
+      const row = ev.target.closest && ev.target.closest(".line");
+      if (!row || row.id.indexOf("-") < 0) return;
+      G.row = Number(row.id.slice(row.id.indexOf("-") + 1));
+      G.focus = "main";
+      render();
+      viewEl().focus();
+    });
+  }
+  // A resize of the workspace may change the layout the Diff is drawn in.
+  const relayout = () => {
+    if (visible() && TABS[G.tab] === "Diff" && (sideOn() !== G.shownSide || wide() !== G.shownWide)) render();
+  };
+  if (typeof ResizeObserver === "function") new ResizeObserver(relayout).observe(wsEl);
+  window.addEventListener("resize", relayout);
 
   // ---- help, palette --------------------------------------------------------
 
   const HELP = [
     ["1 2 3", "focus Targets, Outputs, the main pane"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "open the file; in Trace and Lint, go to the element"], ["esc h", "back to the panel"],
     ["[ ]", "previous, next tab: Preview, Diff, Trace, Lint, Settings"], ["x", "dry run the focused target"], ["X", "dry run every enabled target"], ["w", "write the files the dry run shows"],
-    ["space", "Targets: enable or disable the target"], ["t", "trace the line under the cursor"], ["J K", "next, previous hunk"],
+    ["space", "Targets: enable or disable the target"], ["t", "trace the line under the cursor"], ["J K", "next, previous hunk"], ["s", "Diff: side by side or unified (side by side from " + SIDE_MIN + " px)"],
     ["Settings", "enter edits, space flips, x unsets"], ["u U", "undo, redo (targets and settings; generated files are not undone)"],
     ["c", "commit: not in the browser (no git)"], ["!", "the Lint tab"], [":", "command palette"], ["g d  g s  g o  g c", "Domain, Schema, Generate, Command"], ["?", "this help"],
   ];
@@ -1004,6 +1161,7 @@ export function createGenerate(ctx, P) {
       { id: "trace", key: "t", title: () => "Trace the line", cli: () => "domainforge gen trace " + (traceAt() ? oneLine(traceAt()) : "FILE:LINE"), enabled: () => runOff() || (traceAt() ? "" : "No generated line under the cursor"), run: traceKey },
       { id: "next", key: "J", title: () => "Next hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(true) },
       { id: "prev", key: "K", title: () => "Previous hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(false) },
+      { id: "side", key: "s", title: () => (G.side ? "Diff: unified" : "Diff: side by side"), cli: () => "", enabled: () => (wide() ? "" : "Side by side needs the workspace " + SIDE_MIN + " px wide"), run: toggleSide },
       { id: "commit", key: "c", toolbar: true, title: () => "Commit", cli: () => "git commit (not in the browser)", enabled: () => NO_GIT, run: () => toast("Commit is off: " + NO_GIT) },
       { id: "undo", key: "u", write: true, toolbar: true, title: () => "Undo", cli: () => (stack.undo.length ? undoLine(stack.undo.at(-1), "undo") : "nothing to undo"), enabled: () => (stack.undo.length ? "" : "Nothing to undo"), run: () => P.undoRedo(false) },
       { id: "redo", key: "U", write: true, toolbar: true, title: () => "Redo", cli: () => (stack.redo.length ? undoLine(stack.redo.at(-1), "redo") : "nothing to redo"), enabled: () => (stack.redo.length ? "" : "Nothing to redo"), run: () => P.undoRedo(true) },
@@ -1056,6 +1214,7 @@ export function createGenerate(ctx, P) {
     G.traces.clear();
     G.lines.clear();
     G.rows.clear();
+    G.srows.clear();
   }
 
   const view = P.view({
@@ -1097,6 +1256,8 @@ export function createGenerate(ctx, P) {
         sel: G.sel, focus: G.focus, tab: TABS[G.tab], row: G.row, line: cursorLine(),
         preview: f && f.status !== "removed" ? linesOf(f).join("\n") : "",
         diff: f ? diffRows(f).map((r) => (r.head ? r.text : r.kind + r.text)) : [],
+        side: G.side, sideOn: sideOn(), wide: wide(), width: wsEl.clientWidth,
+        sideRows: f ? sideRows(f).map((r) => (r.head ? { head: r.text } : { l: r.l ? { kind: r.l.kind, no: r.l.old, text: r.l.text } : null, r: r.r ? { kind: r.r.kind, no: r.r.new, text: r.r.text } : null })) : [],
         traceAt: G.traceAt, trace: G.traceAt && G.traces.get(G.traceAt) && G.traces.get(G.traceAt).data ? G.traces.get(G.traceAt).data.sources.map((s) => s.label) : [],
         lint: lintProblems().map((p) => p.code),
         targets: targetRows().map((x) => ({ name: x.name, enabled: x.enabled, state: x.state })), target: t ? t.name : "",

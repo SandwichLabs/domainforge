@@ -470,7 +470,15 @@ or click), and the selection's details on the right (`enter`, then `[`/`]`
 for the Overview, Fields, Relations, Lifecycle, Trace and Source tabs).
 `n` adds, `e` edits, `r` renames (references follow), `d` deletes after a
 confirm that lists what else it changes, `/` filters, `:` opens the command
-palette, `!` the problems, `?` the keys, and `u`/`U` undo and redo. Every
+palette, `!` the problems, `?` the keys, and `u`/`U` undo and redo. In the
+problems list each row says how to fix it and `.` applies the fix: an
+entity's only possible aggregate or an unknown schema.org mapping (marked
+custom) is one write; a forbidden synonym opens the rename, an aggregate
+missing from the glossary the new-term form, a guard that does not
+type-check its guard editor; a rule's type error or failing case puts the
+`rule edit`/`rule report` command in the command bar (there is no Rules
+workspace in the browser). In the Fields table `.` marks a field custom
+(deliberately unmapped) or not. Every
 edit is one CLI command, shown on the "Last:" line, so the page teaches the
 CLI as you click; the command bar still runs anything (`g c` shows its
 output).
@@ -503,7 +511,9 @@ The Generate workspace (`g o`) runs `gen all --dry-run` as soon as it is
 shown and after every change: [1] Targets (`space` enables or disables
 one), [2] Outputs (each file of the dry run: `+` new, `~` changed, `=`
 unchanged, `−` removed, `!` stale, `✎` edited by hand) and the file's tabs:
-Preview, Diff (`J`/`K` between hunks), Trace (`t` traces the line under the
+Preview, Diff (`J`/`K` between hunks; `s` or the toggle shows it side by
+side, old left and new right, when the workspace is at least 1100 px wide,
+and the page remembers the choice), Trace (`t` traces the line under the
 cursor to the model element; enter goes there in Domain), Lint (the run's
 findings) and Settings (the target's `gen set`/`gen unset` keys, undoable).
 `x` dry-runs one target, `X` all; `w` writes what the dry run showed, asks

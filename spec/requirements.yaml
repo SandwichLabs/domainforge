@@ -181,5 +181,5 @@ requirements:
     body: 'W5: the Domain workspace''s Lifecycle tab is editable in the browser playground as in the TUI: machines, states and transitions as rows anchored by identity, one core op per action (machine add, machine state add|edit, machine transition add|edit, rename, rm) through the session''s write gate, an event picker whose create row must be chosen explicitly, and guard editing with the shared Go lexer''s highlighting, field-path completion and a live rule check.'
   - id: REQ-032
     title: Playground quick fixes and side-by-side diff
-    status: accepted
-    body: 'W6: the problems list''s quick fixes (the TUI''s quickFixFor) in the playground, and a side-by-side view of Generate''s diffs.'
+    status: done
+    body: 'W6: the problems list''s quick fixes in the playground (the TUI''s quickFixFor and ruleQuickFix: . on a row, each row''s fix hint, palette entries with CLI forms; one write through the gate, or the form, guard editor or command-bar line that fixes it; the element found by identity when . is pressed), Fields'' . (toggle custom), and a side-by-side view of Generate''s diffs (s, old left and new right, from 1100 px, kept per viewer).'

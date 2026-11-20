@@ -268,6 +268,9 @@ export function createSession(ctx) {
     for (const q of d.requirements) if (q.id) fragCount.set("req:" + q.id, (fragCount.get("req:" + q.id) || 0) + 1);
   }
   const shared = (id, req = false) => !!id && (fragCount.get(req ? "req:" + id : id) || 0) > 1;
+  // has: some element of the snapshot (a context, object, field, machine,
+  // state, transition or term) has the fragment.
+  const has = (id) => !!id && fragCount.has(id);
 
   // objectOf captures an object ({c, o} of the snapshot) by identity;
   // findObject resolves such a capture now (null: gone; ambiguous sets
@@ -500,6 +503,7 @@ export function createSession(ctx) {
     reset,
     toast,
     shared,
+    has,
     objectOf,
     findObject,
     get missed() { return missed; },
