@@ -2,6 +2,7 @@ package bridge
 
 import (
 	"encoding/json"
+	"io/fs"
 	"net/http"
 	"net/http/httptest"
 	"strings"
@@ -428,4 +429,64 @@ func TestRun_PanicIsExit70(t *testing.T) {
 	assert.Equal(t, false, Internal("x")["wrote"])
 	res = b.Run(Request{Args: []string{"init", "x"}, Project: "/projects/x", Writable: true})
 	assert.Equal(t, 0, res["exit"], res["stderr"])
+}
+
+// Others: the worker's duplicate opens the source read-only and the copy
+// writable; anything not listed stays out of reach, and the caps refuse
+// before anything runs.
+func TestRun_Others(t *testing.T) {
+	r, err := Parse(args(argv("version"), map[string]any{"others": map[string]any{"/projects/a": false, "/projects/b": true}}))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]bool{"/projects/a": false, "/projects/b": true}, r.Others)
+	for name, o := range map[string]map[string]any{
+		"too many":   {"/projects/a": true, "/projects/b": true, "/projects/c": true},
+		"not a dir":  {"/etc": true},
+		"traversal":  {"/projects/../x": true},
+		"bad name":   {"/projects/Up": true},
+		"nested":     {"/projects/a/b": true},
+		"empty name": {"/projects/": true},
+	} {
+		_, err := Parse(args(argv("version"), map[string]any{"others": o}))
+		assert.Error(t, err, name)
+	}
+
+	b, mem := project(t)
+	require.Equal(t, 0, b.Run(Request{Args: []string{"context", "add", "Ordering"}, Project: "/projects/x", Writable: true})["exit"])
+	before := snapshotMem(t, mem, "/projects/x")
+	mem.Mkdir("/projects/y")
+	res := b.Run(Request{Args: []string{"project", "duplicate", "/projects/x", "/projects/y", "--json"},
+		Others: map[string]bool{"/projects/x": false, "/projects/y": true}})
+	require.Equal(t, 0, res["exit"], res["stdout"], res["stderr"])
+	assert.Equal(t, true, res["wrote"])
+	assert.Equal(t, before, snapshotMem(t, mem, "/projects/x"), "the source is untouched")
+	res = b.Run(Request{Args: []string{"validate", "--json"}, Project: "/projects/y", Writable: true})
+	assert.Equal(t, 0, res["exit"], res["stdout"])
+
+	// A read-only other refuses writes; an unlisted directory does not open.
+	mem.Mkdir("/projects/z")
+	res = b.Run(Request{Args: []string{"project", "duplicate", "/projects/x", "/projects/z", "--json"},
+		Others: map[string]bool{"/projects/x": false, "/projects/z": false}})
+	assert.NotEqual(t, 0, res["exit"], "the copy is read-only")
+	assert.Equal(t, false, res["wrote"])
+	res = b.Run(Request{Args: []string{"project", "duplicate", "/projects/x", "/projects/z", "--json"},
+		Others: map[string]bool{"/projects/z": true}})
+	assert.NotEqual(t, 0, res["exit"], "the source is not listed")
+	res = b.Run(Request{Args: []string{"validate", "--project", "/projects/x", "--json"}, Project: "/projects/y", Writable: true})
+	assert.NotEqual(t, 0, res["exit"], "without Others only the open project opens")
+}
+
+func snapshotMem(t *testing.T, mem *store.MemBackend, dir string) map[string]string {
+	t.Helper()
+	f, err := store.OpenBrowser(mem, dir, nil)
+	require.NoError(t, err)
+	out := map[string]string{}
+	require.NoError(t, fs.WalkDir(f, ".", func(p string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		b, err := fs.ReadFile(f, p)
+		out[p] = string(b)
+		return err
+	}))
+	return out
 }

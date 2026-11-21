@@ -711,7 +711,7 @@ export function createDomain(ctx, P) {
     ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["space", "Fields: toggle Req"], [".", "Fields: toggle Custom (deliberately unmapped); in the problems list: the quick fix"], ["J K", "Fields: move the field down, up"],
     ["Lifecycle: n", "add a state, a transition or a lifecycle (the row says which)"], ["Lifecycle: enter", "on a state: a transition from it"],
     ["Lifecycle: I T", "mark the state initial, terminal"], ["Lifecycle: c", "edit the transition's guard"], ["Lifecycle: r d", "rename a state or machine; remove a state, transition or machine"],
-    ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["esc", "back to Schema or Generate, when it sent you here"], ["?", "this help"],
+    ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], [";", "focus the command bar"], ["g p  g d  g s  g o  g l", "Projects, Domain, Schema, Generate, Log"], ["esc", "back to Schema or Generate, when it sent you here"], ["?", "this help"],
   ];
 
 

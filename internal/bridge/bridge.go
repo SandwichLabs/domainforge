@@ -24,6 +24,7 @@ import (
 	"io"
 	"io/fs"
 	"path"
+	"regexp"
 	"strings"
 	"sync"
 
@@ -49,7 +50,12 @@ const (
 	MaxArgs     = 4096
 	MaxArgBytes = cliform.MaxLine
 	MaxGuard    = 128
+	MaxOthers   = 2
 )
+
+// otherDir is a project directory a request may open besides the open
+// project (Request.Others): /projects/<name>, a playground project name.
+var otherDir = regexp.MustCompile(`^/projects/[a-z0-9][a-z0-9._-]{0,63}$`)
 
 // Reply is what a call resolves with, as the worker reads it: values
 // js.ValueOf takes, and []byte for a Uint8Array.
@@ -67,6 +73,11 @@ type Request struct {
 	Stamp    bool   // reply with the files' fingerprint
 	Guard    string // the fingerprint the files must still have ("": none)
 	ID       int    // the worker's request id, for cancel
+	// Others are project directories the command may open besides the
+	// open project, each writable or read-only (the worker's duplicate:
+	// the source read-only, the copy writable). Only the worker's own
+	// handlers set it; at most MaxOthers, each /projects/<name>.
+	Others map[string]bool
 }
 
 // Type is a JS value's type, as the glue reports it.
@@ -172,27 +183,61 @@ func Parse(argv []Value) (r Request, err error) {
 	if id := o.Get("id"); id.Type() == TypeNumber {
 		r.ID = id.Int()
 	}
-	if f := o.Get("files"); f.Type() == TypeObject {
-		keys := f.Keys()
-		if keys.Len() > MaxFiles {
-			return r, fmt.Errorf("over %d files", MaxFiles)
-		}
-		r.Files = map[string]string{}
-		for i := range keys.Len() {
-			kv := keys.Index(i)
-			// A UTF-16 unit is at least one byte: over the cap in units is
-			// over it in bytes, and is never copied.
-			if kv.Len() > MaxPathLen {
-				return r, fmt.Errorf("a file path is over %d bytes", MaxPathLen)
-			}
-			k := kv.String()
-			if len(k) > MaxPathLen {
-				return r, fmt.Errorf("a file path is over %d bytes", MaxPathLen)
-			}
-			r.Files[k] = Text(f.Get(k))
-		}
+	if r.Others, err = parseOthers(o.Get("others")); err != nil {
+		return r, err
+	}
+	if r.Files, err = parseFiles(o.Get("files")); err != nil {
+		return r, err
 	}
 	return r, nil
+}
+
+// parseOthers reads opts.others: at most MaxOthers /projects/<name>
+// directories, each writable (true) or read-only; nil when absent.
+func parseOthers(ot Value) (map[string]bool, error) {
+	if ot.Type() != TypeObject {
+		return nil, nil
+	}
+	keys := ot.Keys()
+	if keys.Len() > MaxOthers {
+		return nil, fmt.Errorf("over %d other project directories", MaxOthers)
+	}
+	out := map[string]bool{}
+	for i := range keys.Len() {
+		k := Str(keys.Index(i))
+		if !otherDir.MatchString(k) {
+			return nil, errors.New("another project directory is /projects/<name>")
+		}
+		out[k] = ot.Get(k).Truthy()
+	}
+	return out, nil
+}
+
+// parseFiles reads opts.files: at most MaxFiles paths of at most
+// MaxPathLen bytes; nil when absent.
+func parseFiles(f Value) (map[string]string, error) {
+	if f.Type() != TypeObject {
+		return nil, nil
+	}
+	keys := f.Keys()
+	if keys.Len() > MaxFiles {
+		return nil, fmt.Errorf("over %d files", MaxFiles)
+	}
+	out := map[string]string{}
+	for i := range keys.Len() {
+		kv := keys.Index(i)
+		// A UTF-16 unit is at least one byte: over the cap in units is
+		// over it in bytes, and is never copied.
+		if kv.Len() > MaxPathLen {
+			return nil, fmt.Errorf("a file path is over %d bytes", MaxPathLen)
+		}
+		k := kv.String()
+		if len(k) > MaxPathLen {
+			return nil, fmt.Errorf("a file path is over %d bytes", MaxPathLen)
+		}
+		out[k] = Text(f.Get(k))
+	}
+	return out, nil
 }
 
 // BadRequest is run's reply to a request Parse refused: a usage error.
@@ -259,9 +304,10 @@ func (b *Bridge) Run(req Request) (res Reply) {
 
 // runState is what one command's options collect.
 type runState struct {
-	opened []*store.Browser // every Files the command opened
-	inproc string
-	stamp  string
+	opened  []*store.Browser // every Files the command opened
+	inproc  string
+	stamp   string
+	stamped bool // the project's first open took the stamp (and checked the guard)
 }
 
 func (s *runState) wrote() bool {
@@ -279,7 +325,8 @@ func (b *Bridge) open(dir string, locked error) (*store.Browser, error) {
 }
 
 // options are the CLI's options for req, collecting into st: only the
-// open project's files (read-only when this tab does not hold its lock),
+// open project's files (read-only when this tab does not hold its lock)
+// and req.Others (openFiles),
 // the stamp and its guard at the first open, file flags from req.Files,
 // the schema API, and the in-process result.
 func (b *Bridge) options(req Request, st *runState) cli.Options {
@@ -309,25 +356,7 @@ func (b *Bridge) options(req Request, st *runState) cli.Options {
 	if !req.Writable {
 		locked = store.Locked(path.Base(req.Project))
 	}
-	opts.OpenFiles = func(dir string) (core.Files, error) {
-		if req.Project == "" {
-			return nil, errors.New("no project is open (pick or create one)")
-		}
-		if path.Clean(dir) != req.Project {
-			return nil, fmt.Errorf("only the open project (%s) is available in the playground", req.Project)
-		}
-		f, err := b.open(req.Project, locked)
-		if err != nil {
-			return f, err
-		}
-		st.opened = append(st.opened, f)
-		if len(st.opened) == 1 {
-			if err := stampFiles(f, req, &st.stamp); err != nil {
-				return nil, err
-			}
-		}
-		return f, nil
-	}
+	opts.OpenFiles = func(dir string) (core.Files, error) { return b.openFiles(req, st, locked, dir) }
 	if req.Project != "" && !req.Writable {
 		opts.Refuse = func(_ string, readOnly bool) error {
 			if readOnly {
@@ -344,6 +373,42 @@ func (b *Bridge) options(req Request, st *runState) cli.Options {
 		}
 	}
 	return opts
+}
+
+// openFiles is the CLI's OpenFiles for req: one of req.Others (as it
+// says, writable or read-only), else only the open project (read-only
+// when locked), whose first open takes the stamp and checks the guard.
+func (b *Bridge) openFiles(req Request, st *runState, locked error, dir string) (core.Files, error) {
+	dir = path.Clean(dir)
+	if writable, ok := req.Others[dir]; ok && dir != req.Project {
+		var lock error
+		if !writable {
+			lock = store.Locked(path.Base(dir))
+		}
+		f, err := b.open(dir, lock)
+		if err == nil {
+			st.opened = append(st.opened, f)
+		}
+		return f, err
+	}
+	if req.Project == "" {
+		return nil, errors.New("no project is open (pick or create one)")
+	}
+	if dir != req.Project {
+		return nil, fmt.Errorf("only the open project (%s) is available in the playground", req.Project)
+	}
+	f, err := b.open(req.Project, locked)
+	if err != nil {
+		return f, err
+	}
+	st.opened = append(st.opened, f)
+	if !st.stamped {
+		st.stamped = true
+		if err := stampFiles(f, req, &st.stamp); err != nil {
+			return nil, err
+		}
+	}
+	return f, nil
 }
 
 // stampFiles takes the stamp of the command's first load of the project

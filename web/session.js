@@ -26,7 +26,7 @@ import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js"
 export { WIN, windowStart } from "./dom.js";
 const BUSY = "Busy: a write is in flight";
 export const IGNORED = "Busy — input ignored";
-const SWITCHING = "Busy: another project is opening (an import, an example or the picker)";
+const SWITCHING = "Busy: another project is opening, or a project verb is in flight (an import, an example, the picker, Projects)";
 
 // frag is the identity part of a meta URI (after #), or "".
 export function frag(meta) {

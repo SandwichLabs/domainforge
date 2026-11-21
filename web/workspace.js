@@ -47,11 +47,13 @@ export function undoActions(P) {
 
 // navActions are the palette's commands every workspace has: the problems
 // list (!, from every workspace), help, the other workspaces and the bar.
-// domain: list "Domain workspace" (not in Domain's own palette).
-export function navActions(ctx, { help, domain = true }) {
+// domain, projects: list "Domain workspace", "Projects workspace" (not in
+// their own palettes).
+export function navActions(ctx, { help, domain = true, projects = true }) {
   return [
     act({ id: "problems", key: "!", title: () => "Problems", cli: () => cliOf(cmd(["validate"], [])), run: () => ctx.openProblems() }),
     act({ id: "help", key: "?", title: () => "Help: keys", run: help }),
+    projects ? act({ id: "projects", key: "g p", title: () => "Projects workspace", run: () => ctx.switchTo("projects") }) : null,
     domain ? act({ id: "domain", key: "g d", title: () => "Domain workspace", run: () => ctx.switchTo("domain") }) : null,
     act({ id: "command", key: "g l", title: () => "Log workspace (command output)", run: () => ctx.switchTo("command") }),
     act({ id: "bar", key: BAR_KEY, title: () => "Focus the command bar", run: () => ctx.focusBar() }),

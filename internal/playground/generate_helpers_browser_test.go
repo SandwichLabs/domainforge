@@ -153,6 +153,13 @@ func (b tab) export(dir string, specs bool) []byte {
 		b.click("#export-specs")
 	}
 	b.click("#export-go")
+	return b.saved(dir)
+}
+
+// saved is the zip the last export handed the browser, as it saved it
+// into dir.
+func (b tab) saved(dir string) []byte {
+	b.t.Helper()
 	poll[bool](b, `!!dfPage.lastExport`, wait)
 	name := eval[string](b, `dfPage.lastExport.name`)
 	size := eval[int](b, `dfPage.lastExport.size`)

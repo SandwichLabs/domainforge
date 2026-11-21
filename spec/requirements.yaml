@@ -52,7 +52,7 @@ requirements:
   - id: REQ-010
     title: Browser playground
     status: done
-    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap). It has the Domain, Schema, Generate and Log workspaces; Projects, Flows and Rules are disabled tabs until REQ-033 (draft).
+    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap). It has the Projects, Domain, Schema, Generate and Log workspaces; Flows and Rules are disabled tabs until REQ-035 and REQ-036 (REQ-033).
   - id: REQ-011
     title: apply never deletes
     status: done
@@ -201,8 +201,24 @@ requirements:
     body: 'W6: the problems list''s quick fixes in the playground (the TUI''s quickFixFor and ruleQuickFix: . on a row, each row''s fix hint, palette entries with CLI forms; one write through the gate, or the form, guard editor or command-bar line that fixes it; the element found by identity when . is pressed), Fields'' . (toggle custom), and a side-by-side view of Generate''s diffs (s, old left and new right, from 1100 px, kept per viewer).'
   - id: REQ-033
     title: Browser Projects, Flows and Rules workspaces
-    status: draft
-    body: 'The playground''s disabled Projects, Flows and Rules tabs become workspaces that mirror the TUI''s, on the shared session and the same core operations as Domain, Schema and Generate: Projects over the browser''s OPFS projects (list, open, duplicate, delete), Flows with the machine diagram, swimlanes and the simulator, Rules with the rule editor, cases and test runs.'
+    status: accepted
+    body: 'The playground''s disabled Projects, Flows and Rules tabs become workspaces that mirror the TUI''s, on the shared session and the same core operations as Domain, Schema and Generate. Delivered in three slices: REQ-034 (Projects over the browser''s OPFS projects: list, open, duplicate, rename, delete, export), REQ-035 (Flows with the machine diagram, swimlanes and the simulator) and REQ-036 (Rules with the rule editor, cases and test runs).'
     acceptance:
       - 'Each workspace runs only core operations through the worker, and every edit is one CLI command on the Last: line, replayed natively to the same export.'
       - The busy, identity and windowing rules and the exit test cover them as they do Domain, Schema and Generate.
+  - id: REQ-034
+    title: Browser Projects workspace
+    status: done
+    body: 'W7: the playground''s Projects tab (g p) is a workspace on the shared frame and registry: [1] the projects in OPFS, [2] the examples; Overview (the open project''s snapshot counts and generation; another''s directory only, never its lock), Settings (project edit of the open project through the write gate) and Files. n, o, D (core''s project duplicate through the bridge, the source read-only), r (a directory copy then remove under both locks: OPFS directories have no move), d (the typed name), x; one flow each shared with the header''s picker; the list follows other tabs.'
+    acceptance:
+      - Every verb is a core op or a worker request; Settings' project edit is one write through the gate, undoable, its line replayed natively to the same files.
+      - A duplicate equals native project duplicate's export less meta, validates natively, has new identities, and leaves its source byte-identical.
+      - Rename and delete are refused while another tab holds the project; a verb on a project another tab removed is refused with a notice; the busy rule ignores and counts every verb while busy.
+  - id: REQ-035
+    title: Browser Flows workspace
+    status: accepted
+    body: 'The playground''s Flows tab becomes the TUI''s Flows workspace: machines, the diagram and table, flows as swimlanes, the simulator, on the shared session and the shared lifecycle editor (web/lifecycle.js); every edit one core op through the write gate.'
+  - id: REQ-036
+    title: Browser Rules workspace
+    status: accepted
+    body: 'The playground''s Rules tab becomes the TUI''s Rules workspace: each object''s field constraints, rules and guards, the rule editor with the live check, cases, test runs (rule report) and scaffolded cases, on the shared session; every edit one core op through the write gate.'
