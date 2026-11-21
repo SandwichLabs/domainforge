@@ -8,6 +8,7 @@ import (
 	"path/filepath"
 
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // makeDir makes dir and its missing parents with mk, and returns the
@@ -72,12 +73,9 @@ func (f madeFiles) Close() error {
 	return nil
 }
 
-func (f madeFiles) Lstat(name string) (fs.FileInfo, error) {
-	if l, ok := f.Files.(fs.ReadLinkFS); ok {
-		return l.Lstat(name)
-	}
-	return fs.Stat(f.Files, name)
-}
+// Lstat is model.Lstat of the files it wraps: never fs.Stat, which
+// follows a link, so wrapping keeps the one fallback.
+func (f madeFiles) Lstat(name string) (fs.FileInfo, error) { return model.Lstat(f.Files, name) }
 
 func (f madeFiles) ReadLink(name string) (string, error) {
 	if l, ok := f.Files.(fs.ReadLinkFS); ok {

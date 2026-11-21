@@ -915,8 +915,9 @@ the project's `meta:`), `glossary.yaml` (`terms: []`) and
   `model.conflict` (exit 5).
 - The directory must exist. A model file already under `contexts/` is
   `model.conflict` too: init does not adopt files it did not write.
-- The name may not be empty, contain control characters or line breaks,
-  or be longer than 128 bytes (`project.bad_name`); the namespace is
+- The name may not be empty, contain control characters or line breaks
+  (U+2028 and U+2029 too; format characters such as a zero-width joiner
+  are allowed), or be longer than 128 bytes (`project.bad_name`); the namespace is
   reverse-DNS (`project.bad_namespace`); `--schemaorg-version` is digits
   and dots (`project.bad_version`). `project edit` and `project duplicate`
   check the same way with the same codes.

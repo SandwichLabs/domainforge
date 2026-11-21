@@ -286,13 +286,21 @@ func needsDoubleQuotes(v string) bool {
 		return true
 	}
 	for _, r := range v {
-		switch {
-		case r == '\n':
-		case r < 0x20, r == 0x7f, r == 0x85, r == 0x2028, r == 0x2029, r == 0xfeff:
+		if quotedRune(r) {
 			return true
 		}
 	}
 	return strings.Contains(v, "\n") && (strings.HasPrefix(v, " ") || strings.HasPrefix(v, "\t"))
+}
+
+// quotedRune is a rune only a double-quoted scalar carries faithfully: a
+// C0 control or DEL other than newline, a line break (model's
+// LineBreakRune: NEL, U+2028, U+2029) or the byte order mark. Not every
+// HiddenRune: C1 controls the encoder double-quotes by itself, and format
+// characters (a zero-width joiner in an emoji) read back as written in
+// any style, so quoting them would only rewrite files.
+func quotedRune(r rune) bool {
+	return r != '\n' && (r < 0x20 || r == 0x7f || LineBreakRune(r) || r == 0xfeff)
 }
 
 func mapNode() *yaml.Node { return &yaml.Node{Kind: yaml.MappingNode, Tag: "!!map"} }

@@ -417,16 +417,12 @@ func writeAtomic(fsys model.FS, name string, data []byte) error {
 }
 
 // linkedDir refuses a name whose directory, or one above it, is a symbolic
-// link (where the FS can tell).
+// link (model.LinkAlong over the directory: a link at the name itself is
+// replaced by the rename, not followed). A directory that does not
+// describe is left to the write to report.
 func linkedDir(fsys fs.FS, name string) error {
-	lfs, ok := fsys.(fs.ReadLinkFS)
-	if !ok {
-		return nil
-	}
-	for d := path.Dir(name); d != "." && d != "/"; d = path.Dir(d) {
-		if info, err := lfs.Lstat(d); err == nil && info.Mode()&fs.ModeSymlink != 0 {
-			return fmt.Errorf("%s is a symbolic link; generated files are written and removed only in real directories", d)
-		}
+	if d, _ := model.LinkAlong(fsys, path.Dir(name)); d != "" {
+		return fmt.Errorf("%s is a symbolic link; generated files are written and removed only in real directories", d)
 	}
 	return nil
 }

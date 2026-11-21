@@ -2,12 +2,15 @@ package cli
 
 import (
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 // A make that fails part way leaves none of the directories it made; one
@@ -36,4 +39,19 @@ func TestMakeDir_PartialFailureCleansUp(t *testing.T) {
 	removeMade(made)
 	_, err = os.Stat(filepath.Dir(dir))
 	assert.NoError(t, err, "a directory with a file in it stays, and its parents")
+}
+
+// madeFiles is always an fs.ReadLinkFS, so its Lstat is the one every
+// link check sees: over files without one it is model.Lstat's listing
+// fallback. Before, it fell back to fs.Stat and reported the link's
+// target (a directory) instead of the link.
+func TestMadeFiles_LstatNeverFollows(t *testing.T) {
+	m := modeltest.NewMemFS(map[string]string{"elsewhere/x": "x"})
+	m.Link("gen", "elsewhere")
+	info, err := madeFiles{Files: m}.Lstat("gen")
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&fs.ModeSymlink, "the link, not its target")
+	info, err = madeFiles{Files: modeltest.LinkFS{MemFS: m}}.Lstat("gen")
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&fs.ModeSymlink)
 }

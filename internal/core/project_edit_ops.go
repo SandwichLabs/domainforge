@@ -74,6 +74,13 @@ func runProjectEdit(ctx context.Context, d Deps, in ProjectEditIn) (Result[EditO
 	return res, nil
 }
 
+// projectNameRefuses is a rune a project name may not hold: a control
+// character or a line break (model.ControlRune, model.LineBreakRune: the
+// Unicode line and paragraph separators too). Format characters (Cf) are
+// allowed: the zero-width joiner and non-joiner are part of how some
+// names are written (emoji sequences, Persian).
+func projectNameRefuses(r rune) bool { return model.ControlRune(r) || model.LineBreakRune(r) }
+
 // checkProjectIdentity checks the parts of a project's identity that are
 // given (nil skips one) for init, project edit and project duplicate, so
 // they refuse alike: a name that is empty, has control characters or line
@@ -87,7 +94,7 @@ func checkProjectIdentity(name, namespace, version *string, hint func(field stri
 		switch {
 		case n == "":
 			return usage(CodeProjectBadName, "the project needs a name", hint("name"))
-		case strings.IndexFunc(n, func(r rune) bool { return r < 0x20 || r == 0x7f || (r >= 0x80 && r < 0xa0) }) >= 0 || !utf8.ValidString(n):
+		case strings.ContainsFunc(n, projectNameRefuses) || !utf8.ValidString(n):
 			return usage(CodeProjectBadName, fmt.Sprintf("the project name %q has control characters or line breaks", n), hint("name"))
 		case len(n) > model.MaxNameLen:
 			return usage(CodeProjectBadName, fmt.Sprintf("the project name is longer than %d bytes", model.MaxNameLen), hint("name"))

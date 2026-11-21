@@ -145,7 +145,9 @@ var reserved = map[string]bool{"con": true, "prn": true, "aux": true, "nul": tru
 // generated ones come from ASCII identifiers), segments of at most
 // MaxSegment bytes, no ':' and no segment ending in a dot or a space, no
 // Windows device name (CON, PRN, AUX, NUL, COM1-9, LPT1-9, with any
-// extension). Export and import both apply it, so every export imports.
+// extension), and the common path rules (model.CleanRelPath, as badName:
+// no backslash, no empty, . or .. segment, at most MaxPath bytes). Export
+// and import both apply it, so every export imports.
 func ProjectName(p string) string {
 	for i := 0; i < len(p); i++ {
 		if c := p[i]; c < 0x20 || c > 0x7e {
@@ -167,7 +169,9 @@ func ProjectName(p string) string {
 			return "has a name segment that is a Windows device name (" + seg + ")"
 		}
 	}
-	return ""
+	// And the rules every entry name has (badName's), so a file an import
+	// refuses never exports.
+	return pathMessage(model.CleanRelPath(p, false).First())
 }
 
 // spellings refuses two spellings of one directory, ignoring case

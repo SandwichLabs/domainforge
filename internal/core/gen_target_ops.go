@@ -196,9 +196,9 @@ func noKey(t *gen.Target, key string) error {
 }
 
 // shownName is a name as an error echoes it: "(not shown)" when it is
-// longer than gen.MaxEcho or has hidden characters.
+// longer than gen.MaxEcho or has hidden characters (model.HiddenRune).
 func shownName(s string) string {
-	if len(s) > gen.MaxEcho || strings.ContainsFunc(s, func(r rune) bool { return r < ' ' || r == 0x7f || unicode.Is(unicode.Cf, r) }) {
+	if len(s) > gen.MaxEcho || strings.ContainsFunc(s, model.HiddenRune) {
 		return "(not shown)"
 	}
 	return s
@@ -207,17 +207,14 @@ func shownName(s string) string {
 // outputOnDisk checks an output against the files: nothing on its way
 // may be a symbolic link (the output itself included), a directory on its
 // way must not be a file, and the output must be a directory (jsonschema)
-// or a file (openapi) when it exists. Where the FS cannot tell links
-// (fs.ReadLinkFS), only what Stat sees is checked.
+// or a file (openapi) when it exists. Each path is described without
+// following a link (model.Lstat: the FS's Lstat, else its directory's
+// listing), so a link is refused on every FS.
 func outputOnDisk(files Files, out string, dir bool) string {
-	lstat := func(name string) (fs.FileInfo, error) { return fs.Stat(files, name) }
-	if l, ok := files.(fs.ReadLinkFS); ok {
-		lstat = l.Lstat
-	}
 	segs := strings.Split(out, "/")
 	for i := range segs {
 		p := strings.Join(segs[:i+1], "/")
-		info, err := lstat(p)
+		info, err := model.Lstat(files, p)
 		if errors.Is(err, fs.ErrNotExist) {
 			return ""
 		}
