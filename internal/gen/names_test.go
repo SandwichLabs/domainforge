@@ -2,6 +2,7 @@ package gen
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"path"
 	"slices"
 	"strings"
@@ -10,6 +11,9 @@ import (
 	"unicode/utf8"
 
 	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
 
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
@@ -101,7 +105,12 @@ func TestCheckText_HiddenAsGenSet(t *testing.T) {
 		before, now := oldCheckText(v), checkText(v)
 		switch {
 		case (before == nil) == (now == nil):
-			if before != nil {
+			switch {
+			case before == nil:
+			case before.Error() == "it has control characters":
+				// Reworded in Target.Check's words (C6a review).
+				assert.ErrorIs(t, now, errHidden, v)
+			default:
 				assert.Equal(t, before.Error(), now.Error(), v)
 			}
 		case before == nil:
@@ -110,7 +119,7 @@ func TestCheckText_HiddenAsGenSet(t *testing.T) {
 			// domainforge.yaml (not through gen set) reached.
 			assert.True(t, strings.ContainsFunc(v, model.HiddenRune), "%q", v)
 			assert.False(t, strings.ContainsFunc(v, func(r rune) bool { return r < ' ' || r == 0x7f }), "%q", v)
-			assert.EqualError(t, now, "it has control characters")
+			assert.ErrorIs(t, now, errHidden)
 		default:
 			t.Errorf("checkText(%q) accepts what it refused before", v)
 		}
@@ -118,3 +127,33 @@ func TestCheckText_HiddenAsGenSet(t *testing.T) {
 }
 
 var _ = utf8.ValidString
+
+// A hidden api_version from domainforge.yaml says what Target.Check says,
+// and its hint is gen set (gen targets fails the same way).
+func TestResolve_HiddenAPIVersionHint(t *testing.T) {
+	p := loadExample(t)
+	q := model.Clone(p)
+	q.Gen = []*model.GenTarget{{Name: "openapi", Settings: map[string]string{"api_version": "1.0‮"}}}
+	_, err := Resolve(q, nil)
+	require.Error(t, err)
+	pr := contract.ProblemsOf(err)[0]
+	assert.Contains(t, pr.Message, "it has invisible characters (controls or format characters such as zero-width spaces, bidirectional marks or a byte order mark)")
+	assert.Equal(t, "domainforge gen set openapi api_version <value> (domainforge gen settings shows it)", pr.Hint)
+}
+
+// Seeded random outputs, old against new: the same verdict and message.
+func TestCheckOutput_RandomDifferential(t *testing.T) {
+	r := rand.New(rand.NewPCG(0xC6A, 0x0947))
+	pieces := []string{"gen", "/", "/", ".", "..", "\\", ":", "C:", "c", " ", "\x00", "\u202e", "\u2028", "\xff", "é",
+		"contexts", ".manifest", "glossary.yaml", "domainforge.yaml", ".yaml", ".json", "x", strings.Repeat("s", 200)}
+	for range 20000 {
+		var b strings.Builder
+		for range r.IntN(10) + 1 {
+			b.WriteString(pieces[r.IntN(len(pieces))])
+		}
+		n, dir := b.String(), r.IntN(2) == 0
+		if before, got := oldCheckOutput(n, dir), checkOutput(n, dir); got != before {
+			t.Fatalf("checkOutput(%q, %v) = %q, before %q", n, dir, got, before)
+		}
+	}
+}

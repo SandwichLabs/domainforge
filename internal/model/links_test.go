@@ -3,6 +3,7 @@ package model
 import (
 	"errors"
 	"io/fs"
+	"slices"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -163,4 +164,54 @@ func TestApply_PruneKeepsALinkedDir(t *testing.T) {
 		require.NoError(t, err)
 		assert.NotZero(t, info.Mode()&fs.ModeSymlink)
 	})
+}
+
+// unsortedFS lists directories in reverse order (a ReadDirFS need not
+// sort): the listing fallback must not rely on order.
+type unsortedFS struct{ *modeltest.MemFS }
+
+func (u unsortedFS) ReadDir(name string) ([]fs.DirEntry, error) {
+	entries, err := fs.ReadDir(u.MemFS, name)
+	slices.Reverse(entries)
+	return entries, err
+}
+
+func TestLstat_UnsortedListing(t *testing.T) {
+	m := linkFixture()
+	m.Files["real/b.yaml"], m.Files["real/c.yaml"] = []byte("b"), []byte("c")
+	m.Link("real/z", "a.yaml")
+	u := unsortedFS{m}
+	for name, link := range map[string]bool{"real/a.yaml": false, "real/b.yaml": false, "real/c.yaml": false, "real/z": true, "gen": true, "file.yaml": true} {
+		info, err := Lstat(u, name)
+		require.NoError(t, err, name)
+		assert.Equal(t, link, info.Mode()&fs.ModeSymlink != 0, name)
+	}
+	got, err := LinkAlong(u, "gen/x")
+	require.NoError(t, err)
+	assert.Equal(t, "gen", got)
+}
+
+// An exact match wins over one ignoring case; two entries matching only
+// ignoring case are an error, never "no link".
+func TestLstat_FoldMatches(t *testing.T) {
+	m := modeltest.NewMemFS(map[string]string{"d/Foo": "file", "d/FOO": "file"})
+	m.Link("d/foo", "Foo")
+	info, err := Lstat(m, "d/foo")
+	require.NoError(t, err)
+	assert.NotZero(t, info.Mode()&fs.ModeSymlink, "the exact entry, a link")
+	info, err = Lstat(m, "d/FOO")
+	require.NoError(t, err)
+	assert.True(t, info.Mode().IsRegular())
+
+	m = modeltest.NewMemFS(map[string]string{"d/Foo": "file", "d/FOO": "file"})
+	_, err = Lstat(m, "d/foo")
+	assert.ErrorIs(t, err, ErrAmbiguousName)
+	_, err = LinkAlong(m, "d/foo/x")
+	assert.ErrorIs(t, err, ErrAmbiguousName)
+
+	// One fold match on a case-sensitive FS that does not open the name:
+	// not there.
+	m = modeltest.NewMemFS(map[string]string{"d/Foo": "file"})
+	_, err = Lstat(m, "d/foo")
+	assert.ErrorIs(t, err, fs.ErrNotExist)
 }

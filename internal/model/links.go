@@ -16,6 +16,10 @@ import (
 // what it lists, and one that lists no links has none. "." is the FS's
 // root, which nothing inside it can see as a link: Stat.
 //
+// The listing is scanned whole (its order is not relied on); only when no
+// entry is name exactly does one that matches ignoring case stand for it,
+// and two such entries are ErrAmbiguousName.
+//
 // Every check for a symbolic link in model, gen, bundle and core goes
 // through Lstat or LinkAlong, so they agree on every FS.
 func Lstat(fsys fs.FS, name string) (fs.FileInfo, error) {
@@ -36,29 +40,36 @@ func Lstat(fsys fs.FS, name string) (fs.FileInfo, error) {
 		return nil, err
 	}
 	base := path.Base(name)
-	if i, ok := slices.BinarySearchFunc(entries, base, func(e fs.DirEntry, n string) int { return strings.Compare(e.Name(), n) }); ok {
-		return entries[i].Info()
-	}
-	// A case-insensitive FS lists the spelling it keeps: the one entry
-	// that matches ignoring case is name when the FS opens name at all.
-	var match fs.DirEntry
+	// The listing's order is not relied on (a ReadDirFS may not sort): an
+	// exact match first, by a full scan.
+	var folded []fs.DirEntry
 	for _, e := range entries {
-		if strings.EqualFold(e.Name(), base) {
-			if match != nil {
-				match = nil
-				break
-			}
-			match = e
+		switch {
+		case e.Name() == base:
+			return e.Info()
+		case strings.EqualFold(e.Name(), base):
+			folded = append(folded, e)
 		}
 	}
-	if match != nil {
-		// A link is reported even when it dangles: the safe answer.
-		if _, err := fs.Stat(fsys, name); err == nil || match.Type()&fs.ModeSymlink != 0 {
-			return match.Info()
+	// A case-insensitive FS lists the spelling it keeps: the one entry that
+	// matches ignoring case is name when the FS opens name at all (a link
+	// is reported even when it dangles: the safe answer). Two such entries
+	// cannot be told apart: an error, never "no link".
+	switch len(folded) {
+	case 0:
+	case 1:
+		if _, err := fs.Stat(fsys, name); err == nil || folded[0].Type()&fs.ModeSymlink != 0 {
+			return folded[0].Info()
 		}
+	default:
+		return nil, &fs.PathError{Op: "lstat", Path: name, Err: ErrAmbiguousName}
 	}
 	return nil, &fs.PathError{Op: "lstat", Path: name, Err: fs.ErrNotExist}
 }
+
+// ErrAmbiguousName is Lstat's error when a listing without name holds two
+// entries that match it ignoring case.
+var ErrAmbiguousName = errors.New("two entries match the name ignoring case")
 
 // LinkAlong is the first of name's directories, or name itself, that is a
 // symbolic link (seen through Lstat), or "" when there is none. A path

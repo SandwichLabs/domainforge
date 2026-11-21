@@ -35,6 +35,8 @@ func HostileNames() []string {
 	seg := strings.Repeat("s", 256)
 	deep := strings.Repeat("d/", 40) + "x.yaml"
 	out = append(out, long, long[:1024], "gen/"+long[:1020], "gen/"+long[:1019]+".yaml", seg, seg[:255], "gen/"+seg+".yaml",
-		"gen/"+seg[:250]+".yaml", deep, strings.Repeat("d/", 33)+"x", strings.Repeat("d/", 32)+"x", "gen/"+strings.Repeat("x/", 400)+"y.json")
+		"gen/"+seg[:250]+".yaml", deep, strings.Repeat("d/", 33)+"x", strings.Repeat("d/", 32)+"x", "gen/"+strings.Repeat("x/", 400)+"y.json",
+		// over MaxPath with every segment short: only the length refuses it
+		"contexts/"+strings.Repeat("x/", 510)+"y.yaml")
 	return out
 }

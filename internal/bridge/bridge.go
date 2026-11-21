@@ -241,7 +241,7 @@ func (b *Bridge) Run(req Request) (res Reply) {
 		// cli.Run recovers (Options.Recover); this is the last resort, for
 		// a panic outside the command tree.
 		if p := recover(); p != nil {
-			res = Reply{"exit": contract.ExitInternal, "stdout": "", "stderr": fmt.Sprintf("error: internal: %v\n", p), "wrote": false}
+			res = Internal(p)
 		}
 	}()
 	var stdout, stderr bytes.Buffer
@@ -371,11 +371,19 @@ func (b *Bridge) Exclusive(fn func() Reply) (res Reply) {
 	defer b.one.Unlock()
 	defer func() {
 		if p := recover(); p != nil {
-			res = fail("internal", fmt.Sprintf("internal: %v", p))
+			res = ZipInternal(p)
 		}
 	}()
 	return fn()
 }
+
+// Internal is run's reply to a panic: exit 70, never a stack.
+func Internal(p any) Reply {
+	return Reply{"exit": contract.ExitInternal, "stdout": "", "stderr": fmt.Sprintf("error: internal: %v\n", p), "wrote": false}
+}
+
+// ZipInternal is a zip call's reply to a panic.
+func ZipInternal(p any) Reply { return fail("internal", fmt.Sprintf("internal: %v", p)) }
 
 // fail is a failed zip call's reply.
 func fail(code, msg string) Reply { return Reply{"ok": false, "code": code, "error": msg} }

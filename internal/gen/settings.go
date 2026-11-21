@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -343,6 +344,10 @@ func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
 		}
 		if msg := checkSetting(s, v); msg != "" {
 			r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s setting %s %s", t.Name, s.Key, msg))
+			if s.check != nil && errors.Is(s.check(v), errHidden) {
+				// gen targets fails the same way: say how to replace it.
+				r.probs[len(r.probs)-1].Hint = "domainforge gen set " + t.Name + " " + s.Key + " <value> (domainforge gen settings shows it)"
+			}
 		}
 		cfg.values[s.Key] = v
 		cfg.Settings = append(cfg.Settings, Value{Key: s.Key, Value: v, Source: src})
@@ -498,10 +503,16 @@ func checkText(v string) error {
 	case len(v) > MaxText:
 		return fmt.Errorf("it is longer than %d characters", MaxText)
 	case strings.ContainsFunc(v, model.HiddenRune):
-		return fmt.Errorf("it has control characters")
+		return errHidden
 	}
 	return nil
 }
+
+// errHidden is checkText's refusal of a hidden character (model.HiddenRune),
+// in one phrase that covers format characters too. Resolve meets it only
+// for a value written in
+// domainforge.yaml (gen set refuses it first), so its hint is gen set.
+var errHidden = errors.New("it has invisible characters (controls or format characters such as zero-width spaces, bidirectional marks or a byte order mark)")
 
 func checkURL(v string) error {
 	u, err := url.Parse(v)

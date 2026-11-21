@@ -2,6 +2,7 @@ package bundle
 
 import (
 	"fmt"
+	"math/rand/v2"
 	"strings"
 	"testing"
 	"testing/fstest"
@@ -11,6 +12,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/model"
 
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
@@ -96,6 +98,7 @@ func TestNames_SameAcceptedSetAsBefore(t *testing.T) {
 		"a//":               "has an empty path segment",
 		"gen/":              "has an empty path segment",
 		"gen/x.yaml/":       "has an empty path segment",
+		"contexts/" + strings.Repeat("x/", 510) + "y.yaml": "has a name over 1024 bytes",
 	}
 	for _, n := range modeltest.HostileNames() {
 		assert.Equal(t, oldBadName(n), badName(n), "badName(%q)", n)
@@ -121,4 +124,36 @@ func TestExport_RefusesWhatImportRefuses(t *testing.T) {
 	require.Error(t, err)
 	assert.Equal(t, CodeExportName, contract.ProblemsOf(err)[0].Code)
 	assert.Contains(t, err.Error(), "backslash")
+}
+
+// randomName is a name of up to 12 pieces drawn from the hostile ones.
+func randomName(r *rand.Rand) string {
+	pieces := []string{"a", "x.yaml", "/", "/", ".", "..", "\\", ":", "C:", "c", " ", "\x00", "\x1b", "\x7f", "\u0085", "\u009b",
+		"\u00ad", "\u200d", "\u202e", "\u2028", "\ufeff", "\xff", "é", "gen", "contexts", ".manifest", "con", "glossary.yaml",
+		"domainforge.yaml", ".json", "~", "-", "_", strings.Repeat("s", 200)}
+	var b strings.Builder
+	for range r.IntN(12) + 1 {
+		b.WriteString(pieces[r.IntN(len(pieces))])
+	}
+	return b.String()
+}
+
+// Seeded random names, old against new: badName the same, ProjectName the
+// same or, where it accepted before, now refusing exactly what badName's
+// shared rules refuse (the export-imports fix).
+func TestNames_RandomDifferential(t *testing.T) {
+	r := rand.New(rand.NewPCG(0xC6A, 0x5EED))
+	for range 20000 {
+		n := randomName(r)
+		if a, b := oldBadName(n), badName(n); a != b {
+			t.Fatalf("badName(%q) = %q, before %q", n, b, a)
+		}
+		before, now := oldProjectName(n), ProjectName(n)
+		switch {
+		case before == now:
+		case before == "" && now == pathMessage(model.CleanRelPath(n, false).First()):
+		default:
+			t.Fatalf("ProjectName(%q) = %q, before %q", n, now, before)
+		}
+	}
 }

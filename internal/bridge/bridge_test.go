@@ -2,6 +2,8 @@ package bridge
 
 import (
 	"encoding/json"
+	"net/http"
+	"net/http/httptest"
 	"strings"
 	"sync/atomic"
 	"testing"
@@ -379,4 +381,51 @@ func TestConstants(t *testing.T) {
 	assert.Equal(t, MaxFiles, c["maxFiles"])
 	assert.Equal(t, bundle.MaxArchive, c["maxArchive"])
 	assert.Contains(t, c["templates"], "commerce")
+}
+
+// Cancel cancels the command in flight with that id, and only it: a
+// schema search waiting on the API ends run.cancelled (exit 4), not 70.
+func TestCancel_InFlight(t *testing.T) {
+	arrived := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		<-r.Context().Done() // until the client gives up
+	}))
+	defer srv.Close()
+	b := &Bridge{Backend: func() store.Backend { return store.NewMemBackend() }}
+	done := make(chan Reply, 1)
+	go func() {
+		done <- b.Run(Request{Args: []string{"schema", "search", "order", "--json"}, API: srv.URL, ID: 7})
+	}()
+	<-arrived
+	assert.False(t, b.Cancel(8), "another command's id")
+	assert.True(t, b.Cancel(7))
+	res := <-done
+	assert.Equal(t, contract.ExitUnavailable, res["exit"], res["stdout"])
+	assert.Equal(t, "run.cancelled", envelope(t, res).Problems[0].Code)
+	assert.Equal(t, false, res["wrote"])
+	assert.False(t, b.Cancel(7), "finished")
+}
+
+// A panic while a command runs is exit 70 with wrote false, never a
+// wedged queue: the next command runs.
+func TestRun_PanicIsExit70(t *testing.T) {
+	calls := 0
+	b := &Bridge{Backend: func() store.Backend {
+		calls++
+		if calls == 1 {
+			panic("storage is gone")
+		}
+		mem := store.NewMemBackend()
+		mem.Mkdir("/projects/x")
+		return mem
+	}}
+	res := b.Run(Request{Args: []string{"validate"}, Project: "/projects/x", Writable: true})
+	assert.Equal(t, contract.ExitInternal, res["exit"])
+	assert.Equal(t, false, res["wrote"])
+	assert.Contains(t, res["stderr"], "storage is gone")
+	assert.Equal(t, contract.ExitInternal, Internal("x")["exit"])
+	assert.Equal(t, false, Internal("x")["wrote"])
+	res = b.Run(Request{Args: []string{"init", "x"}, Project: "/projects/x", Writable: true})
+	assert.Equal(t, 0, res["exit"], res["stderr"])
 }

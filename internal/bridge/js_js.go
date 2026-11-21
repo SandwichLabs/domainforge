@@ -29,7 +29,7 @@ func Expose(b *Bridge) {
 	api := js.Global().Get("Object").New()
 	api.Set("run", js.FuncOf(func(_ js.Value, argv []js.Value) any {
 		req, err := Parse(values(argv))
-		return promise(func() Reply {
+		return promise(Internal, func() Reply {
 			if err != nil {
 				return BadRequest(err)
 			}
@@ -43,13 +43,13 @@ func Expose(b *Bridge) {
 		return b.Cancel(args[0].Int())
 	}))
 	api.Set("exportZip", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		return promise(func() Reply { return b.Exclusive(func() Reply { return b.ExportZip(values(args)) }) })
+		return zipPromise(b, func() Reply { return b.ExportZip(values(args)) })
 	}))
 	api.Set("checkZip", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		return promise(func() Reply { return b.Exclusive(func() Reply { return b.ImportZip(values(args), false) }) })
+		return zipPromise(b, func() Reply { return b.ImportZip(values(args), false) })
 	}))
 	api.Set("importZip", js.FuncOf(func(_ js.Value, args []js.Value) any {
-		return promise(func() Reply { return b.Exclusive(func() Reply { return b.ImportZip(values(args), true) }) })
+		return zipPromise(b, func() Reply { return b.ImportZip(values(args), true) })
 	}))
 	api.Set("split", js.FuncOf(func(_ js.Value, args []js.Value) any { return Split(values(args)) }))
 	api.Set("line", js.FuncOf(func(_ js.Value, args []js.Value) any { return Line(values(args)) }))
@@ -64,22 +64,39 @@ func Expose(b *Bridge) {
 func OPFS() store.Backend { return store.NewOPFS(js.Global().Get("dfOPFS")) }
 
 // promise runs fn in its own goroutine and resolves the Promise it
-// returns with fn's reply (a []byte value becomes a Uint8Array).
-func promise(fn func() Reply) js.Value {
+// returns with fn's reply; a panic (fn's, or the conversion's) resolves
+// with onPanic's reply, never an unsettled Promise.
+func promise(onPanic func(p any) Reply, fn func() Reply) js.Value {
 	var executor js.Func
 	executor = js.FuncOf(func(_ js.Value, pa []js.Value) any {
 		resolve := pa[0]
 		go func() {
 			defer executor.Release() // one per call: never leak it
-			resolve.Invoke(toJS(fn()))
+			var res Reply
+			func() {
+				defer func() {
+					if p := recover(); p != nil {
+						res = onPanic(p)
+					}
+				}()
+				res = fn()
+			}()
+			resolve.Invoke(res)
 		}()
 		return nil
 	})
 	return js.Global().Get("Promise").New(executor)
 }
 
+// zipPromise runs a zip call under the command lock and its recover,
+// with the bytes it returns copied into a Uint8Array there too, as the
+// command does its work: nothing of it runs unlocked or unrecovered.
+func zipPromise(b *Bridge, fn func() Reply) js.Value {
+	return promise(ZipInternal, func() Reply { return b.Exclusive(func() Reply { return toJS(fn()) }) })
+}
+
 // toJS is a reply js.ValueOf takes: bytes copied into a Uint8Array.
-func toJS(r Reply) map[string]any {
+func toJS(r Reply) Reply {
 	for k, v := range r {
 		if b, ok := v.([]byte); ok {
 			data := js.Global().Get("Uint8Array").New(len(b))

@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"io/fs"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -36,4 +37,29 @@ func TestLinkedDir_EveryFS(t *testing.T) {
 			assert.ErrorContains(t, err, "symbolic link")
 		})
 	}
+}
+
+// failLstat is a LinkFS whose Lstat of one path fails (not "not there").
+type failLstat struct {
+	modeltest.LinkFS
+	at string
+}
+
+func (f failLstat) Lstat(name string) (fs.FileInfo, error) {
+	if name == f.at {
+		return nil, &fs.PathError{Op: "lstat", Path: name, Err: fs.ErrPermission}
+	}
+	return f.LinkFS.Lstat(name)
+}
+
+// A way that cannot be checked refuses the write: never "no link".
+func TestLinkedDir_RefusesAnUncheckedWay(t *testing.T) {
+	m := modeltest.NewMemFS(map[string]string{"gen/schemas/a.json": "{}"})
+	f := failLstat{LinkFS: modeltest.LinkFS{MemFS: m}, at: "gen/schemas"}
+	err := linkedDir(f, "gen/schemas/a.json")
+	assert.ErrorIs(t, err, fs.ErrPermission)
+	assert.ErrorContains(t, err, "cannot check gen/schemas")
+	assert.NoError(t, linkedDir(f, "gen/openapi.yaml"))
+	assert.Error(t, writeAtomic(f, "gen/schemas/a.json", []byte("x")))
+	assert.Equal(t, "{}", string(m.Files["gen/schemas/a.json"]), "nothing written")
 }

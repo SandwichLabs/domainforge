@@ -198,6 +198,11 @@ func planDelete(files Files, p *model.Project) (*deletePlan, error) {
 	if err := sc.walk(pl, owned); err != nil {
 		return nil, err
 	}
+	if len(sc.unreadable) > 0 {
+		slices.Sort(sc.unreadable)
+		return nil, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable,
+			"cannot check the project's files for symbolic links ("+strings.Join(sc.unreadable, "; ")+"); nothing was removed", "")
+	}
 	if len(sc.links) > 0 {
 		return nil, refuseDelete(CodeLinkedFiles, sc.links, " is a symbolic link; delete removes only regular files, and never through a link",
 			"remove the link by hand, then delete again")
@@ -238,7 +243,8 @@ type deleteScan struct {
 	p                       *model.Project
 	regen                   map[string][]byte // what generating gives now, by path (regenerated, on first need)
 	regenDone               bool
-	regens                  int // how often it generated (tests: at most once)
+	regens                  int      // how often it generated (tests: at most once)
+	unreadable              []string // paths whose way could not be checked for links, with why
 	links, foreign, changed []string
 	left                    []string // listed outside gen/, not ours: left in place
 }
@@ -264,7 +270,11 @@ func (sc *deleteScan) generated(pl *deletePlan) {
 			sc.outside(pl, e)
 			continue
 		}
-		if link := linkAlong(sc.files, e.Path); link != "" {
+		link, checked := sc.linkAlong(e.Path)
+		if !checked {
+			continue
+		}
+		if link != "" {
 			sc.links = append(sc.links, link)
 			continue
 		}
@@ -304,7 +314,11 @@ func (sc *deleteScan) outside(pl *deletePlan, e gen.ManifestEntry) {
 		return // gone already
 	}
 	want, ok := sc.regenerated()[e.Path]
-	owned := err == nil && ok && info.Mode().IsRegular() && linkAlong(sc.files, e.Path) == ""
+	owned := err == nil && ok && info.Mode().IsRegular()
+	if owned {
+		link, checked := sc.linkAlong(e.Path)
+		owned = checked && link == ""
+	}
 	if owned {
 		data, err := fs.ReadFile(sc.files, e.Path)
 		sum := sha256.Sum256(data)
@@ -568,9 +582,15 @@ func writeRest(files Files, c FileChange) error {
 	return nil
 }
 
-// linkAlong is model.LinkAlong for delete: a path it cannot describe is
-// no link here (the Lstat of the file itself reports it, as foreign).
-func linkAlong(files Files, name string) string {
-	link, _ := model.LinkAlong(files, name)
-	return link
+// linkAlong is model.LinkAlong for delete: a path along name it cannot
+// describe (other than one that is not there) is recorded and refuses the
+// delete (unreadable), never taken for "no link".
+// It returns the link ("" for none) and whether the way was checked.
+func (sc *deleteScan) linkAlong(name string) (string, bool) {
+	link, err := model.LinkAlong(sc.files, name)
+	if err != nil {
+		sc.unreadable = append(sc.unreadable, name+": "+err.Error())
+		return "", false
+	}
+	return link, true
 }

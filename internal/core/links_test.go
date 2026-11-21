@@ -128,3 +128,29 @@ func TestProjectDelete_PruneNeverRemovesALink(t *testing.T) {
 		assert.NotZero(t, info.Mode()&fs.ModeSymlink, "the link stays")
 	})
 }
+
+// failLstat is a LinkFS whose Lstat of one path fails (not "not there").
+type failLstat struct {
+	modeltest.LinkFS
+	at string
+}
+
+func (f failLstat) Lstat(name string) (fs.FileInfo, error) {
+	if name == f.at {
+		return nil, &fs.PathError{Op: "lstat", Path: name, Err: fs.ErrPermission}
+	}
+	return f.LinkFS.Lstat(name)
+}
+
+// A listed generated file whose way cannot be checked for links refuses
+// the delete (model.unreadable), never counts as "no link".
+func TestProjectDelete_RefusesAnUncheckedWay(t *testing.T) {
+	m := checkoutMem(t)
+	files := failLstat{LinkFS: modeltest.LinkFS{MemFS: m}, at: "gen/schemas"}
+	p, err := model.Load(files)
+	require.NoError(t, err)
+	_, err = planDelete(files, p)
+	require.Error(t, err)
+	assert.Equal(t, model.CodeUnreadable, codeOf(err))
+	assert.Contains(t, err.Error(), "gen/schemas")
+}

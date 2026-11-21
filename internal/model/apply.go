@@ -59,9 +59,10 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 	}
 	// Deepest first, so objects/ goes before its context directory.
 	if _, err := RemoveEmptyDirs(fsys, ParentDirs(gones, ContextsDir)); err != nil {
-		var pe *PruneError
-		errors.As(err, &pe)
-		return done, WriteFailed(pe.Dir, pe.Err)
+		if pe := (*PruneError)(nil); errors.As(err, &pe) {
+			return done, WriteFailed(pe.Dir, pe.Err)
+		}
+		return done, WriteFailed(ContextsDir, err)
 	}
 	slices.SortFunc(done.Files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	return done, nil
