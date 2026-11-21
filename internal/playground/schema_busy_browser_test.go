@@ -78,6 +78,7 @@ func TestBrowser_SchemaBusyMatrix(t *testing.T) {
 			one.press(kb.Enter)
 		}},
 		{name: "gprefix", counted: true, input: func(one tab) { one.press("g", "d") }},
+		{name: "problems", counted: true, input: func(one tab) { one.press("!") }},
 		{name: "slash", counted: true, input: func(one tab) { one.do(chromedp.KeyEvent("/Ord")) }},
 	}
 	for _, c := range causes {

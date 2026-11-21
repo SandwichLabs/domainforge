@@ -356,7 +356,18 @@ func TestBrowser_GenerateJumps(t *testing.T) {
 	one.generateWS()
 	one.gkeys("1", "w")
 	assert.Contains(t, one.gen().Toast, "Write is off: 1 error")
+	// ! is the shared problems list (every workspace's), with the run's
+	// gen.* findings in it; enter on one opens the Lint tab at it.
 	one.gkeys("!")
+	one.dialog("Problems")
+	require.True(t, eval[bool](one, `(() => {
+		const b = document.querySelector("dialog[open] li[data-code='gen.blocked'] button");
+		if (!b) return false;
+		b.focus();
+		return true;
+	})()`), "the gen.blocked finding is in the list")
+	one.keys(kb.Enter)
+	one.closed()
 	st = one.gen()
 	require.Equal(t, "Lint", st.Tab)
 	require.NotEmpty(t, st.Lint)

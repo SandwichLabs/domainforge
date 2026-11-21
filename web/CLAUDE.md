@@ -11,5 +11,9 @@ Read [docs/playground.md](../docs/playground.md) before changing anything here (
   by model data are `Map`s.
 - Command lines are never tokenized in JS: the worker splits with `cliform.Split`, and every CLI form shown is
   `cliOf(cmd(...))`.
-- `;` focuses the command bar and `:` opens the palette in every workspace: check every workspace's keys
-  before binding either. This file is not embedded (`web.go` lists the page's files).
+- `;` focuses the command bar, `:` opens the palette and `!` the problems list in every workspace: check
+  every workspace's keys before binding any of them.
+- What the workspaces share is `workspace.js`'s frame (toast, toolbar, keys, busy rule, help, palette) and
+  one action record (`act`); a workspace changes only its hooks. Domain's modules (`domain*.js`,
+  `problems.js`) share one host `D` and call it late (`via`). A new module goes in `web.go`'s embed line,
+  or the page fails to load; this file is not embedded.

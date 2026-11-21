@@ -38,8 +38,10 @@ task hooks        # use .githooks (pre-commit runs the blob check)
 
 ```
 cmd/domainforge/      main.go (native, !js) and main_js.go (browser: the worker's domainforge.run/split bridge): wiring only
-web/                  the playground page (package web embeds it): app.js, bridge.js, worker.js, opfs.js, session.js (shared),
-                      domain.js, schema.js, generate.js; dom.js, forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js
+web/                  the playground page (package web embeds it): app.js (shell, registry, keys, bar), projects.js, transfer.js,
+                      bridge.js, worker.js, opfs.js, session.js (shared state), workspace.js (shared frame); domain.js with
+                      domain-fields.js, domain-lifecycle.js, domain-forms.js, problems.js (!, every workspace); schema.js,
+                      generate.js; dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js
 internal/
   contract/           envelope, problems, exit codes: the wire contract (docs/contract.md)
   core/               the service layer and the operation table; plain Go, builds for js

@@ -81,7 +81,8 @@ Preview, Diff (`J`/`K` between hunks; `s` or the toggle shows it side by
 side, old left and new right, when the workspace is at least 1100 px wide,
 and the page remembers the choice), Trace (`t` traces the line under the
 cursor to the model element; enter goes there in Domain), Lint (the run's
-findings) and Settings (the target's `gen set`/`gen unset` keys, undoable).
+findings; they are in the problems list too, and enter on one there opens
+Lint) and Settings (the target's `gen set`/`gen unset` keys, undoable).
 `x` dry-runs one target, `X` all; `w` writes what the dry run showed, asks
 before replacing a file edited by hand, and refuses (then runs the dry run
 again) when the model or the outputs changed since. Domain's Trace tab opens
@@ -123,7 +124,7 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 | `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
 | `u`, `U` | undo, redo (ctrl+r reloads the page) |
 | `:`, `;` | the command palette; focus the command bar (in every workspace) |
-| `!`, `?` | the problems list (`.` applies a row's fix); help |
+| `!`, `?` | the problems list, in every workspace (validate's problems and the dry run's `gen` findings; `.` applies a row's fix); help |
 
 ## Layout and themes
 
