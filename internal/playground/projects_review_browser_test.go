@@ -24,7 +24,7 @@ func TestBrowser_ProjectsNoTornReads(t *testing.T) {
 	one.create("torn")
 	ok(t, one.run("context add Ordering"))
 	for _, o := range []string{"Order", "Line", "Cart", "Payment"} {
-		ok(t, one.run("object add Ordering." + o + " --kind entity"))
+		ok(t, one.run("object add Ordering."+o+" --kind entity"))
 	}
 	two := s.tab(t, one.ctx)
 	poll[bool](two, `dfPage.project === "torn" && !dfPage.writable && dfPage.busy === 0`, wait)

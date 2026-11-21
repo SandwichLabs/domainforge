@@ -711,6 +711,19 @@ self.onmessage = (e) => {
     }).catch((err) => postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) }));
     return;
   }
+  // diagram is not queued either: the Flows Diagram's layout
+  // (internal/diagram, pure Go over the machine the page sends, no project).
+  // {machine: JSON} -> {layout: JSON} or {error}.
+  if (msg.type === "diagram") {
+    engine.then((df) => {
+      try {
+        postMessage({ id: msg.id, ok: true, ...df.diagram(String(msg.machine ?? "")) });
+      } catch (err) {
+        postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) });
+      }
+    }).catch((err) => postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) }));
+    return;
+  }
   const handler = handlers[msg.type];
   if (msg.type === "run" && typeof msg.id === "number") queued.set(msg.id, Array.isArray(msg.argv) ? msg.argv : null);
   queue = queue

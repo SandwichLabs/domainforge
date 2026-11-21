@@ -154,6 +154,12 @@ export function problemsOf(D) {
           close();
           return ctx.openLint(p);
         }
+        // A machine, state, transition, flow or step: Flows, on its row.
+        if (ctx.flowsProblem && ctx.flowsProblem.peek(p)) {
+          close();
+          ctx.flowsProblem(p);
+          return null;
+        }
         const at = locate(p);
         if (!at) {
           const text = "This problem names no element to go to";

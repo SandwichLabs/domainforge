@@ -71,6 +71,8 @@ internal/
   expr/               CEL (cel.dev/cel-go) behind model.Expressions: type checks, evaluation with cost limits; plain Go
   exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex); plain Go
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go
+  diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
+  textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
   gen/                OpenAPI 3.1 and JSON Schema 2020-12 generators, their trace, gen/.manifest; plain Go
   store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Browser:

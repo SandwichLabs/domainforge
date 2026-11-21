@@ -11,6 +11,7 @@ import { createSession, quote, cliOf, cmd, IGNORED } from "./session.js";
 import { createDomain } from "./domain.js";
 import { createSchema } from "./schema.js";
 import { createGenerate } from "./generate.js";
+import { createFlows } from "./flows.js";
 import { createProjects } from "./projects.js";
 import { createProjectsWS } from "./projects-ws.js";
 import { createTransfer } from "./transfer.js";
@@ -243,6 +244,30 @@ function log(e) {
   out.scrollTop = out.scrollHeight;
 }
 
+// logRead records a read a workspace logs once per run that grows (the
+// simulator: one entry per simulation, replaced as it grows): key names
+// the entry; while it is the last in the output it is replaced in place.
+const readEntries = new Map();
+function logRead(key, e) {
+  const out = $("output");
+  let div = readEntries.get(key);
+  if (!div || div !== out.lastElementChild) {
+    div = document.createElement("div");
+    readEntries.set(key, div);
+    if (readEntries.size > 50) readEntries.delete(readEntries.keys().next().value);
+    out.append(div);
+  }
+  div.className = "entry read" + (e.exit === 0 ? "" : " failed");
+  const line = document.createElement("div");
+  line.className = "cmdline";
+  line.textContent = "$ " + e.shown;
+  const sum = document.createElement("pre");
+  sum.className = e.exit === 0 ? "stdout" : "stderr";
+  sum.textContent = (e.exit === 0 ? "✓ " : "✖ exit " + e.exit + ": ") + e.summary;
+  div.replaceChildren(line, sum);
+  out.scrollTop = out.scrollHeight;
+}
+
 // The workspace registry: each entry's id is its page id (the Log's is
 // "command": the store key, the DOM ids and the exit test say so) and
 // view the session's view (the Log has none: toasts stay where they were);
@@ -275,6 +300,15 @@ const registry = {
     shown: () => schema.shown(), left: () => schema.left(),
     focus() {
       schema.focus();
+      return true;
+    },
+  },
+  flows: {
+    id: "flows", get view() { return flowsWS.view; }, get keys() { return flowsWS; },
+    shown: () => flowsWS.shown(), left: () => flowsWS.left(),
+    focus(start) {
+      if (start && !page.project) return false;
+      flowsWS.focus();
       return true;
     },
   },
@@ -365,6 +399,23 @@ const domain = createDomain({
     switchTo("generate", "domain");
     generate.openAt(path, line);
   },
+  // f: the object's machine in Flows (on the Lifecycle row's state or
+  // transition); esc there comes back. false: the object has none.
+  openFlows: (c, o, key) => {
+    switchTo("flows", "domain");
+    if (flowsWS.openAt(c, o, key)) return true;
+    switchTo("domain");
+    return false;
+  },
+  // The problems list's jump: a machine, state, transition, flow or step
+  // problem goes to Flows (esc comes back where the list was opened).
+  flowsProblem: Object.assign((p) => {
+    const at = flowsWS.locateProblem(p);
+    if (!at) return false;
+    switchTo("flows", page.workspace === "flows" ? "" : page.workspace);
+    flowsWS.openProblem(at);
+    return true;
+  }, { peek: (p) => !!flowsWS.locateProblem(p) }),
   // s: Schema for this object; esc there comes back.
   openSchema: (co) => {
     schema.openFor(co); // first, so showing Schema runs its one search
@@ -420,6 +471,23 @@ const generate = createGenerate({
   },
 }, session);
 page.generate = generate;
+
+const flowsWS = createFlows({
+  bridge,
+  page,
+  say,
+  switchTo,
+  openProblems,
+  logRead,
+  focusBar: () => $("cmd").focus(),
+  // o: the machine, state or transition in Domain's Lifecycle tab; esc
+  // there comes back.
+  openLifecycle: (c, o, key) => {
+    switchTo("domain", "flows");
+    domain.openLifecycle(c, o, key);
+  },
+}, session);
+page.flows = flowsWS;
 session.activate(domain.view);
 
 const projects = createProjects({ bridge, page, store, session, notice, lockNotice, run, showStatus, refreshCounts, say, setLast, log, openExport: (name) => transfer.openExport(name) });
@@ -490,7 +558,7 @@ function gDone() {
 // here; the g hint is one element, moved into the footer on screen when
 // g is pressed (Log's footer lists its own keys and shows no hint).
 const SHARED_KEYS = [[":", "command palette"], ["!", "problems"], [BAR_KEY, "command bar"], ["u U", "undo redo"], ["?", "help"]];
-for (const w of ["projects", "domain", "schema", "generate"]) {
+for (const w of ["projects", "domain", "schema", "flows", "generate"]) {
   $("keys-" + w).append(...SHARED_KEYS.map(([k, what]) => h("span", {}, h("b", {}, k), " " + what)));
 }
 function gShow() {
@@ -569,7 +637,7 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // GO are the g prefix's go-tos.
-const GO = new Map([["p", registry.projects], ["d", registry.domain], ["s", registry.schema], ["o", registry.generate], ["l", registry.log]]);
+const GO = new Map([["p", registry.projects], ["d", registry.domain], ["s", registry.schema], ["f", registry.flows], ["o", registry.generate], ["l", registry.log]]);
 
 // dispatch runs a key outside fields and dialogs (the g prefix, then the
 // workspace's keys); true when it acted.
@@ -626,6 +694,7 @@ function logPalette() {
       { group: "Commands", text: "Projects workspace", key: "g p", cli: "", run: () => go(registry.projects) },
       { group: "Commands", text: "Domain workspace", key: "g d", cli: "", run: () => go(registry.domain) },
       { group: "Commands", text: "Schema workspace", key: "g s", cli: "", run: () => go(registry.schema) },
+      { group: "Commands", text: "Flows workspace", key: "g f", cli: "", run: () => go(registry.flows) },
       { group: "Commands", text: "Generate workspace", key: "g o", cli: "", run: () => go(registry.generate) },
       { group: "Commands", text: "Problems", key: "!", cli: cliOf(cmd(["validate"], [])), run: openProblems },
       { group: "Commands", text: "Clear the output", key: "", cli: "", run: () => $("clear").click() },

@@ -52,7 +52,7 @@ requirements:
   - id: REQ-010
     title: Browser playground
     status: done
-    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap). It has the Projects, Domain, Schema, Generate and Log workspaces; Flows and Rules are disabled tabs until REQ-035 and REQ-036 (REQ-033).
+    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap). It has the Projects, Domain, Schema, Flows, Generate and Log workspaces; Rules is a disabled tab until REQ-036 (REQ-033).
   - id: REQ-011
     title: apply never deletes
     status: done
@@ -216,8 +216,12 @@ requirements:
       - Rename and delete are refused while another tab holds the project; a verb on a project another tab removed is refused with a notice; the busy rule ignores and counts every verb while busy.
   - id: REQ-035
     title: Browser Flows workspace
-    status: accepted
-    body: 'The playground''s Flows tab becomes the TUI''s Flows workspace: machines, the diagram and table, flows as swimlanes, the simulator, on the shared session and the shared lifecycle editor (web/lifecycle.js); every edit one core op through the write gate.'
+    status: done
+    body: 'W8: the playground''s Flows tab (g f) is the TUI''s Flows workspace on the shared frame and registry: [1] machines, [2] the machine''s states and transitions, [3] flows with the selection''s problems; Diagram (internal/diagram, the TUI''s layout, through the bridge''s diagram), Table, Swimlane, Simulate (machine simulate over the whole history, latest wins, one Log entry per simulation), Analysis and Source. Machine edits go through the shared lifecycle editor (web/lifecycle.js); flow edits are flow add, flow step add|edit, flow failure add|rm, rename --kind step and rm --kind step|flow, each one core op through the write gate; o and Domain''s f round-trip, and the problems list jumps into Flows.'
+    acceptance:
+      - 'Every edit is one core op through the write gate, undoable, its Last: line replayed natively to the same export.'
+      - The page draws internal/diagram's layout cell for cell, with the TUI's focus; the TUI's golden frames test the same implementation.
+      - The busy, identity (failures by step and when text) and windowing rules, the read-only tab and the simulator's in-flight keys are covered by the browser tests.
   - id: REQ-036
     title: Browser Rules workspace
     status: accepted

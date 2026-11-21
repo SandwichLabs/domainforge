@@ -11,6 +11,7 @@ import (
 	"charm.land/lipgloss/v2"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	diag "github.com/SandwichLabs/domainforge/internal/diagram"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -501,7 +502,7 @@ func (m *Model) diagramView(e machEntry, iw, ih int) []string {
 	if len(under) > 0 && ih-len(under)-1 < 3 {
 		under, vis = nil, ih-1
 	}
-	cw, chh := d.cv.width(), len(d.cv.rows)
+	cw, chh := d.cv.Width(), len(d.cv.Rows)
 	view := iw - 1
 	if fw.follow {
 		if r, ok := m.diagramFocus(d, focusState, ftr); ok {
@@ -512,7 +513,7 @@ func (m *Model) diagramView(e machEntry, iw, ih int) []string {
 	fw.hoff = min(max(fw.hoff, 0), max(cw-view, 0))
 	fw.voff = min(max(fw.voff, 0), max(chh-vis, 0))
 	out := []string{}
-	for _, l := range d.cv.render(m.diagramStyle, fw.hoff, view, fw.voff, vis) {
+	for _, l := range renderCanvas(&d.cv, m.diagramStyle, fw.hoff, view, fw.voff, vis) {
 		out = append(out, " "+l)
 	}
 	for len(out) < min(chh-fw.voff, vis) {
@@ -607,7 +608,7 @@ func (m *Model) tableView(e machEntry, iw, ih int) []string {
 	cv, focusRow, nameW := stateTable(e.mach, g, focusState, m.focusTransition())
 	legend := "blank: not allowed (no transition takes the event there) " + g.dot + " " + g.arrow + " To: fires " + g.dot + " " +
 		g.guard + g.arrow + " To: fires when its guard holds"
-	view, cw := iw-1, cv.width()
+	view, cw := iw-1, cv.Width()
 	if cw > view {
 		legend += " " + g.dot + " " + g.text("←→") + " scroll"
 	}
@@ -626,11 +627,11 @@ func (m *Model) tableView(e machEntry, iw, ih int) []string {
 		fw.follow = false
 	}
 	fw.hoff = min(max(fw.hoff, 0), max(cw-view, 0))
-	fw.voff = min(max(fw.voff, 0), max(len(cv.rows)-vis, 0))
+	fw.voff = min(max(fw.voff, 0), max(len(cv.Rows)-vis, 0))
 	rows := func(y0, h int) []string {
 		var out []string
-		names := cv.render(m.diagramStyle, 0, nameW, y0, h)
-		events := cv.render(m.diagramStyle, nameW+fw.hoff, ew, y0, h)
+		names := renderCanvas(&cv, m.diagramStyle, 0, nameW, y0, h)
+		events := renderCanvas(&cv, m.diagramStyle, nameW+fw.hoff, ew, y0, h)
 		for i := range names {
 			out = append(out, " "+names[i]+events[i])
 		}
@@ -685,13 +686,13 @@ func stateTable(mach *model.DocMachine, g glyphs, focusState, ftr string) (canva
 		colW[j] = min(colW[j], maxLabel+4) + 2
 	}
 	var cv canvas
-	cv.put(0, 0, truncRight("State", nameW, g.ellipsis), roleMuted)
+	cv.Put(0, 0, truncRight("State", nameW, g.ellipsis), roleMuted)
 	x := nameW
 	for j, ev := range events {
-		cv.put(x, 0, truncRight(oneLine(ev), colW[j]-2, g.ellipsis), roleLabel)
+		cv.Put(x, 0, truncRight(oneLine(ev), colW[j]-2, g.ellipsis), roleLabel)
 		x += colW[j]
 	}
-	cv.put(0, 1, strings.Repeat(newDiagramGlyphs(g).eh, x), roleEdge)
+	cv.Put(0, 1, strings.Repeat(diag.EdgeH(g.ascii), x), roleEdge)
 	focusRow := -1
 	for i, s := range mach.States {
 		lead, role := stateLead(g, s), uint8(roleName)
@@ -701,11 +702,11 @@ func stateTable(mach *model.DocMachine, g glyphs, focusState, ftr string) (canva
 				lead = g.cursor + " "
 			}
 		}
-		cv.put(0, i+2, truncRight(lead+oneLine(s.Name), nameW-1, g.ellipsis), role)
+		cv.Put(0, i+2, truncRight(lead+oneLine(s.Name), nameW-1, g.ellipsis), role)
 		x := nameW
 		for j, ev := range events {
 			ts, txt := cell(s.Name, ev)
-			cv.put(x, i+2, truncRight(txt, colW[j]-2, g.ellipsis), cellRole(ts, ftr))
+			cv.Put(x, i+2, truncRight(txt, colW[j]-2, g.ellipsis), cellRole(ts, ftr))
 			x += colW[j]
 		}
 	}

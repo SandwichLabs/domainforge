@@ -29,7 +29,7 @@
   <button type="button" id="ws-tab-projects" data-ws="projects">Projects <span class="key">g p</span></button>
   <button type="button" id="ws-tab-domain" data-ws="domain">Domain <span class="key">g d</span></button>
   <button type="button" id="ws-tab-schema" data-ws="schema">Schema <span class="key">g s</span></button>
-  <button type="button" disabled title="arrives in a later slice">Flows <span class="key">g f</span></button>
+  <button type="button" id="ws-tab-flows" data-ws="flows">Flows <span class="key">g f</span></button>
   <button type="button" disabled title="arrives in a later slice">Rules <span class="key">g r</span></button>
   <button type="button" id="ws-tab-generate" data-ws="generate">Generate <span class="key">g o</span></button>
   <button type="button" id="ws-tab-command" data-ws="command">Log <span class="key">g l</span></button>
@@ -147,6 +147,42 @@
   </section>
 </main>
 
+<main class="work flows" id="ws-flows" aria-label="Flows workspace" hidden>
+  <div class="stack">
+    <section class="panel list-panel" id="s-fmachines" aria-labelledby="h-fmachines">
+      <div class="panel-head"><span class="grow" id="h-fmachines">1 · Machines</span><span id="n-fmachines"></span></div>
+      <button type="button" class="btn plain more" id="u-fmachines" hidden></button>
+      <ul class="rows" role="listbox" id="l-fmachines" tabindex="0" aria-labelledby="h-fmachines"></ul>
+      <button type="button" class="btn plain more" id="m-fmachines" hidden></button>
+    </section>
+    <section class="panel list-panel" id="s-fstates" aria-labelledby="h-fstates">
+      <div class="panel-head"><span class="grow" id="h-fstates">2 · States and transitions</span></div>
+      <button type="button" class="btn plain more" id="u-fstates" hidden></button>
+      <ul class="rows lc" role="listbox" id="l-fstates" tabindex="0" aria-labelledby="h-fstates"></ul>
+      <button type="button" class="btn plain more" id="m-fstates" hidden></button>
+    </section>
+    <section class="panel list-panel" id="s-fflows" aria-labelledby="h-fflows">
+      <div class="panel-head"><span class="grow" id="h-fflows">3 · Flows</span><span id="n-fflows"></span></div>
+      <button type="button" class="btn plain more" id="u-fflows" hidden></button>
+      <ul class="rows" role="listbox" id="l-fflows" tabindex="0" aria-labelledby="h-fflows"></ul>
+      <button type="button" class="btn plain more" id="m-fflows" hidden></button>
+      <div id="f-strip" class="lc-problems pad" aria-label="Problems of the selected element"></div>
+    </section>
+  </div>
+  <section class="panel mainpane" id="f-main" aria-labelledby="f-title">
+    <div class="d-head">
+      <h1 id="f-title">Flows</h1>
+      <span id="f-chips" class="chips"></span>
+      <span class="grow"></span>
+      <span id="f-busy" class="chip busy" hidden>busy</span>
+    </div>
+    <div id="f-toolbar" class="toolbar" role="toolbar" aria-label="Flows actions"></div>
+    <div id="f-toast" class="toast mono"></div>
+    <div role="tablist" id="f-tabs" class="views" aria-label="Machine and flow views"></div>
+    <div role="tabpanel" id="f-body" class="d-body" tabindex="0"></div>
+  </section>
+</main>
+
 <main class="work generate" id="ws-generate" aria-label="Generate workspace" hidden>
   <div class="stack">
     <section class="panel list-panel" id="s-targets" aria-labelledby="h-targets">
@@ -207,13 +243,16 @@
 </div>
 
 <footer class="keys" id="keys-command">
-  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>;</b> command bar</span><span><b>:</b> command palette</span><span><b>!</b> problems</span><span><b>g p</b> Projects</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>;</b> command bar</span><span><b>:</b> command palette</span><span><b>!</b> problems</span><span><b>g p</b> Projects</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g f</b> Flows</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
 </footer>
 <footer class="keys" id="keys-domain" hidden>
-  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>.</b> quick fix (problems)</span><span id="g-pending" hidden><b>g</b> … p Projects · d Domain · s Schema · o Generate · l Log</span>
+  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>f</b> flows</span><span><b>/</b> filter</span><span><b>.</b> quick fix (problems)</span><span id="g-pending" hidden><b>g</b> … p Projects · d Domain · s Schema · f Flows · o Generate · l Log</span>
 </footer>
 <footer class="keys" id="keys-projects" hidden>
   <span><b>n</b> new</span><span><b>o</b> open</span><span><b>D</b> duplicate</span><span><b>r</b> rename</span><span><b>d</b> delete</span><span><b>x</b> export</span><span><b>e</b> settings</span>
+</footer>
+<footer class="keys" id="keys-flows" hidden>
+  <span><b>n</b> new</span><span><b>a</b> transition from</span><span><b>c</b> guard</span><span><b>d</b> delete</span><span><b>x</b> simulate</span><span><b>F</b> failure</span><span><b>o</b> open in Domain</span><span><b>[ ]</b> tabs</span>
 </footer>
 <footer class="keys" id="keys-generate" hidden>
   <span><b>x X</b> dry run</span><span><b>w</b> write files</span><span><b>space</b> toggle target</span><span><b>t</b> trace</span><span><b>J K</b> next/prev hunk</span><span><b>s</b> side by side</span><span><b>[ ]</b> tabs</span>

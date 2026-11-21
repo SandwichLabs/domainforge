@@ -28,7 +28,7 @@
 import { h, put, fill, oneLine, clean, cell, $, windowed, pageFrom } from "./dom.js";
 import { openForm as openFormRaw, anyOpen, problemText } from "./forms.js";
 import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, cancelled } from "./session.js";
-import { trKey } from "./lifecycle.js";
+import { resolveMachine, machineLabel, trKey } from "./lifecycle.js";
 import { recheckAll, cancelChecks, settled as exprSettled, states as exprStates } from "./expr.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { fieldsOf } from "./domain-fields.js";
@@ -320,20 +320,10 @@ export function createDomain(ctx, P) {
       case "machine":
       case "state":
       case "transition": {
-        const co = P.findObject(t.obj);
-        if (P.missed) missed = P.missed;
-        if (!co) return null;
-        const m = at(co.o.machines || [], t.mach, byFrag, (x) => x.name);
-        if (!m) return null;
-        const mref = co.ref + "#" + m.name;
-        const base = { c: co.c, o: co.o, m, objRef: co.ref };
-        if (t.kind === "machine") return { ...base, ref: mref };
-        if (t.kind === "state") {
-          const st = at(m.states || [], t.el, byFrag, (x) => x.name);
-          return st ? { ...base, s: st, ref: mref + "/" + st.name } : null;
-        }
-        const tr = at(m.transitions || [], t.el, byFrag, trKey);
-        return tr ? { ...base, tr, ref: mref + "/" + trKey(tr) } : null;
+        // The shared resolver (lifecycle.js): Flows resolves the same way.
+        const { r, missed: m } = resolveMachine(P, t);
+        if (m) missed = m;
+        return r;
       }
     }
     return null;
@@ -344,7 +334,7 @@ export function createDomain(ctx, P) {
     if (t.kind === "object") return "object " + t.ctxName + "." + t.name;
     if (t.kind === "field") return "field " + t.ctxName + "." + t.objName + "." + t.name;
     if (t.kind === "req") return "requirement " + t.name;
-    if (t.mach) return t.kind + " " + t.obj.ctxName + "." + t.obj.name + "#" + t.mach.name + (t.el ? "/" + t.el.name : "");
+    if (t.mach) return machineLabel(t);
     return t.kind + " " + t.name;
   }
 
@@ -711,7 +701,7 @@ export function createDomain(ctx, P) {
     ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["space", "Fields: toggle Req"], [".", "Fields: toggle Custom (deliberately unmapped); in the problems list: the quick fix"], ["J K", "Fields: move the field down, up"],
     ["Lifecycle: n", "add a state, a transition or a lifecycle (the row says which)"], ["Lifecycle: enter", "on a state: a transition from it"],
     ["Lifecycle: I T", "mark the state initial, terminal"], ["Lifecycle: c", "edit the transition's guard"], ["Lifecycle: r d", "rename a state or machine; remove a state, transition or machine"],
-    ["s", "find a schema.org type (the Schema workspace)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], [";", "focus the command bar"], ["g p  g d  g s  g o  g l", "Projects, Domain, Schema, Generate, Log"], ["esc", "back to Schema or Generate, when it sent you here"], ["?", "this help"],
+    ["s", "find a schema.org type (the Schema workspace)"], ["f", "the object's lifecycle in Flows (on the Lifecycle row's state or transition)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["esc", "back to Schema, Flows or Generate, when it sent you here"], ["?", "this help"],
   ];
 
 
@@ -893,7 +883,33 @@ export function createDomain(ctx, P) {
       case "?": return { run: () => openHelp() };
       case "!": return { run: () => openProblems() };
       case "s": return { run: () => findSchema() };
+      case "f": return { run: () => openFlowsFor() };
     }
+    return null;
+  }
+
+  // openFlowsFor is f: the selected object's machine in Flows (on the
+  // Lifecycle tab, the row's state or transition), esc there coming back;
+  // an object without a machine opens its Lifecycle tab, where n adds one.
+  function openFlowsFor() {
+    const so = selObject();
+    if (!so || selKind() !== "object") return toast("Select an object: f opens its lifecycle in Flows");
+    const ms = so.o.machines || [];
+    if (!ms.length) {
+      S.tab.object = TABS.object.indexOf("Lifecycle");
+      S.focus = "main";
+      render();
+      focusMain();
+      return toast("No lifecycle yet: n adds one here, then f shows it in Flows");
+    }
+    let key = "m:" + ms[0].name;
+    const r = inLc() ? lcRowNow() : null;
+    if (r && r.m) {
+      key = "m:" + r.m.name;
+      if (r.kind === "state") key = "s:" + r.m.name + "/" + r.s.name;
+      if (r.kind === "transition") key = "t:" + r.m.name + "/" + trKey(r.tr);
+    }
+    if (!ctx.openFlows(so.c, so.o, key)) toast("Its lifecycle is not in the snapshot yet: try again");
     return null;
   }
 
@@ -1066,6 +1082,18 @@ export function createDomain(ctx, P) {
     newObjectFrom,
     toast,
     // jump selects an object (Schema's Used by): its context, then it.
+    // openLifecycle shows an object's Lifecycle tab on a row (Flows' o):
+    // m:machine, s:machine/State or t:machine/From:Event:To.
+    openLifecycle(c, o, key) {
+      jumpTo({ p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name } });
+      S.tab.object = TABS.object.indexOf("Lifecycle");
+      S.lcObj = objKey(c, o);
+      S.lcSel = key;
+      LT.syncLc(true);
+      S.focus = "main";
+      render();
+      focusMain();
+    },
     jumpObject(c, o) {
       jumpTo({ p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name } });
     },

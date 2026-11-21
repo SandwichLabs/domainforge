@@ -581,7 +581,7 @@ export function createProjectsWS(ctx, P, flows) {
     ["esc h", "back to the panel"], ["[ ]", "previous, next tab: Overview, Settings, Files"],
     ["n", "new project (blank; from the example in [2])"], ["o", "open the project"], ["D", "duplicate (project duplicate: new identities)"], ["r", "rename its directory"],
     ["d", "delete (type its name)"], ["x", "export .zip"], ["e", "Settings: edit the open project's name, namespace, schema.org version"], ["u U", "undo, redo (Settings)"],
-    ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p  g d  g s  g o  g l", "Projects, Domain, Schema, Generate, Log"], ["?", "this help"],
+    ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["?", "this help"],
   ];
 
   function actions() {

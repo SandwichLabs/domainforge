@@ -8,6 +8,7 @@ import { oneLine } from "./dom.js";
 import { confirm, problemText } from "./forms.js";
 import { frag, cmd, plural, pick, done } from "./session.js";
 import { via } from "./workspace.js";
+import { removalLines as sharedRemovalLines } from "./lifecycle.js";
 
 export const KINDS = ["aggregate", "entity", "value_object", "event", "service"];
 // Lookups keyed by model data are Maps: a kind or status named
@@ -205,31 +206,8 @@ export function formsOf(D) {
     return null;
   }
 
-  // removalLines is the confirm's text from a removal's dry run, as the
-  // TUI says it: what goes with the element (relation removed, counted by
-  // kind), what else it changes or breaks (listed with the relation), and
-  // the problems it would leave.
-  function removalLines(data, problems) {
-    const counts = new Map();
-    const rest = [];
-    (data.also_refs || []).forEach((a, i) => {
-      if (a.relation === "removed") counts.set(a.kind, (counts.get(a.kind) || 0) + 1);
-      else rest.push(oneLine((data.also || [])[i] || a.label) + " (" + oneLine(a.relation || "changed") + ")");
-    });
-    const lines = [];
-    if (counts.size) lines.push("Removes " + [...counts].map(([k, n]) => plural(n, k)).join(", ") + " with it.");
-    if (rest.length) lines.push("Also changes:");
-    const list = rest.slice(0, 20);
-    if (rest.length > 20) list.push("and " + (rest.length - 20) + " more");
-    const after = [];
-    if (problems.length) {
-      after.push(plural(problems.length, "problem") + " it would leave:");
-      for (const p of problems.slice(0, 4)) after.push("⚠ " + oneLine(p.message, 200));
-      if (problems.length > 4) after.push("… and " + (problems.length - 4) + " more");
-    }
-    if (!rest.length && !problems.length) lines.push("Nothing else refers to it.");
-    return { lines, list, after };
-  }
+  // removalLines is lifecycle.js's (shared with Flows).
+  const removalLines = (data, problems) => sharedRemovalLines(data, problems);
 
   // Object verbs ---------------------------------------------------------
 

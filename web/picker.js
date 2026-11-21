@@ -47,14 +47,16 @@ let seq = 0;
 
 // picker builds the field: what ("event") names the elements, choices the
 // names in order (recent first). onChange runs when the value changes.
-// The value is "" until a row is chosen.
-export function picker({ what, choices, onChange = () => {} }) {
+// The value is "" until a row is chosen; value chooses one at the start.
+// create: false has no "+ create new" row (a flow step's pickers: core
+// creates no object for them), and label shows a choice (lead: "on").
+export function picker({ what, choices, onChange = () => {}, create = true, value: start = "", lead = "on" }) {
   const id = "pk-" + ++seq;
   const input = h("input", { type: "text", id, role: "combobox", "aria-autocomplete": "list", "aria-expanded": "false", "aria-controls": id + "-l", spellcheck: "false", autocomplete: "off" });
   const ul = h("ul", { id: id + "-l", role: "listbox", class: "list palette picker", "aria-label": "Choices" });
   const note = h("div", { class: "muted hint", id: id + "-n" });
   ul.hidden = true;
-  let choice = -1; // index into options(); -1: nothing chosen
+  let choice = start && choices.includes(start) ? choices.indexOf(start) : -1; // index into options(); -1: nothing chosen
   let open = false;
 
   const typed = () => input.value.trim();
@@ -66,7 +68,7 @@ export function picker({ what, choices, onChange = () => {} }) {
   };
   // createRow is the index of the "+ create new" row, or -1: nothing
   // typed, or the text names a choice.
-  const createRow = () => (!typed() || choices.includes(typed()) ? -1 : filtered().length);
+  const createRow = () => (!create || !typed() || choices.includes(typed()) ? -1 : filtered().length);
   const count = () => filtered().length + (createRow() >= 0 ? 1 : 0);
   const creating = () => choice >= 0 && choice === createRow();
   const value = () => {
@@ -84,6 +86,7 @@ export function picker({ what, choices, onChange = () => {} }) {
   };
   // missing is why the field has no value (the TUI's words).
   const missing = () => {
+    if (!create) return typed() && filtered().length === 0 ? "no such " + what + ": pick one of the list (↑↓)" : "pick the " + what + " (↑↓)";
     if (typed() && filtered().length === 0) return "no such " + what + " — choose + create new " + what + " (↑↓)";
     return "pick an " + what + ", or type a new one's name and choose + create new";
   };
@@ -117,7 +120,7 @@ export function picker({ what, choices, onChange = () => {} }) {
       act.scrollIntoView({ block: "nearest" });
     } else input.removeAttribute("aria-activedescendant");
     const v = value();
-    note.textContent = v ? (creating() ? "creates the " + what + " " + oneLine(v, 120) : "on " + oneLine(v, 120)) : missing();
+    note.textContent = v ? (creating() ? "creates the " + what + " " + oneLine(v, 120) : lead + " " + oneLine(v, 120)) : missing();
   };
 
   input.addEventListener("input", () => {
