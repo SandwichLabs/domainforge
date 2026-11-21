@@ -385,6 +385,41 @@ self.dfProjects = {
     return { files, bytes, yaml };
   },
 
+  // signature is every entry of a project's directory with its size and
+  // last-modified time, temp files included (a write in flight shows): a
+  // read of a project another tab may be writing is consistent when the
+  // signature before it equals the one after. A NotFoundError (an entry
+  // went while it walked) is thrown as is.
+  async signature(name) {
+    const out = [];
+    const root = await dirAt("/projects/" + name, false);
+    async function walk(h, prefix) {
+      for await (const [n, child] of h.entries()) {
+        const p = prefix ? prefix + "/" + n : n;
+        if (out.length > MAX_ENTRIES) throw new LoadError("too_large", "over " + MAX_ENTRIES + " files and directories");
+        if (child.kind === "directory") {
+          out.push(p + "/");
+          await walk(child, p);
+        } else {
+          const f = await child.getFile();
+          out.push(p + "\u0000" + f.size + "\u0000" + f.lastModified);
+        }
+      }
+    }
+    await walk(root, "");
+    return out.sort().join("\n");
+  },
+
+  // read is one file of a project as bytes, or null when it is not there.
+  async read(name, path) {
+    try {
+      const [d, base] = await parentOf("/projects/" + name, path, false);
+      return new Uint8Array(await (await (await d.getFileHandle(base)).getFile()).arrayBuffer());
+    } catch {
+      return null;
+    }
+  },
+
   // sizes lists a project's files with their sizes, [{path, size}] in path
   // order, without temp files or the import marker (a listing: no lock).
   async sizes(name) {
@@ -398,14 +433,16 @@ self.dfProjects = {
 
   // copy copies every file (as bytes) and directory of project from into
   // project to, which exists (a rename: OPFS directories have no move()).
-  // skip: paths not to copy (recorded leftovers). The import marker and
-  // temp files never go.
+  // skip: recorded leftovers, not copied while empty. The import marker
+  // and temp files never go.
   async copy(from, to, skip = new Set()) {
     const { files, dirs } = await readTreeOnce("/projects/" + from, { skipTemp: true });
     const root = "/projects/" + to;
     for (const d of dirs) await dirAt(root + "/" + d, true);
     for (const [p, bytes] of files) {
-      if (p === MARKER || skip.has(p)) continue;
+      // A recorded leftover is skipped only while it is still empty (one
+      // with content was written since: it is the project's).
+      if (p === MARKER || (skip.has(p) && bytes.length === 0)) continue;
       await self.dfOPFS.write(root, p, bytes);
     }
     return files.length;

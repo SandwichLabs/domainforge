@@ -16,6 +16,8 @@ import { $, h, oneLine } from "./dom.js";
 import { openForm } from "./forms.js";
 
 export const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
+// INCOMPLETE: the worker's words for a name an incomplete directory holds.
+const INCOMPLETE = (name) => name + " is an incomplete project directory (no domainforge.yaml, or an import, duplicate or rename that did not finish): delete it in Projects (d) first, or choose another name";
 const NAME_RULE = "A project name is lower case letters, digits and . _ -, up to 64 characters.";
 
 export function createProjects(ctx) {
@@ -28,15 +30,21 @@ export function createProjects(ctx) {
   // which may be missing: then this session only). A Map: project names
   // are data.
   const opened = new Map();
-  try {
-    const raw = store.get("projects.opened", []);
-    if (Array.isArray(raw)) for (const x of raw.slice(0, 1000)) if (Array.isArray(x) && typeof x[0] === "string" && typeof x[1] === "string") opened.set(x[0], x[1]);
-  } catch { /* none kept */ }
-  const saveOpened = () => store.set("projects.opened", [...opened]);
-  function touch(name) {
-    opened.set(name, new Date().toISOString());
-    saveOpened();
+  function readOpened() {
+    opened.clear();
+    try {
+      const raw = store.get("projects.opened", []);
+      if (Array.isArray(raw)) for (const x of raw.slice(0, 1000)) if (Array.isArray(x) && typeof x[0] === "string" && typeof x[1] === "string") opened.set(x[0], x[1]);
+    } catch { /* none kept */ }
   }
+  readOpened();
+  // changeOpened reads the stored map again first (another tab of this
+  // viewer may have changed it), applies f, and stores it.
+  function changeOpened(f) {
+    readOpened();
+    if (f(opened) !== false) store.set("projects.opened", [...opened]);
+  }
+  const touch = (name) => changeOpened((m) => { m.set(name, new Date().toISOString()); });
 
   // ---- the list -------------------------------------------------------------
 
@@ -66,6 +74,7 @@ export function createProjects(ctx) {
     const res = await bridge.send("list");
     if (res.ok) {
       page.projects = res.projects;
+      page.incomplete = Array.isArray(res.incomplete) ? res.incomplete : [];
       page.listGen++;
       ctx.showStatus(res);
     }
@@ -169,6 +178,7 @@ export function createProjects(ctx) {
   function nameError(name) {
     if (!NAME.test(name)) return NAME_RULE;
     if (page.projects.includes(name)) return "Project " + name + " exists already: choose another name.";
+    if (page.incomplete.includes(name)) return INCOMPLETE(name);
     return "";
   }
 
@@ -220,10 +230,11 @@ export function createProjects(ctx) {
   // freeName is base, or base-2, base-3… when a project has it.
   function freeName(base) {
     base = base.slice(0, 64);
-    if (!page.projects.includes(base)) return base;
+    const taken = (n) => page.projects.includes(n) || page.incomplete.includes(n);
+    if (!taken(base)) return base;
     for (let i = 2; i < 1000; i++) {
       const n = base.slice(0, 64 - String(i).length - 1) + "-" + i;
-      if (!page.projects.includes(n)) return n;
+      if (!taken(n)) return n;
     }
     return base;
   }
@@ -286,12 +297,26 @@ export function createProjects(ctx) {
 
   // ---- rename ---------------------------------------------------------------
 
+  // identOf is what a delete or rename form saw of the project when it
+  // opened (the hash of its domainforge.yaml and its file count): the
+  // worker refuses the verb when it changed since. "" with a refusal said.
+  async function identOf(name) {
+    const r = await bridge.send("ident", { project: name });
+    if (r.ok) return r.ident;
+    await loadProjects();
+    refuse(oneLine(r.error));
+    return null;
+  }
+
   // renameProject is r: the OPFS directory (copy then remove under both
   // names' locks); refused while another tab holds the project.
-  function renameProject(name) {
+  async function renameProject(name) {
     const why = switching();
     if (why) return refuse(why);
     if (name === page.project && !page.writable) return refuse("Read-only: " + name + " is open in another tab, which holds it; rename it there");
+    if (page.incomplete.includes(name)) return refuse(name + " is incomplete: delete it (d)");
+    const id = await identOf(name);
+    if (id === null) return "";
     openForm({
       title: "Rename " + name,
       note: "Renames the project's directory in this browser (its project name, in Settings, stays)." + (name === page.project ? " The project reopens under the new name; undo starts empty." : ""),
@@ -302,25 +327,26 @@ export function createProjects(ctx) {
         if (to === name) return { error: "That is its name now: give another." };
         const bad = nameError(to) || switching();
         if (bad) return { error: bad };
-        return switchSpan(() => renameNow(name, to));
+        return switchSpan(() => renameNow(name, to, id));
       },
     });
     return "";
   }
 
-  async function renameNow(from, to) {
+  async function renameNow(from, to, id) {
     const wasOpen = from === page.project;
-    const res = await bridge.send("rename", { project: from, to });
+    const res = await bridge.send("rename", { project: from, to, ident: id });
     if (!res.ok) {
       await loadProjects();
       report("Can't rename " + from + ": " + oneLine(res.error), true);
       return { error: res.error };
     }
-    if (opened.has(from)) {
-      opened.set(to, opened.get(from));
-      opened.delete(from);
-      saveOpened();
-    }
+    changeOpened((m) => {
+      if (!m.has(from)) return false;
+      m.set(to, m.get(from));
+      m.delete(from);
+      return true;
+    });
     if (store.get("project", "") === from) store.set("project", to);
     ctx.log({ shown: "(rename " + from + " → " + to + ")", exit: 0, summary: "renamed the project's directory" });
     if (wasOpen) {
@@ -331,7 +357,8 @@ export function createProjects(ctx) {
       await loadProjects();
     }
     for (const f of listeners) f({ select: to });
-    report("✓ Renamed " + from + " to " + to);
+    if (res.warning) report("⚠ " + oneLine(res.warning), true);
+    else report("✓ Renamed " + from + " to " + to);
     return true;
   }
 
@@ -340,9 +367,11 @@ export function createProjects(ctx) {
   // deleteProject is d (and the picker's Remove): a form where the name
   // must be typed, then the worker's remove (refused while another tab
   // holds the project).
-  function deleteProject(name) {
+  async function deleteProject(name) {
     const why = switching();
     if (why) return refuse(why);
+    const id = await identOf(name);
+    if (id === null) return "";
     openForm({
       title: "Delete " + name,
       note: "Removes " + name + " and every file in it from this browser. This cannot be undone: export it first to keep a copy.",
@@ -353,14 +382,14 @@ export function createProjects(ctx) {
         if (v.confirm.trim() !== name) return { error: "Type the project's name exactly (" + name + ") to delete it." };
         const bad = switching();
         if (bad) return { error: bad };
-        return switchSpan(() => removeNow(name));
+        return switchSpan(() => removeNow(name, id));
       },
     });
     return "";
   }
 
-  async function removeNow(name) {
-    const res = await bridge.send("remove", { project: name });
+  async function removeNow(name, id) {
+    const res = await bridge.send("remove", { project: name, ident: id });
     if (!res.ok) {
       await loadProjects();
       report("Can't delete " + name + ": " + oneLine(res.error), true);
@@ -368,7 +397,7 @@ export function createProjects(ctx) {
     }
     ctx.showStatus(res);
     if (store.get("project", "") === name) store.set("project", "");
-    if (opened.delete(name)) saveOpened();
+    changeOpened((m) => m.delete(name));
     ctx.log({ shown: "(delete " + name + ")", exit: 0, summary: "removed the project and its files from this browser" });
     await loadProjects();
     await ctx.refreshCounts();
@@ -431,6 +460,7 @@ export function createProjects(ctx) {
     loadProjects, openProject, switching, createProject, renderExamples, newProject, duplicateProject, renameProject, deleteProject, exportProject,
     duplicateLine, nameError,
     lastOpened: (name) => opened.get(name) || "",
+    INCOMPLETE,
     // onList registers a listener for each list that lands ({select}: a
     // verb made that project, the workspace selects it).
     onList: (f) => listeners.push(f),

@@ -28,6 +28,7 @@ const page = {
   project: "",
   writable: false,
   projects: [],
+  incomplete: [], // directories in OPFS projects/ that are no finished project (Projects lists them with delete)
   listGen: 0, // lists of projects loaded (the Projects workspace's reads of other projects follow it)
   entries: [],
   busy: 0,

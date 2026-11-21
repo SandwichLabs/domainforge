@@ -60,7 +60,10 @@ export function createProjectsWS(ctx, P, flows) {
 
   const visible = () => page.workspace === "projects";
   const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
-  const names = () => page.projects;
+  // names are [1]'s rows: the finished projects, then the incomplete
+  // directories (only delete applies to those).
+  const names = () => [...page.projects, ...page.incomplete];
+  const isIncomplete = (name) => page.incomplete.includes(name);
   const isOpen = (name) => !!name && name === page.project;
   const showsExample = () => W.last === "examples";
   const template = () => page.templates.find((t) => t.name === W.tsel) || null;
@@ -123,7 +126,7 @@ export function createProjectsWS(ctx, P, flows) {
   function wants() {
     if (!visible() || showsExample()) return;
     const name = selected();
-    if (!name || holding()) return;
+    if (!name || holding() || isIncomplete(name)) return;
     if (isOpen(name)) {
       if ((!W.show || W.show.gen !== P.S.gen) && (!W.showRead || W.showRead.gen !== P.S.gen) && P.S.snap) readShow();
     } else {
@@ -218,11 +221,12 @@ export function createProjectsWS(ctx, P, flows) {
     const name = names()[i];
     const on = name === W.sel;
     const open = isOpen(name);
-    const li = h("li", { role: "option", id: "pp-" + i, "data-project": name, "aria-selected": on ? "true" : "false", class: "row" + (on && !showsExample() ? " on" : "") },
-      h("span", { class: "glyph mono", "aria-hidden": "true" }, open ? "●" : "·"),
+    const bad = isIncomplete(name);
+    const li = h("li", { role: "option", id: "pp-" + i, "data-project": name, "aria-selected": on ? "true" : "false", class: "row" + (on && !showsExample() ? " on" : "") + (bad ? " incomplete" : "") },
+      h("span", { class: "glyph mono", "aria-hidden": "true" }, open ? "●" : bad ? "!" : "·"),
       cell(name, "grow strong"),
-      open ? h("span", { class: "dim" }, page.writable ? "open" : "open, read-only") : null);
-    li.setAttribute("aria-label", oneLine(name) + (open ? (page.writable ? ", open" : ", open read-only") : ""));
+      open ? h("span", { class: "dim" }, page.writable ? "open" : "open, read-only") : bad ? h("span", { class: "dim" }, "incomplete") : null);
+    li.setAttribute("aria-label", oneLine(name) + (open ? (page.writable ? ", open" : ", open read-only") : bad ? ", incomplete" : ""));
     li.onclick = () => clickProject(name);
     return li;
   }
@@ -251,6 +255,7 @@ export function createProjectsWS(ctx, P, flows) {
     $("p-title").textContent = t ? oneLine(t.title || t.name) : name ? oneLine(name) : "Projects";
     const chips = [];
     if (t) chips.push(h("span", { class: "chip kind" }, "example"));
+    else if (name && isIncomplete(name)) chips.push(h("span", { class: "chip lock" }, "incomplete"));
     else if (name && isOpen(name)) chips.push(h("span", { class: "chip kind" }, "open"), page.writable ? null : h("span", { class: "chip lock" }, "read-only"));
     else if (name) {
       const inf = W.info.get(name);
@@ -258,7 +263,7 @@ export function createProjectsWS(ctx, P, flows) {
     }
     fill($("p-chips"), ...chips);
     const tabs = $("p-tabs");
-    const shown = t || !name ? ["Overview"] : TABS;
+    const shown = t || !name || isIncomplete(name) ? ["Overview"] : TABS;
     if (W.tab >= shown.length) W.tab = 0;
     const a0 = document.activeElement;
     const tabFocus = a0 && tabs.contains(a0) ? a0.id : "";
@@ -303,6 +308,12 @@ export function createProjectsWS(ctx, P, flows) {
   }
 
   function overviewBody(name) {
+    if (isIncomplete(name)) {
+      return [
+        h("p", {}, "/projects/" + name + " is no finished project: it has no domainforge.yaml, or an import, duplicate or rename into it did not finish (its tab closed)."),
+        h("p", { class: "muted" }, "It cannot open. d deletes it (type its name), which frees the name."),
+      ];
+    }
     if (isOpen(name)) {
       const snap = P.S.snap;
       if (!snap) return [h("p", { class: "muted" }, "Loading the project…")];
@@ -359,8 +370,8 @@ export function createProjectsWS(ctx, P, flows) {
     const s = settings();
     W.setRow = Math.min(Math.max(W.setRow, 0), SETTINGS.length - 1);
     const tbody = h("tbody", {}, SETTINGS.map(([key, label], i) => {
-      const tr = h("tr", { id: "ps-" + i, class: "row" + (i === W.setRow ? " on" : ""), "aria-selected": i === W.setRow ? "true" : "false", "data-key": key },
-        h("td", { class: "strong" }, label), cell(String(s[key] ?? ""), "mono"));
+      const tr = h("tr", { id: "ps-" + i, role: "row", class: "row" + (i === W.setRow ? " on" : ""), "aria-selected": i === W.setRow ? "true" : "false", "data-key": key },
+        h("td", { class: "strong", role: "gridcell" }, label), h("td", { class: "mono", role: "gridcell" }, oneLine(String(s[key] ?? ""))));
       tr.onclick = () => { W.setRow = i; W.focus = "main"; render(); };
       tr.ondblclick = () => editSettings();
       return tr;
@@ -373,7 +384,7 @@ export function createProjectsWS(ctx, P, flows) {
     }
     btn.onclick = () => editSettings();
     return [
-      h("table", { class: "settings", id: "p-settings", "aria-label": "Project settings" }, tbody),
+      h("table", { class: "settings", id: "p-settings", role: "grid", tabindex: "0", "aria-readonly": "true", "aria-label": "Project settings: e edits", "aria-activedescendant": "ps-" + W.setRow }, tbody),
       h("p", {}, btn),
       h("p", { class: "muted small" }, "One project edit with what changed; a namespace change rewrites every meta URI (identities stay). Undo (u) puts it back."),
     ];
@@ -411,9 +422,12 @@ export function createProjectsWS(ctx, P, flows) {
     return { why: "", name };
   }
 
-  function verb(f) {
+  // verb runs f on the selected project; on an incomplete directory only
+  // delete (any: true) applies.
+  function verb(f, any = false) {
     const { why, name } = need();
     if (why) return toast(why);
+    if (!any && isIncomplete(name)) return toast(name + " is incomplete: it cannot open, duplicate, rename or export; d deletes it");
     return f(name);
   }
 
@@ -479,7 +493,7 @@ export function createProjectsWS(ctx, P, flows) {
       case "o": return { run: openSel };
       case "D": return { run: () => verb(flows.duplicateProject) };
       case "r": return { run: () => verb(flows.renameProject) };
-      case "d": return { run: () => verb(flows.deleteProject) };
+      case "d": return { run: () => verb(flows.deleteProject, true) };
       case "x": return { run: () => verb(flows.exportProject) };
       case "e": return { run: editSettings };
       case "u": return { write: true, run: () => P.undoRedo(false) };
@@ -533,7 +547,7 @@ export function createProjectsWS(ctx, P, flows) {
     if (!quiet) render();
     if (p === "projects") $("l-projects").focus();
     else if (p === "examples") $("l-examples").focus();
-    else ($("p-files") || $("p-body")).focus();
+    else ($("p-files") || $("p-settings") || $("p-body")).focus();
   }
 
   function clickProject(name) {
@@ -580,7 +594,7 @@ export function createProjectsWS(ctx, P, flows) {
       act({ id: "open", key: "o", toolbar: () => !t, title: () => "Open", cli: () => "", enabled: () => onSel() || (isOpen(name) ? name + " is open already" : ""), run: openSel }),
       act({ id: "duplicate", key: "D", toolbar: () => !t, title: () => "Duplicate", cli: () => (name ? flows.duplicateLine(name, name + "-copy", "") : ""), enabled: onSel, run: () => verb(flows.duplicateProject) }),
       act({ id: "rename", key: "r", toolbar: () => !t, title: () => "Rename", cli: () => "", enabled: () => onSel() || (isOpen(name) && !page.writable ? "Read-only: another tab holds it" : ""), run: () => verb(flows.renameProject) }),
-      act({ id: "delete", key: "d", toolbar: () => !t, title: () => "Delete", cli: () => "", enabled: onSel, run: () => verb(flows.deleteProject) }),
+      act({ id: "delete", key: "d", toolbar: () => !t, title: () => "Delete", cli: () => "", enabled: onSel, run: () => verb(flows.deleteProject, true) }),
       act({ id: "export", key: "x", toolbar: () => !t, title: () => "Export .zip", cli: () => "", enabled: onSel, run: () => verb(flows.exportProject) }),
       act({ id: "edit", key: "e", write: true, toolbar: () => !t && TABS[W.tab] === "Settings", title: () => "Edit settings", cli: () => cliOf(cmd(["project", "edit"], [], [["--name", "NAME"]])), enabled: () => (isOpen(name) ? "" : "Settings change the open project: open it first"), run: editSettings }),
       ...undoActions(P),
@@ -621,6 +635,10 @@ export function createProjectsWS(ctx, P, flows) {
   $("p-body").addEventListener("focusin", () => { if (W.focus !== "main") { W.focus = "main"; F.chrome(); } });
   $("p-tabs").addEventListener("keydown", (ev) => {
     if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
+    ev.preventDefault();
+    ev.stopPropagation();
+    // The busy rule: ignored and counted, never queued.
+    if (P.busy()) return P.ignoreOne();
     switchTab(ev.key === "ArrowRight" ? 1 : -1);
     $("p-tab-" + W.tab)?.focus();
     ev.preventDefault();

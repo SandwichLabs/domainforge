@@ -88,6 +88,10 @@ func pjTriggers() []trigger {
 			one.press(kb.Enter)
 		}},
 		{name: "gprefix", counted: true, input: func(one tab) { one.press("g", "d") }},
+		{name: "tabarrow", counted: true, input: func(one tab) {
+			one.do(chromedp.Focus(chromedp.ID("p-tab-0")))
+			one.press(kb.ArrowRight)
+		}},
 	}
 }
 
@@ -109,6 +113,7 @@ func TestBrowser_ProjectsBusyMatrix(t *testing.T) {
 				one.pkeys("1")
 				c.prep(one)
 				sel := one.pj().Sel
+				ptab := one.pj().Tab
 				open := eval[string](one, `dfPage.project`)
 				list := one.opfsList()
 				before := one.actions()
@@ -126,6 +131,7 @@ func TestBrowser_ProjectsBusyMatrix(t *testing.T) {
 				st = one.pj()
 				assert.Equal(t, before+c.writes, one.actions(), "no write from the busy input")
 				assert.Equal(t, sel, st.Sel, "the selection did not move")
+				assert.Equal(t, ptab, st.Tab, "the tab did not change")
 				assert.Equal(t, "projects", st.Focus)
 				assert.Equal(t, "projects", eval[string](one, `dfPage.workspace`))
 				assert.Equal(t, list, one.opfsList(), "no project made, renamed or removed")
@@ -327,6 +333,14 @@ func TestBrowser_ProjectsA11y(t *testing.T) {
 	})()`)
 	assert.Empty(t, bad)
 	assert.Equal(t, "pp-0", eval[string](b, `document.getElementById("l-projects").getAttribute("aria-activedescendant")`))
+	// Settings is a grid naming its cursor row, like Fields.
+	b.pTab("Settings")
+	assert.Equal(t, "grid", eval[string](b, `document.getElementById("p-settings").getAttribute("role")`))
+	assert.Equal(t, "ps-0", eval[string](b, `document.getElementById("p-settings").getAttribute("aria-activedescendant")`))
+	b.pkeys("3", "j")
+	assert.Equal(t, "ps-1", eval[string](b, `document.getElementById("p-settings").getAttribute("aria-activedescendant")`))
+	assert.Equal(t, "p-settings", eval[string](b, `document.activeElement.id`))
+	b.pkeys("1")
 	// The forms are labelled dialogs.
 	b.press("D")
 	b.dialog("Duplicate a11y")

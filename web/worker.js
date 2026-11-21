@@ -104,17 +104,28 @@ dead.catch((e) => postMessage(status({ error: e.message + "; reload the page", f
 // tab created, imported, duplicated, renamed or removed one): their pages
 // reload their lists. A channel does not deliver to its own poster.
 const PROJECTS = "domainforge:projects";
-const renamed = new Map(); // old name -> new, as other tabs said (the removed notice)
+// renamed: old name -> new, as other tabs said, for the notice of a tab
+// waiting on the old name's lock. A record goes when it is used, and when
+// any tab says the name is a project again (names: created, imported,
+// duplicated or opened), so it never names a later project's removal.
+const renamed = new Map();
 const projectsChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(PROJECTS) : null;
 if (projectsChannel) {
   projectsChannel.onmessage = (e) => {
     const d = e.data || {};
-    if (Array.isArray(d.renamed) && d.renamed.length === 2) renamed.set(String(d.renamed[0]), String(d.renamed[1]));
-    postMessage(status({ projects: "changed" }));
+    for (const n of Array.isArray(d.names) ? d.names : []) renamed.delete(String(n));
+    if (Array.isArray(d.renamed) && d.renamed.length === 2) {
+      renamed.delete(String(d.renamed[1]));
+      renamed.set(String(d.renamed[0]), String(d.renamed[1]));
+    }
+    if (d.changed) postMessage(status({ projects: "changed" }));
   };
 }
-function announce(extra = {}) {
-  if (projectsChannel) projectsChannel.postMessage({ changed: true, ...extra });
+// announce tells the other tabs: changed (their lists reload), names (these
+// names are projects now: a rename record for them is stale).
+function announce(extra = {}, changed = true) {
+  for (const n of Array.isArray(extra.names) ? extra.names : []) renamed.delete(String(n));
+  if (projectsChannel) projectsChannel.postMessage({ changed, ...extra });
 }
 
 // channel tells the project's other tabs that its files changed (this tab
@@ -165,7 +176,10 @@ function wait(name) {
       if (state.project !== name || state.writable) return undefined;
       state.waiting = null;
       close();
-      const to = renamed.get(name);
+      // A record is used once, and only while its target is a project.
+      let to = renamed.get(name);
+      renamed.delete(name);
+      if (to && (await self.dfProjects.kind(to)) !== "complete") to = "";
       postMessage(status({ removed: name, notice: "project " + name + (to ? " was renamed to " + to + " in another tab" : " was removed in another tab") }));
       return undefined; // lets go of the lock at once
     }
@@ -195,6 +209,7 @@ async function open(name) {
   close();
   const release = await take(name);
   adopt(name, release);
+  announce({ names: [name] }, false);
   if (release) await sweep(name);
   return status();
 }
@@ -213,6 +228,40 @@ function adopt(name, release) {
   }
 }
 
+// consistent runs read(), a read of project name, so that what it read is
+// one state of the project, never a mix of a write in flight in another
+// tab: this tab's own lock (its writes are this worker's, one at a time),
+// else the lock taken ifAvailable for the read, else (another tab holds
+// it) the directory's signature before and after the read must agree,
+// tried a few times with a short backoff, then refused. read resolves
+// {ok, ..., undo?}: undo removes what a torn attempt made. An entry that
+// vanished mid-walk counts as a write in flight, never as not found.
+const WRITING = (name) => name + " is being written in another tab; try again";
+const vanished = (e) => !!e && e.name === "NotFoundError";
+async function consistent(name, read) {
+  if (name === state.project && state.writable) return read();
+  const release = await take(name);
+  if (release) {
+    try {
+      return await read();
+    } finally {
+      release();
+    }
+  }
+  for (let i = 0; i < 5; i++) {
+    if (i > 0) await new Promise((r) => setTimeout(r, 25 << i));
+    let before;
+    try { before = await self.dfProjects.signature(name); } catch (e) { if (vanished(e)) continue; throw e; }
+    const r = await read();
+    let after = null;
+    try { after = await self.dfProjects.signature(name); } catch (e) { if (!vanished(e)) throw e; }
+    const lost = !r.ok && /not_found|unreadable/.test(String(r.code || ""));
+    if (after === before && !lost) return r;
+    if (r.undo) await r.undo();
+  }
+  throw new Error(WRITING(name));
+}
+
 // finished refuses a name that is not a finished project in this browser
 // (gone: removed in another tab, or never made).
 async function finished(name) {
@@ -222,21 +271,47 @@ async function finished(name) {
   if (kind !== "complete") throw new Error(name + " is not a finished project");
 }
 
+// INCOMPLETE is the refusal for a name an incomplete directory holds (no
+// domainforge.yaml, or a marker no tab is finishing): the Projects
+// workspace lists it as incomplete and offers to delete it.
+const INCOMPLETE = (name) => name + " is an incomplete project directory (no domainforge.yaml, or an import, duplicate or rename that did not finish): delete it in Projects (d) first, or choose another name";
+
 // claim takes a new project's lock and checks, under it, that the name is
-// free (an empty directory is reused; an import that never finished is
-// removed): the lock's release, or a refusal.
+// free: an import that never finished is removed (and the name checked
+// again), an empty directory is reused, an incomplete one or a project
+// refuses. It resolves the lock's release.
 async function claim(name) {
   if (name === state.project) throw new Error("project " + name + " exists already: choose another name");
   const release = await take(name);
   if (!release) throw new Error("project " + name + " is open in another tab");
-  const kind = await self.dfProjects.kind(name);
-  if (kind === "importing") {
-    try { await self.dfProjects.remove(name); } catch { /* checked by the create */ }
-  } else if (kind !== "none" && kind !== "empty") {
+  try {
+    let kind = await self.dfProjects.kind(name);
+    if (kind === "importing") {
+      try { await self.dfProjects.remove(name); } catch { /* checked next */ }
+      kind = await self.dfProjects.kind(name);
+    }
+    if (kind === "none" || kind === "empty") return release;
+    if (kind === "complete") throw new Error("project " + name + " exists already: choose another name");
+    throw new Error(INCOMPLETE(name));
+  } catch (e) {
     release();
-    throw new Error("project " + name + " exists already: choose another name");
+    throw e;
   }
-  return release;
+}
+
+// ident is what a delete or rename form saw of a project when it opened:
+// the hash of its domainforge.yaml (none: "") and its file count. The
+// worker refuses the verb when it changed since.
+async function ident(name) {
+  const st = await self.dfProjects.stat(name);
+  const yaml = await self.dfProjects.read(name, "domainforge.yaml");
+  let hash = "";
+  if (yaml) hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", yaml))].map((x) => x.toString(16).padStart(2, "0")).join("");
+  return hash + ":" + st.files;
+}
+async function sameIdent(name, msg) {
+  if (msg.ident === undefined) return;
+  if ((await ident(name)) !== String(msg.ident)) throw new Error(name + " changed since the form opened (another tab wrote it?): close the form and look again");
 }
 
 const handlers = {
@@ -285,7 +360,8 @@ const handlers = {
     }
     if (!name) throw new Error("no project is open (pick or create one)");
     const df = await Promise.race([engine, dead]);
-    const res = await Promise.race([df.exportZip({ project: self.dfProjects.dir(name), specsOnly: !!msg.specsOnly }), dead]);
+    // A consistent read (consistent): another tab may be writing it.
+    const res = await consistent(name, () => Promise.race([df.exportZip({ project: self.dfProjects.dir(name), specsOnly: !!msg.specsOnly }), dead]));
     if (!res.ok) return { ok: false, code: res.code || "", error: res.error };
     return { ok: true, data: res.data, files: res.files, name };
   },
@@ -308,19 +384,9 @@ const handlers = {
     } else if (typeof msg.data !== "string") {
       throw new Error("an apply document is text");
     }
-    if (name === state.project) throw new Error("project " + name + " exists already: choose another name");
-    const release = await take(name);
-    if (!release) throw new Error("project " + name + " is open in another tab");
-    // Under its lock: an import marker left there is an import that
-    // never finished (its tab closed), so it goes; an empty directory is
-    // reused; anything else is a project.
-    const kind = await self.dfProjects.kind(name);
-    if (kind === "importing") {
-      try { await self.dfProjects.remove(name); } catch { /* checked next */ }
-    } else if (kind !== "none" && kind !== "empty") {
-      release();
-      throw new Error("project " + name + " exists already: choose another name");
-    }
+    // Under its lock (claim): an import that never finished goes, an
+    // empty directory is reused, anything else refuses.
+    const release = await claim(name);
     // The open project stays open until the import succeeded: the new one
     // is written through its own directory under the lock taken here, and
     // adopted only then.
@@ -359,7 +425,7 @@ const handlers = {
         await self.dfOPFS.remove(dir, self.dfProjects.marker);
         adopt(name, release);
         ok = true;
-        announce();
+        announce({ names: [name] });
         return { ok: true, ...done, runs, ...status() };
       }
       // All or nothing: the project this request made goes (under its
@@ -380,6 +446,12 @@ const handlers = {
   },
 
   async list() {
+    // Which locks other tabs hold, asked before the cleanup below takes
+    // any (a lock it lets go of is released a moment later).
+    let held = new Set();
+    try {
+      held = new Set(((await navigator.locks.query()).held || []).map((l) => l.name));
+    } catch { /* unknown: listed */ }
     // Imports that never finished: removed by whoever can take their lock
     // (a tab importing holds it, so its import is left alone).
     for (const name of await self.dfProjects.all()) {
@@ -392,17 +464,32 @@ const handlers = {
         release();
       }
     }
-    return { ok: true, projects: await self.dfProjects.list(), ...status() };
+    // Incomplete directories no tab is working on (none holds their lock):
+    // the Projects workspace lists them with delete.
+    const incomplete = [];
+    for (const name of await self.dfProjects.all()) {
+      if (name === state.project || held.has(LOCK(name))) continue;
+      const kind = await self.dfProjects.kind(name);
+      if (kind === "incomplete" || kind === "importing" || kind === "empty") incomplete.push(name);
+    }
+    return { ok: true, projects: await self.dfProjects.list(), incomplete, ...status() };
   },
 
   async create(msg) {
     const name = String(msg.project ?? "");
     if (!self.dfProjects.valid(name)) throw new Error("a project name is lower case letters, digits and . _ -, up to 64 characters");
-    // An empty directory (a create whose init never ran) is reused.
-    const kind = await self.dfProjects.kind(name);
-    if (kind !== "none" && kind !== "empty") throw new Error("project " + name + " exists already");
-    await self.dfProjects.create(name);
-    return { ok: true, ...(await open(name)) };
+    // Under the name's lock (claim): an empty directory (a create whose
+    // init never ran) is reused; anything else refuses.
+    const release = await claim(name);
+    try {
+      await self.dfProjects.create(name);
+    } catch (e) {
+      release();
+      throw e;
+    }
+    adopt(name, release);
+    announce({ names: [name] }, false);
+    return { ok: true, ...status() };
   },
 
   // open opens a finished project only: one an import is still writing
@@ -429,6 +516,7 @@ const handlers = {
     if (!self.dfProjects.valid(name)) throw new Error("not a project name: " + name);
     if (state.project === name) {
       if (!state.writable) throw new Error("project " + name + " is open in another tab; close it there first");
+      await sameIdent(name, msg);
       await self.dfProjects.remove(name);
       close();
       announce();
@@ -438,6 +526,7 @@ const handlers = {
     const release = await take(name);
     if (!release) throw new Error("project " + name + " is open in another tab; close it there first");
     try {
+      await sameIdent(name, msg);
       await self.dfProjects.remove(name);
     } finally {
       release();
@@ -474,6 +563,14 @@ const handlers = {
     return { ok: true, project: name, ...st, held: held && !mine, mine };
   },
 
+  // ident is a project's identity for a delete or rename form (ident).
+  async ident(msg) {
+    const name = String(msg.project ?? "");
+    if (!self.dfProjects.valid(name)) throw new Error("not a project name: " + name);
+    if ((await self.dfProjects.kind(name)) === "none") throw new Error("no project " + name + " in this browser (removed in another tab?)");
+    return { ok: true, project: name, ident: await ident(name) };
+  },
+
   // duplicate is core's project duplicate SOURCE DEST: the source opened
   // read-only and without its lock (as a read-only tab reads), the copy
   // made under its own lock with the import marker first and removed on
@@ -485,22 +582,27 @@ const handlers = {
     if (!self.dfProjects.valid(dest)) throw new Error("a project name is lower case letters, digits and . _ -, up to 64 characters");
     const df = await Promise.race([engine, dead]);
     const release = await claim(dest);
+    const dir = self.dfProjects.dir(dest);
+    const argv = ["--json", "project", "duplicate", self.dfProjects.dir(src), dir];
+    if (typeof msg.name === "string" && msg.name !== "") argv.push("--name", msg.name);
     let ok = false;
     try {
-      await self.dfProjects.create(dest);
-      const dir = self.dfProjects.dir(dest);
-      await self.dfOPFS.write(dir, self.dfProjects.marker, new TextEncoder().encode("duplicate in progress\n"));
-      const argv = ["--json", "project", "duplicate", self.dfProjects.dir(src), dir];
-      if (typeof msg.name === "string" && msg.name !== "") argv.push("--name", msg.name);
-      const res = await Promise.race([df.run(argv, {
-        project: "", writable: true, api: API, files: {}, stdin: "", inproc: false,
-        others: { [self.dfProjects.dir(src)]: false, [dir]: true },
-      }), dead]);
+      // The source is read consistently (consistent): a torn attempt's
+      // copy is removed and the copy made again.
+      const res = await consistent(src, async () => {
+        await self.dfProjects.create(dest);
+        await self.dfOPFS.write(dir, self.dfProjects.marker, new TextEncoder().encode("duplicate in progress\n"));
+        const r = await Promise.race([df.run(argv, {
+          project: "", writable: true, api: API, files: {}, stdin: "", inproc: false,
+          others: { [self.dfProjects.dir(src)]: false, [dir]: true },
+        }), dead]);
+        return { ok: r.exit === 0, exit: r.exit, stdout: r.stdout, stderr: r.stderr, code: r.exit === 3 ? "not_found" : "", undo: () => self.dfProjects.remove(dest).catch(() => {}) };
+      });
       const run = { argv, line: df.line(argv), exit: res.exit, stdout: res.stdout, stderr: res.stderr };
       if (res.exit === 0) {
         await self.dfOPFS.remove(dir, self.dfProjects.marker);
         ok = true;
-        announce();
+        announce({ names: [dest] });
         return { ok: true, run, ...status() };
       }
       return { ok: false, run, ...status() };
@@ -530,6 +632,7 @@ const handlers = {
     let newRelease = null;
     let committed = false;
     try {
+      await sameIdent(from, msg);
       newRelease = await claim(to);
       const oldDir = self.dfProjects.dir(from);
       const newDir = self.dfProjects.dir(to);
@@ -540,14 +643,23 @@ const handlers = {
       await self.dfProjects.copy(from, to, skip);
       await self.dfOPFS.remove(newDir, self.dfProjects.marker); // the commit point
       committed = true;
-      announce({ renamed: [from, to] }); // before the old directory goes: a tab waiting on its lock names the new one
-      await self.dfProjects.remove(from);
-      await self.dfOPFS.dropLeftovers(oldDir);
+      announce({ renamed: [from, to], names: [to] }); // before the old directory goes: a tab waiting on its lock names the new one
+      // After the commit the rename has happened: the old directory gets
+      // the marker first (a tab closed now leaves it for list to remove),
+      // then goes. A failure here is a warning, never a failed rename.
+      let warning = "";
+      try {
+        await self.dfOPFS.write(oldDir, self.dfProjects.marker, new TextEncoder().encode("renamed to " + to + "\n"));
+        await self.dfProjects.remove(from);
+        await self.dfOPFS.dropLeftovers(oldDir);
+      } catch (e) {
+        warning = "renamed, but the old directory " + from + " could not be removed (" + String((e && e.message) || e) + "): Projects lists it as incomplete; delete it there";
+      }
       if (open) {
         adopt(to, newRelease); // lets go of the old lock: a waiting tab finds it gone
         newRelease = null;
       }
-      return { ok: true, from, to, ...status() };
+      return { ok: true, from, to, warning, ...status() };
     } finally {
       if (!committed && newRelease) {
         try { await self.dfProjects.remove(to); } catch { /* the next list removes a marked copy */ }
