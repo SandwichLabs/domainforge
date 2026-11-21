@@ -21,7 +21,9 @@ import { oneLine } from "./dom.js";
 import { problemText } from "./forms.js";
 import { Stack, entryOf, restoreDoc, line as undoLine, sha256 } from "./undo.js";
 
-export const WIN = 100; // list rows rendered at once
+// WIN and windowStart are dom.js's (windowed lists), here for the callers
+// that import them from the session.
+export { WIN, windowStart } from "./dom.js";
 const BUSY = "Busy: a write is in flight";
 export const IGNORED = "Busy — input ignored";
 const SWITCHING = "Busy: another project is opening (an import, an example or the picker)";
@@ -92,15 +94,6 @@ export function done(text, problems) {
   const ps = (problems || []).filter((p) => p && (p.severity === "error" || p.severity === "warning"));
   if (!ps.length) return "✓ " + text;
   return "⚠ " + text + " — " + plural(ps.length, "problem") + " it introduced: " + oneLine(ps[0].message, 200) + (ps.length > 1 ? " (! lists them)" : "");
-}
-
-// windowStart is the first row of a window of size rows over n rows that
-// keeps cur in view, moving start as little as possible: lists render only
-// that window, so 500 objects (or 3,000 fields) stay bounded.
-export function windowStart(cur, start, n, size = WIN) {
-  if (cur < start) start = cur;
-  if (cur >= start + size) start = cur - size + 1;
-  return Math.max(0, Math.min(start, Math.max(n - size, 0)));
 }
 
 // An identity is the URI fragment, the kind (the list it is in) and the

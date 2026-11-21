@@ -79,3 +79,45 @@ export function cell(s, cls = "", max = 300) {
 }
 
 export const $ = (id) => document.getElementById(id);
+
+export const WIN = 100; // list rows rendered at once
+
+// windowStart is the first row of a window of size rows over n rows that
+// keeps cur in view, moving start as little as possible: lists render only
+// that window, so 500 objects (or 3,000 fields) stay bounded.
+export function windowStart(cur, start, n, size = WIN) {
+  if (cur < start) start = cur;
+  if (cur >= start + size) start = cur - size + 1;
+  return Math.max(0, Math.min(start, Math.max(n - size, 0)));
+}
+
+// windowed is a list drawn as a window of size rows over n that keeps cur
+// in view, moving as little as possible from win (windowStart): it returns
+// {start, end, rows}, rows being draw(i) for each row in the window (the
+// caller keeps start as its new win). up and down, when given, are the
+// list's own "↑ N earlier" / "↓ N more" buttons: their text is set and each
+// is hidden when no row lies that way; onPage(dir) is a click on one
+// (-1 earlier, 1 later), which moves the cursor a page (pageFrom).
+export function windowed({ n, cur, win, draw, up = null, down = null, onPage = null, size = WIN }) {
+  const start = windowStart(cur, win, n, size);
+  const end = Math.min(n, start + size);
+  const rows = [];
+  for (let i = start; i < end; i++) rows.push(draw(i));
+  if (up) {
+    up.hidden = start === 0;
+    up.textContent = "↑ " + start + " earlier";
+    if (onPage) up.onclick = () => onPage(-1);
+  }
+  if (down) {
+    down.hidden = end >= n;
+    down.textContent = "↓ " + (n - end) + " more";
+    if (onPage) down.onclick = () => onPage(1);
+  }
+  return { start, end, rows };
+}
+
+// pageFrom is the cursor a page earlier (dir -1) or later than the window
+// starting at win, over n rows: the window then starts there.
+export function pageFrom(dir, win, n, size = WIN) {
+  return dir < 0 ? Math.max(win - size, 0) : Math.min(win + size, n - 1);
+}

@@ -19,11 +19,11 @@
 //   - Targets (enable, disable) and the Settings tab (gen set, gen unset)
 //     are ordinary writes: one op each, through the gate, undoable.
 //   - No git in the browser: no history, no commit (the panel says so).
-import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
-import { confirm, openForm, panel, problemText } from "./forms.js";
-import { line as undoLine, b64bytes } from "./undo.js";
-import { IGNORED, WIN, cmd, cliOf, plural, windowStart, done as doneText, envOf, cancelled } from "./session.js";
-import { openPalette as palette, BAR_KEY } from "./palette.js";
+import { h, put, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
+import { confirm, openForm, problemText } from "./forms.js";
+import { b64bytes } from "./undo.js";
+import { WIN, cmd, cliOf, plural, windowStart, done as doneText, envOf, cancelled } from "./session.js";
+import { createFrame, act, undoActions, navActions } from "./workspace.js";
 
 const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings"];
 // SIDE_MIN is the workspace width side by side needs (the TUI's 140
@@ -91,6 +91,34 @@ export function createGenerate(ctx, P) {
   const files = () => (G.run && G.run.data ? G.run.data.files || [] : []);
   const file = () => files().find((f) => f.path === G.sel) || null;
   const errors = () => (P.S.snap ? P.S.snap.problems.filter((p) => p.severity === "error").length : 0);
+
+  // The workspace frame (workspace.js): toast, toolbar, keys, busy rule,
+  // help and palette; Generate's own parts are the hooks.
+  const F = createFrame(P, {
+    el: wsEl,
+    state: G,
+    say: ctx.say,
+    ids: { toast: "g-toast", busy: "g-busy", toolbar: "g-toolbar", button: "gb-", tab: "g-tab-", body: "g-body" },
+    visible,
+    actions,
+    action,
+    handled: handledClick,
+    help: { title: "Generate", rows: () => HELP },
+    entries: paletteEntries,
+    focusButton: (b) => b.focus(),
+    focusFallback: () => focusPanel(G.focus, true),
+    decorate() {
+      $("s-targets").classList.toggle("on", G.focus === "targets");
+      $("s-outputs").classList.toggle("on", G.focus === "outputs");
+      $("g-main").classList.toggle("on", G.focus === "main");
+    },
+    // The keys that act on the dry run wait for the current snapshot's
+    // (checked after the write gate).
+    wait(ev, a) {
+      if ((RUN_KEYS.has(ev.key) || a.onRun) && !current()) return page.writable ? UPDATING : "Read-only: no dry run in this tab";
+      return "";
+    },
+  });
 
   // ---- reads ----------------------------------------------------------------
 
@@ -540,13 +568,9 @@ export function createGenerate(ctx, P) {
 
   // ---- rendering ------------------------------------------------------------
 
+  // toast is the frame's (oneLine).
   function toast(text) {
-    text = oneLine(text, 600);
-    G.toast = text;
-    const el = $("g-toast");
-    if (el) el.textContent = text;
-    ctx.say(text);
-    return null;
+    return F.toast(text);
   }
 
   function render() {
@@ -559,32 +583,7 @@ export function createGenerate(ctx, P) {
   }
 
   function chrome() {
-    if (!visible()) return;
-    const why = P.blocked();
-    const bar = $("g-toolbar");
-    const a0 = document.activeElement;
-    const had = a0 && bar.contains(a0) ? a0.id : "";
-    fill(bar);
-    for (const a of actions().filter((x) => x.toolbar)) {
-      const b = h("button", { type: "button", id: "gb-" + a.id, class: "btn small", "data-action": a.id, title: a.cli() || a.title() }, a.title(), " ", h("span", { class: "key" }, a.key));
-      const off = (a.write && why) || (a.enabled && a.enabled());
-      if (off) {
-        b.disabled = true;
-        b.title = typeof off === "string" ? off : why;
-      }
-      b.onclick = () => a.run();
-      put(bar, b);
-    }
-    if (had && document.activeElement !== $(had)) {
-      const b = $(had);
-      if (b && !b.disabled) b.focus();
-      else focusPanel(G.focus, true);
-    }
-    $("g-busy").hidden = !(P.S.writing || P.S.hold > 0 || P.S.chain > 0);
-    $("g-toast").textContent = G.toast;
-    $("s-targets").classList.toggle("on", G.focus === "targets");
-    $("s-outputs").classList.toggle("on", G.focus === "outputs");
-    $("g-main").classList.toggle("on", G.focus === "main");
+    F.chrome();
   }
 
   function renderTargets() {
@@ -626,40 +625,35 @@ export function createGenerate(ctx, P) {
     else fill(msg, h("span", { class: "muted" }, "Dry run…"));
     const n = fs.length;
     G.oCur = Math.min(Math.max(G.oCur, 0), Math.max(n - 1, 0));
-    G.oWin = windowStart(G.oCur, G.oWin, n);
-    const start = G.oWin;
-    const end = Math.min(n, start + WIN);
-    const rows = [];
-    for (let i = start; i < end; i++) {
-      const f = fs[i];
-      const [g, label] = statusOf(f.status);
-      const on = f.path === G.sel;
-      const li = h("li", { role: "option", id: "go-" + i, "data-path": f.path, "data-status": f.status, "aria-selected": on ? "true" : "false", class: "row out " + f.status + (on ? " on" : "") },
-        h("span", { class: "glyph st", "aria-hidden": "true" }, g),
-        cell(f.path, "grow"),
-        f.edited ? h("span", { class: "warn-t", title: "edited by hand since the last run" }, "✎") : null,
-        f.added ? h("span", { class: "add-n" }, "+" + f.added) : null,
-        f.removed ? h("span", { class: "del-n" }, "−" + f.removed) : null);
-      li.setAttribute("aria-label", oneLine(f.path) + ", " + label + (f.edited ? ", edited by hand" : "") + (f.added ? ", " + f.added + " lines added" : "") + (f.removed ? ", " + f.removed + " removed" : ""));
-      li.onclick = () => clickOutput(f.path);
-      rows.push(li);
-    }
+    // The window and its "earlier"/"more" buttons (dom.js's windowed): a
+    // click on one moves the cursor a page.
+    const { start, rows } = windowed({
+      n, cur: G.oCur, win: G.oWin, up: $("u-outputs"), down: $("m-outputs"), draw: outputRow,
+      onPage: (d) => { G.oCur = pageFrom(d, G.oWin, files().length); G.oWin = G.oCur; G.sel = files()[G.oCur]?.path || ""; render(); },
+    });
+    G.oWin = start;
     if (!n) rows.push(h("li", { class: "empty", role: "presentation" }, G.run && !G.run.error ? "No files: enable a target in [1]" : "…"));
     fill(ul, ...rows);
     ul.setAttribute("aria-activedescendant", G.sel ? "go-" + G.oCur : "");
-    const up = $("u-outputs");
-    const down = $("m-outputs");
-    up.hidden = start === 0;
-    up.textContent = "↑ " + start + " earlier";
-    down.hidden = end >= n;
-    down.textContent = "↓ " + (n - end) + " more";
   }
 
-  const tabBtns = [];
-  function tabButton(i) {
-    if (!tabBtns[i]) tabBtns[i] = h("button", { type: "button", role: "tab", id: "g-tab-" + i, "aria-controls": "g-body" });
-    return tabBtns[i];
+  // outputRow is the Outputs row of the run's file i.
+  function outputRow(i) {
+    const f = files()[i];
+    const [g, label] = statusOf(f.status);
+    const on = f.path === G.sel;
+    const li = h("li", { role: "option", id: "go-" + i, "data-path": f.path, "data-status": f.status, "aria-selected": on ? "true" : "false", class: "row out " + f.status + (on ? " on" : "") },
+      h("span", { class: "glyph st", "aria-hidden": "true" }, g),
+      cell(f.path, "grow"),
+      f.edited ? h("span", { class: "warn-t", title: "edited by hand since the last run" }, "✎") : null,
+      f.added ? h("span", { class: "add-n" }, "+" + f.added) : null,
+      f.removed ? h("span", { class: "del-n" }, "−" + f.removed) : null);
+    li.setAttribute("aria-label", oneLine(f.path) + ", " + label + (f.edited ? ", edited by hand" : "") + (f.added ? ", " + f.added + " lines added" : "") + (f.removed ? ", " + f.removed + " removed" : ""));
+    li.onclick = () => clickOutput(f.path);
+    return li;
   }
+
+  const tabButton = (i) => F.tabButton(i);
   // The lines view is one element for the session, focusable, with the
   // line under the cursor as its aria-activedescendant.
   const linesEl = h("div", { id: "g-lines", role: "listbox", tabindex: "0", class: "lines mono", "aria-label": "Lines" });
@@ -1062,35 +1056,17 @@ export function createGenerate(ctx, P) {
       case "s": return { run: toggleSide };
       case "c": return { run: () => toast("Commit is off: " + NO_GIT) };
       case "H": return { run: () => toast("No post-generate hook: domainforge.yaml's gen: has no hook setting yet") };
-      case "!": return { run: () => { G.tab = TABS.indexOf("Lint"); focusPanel("main"); } };
+      case "!": return { run: () => ctx.openProblems() };
       case ":": return { run: openPalette };
       case "?": return { run: openHelp };
     }
     return null;
   }
 
-  // key handles a key in the workspace; true when it acted.
-  function key(ev) {
-    const a = action(ev.key, ev.target);
-    if (!a) return false;
-    if (a.write && ev.repeat) return true; // a held key writes once per press
-    if (a.write) {
-      const why = P.blocked();
-      if (why) {
-        toast(why);
-        return true;
-      }
-    }
-    if ((RUN_KEYS.has(ev.key) || a.onRun) && !current()) {
-      toast(page.writable ? UPDATING : "Read-only: no dry run in this tab");
-      return true;
-    }
-    a.run();
-    return true;
-  }
-
-  // ignore is the busy rule for Generate's keys (session.js, ignoreKey).
-  const ignore = (ev, gArg) => P.ignoreKey(ev, gArg, (e) => !!action(e.key, e.target));
+  // key and ignore are the frame's (the write gate, auto-repeat, the
+  // run's wait, the busy rule).
+  const key = (ev) => F.key(ev);
+  const ignore = (ev, gArg) => F.ignore(ev, gArg);
 
   // handledClick: a click Generate acts on.
   function handledClick(el) {
@@ -1099,7 +1075,6 @@ export function createGenerate(ctx, P) {
     const b = el.closest("button");
     return !!b && wsEl.contains(b);
   }
-  P.guard(wsEl, handledClick);
 
   // A click on a line moves the cursor there.
   for (const el of [linesEl, sideEl]) {
@@ -1126,14 +1101,10 @@ export function createGenerate(ctx, P) {
     ["[ ]", "previous, next tab: Preview, Diff, Trace, Lint, Settings"], ["x", "dry run the focused target"], ["X", "dry run every enabled target"], ["w", "write the files the dry run shows"],
     ["space", "Targets: enable or disable the target"], ["t", "trace the line under the cursor"], ["J K", "next, previous hunk"], ["s", "Diff: side by side or unified (side by side from " + SIDE_MIN + " px)"],
     ["Settings", "enter edits, space flips, x unsets"], ["u U", "undo, redo (targets and settings; generated files are not undone)"],
-    ["c", "commit: not in the browser (no git)"], ["!", "the Lint tab"], [":", "command palette"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["?", "this help"],
+    ["c", "commit: not in the browser (no git)"], ["!", "problems (every workspace's, with this run's gen findings; enter on one opens Lint)"], [":", "command palette"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["?", "this help"],
   ];
 
-  function openHelp() {
-    panel("Keys: Generate", (dlg) => {
-      put(dlg, h("dl", { class: "help" }, HELP.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])));
-    }, "help-dialog");
-  }
+  const openHelp = () => F.openHelp();
 
   // actions are the palette's commands and the toolbar's buttons, each with
   // its key and CLI form for what it acts on now.
@@ -1143,44 +1114,36 @@ export function createGenerate(ctx, P) {
     const only = G.run ? G.run.only : G.only;
     const runOff = () => (current() ? "" : UPDATING);
     return [
-      { id: "dry", key: "x", toolbar: true, title: () => "Dry run " + (t ? t.name : "target"), cli: () => cliOf(cmd(["gen", (t && t.name) || "TARGET"], [], [["--dry-run"]])), enabled: () => (page.writable ? (t ? "" : "No target") : "Read-only: the dry run needs the project's lock"), run: () => (t ? dryRun(t.name) : null) },
-      { id: "dryall", key: "X", toolbar: true, title: () => "Dry run all", cli: () => cliOf(cmd(["gen", "all"], [], [["--dry-run"]])), enabled: () => (page.writable ? "" : "Read-only: the dry run needs the project's lock"), run: () => dryRun("") },
-      { id: "write", key: "w", write: true, toolbar: true, title: () => "Write files", cli: () => cliOf(cmd(["gen", only || "all"], [])), enabled: () => runOff() || (errors() ? plural(errors(), "error") + ": write is off" : ""), run: () => write() },
-      { id: "toggle", key: "space", write: true, toolbar: true, title: () => (t && t.enabled ? "Disable " : "Enable ") + (t ? t.name : "target"), cli: () => cliOf(cmd(["gen", t && t.enabled ? "disable" : "enable"], [(t && t.name) || "TARGET"])), enabled: () => (t ? "" : "No target"), run: () => (t ? toggleTarget(t.name, t.enabled) : null) },
-      { id: "trace", key: "t", title: () => "Trace the line", cli: () => cliOf(cmd(["gen", "trace"], [traceAt() || "FILE:LINE"])), enabled: () => runOff() || (traceAt() ? "" : "No generated line under the cursor"), run: traceKey },
-      { id: "next", key: "J", title: () => "Next hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(true) },
-      { id: "prev", key: "K", title: () => "Previous hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(false) },
-      { id: "side", key: "s", title: () => (G.side ? "Diff: unified" : "Diff: side by side"), cli: () => "", enabled: () => (wide() ? "" : "Side by side needs the workspace " + SIDE_MIN + " px wide"), run: toggleSide },
-      { id: "commit", key: "c", toolbar: true, title: () => "Commit", cli: () => "git commit (not in the browser)", enabled: () => NO_GIT, run: () => toast("Commit is off: " + NO_GIT) },
-      { id: "undo", key: "u", write: true, toolbar: true, title: () => "Undo", cli: () => (stack.undo.length ? undoLine(stack.undo.at(-1), "undo") : "nothing to undo"), enabled: () => (stack.undo.length ? "" : "Nothing to undo"), run: () => P.undoRedo(false) },
-      { id: "redo", key: "U", write: true, toolbar: true, title: () => "Redo", cli: () => (stack.redo.length ? undoLine(stack.redo.at(-1), "redo") : "nothing to redo"), enabled: () => (stack.redo.length ? "" : "Nothing to redo"), run: () => P.undoRedo(true) },
-      ...TABS.map((name, i) => ({ id: "tab-" + i, key: "", title: () => "Show " + name, cli: () => "", run: () => { G.tab = i; focusPanel("main"); } })),
-      { id: "help", key: "?", title: () => "Help: keys", cli: () => "", run: openHelp },
-      { id: "domain", key: "g d", title: () => "Domain workspace", cli: () => "", run: () => ctx.switchTo("domain") },
-      { id: "command", key: "g l", title: () => "Log workspace (command output)", cli: () => "", run: () => ctx.switchTo("command") },
-      { id: "bar", key: BAR_KEY, title: () => "Focus the command bar", cli: () => "", run: () => ctx.focusBar() },
+      act({ id: "dry", key: "x", toolbar: true, title: () => "Dry run " + (t ? t.name : "target"), cli: () => cliOf(cmd(["gen", (t && t.name) || "TARGET"], [], [["--dry-run"]])), enabled: () => (page.writable ? (t ? "" : "No target") : "Read-only: the dry run needs the project's lock"), run: () => (t ? dryRun(t.name) : null) }),
+      act({ id: "dryall", key: "X", toolbar: true, title: () => "Dry run all", cli: () => cliOf(cmd(["gen", "all"], [], [["--dry-run"]])), enabled: () => (page.writable ? "" : "Read-only: the dry run needs the project's lock"), run: () => dryRun("") }),
+      act({ id: "write", key: "w", write: true, toolbar: true, title: () => "Write files", cli: () => cliOf(cmd(["gen", only || "all"], [])), enabled: () => runOff() || (errors() ? plural(errors(), "error") + ": write is off" : ""), run: () => write() }),
+      act({ id: "toggle", key: "space", write: true, toolbar: true, title: () => (t && t.enabled ? "Disable " : "Enable ") + (t ? t.name : "target"), cli: () => cliOf(cmd(["gen", t && t.enabled ? "disable" : "enable"], [(t && t.name) || "TARGET"])), enabled: () => (t ? "" : "No target"), run: () => (t ? toggleTarget(t.name, t.enabled) : null) }),
+      act({ id: "trace", key: "t", title: () => "Trace the line", cli: () => cliOf(cmd(["gen", "trace"], [traceAt() || "FILE:LINE"])), enabled: () => runOff() || (traceAt() ? "" : "No generated line under the cursor"), run: traceKey }),
+      act({ id: "next", key: "J", title: () => "Next hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(true) }),
+      act({ id: "prev", key: "K", title: () => "Previous hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(false) }),
+      act({ id: "side", key: "s", title: () => (G.side ? "Diff: unified" : "Diff: side by side"), cli: () => "", enabled: () => (wide() ? "" : "Side by side needs the workspace " + SIDE_MIN + " px wide"), run: toggleSide }),
+      act({ id: "commit", key: "c", toolbar: true, title: () => "Commit", cli: () => "git commit (not in the browser)", enabled: () => NO_GIT, run: () => toast("Commit is off: " + NO_GIT) }),
+      ...undoActions(P),
+      ...TABS.map((name, i) => act({ id: "tab-" + i, key: "", title: () => "Show " + name, run: () => { G.tab = i; focusPanel("main"); } })),
+      ...navActions(ctx, { help: openHelp }),
     ];
   }
 
-  function openPalette() {
-    const why = P.blocked();
+  const openPalette = () => F.openPalette();
+
+  // paletteEntries are the palette's outputs after the commands. A file is
+  // chosen by path when it runs: the run may have changed.
+  function paletteEntries() {
     const out = [];
-    for (const a of actions()) {
-      const off = (a.write && why) || (a.enabled && a.enabled());
-      out.push({ group: "Commands", text: a.title(), key: a.key, cli: a.cli(), off, run: a.run });
-    }
-    // A file is chosen by path when it runs: the run may have changed.
     for (const f of files()) {
       const p = f.path;
       out.push({ group: "Outputs", text: p, cli: statusOf(f.status)[1], off: current() ? "" : UPDATING, run: () => (files().some((x) => x.path === p) ? clickOutput(p) : toast(p + " is no longer in the run")) });
     }
-    palette({ entries: out, why, toast, busy: () => P.busy() && (P.ignoreOne(), true) });
+    return out;
   }
 
   // ---- wiring ---------------------------------------------------------------
 
-  $("u-outputs").onclick = () => { G.oCur = Math.max(G.oWin - WIN, 0); G.oWin = G.oCur; G.sel = files()[G.oCur]?.path || ""; render(); };
-  $("m-outputs").onclick = () => { G.oCur = Math.min(G.oWin + WIN, files().length - 1); G.oWin = G.oCur; G.sel = files()[G.oCur]?.path || ""; render(); };
   $("l-targets").addEventListener("focus", () => { if (G.focus !== "targets") { G.focus = "targets"; G.last = "targets"; chrome(); } });
   $("l-outputs").addEventListener("focus", () => { if (G.focus !== "outputs") { G.focus = "outputs"; G.last = "outputs"; chrome(); } });
   $("g-body").addEventListener("focusin", () => { if (G.focus !== "main") { G.focus = "main"; chrome(); } });
@@ -1214,7 +1177,7 @@ export function createGenerate(ctx, P) {
     reset,
     toast,
     writing,
-    idle() { if (G.toast.startsWith(IGNORED)) toast(""); },
+    idle: () => F.idle(),
   });
 
   return {
@@ -1224,6 +1187,22 @@ export function createGenerate(ctx, P) {
     render,
     toast,
     shown() { render(); },
+    // findings are the current run's gen.* findings, for the shared
+    // problems list (the model's own problems are validate's, there
+    // already); none while the run shown is not the current snapshot's.
+    findings() {
+      return current() ? lintProblems().filter((p) => String(p.code || "").startsWith("gen.")) : [];
+    },
+    // openLint is enter on a gen.* finding in the shared problems list:
+    // the Lint tab, the cursor on that finding (the TUI's).
+    openLint(p) {
+      const same = (x) => x === p || (x.code === p.code && x.message === p.message && (x.location || "") === (p.location || "") && (x.uri || "") === (p.uri || ""));
+      const i = lintProblems().findIndex(same);
+      G.tab = TABS.indexOf("Lint");
+      if (i >= 0) G.lintRow = i;
+      focusPanel("main");
+      if (i < 0) toast("That finding is no longer in the dry run");
+    },
     focus() { focusPanel(G.focus === "main" ? "main" : G.last, true); },
     // openAt is Domain's Trace: Preview of path at line, once the run for
     // the current snapshot has landed.

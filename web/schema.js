@@ -23,11 +23,10 @@
 //     identity; a write re-resolves it (and each field) right before it is
 //     sent, and refuses when it is gone. --for is never passed to search
 //     (it would load the project); the mapping view is schema suggest.
-import { h, put, fill, oneLine, clean, cell, $ } from "./dom.js";
-import { confirm, panel, problemText } from "./forms.js";
-import { line as undoLine } from "./undo.js";
-import { IGNORED, frag, cmd, cliOf, plural, pick, windowStart, done, envOf, cancelled } from "./session.js";
-import { openPalette as palette, BAR_KEY } from "./palette.js";
+import { h, put, fill, oneLine, clean, cell, $, windowed, pageFrom } from "./dom.js";
+import { confirm, problemText } from "./forms.js";
+import { frag, cmd, cliOf, plural, pick, windowStart, done, envOf, cancelled } from "./session.js";
+import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { glyphOf } from "./domain.js";
 
 const LIMIT = 20; // results per search, as the TUI's
@@ -125,6 +124,44 @@ export function createSchema(ctx, P) {
     return x && x.id === SC.sel ? x : null;
   };
   const doc = () => P.doc();
+
+  // The workspace frame (workspace.js): toast, toolbar, keys, busy rule,
+  // help and palette; Schema's own parts are the hooks.
+  const F = createFrame(P, {
+    el: wsEl,
+    state: SC,
+    say: ctx.say,
+    ids: { toast: "sc-toast", busy: "sc-busy", toolbar: "sc-toolbar", button: "sb-", tab: "sc-tab-", body: "sc-body" },
+    visible,
+    actions,
+    action,
+    handled: handledClick,
+    help: { title: "Schema", rows: () => HELP },
+    entries: paletteEntries,
+    focusButton: (b) => b.focus(),
+    focusFallback: () => focusPanel(SC.focus, true),
+    decorate(why) {
+      for (const b of wsEl.querySelectorAll("[data-write]")) b.disabled = !!why;
+      $("s-search").classList.toggle("on", SC.focus === "search");
+      $("sc-main").classList.toggle("on", SC.focus === "main");
+    },
+    // A key on a focused Properties box acts on that box's row: the
+    // cursor goes there first (space toggles the box focused, not another).
+    before(ev) {
+      const t = ev.target;
+      if (t instanceof HTMLInputElement && t.type === "checkbox" && /^pc-\d+$/.test(t.id) && propsEl.contains(t)) {
+        SC.prow = Number(t.id.slice(3));
+        SC.focus = "main";
+      }
+    },
+    // A key that acts on a result waits for the results of the current
+    // query and mode (checked before the write gate).
+    wait(ev) {
+      const onResult = RESULT_KEYS.has(ev.key) || ((ev.key === "l" || ev.key === "ArrowRight") && SC.focus === "search");
+      return onResult && stale() ? UPDATING : "";
+    },
+    waitFirst: true,
+  });
 
 
   // ---- db status ---------------------------------------------------------
@@ -649,14 +686,10 @@ export function createSchema(ctx, P) {
 
   // ---- rendering ------------------------------------------------------------
 
-  // toast escapes what it shows as rows do (oneLine): its text interpolates
-  // model and database strings.
+  // toast is the frame's (oneLine: its text interpolates model and
+  // database strings).
   function toast(text) {
-    text = oneLine(text, 600);
-    SC.toast = text;
-    const el = $("sc-toast");
-    if (el) el.textContent = text;
-    ctx.say(text);
+    return F.toast(text);
   }
 
   function render() {
@@ -670,32 +703,7 @@ export function createSchema(ctx, P) {
   }
 
   function chrome() {
-    if (!visible()) return;
-    const why = P.blocked();
-    const bar = $("sc-toolbar");
-    const a0 = document.activeElement;
-    const had = a0 && bar.contains(a0) ? a0.id : "";
-    fill(bar);
-    for (const a of actions().filter((x) => x.toolbar)) {
-      const b = h("button", { type: "button", id: "sb-" + a.id, class: "btn small", "data-action": a.id, title: a.cli() || a.title() }, a.title(), " ", h("span", { class: "key" }, a.key));
-      const off = (a.write && why) || (a.enabled && a.enabled());
-      if (off) {
-        b.disabled = true;
-        b.title = typeof off === "string" ? off : why;
-      }
-      b.onclick = () => a.run();
-      put(bar, b);
-    }
-    if (had && document.activeElement !== $(had)) {
-      const b = $(had);
-      if (b && !b.disabled) b.focus();
-      else focusPanel(SC.focus, true);
-    }
-    for (const b of wsEl.querySelectorAll("[data-write]")) b.disabled = !!why;
-    $("sc-busy").hidden = !(P.S.writing || P.S.hold > 0 || P.S.chain > 0);
-    $("sc-toast").textContent = SC.toast;
-    $("s-search").classList.toggle("on", SC.focus === "search");
-    $("sc-main").classList.toggle("on", SC.focus === "main");
+    F.chrome();
   }
 
   function renderSearch() {
@@ -738,21 +746,18 @@ export function createSchema(ctx, P) {
     // Results: a window that follows the cursor.
     const n = SC.res.length;
     SC.cur = Math.min(Math.max(SC.cur, 0), Math.max(n - 1, 0));
-    SC.win = windowStart(SC.cur, SC.win, n);
-    const start = SC.win;
-    const end = Math.min(n, start + 100);
-    const rows = [];
-    for (let i = start; i < end; i++) rows.push(resultRow(SC.res[i], i));
+    // The window and its "earlier"/"more" buttons (dom.js's windowed): a
+    // click on one moves the cursor a page.
+    const { start, rows } = windowed({
+      n, cur: SC.cur, win: SC.win, up: $("u-results"), down: $("m-results"),
+      draw: (i) => resultRow(SC.res[i], i),
+      onPage: (d) => { SC.cur = pageFrom(d, SC.win, SC.res.length); SC.win = SC.cur; SC.sel = SC.res[SC.cur]?.id || ""; render(); },
+    });
+    SC.win = start;
     if (!n) rows.push(h("li", { class: "empty", role: "presentation" }, SC.status !== "ready" ? "No database" : SC.query.trim() ? (st ? "…" : "Nothing found") : "No query yet"));
     fill(ul, ...rows);
     ul.setAttribute("aria-activedescendant", hit() ? "r-" + SC.cur : "");
     if (SC.focus === "search" && n && document.activeElement === ul) ul.querySelector("#r-" + SC.cur)?.scrollIntoView({ block: "nearest" });
-    const up = $("u-results");
-    const down = $("m-results");
-    up.hidden = start === 0;
-    up.textContent = "↑ " + start + " earlier";
-    down.hidden = end >= n;
-    down.textContent = "↓ " + (n - end) + " more";
     renderWhy();
   }
 
@@ -806,11 +811,7 @@ export function createSchema(ctx, P) {
 
   // ---- the main pane -------------------------------------------------------
 
-  const tabBtns = [];
-  function tabButton(i) {
-    if (!tabBtns[i]) tabBtns[i] = h("button", { type: "button", role: "tab", id: "sc-tab-" + i, "aria-controls": "sc-body" });
-    return tabBtns[i];
-  }
+  const tabButton = (i) => F.tabButton(i);
   const tabsOf = (x) => (x && (x.kind === "property" || x.kind === "member") ? PROP_TABS : TYPE_TABS);
   const tabKey = (x) => (tabsOf(x) === PROP_TABS ? "property" : "type");
   function curTab() {
@@ -1118,40 +1119,15 @@ export function createSchema(ctx, P) {
         return { run: () => { if (SC.focus === "main") focusPanel("search"); } };
       case ":": return { run: openPalette };
       case "?": return { run: openHelp };
+      case "!": return { run: () => ctx.openProblems() };
     }
     return null;
   }
 
-  // key handles a key in the workspace; true when it acted.
-  function key(ev) {
-    const a = action(ev.key, ev.target);
-    if (!a) return false;
-    // A key on a focused Properties box acts on that box's row: the
-    // cursor goes there first (space toggles the box focused, not another).
-    const t = ev.target;
-    if (t instanceof HTMLInputElement && t.type === "checkbox" && /^pc-\d+$/.test(t.id) && propsEl.contains(t)) {
-      SC.prow = Number(t.id.slice(3));
-      SC.focus = "main";
-    }
-    if (a.write && ev.repeat) return true; // a held key writes once per press
-    const onResult = RESULT_KEYS.has(ev.key) || ((ev.key === "l" || ev.key === "ArrowRight") && SC.focus === "search");
-    if (onResult && stale()) {
-      toast(UPDATING);
-      return true;
-    }
-    if (a.write) {
-      const why = P.blocked();
-      if (why) {
-        toast(why);
-        return true;
-      }
-    }
-    a.run();
-    return true;
-  }
-
-  // ignore is the busy rule for Schema's keys (session.js, ignoreKey).
-  const ignore = (ev, gArg) => P.ignoreKey(ev, gArg, (e) => !!action(e.key, e.target));
+  // key and ignore are the frame's (the write gate, auto-repeat, the
+  // results' wait, the busy rule).
+  const key = (ev) => F.key(ev);
+  const ignore = (ev, gArg) => F.ignore(ev, gArg);
 
   // handledClick: a click Schema acts on (a result, a mode, a tab, a
   // Properties row or box, a button of the workspace).
@@ -1161,7 +1137,6 @@ export function createSchema(ctx, P) {
     const b = el.closest("button");
     return !!b && wsEl.contains(b);
   }
-  P.guard(wsEl, handledClick);
 
   // ---- help, palette -------------------------------------------------------
 
@@ -1170,15 +1145,11 @@ export function createSchema(ctx, P) {
     ["enter space l", "open the result in the main pane"], ["esc h", "back to the results; esc there returns to Domain when it sent you"],
     ["[ ]", "previous, next tab"], ["m", "map: the object to the type, or (Properties) the checked rows"], ["space", "Properties: check or uncheck the row"],
     ["a", "accept all suggestions scoring 0.60 or more"], ["w", "why matched: keyword terms, ranks, the closest sentence"], ["c", "create an object from the type (in Domain)"],
-    ["u U", "undo, redo (one history with Domain)"], [":", "command palette"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["?", "this help"],
+    ["u U", "undo, redo (one history with Domain)"], ["!", "problems (every workspace's: validate's and the dry run's gen findings)"], [":", "command palette"], [";", "focus the command bar"], ["g d  g s  g o  g l", "Domain, Schema, Generate, Log"], ["?", "this help"],
     ["query", "plain text is the mode's; type: prop: k: s: sub:Type p: narrow it"],
   ];
 
-  function openHelp() {
-    panel("Keys: Schema", (dlg) => {
-      put(dlg, h("dl", { class: "help" }, HELP.map(([k, v]) => [h("dt", {}, k), h("dd", {}, v)])));
-    }, "help-dialog");
-  }
+  const openHelp = () => F.openHelp();
 
   // actions are the palette's commands and the toolbar's buttons, each with
   // its key and CLI form for what it acts on now.
@@ -1189,31 +1160,25 @@ export function createSchema(ctx, P) {
     const type = x ? x.id : "schema:TYPE";
     const objMapped = !!(r && x && r.o.schema === x.id);
     return [
-      { id: "map", key: "m", write: true, toolbar: true, title: () => (objMapped ? "Map selected" : "Map to type"), cli: () => (objMapped ? cliOf(cmd(["schema", "map"], [ref + ".FIELD", "schema:property"])) : cliOf(cmd(["schema", "map"], [ref, type]))), enabled: () => (SC.forT ? (x ? "" : "Search for a type first") : "Open Schema from an object (Domain, s)"), run: () => (stale() ? toast(UPDATING) : mapKey()) },
-      { id: "accept", key: "a", write: true, title: () => "Accept all suggestions", cli: () => cliOf(cmd(["schema", "suggest"], [ref], [["--type", type]])) + "; schema map … each", enabled: () => (SC.forT && x ? "" : "Open Schema from an object and pick a type"), run: () => (stale() ? toast(UPDATING) : acceptAll()) },
-      { id: "create", key: "c", write: true, toolbar: true, title: () => "Create object", cli: () => cliOf(cmd(["object", "add"], ["CTX." + ((x && (x.label || short(x.id))) || "NAME")], [["--kind", "aggregate"], ["--schema", type]])), enabled: () => (x && isTypeKind(x.kind) ? "" : "Pick a type first"), run: () => (stale() ? toast(UPDATING) : create()) },
-      { id: "undo", key: "u", write: true, toolbar: true, title: () => "Undo", cli: () => (stack.undo.length ? undoLine(stack.undo.at(-1), "undo") : "nothing to undo"), enabled: () => (stack.undo.length ? "" : "Nothing to undo"), run: () => P.undoRedo(false) },
-      { id: "redo", key: "U", write: true, toolbar: true, title: () => "Redo", cli: () => (stack.redo.length ? undoLine(stack.redo.at(-1), "redo") : "nothing to redo"), enabled: () => (stack.redo.length ? "" : "Nothing to redo"), run: () => P.undoRedo(true) },
-      ...MODES.map(([m, label]) => ({ id: "mode-" + m, key: "", title: () => "Search mode: " + label, cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"], m === "hybrid" ? [] : [["--mode", m]]), "QUERY"), run: () => setMode(m) })),
-      { id: "query", key: "/", title: () => "Edit the query", cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"]), "QUERY"), run: startQuery },
-      { id: "why", key: "w", title: () => (SC.why ? "Hide why matched" : "Show why matched"), cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"], [["--why"]]), "QUERY"), run: () => { SC.why = !SC.why; render(); } },
-      { id: "help", key: "?", title: () => "Help: keys", cli: () => "", run: openHelp },
-      { id: "domain", key: "g d", title: () => "Domain workspace", cli: () => "", run: () => ctx.switchTo("domain") },
-      { id: "command", key: "g l", title: () => "Log workspace (command output)", cli: () => "", run: () => ctx.switchTo("command") },
-      { id: "bar", key: BAR_KEY, title: () => "Focus the command bar", cli: () => "", run: () => ctx.focusBar() },
+      act({ id: "map", key: "m", write: true, toolbar: true, title: () => (objMapped ? "Map selected" : "Map to type"), cli: () => (objMapped ? cliOf(cmd(["schema", "map"], [ref + ".FIELD", "schema:property"])) : cliOf(cmd(["schema", "map"], [ref, type]))), enabled: () => (SC.forT ? (x ? "" : "Search for a type first") : "Open Schema from an object (Domain, s)"), run: () => (stale() ? toast(UPDATING) : mapKey()) }),
+      act({ id: "accept", key: "a", write: true, title: () => "Accept all suggestions", cli: () => cliOf(cmd(["schema", "suggest"], [ref], [["--type", type]])) + "; schema map … each", enabled: () => (SC.forT && x ? "" : "Open Schema from an object and pick a type"), run: () => (stale() ? toast(UPDATING) : acceptAll()) }),
+      act({ id: "create", key: "c", write: true, toolbar: true, title: () => "Create object", cli: () => cliOf(cmd(["object", "add"], ["CTX." + ((x && (x.label || short(x.id))) || "NAME")], [["--kind", "aggregate"], ["--schema", type]])), enabled: () => (x && isTypeKind(x.kind) ? "" : "Pick a type first"), run: () => (stale() ? toast(UPDATING) : create()) }),
+      ...undoActions(P),
+      ...MODES.map(([m, label]) => act({ id: "mode-" + m, key: "", title: () => "Search mode: " + label, cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"], m === "hybrid" ? [] : [["--mode", m]]), "QUERY"), run: () => setMode(m) })),
+      act({ id: "query", key: "/", title: () => "Edit the query", cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"]), "QUERY"), run: startQuery }),
+      act({ id: "why", key: "w", title: () => (SC.why ? "Hide why matched" : "Show why matched"), cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"], [["--why"]]), "QUERY"), run: () => { SC.why = !SC.why; render(); } }),
+      ...navActions(ctx, { help: openHelp }),
     ];
   }
 
-  function openPalette() {
-    const why = P.blocked();
+  const openPalette = () => F.openPalette();
+
+  // paletteEntries are the palette's results after the commands. A result
+  // is chosen by id when it runs: the results may have changed since the
+  // palette opened.
+  function paletteEntries() {
     const out = [];
-    for (const a of actions()) {
-      const off = (a.write && why) || (a.enabled && a.enabled());
-      out.push({ group: "Commands", text: a.title(), key: a.key, cli: a.cli(), off, run: a.run });
-    }
     const st = stale();
-    // A result is chosen by id when it runs: the results may have changed
-    // since the palette opened.
     for (const x of SC.res) {
       const id = x.id;
       out.push({ group: "Results", text: id, cli: x.parent ? "under " + x.parent : "", off: st ? UPDATING : "", run: () => {
@@ -1221,7 +1186,7 @@ export function createSchema(ctx, P) {
         return i < 0 ? toast(id + " is no longer in the results") : clickResult(i);
       } });
     }
-    palette({ entries: out, why, toast, busy: () => P.busy() && (P.ignoreOne(), true) });
+    return out;
   }
 
   function setMode(m) {
@@ -1250,8 +1215,6 @@ export function createSchema(ctx, P) {
     }
   });
   for (const b of $("modes").querySelectorAll("button[data-mode]")) b.onclick = () => setMode(b.dataset.mode);
-  $("u-results").onclick = () => { SC.cur = Math.max(SC.win - 100, 0); SC.win = SC.cur; SC.sel = SC.res[SC.cur]?.id || ""; render(); };
-  $("m-results").onclick = () => { SC.cur = Math.min(SC.win + 100, SC.res.length - 1); SC.win = SC.cur; SC.sel = SC.res[SC.cur]?.id || ""; render(); };
   $("l-results").addEventListener("focus", () => { SC.focus = "search"; chrome(); });
   $("sc-body").addEventListener("focusin", () => { if (SC.focus !== "main") { SC.focus = "main"; chrome(); } });
   $("sc-tabs").addEventListener("keydown", (ev) => {
@@ -1287,7 +1250,7 @@ export function createSchema(ctx, P) {
     reset,
     toast,
     writing,
-    idle() { if (SC.toast.startsWith(IGNORED)) toast(""); },
+    idle: () => F.idle(),
   });
 
   return {
