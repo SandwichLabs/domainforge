@@ -73,10 +73,10 @@ func (m *Model) fwPanel(p, w, h int) []string {
 	n := len(m.fwItems(p))
 	right := "0"
 	if n > 0 {
-		right = strconv.Itoa(fw.cur[p]+1) + "/" + strconv.Itoa(n)
+		right = strconv.Itoa(fw.cur[p].row+1) + "/" + strconv.Itoa(n)
 	}
 	if n > 0 {
-		rows = rows[window(fw.cur[p], 0, len(rows), h-2):]
+		rows = rows[window(fw.cur[p].row, 0, len(rows), h-2):]
 	}
 	return panel{title: " " + title + " ", right: right, lines: rows, focused: fw.focus == p}.render(st, g, w, h)
 }
@@ -112,8 +112,8 @@ func (r flowRows) empty(msg string) []string {
 // mark is a row's cursor mark, and whether it is the focused cursor row.
 func (r flowRows) mark(i int) (string, bool) {
 	st, fw := r.m.st, &r.m.fw
-	cur := fw.focus == r.p && i == fw.cur[r.p]
-	if i == fw.cur[r.p] {
+	cur := fw.focus == r.p && i == fw.cur[r.p].row
+	if i == fw.cur[r.p].row {
 		return st.on(st.accent, cur).Render(fit(r.m.g.cursor, 2, "")), cur
 	}
 	return st.on(st.text, cur).Render("  "), cur
@@ -121,7 +121,7 @@ func (r flowRows) mark(i int) (string, bool) {
 
 func (r flowRows) name(s string, i int, cur bool) string {
 	st := r.m.st
-	if i == r.m.fw.cur[r.p] {
+	if i == r.m.fw.cur[r.p].row {
 		return st.on(st.bold, cur).Render(oneLine(s))
 	}
 	return st.on(st.text, cur).Render(oneLine(s))
@@ -975,12 +975,12 @@ func (m *Model) swimlane(f flowEntry, iw, ih int) []string {
 	var lines []string
 	cursorAt := 0
 	for i, r := range m.stepRows() {
-		cur := fw.focus == focusMain && i == fw.stepRow
-		if i == fw.stepRow {
+		cur := fw.focus == focusMain && i == fw.stepCur.row
+		if i == fw.stepCur.row {
 			cursorAt = len(lines)
 		}
 		mk := st.on(st.text, cur).Render("  ")
-		if i == fw.stepRow {
+		if i == fw.stepCur.row {
 			mk = st.on(st.accent, cur).Render(fit(g.cursor, 2, ""))
 		}
 		switch {
@@ -1116,45 +1116,45 @@ func (ln lane) failure(mk string, s *model.DocStep, i int, cur bool) string {
 }
 
 // flowsHints are Flows' footer keys.
-func (m *Model) flowsHints() [][2]string {
+func (m *Model) flowsHints() []hint {
 	fw := &m.fw
-	back := [][2]string{}
+	back := []hint{}
 	if m.backWS >= 0 && fw.focus != focusMain {
-		back = [][2]string{{"esc", "back to " + workspaceNames[m.backWS]}}
+		back = []hint{{key: "esc", label: "back to " + workspaceNames[m.backWS]}}
 	}
 	if fw.flowShown {
-		h := [][2]string{{"n", "add step"}, {"e", "edit"}, {"F", "add failure"}, {"d", "delete"}, {"r", "rename"}}
+		h := []hint{{key: "n", label: "add step", write: true}, {key: "e", label: "edit", write: true}, {key: "F", label: "add failure", write: true}, {key: "d", label: "delete", write: true}, {key: "r", label: "rename", write: true}}
 		if fw.focus != focusMain {
-			h = append([][2]string{{"enter", "steps"}}, h...)
+			h = append([]hint{{key: "enter", label: "steps"}}, h...)
 		}
-		return append(append(back, h...), [2]string{"y", "copy ref"}, [2]string{":", "palette"})
+		return append(append(back, h...), hint{key: "y", label: "copy ref"}, hint{key: ":", label: "palette"})
 	}
 	if fw.focus == focusMain {
 		switch fw.tab {
 		case mtSimulate:
-			return [][2]string{{"enter", "next event"}, {"backspace", "undo event"}, {"E", "object payload"}, {"x", "restart"}, {"[ ]", "tabs"}, {"esc", "back"}}
+			return []hint{{key: "enter", label: "next event"}, {key: "backspace", label: "undo event"}, {key: "E", label: "object payload"}, {key: "x", label: "restart"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		case mtAnalysis:
-			return [][2]string{{"j/k", "select"}, {"enter", "go to it"}, {"[ ]", "tabs"}, {"esc", "back"}}
+			return []hint{{key: "j/k", label: "select"}, {key: "enter", label: "go to it"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		case mtSource:
-			return [][2]string{{"j/k", "scroll"}, {"E", "$EDITOR"}, {"[ ]", "tabs"}, {"esc", "back"}}
+			return []hint{{key: "j/k", label: "scroll"}, {key: "E", label: "$EDITOR", write: true}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		}
 		if m.fwList() == fTransitions {
-			return [][2]string{{"j/k", "state"}, {"c", "edit guard"}, {"d", "delete transition"}, {"o", "in Domain"}, {g2(m.g, "←→", "left/right"), "scroll"}, {"[ ]", "tabs"}, {"esc", "back"}}
+			return []hint{{key: "j/k", label: "state"}, {key: "c", label: "edit guard", write: true}, {key: "d", label: "delete transition", write: true}, {key: "o", label: "in Domain"}, {key: g2(m.g, "←→", "left/right"), label: "scroll"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		}
-		return [][2]string{{"j/k", "state"}, {"a", "add from state"}, {"x", "simulate"}, {"I/T", "initial/terminal"}, {"r", "rename"}, {"d", "delete state"}, {"o", "in Domain"}, {g2(m.g, "←→", "left/right"), "scroll"}, {"[ ]", "tabs"}, {"esc", "back"}}
+		return []hint{{key: "j/k", label: "state"}, {key: "a", label: "add from state", write: true}, {key: "x", label: "simulate"}, {key: "I/T", label: "initial/terminal", write: true}, {key: "r", label: "rename", write: true}, {key: "d", label: "delete state", write: true}, {key: "o", label: "in Domain"}, {key: g2(m.g, "←→", "left/right"), label: "scroll"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 	}
-	var h [][2]string
+	var h []hint
 	switch fw.focus {
 	case fStates:
-		h = [][2]string{{"n", "new state"}, {"a", "add transition"}, {"x", "simulate"}, {"I/T", "initial/terminal"}, {"r", "rename"}, {"d", "delete"}, {"enter", "diagram"}, {"o", "in Domain"}}
+		h = []hint{{key: "n", label: "new state", write: true}, {key: "a", label: "add transition", write: true}, {key: "x", label: "simulate"}, {key: "I/T", label: "initial/terminal", write: true}, {key: "r", label: "rename", write: true}, {key: "d", label: "delete", write: true}, {key: "enter", label: "diagram"}, {key: "o", label: "in Domain"}}
 	case fTransitions:
-		h = [][2]string{{"n", "new transition"}, {"c", "edit guard"}, {"d", "delete"}, {"enter", "diagram"}, {"o", "in Domain"}}
+		h = []hint{{key: "n", label: "new transition", write: true}, {key: "c", label: "edit guard", write: true}, {key: "d", label: "delete", write: true}, {key: "enter", label: "diagram"}, {key: "o", label: "in Domain"}}
 	case fFlows:
-		h = [][2]string{{"enter", "steps"}, {"n", "add step"}, {"d", "delete flow"}}
+		h = []hint{{key: "enter", label: "steps"}, {key: "n", label: "add step", write: true}, {key: "d", label: "delete flow", write: true}}
 	default:
-		h = [][2]string{{"n", "new state"}, {"d", "delete machine"}, {"enter", "diagram"}, {"o", "in Domain"}}
+		h = []hint{{key: "n", label: "new state", write: true}, {key: "d", label: "delete machine", write: true}, {key: "enter", label: "diagram"}, {key: "o", label: "in Domain"}}
 	}
-	return append(append(back, h...), [2]string{"[ ]", "tabs"}, [2]string{"y", "copy ref"}, [2]string{":", "palette"})
+	return append(append(back, h...), hint{key: "[ ]", label: "tabs"}, hint{key: "y", label: "copy ref"}, hint{key: ":", label: "palette"})
 }
 
 // g2 is a hint key in Unicode or its ASCII spelling.

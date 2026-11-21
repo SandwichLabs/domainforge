@@ -28,7 +28,7 @@ func toFlows(h *harness, p int, name string) {
 	h.press(string(rune('1' + p)))
 	h.press("<")
 	for range 30 {
-		if h.m.fw.sel[p].name == name {
+		if h.m.fw.cur[p].key.name == name {
 			return
 		}
 		h.press("j")
@@ -52,8 +52,8 @@ func TestFlows_OpensOnTheFirstMachine(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	h.press("g", "f")
 	require.Equal(t, wsFlows, h.m.ws)
-	assert.Equal(t, "Ordering.Order#lifecycle", h.m.fw.sel[fMachines].name)
-	assert.Equal(t, "Draft", h.m.fw.sel[fStates].name, "on the initial state")
+	assert.Equal(t, "Ordering.Order#lifecycle", h.m.fw.cur[fMachines].key.name)
+	assert.Equal(t, "Draft", h.m.fw.cur[fStates].key.name, "on the initial state")
 	f := h.frame()
 	for _, want := range []string{"[1] Machines", "[2] States · Order", "[3] Transitions · Order", "[4] Flows · Ordering",
 		"┏━━━━━━━━━┓", "┃ ▸ Draft ┃", "OrderPlaced", "PlaceOrder", " Diagram "} {
@@ -74,7 +74,7 @@ func TestFlows_AddStateThenTransitionFromIt(t *testing.T) {
 	h.typ("OnHold")
 	h.press("enter")
 	assert.Equal(t, "domainforge machine state add 'Ordering.Order#lifecycle' OnHold", h.lastLog())
-	assert.Equal(t, "OnHold", h.m.fw.sel[fStates].name, "the cursor is on the new state")
+	assert.Equal(t, "OnHold", h.m.fw.cur[fStates].key.name, "the cursor is on the new state")
 	assert.Equal(t, fStates, h.m.fw.focus)
 
 	h.press("a")
@@ -86,7 +86,7 @@ func TestFlows_AddStateThenTransitionFromIt(t *testing.T) {
 	h.typ("OrderPlaced")
 	h.press("enter")
 	assert.Equal(t, "domainforge machine transition add 'Ordering.Order#lifecycle' OnHold Placed --event OrderPlaced", h.lastLog())
-	assert.Equal(t, "OnHold:OrderPlaced:Placed", h.m.fw.sel[fTransitions].name)
+	assert.Equal(t, "OnHold:OrderPlaced:Placed", h.m.fw.cur[fTransitions].key.name)
 	y := h.read(orderFile)
 	assert.Contains(t, y, "- name: OnHold")
 	assert.Contains(t, y, "from: OnHold")
@@ -148,7 +148,7 @@ func TestFlows_GuardEditorChecksOncePerPause(t *testing.T) {
 	assert.Equal(t, "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid' --guard 'event.amount.amount > 0.0'", h.lastLog())
 	assert.Nil(t, h.m.form)
 	assert.Contains(t, h.read(orderFile), "guard: event.amount.amount > 0.0")
-	assert.Equal(t, "Placed:PaymentReceived:Paid", h.m.fw.sel[fTransitions].name)
+	assert.Equal(t, "Placed:PaymentReceived:Paid", h.m.fw.cur[fTransitions].key.name)
 }
 
 // A write cancels a check in flight; the cancelled check shows nothing.
@@ -175,7 +175,7 @@ func TestLifecycle_GuardEditorIsShared(t *testing.T) {
 	orderFields(h)
 	toLifecycle(h)
 	for range 20 {
-		if h.m.lcSel == "t:lifecycle/Placed:PaymentReceived:Paid" {
+		if h.m.lcCur.key == "t:lifecycle/Placed:PaymentReceived:Paid" {
 			break
 		}
 		h.press("j")
@@ -187,7 +187,7 @@ func TestLifecycle_GuardEditorIsShared(t *testing.T) {
 	h.press("ctrl+u", "enter")
 	assert.Equal(t, "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid' --guard ''", h.lastLog())
 	assert.NotContains(t, h.read(orderFile), "guard:")
-	assert.Equal(t, "t:lifecycle/Placed:PaymentReceived:Paid", h.m.lcSel)
+	assert.Equal(t, "t:lifecycle/Placed:PaymentReceived:Paid", h.m.lcCur.key)
 }
 
 // simulateToCancelled runs a simulation from Placed: the object's payload
@@ -281,7 +281,7 @@ func TestFlows_AnalysisJumpsToTheState(t *testing.T) {
 	assert.Contains(t, h.m.toast, "about the machine itself")
 	h.press("j", "enter") // machine.unreachable_state, of OnHold
 	assert.Equal(t, fStates, h.m.fw.focus)
-	assert.Equal(t, "OnHold", h.m.fw.sel[fStates].name)
+	assert.Equal(t, "OnHold", h.m.fw.cur[fStates].key.name)
 }
 
 // The swimlane: n adds a step through object pickers, e edits it, F adds a
@@ -308,7 +308,7 @@ func TestFlows_StepAddEditFailureDelete(t *testing.T) {
 	h.typ("Ship it")
 	h.press("enter")
 	assert.Equal(t, "domainforge flow step add Ordering.PlaceOrder ShipOrder --actor Warehouse --aggregate Order --event OrderShipped --policy 'Ship it'", h.lastLog())
-	assert.Equal(t, "s:ShipOrder", h.m.fw.stepSel)
+	assert.Equal(t, "s:ShipOrder", h.m.fw.stepCur.key)
 
 	h.press("e")
 	require.NotNil(t, h.m.form)
@@ -324,7 +324,7 @@ func TestFlows_StepAddEditFailureDelete(t *testing.T) {
 	h.typ("Refund")
 	h.press("enter")
 	assert.Equal(t, "domainforge flow failure add Ordering.PlaceOrder/ShipOrder --when 'Out of stock' --compensation Refund", h.lastLog())
-	assert.Equal(t, "f:ShipOrder\x00Out of stock", h.m.fw.stepSel)
+	assert.Equal(t, "f:ShipOrder\x00Out of stock", h.m.fw.stepCur.key)
 	assert.Contains(t, h.frame(), "└ Out of stock  → Refund")
 
 	h.press("d")
@@ -368,7 +368,7 @@ func TestFlows_DomainJumpAndBack(t *testing.T) {
 	h.selectObject("Ordering", "Order")
 	h.press("f")
 	require.Equal(t, wsFlows, h.m.ws)
-	assert.Equal(t, "Ordering.Order#lifecycle", h.m.fw.sel[fMachines].name)
+	assert.Equal(t, "Ordering.Order#lifecycle", h.m.fw.cur[fMachines].key.name)
 	assert.Equal(t, fMachines, h.m.fw.focus)
 	assert.Equal(t, wsDomain, h.m.backWS)
 	assert.Contains(t, h.frame(), "esc back to Domain")
@@ -383,26 +383,26 @@ func TestFlows_DomainJumpAndBack(t *testing.T) {
 	h.press("enter")
 	toLifecycle(h)
 	h.press("<", "j") // Placed
-	require.Equal(t, "s:lifecycle/Placed", h.m.lcSel)
+	require.Equal(t, "s:lifecycle/Placed", h.m.lcCur.key)
 	h.press("f")
 	require.Equal(t, wsFlows, h.m.ws)
 	assert.Equal(t, fStates, h.m.fw.focus)
-	assert.Equal(t, "Placed", h.m.fw.sel[fStates].name)
+	assert.Equal(t, "Placed", h.m.fw.cur[fStates].key.name)
 
 	// o on a transition: Domain, the Lifecycle tab, on it.
 	h.press("3", "j", "j") // Paid:OrderShipped:Shipped
-	require.Equal(t, "Paid:OrderShipped:Shipped", h.m.fw.sel[fTransitions].name)
+	require.Equal(t, "Paid:OrderShipped:Shipped", h.m.fw.cur[fTransitions].key.name)
 	h.press("enter")
 	require.Equal(t, wsFlows, h.m.ws, "enter drills into the main pane")
 	require.Equal(t, focusMain, h.m.fw.focus)
 	h.press("o")
 	require.Equal(t, wsDomain, h.m.ws)
 	assert.Equal(t, "Lifecycle", h.m.curTabName())
-	assert.Equal(t, "t:lifecycle/Paid:OrderShipped:Shipped", h.m.lcSel)
+	assert.Equal(t, "t:lifecycle/Paid:OrderShipped:Shipped", h.m.lcCur.key)
 	assert.Equal(t, wsFlows, h.m.backWS)
 	h.press("esc")
 	assert.Equal(t, wsFlows, h.m.ws)
-	assert.Equal(t, "Paid:OrderShipped:Shipped", h.m.fw.sel[fTransitions].name)
+	assert.Equal(t, "Paid:OrderShipped:Shipped", h.m.fw.cur[fTransitions].key.name)
 
 	// An object without a lifecycle: f opens its Lifecycle tab to add one.
 	h.press("g", "d")
@@ -445,8 +445,8 @@ func TestFlows_CursorsAreAnchoredByIdentity(t *testing.T) {
 	y := h.read(orderFile)
 	h.write(orderFile, strings.Replace(y, "      - name: Placed\n", "      - name: Pending\n      - name: Placed\n", 1))
 	h.press("R")
-	assert.Equal(t, "Paid", h.m.fw.sel[fStates].name)
-	assert.Equal(t, 3, h.m.fw.cur[fStates])
+	assert.Equal(t, "Paid", h.m.fw.cur[fStates].key.name)
+	assert.Equal(t, 3, h.m.fw.cur[fStates].row)
 }
 
 // I, T, r and d act on the focused state, through the shared editor.
@@ -459,7 +459,7 @@ func TestFlows_MarkRenameDeleteState(t *testing.T) {
 	h.typ("InTransit")
 	h.press("enter")
 	assert.Equal(t, "domainforge rename 'Ordering.Order#lifecycle/Shipped' InTransit --kind state", h.lastLog())
-	assert.Equal(t, "InTransit", h.m.fw.sel[fStates].name)
+	assert.Equal(t, "InTransit", h.m.fw.cur[fStates].key.name)
 	assert.Contains(t, h.read(orderFile), "to: InTransit", "transitions follow the rename")
 	h.press("d")
 	require.NotNil(t, h.m.confirm)
@@ -475,7 +475,7 @@ func TestMouse_FlowsRows(t *testing.T) {
 	r := h.m.rects[fStates]
 	h.send(tea.MouseClickMsg{X: r.x + 4, Y: r.y + 3, Button: tea.MouseLeft}) // the third row: Paid
 	assert.Equal(t, fStates, h.m.fw.focus)
-	assert.Equal(t, "Paid", h.m.fw.sel[fStates].name)
+	assert.Equal(t, "Paid", h.m.fw.cur[fStates].key.name)
 }
 
 // Flows reads the snapshot: browsing machines, states and transitions in
@@ -523,7 +523,7 @@ func TestFlows_FromALifecycleTransitionRow(t *testing.T) {
 	orderFields(h)
 	toLifecycle(h)
 	for range 20 {
-		if h.m.lcSel == "t:lifecycle/Paid:OrderRefunded:Refunded" {
+		if h.m.lcCur.key == "t:lifecycle/Paid:OrderRefunded:Refunded" {
 			break
 		}
 		h.press("j")
@@ -531,7 +531,7 @@ func TestFlows_FromALifecycleTransitionRow(t *testing.T) {
 	h.press("f")
 	require.Equal(t, wsFlows, h.m.ws)
 	assert.Equal(t, fTransitions, h.m.fw.focus)
-	assert.Equal(t, "Paid:OrderRefunded:Refunded", h.m.fw.sel[fTransitions].name)
+	assert.Equal(t, "Paid:OrderRefunded:Refunded", h.m.fw.cur[fTransitions].key.name)
 	assert.Contains(t, h.frame(), "┣━OrderRefunded", "the diagram draws it heavy")
 }
 
@@ -624,9 +624,9 @@ func TestFlows_MainPaneVerbsActOnTheHighlightedState(t *testing.T) {
 			}
 			h.press("l", "j", "j")
 			require.Equal(t, focusMain, h.m.fw.focus)
-			require.Equal(t, "Paid", h.m.fw.sel[fStates].name)
+			require.Equal(t, "Paid", h.m.fw.cur[fStates].key.name)
 			assert.Equal(t, fStates, h.m.fwList())
-			assert.Equal(t, "Paid:OrderShipped:Shipped", h.m.fw.sel[fTransitions].name, "[3] follows the state")
+			assert.Equal(t, "Paid:OrderShipped:Shipped", h.m.fw.cur[fTransitions].key.name, "[3] follows the state")
 			assert.Equal(t, "Ordering.Order#lifecycle/Paid", h.m.fwRef())
 
 			all := paletteLabels(h)
@@ -920,7 +920,7 @@ func TestFlows_StepWritesHoldTheKeys(t *testing.T) {
 
 	// The step itself, deleted while the next keys wait.
 	h.press("k")
-	require.Equal(t, "s:Ship", h.m.fw.stepSel)
+	require.Equal(t, "s:Ship", h.m.fw.stepCur.key)
 	h.hold()
 	h.press("d", "tab", "enter", "k")
 	h.release()

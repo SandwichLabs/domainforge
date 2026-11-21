@@ -217,16 +217,13 @@ func (m *Model) pjFocus(p int) {
 func (m *Model) pjRestore() {
 	pj := &m.pj
 	l := m.pjList()
-	if i := slices.IndexFunc(l, func(e core.ProjectInfo) bool { return e.Path == pj.sel }); i >= 0 {
-		pj.cur[pjRecent] = i
-	} else {
-		pj.cur[pjRecent] = moveRow(pj.cur[pjRecent], 0, len(l))
-		if len(l) > 0 {
-			pj.sel = l[pj.cur[pjRecent]].Path
-		} else {
-			pj.sel = ""
-		}
+	paths := make([]string, len(l))
+	for i, e := range l {
+		paths[i] = e.Path
 	}
+	c := cursor[string]{row: pj.cur[pjRecent], key: pj.sel}
+	c.restore(paths)
+	pj.cur[pjRecent], pj.sel = c.row, c.key
 	if e, ok := m.pjListed(pj.here); ok {
 		pj.hereArchived = e.Archived
 	} else if pj.listDone && !slices.ContainsFunc(pj.listProbs, func(p contract.Problem) bool { return p.Severity == contract.SeverityError }) {
@@ -321,22 +318,8 @@ func (m *Model) loadProjList() tea.Cmd {
 			pj.canon[e.Path] = m.absDir(e.Path)
 		}
 		m.pjRestore()
-		return m.replay() // keys that waited for the list (pjWait)
+		return nil // keys that waited for the list (pjWaits) replay (readMsg)
 	})
-}
-
-// pjWait holds keys and clicks aimed at Projects' list while it has not
-// loaded: a cursor move or a verb must act on the rows the user will see,
-// never on the session's project alone before the others arrive.
-func (m *Model) pjWait(msg tea.Msg) bool {
-	if m.o.Deps.Projects == nil || m.pj.listDone || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone {
-		return false
-	}
-	switch msg.(type) {
-	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg:
-		return true
-	}
-	return false
 }
 
 func (m *Model) loadProjShow(path string) tea.Cmd {

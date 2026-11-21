@@ -252,14 +252,14 @@ func TestRules_CasesAndRuns(t *testing.T) {
 
 	// e edits the case under the cursor (by its name).
 	h.press(">", "k")
-	require.Equal(t, "no lines", h.m.rw.caseSel)
+	require.Equal(t, "no lines", h.m.rw.caseCur.key)
 	h.press("e", "ctrl+u")
 	h.typ(`{"lines": [], "total": {"amount": 1, "currency": "EUR"}}`)
 	h.press("enter", "enter", "enter")
 	require.Nil(t, h.m.form)
 	assert.Equal(t, `domainforge rule case edit R-002 'no lines' --payload '{"lines": [], "total": {"amount": 1, "currency": "EUR"}}'`, h.lastLog())
 	assert.Contains(t, h.read(orderFile), "currency: EUR")
-	assert.Equal(t, "no lines", h.m.rw.caseSel, "the cursor stays on the case")
+	assert.Equal(t, "no lines", h.m.rw.caseCur.key, "the cursor stays on the case")
 	assert.NotContains(t, h.frame(), "2/3 pass", "the run was for another version")
 
 	h.press("t")
@@ -338,8 +338,8 @@ func TestRules_ScaffoldAccept(t *testing.T) {
 	assert.Contains(t, y, "name: 'invalid: lines[0].quantity is below its min 1'")
 	assert.Nil(t, h.m.scaffoldShown(), "the proposal is spent")
 	assert.Empty(t, h.m.snap.problems, "both cases hold")
-	assert.Equal(t, 2, h.m.rw.caseRow, "the cursor is on the first new case")
-	assert.Equal(t, "valid sample", h.m.rw.caseSel)
+	assert.Equal(t, 2, h.m.rw.caseCur.row, "the cursor is on the first new case")
+	assert.Equal(t, "valid sample", h.m.rw.caseCur.key)
 
 	// u undoes both at once.
 	h.press("u")
@@ -422,7 +422,7 @@ func TestRules_UnlinkDangling(t *testing.T) {
 	h.press("enter", "]", "]", "]")
 	require.Equal(t, rtLinks, h.m.rw.tab)
 	h.press("j")
-	require.Equal(t, "REQ-077", h.m.rw.linkSel)
+	require.Equal(t, "REQ-077", h.m.rw.linkCur.key)
 	assert.Contains(t, h.frame(), "✖ no such requirement")
 	h.press("d")
 	require.NotNil(t, h.m.confirm)
@@ -443,7 +443,7 @@ func TestRules_UnlinkTypeAheadIsDropped(t *testing.T) {
 	h.press("R")
 	toRules(h, "R-001")
 	h.press("enter", "]", "]", "]")
-	require.Equal(t, "REQ-001", h.m.rw.linkSel)
+	require.Equal(t, "REQ-001", h.m.rw.linkCur.key)
 
 	h.press("d", "d", "d")
 	require.NotNil(t, h.m.confirm, "one confirm")
@@ -501,7 +501,7 @@ func TestRules_FieldConstraintOpensDomainFields(t *testing.T) {
 	h.press("o")
 	require.Equal(t, wsDomain, h.m.ws)
 	assert.Equal(t, "Rules", h.m.curTabName())
-	assert.Equal(t, "r:R-002", h.m.ruleSel)
+	assert.Equal(t, "r:R-002", h.m.ruleCur.key)
 	h.press("esc")
 	require.Equal(t, wsRules, h.m.ws)
 	h.press("g", "d")
@@ -579,7 +579,7 @@ func TestRules_UnnamedCaseRemovalRefusesAStaleView(t *testing.T) {
 	h.typ(`{"lines": []}`)
 	h.press("enter", "enter", "enter")
 	h.press(">", "k")
-	require.Equal(t, 2, h.m.rw.caseRow)
+	require.Equal(t, 2, h.m.rw.caseCur.row)
 	h.press("d")
 	require.NotNil(t, h.m.confirm)
 	assert.Contains(t, h.m.confirm.title, "case 3 of R-002 (")
@@ -755,7 +755,7 @@ func TestRules_UnnamedCaseNumberCollision(t *testing.T) {
 	// The unnamed case is the second: its number is 2, no collision. Move
 	// it to be the third by hand order: the file lists '3', unnamed, mixed.
 	h.press("j")
-	require.Equal(t, 1, h.m.rw.caseRow)
+	require.Equal(t, 1, h.m.rw.caseCur.row)
 	h.press("e")
 	require.NotNil(t, h.m.form, "case 2 is free to name by its number")
 	h.press("esc")
@@ -770,7 +770,7 @@ func TestRules_UnnamedCaseNumberCollision(t *testing.T) {
 	r = h.m.rwRule()
 	require.Equal(t, "", r.rule.Tests[2].Name)
 	h.press("j") // from case 2, where the cursor stayed
-	require.Equal(t, 2, h.m.rw.caseRow)
+	require.Equal(t, 2, h.m.rw.caseCur.row)
 	before := len(h.m.log)
 	for _, k := range []string{"e", "d"} {
 		h.press(k)
@@ -881,7 +881,7 @@ func TestRules_DomainTestToastAndFailures(t *testing.T) {
 	}
 	require.True(t, h.m.inTab("Rules"))
 	h.press("<", "j")
-	require.Equal(t, "r:R-002", h.m.ruleSel)
+	require.Equal(t, "r:R-002", h.m.ruleCur.key)
 	h.press("t")
 	assert.Equal(t, "domainforge rule report --rule R-002", h.lastLog())
 	assert.Contains(t, h.m.toast, "Ran R-002: 1 passed, 1 failed (o opens it in Rules)")
@@ -1023,8 +1023,8 @@ func TestRules_SmallThings(t *testing.T) {
 	toRules(h, "Ordering.OrderLine.quantity")
 	var dimmed []string
 	for _, k := range h.m.hints() {
-		if strings.HasPrefix(k[0], dimKey) {
-			dimmed = append(dimmed, k[1])
+		if strings.HasPrefix(k.key, dimKey) {
+			dimmed = append(dimmed, k.label)
 		}
 	}
 	assert.Equal(t, []string{"edit", "test", "scaffold", "delete"}, dimmed)
@@ -1058,7 +1058,7 @@ func TestRules_HeldKeysAreVerbsOnlyWhereTheyLand(t *testing.T) {
 		h.press("R")
 		toRules(h, "R-001")
 		h.press("enter", "]", "]", "]")
-		require.Equal(t, "REQ-001", h.m.rw.linkSel)
+		require.Equal(t, "REQ-001", h.m.rw.linkCur.key)
 		h.press("d", "tab")
 		h.hold()
 		h.press("enter") // the unlink is in flight

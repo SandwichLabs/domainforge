@@ -10,7 +10,7 @@
 │  ↯ OrderCancelled                   EV ││        Every line is priced in the order's currency.                       │
 │  ↯ OrderDelivered                   EV ││  + add a rule (n)                                                          │
 │  ● OrderLine                     ⇄   E ││                                                                            │
-│  ↯ OrderPlaced                      EV ││ n add · c add test case · t run tests · d remove · y copy id               │
+│  ↯ OrderPlaced                      EV ││ n add · c add test case · t run tests · d delete · y copy id               │
 │  ↯ OrderRefunded                    EV ││                                                                            │
 │  ↯ OrderShipped                     EV ││                                                                            │
 │▸ ◆ Order                         ⇄  AR ││                                                                            │
@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n add rule  c test case  t run tests  d remove  o in Rules  j/k select  [ ] tabs  esc back  u undo    ? help 
+  NORMAL   n add rule  c test case  t run tests  d delete  o in Rules  j/k select  [ ] tabs  esc back  u undo    ? help 

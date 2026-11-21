@@ -62,17 +62,14 @@ const (
 // rulesWS is the Rules workspace's state, a value on Model.
 type rulesWS struct {
 	focus, last int
-	cur         [numRulePanels]int
+	cur         [numRulePanels]cursor[selection]
 	filter      [numRulePanels]string // / narrows [1] and [2]
-	sel         [numRulePanels]selection
 	tab         int
 	scroll      int
 	// The Tests tab's cursor (a case index; the add row is len), anchored
 	// by the case's name when it has one; the Links tab's, by REQ ID.
-	caseRow int
-	caseSel string
-	linkRow int
-	linkSel string
+	caseCur cursor[string]
+	linkCur cursor[string]
 	out     locateState // the Output tab's gen locate of the rule
 	scaf    scaffoldRun
 	// scafFull shows the proposal's samples in full (v), not one line each.
@@ -129,7 +126,7 @@ func (m *Model) rwRules() []ruleEntry {
 // rwRule is what the verbs act on: the entry under [2]'s cursor.
 func (m *Model) rwRule() *ruleEntry {
 	rs := m.rwRules()
-	if i := m.rw.cur[rRules]; i >= 0 && i < len(rs) {
+	if i := m.rw.cur[rRules].row; i >= 0 && i < len(rs) {
 		e := rs[i]
 		return &e
 	}
@@ -208,14 +205,14 @@ func (m *Model) rulesFilterKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 		rw.filter[p] += k.Text
 	}
-	rw.cur[p] = 0
+	rw.cur[p].row = 0
 	if p == rSets {
-		rw.cur[rRules] = 0
+		rw.cur[rRules].row = 0
 	}
-	was := rw.sel[rRules]
+	was := rw.cur[rRules].key
 	m.syncRules()
-	if rw.sel[rRules] != was {
-		rw.caseRow, rw.linkRow, rw.scroll = 0, 0, 0
+	if rw.cur[rRules].key != was {
+		rw.caseCur.row, rw.linkCur.row, rw.scroll = 0, 0, 0
 		m.syncRuleTabs()
 	}
 	return nil
@@ -226,12 +223,7 @@ func (m *Model) rulesFilterKey(k tea.KeyPressMsg) tea.Cmd {
 func (m *Model) syncRules() {
 	rw := &m.rw
 	for p := range numRulePanels {
-		xs := m.rwItems(p)
-		rw.cur[p] = moveRow(rw.cur[p], 0, len(xs))
-		rw.sel[p] = selection{}
-		if len(xs) > 0 {
-			rw.sel[p] = xs[rw.cur[p]]
-		}
+		rw.cur[p].sync(m.rwItems(p))
 	}
 	m.syncRuleTabs()
 }
@@ -241,48 +233,37 @@ func (m *Model) syncRules() {
 func (m *Model) restoreRules() {
 	rw := &m.rw
 	for p := range numRulePanels {
-		if i := find(m.rwItems(p), rw.sel[p]); i >= 0 {
-			rw.cur[p] = i
-		}
-		xs := m.rwItems(p)
-		rw.cur[p] = moveRow(rw.cur[p], 0, len(xs))
-		if len(xs) > 0 {
-			rw.sel[p] = xs[rw.cur[p]]
-		}
-	}
-	if r := m.rwRule(); r != nil && r.kind == rkRule {
-		if i := slices.IndexFunc(r.rule.Tests, func(t *model.DocRuleTest) bool { return t.Name != "" && t.Name == rw.caseSel }); i >= 0 {
-			rw.caseRow = i
-		}
-		if i := slices.Index(r.rule.Requirements, rw.linkSel); i >= 0 {
-			rw.linkRow = i
-		}
+		// [2]'s items are [1]'s set's; a filter may empty a list for a while.
+		rw.cur[p].reanchor(m.rwItems(p))
 	}
 	// [3]'s cursor is followed only when it moves or [3] is focused, not
 	// on a reload: [2] stays where the write put it (a fixed problem is
 	// gone, and [3]'s cursor slides onto another rule's).
-	m.syncRuleTabs()
+	cases, links := m.ruleTabKeys()
+	rw.caseCur.restore(cases)
+	rw.linkCur.restore(links)
 }
 
 // syncRuleTabs clamps the Tests and Links cursors to the rule's cases and
 // links and records what they are on.
 func (m *Model) syncRuleTabs() {
-	rw := &m.rw
+	cases, links := m.ruleTabKeys()
+	m.rw.caseCur.sync(cases)
+	m.rw.linkCur.sync(links)
+}
+
+// ruleTabKeys are the Tests tab's rows (each case by its name, "" when it
+// has none, so an unnamed case is never found again by name; then the add
+// row, "") and the Links tab's (each requirement), for the rule under [2].
+func (m *Model) ruleTabKeys() (cases, links []string) {
 	r := m.rwRule()
-	nCases, nLinks := 0, 0
-	if r != nil && r.kind == rkRule {
-		nCases, nLinks = len(r.rule.Tests), len(r.rule.Requirements)
+	if r == nil || r.kind != rkRule {
+		return []string{""}, nil
 	}
-	rw.caseRow = moveRow(rw.caseRow, 0, nCases+1) // the add row is nCases
-	rw.caseSel = ""
-	if rw.caseRow < nCases {
-		rw.caseSel = r.rule.Tests[rw.caseRow].Name
+	for _, t := range r.rule.Tests {
+		cases = append(cases, t.Name)
 	}
-	rw.linkRow = moveRow(rw.linkRow, 0, nLinks)
-	rw.linkSel = ""
-	if rw.linkRow < nLinks {
-		rw.linkSel = r.rule.Requirements[rw.linkRow]
-	}
+	return append(cases, ""), r.rule.Requirements
 }
 
 // rwFocus focuses a panel (or the main pane).
@@ -310,18 +291,18 @@ func (m *Model) rwMove(d int) {
 	if n == 0 {
 		return
 	}
-	was := rw.sel[rRules]
-	rw.cur[p] = moveRow(rw.cur[p], d, n)
+	was := rw.cur[rRules].key
+	rw.cur[p].row = moveRow(rw.cur[p].row, d, n)
 	switch p {
 	case rSets:
-		rw.cur[rRules] = 0
+		rw.cur[rRules].row = 0
 	case rProblems:
 		m.syncRules()
 		m.rwFollowProblem()
 	}
 	m.syncRules()
-	if rw.sel[rRules] != was {
-		rw.caseRow, rw.linkRow, rw.scroll = 0, 0, 0
+	if rw.cur[rRules].key != was {
+		rw.caseCur.row, rw.linkCur.row, rw.scroll = 0, 0, 0
 		m.syncRuleTabs()
 	}
 }
@@ -332,7 +313,7 @@ func (m *Model) rwMainMove(d int) {
 	switch rw.tab {
 	case rtTests:
 		if r := m.rwRule(); r != nil && r.kind == rkRule {
-			rw.caseRow = moveRow(rw.caseRow, d, len(r.rule.Tests)+1)
+			rw.caseCur.row = moveRow(rw.caseCur.row, d, len(r.rule.Tests)+1)
 		}
 		m.syncRuleTabs()
 	case rtOutput:
@@ -343,7 +324,7 @@ func (m *Model) rwMainMove(d int) {
 		rw.out.row = moveRow(rw.out.row, d, n)
 	case rtLinks:
 		if r := m.rwRule(); r != nil && r.kind == rkRule {
-			rw.linkRow = moveRow(rw.linkRow, d, len(r.rule.Requirements))
+			rw.linkCur.row = moveRow(rw.linkCur.row, d, len(r.rule.Requirements))
 		}
 		m.syncRuleTabs()
 	default:
@@ -356,7 +337,7 @@ func (m *Model) rwMainMove(d int) {
 // it.
 func (m *Model) rwFollowProblem() {
 	ps := m.rwProblems()
-	i := m.rw.cur[rProblems]
+	i := m.rw.cur[rProblems].row
 	if i >= len(ps) {
 		return
 	}
@@ -406,19 +387,19 @@ func (m *Model) rwSelectProblem(p contract.Problem) bool {
 func (m *Model) rwSelectEntry(e ruleEntry) {
 	rw := &m.rw
 	if s := m.rwSet(); s == nil || s.c != e.c || (s.o != nil && s.o != e.o) {
-		rw.sel[rSets] = setEntry{e.c, e.o}.sel()
-		if i := find(m.rwItems(rSets), rw.sel[rSets]); i >= 0 {
-			rw.cur[rSets] = i
+		rw.cur[rSets].key = setEntry{e.c, e.o}.sel()
+		if i := find(m.rwItems(rSets), rw.cur[rSets].key); i >= 0 {
+			rw.cur[rSets].row = i
 		}
 	}
-	rw.sel[rRules] = e.sel()
-	if i := find(m.rwItems(rRules), rw.sel[rRules]); i >= 0 {
-		rw.cur[rRules] = i
+	rw.cur[rRules].key = e.sel()
+	if i := find(m.rwItems(rRules), rw.cur[rRules].key); i >= 0 {
+		rw.cur[rRules].row = i
 	}
 	for p := range rProblems {
 		xs := m.rwItems(p)
-		if rw.cur[p] < len(xs) {
-			rw.sel[p] = xs[rw.cur[p]]
+		if rw.cur[p].row < len(xs) {
+			rw.cur[p].key = xs[rw.cur[p].row]
 		}
 	}
 	m.syncRuleTabs()
@@ -429,13 +410,13 @@ func (m *Model) rwSelectEntry(e ruleEntry) {
 // context, or its object), else takes its object's.
 func (m *Model) rwSelectRule() ruleSelect {
 	return func(m *Model, id, obj string) {
-		m.rw.sel[rRules] = selection{name: id}
+		m.rw.cur[rRules].key = selection{name: id}
 		c, o := m.objectNamed(obj)
 		if o == nil {
 			return
 		}
 		if s := m.rwSet(); s == nil || s.c != c || (s.o != nil && s.o != o) {
-			m.rw.sel[rSets] = setEntry{c, o}.sel()
+			m.rw.cur[rSets].key = setEntry{c, o}.sel()
 		}
 	}
 }
@@ -445,7 +426,7 @@ func (m *Model) rwSelectGuard(e ruleEntry) lcSelect {
 	t := e.machine()
 	return lcSelect{
 		state:      func(*Model, string) {},
-		transition: func(m *Model, k string) { m.rw.sel[rRules] = selection{name: t.ref() + "/" + k} },
+		transition: func(m *Model, k string) { m.rw.cur[rRules].key = selection{name: t.ref() + "/" + k} },
 	}
 }
 
@@ -570,21 +551,21 @@ func (m *Model) rulesMainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		case "n":
 			return m.caseForm(r.rule.ID, objRef(r.c, r.o), nil, -1, m.rwSelectRule()), true
 		case "e", "enter":
-			if rw.caseRow >= len(tests) {
+			if rw.caseCur.row >= len(tests) {
 				return m.caseForm(r.rule.ID, objRef(r.c, r.o), nil, -1, m.rwSelectRule()), true
 			}
-			if _, why, ok := caseRefOf(tests, rw.caseRow); !ok {
+			if _, why, ok := caseRefOf(tests, rw.caseCur.row); !ok {
 				return m.say(why), true
 			}
-			return m.caseForm(r.rule.ID, objRef(r.c, r.o), tests[rw.caseRow], rw.caseRow, m.rwSelectRule()), true
+			return m.caseForm(r.rule.ID, objRef(r.c, r.o), tests[rw.caseCur.row], rw.caseCur.row, m.rwSelectRule()), true
 		case "d":
-			if rw.caseRow >= len(tests) {
-				return m.say("Select a case: d removes it"), true
+			if rw.caseCur.row >= len(tests) {
+				return m.say("Select a case: d deletes it"), true
 			}
-			if _, why, ok := caseRefOf(tests, rw.caseRow); !ok {
+			if _, why, ok := caseRefOf(tests, rw.caseCur.row); !ok {
 				return m.say(why), true
 			}
-			return m.removeCase(r.rule.ID, tests[rw.caseRow], rw.caseRow), true
+			return m.removeCase(r.rule.ID, tests[rw.caseCur.row], rw.caseCur.row), true
 		}
 	case rtOutput:
 		if s == "enter" {
@@ -692,11 +673,11 @@ func (m *Model) rwScaffold() tea.Cmd {
 			if len(sc.err) == 0 {
 				sc.err = []contract.Problem{{Code: "internal", Severity: contract.SeverityError, Message: err.Error()}}
 			}
-			return m.replay()
+			return nil
 		}
 		out := res.Data
 		sc.out = &out
-		return m.replay() // a, held while the proposal was on its way
+		return nil // a, held while the proposal was on its way, replays (readMsg)
 	})
 }
 
@@ -737,7 +718,7 @@ func (m *Model) rwAccept() tea.Cmd {
 	case sc == nil:
 		return m.say("S proposes test cases first; a accepts them")
 	case sc.busy:
-		return nil // waits (rwWait); not reached
+		return nil // waits (rwWaits); not reached
 	case sc.out == nil:
 		why := "the proposal did not run"
 		if len(sc.err) > 0 {
@@ -830,7 +811,7 @@ func (m *Model) addCases(id string, adds []string) tea.Cmd {
 			m.rw.scaf = scaffoldRun{}
 			return m.edited("Added "+plainCount(len(adds), "scaffolded case")+" to "+id, func(m *Model) {
 				if first >= 0 {
-					m.rw.caseRow, m.rw.caseSel = first, ""
+					m.rw.caseCur.row, m.rw.caseCur.key = first, ""
 				}
 			})(m, out)
 		},
@@ -862,7 +843,7 @@ func (m *Model) rwLink() tea.Cmd {
 		submit: func(m *Model, v []string) tea.Cmd {
 			req, _, _ := strings.Cut(v[0], " ")
 			return runOp(m, core.RuleLink(), core.RuleLinkIn{Rule: id, ID: req}, opSpec[core.EditOut]{
-				then: m.edited("Linked "+id+" to "+req, func(m *Model) { m.rw.linkSel = req }),
+				then: m.edited("Linked "+id+" to "+req, func(m *Model) { m.rw.linkCur.key = req }),
 				fail: formFail,
 			})
 		}}
@@ -874,10 +855,10 @@ func (m *Model) rwLink() tea.Cmd {
 // captured now: a confirm never acts on another row.
 func (m *Model) rwUnlink() tea.Cmd {
 	r := m.rwRule()
-	if r == nil || r.kind != rkRule || m.rw.linkRow >= len(r.rule.Requirements) {
-		return m.say("Select a link: d removes it")
+	if r == nil || r.kind != rkRule || m.rw.linkCur.row >= len(r.rule.Requirements) {
+		return m.say("Select a link: d unlinks it")
 	}
-	id, req := r.rule.ID, r.rule.Requirements[m.rw.linkRow]
+	id, req := r.rule.ID, r.rule.Requirements[m.rw.linkCur.row]
 	what := "a requirement that is not in the project (the link dangles)"
 	for _, q := range m.snap.doc.Requirements {
 		if q.ID == req {
@@ -908,10 +889,10 @@ func (m *Model) rwToDomain() tea.Cmd {
 		m.fieldCol = 0
 		return m.detailCmd(m.selKey())
 	case rkGuard:
-		m.lcRow, m.lcSel = 0, "t:"+r.mach.Name+"/"+trKey(r.tr)
+		m.lcCur.row, m.lcCur.key = 0, "t:"+r.mach.Name+"/"+trKey(r.tr)
 		m.tabs[kindObject] = slices.Index(tabsFor[kindObject], "Lifecycle")
 	default:
-		m.ruleRow, m.ruleSel = 0, "r:"+r.rule.ID
+		m.ruleCur.row, m.ruleCur.key = 0, "r:"+r.rule.ID
 		m.tabs[kindObject] = slices.Index(tabsFor[kindObject], "Rules")
 	}
 	m.selectTarget(target{ctx: r.c, obj: r.o})
@@ -932,7 +913,7 @@ func (m *Model) openRules(c *model.DocContext, o *model.DocObject, r *model.DocR
 // about no rule here.
 func (m *Model) rwProblemJump() tea.Cmd {
 	ps := m.rwProblems()
-	i := m.rw.cur[rProblems]
+	i := m.rw.cur[rProblems].row
 	if i >= len(ps) {
 		return m.say("No problem to go to")
 	}
@@ -956,8 +937,8 @@ func (m *Model) rwProblemJump() tea.Cmd {
 func (m *Model) rwQuickFix() tea.Cmd {
 	var p *contract.Problem
 	if m.rw.focus == rProblems {
-		if ps := m.rwProblems(); m.rw.cur[rProblems] < len(ps) {
-			p = &ps[m.rw.cur[rProblems]]
+		if ps := m.rwProblems(); m.rw.cur[rProblems].row < len(ps) {
+			p = &ps[m.rw.cur[rProblems].row]
 		}
 	} else if r := m.rwRule(); r != nil {
 		if ps := m.ruleIdx().entryProblems(*r); len(ps) > 0 {
@@ -1012,14 +993,4 @@ func (m *Model) rwOutput() *core.GenLocateOut {
 		return nil
 	}
 	return m.rw.out.out
-}
-
-// rwWait reports whether a key acts on a scaffold in flight: a waits
-// (and everything behind it) until the proposal lands.
-func (m *Model) rwWait(msg tea.Msg) bool {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok || !m.rw.scaf.busy || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone {
-		return false
-	}
-	return k.String() == "a"
 }

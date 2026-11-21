@@ -19,6 +19,6 @@
 ╭─ [3] In this …─ 5 mapped ╮│                                                  │
 │  schema:Monetar… ⇄ Money ││ placedAt · → schema:orderDate (Date | DateTime)… │
 │  schema:Order    ⇄ Order ││ 1 of 6 fields mapped · 1 left as custom, which … │
-│  schema:Ord… ⇄ OrderLine ││ space accept · a accept all ≥ 0.6 · x custom · … │
+│  schema:Ord… ⇄ OrderLine ││ space accept · a accept all ≥ 0.6 · . custom · … │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  NORMAL   space accept  a accept all  x custom  ←→ candidate  r relate  ? help 
+  NORMAL   space accept  a accept all  . custom  ←→ candidate  r relate  ? help 

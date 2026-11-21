@@ -400,7 +400,7 @@ func (m *Model) startSearch() tea.Cmd {
 			return nil
 		}
 		cancel()
-		return tea.Batch(m.searchDone(line, key, res, err, l), m.replay())
+		return m.searchDone(line, key, res, err, l)
 	}
 	// A search that embeds the query is bounded, so a slow embeddings
 	// server costs at most searchTimeout.
@@ -426,14 +426,14 @@ func (m *Model) startSearch() tea.Cmd {
 		}
 		if err != nil {
 			cancel()
-			return tea.Batch(m.searchDone(line, key, res, err, l), m.replay())
+			return m.searchDone(line, key, res, err, l)
 		}
 		// Keyword results paint now; the hybrid pass merges into them.
 		m.installResults(line, key, res.Data)
 		m.sch.probs = res.Problems
 		hin := in
 		hin.Why = true
-		return tea.Batch(m.termCmd(m.focusTerm()), readOp(m, bounded(), core.SchemaSearch(), hin, final), m.replay())
+		return tea.Batch(m.termCmd(m.focusTerm()), readOp(m, bounded(), core.SchemaSearch(), hin, final))
 	})
 }
 
@@ -528,13 +528,13 @@ func (m *Model) suggestTypes(key string) tea.Cmd {
 			if hasCode(s.err, core.CodeDBUnavailable) {
 				s.status, s.err = dbMissing, nil
 			}
-			return m.replay()
+			return nil
 		}
 		m.logLine(l, false, "")
 		s.res, s.total, s.mode, s.ran, s.suggested = res.Data.Types, len(res.Data.Types), res.Data.Mode, "", true
 		s.cursor, s.offset = 0, 0
 		m.hitChanged()
-		return tea.Batch(m.termCmd(m.focusTerm()), m.replay())
+		return tea.Batch(m.termCmd(m.focusTerm()))
 	})
 }
 

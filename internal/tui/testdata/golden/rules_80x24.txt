@@ -10,7 +10,7 @@
 │  ↯ OrderDelivered     EV ││        Every line is priced in the order's curr… │
 │  ● OrderLine       ⇄   E ││  + add a rule (n)                                │
 │  ↯ OrderPlaced        EV ││                                                  │
-│  ↯ OrderRefunded      EV ││ n add · c add test case · t run tests · d remove…│
+│  ↯ OrderRefunded      EV ││ n add · c add test case · t run tests · d delete…│
 │  ↯ OrderShipped       EV ││                                                  │
 │▸ ◆ Order           ⇄  AR ││                                                  │
 │  ↯ PaymentReceived    EV ││                                                  │
@@ -21,4 +21,4 @@
 ╭─ [4] Requirements ── 1/2 ╮│                                                  │
 │▸ REQ-001 Place an ord… ~ ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  NORMAL   n add rule  c test case  t run tests  d remove  o in Rules    ? help 
+  NORMAL   n add rule  c test case  t run tests  d delete  o in Rules    ? help 

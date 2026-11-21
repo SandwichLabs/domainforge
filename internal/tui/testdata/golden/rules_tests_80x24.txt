@@ -21,4 +21,4 @@
 │▸ ✖ R-003 rule R-╭───────────────────────────────────────────────────────────╮│
 │  ✖ R-002 rule R-│ Ran R-002: 1 passed, 1 failed (its Tests tab shows which) ││
 ╰─────────────────╰───────────────────────────────────────────────────────────╯╯
-  NORMAL   n add case  e edit case  d remove case  t run  S scaffold     ? help 
+  NORMAL   n add case  e edit case  d delete case  t run  S scaffold     ? help 

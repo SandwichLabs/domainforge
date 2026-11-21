@@ -20,13 +20,10 @@ func (m *Model) footer(w int) string {
 	line := chip
 	used := 0
 	for _, h := range m.hints() {
-		if m.readOnly() && m.ws != wsProjects && editHints[h[0]] {
-			h[0] = dimKey + h[0] // archived: the edit keys explain on press
-		}
-		item := "  " + st.key.Render(h[0]) + " " + st.muted.Render(h[1])
-		if k, ok := strings.CutPrefix(h[0], dimKey); ok {
-			// A key that does nothing for what is selected: shown, dimmed.
-			item = "  " + st.border.Render(k+" "+h[1])
+		item := "  " + st.key.Render(h.key) + " " + st.muted.Render(h.label)
+		if m.dimmed(h) {
+			// A key that does nothing here: shown, dimmed.
+			item = "  " + st.border.Render(strings.TrimPrefix(h.key, dimKey)+" "+h.label)
 		}
 		if used+width(item) > avail {
 			break
@@ -37,32 +34,43 @@ func (m *Model) footer(w int) string {
 	return " " + spread(line, help, w-1, "")
 }
 
-// editHints are the footer's keys that change the project: dimmed while
-// it is archived (read-only).
-var editHints = map[string]bool{"n": true, "e": true, "E": true, "d": true, "r": true, "m": true, "L": true, ".": true,
-	"space": true, "u": true, "w": true, "c": true, "a": true, "I": true, "T": true, "S": true, "x": true}
+// hint is one of the footer's keys: the key, what it does, and whether it
+// changes the project (a write through runOp, $EDITOR or the commit), so
+// an archived project dims exactly those.
+type hint struct {
+	key, label string
+	write      bool
+}
+
+// dimmed reports whether the footer draws h dimmed: its key does nothing
+// for what is selected (dimKey), or it writes and the project is archived
+// (read-only: the key explains on press). Projects' keys act on the
+// project they name, not the open one, so archiving dims none of them.
+func (m *Model) dimmed(h hint) bool {
+	return strings.HasPrefix(h.key, dimKey) || (h.write && m.readOnly() && m.ws != wsProjects)
+}
 
 // dimKey marks a hint's key as not applying to the selection (a field
 // constraint in Rules is read-only): the footer draws it dimmed.
 const dimKey = "\x00"
 
 // hints are the footer's keys for what has focus.
-func (m *Model) hints() [][2]string {
+func (m *Model) hints() []hint {
 	switch {
 	case m.confirm != nil:
-		return [][2]string{{"tab", "switch"}, {"enter", "choose"}, {"esc", "cancel"}}
+		return []hint{{key: "tab", label: "switch"}, {key: "enter", label: "choose"}, {key: "esc", label: "cancel"}}
 	case m.pal != nil:
-		return [][2]string{{"type", "search"}, {"enter", "run or go"}, {"tab", "preview"}, {m.g.updown, "move"}, {"esc", "close"}}
+		return []hint{{key: "type", label: "search"}, {key: "enter", label: "run or go"}, {key: "tab", label: "preview"}, {key: m.g.updown, label: "move"}, {key: "esc", label: "close"}}
 	case m.form != nil:
-		return [][2]string{{"enter", "commit"}, {"tab", "next"}, {"esc", "cancel"}}
+		return []hint{{key: "enter", label: "commit"}, {key: "tab", label: "next"}, {key: "esc", label: "cancel"}}
 	case m.sch.editingInput(m.ws) != nil && m.sch.editing:
-		return [][2]string{{"type", "query"}, {"enter", "run"}, {m.g.updown, "results"}, {"esc", "done"}, {"k: s: type: prop: sub:", "narrow"}}
+		return []hint{{key: "type", label: "query"}, {key: "enter", label: "run"}, {key: m.g.updown, label: "results"}, {key: "esc", label: "done"}, {key: "k: s: type: prop: sub:", label: "narrow"}}
 	case m.filtering, m.sch.editingInput(m.ws) != nil:
-		return [][2]string{{"type", "filter"}, {"enter", "keep"}, {"esc", "clear"}}
+		return []hint{{key: "type", label: "filter"}, {key: "enter", label: "keep"}, {key: "esc", label: "clear"}}
 	case m.overlay == overlayProblems:
-		return [][2]string{{"j/k", "select"}, {"enter", "go to source"}, {".", "quick fix"}, {"f", "filter: " + probFilters[m.probF].name}, {"esc", "close"}}
+		return []hint{{key: "j/k", label: "select"}, {key: "enter", label: "go to source"}, {key: ".", label: "quick fix", write: true}, {key: "f", label: "filter: " + probFilters[m.probF].name}, {key: "esc", label: "close"}}
 	case m.overlay != overlayNone:
-		return [][2]string{{"j/k", "scroll"}, {"esc", "close"}}
+		return []hint{{key: "j/k", label: "scroll"}, {key: "pgup/pgdn", label: "page"}, {key: "home/end", label: "top/bottom"}, {key: "esc", label: "close"}}
 	}
 	switch m.ws {
 	case wsSchema:
@@ -83,54 +91,54 @@ func (m *Model) hints() [][2]string {
 		return m.projectsHints()
 	case wsDomain:
 		if m.snap.state == stateError {
-			return [][2]string{{"E", "open in $EDITOR"}, {"R", "reload"}, {"q", "quit"}}
+			return []hint{{key: "E", label: "open in $EDITOR", write: true}, {key: "R", label: "reload"}, {key: "q", label: "quit"}}
 		}
 		if m.snap.state != stateReady {
 			break
 		}
 		if m.inFields() && m.backWS >= 0 {
-			return [][2]string{{"esc", "back to " + workspaceNames[m.backWS]}, {"n", "add field"}, {"e", "edit cell"}, {"r", "rename"}}
+			return []hint{{key: "esc", label: "back to " + workspaceNames[m.backWS]}, {key: "n", label: "add field", write: true}, {key: "e", label: "edit cell", write: true}, {key: "r", label: "rename", write: true}}
 		}
 		if m.inFields() {
-			return [][2]string{{"n", "add field"}, {"e", "edit cell"}, {"tab", "next cell"}, {"space", "toggle req"},
-				{".", "mark custom"}, {"d", "delete"}, {"r", "rename"}, {"E", "description"}, {"esc", "back"}}
+			return []hint{{key: "n", label: "add field", write: true}, {key: "e", label: "edit cell", write: true}, {key: "tab", label: "next cell"}, {key: "space", label: "toggle req", write: true},
+				{key: ".", label: "mark custom", write: true}, {key: "d", label: "delete", write: true}, {key: "r", label: "rename", write: true}, {key: "E", label: "description", write: true}, {key: "esc", label: "back"}}
 		}
 		back := "back"
 		if m.backWS >= 0 {
 			back = "back to " + workspaceNames[m.backWS]
 		}
 		if m.focus == focusMain {
-			return append(m.mainTabHints(), [2]string{"esc", back}, [2]string{"u", "undo"}, [2]string{":", "palette"})
+			return append(m.mainTabHints(), hint{key: "esc", label: back}, hint{key: "u", label: "undo", write: true}, hint{key: ":", label: "palette"})
 		}
 		if m.backWS >= 0 {
-			return [][2]string{{"esc", back}, {"enter", "open"}, {"j/k", "move"}, {":", "palette"}}
+			return []hint{{key: "esc", label: back}, {key: "enter", label: "open"}, {key: "j/k", label: "move"}, {key: ":", label: "palette"}}
 		}
-		h := [][2]string{{"n", "new"}, {"e", "edit"}, {"d", "delete"}, {"r", "rename"}}
+		h := []hint{{key: "n", label: "new", write: true}, {key: "e", label: "edit", write: true}, {key: "d", label: "delete", write: true}, {key: "r", label: "rename", write: true}}
 		if m.focus == pObjects {
-			h = append(h, [2]string{"s", "find schema type"})
+			h = append(h, hint{key: "s", label: "find schema type"})
 		}
-		h = append(h, [2]string{"enter", "open"}, [2]string{"/", "filter"})
+		h = append(h, hint{key: "enter", label: "open"}, hint{key: "/", label: "filter"})
 		if m.focus == pObjects {
-			h = append(h, [2]string{"m", "move"}, [2]string{"L", "link req"})
+			h = append(h, hint{key: "m", label: "move", write: true}, hint{key: "L", label: "link req", write: true})
 		}
-		return append(h, [2]string{"E", "$EDITOR"}, [2]string{"y", "copy ref"}, [2]string{"g", "go-to"}, [2]string{"@", "log"}, [2]string{"!", "problems"})
+		return append(h, hint{key: "E", label: "$EDITOR", write: true}, hint{key: "y", label: "copy ref"}, hint{key: "g", label: "go-to"}, hint{key: "@", label: "log"}, hint{key: "!", label: "problems"})
 	}
-	return [][2]string{{"{ }", "workspace"}, {"g", "go-to"}, {"q", "quit"}}
+	return []hint{{key: "{ }", label: "workspace"}, {key: "g", label: "go-to"}, {key: "q", label: "quit"}}
 }
 
 // mainTabHints are the keys of Domain's main-pane tab.
-func (m *Model) mainTabHints() [][2]string {
+func (m *Model) mainTabHints() []hint {
 	switch m.curTabName() {
 	case "Source":
-		return [][2]string{{"[ ]", "tabs"}, {"j/k", "scroll"}, {"E", "$EDITOR"}}
+		return []hint{{key: "[ ]", label: "tabs"}, {key: "j/k", label: "scroll"}, {key: "E", label: "$EDITOR", write: true}}
 	case "Trace":
-		return [][2]string{{"[ ]", "tabs"}, {"j/k", "select"}, {"enter", "open in Generate"}}
+		return []hint{{key: "[ ]", label: "tabs"}, {key: "j/k", label: "select"}, {key: "enter", label: "open in Generate"}}
 	case "Lifecycle":
-		return [][2]string{{"n", "add"}, {"enter", "transition"}, {"c", "guard"}, {"I/T", "initial/terminal"}, {"d", "remove"}, {"f", "in Flows"}, {"j/k", "select"}, {"[ ]", "tabs"}}
+		return []hint{{key: "n", label: "add", write: true}, {key: "enter", label: "transition", write: true}, {key: "c", label: "guard", write: true}, {key: "I/T", label: "initial/terminal", write: true}, {key: "d", label: "delete", write: true}, {key: "f", label: "in Flows"}, {key: "j/k", label: "select"}, {key: "[ ]", label: "tabs"}}
 	case "Rules":
-		return [][2]string{{"n", "add rule"}, {"c", "test case"}, {"t", "run tests"}, {"d", "remove"}, {"o", "in Rules"}, {"j/k", "select"}, {"[ ]", "tabs"}}
+		return []hint{{key: "n", label: "add rule", write: true}, {key: "c", label: "test case", write: true}, {key: "t", label: "run tests"}, {key: "d", label: "delete", write: true}, {key: "o", label: "in Rules"}, {key: "j/k", label: "select"}, {key: "[ ]", label: "tabs"}}
 	}
-	return [][2]string{{"[ ]", "tabs"}, {"j/k", "scroll"}}
+	return []hint{{key: "[ ]", label: "tabs"}, {key: "j/k", label: "scroll"}}
 }
 
 // logBox shows the last commands, wrapped (never cut) to the box.
@@ -212,7 +220,23 @@ func (m *Model) centered(lines []string, w, h int, title string, rows []string) 
 	return overlay(lines, box, (w-bw)/2, (h-bh)/2)
 }
 
+// helpLines is the help overlay's text.
 func (m *Model) helpLines() []string {
+	lines, _ := m.helpDoc()
+	return lines
+}
+
+// helpAt is the help overlay's first line for workspace ws: its section,
+// where ? opens it (Everywhere's for none).
+func (m *Model) helpAt(ws int) int {
+	_, at := m.helpDoc()
+	return at[ws]
+}
+
+// helpDoc is the help overlay's text and where each workspace's section
+// starts in it.
+func (m *Model) helpDoc() ([]string, [wsGenerate + 1]int) {
+	var at [wsGenerate + 1]int
 	st := m.st
 	section := func(title string, bs []key.Binding, note string) []string {
 		out := []string{" " + st.bold.Render(title)}
@@ -223,7 +247,9 @@ func (m *Model) helpLines() []string {
 		return append(out, "")
 	}
 	lines := section("Everywhere", m.keys.globalHelp(), "")
+	at[wsProjects] = len(lines)
 	lines = append(lines, m.projectsHelp()...)
+	at[wsDomain] = len(lines)
 	lines = append(lines, section("Domain", m.keys.domainHelp(), "")...)
 	lines = append(lines, " "+st.bold.Render("Fields table")+st.muted.Render("  (enter on an object, Fields tab)"),
 		"   "+st.text.Render("n adds a row, e or enter edits a cell, tab moves between cells, space toggles Req,"),
@@ -234,20 +260,23 @@ func (m *Model) helpLines() []string {
 		"   "+st.text.Render("that state, else the initial one; To is empty until chosen. on picks an event of the"),
 		"   "+st.text.Render("context (recent first); a new one needs its + create new row, then it becomes an"),
 		"   "+st.text.Render("event object. c edits a transition's guard (type-checked as you type), I/T mark a state"),
-		"   "+st.text.Render("initial/terminal, d removes, y copies the reference"), "",
+		"   "+st.text.Render("initial/terminal, d deletes, y copies the reference"), "",
 		" "+st.bold.Render("Rules tab")+st.muted.Render("  (the tab after Lifecycle; o opens the rule in the Rules workspace)"),
 		"   "+st.text.Render("n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,"),
-		"   "+st.text.Render("d removes, y copies its ID"), "")
+		"   "+st.text.Render("d deletes, y copies its ID"), "")
+	at[wsFlows] = len(lines)
 	lines = append(lines, m.flowsHelp()...)
+	at[wsRules] = len(lines)
 	lines = append(lines, m.rulesHelp()...)
+	at[wsSchema] = len(lines)
 	lines = append(lines, m.schemaHelp()...)
+	at[wsGenerate] = len(lines)
 	lines = append(lines, m.generateHelp()...)
 	lines = append(lines, " "+st.bold.Render("Palette, problems, undo"),
 		"   "+st.key.Render(fit(": ctrl+p", 11, ""))+st.text.Render("command palette: commands (key and CLI form), elements, schema.org types, recent"),
 		"   "+st.key.Render(fit("!", 11, ""))+st.text.Render("problems: enter goes to the source, . quick fix, f filters by severity"),
 		"   "+st.key.Render(fit("u ctrl+r", 11, ""))+st.text.Render("undo / redo model edits this session (not gen writes; cleared by a change on disk)"), "")
-	lines = append(lines, section("Later slices", m.keys.laterHelp(), "  (in Domain; arrives later)")...)
 	lines = append(lines, " "+st.muted.Render("Every change is written at once and shows its CLI command in the log (@)."),
 		" "+st.muted.Render("Mouse: click to focus, wheel to scroll; shift+drag selects text in most terminals."))
-	return lines
+	return lines, at
 }

@@ -10,7 +10,7 @@ package tui
 //
 // Both tabs are row lists like the Fields table: j/k move a cursor that is
 // anchored by identity (the state's name, the transition's From:Event:To,
-// the rule's ID), n adds, d removes (after a dry run, as everywhere).
+// the rule's ID), n adds, d deletes (after a dry run, as everywhere).
 
 import (
 	"slices"
@@ -111,44 +111,49 @@ func (m *Model) inTab(name string) bool {
 
 // syncBehaviour records the rows under the Lifecycle and Rules cursors.
 func (m *Model) syncBehaviour() {
-	rows := m.lcRows()
-	m.lcRow = moveRow(m.lcRow, 0, len(rows))
-	m.lcSel = ""
-	if len(rows) > 0 {
-		m.lcSel = rows[m.lcRow].key()
-	}
-	rules := m.ruleRows()
-	m.ruleRow = moveRow(m.ruleRow, 0, len(rules))
-	m.ruleSel = ""
-	if len(rules) > 0 {
-		m.ruleSel = ruleKey(rules[m.ruleRow])
-	}
+	m.lcCur.sync(m.lcKeys())
+	m.ruleCur.sync(m.ruleKeys())
 }
 
 // restoreBehaviour puts the Lifecycle and Rules cursors back on their rows
 // by identity after a reload.
 func (m *Model) restoreBehaviour() {
-	if i := slices.IndexFunc(m.lcRows(), func(r lcRow) bool { return r.key() == m.lcSel }); i >= 0 {
-		m.lcRow = i
+	m.lcCur.restore(m.lcKeys())
+	m.ruleCur.restore(m.ruleKeys())
+}
+
+// lcKeys are the Lifecycle tab's rows by identity.
+func (m *Model) lcKeys() []string {
+	rows := m.lcRows()
+	keys := make([]string, len(rows))
+	for i, r := range rows {
+		keys[i] = r.key()
 	}
-	if i := slices.IndexFunc(m.ruleRows(), func(r *model.DocRule) bool { return ruleKey(r) == m.ruleSel }); i >= 0 {
-		m.ruleRow = i
+	return keys
+}
+
+// ruleKeys are the Rules tab's rows by identity.
+func (m *Model) ruleKeys() []string {
+	rows := m.ruleRows()
+	keys := make([]string, len(rows))
+	for i, r := range rows {
+		keys[i] = ruleKey(r)
 	}
-	m.syncBehaviour()
+	return keys
 }
 
 // lifecycleTabKey handles keys in the focused Lifecycle tab.
 func (m *Model) lifecycleTabKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	rows := m.lcRows()
 	if d, ok := rowMove(k.String()); ok {
-		m.lcRow = moveRow(m.lcRow, d, len(rows))
+		m.lcCur.row = moveRow(m.lcCur.row, d, len(rows))
 		m.syncBehaviour()
 		return nil, true
 	}
-	if m.lcRow >= len(rows) {
+	if m.lcCur.row >= len(rows) {
 		return nil, false
 	}
-	r := rows[m.lcRow]
+	r := rows[m.lcCur.row]
 	switch k.String() {
 	case "n", "enter":
 		switch {
@@ -221,7 +226,7 @@ func (m *Model) lcNew(r lcRow) tea.Cmd {
 			submit: func(m *Model, v []string) tea.Cmd {
 				in := core.MachineAddIn{Machine: ref + "#lifecycle", Field: v[0]}
 				return runOp(m, core.MachineAdd(), in, opSpec[core.EditOut]{
-					then: m.edited("Added the lifecycle of "+ref, func(m *Model) { m.lcSel = "+s:lifecycle" }),
+					then: m.edited("Added the lifecycle of "+ref, func(m *Model) { m.lcCur.key = "+s:lifecycle" }),
 					fail: formFail,
 				})
 			}}
@@ -238,8 +243,8 @@ func (m *Model) lcNew(r lcRow) tea.Cmd {
 func (m *Model) lcSelect(mach *model.DocMachine) lcSelect {
 	name := mach.Name
 	return lcSelect{
-		state:      func(m *Model, s string) { m.lcSel = "s:" + name + "/" + s },
-		transition: func(m *Model, k string) { m.lcSel = "t:" + name + "/" + k },
+		state:      func(m *Model, s string) { m.lcCur.key = "s:" + name + "/" + s },
+		transition: func(m *Model, k string) { m.lcCur.key = "t:" + name + "/" + k },
 	}
 }
 
@@ -313,7 +318,7 @@ func (m *Model) lifecycleTab(iw, ih int) []string {
 			lines = append(lines, " "+st.muted.Render("Transitions"))
 		}
 		prev = r
-		cur := focused && i == m.lcRow
+		cur := focused && i == m.lcCur.row
 		if cur {
 			cursorAt = len(lines)
 		}
@@ -328,9 +333,9 @@ func (m *Model) lifecycleTab(iw, ih int) []string {
 		lines = append([]string{" " + st.muted.Render("No lifecycle yet: its states and the events that move between them.")}, lines...)
 		cursorAt++
 	}
-	hint := "enter focuses the lifecycle: n adds, I/T mark initial/terminal, d removes"
+	hint := "enter focuses the lifecycle: n adds, I/T mark initial/terminal, d deletes"
 	if focused {
-		hint = "n add " + g.dot + " enter transition from state " + g.dot + " c guard " + g.dot + " I/T marks " + g.dot + " d remove " + g.dot + " f Flows"
+		hint = "n add " + g.dot + " enter transition from state " + g.dot + " c guard " + g.dot + " I/T marks " + g.dot + " d delete " + g.dot + " f Flows"
 	}
 	if m.form == nil {
 		lines = append(lines, "", " "+st.muted.Render(g.text(hint)))
@@ -397,14 +402,14 @@ func keepInView(lines []string, at, h int) []string {
 func (m *Model) rulesTabKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	rows := m.ruleRows()
 	if d, ok := rowMove(k.String()); ok {
-		m.ruleRow = moveRow(m.ruleRow, d, len(rows))
+		m.ruleCur.row = moveRow(m.ruleCur.row, d, len(rows))
 		m.syncBehaviour()
 		return nil, true
 	}
-	if m.ruleRow >= len(rows) {
+	if m.ruleCur.row >= len(rows) {
 		return nil, false
 	}
-	r := rows[m.ruleRow]
+	r := rows[m.ruleCur.row]
 	switch k.String() {
 	case "n":
 		return m.newRule(), true
@@ -444,7 +449,7 @@ func (m *Model) newRule() tea.Cmd {
 	if o == nil {
 		return nil
 	}
-	return m.ruleForm(objRef(c, o), false, func(m *Model, id, _ string) { m.ruleSel = "r:" + id })
+	return m.ruleForm(objRef(c, o), false, func(m *Model, id, _ string) { m.ruleCur.key = "r:" + id })
 }
 
 // newRuleCase opens the shared case form for the rule under the cursor.
@@ -453,7 +458,7 @@ func (m *Model) newRuleCase(r *model.DocRule) tea.Cmd {
 		return m.say("Select a rule: c adds a test case to it")
 	}
 	c, o := m.selObject()
-	return m.caseForm(r.ID, objRef(c, o), nil, -1, func(m *Model, id, _ string) { m.ruleSel = "r:" + id })
+	return m.caseForm(r.ID, objRef(c, o), nil, -1, func(m *Model, id, _ string) { m.ruleCur.key = "r:" + id })
 }
 
 // rulesTab draws the Rules tab: each rule's ID, severity, expression and
@@ -468,7 +473,7 @@ func (m *Model) rulesTab(iw, ih int) []string {
 		lines = append(lines, " "+st.muted.Render("No rules yet: conditions every valid "+m.selRef()+" meets, as CEL or prose."))
 	}
 	for i, r := range rows {
-		cur := focused && i == m.ruleRow
+		cur := focused && i == m.ruleCur.row
 		if cur {
 			cursorAt = len(lines)
 		}
@@ -500,9 +505,9 @@ func (m *Model) rulesTab(iw, ih int) []string {
 			lines = append(lines, "        "+fitStyled(st.muted.Render(oneLine(deref(r.Message))), iw-9, g.ellipsis))
 		}
 	}
-	hint := "enter focuses the rules: n adds, c adds a test case, t runs the tests, d removes"
+	hint := "enter focuses the rules: n adds, c adds a test case, t runs the tests, d deletes"
 	if focused {
-		hint = "n add " + g.dot + " c add test case " + g.dot + " t run tests " + g.dot + " d remove " + g.dot + " y copy id"
+		hint = "n add " + g.dot + " c add test case " + g.dot + " t run tests " + g.dot + " d delete " + g.dot + " y copy id"
 	}
 	lines = append(lines, "", " "+st.muted.Render(g.text(hint)))
 	return keepInView(lines, cursorAt, ih)
@@ -557,12 +562,12 @@ func (m *Model) probMark(ps []contract.Problem, cur bool) string {
 func (m *Model) focusedBehaviourProblems() []contract.Problem {
 	switch {
 	case m.inTab("Lifecycle"):
-		if rows := m.lcRows(); m.lcRow < len(rows) && rows[m.lcRow].kind == lcTransition {
-			return m.elemProblems(rows[m.lcRow].tr.Meta)
+		if rows := m.lcRows(); m.lcCur.row < len(rows) && rows[m.lcCur.row].kind == lcTransition {
+			return m.elemProblems(rows[m.lcCur.row].tr.Meta)
 		}
 	case m.inTab("Rules"):
-		if rows := m.ruleRows(); m.ruleRow < len(rows) && rows[m.ruleRow] != nil {
-			return m.elemProblems(rows[m.ruleRow].Meta)
+		if rows := m.ruleRows(); m.ruleCur.row < len(rows) && rows[m.ruleCur.row] != nil {
+			return m.elemProblems(rows[m.ruleCur.row].Meta)
 		}
 	}
 	return nil

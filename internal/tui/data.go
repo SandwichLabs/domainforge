@@ -557,8 +557,13 @@ func (m *Model) gitCmd() tea.Cmd {
 func (m *Model) schemaMsg(msg tea.Msg) tea.Cmd {
 	switch msg := msg.(type) {
 	case readMsg:
+		// Every read's result replays the input that waited for it (the
+		// callbacks never do): a form the result opened gets its id first,
+		// so a held enter submits a form its result can close.
 		m.reading = max(m.reading-1, 0)
-		return msg.apply(m)
+		cmd := msg.apply(m)
+		m.adopt()
+		return tea.Batch(cmd, m.replay())
 	case searchTickMsg:
 		if msg.seq == m.sch.seq {
 			return tea.Batch(m.startSearch(), m.replay())

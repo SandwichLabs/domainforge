@@ -96,7 +96,7 @@ func (m *Model) dispatch(msg tea.Msg) tea.Cmd {
 		} else if m.filtering && m.ws == wsRules {
 			if p := m.rw.focus; p == rSets || p == rRules {
 				m.rw.filter[p] += oneLine(msg.Content)
-				m.rw.cur[p] = 0
+				m.rw.cur[p].row = 0
 				m.syncRules()
 			}
 			return nil
@@ -140,9 +140,10 @@ const (
 	maxWheelHeld = 16
 )
 
-// gated reports whether input waits: a write or dry run is in flight, or
-// the reload after a write has not arrived (keys must see its result).
-func (m *Model) gated() bool { return m.busy > 0 || m.reloadW || m.mappingEmpty() }
+// gated reports whether all input waits: a write or dry run is in flight,
+// or the reload after a write has not arrived (keys must see its result).
+// What waits for a workspace's own results is waitResults.
+func (m *Model) gated() bool { return m.busy > 0 || m.reloadW }
 
 // immediate are the events never held: quitting (which itself waits for
 // the writes). q only when it cannot be text: no form, dialog, palette or
@@ -205,10 +206,12 @@ func (m *Model) replay() tea.Cmd {
 	return tea.Batch(cmds...)
 }
 
-// waitResults reports whether an input event acts on a result while the
-// results shown are stale: such keys wait in the input buffer (and the rest
-// behind them) until the current query's results land, so m never maps the
-// previous query's hit.
+// waitResults reports whether an input event acts on a result the
+// workspace on screen has not got yet: such events wait in the input
+// buffer (and the rest behind them) until the result lands, so m never
+// maps the previous query's hit. Each workspace has its own rule
+// (schWaits, genWaits, fwWaits, rwWaits, pjWaits); a held verb or aimed
+// key waits as the key it is, a formKey never does.
 func (m *Model) waitResults(msg tea.Msg) bool {
 	switch v := msg.(type) {
 	case heldVerb:
@@ -218,22 +221,70 @@ func (m *Model) waitResults(msg tea.Msg) bool {
 	}
 	switch m.ws {
 	case wsProjects:
-		return m.pjWait(msg)
+		return m.pjWaits(msg)
 	case wsGenerate:
-		return m.genWait(msg)
+		return m.genWaits(msg)
 	case wsFlows:
-		return m.fwWait(msg)
+		return m.fwWaits(msg)
 	case wsRules:
-		return m.rwWait(msg)
+		return m.rwWaits(msg)
+	case wsSchema:
+		return m.schWaits(msg)
+	}
+	return false
+}
+
+// capture names what can take input before a workspace's own bindings.
+type capture uint8
+
+const (
+	byForm    capture = 1 << iota // a form or a confirm dialog
+	byPalette                     // the command palette
+	byOverlay                     // help, the log, the problems panel
+	byFilter                      // a list filter being typed
+
+	// byDefault is what every workspace's wait rule lets go first.
+	byDefault = byForm | byPalette | byOverlay
+)
+
+// acting reports whether none of by takes input now, so a key reaches the
+// workspace's bindings. The wait rules pass what they always checked:
+// Schema's result keys have no palette check, Rules' held verbs add the
+// filter, none checks a pending g.
+func (m *Model) acting(by capture) bool {
+	switch {
+	case by&byForm != 0 && (m.form != nil || m.confirm != nil),
+		by&byPalette != 0 && m.pal != nil,
+		by&byOverlay != 0 && m.overlay != overlayNone,
+		by&byFilter != 0 && m.filtering:
+		return false
+	}
+	return true
+}
+
+// waitKey is msg as a key press when it is one and nothing in by takes it.
+func (m *Model) waitKey(msg tea.Msg, by capture) (tea.KeyPressMsg, bool) {
+	k, ok := msg.(tea.KeyPressMsg)
+	return k, ok && m.acting(by)
+}
+
+// schWaits is Schema's rule. While the mapping view waits for its first
+// rows every event waits, whatever has the input (space and j must not
+// fall on an empty table). Otherwise a click on a result, or a key that
+// acts on one (m c o y enter space), waits while the results shown are not
+// the current query's.
+func (m *Model) schWaits(msg tea.Msg) bool {
+	if m.mappingEmpty() {
+		return true
 	}
 	s := &m.sch
 	if c, ok := msg.(tea.MouseClickMsg); ok {
 		// A click on a result picks it: it waits for the current query's.
 		ms := c.Mouse()
-		return m.ws == wsSchema && s.stale() && m.mouseOK() && m.rects[sSearch].has(ms.X, ms.Y)
+		return s.stale() && m.mouseOK() && m.rects[sSearch].has(ms.X, ms.Y)
 	}
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok || m.ws != wsSchema || m.form != nil || m.confirm != nil || m.overlay != overlayNone || s.editing || s.propEd || !s.stale() {
+	k, ok := m.waitKey(msg, byForm|byOverlay)
+	if !ok || s.editing || s.propEd || !s.stale() {
 		return false
 	}
 	if s.focus != sSearch && (s.focus != focusMain || s.last != sSearch || s.mapv.on) {
@@ -246,13 +297,13 @@ func (m *Model) waitResults(msg tea.Msg) bool {
 	return false
 }
 
-// genWait reports whether a key acts on Generate's dry run while the one
-// shown is not the current snapshot's: it waits in the input buffer (and
-// everything behind it) until the run lands, so w never writes what an
-// older dry run showed and t never traces a stale line.
-func (m *Model) genWait(msg tea.Msg) bool {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone || m.snap.state != stateReady {
+// genWaits is Generate's rule: a key that acts on the dry run waits while
+// the one shown is not the current snapshot's (until the run lands), so w
+// never writes what an older dry run showed and t never traces a stale
+// line; the keys on the targets and Settings rows wait for those instead.
+func (m *Model) genWaits(msg tea.Msg) bool {
+	k, ok := m.waitKey(msg, byDefault)
+	if !ok || m.snap.state != stateReady {
 		return false
 	}
 	if m.setsTargets(k) {
@@ -265,6 +316,42 @@ func (m *Model) genWait(msg tea.Msg) bool {
 	}
 	switch k.String() {
 	case "w", "c", "t", "enter", "J", "K":
+		return true
+	}
+	return false
+}
+
+// fwWaits is Flows' rule: the simulator's keys (x n enter backspace E)
+// wait while a step is in flight.
+func (m *Model) fwWaits(msg tea.Msg) bool {
+	k, ok := m.waitKey(msg, byDefault)
+	if !ok || !m.fw.sim.busy {
+		return false
+	}
+	switch k.String() {
+	case "x", "n", "enter", "backspace", "E":
+		return true
+	}
+	return false
+}
+
+// rwWaits is Rules' rule: a (accept) waits while S's proposal is on its
+// way.
+func (m *Model) rwWaits(msg tea.Msg) bool {
+	k, ok := m.waitKey(msg, byDefault)
+	return ok && m.rw.scaf.busy && k.String() == "a"
+}
+
+// pjWaits is Projects' rule: keys, clicks and wheels (not pastes) wait
+// while the list has not loaded, so a cursor move or a verb acts on the
+// rows the user will see, never on the session's project alone before the
+// others arrive.
+func (m *Model) pjWaits(msg tea.Msg) bool {
+	if m.o.Deps.Projects == nil || m.pj.listDone || !m.acting(byDefault) {
+		return false
+	}
+	switch msg.(type) {
+	case tea.KeyPressMsg, tea.MouseClickMsg, tea.MouseWheelMsg:
 		return true
 	}
 	return false
@@ -284,7 +371,7 @@ type heldVerb struct {
 // aimedVerb wraps a Rules verb typed now with its target, if it has one.
 func (m *Model) aimedVerb(msg tea.Msg) (tea.Msg, bool) {
 	k, ok := msg.(tea.KeyPressMsg)
-	if !ok || m.ws != wsRules || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone || m.filtering {
+	if !ok || m.ws != wsRules || !m.acting(byDefault|byFilter) {
 		return msg, false
 	}
 	switch k.String() {
@@ -325,15 +412,15 @@ func (m *Model) verbTarget(r ruleEntry) heldVerb {
 		return hv
 	}
 	switch {
-	case rw.tab == rtLinks && rw.linkRow < len(r.rule.Requirements):
-		req := r.rule.Requirements[rw.linkRow]
+	case rw.tab == rtLinks && rw.linkCur.row < len(r.rule.Requirements):
+		req := r.rule.Requirements[rw.linkCur.row]
 		hv.what = "the link from " + r.rule.ID + " to " + req
 		hv.exists = func(m *Model) bool {
 			e := ruleOf(m)
 			return e != nil && e.kind == rkRule && slices.Contains(e.rule.Requirements, req)
 		}
-	case rw.tab == rtTests && rw.caseRow < len(r.rule.Tests):
-		i, t := rw.caseRow, r.rule.Tests[rw.caseRow]
+	case rw.tab == rtTests && rw.caseCur.row < len(r.rule.Tests):
+		i, t := rw.caseCur.row, r.rule.Tests[rw.caseCur.row]
 		name, payload := t.Name, payloadText(t.Payload)
 		hv.what = "case " + caseRef(t, i) + " of " + r.rule.ID
 		hv.exists = func(m *Model) bool {

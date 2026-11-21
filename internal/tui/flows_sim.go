@@ -9,7 +9,7 @@ package tui
 // tab shows each step's outcome and every guard's pass or fail with the
 // CEL message. E edits the object's sample payload in $EDITOR, backspace
 // takes the last event back. While a step is in flight, the keys that
-// pick the next event (and E) wait (fwWait): the events allowed depend
+// pick the next event (and E) wait (fwWaits): the events allowed depend
 // on the state it reaches. A run that fails (a payload that does not read)
 // undoes only what its caller changed: the event just added, or the
 // object's payload just edited; the error shows in the tab.
@@ -199,9 +199,9 @@ func (m *Model) simRunCmd(undo func(sim *simRun), toast string) tea.Cmd {
 		}
 		sim.row = max(len(sim.events)-1, 0)
 		if err == nil && toast != "" {
-			return tea.Batch(m.say(toast), m.replay())
+			return m.say(toast)
 		}
-		return m.replay()
+		return nil
 	})
 }
 

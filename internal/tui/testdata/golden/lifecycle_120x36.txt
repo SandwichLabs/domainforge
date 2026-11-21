@@ -24,7 +24,7 @@
 │▸ Order                         used 1× ││   Paid → Refunded  on OrderRefunded  (refund)                              │
 │  Customer                      used 2× ││   + add a transition (n)                                                   │
 │  Payment                       used 1× ││                                                                            │
-╰────────────────────────────────────────╯│ n add · enter transition from state · c guard · I/T marks · d remove · f F…│
+╰────────────────────────────────────────╯│ n add · enter transition from state · c guard · I/T marks · d delete · f F…│
 ╭─ [4] Requirements ──────────────── 1/2 ╮│                                                                            │
 │▸ REQ-001 Place an order              ~ ││                                                                            │
 │  REQ-002 Pay for an order            · ││                                                                            │
@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n add  enter transition  c guard  I/T initial/terminal  d remove  f in Flows  j/k select  [ ] tabs    ? help 
+  NORMAL   n add  enter transition  c guard  I/T initial/terminal  d delete  f in Flows  j/k select  [ ] tabs    ? help 
