@@ -415,26 +415,26 @@ func (m *Model) projectsHits() {
 }
 
 // projectsHints are the footer's keys in Projects.
-func (m *Model) projectsHints() [][2]string {
+func (m *Model) projectsHints() []hint {
 	pj := &m.pj
 	switch {
 	case pj.focus == focusMain && !m.pjShowsTemplate():
-		h := [][2]string{{"[ ]", "tabs"}}
+		h := []hint{{key: "[ ]", label: "tabs"}}
 		if pj.tab == pjSettings {
-			h = append(h, [2]string{"e", "edit settings"})
+			h = append(h, hint{key: "e", label: "edit settings"})
 		}
-		return append(h, [2]string{"o", "open"}, [2]string{"esc", "back"}, [2]string{":", "palette"})
+		return append(h, hint{key: "o", label: "open"}, hint{key: "esc", label: "back"}, hint{key: ":", label: "palette"})
 	case m.pjShowsTemplate():
-		return [][2]string{{"enter", "new from template"}, {"n", "new project"}, {"j/k", "move"}, {"tab", "next panel"}, {"q", "quit"}}
+		return []hint{{key: "enter", label: "new from template"}, {key: "n", label: "new project"}, {key: "j/k", label: "move"}, {key: "tab", label: "next panel"}, {key: "q", label: "quit"}}
 	case m.pjProject() == nil:
-		return [][2]string{{"n", "new project"}, {"2", "templates"}, {"}", "next workspace"}, {"q", "quit"}}
+		return []hint{{key: "n", label: "new project"}, {key: "2", label: "templates"}, {key: "}", label: "next workspace"}, {key: "q", label: "quit"}}
 	}
 	arch := "archive"
 	if e := m.pjProject(); e != nil && e.Archived {
 		arch = "unarchive"
 	}
-	return [][2]string{{"o", "open"}, {"n", "new"}, {"D", "duplicate"}, {"r", "rename"}, {"a", arch}, {"d", "delete"},
-		{"x", "remove from list"}, {"[ ]", "tabs"}, {":", "palette"}}
+	return []hint{{key: "o", label: "open"}, {key: "n", label: "new"}, {key: "D", label: "duplicate"}, {key: "r", label: "rename"}, {key: "a", label: arch}, {key: "d", label: "delete"},
+		{key: "x", label: "remove from list"}, {key: "[ ]", label: "tabs"}, {key: ":", label: "palette"}}
 }
 
 // projectsHelp is the help overlay's Projects section.

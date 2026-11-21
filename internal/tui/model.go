@@ -166,6 +166,24 @@ type listState struct {
 // by name, so it survives reloads, renames and other elements appearing.
 type selection struct{ id, name string }
 
+// domainWS is the Domain workspace's state: its lists, the main pane and
+// the cursors of its Fields, Lifecycle and Rules tabs, and the Trace tab's
+// read. It is embedded in Model, so its fields read as Model's; like every
+// workspace it starts fresh when a session switches (switchTo).
+type domainWS struct {
+	focus    int // a list panel (0-3) or focusMain
+	lastList int // the list the main pane describes
+	lists    [4]listState
+	tabs     map[string]int
+	scroll   int               // the main pane's scroll, for text tabs
+	fieldCur cursor[selection] // the Fields tab's row and the field it is on
+	fieldCol int
+	// The Lifecycle and Rules tabs' cursors, on their rows by identity
+	// (lcRow.key, ruleKey).
+	lcCur, ruleCur cursor[string]
+	trace          locateState // the object's Trace tab (gen locate)
+}
+
 // Model is the TUI's state. It is a tea.Model.
 type Model struct {
 	o    Options
@@ -185,19 +203,8 @@ type Model struct {
 	w, h int
 	ws   int
 
-	focus    int // a list panel (0-3) or focusMain
-	lastList int // the list the main pane describes
-	lists    [4]listState
-	tabs     map[string]int
-	scroll   int // the main pane's scroll, for text tabs
-	fieldRow int
-	fieldCol int
-	fieldSel selection // the field under the cursor, kept across reloads
-	// The Lifecycle and Rules tabs' cursors, and the rows they are on by
-	// identity (lcRow.key, ruleKey), kept across reloads.
-	lcRow, ruleRow int
-	lcSel, ruleSel string
-	ruleRuns       map[string]ruleRun // the last test run of each rule
+	domainWS                    // the Domain workspace
+	ruleRuns map[string]ruleRun // the last test run of each rule (Domain's Rules tab and Rules)
 	// rwIdx indexes the snapshot for Rules (and elemProblems): built once
 	// per snapshot. probScans counts the problems its builds looked at,
 	// so tests can bound the work per frame.
@@ -258,7 +265,6 @@ type Model struct {
 	pal     *palette // the command palette, while open
 	recent  []string // the palette's recent picks, newest first
 	probF   int      // the problems panel's severity filter
-	trace   locateState
 
 	undo, redo []undoEntry // the session's undo stack and what undo undid
 	// backWS is the workspace a jump came from (trace, palette): esc in
@@ -341,8 +347,9 @@ func New(o Options) *Model {
 	m := &Model{
 		o: o, ctx: ctx, exec: &executor{}, disk: map[string]string{},
 		themeName: o.Theme, dark: true,
-		tabs: map[string]int{kindObject: 1}, details: map[string]detail{}, pending: map[string]bool{},
-		ws: wsDomain, lastList: pContexts, sch: newSchemaWS(), gw: newGenWS(), fw: newFlowWS(), backWS: -1,
+		domainWS: domainWS{tabs: map[string]int{kindObject: 1}, lastList: pContexts},
+		details:  map[string]detail{}, pending: map[string]bool{},
+		ws: wsDomain, sch: newSchemaWS(), gw: newGenWS(), fw: newFlowWS(), backWS: -1,
 	}
 	m.rctx, m.cancelReads = context.WithCancel(ctx)
 	// Timers carry the session they were set in: a search debounce or an
@@ -822,7 +829,8 @@ func (m *Model) onKey(k tea.KeyPressMsg) tea.Cmd {
 	case key.Matches(k, km.Quit):
 		return m.quit()
 	case key.Matches(k, km.Help):
-		m.overlay, m.ovScroll = overlayHelp, 0
+		// Help opens at the workspace's section (the layout pass clamps it).
+		m.overlay, m.ovScroll = overlayHelp, m.helpAt(m.ws)
 		return nil
 	case key.Matches(k, km.Problems):
 		m.openProblems()
@@ -937,11 +945,25 @@ func (m *Model) overlayKey(k tea.KeyPressMsg) tea.Cmd {
 		m.ovScroll++
 	case "k", "up":
 		m.ovScroll = max(m.ovScroll-1, 0)
+	case "pgdown":
+		if m.overlay == overlayHelp {
+			m.ovScroll += m.ovPage()
+		}
+	case "pgup":
+		if m.overlay == overlayHelp {
+			m.ovScroll = max(m.ovScroll-m.ovPage(), 0)
+		}
 	case "<", "home":
 		m.ovScroll = 0
+	case ">", "end":
+		m.ovScroll = 1 << 30 // the layout pass clamps it to the last page
 	}
 	return nil
 }
+
+// ovPage is how many rows a page key scrolls the help overlay: the rows
+// it shows (centered's box), less one kept for context.
+func (m *Model) ovPage() int { return max(m.h-7, 1) }
 
 func (m *Model) filterKey(k tea.KeyPressMsg) tea.Cmd {
 	if m.ws == wsRules {

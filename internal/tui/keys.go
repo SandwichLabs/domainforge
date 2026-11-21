@@ -89,9 +89,3 @@ func (k keymap) domainHelp() []key.Binding {
 		k.Custom, k.Toggle, k.Lifecycle, k.Trace,
 	}
 }
-
-// laterHelp are keys of the brief that arrive in later slices; pressing
-// one says so.
-func (k keymap) laterHelp() []key.Binding {
-	return []key.Binding{k.Duplicate}
-}

@@ -166,7 +166,7 @@ func (m *Model) outputsPanel(w, h int) []string {
 	files := m.genFiles()
 	var rows []string
 	for _, f := range files {
-		cur := f.Path == gw.outSel
+		cur := f.Path == gw.outCur.key
 		curBG := cur && (focused || gw.focus == focusMain)
 		mark := " "
 		if f.Edited {
@@ -210,8 +210,8 @@ func (m *Model) outputsPanel(w, h int) []string {
 	case len(files) == 0:
 		rows = []string{" " + st.muted.Render("No target is enabled: space in [1] turns one on")}
 	default:
-		gw.oCur = max(gw.oCur, 0)
-		off := window(gw.oCur, 0, len(rows), vh)
+		gw.outCur.row = max(gw.outCur.row, 0)
+		off := window(gw.outCur.row, 0, len(rows), vh)
 		rows = rows[off:]
 	}
 	if len(rows) > vh {
@@ -231,7 +231,7 @@ func (m *Model) outputsPanel(w, h int) []string {
 	}
 	right := ""
 	if len(files) > 0 {
-		right = strconv.Itoa(gw.oCur+1) + "/" + strconv.Itoa(len(files))
+		right = strconv.Itoa(gw.outCur.row+1) + "/" + strconv.Itoa(len(files))
 	}
 	return panel{title: title, right: right, lines: rows, focused: focused}.render(st, g, w, h)
 }
@@ -832,43 +832,38 @@ func (m *Model) settingsFooter(t *core.GenTargetSettings, r setRow, iw int) []st
 }
 
 // generateHints are Generate's footer keys.
-func (m *Model) generateHints() [][2]string {
+func (m *Model) generateHints() []hint {
 	gw := &m.gw
-	h := [][2]string{{"x", "dry run"}}
+	h := []hint{{key: "x", label: "dry run"}}
 	if r := m.blockReason(); r != "" {
-		h = append(h, [2]string{"w", "off: " + r})
+		h = append(h, hint{key: "w", label: "off: " + r, write: true})
 	} else {
-		h = append(h, [2]string{"w", "write files"})
+		h = append(h, hint{key: "w", label: "write files", write: true})
 	}
 	if r := m.commitOff(); r != "" {
-		h = append(h, [2]string{"c", "off: " + r})
+		h = append(h, hint{key: "c", label: "off: " + r, write: true})
 	} else {
-		h = append(h, [2]string{"c", "commit"})
+		h = append(h, hint{key: "c", label: "commit", write: true})
 	}
-	h = append(h, [2]string{"t", "trace"})
+	h = append(h, hint{key: "t", label: "trace"})
 	switch {
 	case gw.focus == focusMain && gw.tab == tabTrace:
-		h = append(h, [2]string{"enter", "go to source"})
+		h = append(h, hint{key: "enter", label: "go to source"})
 	case gw.focus == focusMain && gw.tab == tabLint:
-		h = append(h, [2]string{"enter", "go to element"})
+		h = append(h, hint{key: "enter", label: "go to element"})
 	case gw.tab == tabDiff:
-		h = append(h, [2]string{"J/K", "next/prev hunk"})
+		h = append(h, hint{key: "J/K", label: "next/prev hunk"})
 	}
 	if gw.focus == gTargets {
-		h = append(h, [2]string{"space", "toggle target"})
+		h = append(h, hint{key: "space", label: "toggle target", write: true})
 	}
 	if m.inSettings() {
-		h = [][2]string{{"enter/e", "edit"}, {"space", "flip yes/no"}, {"x", "unset"}, {"j/k", "select"}, {"u", "undo"}, {"[ ]", "tabs"}, {"esc", "back"}}
-		if m.readOnly() {
-			for i := range h[:3] {
-				h[i][0] = dimKey + h[i][0]
-			}
-		}
+		h = []hint{{key: "enter/e", label: "edit", write: true}, {key: "space", label: "flip yes/no", write: true}, {key: "x", label: "unset", write: true}, {key: "j/k", label: "select"}, {key: "u", label: "undo", write: true}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		return h
 	}
-	h = append(h, [2]string{"X", "dry run all"}, [2]string{"[ ]", "tabs"})
+	h = append(h, hint{key: "X", label: "dry run all"}, hint{key: "[ ]", label: "tabs"})
 	if m.w >= 140 && gw.tab == tabDiff {
-		h = append(h, [2]string{"s", "side by side"})
+		h = append(h, hint{key: "s", label: "side by side"})
 	}
 	return h
 }

@@ -83,10 +83,10 @@ func TestBusy_NavigationReplaysInOrder(t *testing.T) {
 	orderFields(h)
 	h.hold()
 	h.press(".", "j", "j", "k", "j")
-	assert.Equal(t, 0, h.m.fieldRow, "held, not run")
+	assert.Equal(t, 0, h.m.fieldCur.row, "held, not run")
 	assert.Contains(t, h.frame(), "busy", "the header says input is waiting")
 	h.release()
-	assert.Equal(t, 2, h.m.fieldRow)
+	assert.Equal(t, 2, h.m.fieldCur.row)
 	assert.Equal(t, "lines", h.m.selField().Name)
 }
 
@@ -102,7 +102,7 @@ func TestBusy_OverflowDropsTheQueue(t *testing.T) {
 	assert.Empty(t, h.m.keybuf)
 	assert.Equal(t, "Input dropped while busy", h.m.toast)
 	h.release()
-	assert.Equal(t, 0, h.m.fieldRow)
+	assert.Equal(t, 0, h.m.fieldCur.row)
 }
 
 // A result closes or annotates only the form it was started from.

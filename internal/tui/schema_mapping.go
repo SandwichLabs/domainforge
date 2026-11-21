@@ -42,22 +42,22 @@ func (m *Model) loadMapping(log bool) tea.Cmd {
 		cancel()
 		v := &m.sch.mapv
 		if gen != v.gen || !v.on {
-			return m.replay()
+			return nil
 		}
 		v.loading = false
 		if errors.Is(err, context.Canceled) {
-			return m.replay() // a write started; it loads again after
+			return nil // a write started; it loads again after
 		}
 		if err != nil {
 			v.err = contract.ProblemsOf(err)
-			return m.replay()
+			return nil
 		}
 		if log {
 			m.logLine(l, false, "")
 		}
 		v.err, v.fields = nil, res.Data.Fields
 		v.row = min(v.row, max(len(v.fields)-1, 0))
-		return m.replay() // keys typed while the table was empty
+		return nil // keys typed while the table was empty replay (readMsg)
 	})
 }
 
@@ -140,11 +140,16 @@ func (m *Model) mappingKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.acceptField(), true
 	case "a":
 		return m.acceptAll(), true
-	case "x":
+	case ".":
 		return m.customField(), true
 	case "r":
 		return m.relateField(), true
 	case "esc":
+		if !m.sch.back {
+			// Schema was not opened from Domain just now: back to its lists.
+			m.sch.mapv.on, m.sch.focus = false, sSearch
+			return nil, true
+		}
 		return m.backToDomain(), true
 	default:
 		return nil, false
@@ -184,7 +189,7 @@ func (m *Model) acceptField() tea.Cmd {
 		return nil
 	}
 	if c == nil {
-		return m.say("No property suggested for " + name + "; x marks it custom")
+		return m.say("No property suggested for " + name + "; . marks it custom")
 	}
 	return m.mapFieldTo(obj, typ, name, c.ID)
 }

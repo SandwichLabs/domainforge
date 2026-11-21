@@ -41,9 +41,14 @@ type palette struct {
 	note    string // what tab previewed
 }
 
+// grpEverywhere is the group of the commands that run in any workspace
+// (and the go-to commands), listed after the workspaces' own.
+const grpEverywhere = "Everywhere"
+
 // palItem is one row of the palette.
 type palItem struct {
 	group, id   string
+	ws          int    // a command's workspace (-1: anywhere, and go-to)
 	label, kind string // kind: the right-hand detail of an element
 	key, cli    string // a command's binding and CLI form
 	run         func(m *Model) tea.Cmd
@@ -155,8 +160,10 @@ func (m *Model) paletteSearch() tea.Cmd {
 	})
 }
 
-// paletteItems lists what the query matches, grouped: Recent (empty query
-// only), Commands, Objects, Schema types.
+// paletteItems lists what the query matches, grouped. With no query:
+// Recent, then the commands by workspace (the one shown first, the others
+// in tab order, Everywhere last). With one: the matching commands ranked
+// by score as one group (Commands), Objects, Schema types.
 func (m *Model) paletteItems() []palItem {
 	q := strings.TrimSpace(m.pal.in.String())
 	cmds := m.paletteCommands()
@@ -171,7 +178,7 @@ func (m *Model) paletteItems() []palItem {
 				out = append(out, it)
 			}
 		}
-		return append(out, cmds...)
+		return append(out, m.byWorkspace(cmds)...)
 	}
 	match := func(items []palItem, limit int) []palItem {
 		var got []palItem
@@ -199,6 +206,30 @@ func (m *Model) paletteItems() []palItem {
 				run: func(m *Model) tea.Cmd { return m.schemaFor("", strings.TrimPrefix(id, "schema:")) }})
 		}
 	}
+	return out
+}
+
+// byWorkspace groups the commands by the workspace they run in: the one
+// shown first, then the others in tab order, then Everywhere; each group
+// keeps the commands' order.
+func (m *Model) byWorkspace(cmds []palItem) []palItem {
+	rank := func(it palItem) int {
+		switch {
+		case it.ws < 0:
+			return len(workspaceNames)
+		case it.ws == m.ws:
+			return -1
+		}
+		return it.ws
+	}
+	out := slices.Clone(cmds)
+	for i := range out {
+		out[i].group = grpEverywhere
+		if out[i].ws >= 0 {
+			out[i].group = workspaceNames[out[i].ws]
+		}
+	}
+	sort.SliceStable(out, func(i, j int) bool { return rank(out[i]) < rank(out[j]) })
 	return out
 }
 
@@ -337,7 +368,10 @@ func (m *Model) paletteCommands() []palItem {
 // commandItem is a palette command's row: it runs as its key does, in its
 // workspace, through the same gates.
 func (m *Model) commandItem(x palCmd) palItem {
-	it := palItem{group: grpCommands, id: "cmd:" + strconv.Itoa(x.ws) + ":" + x.key, label: x.label, key: x.key, cli: x.cli}
+	it := palItem{group: grpCommands, id: "cmd:" + strconv.Itoa(x.ws) + ":" + x.key, label: x.label, key: x.key, cli: x.cli, ws: x.ws}
+	if strings.HasPrefix(x.key, "g ") {
+		it.ws = -1 // going to a workspace is listed with Everywhere
+	}
 	// A flip (space in Generate) is labelled with the value it sets: it
 	// runs only if space still aims at that value when it lands (it may
 	// wait for a write or a read first), so it never sets the opposite of
@@ -455,10 +489,10 @@ func strPtr(s string) *string { return &s }
 // cursor.
 func (m *Model) lifecycleCommands() []palCmd {
 	rows := m.lcRows()
-	if m.lcRow >= len(rows) {
+	if m.lcCur.row >= len(rows) {
 		return nil
 	}
-	r, cli := rows[m.lcRow], m.cliLine
+	r, cli := rows[m.lcCur.row], m.cliLine
 	var out []palCmd
 	add := func(label, key, c string) { out = append(out, palCmd{label, key, wsDomain, c}) }
 	ref := m.lcRef(r)
@@ -568,8 +602,8 @@ func (m *Model) rulesCommands() []palCmd {
 	rows := m.ruleRows()
 	ref, cli := m.selRef(), m.cliLine
 	out := []palCmd{{"Add a rule to " + ref, "n", wsDomain, cli("rule.add", core.RuleAddIn{Object: ref, Expression: "<CEL>", Message: "<text>"})}}
-	if m.ruleRow < len(rows) && rows[m.ruleRow] != nil {
-		id := rows[m.ruleRow].ID
+	if m.ruleCur.row < len(rows) && rows[m.ruleCur.row] != nil {
+		id := rows[m.ruleCur.row].ID
 		out = append(out,
 			palCmd{"Add a test case to " + id, "c", wsDomain, cli("rule.case.add", core.RuleCaseAddIn{Rule: id, Payload: "{…}", Expect: "pass"})},
 			palCmd{"Run " + id + "'s tests", "t", wsDomain, cli("rule.report", core.RuleReportIn{Rule: id})},
@@ -696,7 +730,7 @@ func (m *Model) selectTarget(t target) {
 		m.lists[pObjects].sel, m.lastList = selection{fragment(t.obj.Meta), t.obj.Name}, pObjects
 		if t.field != nil {
 			m.tabs[kindObject] = 1 // Fields
-			m.fieldSel = selection{fragment(t.field.Meta), t.field.Name}
+			m.fieldCur.key = selection{fragment(t.field.Meta), t.field.Name}
 		}
 	default:
 		m.lists[pContexts].sel, m.lastList = selection{fragment(t.ctx.Meta), t.ctx.Name}, pContexts
@@ -718,18 +752,18 @@ func (m *Model) rulesWSCommands() []palCmd {
 	switch {
 	case inTab(rtTests) && r != nil && r.kind == rkRule:
 		add("Add a test case to "+r.rule.ID, "n", cli("rule.case.add", core.RuleCaseAddIn{Rule: r.rule.ID, Payload: "{…}", Expect: "pass"}))
-		if rw.caseRow < len(r.rule.Tests) {
+		if rw.caseCur.row < len(r.rule.Tests) {
 			// Left out when the number would name another case (the keys
 			// refuse it too).
-			if ref, _, ok := caseRefOf(r.rule.Tests, rw.caseRow); ok {
+			if ref, _, ok := caseRefOf(r.rule.Tests, rw.caseCur.row); ok {
 				add("Edit case "+ref+" of "+r.rule.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.rule.ID, Case: ref, Payload: strPtr("{…}")}))
-				add("Remove case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
+				add("Delete case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
 			}
 		}
 	case inTab(rtLinks) && r != nil && r.kind == rkRule:
 		add("Link "+r.rule.ID+" to a requirement", "L", cli("rule.link", core.RuleLinkIn{Rule: r.rule.ID, ID: "REQ-nnn"}))
-		if rw.linkRow < len(r.rule.Requirements) {
-			req := r.rule.Requirements[rw.linkRow]
+		if rw.linkCur.row < len(r.rule.Requirements) {
+			req := r.rule.Requirements[rw.linkCur.row]
 			add("Unlink "+r.rule.ID+" from "+req, "d", cli("rule.unlink", core.RuleLinkIn{Rule: r.rule.ID, ID: req}))
 		}
 	default:
@@ -745,7 +779,7 @@ func (m *Model) rulesWSCommands() []palCmd {
 	}
 	add("Run every rule's tests", "T", cli("rule.report", core.RuleReportIn{}))
 	if rw.focus == rProblems {
-		if ps := m.rwProblems(); rw.cur[rProblems] < len(ps) {
+		if ps := m.rwProblems(); rw.cur[rProblems].row < len(ps) {
 			add("Go to the rule of the problem", "enter", "")
 			add("Quick fix the problem", ".", "")
 		}

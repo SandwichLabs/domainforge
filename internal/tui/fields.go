@@ -32,7 +32,7 @@ func (m *Model) newFieldRow() tea.Cmd {
 		submit: func(m *Model, v []string) tea.Cmd {
 			in := core.FieldAddIn{Object: ref, Name: v[0], Type: v[1], Required: v[2] == "true"}
 			return runOp(m, core.ObjectFieldAdd(), in, opSpec[core.EditOut]{
-				then: m.edited("Added field "+v[0], func(m *Model) { m.fieldSel = selection{name: v[0]} }),
+				then: m.edited("Added field "+v[0], func(m *Model) { m.fieldCur.key = selection{name: v[0]} }),
 				fail: formFail,
 			})
 		}}
@@ -49,7 +49,7 @@ func (m *Model) editCell() tea.Cmd {
 	}
 	ref := m.fieldRef()
 	cell := func(fl *formField, run func(m *Model, v string) tea.Cmd) {
-		m.form = &form{title: "Edit " + ref, row: true, rowIdx: m.fieldRow, col: m.fieldCol, fields: []*formField{fl},
+		m.form = &form{title: "Edit " + ref, row: true, rowIdx: m.fieldCur.row, col: m.fieldCol, fields: []*formField{fl},
 			hint: "enter save · esc cancel", submit: func(m *Model, v []string) tea.Cmd { return run(m, v[0]) }}
 	}
 	switch m.fieldCol {

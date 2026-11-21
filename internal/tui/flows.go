@@ -75,8 +75,7 @@ func (e flowEntry) sel() selection { return selection{fragment(e.f.Meta), e.ref(
 // flowWS is the Flows workspace's state, a value on Model.
 type flowWS struct {
 	focus, last int
-	cur         [numFlowPanels]int
-	sel         [numFlowPanels]selection
+	cur         [numFlowPanels]cursor[selection]
 	// flowShown: the main pane describes the flow under [4] (the last list
 	// focused was Flows), else the machine.
 	flowShown  bool
@@ -85,8 +84,7 @@ type flowWS struct {
 	follow     bool // the next layout scrolls the focused state into view
 	// The swimlane's cursor: a step ("s:Command"), a failure
 	// ("f:Command\x00when") or the add row ("+s"), by identity.
-	stepRow int
-	stepSel string
+	stepCur cursor[string]
 	// onTr: the main pane's Diagram or Table highlights [3]'s transition
 	// (it was focused from [3]) rather than the state under [2]'s cursor;
 	// j/k there move the state and clear it.
@@ -125,7 +123,7 @@ func (m *Model) fwMachines() []machEntry {
 
 func (m *Model) fwMachine() *machEntry {
 	ms := m.fwMachines()
-	if i := m.fw.cur[fMachines]; i >= 0 && i < len(ms) {
+	if i := m.fw.cur[fMachines].row; i >= 0 && i < len(ms) {
 		return &ms[i]
 	}
 	return nil
@@ -140,7 +138,7 @@ func (m *Model) fwStates() []*model.DocState {
 
 func (m *Model) fwState() *model.DocState {
 	ss := m.fwStates()
-	if i := m.fw.cur[fStates]; i >= 0 && i < len(ss) {
+	if i := m.fw.cur[fStates].row; i >= 0 && i < len(ss) {
 		return ss[i]
 	}
 	return nil
@@ -155,7 +153,7 @@ func (m *Model) fwTransitions() []*model.DocTransition {
 
 func (m *Model) fwTransition() *model.DocTransition {
 	ts := m.fwTransitions()
-	if i := m.fw.cur[fTransitions]; i >= 0 && i < len(ts) {
+	if i := m.fw.cur[fTransitions].row; i >= 0 && i < len(ts) {
 		return ts[i]
 	}
 	return nil
@@ -179,7 +177,7 @@ func (m *Model) fwFlows() []flowEntry {
 
 func (m *Model) fwFlow() *flowEntry {
 	fs := m.fwFlows()
-	if i := m.fw.cur[fFlows]; i >= 0 && i < len(fs) {
+	if i := m.fw.cur[fFlows].row; i >= 0 && i < len(fs) {
 		return &fs[i]
 	}
 	return nil
@@ -214,12 +212,7 @@ func (m *Model) fwItems(p int) []selection {
 func (m *Model) syncFlows() {
 	fw := &m.fw
 	for p := range numFlowPanels {
-		xs := m.fwItems(p)
-		fw.cur[p] = moveRow(fw.cur[p], 0, len(xs))
-		fw.sel[p] = selection{}
-		if len(xs) > 0 {
-			fw.sel[p] = xs[fw.cur[p]]
-		}
+		fw.cur[p].sync(m.fwItems(p))
 	}
 	m.syncSteps()
 }
@@ -228,24 +221,15 @@ func (m *Model) syncFlows() {
 // name) after a reload, in panel order.
 func (m *Model) restoreFlows() {
 	fw := &m.fw
-	if fw.sel[fMachines] == (selection{}) {
+	if fw.cur[fMachines].key == (selection{}) {
 		// The first time: the first machine, on its initial state.
 		m.fwMachineChanged()
 	}
 	for p := range numFlowPanels {
-		if i := find(m.fwItems(p), fw.sel[p]); i >= 0 {
-			fw.cur[p] = i
-		}
-		xs := m.fwItems(p)
-		fw.cur[p] = moveRow(fw.cur[p], 0, len(xs))
-		if len(xs) > 0 {
-			fw.sel[p] = xs[fw.cur[p]]
-		}
+		// Each panel's items are the earlier panels' (the machine's).
+		fw.cur[p].reanchor(m.fwItems(p))
 	}
-	if i := slices.IndexFunc(m.stepRows(), func(r stepRow) bool { return r.key() == fw.stepSel }); i >= 0 {
-		fw.stepRow = i
-	}
-	m.syncSteps()
+	fw.stepCur.restore(m.stepKeys())
 }
 
 // fwMachineChanged moves the other cursors to the new machine: States to
@@ -253,17 +237,17 @@ func (m *Model) restoreFlows() {
 // still listed.
 func (m *Model) fwMachineChanged() {
 	fw := &m.fw
-	fw.cur[fStates], fw.cur[fTransitions] = 0, 0
+	fw.cur[fStates].row, fw.cur[fTransitions].row = 0, 0
 	for i, s := range m.fwStates() {
 		if deref(s.Initial) {
-			fw.cur[fStates] = i
+			fw.cur[fStates].row = i
 			break
 		}
 	}
-	if i := find(m.fwItems(fFlows), fw.sel[fFlows]); i >= 0 {
-		fw.cur[fFlows] = i
+	if i := find(m.fwItems(fFlows), fw.cur[fFlows].key); i >= 0 {
+		fw.cur[fFlows].row = i
 	} else {
-		fw.cur[fFlows] = 0
+		fw.cur[fFlows].row = 0
 	}
 	fw.hoff, fw.voff, fw.follow = 0, 0, true
 }
@@ -294,16 +278,16 @@ func (m *Model) fwMove(d int) {
 	if n == 0 {
 		return
 	}
-	was := fw.sel[fMachines]
-	fw.cur[p] = moveRow(fw.cur[p], d, n)
-	if p == fMachines && m.fwItems(fMachines)[fw.cur[p]] != was {
+	was := fw.cur[fMachines].key
+	fw.cur[p].row = moveRow(fw.cur[p].row, d, n)
+	if p == fMachines && m.fwItems(fMachines)[fw.cur[p].row] != was {
 		m.fwMachineChanged()
 	}
 	if p == fStates {
 		m.fwTransitionsFollow()
 	}
 	if p == fFlows {
-		fw.stepRow = 0
+		fw.stepCur.row = 0
 	}
 	fw.follow = true
 	m.syncFlows()
@@ -314,7 +298,7 @@ func (m *Model) fwMove(d int) {
 func (m *Model) fwTransitionsFollow() {
 	if s := m.fwState(); s != nil {
 		if i := slices.IndexFunc(m.fwTransitions(), func(t *model.DocTransition) bool { return t.From == s.Name }); i >= 0 {
-			m.fw.cur[fTransitions] = i
+			m.fw.cur[fTransitions].row = i
 		}
 	}
 }
@@ -325,13 +309,13 @@ func (m *Model) fwTransitionsFollow() {
 func (m *Model) fwMainMove(d int) {
 	fw := &m.fw
 	if fw.flowShown {
-		fw.stepRow = moveRow(fw.stepRow, d, len(m.stepRows()))
+		fw.stepCur.row = moveRow(fw.stepCur.row, d, len(m.stepRows()))
 		m.syncSteps()
 		return
 	}
 	switch fw.tab {
 	case mtDiagram, mtTable:
-		fw.cur[fStates] = moveRow(fw.cur[fStates], d, len(m.fwStates()))
+		fw.cur[fStates].row = moveRow(fw.cur[fStates].row, d, len(m.fwStates()))
 		fw.onTr, fw.follow = false, true
 		m.fwTransitionsFollow()
 		m.syncFlows()
@@ -356,8 +340,8 @@ func (m *Model) fwTarget() (machTarget, bool) {
 // fwSelect puts the Flows cursors on what a write made, by name.
 func (m *Model) fwSelect() lcSelect {
 	return lcSelect{
-		state:      func(m *Model, s string) { m.fw.sel[fStates] = selection{name: s} },
-		transition: func(m *Model, k string) { m.fw.sel[fTransitions] = selection{name: k} },
+		state:      func(m *Model, s string) { m.fw.cur[fStates].key = selection{name: s} },
+		transition: func(m *Model, k string) { m.fw.cur[fTransitions].key = selection{name: k} },
 	}
 }
 
@@ -434,8 +418,6 @@ func (m *Model) flowsKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.fwEditor()
 	case "y":
 		return m.copyRef(m.fwRef())
-	case "/":
-		return m.say("The Flows lists have no filter yet: : (the palette) finds any element")
 	}
 	return nil
 }
@@ -648,15 +630,15 @@ func (m *Model) fwToDomain() tea.Cmd {
 	if e == nil {
 		return m.say("No machine to go to")
 	}
-	m.lcRow, m.lcSel = 0, ""
+	m.lcCur.row, m.lcCur.key = 0, ""
 	switch m.fwList() {
 	case fStates:
 		if s := m.fwState(); s != nil {
-			m.lcSel = "s:" + e.mach.Name + "/" + s.Name
+			m.lcCur.key = "s:" + e.mach.Name + "/" + s.Name
 		}
 	case fTransitions:
 		if t := m.fwTransition(); t != nil {
-			m.lcSel = "t:" + e.mach.Name + "/" + trKey(t)
+			m.lcCur.key = "t:" + e.mach.Name + "/" + trKey(t)
 		}
 	}
 	m.tabs[kindObject] = slices.Index(tabsFor[kindObject], "Lifecycle")
@@ -670,22 +652,22 @@ func (m *Model) fwToDomain() tea.Cmd {
 func (m *Model) openFlows(c *model.DocContext, o *model.DocObject, mach *model.DocMachine, state, tr string) {
 	fw := &m.fw
 	m.backWS, m.ws, m.jumping = wsDomain, wsFlows, true
-	fw.sel[fMachines] = machEntry{c, o, mach}.sel()
-	if i := find(m.fwItems(fMachines), fw.sel[fMachines]); i >= 0 && i != fw.cur[fMachines] {
-		fw.cur[fMachines] = i
+	fw.cur[fMachines].key = machEntry{c, o, mach}.sel()
+	if i := find(m.fwItems(fMachines), fw.cur[fMachines].key); i >= 0 && i != fw.cur[fMachines].row {
+		fw.cur[fMachines].row = i
 		m.fwMachineChanged()
 	}
 	p := fMachines
 	switch {
 	case state != "":
-		fw.sel[fStates], p = selection{name: state}, fStates
-		if i := find(m.fwItems(fStates), fw.sel[fStates]); i >= 0 {
-			fw.cur[fStates] = i
+		fw.cur[fStates].key, p = selection{name: state}, fStates
+		if i := find(m.fwItems(fStates), fw.cur[fStates].key); i >= 0 {
+			fw.cur[fStates].row = i
 		}
 	case tr != "":
-		fw.sel[fTransitions], p = selection{name: tr}, fTransitions
-		if i := find(m.fwItems(fTransitions), fw.sel[fTransitions]); i >= 0 {
-			fw.cur[fTransitions] = i
+		fw.cur[fTransitions].key, p = selection{name: tr}, fTransitions
+		if i := find(m.fwItems(fTransitions), fw.cur[fTransitions].key); i >= 0 {
+			fw.cur[fTransitions].row = i
 		}
 	}
 	fw.flowShown, fw.tab = false, mtDiagram
@@ -708,8 +690,8 @@ func (m *Model) lifecycleToFlows() tea.Cmd {
 	}
 	mach, state, tr := o.Machines[0], "", ""
 	if m.inTab("Lifecycle") {
-		if rows := m.lcRows(); m.lcRow < len(rows) && rows[m.lcRow].mach != nil {
-			r := rows[m.lcRow]
+		if rows := m.lcRows(); m.lcCur.row < len(rows) && rows[m.lcCur.row].mach != nil {
+			r := rows[m.lcCur.row]
 			mach = r.mach
 			switch r.kind {
 			case lcState:
@@ -826,7 +808,7 @@ func (m *Model) analysisJump() tea.Cmd {
 	fw := &m.fw
 	for i, t := range m.fwTransitions() {
 		if (frag != "" && fragment(t.Meta) == frag) || (frag == "" && after != "" && trKey(t) == after) {
-			fw.cur[fTransitions] = i
+			fw.cur[fTransitions].row = i
 			m.fwFocus(fTransitions)
 			m.syncFlows()
 			return nil
@@ -834,26 +816,11 @@ func (m *Model) analysisJump() tea.Cmd {
 	}
 	for i, s := range m.fwStates() {
 		if (frag != "" && fragment(s.Meta) == frag) || (frag == "" && after != "" && s.Name == after) {
-			fw.cur[fStates] = i
+			fw.cur[fStates].row = i
 			m.fwFocus(fStates)
 			m.syncFlows()
 			return nil
 		}
 	}
 	return m.say("This finding is about the machine itself")
-}
-
-// fwWait reports whether a key acts on a simulation step in flight: the
-// next event's picker depends on the state it reaches, so such keys wait
-// (and everything behind them) until it lands.
-func (m *Model) fwWait(msg tea.Msg) bool {
-	k, ok := msg.(tea.KeyPressMsg)
-	if !ok || !m.fw.sim.busy || m.form != nil || m.confirm != nil || m.pal != nil || m.overlay != overlayNone {
-		return false
-	}
-	switch k.String() {
-	case "x", "n", "enter", "backspace", "E":
-		return true
-	}
-	return false
 }

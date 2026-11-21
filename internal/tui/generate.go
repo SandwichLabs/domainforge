@@ -25,7 +25,7 @@ import (
 // pure computation over the project, so it shares the project lock and
 // never holds input; the keys that act on its result (w c t enter J K)
 // wait in the input buffer while the result shown is not the current
-// snapshot's (genWait), like Schema's verbs wait for current results. Every
+// snapshot's (genWaits), like Schema's verbs wait for current results. Every
 // snapshot (a write anywhere, a change on disk) makes the dry run stale,
 // and Generate runs it again when shown. Writing (w) is gen all (or gen
 // <target> after x), a write like any other: runOp, the busy rule. A
@@ -97,19 +97,19 @@ type genWS struct {
 	noRepo           string   // why c is off: not a git repository ("" when it is one, or not known yet)
 	committing       bool     // c is reading git status
 
-	focus, last      int
-	tCur, oCur, hCur int
-	outSel           string // the focused output, by path, kept across runs
-	tab              int
-	row              int // the cursor in Diff (a diff row) or Preview (a line)
-	lineTab          int // which of the two row is in: tabDiff or tabPreview
-	off              int // the main pane's scroll
-	side             bool
-	lintRow          int
-	want             *genWant // a jump to Preview that waits for the dry run
-	setKey           string   // the Settings tab's row, by key (gensettings.go)
-	setTarget        string   // the target the Settings tab shows (followTarget)
-	setHits          []setHit // the Settings rows drawn: where, for the mouse
+	focus, last int
+	tCur, hCur  int
+	outCur      cursor[string] // the focused output, by path, kept across runs
+	tab         int
+	row         int // the cursor in Diff (a diff row) or Preview (a line)
+	lineTab     int // which of the two row is in: tabDiff or tabPreview
+	off         int // the main pane's scroll
+	side        bool
+	lintRow     int
+	want        *genWant // a jump to Preview that waits for the dry run
+	setKey      string   // the Settings tab's row, by key (gensettings.go)
+	setTarget   string   // the target the Settings tab shows (followTarget)
+	setHits     []setHit // the Settings rows drawn: where, for the mouse
 }
 
 // setHit is a Settings row as drawn: its line in the main pane and key.
@@ -215,14 +215,14 @@ func (m *Model) loadTargets() tea.Cmd {
 		gw.targetsBusy, gw.targetsSnap = false, snap
 		if err != nil {
 			gw.targets, gw.targetsErr = nil, contract.ProblemsOf(err)
-			return m.replay()
+			return nil
 		}
 		gw.targets, gw.targetsErr, gw.generated = res.Data.Targets, nil, res.Data.Generated
 		gw.tCur = min(gw.tCur, max(len(gw.targets)-1, 0))
 		if gw.setTarget == "" {
 			m.followTarget() // pinned: a run landing later does not retarget Settings
 		}
-		return m.replay() // keys on the targets waited for them (genWait)
+		return nil // keys on the targets waited for them (genWaits); readMsg replays them
 	})
 }
 
@@ -236,7 +236,7 @@ func (m *Model) loadSettings() tea.Cmd {
 		gw.cfgBusy, gw.cfgSnap = false, snap
 		if err != nil {
 			gw.cfg, gw.cfgErr = nil, contract.ProblemsOf(err)
-			return m.replay()
+			return nil
 		}
 		gw.cfg, gw.cfgErr = res.Data.Targets, nil
 		if len(gw.targets) == 0 {
@@ -245,7 +245,7 @@ func (m *Model) loadSettings() tea.Cmd {
 		if gw.setTarget == "" {
 			m.followTarget()
 		}
-		return m.replay() // keys on the Settings rows waited for them (genWait)
+		return nil // keys on the Settings rows waited for them (genWaits); readMsg replays them
 	})
 }
 
@@ -292,7 +292,7 @@ func (m *Model) dryRun(only string) tea.Cmd {
 			gw.runSnap, gw.quietRun = -1, true
 			return nil
 		}
-		return m.replay()
+		return nil
 	}
 	if only == "" {
 		return readOp(m, m.ctx, stamped(core.GenAll(), paths, &model, &generated), core.GenAllIn{DryRun: true}, done)
@@ -308,20 +308,20 @@ func (m *Model) syncOutputs() {
 	if w := gw.want; w != nil {
 		gw.want = nil
 		if slices.ContainsFunc(files, func(f core.GenFile) bool { return f.Path == w.path }) {
-			gw.outSel, gw.tab, gw.lineTab, gw.focus, gw.last = w.path, tabPreview, tabPreview, focusMain, gOutputs
+			gw.outCur.key, gw.tab, gw.lineTab, gw.focus, gw.last = w.path, tabPreview, tabPreview, focusMain, gOutputs
 			gw.row, gw.off = max(w.line-1, 0), max(w.line-4, 0)
 		}
 	}
-	i := slices.IndexFunc(files, func(f core.GenFile) bool { return f.Path == gw.outSel })
-	if i < 0 {
-		i = max(slices.IndexFunc(files, func(f core.GenFile) bool { return writes(f) }), 0)
+	paths := make([]string, len(files))
+	for i, f := range files {
+		paths[i] = f.Path
+	}
+	if !slices.Contains(paths, gw.outCur.key) {
+		// Gone (or the first run): the first file that changes.
+		gw.outCur.row = max(slices.IndexFunc(files, func(f core.GenFile) bool { return writes(f) }), 0)
 		gw.row, gw.off = 0, 0
 	}
-	gw.oCur = i
-	gw.outSel = ""
-	if i < len(files) {
-		gw.outSel = files[i].Path
-	}
+	gw.outCur.restore(paths)
 	m.clampGenRow()
 }
 
@@ -342,7 +342,7 @@ func (m *Model) genFiles() []core.GenFile {
 // genFile is the focused output, or nil.
 func (m *Model) genFile() *core.GenFile {
 	files := m.genFiles()
-	if i := slices.IndexFunc(files, func(f core.GenFile) bool { return f.Path == m.gw.outSel }); i >= 0 {
+	if i := slices.IndexFunc(files, func(f core.GenFile) bool { return f.Path == m.gw.outCur.key }); i >= 0 {
 		return &files[i]
 	}
 	return nil
@@ -412,11 +412,11 @@ func (m *Model) loadChain(at string) tea.Cmd {
 		gw.chainFor, gw.chainRow = at, 0
 		if err != nil {
 			gw.chain, gw.chainErr = nil, contract.ProblemsOf(err)
-			return m.replay()
+			return nil
 		}
 		out := res.Data
 		gw.chain, gw.chainErr = &out, nil
-		return m.replay()
+		return nil
 	})
 }
 
@@ -772,9 +772,9 @@ func (m *Model) genMove(d int) tea.Cmd {
 		m.followTarget()
 	case gOutputs:
 		files := m.genFiles()
-		gw.oCur = clamp(gw.oCur+d, len(files))
-		if gw.oCur < len(files) && files[gw.oCur].Path != gw.outSel {
-			gw.outSel, gw.row, gw.off = files[gw.oCur].Path, 0, 0
+		gw.outCur.row = clamp(gw.outCur.row+d, len(files))
+		if gw.outCur.row < len(files) && files[gw.outCur.row].Path != gw.outCur.key {
+			gw.outCur.key, gw.row, gw.off = files[gw.outCur.row].Path, 0, 0
 		}
 		m.followTarget()
 	case gHistory:

@@ -93,7 +93,7 @@ func (m *Model) domainHits() {
 				ls := &m.lists[p]
 				if i, ok := listRow(r, y, ls.offset, len(m.names(p))); ok && i != ls.cursor {
 					ls.cursor = i
-					m.scroll, m.fieldRow, m.lcRow, m.ruleRow = 0, 0, 0, 0
+					m.scroll, m.fieldCur.row, m.lcCur.row, m.ruleCur.row = 0, 0, 0, 0
 				}
 				m.lastList = p
 				return m.focusPanel(p)
@@ -138,13 +138,13 @@ func (m *Model) mainWheel(d int) tea.Cmd {
 	switch {
 	case m.inFields():
 		_, o := m.selObject()
-		m.fieldRow = moveRow(m.fieldRow, d, len(o.Fields))
+		m.fieldCur.row = moveRow(m.fieldCur.row, d, len(o.Fields))
 		m.syncField()
 	case m.inTab("Lifecycle"):
-		m.lcRow = moveRow(m.lcRow, d, len(m.lcRows()))
+		m.lcCur.row = moveRow(m.lcCur.row, d, len(m.lcRows()))
 		m.syncBehaviour()
 	case m.inTab("Rules"):
-		m.ruleRow = moveRow(m.ruleRow, d, len(m.ruleRows()))
+		m.ruleCur.row = moveRow(m.ruleCur.row, d, len(m.ruleRows()))
 		m.syncBehaviour()
 	case m.inTab("Trace"):
 		k := "j"
@@ -302,8 +302,8 @@ func (m *Model) generateHits() {
 					}
 				case gOutputs:
 					n := len(m.genFiles())
-					if i, ok := listRow(rect{r.x, r.y, r.w, r.h - 1}, y, window(gw.oCur, 0, n, r.h-3), n); ok {
-						return m.genMove(i - gw.oCur)
+					if i, ok := listRow(rect{r.x, r.y, r.w, r.h - 1}, y, window(gw.outCur.row, 0, n, r.h-3), n); ok {
+						return m.genMove(i - gw.outCur.row)
 					}
 				case gHistory:
 					n := len(gw.history)
@@ -358,9 +358,9 @@ func (m *Model) flowsHits() {
 			click: func(m *Model, _, y int) tea.Cmd {
 				fw := &m.fw
 				n := len(m.fwItems(p))
-				if i, ok := listRow(r, y, window(fw.cur[p], 0, n, r.h-2), n); ok && i != fw.cur[p] {
+				if i, ok := listRow(r, y, window(fw.cur[p].row, 0, n, r.h-2), n); ok && i != fw.cur[p].row {
 					m.fwFocus(p)
-					m.fwMove(i - fw.cur[p])
+					m.fwMove(i - fw.cur[p].row)
 				}
 				m.fwFocus(p)
 				return nil
@@ -442,8 +442,8 @@ func (m *Model) rulesHits() {
 				rw := &m.rw
 				n := len(m.rwItems(p))
 				m.rwFocus(p)
-				if i, ok := listRow(r, y, window(rw.cur[p], 0, n, r.h-2), n); ok && i != rw.cur[p] {
-					m.rwMove(i - rw.cur[p])
+				if i, ok := listRow(r, y, window(rw.cur[p].row, 0, n, r.h-2), n); ok && i != rw.cur[p].row {
+					m.rwMove(i - rw.cur[p].row)
 				}
 				return nil
 			},

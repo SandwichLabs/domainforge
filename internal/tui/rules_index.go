@@ -359,7 +359,7 @@ func (m *Model) rwSetIDs() []int {
 // rwSetAt is the index's set under [1]'s cursor, or -1.
 func (m *Model) rwSetAt() int {
 	ids := m.rwSetIDs()
-	if i := m.rw.cur[rSets]; i >= 0 && i < len(ids) {
+	if i := m.rw.cur[rSets].row; i >= 0 && i < len(ids) {
 		return ids[i]
 	}
 	return -1

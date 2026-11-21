@@ -69,11 +69,11 @@ func (m *Model) rwPanel(p, w, h int) []string {
 	n := len(m.rwItems(p))
 	right := "0"
 	if n > 0 {
-		right = strconv.Itoa(rw.cur[p]+1) + "/" + strconv.Itoa(n)
+		right = strconv.Itoa(rw.cur[p].row+1) + "/" + strconv.Itoa(n)
 	}
 	var rows []string
 	if n > 0 {
-		from := window(rw.cur[p], 0, n, h-2)
+		from := window(rw.cur[p].row, 0, n, h-2)
 		rows = m.rwRows(p, w-2, from, min(from+max(h-2, 0), n))
 	} else {
 		rows = m.rwRows(p, w-2, 0, -1)
@@ -112,7 +112,7 @@ func (m *Model) rwRows(p, w, from, to int) []string {
 	}
 	from, to = span(from, to, len(items))
 	var out []string
-	for _, r := range m.problemRowsOf(items, m.rw.cur[rProblems], w, false, focused, from, to) {
+	for _, r := range m.problemRowsOf(items, m.rw.cur[rProblems].row, w, false, focused, from, to) {
 		out = append(out, r.text)
 	}
 	return out
@@ -130,8 +130,8 @@ func span(from, to, n int) (int, int) {
 // focused cursor row.
 func (m *Model) rowMark(p, i int) (string, bool) {
 	st, rw := m.st, &m.rw
-	cur := rw.focus == p && i == rw.cur[p]
-	if i == rw.cur[p] {
+	cur := rw.focus == p && i == rw.cur[p].row
+	if i == rw.cur[p].row {
 		return st.on(st.accent, cur).Render(fit(m.g.cursor, 2, "")), cur
 	}
 	return st.on(st.text, cur).Render("  "), cur
@@ -217,7 +217,7 @@ func (m *Model) ruleEntryRows(w, from, to int) []string {
 		mk, cur := m.rowMark(rRules, i)
 		sp := st.on(st.text, cur).Render(" ")
 		idStyle := st.on(st.text, cur)
-		if i == m.rw.cur[rRules] {
+		if i == m.rw.cur[rRules].row {
 			idStyle = st.on(st.bold, cur)
 		}
 		id := oneLine(e.id())
@@ -536,7 +536,7 @@ func (m *Model) testsTab(e ruleEntry, iw, ih int) []string {
 	lines := []string{" " + m.row(st.muted.Render(plainCount(len(r.Tests), "case")+" "+g.dot+" t runs "+g.dot+" S scaffolds"), state, iw-2, false)}
 	cursorAt := 0
 	for i, t := range r.Tests {
-		if i == m.rw.caseRow {
+		if i == m.rw.caseCur.row {
 			cursorAt = len(lines)
 		}
 		var res *model.TestResult
@@ -545,8 +545,8 @@ func (m *Model) testsTab(e ruleEntry, iw, ih int) []string {
 		}
 		lines = append(lines, m.caseLines(t, i, res, focused, iw)...)
 	}
-	addCur := focused && m.rw.caseRow >= len(r.Tests)
-	if m.rw.caseRow >= len(r.Tests) {
+	addCur := focused && m.rw.caseCur.row >= len(r.Tests)
+	if m.rw.caseCur.row >= len(r.Tests) {
 		cursorAt = len(lines)
 	}
 	lines = append(lines, " "+m.row(st.on(st.muted, addCur).Render("  + add a test case (n)"), "", iw-2, addCur))
@@ -562,9 +562,9 @@ func (m *Model) testsTab(e ruleEntry, iw, ih int) []string {
 // and expectation, its payload, and an evaluation's error wrapped under.
 func (m *Model) caseLines(t *model.DocRuleTest, i int, res *model.TestResult, focused bool, iw int) []string {
 	st, g := m.st, m.g
-	cur := focused && i == m.rw.caseRow
+	cur := focused && i == m.rw.caseCur.row
 	mark := st.on(st.text, cur).Render("  ")
-	if i == m.rw.caseRow {
+	if i == m.rw.caseCur.row {
 		mark = st.on(st.accent, cur).Render(fit(g.cursor, 2, ""))
 	}
 	glyph, got, errLine := st.on(st.muted, cur).Render(g.dot), "", ""
@@ -750,12 +750,12 @@ func (m *Model) linksTab(e ruleEntry, iw, ih int) []string {
 	focused := m.rw.focus == focusMain
 	cursorAt := 0
 	for i, id := range r.Requirements {
-		cur := focused && i == m.rw.linkRow
-		if i == m.rw.linkRow {
+		cur := focused && i == m.rw.linkCur.row
+		if i == m.rw.linkCur.row {
 			cursorAt = len(lines)
 		}
 		mark := st.on(st.text, cur).Render("  ")
-		if i == m.rw.linkRow {
+		if i == m.rw.linkCur.row {
 			mark = st.on(st.accent, cur).Render(fit(g.cursor, 2, ""))
 		}
 		title, status := st.on(st.er, cur).Render(g.errG+" no such requirement"), ""
@@ -771,33 +771,33 @@ func (m *Model) linksTab(e ruleEntry, iw, ih int) []string {
 }
 
 // rulesHints are Rules' footer keys.
-func (m *Model) rulesHints() [][2]string {
+func (m *Model) rulesHints() []hint {
 	rw := &m.rw
-	var back [][2]string
+	var back []hint
 	if m.backWS >= 0 && rw.focus != focusMain {
-		back = [][2]string{{"esc", "back to " + workspaceNames[m.backWS]}}
+		back = []hint{{key: "esc", label: "back to " + workspaceNames[m.backWS]}}
 	}
 	if rw.focus == focusMain {
 		switch rw.tab {
 		case rtTests:
-			h := [][2]string{{"n", "add case"}, {"e", "edit case"}, {"d", "remove case"}, {"t", "run"}, {"S", "scaffold"}}
+			h := []hint{{key: "n", label: "add case", write: true}, {key: "e", label: "edit case", write: true}, {key: "d", label: "delete case", write: true}, {key: "t", label: "run"}, {key: "S", label: "scaffold"}}
 			if sc := m.scaffoldShown(); sc != nil && sc.out != nil {
-				h = append(h, [2]string{"a", "accept"}, [2]string{"v", "full samples"})
+				h = append(h, hint{key: "a", label: "accept", write: true}, hint{key: "v", label: "full samples"})
 			}
-			return append(h, [2]string{"[ ]", "tabs"}, [2]string{"esc", "back"})
+			return append(h, hint{key: "[ ]", label: "tabs"}, hint{key: "esc", label: "back"})
 		case rtOutput:
-			return [][2]string{{"j/k", "select"}, {"enter", "open in Generate"}, {"[ ]", "tabs"}, {"esc", "back"}}
+			return []hint{{key: "j/k", label: "select"}, {key: "enter", label: "open in Generate"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		case rtLinks:
-			return [][2]string{{"L", "link req"}, {"d", "unlink"}, {"j/k", "select"}, {"[ ]", "tabs"}, {"esc", "back"}}
+			return []hint{{key: "L", label: "link req", write: true}, {key: "d", label: "unlink", write: true}, {key: "j/k", label: "select"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		}
-		return [][2]string{{"e", "edit"}, {"t", "test"}, {"S", "scaffold"}, {"o", "in Domain"}, {"[ ]", "tabs"}, {"esc", "back"}}
+		return []hint{{key: "e", label: "edit", write: true}, {key: "t", label: "test"}, {key: "S", label: "scaffold"}, {key: "o", label: "in Domain"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 	}
-	var h [][2]string
+	var h []hint
 	switch rw.focus {
 	case rProblems:
-		h = [][2]string{{"enter", "go to rule"}, {".", "quick fix"}, {"T", "run all tests"}}
+		h = []hint{{key: "enter", label: "go to rule"}, {key: ".", label: "quick fix", write: true}, {key: "T", label: "run all tests"}}
 	case rSets:
-		h = [][2]string{{"n", "new rule"}, {"T", "run all tests"}, {"enter", "open"}}
+		h = []hint{{key: "n", label: "new rule", write: true}, {key: "T", label: "run all tests"}, {key: "enter", label: "open"}}
 	default:
 		e, t, d := "e", "t", "d"
 		if r := m.rwRule(); r != nil && r.kind != rkRule {
@@ -808,9 +808,9 @@ func (m *Model) rulesHints() [][2]string {
 				e = dimKey + e
 			}
 		}
-		h = [][2]string{{"n", "new rule"}, {e, "edit"}, {t, "test"}, {"T", "all tests"}, {dimIf(t, "S"), "scaffold"}, {d, "delete"}, {"o", "in Domain"}, {"enter", "open"}}
+		h = []hint{{key: "n", label: "new rule", write: true}, {key: e, label: "edit", write: true}, {key: t, label: "test"}, {key: "T", label: "all tests"}, {key: dimIf(t, "S"), label: "scaffold"}, {key: d, label: "delete", write: true}, {key: "o", label: "in Domain"}, {key: "enter", label: "open"}}
 	}
-	return append(append(back, h...), [2]string{"[ ]", "tabs"}, [2]string{"y", "copy ref"}, [2]string{":", "palette"})
+	return append(append(back, h...), hint{key: "[ ]", label: "tabs"}, hint{key: "y", label: "copy ref"}, hint{key: ":", label: "palette"})
 }
 
 // dimIf dims key k when like is dimmed.
@@ -832,7 +832,7 @@ func (m *Model) rulesHelp() []string {
 		{"t / T", "run this rule's test cases / every rule's (each case's result, its CEL error)"},
 		{"S", "scaffold a valid and an invalid sample from the object's types; a adds them, v shows them in full"},
 		{"/", "filter [1] or [2]; enter keeps the filter, esc clears it"},
-		{"Tests tab", "n adds a case, e edits it, d removes it"},
+		{"Tests tab", "n adds a case, e edits it, d deletes it"},
 		{"Links tab", "L links a requirement the rule satisfies, d unlinks (after a confirm)"},
 		{"Output tab", "where the rule lands in each generated file; enter opens it in Generate"},
 		{"enter / .", "on [3], go to the problem's rule / apply its quick fix"},

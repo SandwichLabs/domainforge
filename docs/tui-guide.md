@@ -81,19 +81,19 @@ The core journey, keyboard only (what `task tui:smoke` runs):
 |---|---|
 | `j`/`k`, arrows, `<`/`>` | move; top and bottom |
 | `tab`/`shift+tab`, `1`-`4` | next or previous panel; focus panel N |
-| `enter`/`l`, `esc`/`h` | open the main pane; back |
+| `enter`/`l`, `esc`/`h` | open the main pane; back (after a jump from another workspace, only `esc` goes back there; `h`/`left` stay) |
 | `[`/`]`, `{`/`}`, `g` + letter | main-pane tab; workspace; go to (`g d` Domain, `g s` Schema, `g o` Generate, …) |
-| `/` | filter the focused list (`esc` clears) |
+| `/` | filter the focused list (`esc` clears): Domain's lists and Rules' `[1]`/`[2]`; Flows has none (`:` finds any element) |
 | `n`, `e`, `E` | new (inline form), edit inline, edit long text in `$EDITOR` |
 | `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
 | `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
-| `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `I`/`T` mark a state initial or terminal, `d` removes, `y` copies the reference |
-| Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` removes, `o` opens the rule in the Rules workspace |
-| `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; `enter` runs or goes, `tab` previews |
+| `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `I`/`T` mark a state initial or terminal, `d` deletes, `y` copies the reference |
+| Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` deletes, `o` opens the rule in the Rules workspace |
+| `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; with nothing typed, recent picks then the commands by workspace (the one shown first, `Everywhere` last); `enter` runs or goes, `tab` previews |
 | `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
 | `!`, `@`, `+`, `R` | problems panel (`enter` goes to the source, `.` applies a quick fix, `f` filters by severity), command log, screen mode (normal, half, full), reload |
-| `?`, `q`, `ctrl+z` | help, quit (it waits for a write in flight), suspend (from a job-control shell) |
+| `?`, `q`, `ctrl+z` | help (it opens at the workspace's section; `pgup`/`pgdn` page, `home`/`end` top and bottom), quit (it waits for a write in flight), suspend (from a job-control shell) |
 
 ## Schema
 
@@ -117,7 +117,8 @@ downloads a database: without one it shows `domainforge db pull`.
 | `w`, `p`, `o`, `y` | why matched (matched words and the closest sentence), include pending terms, open on schema.org, copy the id |
 | `m` | map the object Schema was opened for to the focused type (asks before replacing a mapping), then open the mapping view |
 | `c` | create a domain object from the type (context, name and kind), and map it |
-| mapping view | `space` accepts the row's suggestion (or unmaps), `←`/`→` other candidates, `a` accepts every one scoring 0.6 or more, `x` marks the field custom, `r` sets its type to the object mapped to the property's expected type, `esc` back to the object in Domain |
+| `esc` | opened by `s` on an object: back to it in Domain (`esc` only: `h`/`left` stay in Schema). Leaving Schema any other way ends that: a later `g s` and `esc` stays, the `for:` scope kept |
+| mapping view | `space` accepts the row's suggestion (or unmaps), `←`/`→` other candidates, `a` accepts every one scoring 0.6 or more, `.` marks the field custom (as in the Fields table), `r` sets its type to the object mapped to the property's expected type, `esc` back to the object in Domain (when Schema was opened by `s` and not left since; else back to Schema's lists) |
 
 `s` on an object pre-fills the query with `type:`, its name and its
 description; the Fields table's schema.org cell then suggests the mapped

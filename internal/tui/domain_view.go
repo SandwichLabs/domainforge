@@ -340,7 +340,7 @@ func (m *Model) fieldsTab(iw, ih int) []string {
 	}
 	lines = append(lines, m.tableFooter(t, iw)...)
 	// Keep the cursor row in view.
-	if over := m.fieldRow + 3 - ih; over > 0 && m.inFields() {
+	if over := m.fieldCur.row + 3 - ih; over > 0 && m.inFields() {
 		lines = append(lines[:2], lines[2+min(over, len(lines)-2):]...)
 	}
 	return lines
@@ -370,7 +370,7 @@ func (m *Model) tableLayout(iw int) tableLayout {
 // being edited.
 func (m *Model) fieldRowLine(t tableLayout, i int, f *model.DocField, fsm bool, iw int) string {
 	st, g := m.st, m.g
-	cur := m.inFields() && i == m.fieldRow
+	cur := m.inFields() && i == m.fieldCur.row
 	editing := m.form != nil && m.form.row && m.form.rowIdx == i
 	cells := m.fieldCells(f, fsm, cur)
 	parts := make([]string, 0, numCols)

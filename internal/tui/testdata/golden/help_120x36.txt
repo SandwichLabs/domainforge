@@ -1,36 +1,36 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Con╭─ Keys ──────────────────────────────────────────────────────────────────────────────────── 1/128 ╮─────────╮
-│▸ Orderin│ Everywhere                                                                                       │         │
-│  Payment│   j/↓        down                                                                                │         │
-│         │   k/↑        up                                                                                  │─────────│
-│         │   <          top                                                                                 │         │
-│         │   >          bottom                                                                              │         │
-│         │   tab        next panel                                                                          │         │
-╰─────────│   shift+tab  previous panel                                                                      │         │
-╭─ [2] Obj│   1-4        focus panel                                                                         │         │
-│▸ ◆ Custo│   enter      open                                                                                │         │
-│  ○ Money│   esc        back                                                                                │         │
-│  ↯ Order│   [          previous tab                                                                        │         │
-│  ↯ Order│   ]          next tab                                                                            │         │
-│  ● Order│   {          previous workspace                                                                  │         │
-│  ↯ Order│   }          next workspace                                                                      │         │
-│  ↯ Order│   g          go-to                                                                               │         │
-│  ↯ Order│   /          filter                                                                              │         │
-│  ◆ Order│   :          palette                                                                             │         │
-│  ↯ Payme│   !          problems                                                                            │         │
-╰─────────│   u          undo                                                                                │         │
-╭─ [3] Lan│   ctrl+r     redo                                                                                │         │
-│▸ Order  │   @          command log                                                                         │         │
-│  Custome│   +          screen mode                                                                         │         │
-│  Payment│   R          reload                                                                              │         │
-╰─────────│   ctrl+z     suspend                                                                             │         │
-╭─ [4] Req│   ?          help                                                                                │         │
-│▸ REQ-001│   q          quit                                                                                │         │
+╭─ [1] Con╭─ Keys ─────────────────────────────────────────────────────────────────────────────────── 38/137 ╮─────────╮
+│▸ Orderin│ Domain                                                                                           │         │
+│  Payment│   n          new                                                                                 │         │
+│         │   e          edit                                                                                │─────────│
+│         │   E          $EDITOR                                                                             │         │
+│         │   d          delete                                                                              │         │
+│         │   r          rename                                                                              │         │
+╰─────────│   y          copy ref                                                                            │         │
+╭─ [2] Obj│   m          move                                                                                │         │
+│▸ ◆ Custo│   L          link req                                                                            │         │
+│  ○ Money│   s          find schema type                                                                    │         │
+│  ↯ Order│   .          mark custom                                                                         │         │
+│  ↯ Order│   space      toggle                                                                              │         │
+│  ● Order│   f          lifecycle in Flows (none yet: its Lifecycle tab)                                    │         │
+│  ↯ Order│   t          trace                                                                               │         │
+│  ↯ Order│                                                                                                  │         │
+│  ↯ Order│ Fields table  (enter on an object, Fields tab)                                                   │         │
+│  ◆ Order│   n adds a row, e or enter edits a cell, tab moves between cells, space toggles Req,             │         │
+│  ↯ Payme│   . marks a field custom, E edits its description, d deletes, r renames                          │         │
+╰─────────│                                                                                                  │         │
+╭─ [3] Lan│ Lifecycle tab  (the tab after Relations; f opens the lifecycle in Flows)                         │         │
+│▸ Order  │   n adds a lifecycle, a state (on a state row) or a transition (on a transition row:             │         │
+│  Custome│   From → To on Event if guard). enter on a state adds a transition from it. From is              │         │
+│  Payment│   that state, else the initial one; To is empty until chosen. on picks an event of the           │         │
+╰─────────│   context (recent first); a new one needs its + create new row, then it becomes an               │         │
+╭─ [4] Req│   event object. c edits a transition's guard (type-checked as you type), I/T mark a state        │         │
+│▸ REQ-001│   initial/terminal, d deletes, y copies the reference                                            │         │
 │  REQ-002│                                                                                                  │         │
-╰─────────│ Projects  (g p; where DomainForge opens outside a project)                                       │─────────╯
-╭─ Command│   o enter    open the project: the whole session switches to it (undo starts afresh)             │─────────╮
-│ Every ch│   n          new project: name, directory, template, schema.org release; enter on the last field…│         │
+╰─────────│ Rules tab  (the tab after Lifecycle; o opens the rule in the Rules workspace)                    │─────────╯
+╭─ Command│   n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,          │─────────╮
+│ Every ch│   d deletes, y copies its ID                                                                     │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   j/k scroll  esc close                                                                                 ? help 
+  NORMAL   j/k scroll  pgup/pgdn page  home/end top/bottom  esc close                                            ? help 

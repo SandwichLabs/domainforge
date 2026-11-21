@@ -82,7 +82,7 @@ func TestGenerate_Journey(t *testing.T) {
 	assert.True(t, h.m.gw.run.DryRun)
 	assert.Equal(t, "domainforge gen all --dry-run", h.lastLog())
 	assert.Equal(t, gen.StatusChanged, statuses(h.m.gw.run.Files)["gen/openapi.yaml"])
-	assert.Equal(t, "gen/openapi.yaml", h.m.gw.outSel, "the first changed file is focused")
+	assert.Equal(t, "gen/openapi.yaml", h.m.gw.outCur.key, "the first changed file is focused")
 	f := h.frame()
 	assert.Contains(t, f, "~ gen/openapi.yaml")
 	assert.Contains(t, f, "+         notes:")
@@ -244,7 +244,7 @@ func TestDomainTraceTab(t *testing.T) {
 	l := out.Locations[1]
 	assert.Equal(t, wsGenerate, h.m.ws)
 	assert.Equal(t, tabPreview, h.m.gw.tab)
-	assert.Equal(t, l.File, h.m.gw.outSel)
+	assert.Equal(t, l.File, h.m.gw.outCur.key)
 	assert.Equal(t, l.From, h.m.genCursorLine())
 	assert.Contains(t, h.frame(), strings.TrimSpace(l.Text))
 }

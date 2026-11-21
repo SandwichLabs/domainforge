@@ -55,19 +55,21 @@ func (m *Model) stepRows() []stepRow {
 }
 
 // syncSteps records the row under the swimlane's cursor.
-func (m *Model) syncSteps() {
-	fw := &m.fw
+func (m *Model) syncSteps() { m.fw.stepCur.sync(m.stepKeys()) }
+
+// stepKeys are the swimlane's rows by identity.
+func (m *Model) stepKeys() []string {
 	rows := m.stepRows()
-	fw.stepRow = moveRow(fw.stepRow, 0, len(rows))
-	fw.stepSel = ""
-	if len(rows) > 0 {
-		fw.stepSel = rows[fw.stepRow].key()
+	keys := make([]string, len(rows))
+	for i, r := range rows {
+		keys[i] = r.key()
 	}
+	return keys
 }
 
 func (m *Model) stepRowAt() *stepRow {
 	rows := m.stepRows()
-	if i := m.fw.stepRow; i >= 0 && i < len(rows) {
+	if i := m.fw.stepCur.row; i >= 0 && i < len(rows) {
 		return &rows[i]
 	}
 	return nil
@@ -114,7 +116,7 @@ func optionalChoice(label string, choices []string, cur string) *formField {
 // write.
 func (m *Model) stepSelect(key string) func(m *Model) {
 	return func(m *Model) {
-		m.fw.stepSel, m.fw.flowShown = key, true
+		m.fw.stepCur.key, m.fw.flowShown = key, true
 	}
 }
 

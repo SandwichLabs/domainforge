@@ -1000,7 +1000,7 @@ func (m *Model) mapFooter(mapped, custom, iw int) []string {
 				parts = append(parts, "r: type "+t)
 			}
 		} else if len(f.Candidates) == 0 && f.Schema == "" {
-			parts = append(parts, "no property suggested; x marks it custom")
+			parts = append(parts, "no property suggested; . marks it custom")
 		}
 		if msg := v.failed[f.Field]; msg != "" {
 			parts = append(parts, g.errG+" "+msg)
@@ -1016,8 +1016,8 @@ func (m *Model) mapFooter(mapped, custom, iw int) []string {
 	}
 	out = append(out, m.schemaStrip(iw)...)
 	out = append(out, " "+st.text.Render(fitStyled(tally, iw-2, g.ellipsis)))
-	hint := fmt.Sprintf("space accept %s a accept all %s %.1f %s x custom %s ←→ candidates %s r relate %s esc back to Domain",
-		g.dot, "≥", acceptFloor, g.dot, g.dot, g.dot, g.dot)
+	hint := fmt.Sprintf("space accept %s a accept all %s %.1f %s . custom %s ←→ candidates %s r relate %s esc %s",
+		g.dot, "≥", acceptFloor, g.dot, g.dot, g.dot, g.dot, m.schemaBack())
 	if g.ascii {
 		hint = strings.ReplaceAll(hint, "≥", ">=")
 	}
@@ -1050,23 +1050,32 @@ func (m *Model) schemaChip() string {
 }
 
 // schemaHints are the footer's keys in Schema.
-func (m *Model) schemaHints() [][2]string {
+// schemaBack is what esc does in the mapping view: back to Domain right
+// after s opened Schema from there, else back to Schema's lists.
+func (m *Model) schemaBack() string {
+	if m.sch.back {
+		return "back to Domain"
+	}
+	return "back"
+}
+
+func (m *Model) schemaHints() []hint {
 	s := &m.sch
 	switch {
 	case s.focus == focusMain && s.mapv.on:
-		return [][2]string{{"space", "accept"}, {"a", "accept all"}, {"x", "custom"}, {m.g.text("←→"), "candidate"}, {"r", "relate"}, {"esc", "back to Domain"}}
+		return []hint{{key: "space", label: "accept", write: true}, {key: "a", label: "accept all", write: true}, {key: ".", label: "custom", write: true}, {key: m.g.text("←→"), label: "candidate"}, {key: "r", label: "relate", write: true}, {key: "esc", label: m.schemaBack()}}
 	case s.focus == focusMain:
-		h := [][2]string{{"[ ]", "tabs"}, {"j/k", "scroll"}, {"m", "map"}, {"c", "create object"}, {"o", "schema.org"}}
+		h := []hint{{key: "[ ]", label: "tabs"}, {key: "j/k", label: "scroll"}, {key: "m", label: "map", write: true}, {key: "c", label: "create object", write: true}, {key: "o", label: "schema.org"}}
 		if m.curSchemaTab() == "Properties" {
-			h = append(h, [2]string{"/", "filter"})
+			h = append(h, hint{key: "/", label: "filter"})
 		}
-		return append(h, [2]string{"esc", "back"})
+		return append(h, hint{key: "esc", label: "back"})
 	}
-	h := [][2]string{{"/", "query"}, {"enter", "open"}, {"m", "map"}, {"w", "why matched"}, {"c", "create object"}, {"p", "pending"}, {"o", "schema.org"}}
-	if s.forRef != "" {
-		h = append(h, [2]string{"esc", "back to " + s.forRef})
+	h := []hint{{key: "/", label: "query"}, {key: "enter", label: "open"}, {key: "m", label: "map", write: true}, {key: "w", label: "why matched"}, {key: "c", label: "create object", write: true}, {key: "p", label: "pending"}, {key: "o", label: "schema.org"}}
+	if s.forRef != "" && s.back {
+		h = append(h, hint{key: "esc", label: "back to " + s.forRef})
 	}
-	return append(h, [2]string{"y", "copy id"}, [2]string{"R", "recheck"})
+	return append(h, hint{key: "y", label: "copy id"}, hint{key: "R", label: "recheck"})
 }
 
 // schemaHelp is the help overlay's Schema section, with the fix for
@@ -1082,7 +1091,7 @@ func (m *Model) schemaHelp() []string {
 		{"m", "map the object to the type, then its fields"},
 		{"c", "create a domain object from the type"},
 		{"o", "open the term on schema.org"},
-		{"space a x r", "mapping view: accept, accept all, custom, relate"},
+		{"space a . r", "mapping view: accept, accept all, custom, relate"},
 	} {
 		lines = append(lines, "   "+st.key.Render(fit(kv[0], 11, ""))+st.text.Render(g.text(kv[1])))
 	}

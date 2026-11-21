@@ -73,7 +73,7 @@ func TestMouse_Domain(t *testing.T) {
 	h.click(" Lifecycle ", 3)
 	require.True(t, h.m.inTab("Lifecycle"))
 	h.wheel("Draft", 5, true)
-	assert.Equal(t, 1, h.m.lcRow, "the wheel moves the lifecycle's cursor")
+	assert.Equal(t, 1, h.m.lcCur.row, "the wheel moves the lifecycle's cursor")
 	// A row of a list: it focuses the list and selects the row.
 	h.click("Money", 3)
 	assert.Equal(t, pObjects, h.m.focus)
@@ -152,7 +152,7 @@ func TestMouse_Generate(t *testing.T) {
 	require.Greater(t, len(files), 1)
 	h.click(files[1].Path, 3)
 	assert.Equal(t, gOutputs, h.m.gw.focus)
-	assert.Equal(t, files[1].Path, h.m.gw.outSel)
+	assert.Equal(t, files[1].Path, h.m.gw.outCur.key)
 	h.click(" Lint ", 2)
 	assert.Equal(t, tabLint, h.m.gw.tab)
 	assert.Equal(t, focusMain, h.m.gw.focus)
@@ -220,7 +220,7 @@ func TestMouse_WheelWaitsBehindAWrite(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	orderFields(h)
 	toLifecycle(h)
-	require.Equal(t, "s:lifecycle/Draft", h.m.lcSel)
+	require.Equal(t, "s:lifecycle/Draft", h.m.lcCur.key)
 	h.press("n")
 	h.typ("OnHold")
 	h.hold()
@@ -229,7 +229,7 @@ func TestMouse_WheelWaitsBehindAWrite(t *testing.T) {
 	h.send(tea.MouseWheelMsg{X: x, Y: y, Button: tea.MouseWheelUp})
 	require.Len(t, h.m.keybuf, 1, "held")
 	h.release()
-	assert.Equal(t, "s:lifecycle/Refunded", h.m.lcSel, "the wheel moved up from the new state, after the write")
+	assert.Equal(t, "s:lifecycle/Refunded", h.m.lcCur.key, "the wheel moved up from the new state, after the write")
 }
 
 // A wheel flood while busy never pushes typed keys out of the buffer.

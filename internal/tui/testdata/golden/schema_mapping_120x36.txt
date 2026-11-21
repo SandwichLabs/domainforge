@@ -27,10 +27,10 @@
 │  schema:Order                        ⇄ Order ││                                                                      │
 │  schema:OrderItem                ⇄ OrderLine ││ placedAt · → schema:orderDate (Date | DateTime) 0.24 · candidate 1/1 │
 │  schema:PayAction                  ⇄ Payment ││ 1 of 6 fields mapped · 1 left as custom, which is fine               │
-│  schema:Person                    ⇄ Customer ││ space accept · a accept all ≥ 0.6 · x custom · ←→ candidates · r re… │
+│  schema:Person                    ⇄ Customer ││ space accept · a accept all ≥ 0.6 · . custom · ←→ candidates · r re… │
 ╰──────────────────────────────────────────────╯╰──────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ $ domainforge schema suggest Ordering.Order --type schema:Order                                                      │
 │ $ domainforge schema map Ordering.Order.placedAt schema:orderDate                                                    │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   space accept  a accept all  x custom  ←→ candidate  r relate  esc back to Domain                      ? help 
+  NORMAL   space accept  a accept all  . custom  ←→ candidate  r relate  esc back to Domain                      ? help 

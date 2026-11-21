@@ -388,7 +388,7 @@ func TestProjects_OpenAnotherProjectSwitchesTheSession(t *testing.T) {
 	h.hold()
 	h.press("enter")
 	// rooms is the second row once the list has loaded (shop, touched at
-	// start, is first): the keys wait for it (pjWait).
+	// start, is first): the keys wait for it (pjWaits).
 	h.press("g", "p", "1", "<", "j", "o", "2", "j", "j")
 	assert.Equal(t, w.dir("shop"), h.m.o.Dir, "no switch while the write runs")
 	h.release()

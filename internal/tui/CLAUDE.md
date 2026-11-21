@@ -17,4 +17,10 @@ Read [docs/tui.md](../../docs/tui.md) before changing anything here (the keys as
 - No schema read that could auto-pull (search, show, tree, suggest) runs before `db status` says a database is
   installed (`sch.status == dbReady`, through `enterSchema` or `withDB`).
 - Archived projects are read-only in one place: `runOp` refuses their writes (`tui.read_only`); never add a
-  second check elsewhere, and never a write that bypasses `runOp`.
+  second check elsewhere, and never a write that bypasses `runOp`. A footer hint whose key writes sets
+  `write: true` (the footer dims exactly those); `dimKey` is for keys that do nothing for the selection.
+- Read callbacks never call `replay` (the `readMsg` case does, after `adopt`); a new wait goes in its
+  workspace's rule in `input.go` (`waitResults`), and `TestWaits_Matrix` must change only on purpose.
+- Keys: "custom" is `.`, delete is `d delete` in every footer, and only `esc` goes back after a jump
+  (`backWS` in Domain, Flows, Rules; `sch.back` in Schema); `h`/`left` never leave a workspace. No stub bindings: a key
+  either works or is unbound.

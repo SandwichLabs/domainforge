@@ -43,14 +43,14 @@ func TestLifecycle_BuildFromNothing(t *testing.T) {
 	h.press("enter")
 	require.Nil(t, h.m.form)
 	assert.Equal(t, "domainforge machine add 'Ordering.Customer#lifecycle' --field status", h.lastLog())
-	assert.Equal(t, "+s:lifecycle", h.m.lcSel, "the cursor waits on the add-a-state row")
+	assert.Equal(t, "+s:lifecycle", h.m.lcCur.key, "the cursor waits on the add-a-state row")
 
 	// Two states: the first is initial by default; the second terminal.
 	h.press("n")
 	h.typ("Active")
 	h.press("enter")
 	assert.Equal(t, "domainforge machine state add 'Ordering.Customer#lifecycle' Active --initial", h.lastLog())
-	assert.Equal(t, "s:lifecycle/Active", h.m.lcSel)
+	assert.Equal(t, "s:lifecycle/Active", h.m.lcCur.key)
 	h.press("n")
 	h.typ("Closed")
 	h.press("tab", "tab", "space", "enter")
@@ -59,7 +59,7 @@ func TestLifecycle_BuildFromNothing(t *testing.T) {
 	// A transition, its event new: it becomes an event object, but only
 	// through the picker's create row.
 	h.press(">")
-	assert.Equal(t, "+t:lifecycle", h.m.lcSel)
+	assert.Equal(t, "+t:lifecycle", h.m.lcCur.key)
 	h.press("n")
 	f := h.frame()
 	assert.Contains(t, f, "From ‹ Active ›", "From is the initial state")
@@ -70,19 +70,19 @@ func TestLifecycle_BuildFromNothing(t *testing.T) {
 	h.typ("CustomerClosed")
 	h.press("down", "enter")
 	assert.Equal(t, "domainforge machine transition add 'Ordering.Customer#lifecycle' Active Closed --event CustomerClosed", h.lastLog())
-	assert.Equal(t, "t:lifecycle/Active:CustomerClosed:Closed", h.m.lcSel)
+	assert.Equal(t, "t:lifecycle/Active:CustomerClosed:Closed", h.m.lcCur.key)
 	assert.True(t, h.exists("contexts/ordering/objects/customer-closed.yaml"), "the new event is an event object")
 	f = h.frame()
 	assert.Contains(t, f, "Active → Closed  on CustomerClosed")
 
 	// I and T toggle the marks of the state under the cursor.
 	h.press("<")
-	require.Equal(t, "s:lifecycle/Active", h.m.lcSel)
+	require.Equal(t, "s:lifecycle/Active", h.m.lcCur.key)
 	h.press("T")
 	assert.Equal(t, "domainforge machine state edit 'Ordering.Customer#lifecycle/Active' --terminal", h.lastLog())
 	h.press("T")
 	assert.Equal(t, "domainforge machine state edit 'Ordering.Customer#lifecycle/Active' --terminal=false", h.lastLog())
-	assert.Equal(t, "s:lifecycle/Active", h.m.lcSel, "the cursor stays on its state")
+	assert.Equal(t, "s:lifecycle/Active", h.m.lcCur.key, "the cursor stays on its state")
 
 	y := h.read(customerFile)
 	assert.Contains(t, y, "machines:")
@@ -91,7 +91,7 @@ func TestLifecycle_BuildFromNothing(t *testing.T) {
 
 	// d removes the transition, after the confirm.
 	h.press(">", "k")
-	require.Equal(t, "t:lifecycle/Active:CustomerClosed:Closed", h.m.lcSel)
+	require.Equal(t, "t:lifecycle/Active:CustomerClosed:Closed", h.m.lcCur.key)
 	h.press("d")
 	require.NotNil(t, h.m.confirm)
 	assert.Contains(t, h.m.confirm.title, "Delete transition Ordering.Customer#lifecycle/Active:CustomerClosed:Closed?")
@@ -105,14 +105,14 @@ func TestLifecycle_RowsAreAnchoredByIdentity(t *testing.T) {
 	orderFields(h)
 	toLifecycle(h)
 	h.press("j", "j") // Draft, Placed, Paid
-	require.Equal(t, "s:lifecycle/Paid", h.m.lcSel)
+	require.Equal(t, "s:lifecycle/Paid", h.m.lcCur.key)
 	// Someone adds a state before it on disk: the cursor stays on Paid.
 	y := h.read("contexts/ordering/objects/order.yaml")
 	y = strings.Replace(y, "      - name: Placed\n", "      - name: Pending\n      - name: Placed\n", 1)
 	h.write("contexts/ordering/objects/order.yaml", y)
 	h.press("R")
-	assert.Equal(t, "s:lifecycle/Paid", h.m.lcSel)
-	assert.Equal(t, 3, h.m.lcRow)
+	assert.Equal(t, "s:lifecycle/Paid", h.m.lcCur.key)
+	assert.Equal(t, 3, h.m.lcCur.row)
 }
 
 // The form a write was started from is the only one its result touches:
@@ -129,7 +129,7 @@ func TestLifecycle_HoldReleaseState(t *testing.T) {
 	require.Positive(t, h.m.busy)
 	h.press("k", "T") // held: they run after the reload, from the new state's row
 	h.release()
-	assert.Equal(t, "s:lifecycle/Refunded", h.m.lcSel, "k went up from OnHold, not from where the cursor was")
+	assert.Equal(t, "s:lifecycle/Refunded", h.m.lcCur.key, "k went up from OnHold, not from where the cursor was")
 	assert.Equal(t, "domainforge machine state edit 'Ordering.Order#lifecycle/Refunded' --terminal=false", h.lastLog())
 }
 
@@ -148,8 +148,8 @@ func TestRules_AddCaseAndTest(t *testing.T) {
 	h.press("enter", "enter")
 	require.Nil(t, h.m.form, "the rule was added")
 	assert.Equal(t, `domainforge rule add Ordering.Customer --expression 'size(name) > 0' --message 'A customer has a name'`, h.lastLog())
-	id := strings.TrimPrefix(h.m.ruleSel, "r:")
-	require.True(t, strings.HasPrefix(id, "R-"), h.m.ruleSel)
+	id := strings.TrimPrefix(h.m.ruleCur.key, "r:")
+	require.True(t, strings.HasPrefix(id, "R-"), h.m.ruleCur.key)
 
 	// t without cases says how to add one.
 	h.press("t")
@@ -198,7 +198,7 @@ func TestRules_HoldReleaseTest(t *testing.T) {
 	if withCases == "" {
 		t.Skip("the example's Order has no rule with test cases")
 	}
-	for strings.TrimPrefix(h.m.ruleSel, "r:") != withCases {
+	for strings.TrimPrefix(h.m.ruleCur.key, "r:") != withCases {
 		h.press("j")
 	}
 	h.hold()
@@ -208,7 +208,7 @@ func TestRules_HoldReleaseTest(t *testing.T) {
 	run, ok := h.m.ruleRuns[withCases]
 	require.True(t, ok)
 	assert.False(t, run.running)
-	assert.Equal(t, "+r", h.m.ruleSel, "the cursor moved; the result did not move it")
+	assert.Equal(t, "+r", h.m.ruleCur.key, "the cursor moved; the result did not move it")
 	assert.NotContains(t, h.m.ruleRuns, "+r")
 }
 
@@ -220,7 +220,7 @@ func TestRules_ErroredRunIsNotAPass(t *testing.T) {
 	h.press("enter", "f", "]", "n")
 	h.typ("size(name) > 0")
 	h.press("enter", "enter", "enter")
-	id := strings.TrimPrefix(h.m.ruleSel, "r:")
+	id := strings.TrimPrefix(h.m.ruleCur.key, "r:")
 	h.press("c", "ctrl+u")
 	h.typ(`{"name": "Ann"}`)
 	h.press("enter", "enter", "enter")
@@ -229,7 +229,7 @@ func TestRules_ErroredRunIsNotAPass(t *testing.T) {
 
 	h.write(customerFile, strings.Replace(h.read(customerFile), "size(name) > 0", "size(nosuch) > 0", 1))
 	h.press("R")
-	require.Equal(t, "r:"+id, h.m.ruleSel)
+	require.Equal(t, "r:"+id, h.m.ruleCur.key)
 	h.press("t")
 	f := h.frame()
 	assert.NotContains(t, f, "pass")
@@ -268,7 +268,7 @@ func TestLifecycle_EventPicker(t *testing.T) {
 
 	// The same keys from another transition row give the same form.
 	h.press("esc", "k")
-	require.True(t, strings.HasPrefix(h.m.lcSel, "t:lifecycle/Paid:"), h.m.lcSel)
+	require.True(t, strings.HasPrefix(h.m.lcCur.key, "t:lifecycle/Paid:"), h.m.lcCur.key)
 	h.press("n")
 	require.NotNil(t, h.m.form)
 	assert.Equal(t, vals, h.m.form.values(), "the defaults do not follow the cursor row")
@@ -304,7 +304,7 @@ func TestLifecycle_EventPicker(t *testing.T) {
 	h.press("enter")
 	require.Nil(t, h.m.form)
 	assert.Equal(t, "domainforge machine transition add 'Ordering.Order#lifecycle' Draft Cancelled --event Zebra", h.lastLog())
-	assert.Equal(t, "t:lifecycle/Draft:Zebra:Cancelled", h.m.lcSel)
+	assert.Equal(t, "t:lifecycle/Draft:Zebra:Cancelled", h.m.lcCur.key)
 	assert.True(t, h.exists("contexts/ordering/objects/zebra.yaml"))
 
 	// Recent first: the event just used leads the picker.
@@ -319,7 +319,7 @@ func TestLifecycle_TransitionFromState(t *testing.T) {
 	orderFields(h)
 	toLifecycle(h)
 	h.press("<", "j") // Placed
-	require.Equal(t, "s:lifecycle/Placed", h.m.lcSel)
+	require.Equal(t, "s:lifecycle/Placed", h.m.lcCur.key)
 	h.press("enter")
 	require.NotNil(t, h.m.form)
 	assert.Equal(t, "From", h.m.form.fields[0].label)
@@ -346,7 +346,7 @@ func TestLifecycle_HoldReleaseTransition(t *testing.T) {
 	rows := h.m.lcRows()
 	i := slices.IndexFunc(rows, func(r lcRow) bool { return r.key() == "t:lifecycle/Draft:OrderRefunded:Refunded" })
 	require.Positive(t, i)
-	assert.Equal(t, rows[i-1].key(), h.m.lcSel, "k went up from the new transition")
+	assert.Equal(t, rows[i-1].key(), h.m.lcCur.key, "k went up from the new transition")
 }
 
 // A guard that does not type-check is marked on its row, and its message
@@ -363,7 +363,7 @@ func TestLifecycle_BadGuardIsMarkedInline(t *testing.T) {
 	h.typ("nosuch > 0")
 	h.press("enter")
 	require.Nil(t, h.m.form, "a semantic error does not block the write")
-	require.Equal(t, "t:lifecycle/Draft:OrderRefunded:Refunded", h.m.lcSel)
+	require.Equal(t, "t:lifecycle/Draft:OrderRefunded:Refunded", h.m.lcCur.key)
 	assert.Positive(t, h.m.snap.errors)
 	line := ""
 	for _, l := range strings.Split(h.frame(), "\n") {
@@ -388,7 +388,7 @@ func TestLifecycle_DeleteStateNamesDanglingTransitions(t *testing.T) {
 	orderFields(h)
 	toLifecycle(h)
 	h.press("<", "j", "j") // Paid
-	require.Equal(t, "s:lifecycle/Paid", h.m.lcSel)
+	require.Equal(t, "s:lifecycle/Paid", h.m.lcCur.key)
 	h.press("d")
 	require.NotNil(t, h.m.confirm)
 	body := strings.Join(h.m.confirm.lines, "\n")
@@ -420,11 +420,11 @@ func TestRules_RowShowsEnforcementNotSeverity(t *testing.T) {
 	h.press("enter", "f", "]", "n")
 	h.typ("size(name) > 0")
 	h.press("enter", "enter", "enter")
-	cel := strings.TrimPrefix(h.m.ruleSel, "r:")
+	cel := strings.TrimPrefix(h.m.ruleCur.key, "r:")
 	h.press("n", "enter")
 	h.typ("A customer is a real person")
 	h.press("enter", "enter")
-	prose := strings.TrimPrefix(h.m.ruleSel, "r:")
+	prose := strings.TrimPrefix(h.m.ruleCur.key, "r:")
 	require.NotEqual(t, cel, prose)
 	h.send(toastMsg{seq: h.m.toastSeq})
 
@@ -440,7 +440,7 @@ func TestRules_RowShowsEnforcementNotSeverity(t *testing.T) {
 	h.press("n")
 	h.typ("size(nosuch) > 0")
 	h.press("enter", "enter", "enter")
-	bad := strings.TrimPrefix(h.m.ruleSel, "r:")
+	bad := strings.TrimPrefix(h.m.ruleCur.key, "r:")
 	h.send(toastMsg{seq: h.m.toastSeq})
 	assert.Contains(t, frameLine(h, bad), "✖ ~ "+bad)
 	assert.NotContains(t, frameLine(h, cel), "✖")
@@ -494,7 +494,7 @@ func TestLifecycle_GuardFormNamesTheTransition(t *testing.T) {
 	orderFields(h)
 	toLifecycle(h)
 	for range 20 {
-		if h.m.lcSel == "t:lifecycle/Placed:PaymentReceived:Paid" {
+		if h.m.lcCur.key == "t:lifecycle/Placed:PaymentReceived:Paid" {
 			break
 		}
 		h.press("j")

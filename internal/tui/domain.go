@@ -279,14 +279,7 @@ func (m *Model) fieldSels() []selection {
 }
 
 // syncField records the field under the cursor.
-func (m *Model) syncField() {
-	fs := m.fieldSels()
-	m.fieldRow = moveRow(m.fieldRow, 0, len(fs))
-	m.fieldSel = selection{}
-	if len(fs) > 0 {
-		m.fieldSel = fs[m.fieldRow]
-	}
-}
+func (m *Model) syncField() { m.fieldCur.sync(m.fieldSels()) }
 
 // restoreSelection puts each cursor back on the element it was on, by
 // identity (then name), after a reload: other elements appearing or a
@@ -294,19 +287,11 @@ func (m *Model) syncField() {
 func (m *Model) restoreSelection() {
 	for p := range m.lists {
 		ls := &m.lists[p]
-		xs := m.sels(p)
-		if i := find(xs, ls.sel); i >= 0 {
-			ls.cursor = i
-		}
-		ls.cursor = moveRow(ls.cursor, 0, len(xs))
-		if len(xs) > 0 {
-			ls.sel = xs[ls.cursor]
-		}
+		c := cursor[selection]{row: ls.cursor, key: ls.sel}
+		c.reanchor(m.sels(p))
+		ls.cursor, ls.sel = c.row, c.key
 	}
-	if i := find(m.fieldSels(), m.fieldSel); i >= 0 {
-		m.fieldRow = i
-	}
-	m.syncField()
+	m.fieldCur.restore(m.fieldSels())
 	m.restoreBehaviour()
 }
 
@@ -341,7 +326,7 @@ func (m *Model) moveCursor(d int) tea.Cmd {
 	}
 	ls.cursor = moveRow(ls.cursor, d, n)
 	m.lastList = m.focus
-	m.scroll, m.fieldRow, m.lcRow, m.ruleRow = 0, 0, 0, 0
+	m.scroll, m.fieldCur.row, m.lcCur.row, m.ruleCur.row = 0, 0, 0, 0
 	return m.selectionChanged()
 }
 
@@ -395,8 +380,9 @@ func (m *Model) domainKey(k tea.KeyPressMsg) tea.Cmd {
 		}
 		return nil
 	case key.Matches(k, km.Back):
-		if m.backWS >= 0 {
-			// Back where the jump came from (Generate's Trace, the palette).
+		if m.backWS >= 0 && k.String() == "esc" {
+			// Back where the jump came from (Generate's Trace, the palette):
+			// esc only, as in Flows and Rules; h and left stay in Domain.
 			m.ws, m.backWS = m.backWS, -1
 			return nil
 		}
@@ -441,8 +427,6 @@ func (m *Model) domainKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.linkReq()
 	case key.Matches(k, km.Schema):
 		return m.findSchema()
-	case key.Matches(k, km.Duplicate):
-		return m.say("Duplicate arrives in a later slice")
 	case key.Matches(k, km.Lifecycle):
 		return m.lifecycleToFlows()
 	case key.Matches(k, km.Trace):
@@ -484,16 +468,16 @@ func (m *Model) mainKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		n := len(o.Fields)
 		switch k.String() {
 		case "j", "down":
-			m.fieldRow = min(m.fieldRow+1, max(n-1, 0))
+			m.fieldCur.row = min(m.fieldCur.row+1, max(n-1, 0))
 			return nil, true
 		case "k", "up":
-			m.fieldRow = max(m.fieldRow-1, 0)
+			m.fieldCur.row = max(m.fieldCur.row-1, 0)
 			return nil, true
 		case "<", "home":
-			m.fieldRow = 0
+			m.fieldCur.row = 0
 			return nil, true
 		case ">", "end":
-			m.fieldRow = max(n-1, 0)
+			m.fieldCur.row = max(n-1, 0)
 			return nil, true
 		case "tab", "right", "l":
 			m.fieldCol = (m.fieldCol + 1) % numCols
@@ -563,10 +547,10 @@ func (m *Model) selRef() string {
 
 func (m *Model) selField() *model.DocField {
 	_, o := m.selObject()
-	if o == nil || m.fieldRow >= len(o.Fields) {
+	if o == nil || m.fieldCur.row >= len(o.Fields) {
 		return nil
 	}
-	return o.Fields[m.fieldRow]
+	return o.Fields[m.fieldCur.row]
 }
 
 func (m *Model) fieldRef() string {

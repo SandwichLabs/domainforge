@@ -260,7 +260,7 @@ func (m *Model) caseForm(id, obj string, t *model.DocRuleTest, i int, sel ruleSe
 			return runOp(m, core.RuleCaseAdd(), in, opSpec[core.EditOut]{
 				then: m.edited("Added a test case to "+id, func(m *Model) {
 					sel(m, id, obj)
-					m.rw.caseRow, m.rw.caseSel = n, v[2] // Tests' cursor on it
+					m.rw.caseCur.row, m.rw.caseCur.key = n, v[2] // Tests' cursor on it
 				}),
 				fail: formFail,
 			})
@@ -287,7 +287,7 @@ func (m *Model) caseForm(id, obj string, t *model.DocRuleTest, i int, sel ruleSe
 			then: m.edited("Saved case "+ref+" of "+id, func(m *Model) {
 				sel(m, id, obj)
 				if v[2] != "" {
-					m.rw.caseSel = v[2] // the case, by its (new) name
+					m.rw.caseCur.key = v[2] // the case, by its (new) name
 				}
 			}),
 			fail: formFail,

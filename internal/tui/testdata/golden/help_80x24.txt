@@ -1,24 +1,24 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─╭─ Keys ──────────────────────────────────────────────────────────── 1/128 ╮─╮
-│▸│ Everywhere                                                               │ │
-│ │   j/↓        down                                                        │ │
-╰─│   k/↑        up                                                          │─│
-╭─│   <          top                                                         │ │
-│▸│   >          bottom                                                      │ │
-│ │   tab        next panel                                                  │ │
-│ │   shift+tab  previous panel                                              │ │
-│ │   1-4        focus panel                                                 │ │
-│ │   enter      open                                                        │ │
-│ │   esc        back                                                        │ │
-╰─│   [          previous tab                                                │ │
-╭─│   ]          next tab                                                    │ │
-│▸│   {          previous workspace                                          │…│
-│ │   }          next workspace                                              │ │
-│ │   g          go-to                                                       │ │
-╰─│   /          filter                                                      │ │
-╭─│   :          palette                                                     │ │
-│▸│   !          problems                                                    │ │
+╭─╭─ Keys ─────────────────────────────────────────────────────────── 38/125 ╮─╮
+│▸│ Domain                                                                   │ │
+│ │   n          new                                                         │ │
+╰─│   e          edit                                                        │─│
+╭─│   E          $EDITOR                                                     │ │
+│▸│   d          delete                                                      │ │
+│ │   r          rename                                                      │ │
+│ │   y          copy ref                                                    │ │
+│ │   m          move                                                        │ │
+│ │   L          link req                                                    │ │
+│ │   s          find schema type                                            │ │
+╰─│   .          mark custom                                                 │ │
+╭─│   space      toggle                                                      │ │
+│▸│   f          lifecycle in Flows (none yet: its Lifecycle tab)            │…│
+│ │   t          trace                                                       │ │
+│ │                                                                          │ │
+╰─│ Fields table  (enter on an object, Fields tab)                           │ │
+╭─│   n adds a row, e or enter edits a cell, tab moves between cells, space …│ │
+│▸│   . marks a field custom, E edits its description, d deletes, r renames  │ │
 │ ╰──────────────────────────────────────────────────────────────────────────╯ │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  NORMAL   j/k scroll  esc close                                         ? help 
+  NORMAL   j/k scroll  pgup/pgdn page  home/end top/bottom  esc close    ? help 

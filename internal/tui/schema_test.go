@@ -221,9 +221,12 @@ func TestSchema_MappingJourney(t *testing.T) {
 	assert.Equal(t, "domainforge schema unmap Ordering.Order.placedAt", h.lastLog())
 	h.press("space")
 
-	// x marks a field custom.
+	// . marks a field custom, as in Domain's Fields (x does nothing here).
 	mapRow(h, "status")
+	was := h.lastLog()
 	h.press("x")
+	assert.Equal(t, was, h.lastLog(), "x is not custom")
+	h.press(".")
 	assert.Equal(t, "domainforge object field edit Ordering.Order.status --custom", h.lastLog())
 
 	// r relates customer to the object mapped to its expected type.

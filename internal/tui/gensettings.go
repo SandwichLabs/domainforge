@@ -32,7 +32,7 @@ import (
 // cursor while [1] has the focus or was the last panel focused, else the
 // focused output's (genSetTarget); its cursor is anchored by key
 // (gw.setKey). The keys wait while the rows shown are not the current
-// snapshot's (genWait).
+// snapshot's (genWaits).
 
 // enabledKey is the Settings tab's enabled row.
 const enabledKey = "enabled"

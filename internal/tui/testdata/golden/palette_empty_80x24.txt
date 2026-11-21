@@ -2,20 +2,20 @@
   ╭─ Command palette ────────────────────────────────────────────────────────╮  
 ╭─│ ❯                                                                        │─╮
 │▸│                                                                          │ │
-│ │ Commands                                                                 │ │
-╰─│▸ Problems panel                                  !  domainforge validate │─│
-╭─│  Reload the project                                R  domainforge export │ │
-│▸│  Toggle the command log                                                @ │ │
-│ │  Cycle screen mode                                                     + │ │
-│ │  Help                                                                  ? │ │
-│ │  Go to Projects                            g p  domainforge project list │ │
-│ │  Go to Domain                                                        g d │ │
-│ │  Go to Schema                                                        g s │ │
-╰─│  Go to Flows                                                         g f │ │
-╭─│  Go to Rules                                                         g r │ │
-│▸│  Go to Generate                                                      g o │…│
-│ │  New context                          n  domainforge context add '<Name… │ │
-│ │  Edit context Ordering                e  domainforge context edit Order… │ │
+│ │ Domain                                                                   │ │
+╰─│▸ New context                          n  domainforge context add '<Name… │─│
+╭─│  Edit context Ordering                e  domainforge context edit Order… │ │
+│▸│  Rename context Ordering              r  domainforge rename Ordering '<… │ │
+│ │  Delete context Ordering                d  domainforge rm Ordering --yes │ │
+│ │  Copy Ordering                                                         y │ │
+│ │ Schema                                                                   │ │
+│ │  Search schema.org                    /  domainforge schema search '<wo… │ │
+│ │ Generate                                                                 │ │
+╰─│  Dry run every target                   X  domainforge gen all --dry-run │ │
+╭─│  Dry run openapi                      x  domainforge gen openapi --dry-… │ │
+│▸│  Write the generated files                        w  domainforge gen all │…│
+│ │  Trace the line under the cursor      t  domainforge gen trace 'gen/ope… │ │
+│ │ Everywhere                                                               │ │
 ╰─│                                                                          │ │
 ╭─│ enter run or go · tab preview · ↑↓ move · esc close                      │ │
 │▸╰──────────────────────────────────────────────────────────────────────────╯ │

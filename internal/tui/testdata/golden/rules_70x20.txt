@@ -10,11 +10,11 @@
 │        Every line is priced in the order's currency.               │
 │  + add a rule (n)                                                  │
 │                                                                    │
-│ n add · c add test case · t run tests · d remove · y copy id       │
+│ n add · c add test case · t run tests · d delete · y copy id       │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯
-  NORMAL   n add rule  c test case  t run tests  d remove      ? help 
+  NORMAL   n add rule  c test case  t run tests  d delete      ? help 
