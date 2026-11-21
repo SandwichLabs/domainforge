@@ -140,17 +140,30 @@ export function problemsOf(D) {
       put(body, h("p", { class: "muted" }, "From validate" + (S.lastFailed.length ? " and the last failed edit" : "") + (gens.length ? " and the dry run (gen findings)" : "") + ". Choose one to go to its element" + (gens.length ? " (a gen finding: Generate's Lint)" : "") + "; . applies its quick fix."));
       probNote = h("p", { class: "muted", id: "problems-note", role: "status" });
       put(body, probNote);
+      // A row's jump (enter, a click) is navigation into a workspace: while
+      // busy it is ignored and counted like ., and the list stays. Messages
+      // go into the list (#problems-note: the toast is behind the modal, or
+      // in a hidden workspace when the list was opened from the Log).
       const ul = problemList(ps, (p) => {
+        if (P.busy()) {
+          P.ignoreOne();
+          probNote.textContent = IGNORED + " (" + P.ignored + ")";
+          return null;
+        }
         if (genSet.has(p)) {
           close();
           return ctx.openLint(p);
         }
         const at = locate(p);
+        if (!at) {
+          const text = "This problem names no element to go to";
+          probNote.textContent = text;
+          P.toast(text);
+          return null;
+        }
         close();
-        if (at) {
-          toDomain();
-          jumpTo(at);
-        } else P.toast("This problem names no element to go to");
+        toDomain();
+        jumpTo(at);
         return null;
       }, true);
       // . on a row is its quick fix. Keys in a dialog never reach app.js,

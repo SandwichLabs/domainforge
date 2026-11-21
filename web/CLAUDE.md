@@ -16,4 +16,4 @@ Read [docs/playground.md](../docs/playground.md) before changing anything here (
 - What the workspaces share is `workspace.js`'s frame (toast, toolbar, keys, busy rule, help, palette) and
   one action record (`act`); a workspace changes only its hooks. Domain's modules (`domain*.js`,
   `problems.js`) share one host `D` and call it late (`via`). A new module goes in `web.go`'s embed line,
-  or the page fails to load; this file is not embedded.
+  or the page fails to load (`TestFS_EmbedsEveryServedFile` checks); this file is not embedded.

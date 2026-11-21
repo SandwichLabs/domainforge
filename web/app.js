@@ -7,7 +7,7 @@
 // the busy rule of the open project. The project picker is projects.js;
 // Export and Import are transfer.js.
 import { Bridge } from "./bridge.js";
-import { createSession, quote, cliOf, cmd } from "./session.js";
+import { createSession, quote, cliOf, cmd, IGNORED } from "./session.js";
 import { createDomain } from "./domain.js";
 import { createSchema } from "./schema.js";
 import { createGenerate } from "./generate.js";
@@ -480,6 +480,23 @@ const NOT_TEXT = new Set(["checkbox"]);
 
 // current is the workspace whose keys apply (null: Log).
 const current = () => wsOf(page.workspace).keys;
+
+// The Log's busy rule is the workspaces': while busy, its keys (: and !)
+// and a g prefix with its argument are ignored and counted, never queued.
+// The Log is never the session's active view (toasts stay where they
+// were), so its count shows in its own line (#log-toast), cleared when
+// idle like the workspaces' toasts.
+const LOG_KEYS = new Set([":", "!"]);
+function logToast(text) {
+  $("log-toast").textContent = text;
+  say(text);
+}
+session.view({ idle() { if ($("log-toast").textContent.startsWith(IGNORED)) $("log-toast").textContent = ""; } });
+function logIgnore(ev, gArg) {
+  if (!session.ignoreKey(ev, gArg, (e) => LOG_KEYS.has(e.key))) return false;
+  logToast(IGNORED + " (" + session.ignored + ")");
+  return true;
+}
 // swallow is the key the workspace just acted on: the keypress that may
 // follow it (a test driver sends the character apart from the keydown we
 // cancelled) must not type into the field the key opened. The next
@@ -511,7 +528,8 @@ document.addEventListener("keydown", (ev) => {
   // esc goes back where a jump came from (goBack) when the workspace has
   // no use for it: then it is the workspace's key too, so busy ignores it.
   const ws = current();
-  if (ws && ws.ignore(ev, gPending || (ev.key === "Escape" && !!backWS))) {
+  const gArg = gPending || (ev.key === "Escape" && !!backWS);
+  if (ws ? ws.ignore(ev, gArg) : logIgnore(ev, gArg)) {
     if (gPending) gDone();
     ev.preventDefault();
     swallow = ev.key;
@@ -597,9 +615,17 @@ $("clear").addEventListener("click", () => {
   say("Output cleared");
 });
 
-// The counts open the problems list, which jumps to an element.
+// The counts open the problems list, which jumps to an element: like !,
+// not while busy (ignored and counted).
 for (const id of ["warnings", "errors"]) {
-  $(id).addEventListener("click", () => openProblems());
+  $(id).addEventListener("click", () => {
+    if (session.busy()) {
+      session.ignoreOne();
+      if (page.workspace === "command") logToast(IGNORED + " (" + session.ignored + ")");
+      return;
+    }
+    openProblems();
+  });
 }
 
 $("notice-reload").addEventListener("click", () => location.reload());
