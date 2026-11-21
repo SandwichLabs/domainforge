@@ -59,7 +59,8 @@ func Locked(name string) *contract.Error {
 // a failed write is the error the operation reports. A Browser lives for
 // one command (the bridge opens one per Run), so it never serves a tree
 // another tab has changed since. OPFS has no symbolic links, so nothing is
-// ever written through one; Lstat and ReadLink are not implemented.
+// ever written through one: Lstat is Stat (O(1), so model.Lstat never
+// lists a directory per write here) and ReadLink says no name is a link.
 type Browser struct {
 	b      Backend
 	dir    string
@@ -69,7 +70,10 @@ type Browser struct {
 	wrote  bool  // a write reached the backend
 }
 
-var _ core.Files = (*Browser)(nil)
+var (
+	_ core.Files    = (*Browser)(nil)
+	_ fs.ReadLinkFS = (*Browser)(nil)
+)
 
 // OpenBrowser loads dir from b. With locked set, the files are read-only
 // and every write returns locked.
@@ -192,6 +196,28 @@ func (f *Browser) entries(dir string) []fs.DirEntry {
 	}
 	slices.SortFunc(out, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
 	return out
+}
+
+// Lstat implements fs.ReadLinkFS: OPFS has no links, so it is Stat.
+func (f *Browser) Lstat(name string) (fs.FileInfo, error) {
+	if !fs.ValidPath(name) {
+		return nil, pathErr("lstat", name, fs.ErrInvalid)
+	}
+	if data, ok := f.files[name]; ok {
+		return memInfo{name: path.Base(name), size: int64(len(data))}, nil
+	}
+	if f.dirs[name] {
+		return memInfo{name: path.Base(name), dir: true}, nil
+	}
+	return nil, pathErr("lstat", name, fs.ErrNotExist)
+}
+
+// ReadLink implements fs.ReadLinkFS: no name is a link.
+func (f *Browser) ReadLink(name string) (string, error) {
+	if _, err := f.Lstat(name); err != nil {
+		return "", pathErr("readlink", name, fs.ErrNotExist)
+	}
+	return "", pathErr("readlink", name, fs.ErrInvalid)
 }
 
 // ReadFile implements fs.ReadFileFS; the caller owns the copy.

@@ -1,0 +1,431 @@
+package bridge
+
+import (
+	"encoding/json"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"sync/atomic"
+	"testing"
+	"unicode/utf16"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/bundle"
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/store"
+)
+
+// goValue is a Value over Go values, standing in for js.Value: string,
+// []any (an array), map[string]any (an object), float64 or int, bool, nil
+// (undefined), null, []byte (a Uint8Array), bigBytes (a Uint8Array too
+// large to copy). copied counts String and Bytes calls, so a test can see
+// a cap refuse before anything is copied.
+type goValue struct {
+	v      any
+	copied *atomic.Int64
+}
+
+type jsNull struct{}
+
+// bigBytes is a Uint8Array of n bytes that must never be copied.
+type bigBytes int
+
+func val(v any) goValue { return goValue{v: v, copied: &atomic.Int64{}} }
+
+func (g goValue) wrap(v any) Value { return goValue{v: v, copied: g.copied} }
+
+func (g goValue) Type() Type {
+	switch g.v.(type) {
+	case nil:
+		return TypeUndefined
+	case jsNull:
+		return TypeNull
+	case bool:
+		return TypeBool
+	case float64, int:
+		return TypeNumber
+	case string:
+		return TypeString
+	case []any, map[string]any, []byte, bigBytes:
+		return TypeObject
+	}
+	return TypeOther
+}
+
+func (g goValue) IsArray() bool { _, ok := g.v.([]any); return ok }
+
+func (g goValue) Len() int {
+	switch v := g.v.(type) {
+	case string:
+		return len(utf16.Encode([]rune(v)))
+	case []any:
+		return len(v)
+	}
+	return 0
+}
+
+func (g goValue) String() string {
+	g.copied.Add(1)
+	s, _ := g.v.(string)
+	return s
+}
+
+func (g goValue) Prefix(n int) string {
+	s, _ := g.v.(string)
+	u := utf16.Encode([]rune(s))
+	return string(utf16.Decode(u[:min(n, len(u))]))
+}
+
+func (g goValue) Index(i int) Value {
+	a, _ := g.v.([]any)
+	return g.wrap(a[i])
+}
+
+func (g goValue) Get(key string) Value {
+	if m, ok := g.v.(map[string]any); ok {
+		return g.wrap(m[key])
+	}
+	return g.wrap(nil)
+}
+
+func (g goValue) Keys() Value {
+	m, _ := g.v.(map[string]any)
+	keys := []any{}
+	for k := range m {
+		keys = append(keys, k)
+	}
+	return g.wrap(keys)
+}
+
+func (g goValue) Int() int {
+	switch v := g.v.(type) {
+	case int:
+		return v
+	case float64:
+		return int(v)
+	}
+	return 0
+}
+
+func (g goValue) Truthy() bool {
+	switch v := g.v.(type) {
+	case nil, jsNull:
+		return false
+	case bool:
+		return v
+	case string:
+		return v != ""
+	case int:
+		return v != 0
+	}
+	return true
+}
+
+func (g goValue) ByteLength() (int, bool) {
+	switch v := g.v.(type) {
+	case []byte:
+		return len(v), true
+	case bigBytes:
+		return int(v), true
+	}
+	return 0, false
+}
+
+func (g goValue) Bytes() []byte {
+	g.copied.Add(1)
+	b, _ := g.v.([]byte)
+	return b
+}
+
+func args(vs ...any) []Value {
+	out := make([]Value, len(vs))
+	for i, v := range vs {
+		out[i] = val(v)
+	}
+	return out
+}
+
+func argv(words ...string) []any {
+	out := make([]any, len(words))
+	for i, w := range words {
+		out[i] = w
+	}
+	return out
+}
+
+func TestParse(t *testing.T) {
+	r, err := Parse(args(argv("validate", "--json"), map[string]any{
+		"project": "/projects/x", "writable": true, "api": "/api/schema", "stdin": "in",
+		"inproc": true, "stamp": 1, "guard": "abc", "id": 7.0, "files": map[string]any{"doc.yaml": "x: 1", "n": 3.0},
+	}))
+	require.NoError(t, err)
+	assert.Equal(t, Request{Args: []string{"validate", "--json"}, Project: "/projects/x", Writable: true, API: "/api/schema",
+		Files: map[string]string{"doc.yaml": "x: 1", "n": ""}, Stdin: "in", InProc: true, Stamp: true, Guard: "abc", ID: 7}, r)
+
+	r, err = Parse(args(argv("version")))
+	require.NoError(t, err)
+	assert.Equal(t, Request{Args: []string{"version"}}, r)
+	r, err = Parse(args(argv("version"), map[string]any{"guard": jsNull{}}))
+	require.NoError(t, err, "null is no guard")
+	assert.Empty(t, r.Guard)
+
+	for name, tc := range map[string][]Value{
+		"no args":         args(),
+		"not an array":    args("version"),
+		"not a string":    args([]any{"a", 2.0}),
+		"too many args":   args(make([]any, MaxArgs+1)),
+		"args too long":   args(argv(strings.Repeat("x", MaxArgBytes/2+1), strings.Repeat("y", MaxArgBytes/2))),
+		"guard a number":  args(argv("gen", "all"), map[string]any{"guard": 5.0}),
+		"guard empty":     args(argv("gen", "all"), map[string]any{"guard": ""}),
+		"guard too long":  args(argv("gen", "all"), map[string]any{"guard": strings.Repeat("a", MaxGuard+1)}),
+		"guard an object": args(argv("gen", "all"), map[string]any{"guard": map[string]any{}}),
+		"too many files":  args(argv("apply"), map[string]any{"files": manyFiles(MaxFiles + 1)}),
+		"file path long":  args(argv("apply"), map[string]any{"files": map[string]any{strings.Repeat("p", MaxPathLen+1): "x"}}),
+		"file path bytes": args(argv("apply"), map[string]any{"files": map[string]any{strings.Repeat("é", MaxPathLen/2+1): "x"}}),
+	} {
+		_, err := Parse(tc)
+		assert.Error(t, err, name)
+	}
+	_, err = Parse(args(argv("apply"), map[string]any{"files": manyFiles(MaxFiles)}))
+	assert.NoError(t, err, "at the cap")
+}
+
+func manyFiles(n int) map[string]any {
+	m := map[string]any{}
+	for i := range n {
+		m[strings.Repeat("f", i+1)] = "x"
+	}
+	return m
+}
+
+// An oversized string is cut before it is copied: Text takes a prefix
+// (core refuses it, apply.too_large), Str gives "".
+func TestParse_CapsBeforeCopying(t *testing.T) {
+	big := strings.Repeat("x", core.MaxDocumentBytes+10)
+	opts := val(map[string]any{"stdin": big, "project": strings.Repeat("p", MaxPathLen+1)})
+	r, err := Parse([]Value{val(argv("apply", "-f", "-")), opts})
+	require.NoError(t, err)
+	assert.Len(t, r.Stdin, core.MaxDocumentBytes+1)
+	assert.Empty(t, r.Project, "an over-long project is none")
+	assert.Zero(t, opts.copied.Load(), "neither string was copied whole")
+}
+
+func project(t *testing.T) (*Bridge, *store.MemBackend) {
+	t.Helper()
+	mem := store.NewMemBackend()
+	mem.Mkdir("/projects/x")
+	b := &Bridge{Backend: func() store.Backend { return mem }}
+	res := b.Run(Request{Args: []string{"init", "x"}, Project: "/projects/x", Writable: true})
+	require.Equal(t, 0, res["exit"], res["stderr"])
+	assert.Equal(t, true, res["wrote"])
+	return b, mem
+}
+
+func envelope(t *testing.T, res Reply) contract.Envelope[json.RawMessage] {
+	t.Helper()
+	var env contract.Envelope[json.RawMessage]
+	out, _ := res["stdout"].(string)
+	require.NoError(t, json.Unmarshal([]byte(out), &env), out)
+	return env
+}
+
+func TestRun_Project(t *testing.T) {
+	b, _ := project(t)
+	at := Request{Project: "/projects/x", Writable: true}
+
+	res := b.Run(with(at, "validate", "--json"))
+	assert.Equal(t, 0, res["exit"])
+	assert.Equal(t, false, res["wrote"])
+	assert.NotContains(t, res, "stamp")
+	assert.NotContains(t, res, "inproc")
+
+	// A file flag reads Files; stdin is "-"; in-process data on request.
+	doc := "contexts:\n  - name: Ordering\n"
+	r := with(at, "apply", "-f", "doc.yaml", "--json")
+	r.Files, r.InProc = map[string]string{"doc.yaml": doc}, true
+	res = b.Run(r)
+	require.Equal(t, 0, res["exit"], res["stdout"])
+	assert.Equal(t, true, res["wrote"])
+	assert.Contains(t, res["inproc"], `"new"`, "in-process fields")
+	r = with(at, "apply", "-f", "-", "--dry-run")
+	r.Stdin = "contexts:\n  - name: Billing\n"
+	assert.Equal(t, 0, b.Run(r)["exit"])
+	res = b.Run(with(at, "apply", "-f", "missing.yaml", "--json"))
+	assert.Equal(t, contract.ExitNotFound, res["exit"])
+
+	// The stamp, and a guard that holds or not.
+	r = with(at, "validate")
+	r.Stamp = true
+	res = b.Run(r)
+	stamp, _ := res["stamp"].(string)
+	require.Len(t, stamp, 64)
+	r = with(at, "context", "add", "Shipping")
+	r.Guard = stamp
+	assert.Equal(t, 0, b.Run(r)["exit"])
+	r.Args = []string{"context", "add", "Returns", "--json"}
+	res = b.Run(r)
+	assert.Equal(t, contract.ExitConflict, res["exit"], "the files changed since the stamp")
+	assert.Equal(t, core.CodeGenChangedSince, envelope(t, res).Problems[0].Code)
+	assert.Equal(t, false, res["wrote"])
+
+	// Only the open project.
+	res = b.Run(Request{Args: []string{"validate", "--project", "/projects/y", "--json"}, Project: "/projects/x", Writable: true})
+	assert.NotEqual(t, 0, res["exit"])
+	res = b.Run(Request{Args: []string{"validate", "--json"}})
+	assert.NotEqual(t, 0, res["exit"], "no project is open")
+}
+
+// A tab without the project's lock reads, and every write (dry runs
+// included) is project.locked.
+func TestRun_ReadOnlyTab(t *testing.T) {
+	b, _ := project(t)
+	ro := Request{Project: "/projects/x"}
+	assert.Equal(t, 0, b.Run(with(ro, "validate"))["exit"])
+	for _, w := range [][]string{{"context", "add", "Billing", "--json"}, {"context", "add", "Billing", "--dry-run", "--json"}} {
+		res := b.Run(with(ro, w...))
+		assert.Equal(t, contract.ExitConflict, res["exit"], w)
+		assert.Equal(t, store.CodeLocked, envelope(t, res).Problems[0].Code, w)
+		assert.Equal(t, false, res["wrote"])
+	}
+}
+
+func with(r Request, words ...string) Request {
+	r.Args = words
+	return r
+}
+
+func TestCancel(t *testing.T) {
+	b := &Bridge{}
+	assert.False(t, b.Cancel(1), "nothing in flight")
+}
+
+func TestBadRequest_Shape(t *testing.T) {
+	res := BadRequest(assert.AnError)
+	assert.Equal(t, Reply{"exit": contract.ExitUsage, "stdout": "", "stderr": "error: " + assert.AnError.Error() + "\n", "wrote": false}, res)
+}
+
+func TestZip_ExportImport(t *testing.T) {
+	b, mem := project(t)
+	res := b.Exclusive(func() Reply { return b.ExportZip(args(map[string]any{"project": "/projects/x"})) })
+	require.Equal(t, true, res["ok"], res)
+	data, _ := res["data"].([]byte)
+	assert.Contains(t, res["files"], "domainforge.yaml")
+
+	chk := b.ImportZip(args(data), false)
+	require.Equal(t, true, chk["ok"], chk)
+	mem.Mkdir("/projects/y")
+	imp := b.ImportZip(args(data, map[string]any{"project": "/projects/y"}), true)
+	require.Equal(t, true, imp["ok"], imp)
+	assert.Equal(t, chk["files"], imp["files"])
+	assert.Positive(t, imp["files"])
+	assert.Equal(t, []any{}, imp["skipped"])
+	res = b.Run(Request{Args: []string{"validate"}, Project: "/projects/y", Writable: true})
+	assert.Equal(t, 0, res["exit"], res["stderr"])
+}
+
+// Every failure is {ok: false, code, error}, code "" when it has none.
+func TestZip_Failures(t *testing.T) {
+	b, _ := project(t)
+	for name, res := range map[string]Reply{
+		"export no args":    b.ExportZip(args()),
+		"export no project": b.ExportZip(args(map[string]any{})),
+		"export not found":  b.ExportZip(args(map[string]any{"project": "/projects/none"})),
+		"import no bytes":   b.ImportZip(args("x"), false),
+		"import not zip":    b.ImportZip(args([]byte("not a zip")), false),
+		"import no project": b.ImportZip(args(exported(t, b)), true),
+		"panic":             b.Exclusive(func() Reply { panic("boom") }),
+	} {
+		assert.Equal(t, false, res["ok"], name)
+		assert.Contains(t, res, "code", name)
+		assert.IsType(t, "", res["code"], name)
+		assert.NotEmpty(t, res["error"], name)
+	}
+	assert.Equal(t, bundle.CodeNotZip, b.ImportZip(args([]byte("not a zip")), false)["code"])
+	assert.Equal(t, "internal", b.Exclusive(func() Reply { panic("boom") })["code"])
+
+	// Over the cap: refused before the bytes are copied.
+	big := val(bigBytes(bundle.MaxArchive + 1))
+	res := b.ImportZip([]Value{big}, false)
+	assert.Equal(t, bundle.CodeTooLarge, res["code"])
+	assert.Zero(t, big.copied.Load())
+}
+
+func exported(t *testing.T, b *Bridge) []byte {
+	t.Helper()
+	res := b.ExportZip(args(map[string]any{"project": "/projects/x"}))
+	require.Equal(t, true, res["ok"], res)
+	data, _ := res["data"].([]byte)
+	return data
+}
+
+func TestSplitLineExprLex(t *testing.T) {
+	assert.Equal(t, Reply{"argv": []any{"schema", "search", "customer order"}}, Split(args("schema search 'customer order'")))
+	assert.Contains(t, Split(args("a 'b")), "error")
+	assert.Contains(t, Split(args(3.0)), "error")
+	assert.Contains(t, Split(args(strings.Repeat("x", MaxArgBytes+1))), "error")
+	assert.Equal(t, "domainforge schema search 'customer order'", Line(args(argv("schema", "search", "customer order"))))
+	assert.Empty(t, Line(args([]any{"a", 1.0})))
+	assert.Empty(t, Line(args("a")))
+
+	l := ExprLex(args("self.total > 0", 4.0))
+	assert.Equal(t, "11113111110305", l["roles"])
+	assert.Equal(t, Reply{"error": "too_large"}, ExprLex(args(strings.Repeat("x", core.MaxCheckExpr+1))))
+	assert.Contains(t, ExprLex(args()), "error")
+}
+
+func TestConstants(t *testing.T) {
+	c := Constants()
+	assert.Equal(t, MaxFiles, c["maxFiles"])
+	assert.Equal(t, bundle.MaxArchive, c["maxArchive"])
+	assert.Contains(t, c["templates"], "commerce")
+}
+
+// Cancel cancels the command in flight with that id, and only it: a
+// schema search waiting on the API ends run.cancelled (exit 4), not 70.
+func TestCancel_InFlight(t *testing.T) {
+	arrived := make(chan struct{}, 1)
+	srv := httptest.NewServer(http.HandlerFunc(func(_ http.ResponseWriter, r *http.Request) {
+		arrived <- struct{}{}
+		<-r.Context().Done() // until the client gives up
+	}))
+	defer srv.Close()
+	b := &Bridge{Backend: func() store.Backend { return store.NewMemBackend() }}
+	done := make(chan Reply, 1)
+	go func() {
+		done <- b.Run(Request{Args: []string{"schema", "search", "order", "--json"}, API: srv.URL, ID: 7})
+	}()
+	<-arrived
+	assert.False(t, b.Cancel(8), "another command's id")
+	assert.True(t, b.Cancel(7))
+	res := <-done
+	assert.Equal(t, contract.ExitUnavailable, res["exit"], res["stdout"])
+	assert.Equal(t, "run.cancelled", envelope(t, res).Problems[0].Code)
+	assert.Equal(t, false, res["wrote"])
+	assert.False(t, b.Cancel(7), "finished")
+}
+
+// A panic while a command runs is exit 70 with wrote false, never a
+// wedged queue: the next command runs.
+func TestRun_PanicIsExit70(t *testing.T) {
+	calls := 0
+	b := &Bridge{Backend: func() store.Backend {
+		calls++
+		if calls == 1 {
+			panic("storage is gone")
+		}
+		mem := store.NewMemBackend()
+		mem.Mkdir("/projects/x")
+		return mem
+	}}
+	res := b.Run(Request{Args: []string{"validate"}, Project: "/projects/x", Writable: true})
+	assert.Equal(t, contract.ExitInternal, res["exit"])
+	assert.Equal(t, false, res["wrote"])
+	assert.Contains(t, res["stderr"], "storage is gone")
+	assert.Equal(t, contract.ExitInternal, Internal("x")["exit"])
+	assert.Equal(t, false, Internal("x")["wrote"])
+	res = b.Run(Request{Args: []string{"init", "x"}, Project: "/projects/x", Writable: true})
+	assert.Equal(t, 0, res["exit"], res["stderr"])
+}

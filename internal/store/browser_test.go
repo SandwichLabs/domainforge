@@ -148,3 +148,28 @@ func TestBrowser_WroteTracksWrites(t *testing.T) {
 	_ = ro.WriteFile("c.yaml", nil)
 	assert.False(t, ro.Wrote(), "a refused write reached nothing")
 }
+
+// Lstat is Stat (OPFS has no links) and ReadLink says no name is a link,
+// so model.Lstat asks it directly instead of listing a directory per write.
+func TestBrowser_LstatIsStat(t *testing.T) {
+	b := NewMemBackend()
+	b.Mkdir(dir)
+	f := loaded(t, b, nil)
+	require.NoError(t, f.WriteFile("contexts/a/x.yaml", []byte("x")))
+	var _ fs.ReadLinkFS = f
+	info, err := f.Lstat("contexts/a/x.yaml")
+	require.NoError(t, err)
+	assert.True(t, info.Mode().IsRegular())
+	assert.Equal(t, int64(1), info.Size())
+	info, err = f.Lstat("contexts/a")
+	require.NoError(t, err)
+	assert.True(t, info.IsDir())
+	_, err = f.Lstat("missing")
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+	_, err = f.Lstat("../x")
+	assert.ErrorIs(t, err, fs.ErrInvalid)
+	_, err = f.ReadLink("contexts/a/x.yaml")
+	assert.ErrorIs(t, err, fs.ErrInvalid)
+	_, err = f.ReadLink("missing")
+	assert.ErrorIs(t, err, fs.ErrNotExist)
+}

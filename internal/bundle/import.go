@@ -14,7 +14,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
@@ -348,38 +347,44 @@ func readEntry(f *zip.File) ([]byte, error) {
 	return data, nil
 }
 
-// badName says what is wrong with an entry's name, or "".
+// badName says what is wrong with an entry's name, or "": the common
+// path rules (model.CleanRelPath; a directory entry's trailing / allowed),
+// and at most MaxDepth directories under a wrapper.
 func badName(name string) string {
-	switch {
-	case name == "":
-		return "has an empty name"
-	case len(name) > MaxPath:
-		return fmt.Sprintf("has a name over %d bytes", MaxPath)
-	case !utf8.ValidString(name):
-		return "has a name that is not UTF-8"
-	case strings.ContainsRune(name, '\\'):
-		return "has a backslash in its name"
-	case strings.HasPrefix(name, "/"):
-		return "is an absolute path"
+	f := model.CleanRelPath(name, true).First()
+	if f != model.PathOK && !f.Segment() {
+		return pathMessage(f)
 	}
-	for _, r := range name {
-		if r < 0x20 || r == 0x7f || (r >= 0x80 && r <= 0x9f) {
-			return "has a control character in its name"
-		}
-	}
-	segs := strings.Split(strings.TrimSuffix(name, "/"), "/")
-	if len(segs) > MaxDepth+2 { // a wrapper and the file itself
+	if segs := strings.Split(strings.TrimSuffix(name, "/"), "/"); len(segs) > MaxDepth+2 { // a wrapper and the file itself
 		return fmt.Sprintf("is nested over %d directories deep", MaxDepth)
 	}
-	for _, s := range segs {
-		switch {
-		case s == "":
-			return "has an empty path segment"
-		case s == "." || s == "..":
-			return "has a " + s + " path segment"
-		case len(s) >= 2 && s[1] == ':' && (s[0] >= 'a' && s[0] <= 'z' || s[0] >= 'A' && s[0] <= 'Z'):
-			return "has a drive letter"
-		}
+	return pathMessage(f)
+}
+
+// pathMessage is a CleanRelPath fault as an import or export message
+// says it ("" for none).
+func pathMessage(f model.PathFault) string {
+	switch f {
+	case model.PathEmpty:
+		return "has an empty name"
+	case model.PathTooLong:
+		return fmt.Sprintf("has a name over %d bytes", MaxPath)
+	case model.PathNotUTF8:
+		return "has a name that is not UTF-8"
+	case model.PathBackslash:
+		return "has a backslash in its name"
+	case model.PathAbsolute:
+		return "is an absolute path"
+	case model.PathControl:
+		return "has a control character in its name"
+	case model.PathEmptySegment:
+		return "has an empty path segment"
+	case model.PathDot:
+		return "has a . path segment"
+	case model.PathDotDot:
+		return "has a .. path segment"
+	case model.PathDrive:
+		return "has a drive letter"
 	}
 	return ""
 }
@@ -541,20 +546,8 @@ func boolCmp(x, y bool) int {
 }
 
 // removeDirs removes the now empty directories above the paths, deepest
-// first; one that is not empty (or not there) stays.
+// first (model.RemoveEmptyDirs: a link, or one that is not empty or not
+// there, stays); best effort, after a failed write.
 func removeDirs(dst core.Files, paths []string) {
-	seen := map[string]bool{}
-	var dirs []string
-	for _, p := range paths {
-		for d := path.Dir(p); d != "."; d = path.Dir(d) {
-			if !seen[d] {
-				seen[d] = true
-				dirs = append(dirs, d)
-			}
-		}
-	}
-	slices.SortFunc(dirs, func(x, y string) int { return strings.Count(y, "/") - strings.Count(x, "/") })
-	for _, d := range dirs {
-		_ = dst.Remove(d)
-	}
+	_, _ = model.RemoveEmptyDirs(dst, model.ParentDirs(paths, "."))
 }

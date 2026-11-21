@@ -9,7 +9,6 @@ import (
 	"strconv"
 	"strings"
 	"text/tabwriter"
-	"unicode"
 
 	"go.yaml.in/yaml/v3"
 
@@ -267,13 +266,10 @@ func printable(s string) string {
 	return b.String()
 }
 
-// isControl reports a rune text output escapes: a control character, a
-// line or paragraph separator, or a format character (Cf: bidirectional
-// controls, zero-width characters, a byte order mark) that would make a
-// hand-written name read as something else.
-func isControl(r rune) bool {
-	return unicode.IsControl(r) || r == 0x2028 || r == 0x2029 || unicode.Is(unicode.Cf, r)
-}
+// isControl reports a rune text output escapes: model.HiddenRune (a
+// control character, a line or paragraph separator, or a format character)
+// that would make a hand-written name read as something else.
+func isControl(r rune) bool { return model.HiddenRune(r) }
 
 func wouldBe(dryRun bool, done, would string) string {
 	if dryRun {

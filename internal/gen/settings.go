@@ -1,6 +1,7 @@
 package gen
 
 import (
+	"errors"
 	"fmt"
 	"net/url"
 	"path"
@@ -51,8 +52,8 @@ const (
 // with each segment at most MaxSegment (what file systems take), any
 // other value at most MaxValue.
 const (
-	MaxPath    = 1024
-	MaxSegment = 255
+	MaxPath    = model.MaxPath
+	MaxSegment = model.MaxSegment
 	MaxValue   = 1024
 )
 
@@ -138,7 +139,7 @@ func (t *Target) Check(key, v string) string {
 		return what + " cannot be empty"
 	case len(v) > MaxValue:
 		return fmt.Sprintf("%s is at most %d bytes; this one has %d", what, MaxValue, len(v))
-	case !utf8.ValidString(v) || strings.ContainsFunc(v, hidden):
+	case !utf8.ValidString(v) || strings.ContainsFunc(v, model.HiddenRune):
 		return what + " has control characters, a byte order mark or bidirectional controls, or is not UTF-8"
 	}
 	if s.path {
@@ -151,15 +152,6 @@ func (t *Target) Check(key, v string) string {
 		return what + " " + msg
 	}
 	return ""
-}
-
-// hidden reports a rune a value must not hold: a control character, a
-// Unicode line or paragraph separator, or a format character (Cf: a byte
-// order mark, bidirectional controls, zero-width characters, the soft
-// hyphen), any of which would make the value read differently from what
-// it is.
-func hidden(r rune) bool {
-	return unicode.IsControl(r) || unicode.Is(unicode.Cf, r) || r == '\u2028' || r == '\u2029' || r == '\u00ad'
 }
 
 // MaxSettingKeys caps the keys a target's settings: may have; MaxEcho the
@@ -352,6 +344,10 @@ func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
 		}
 		if msg := checkSetting(s, v); msg != "" {
 			r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s setting %s %s", t.Name, s.Key, msg))
+			if s.check != nil && errors.Is(s.check(v), errHidden) {
+				// gen targets fails the same way: say how to replace it.
+				r.probs[len(r.probs)-1].Hint = "domainforge gen set " + t.Name + " " + s.Key + " <value> (domainforge gen settings shows it)"
+			}
 		}
 		cfg.values[s.Key] = v
 		cfg.Settings = append(cfg.Settings, Value{Key: s.Key, Value: v, Source: src})
@@ -425,6 +421,13 @@ func checkSetting(s Setting, v string) string {
 // model files: domainforge.yaml comes with whatever repository was cloned,
 // so its gen: section must not be able to point a write anywhere else.
 func checkOutput(p string, dir bool) string {
+	// Of the rules every project path has (model.CleanRelPath), gen takes
+	// the backslash and the leading /; its own clean-path rule covers the
+	// segments, and p[1] == ':' a drive. It does not refuse a drive letter
+	// further in or hidden characters here: gen set checks those first,
+	// and refusing them in a manifest entry would drop the whole manifest
+	// of a project that generated before (readManifest).
+	fault := model.CleanRelPath(p, false)
 	// Compared ignoring case: on macOS Contexts/ is contexts/.
 	lp := strings.ToLower(p)
 	segs := strings.Split(p, "/")
@@ -441,7 +444,7 @@ func checkOutput(p string, dir bool) string {
 		return fmt.Sprintf("has a name longer than %d bytes", MaxSegment)
 	case slices.ContainsFunc(segs, func(seg string) bool { return strings.TrimSpace(seg) != seg }):
 		return "has a name that starts or ends with a space"
-	case strings.Contains(p, `\`) || strings.HasPrefix(p, "/") || (len(p) > 1 && p[1] == ':'):
+	case fault.Has(model.PathBackslash) || fault.Has(model.PathAbsolute) || (len(p) > 1 && p[1] == ':'):
 		return "must be a relative, slash-separated path"
 	case path.Clean(p) != p || p == "." || p == ".." || strings.HasPrefix(p, "../"):
 		return "must be a clean path inside the project (no .., no trailing /)"
@@ -499,11 +502,17 @@ func checkText(v string) error {
 		return fmt.Errorf("it is empty")
 	case len(v) > MaxText:
 		return fmt.Errorf("it is longer than %d characters", MaxText)
-	case strings.ContainsFunc(v, func(r rune) bool { return r < ' ' || r == 0x7f }):
-		return fmt.Errorf("it has control characters")
+	case strings.ContainsFunc(v, model.HiddenRune):
+		return errHidden
 	}
 	return nil
 }
+
+// errHidden is checkText's refusal of a hidden character (model.HiddenRune),
+// in one phrase that covers format characters too. Resolve meets it only
+// for a value written in
+// domainforge.yaml (gen set refuses it first), so its hint is gen set.
+var errHidden = errors.New("it has invisible characters (controls or format characters such as zero-width spaces, bidirectional marks or a byte order mark)")
 
 func checkURL(v string) error {
 	u, err := url.Parse(v)

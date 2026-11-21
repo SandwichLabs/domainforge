@@ -357,6 +357,9 @@ func TestResolve_RefusesBadSettings(t *testing.T) {
 		{"manifest", nil, map[string]Override{TargetOpenAPI: {Output: "gen/.manifest"}}, "would overwrite"},
 		{"extension", nil, map[string]Override{TargetOpenAPI: {Output: "gen/openapi.txt"}}, ".yaml, .yml or .json"},
 		{"overlap", nil, map[string]Override{TargetOpenAPI: {Output: "gen/schemas/openapi.json"}}, "overlap"},
+		// From domainforge.yaml, which gen set's hidden-character check
+		// never saw: checkText refuses what model.HiddenRune reports (C6a).
+		{"hidden api_version", []*model.GenTarget{{Name: "openapi", Settings: map[string]string{"api_version": "1.0\u202e"}}}, nil, "invisible characters"},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			q := model.Clone(p)

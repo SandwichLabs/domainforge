@@ -11,7 +11,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | Working in | Read first |
 |---|---|
 | `internal/tui`, `internal/cli/tui.go`, `internal/exprlex`, `internal/cliform` | [docs/tui.md](docs/tui.md) (internals), [docs/tui-guide.md](docs/tui-guide.md) (keys) |
-| `web/`, `internal/playground`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/schemaapi`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
+| `web/`, `internal/playground`, `internal/bridge`, `cmd/domainforge/main_js.go`, `internal/store/browser.go`, `internal/schemaapi`, `internal/bundle`, `internal/exprlex`, `internal/cliform` | [docs/playground.md](docs/playground.md), [docs/playground-guide.md](docs/playground-guide.md) |
 | `internal/model`, `internal/expr`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec) |
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md) |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
@@ -37,7 +37,7 @@ task hooks        # use .githooks (pre-commit runs the blob check)
 ## Architecture
 
 ```
-cmd/domainforge/      main.go (native, !js) and main_js.go (browser: the worker's domainforge.run/split bridge): wiring only
+cmd/domainforge/      main.go (native, !js) and main_js.go (browser: exposes internal/bridge to the worker): wiring only
 web/                  the playground page (package web embeds it): app.js (shell, registry, keys, bar), projects.js, transfer.js,
                       bridge.js, worker.js, opfs.js, session.js (shared state), workspace.js (shared frame); domain.js with
                       domain-fields.js, domain-lifecycle.js, domain-forms.js, problems.js (!, every workspace); schema.js,
@@ -50,6 +50,9 @@ internal/
   cliform/            an op's input as its command line (Split, its inverse, is the command bar's tokenizer); generated
   playground/         domainforge serve (!js): page, wasm bundle, schema API on loopback; browser_test.go (tag browser)
   schemaapi/          /api/schema/*: Handler (serves a SchemaDB) and Client (the browser's SchemaDB); plain Go
+  bridge/             the worker's domainforge object: requests and their caps, options, guard/stamp, read-only
+                      refusal, zip calls, one reply shape; plain Go, tested natively over store.MemBackend; the
+                      js.Value glue in js_js.go (not in jsbridge: store imports jsbridge)
   jsbridge/           Await: block a goroutine on a JS promise (js only)
   mcp/                MCP server (!js); zz_tools_gen.go is generated
   tui/                Bubble Tea v2 TUI (!js): Projects, Domain, Schema, Flows, Rules and Generate workspaces, palette,
@@ -63,7 +66,8 @@ internal/
   model/              project model: types, ULIDs, meta URIs, load/save (save.go, render.go, plan.go, apply.go, narrow.go),
                       resolve, validate, the apply/export document (document*.go), machines, rules, flows (behaviour*.go),
                       the expression seam (expr.go), payloads; plain Go
-  model/modeltest/    the tests' writable file systems (MemFS, DirFS, RootFS), CopyTree; never imports model
+  model/modeltest/    the tests' writable file systems (MemFS with Links, LinkFS, DirFS, RootFS), CopyTree, HostileNames;
+                      never imports model
   expr/               CEL (cel.dev/cel-go) behind model.Expressions: type checks, evaluation with cost limits; plain Go
   exprlex/            the expression editor's lexer, shared by the TUI and the playground (bridge's exprLex); plain Go
   diff/               line-based unified diffs (Myers) plus the structured hunks; plain Go

@@ -6,7 +6,6 @@ import (
 	"errors"
 	"fmt"
 	"io/fs"
-	"maps"
 	"path"
 	"slices"
 	"strings"
@@ -37,7 +36,7 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 		}
 		done.Files = append(done.Files, c)
 	}
-	dirs := map[string]bool{}
+	var gones []string
 	for _, c := range ch.Files {
 		var gone string
 		switch c.Op {
@@ -56,37 +55,30 @@ func Apply(fsys FS, ch *Changes) (*Changes, error) {
 		} else {
 			done.Files = append(done.Files, c)
 		}
-		for d := path.Dir(gone); d != ContextsDir && d != "."; d = path.Dir(d) {
-			dirs[d] = true
-		}
+		gones = append(gones, gone)
 	}
 	// Deepest first, so objects/ goes before its context directory.
-	for _, d := range slices.SortedFunc(maps.Keys(dirs), func(a, b string) int { return len(b) - len(a) }) {
-		entries, err := fs.ReadDir(fsys, d)
-		if err != nil || len(entries) > 0 {
-			continue
+	if _, err := RemoveEmptyDirs(fsys, ParentDirs(gones, ContextsDir)); err != nil {
+		if pe := (*PruneError)(nil); errors.As(err, &pe) {
+			return done, WriteFailed(pe.Dir, pe.Err)
 		}
-		if err := fsys.Remove(d); err != nil {
-			return done, WriteFailed(d, err)
-		}
+		return done, WriteFailed(ContextsDir, err)
 	}
 	slices.SortFunc(done.Files, func(a, b Change) int { return strings.Compare(a.Path, b.Path) })
 	return done, nil
 }
 
 // writeAtomic writes data to a temporary file beside name and renames it
-// over name. Where the FS can tell (fs.ReadLinkFS), a symbolic link is
-// written through in place instead, so it stays a link; where it can also
+// over name. A symbolic link at name (Lstat: the FS's own, else its
+// directory's listing) is written through in place instead, so it stays a link; where it can also
 // change modes (Chmod), the replacement keeps the old file's permissions.
 func writeAtomic(fsys FS, name string, data []byte) error {
 	var mode fs.FileMode
-	if lfs, ok := fsys.(fs.ReadLinkFS); ok {
-		if info, err := lfs.Lstat(name); err == nil {
-			if info.Mode()&fs.ModeSymlink != 0 {
-				return fsys.WriteFile(name, data)
-			}
-			mode = info.Mode().Perm()
+	if info, err := Lstat(fsys, name); err == nil {
+		if info.Mode()&fs.ModeSymlink != 0 {
+			return fsys.WriteFile(name, data)
 		}
+		mode = info.Mode().Perm()
 	}
 	tmp, err := WriteTemp(fsys, name, data)
 	if err != nil {

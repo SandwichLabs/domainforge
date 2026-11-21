@@ -131,7 +131,7 @@ func runProjectDelete(ctx context.Context, d Deps, in ProjectDeleteIn) (Result[P
 	for i := range out.Files {
 		out.Files[i].Diff = ""
 	}
-	out.Dirs = pl.removedDirs(files)
+	out.Dirs = pl.removed
 	var probs []contract.Problem
 	if d.Projects != nil {
 		ok, err := d.Projects.Forget(ctx, in.Dir)
@@ -155,6 +155,7 @@ const (
 type deletePlan struct {
 	changes []FileChange // the removals, and domainforge.yaml's update when it keeps other settings, by path
 	dirs    []string     // directories that may be left empty (contexts/, gen/, outputs' parents), deepest first
+	removed []string     // the directories apply removed, sorted
 	digest  string       // the changes' paths and contents
 	left    []string     // manifest-listed files outside gen/ that are not ours: left in place
 	regens  int          // how often planning generated the project (at most once, only when needed)
@@ -197,6 +198,11 @@ func planDelete(files Files, p *model.Project) (*deletePlan, error) {
 	if err := sc.walk(pl, owned); err != nil {
 		return nil, err
 	}
+	if len(sc.unreadable) > 0 {
+		slices.Sort(sc.unreadable)
+		return nil, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable,
+			"cannot check the project's files for symbolic links ("+strings.Join(sc.unreadable, "; ")+"); nothing was removed", "")
+	}
 	if len(sc.links) > 0 {
 		return nil, refuseDelete(CodeLinkedFiles, sc.links, " is a symbolic link; delete removes only regular files, and never through a link",
 			"remove the link by hand, then delete again")
@@ -237,7 +243,8 @@ type deleteScan struct {
 	p                       *model.Project
 	regen                   map[string][]byte // what generating gives now, by path (regenerated, on first need)
 	regenDone               bool
-	regens                  int // how often it generated (tests: at most once)
+	regens                  int      // how often it generated (tests: at most once)
+	unreadable              []string // paths whose way could not be checked for links, with why
 	links, foreign, changed []string
 	left                    []string // listed outside gen/, not ours: left in place
 }
@@ -263,11 +270,15 @@ func (sc *deleteScan) generated(pl *deletePlan) {
 			sc.outside(pl, e)
 			continue
 		}
-		if link := linkAlong(sc.files, e.Path); link != "" {
+		link, checked := sc.linkAlong(e.Path)
+		if !checked {
+			continue
+		}
+		if link != "" {
 			sc.links = append(sc.links, link)
 			continue
 		}
-		info, err := lstat(sc.files, e.Path)
+		info, err := model.Lstat(sc.files, e.Path)
 		switch {
 		case errors.Is(err, fs.ErrNotExist):
 			continue // gone already (a delete run before, or by hand)
@@ -298,12 +309,16 @@ func (sc *deleteScan) generated(pl *deletePlan) {
 // anything else (edited, a link, never generated here) is left where it
 // is and reported, never refused: it is outside the project's own folders.
 func (sc *deleteScan) outside(pl *deletePlan, e gen.ManifestEntry) {
-	info, err := lstat(sc.files, e.Path)
+	info, err := model.Lstat(sc.files, e.Path)
 	if errors.Is(err, fs.ErrNotExist) {
 		return // gone already
 	}
 	want, ok := sc.regenerated()[e.Path]
-	owned := err == nil && ok && info.Mode().IsRegular() && linkAlong(sc.files, e.Path) == ""
+	owned := err == nil && ok && info.Mode().IsRegular()
+	if owned {
+		link, checked := sc.linkAlong(e.Path)
+		owned = checked && link == ""
+	}
 	if owned {
 		data, err := fs.ReadFile(sc.files, e.Path)
 		sum := sha256.Sum256(data)
@@ -418,41 +433,6 @@ func (sc *deleteScan) emptied(dir string) bool {
 	return true
 }
 
-// lstat describes name without following a link: Lstat where the files
-// have it, else its entry in its directory's listing.
-func lstat(files Files, name string) (fs.FileInfo, error) {
-	if l, ok := files.(fs.ReadLinkFS); ok {
-		return l.Lstat(name)
-	}
-	entries, err := fs.ReadDir(files, path.Dir(name))
-	if err != nil {
-		return nil, err
-	}
-	for _, e := range entries {
-		if e.Name() == path.Base(name) {
-			return e.Info()
-		}
-	}
-	return nil, &fs.PathError{Op: "lstat", Path: name, Err: fs.ErrNotExist}
-}
-
-// linkAlong is the first of name's directories, or name itself, that is a
-// symbolic link; empty when there is none.
-func linkAlong(files Files, name string) string {
-	parts := strings.Split(name, "/")
-	for i := range parts {
-		p := strings.Join(parts[:i+1], "/")
-		info, err := lstat(files, p)
-		if err != nil {
-			return ""
-		}
-		if info.Mode()&fs.ModeSymlink != 0 {
-			return p
-		}
-	}
-	return ""
-}
-
 // plan lists each present file's removal (domainforge.yaml's update when
 // it keeps other settings), with its diff, and the digest of them all.
 func (pl *deletePlan) plan(files Files, present map[string]bool) error {
@@ -517,9 +497,8 @@ func (pl *deletePlan) apply(files Files) []contract.Problem {
 			break
 		}
 	}
-	for _, dir := range pl.dirs {
-		_ = files.Remove(dir) // only an empty directory goes; one that is not is left
-	}
+	// Only an empty real directory goes; one that is not is left.
+	pl.removed, _ = model.RemoveEmptyDirs(files, pl.dirs)
 	return run.result()
 }
 
@@ -603,14 +582,15 @@ func writeRest(files Files, c FileChange) error {
 	return nil
 }
 
-// removedDirs are the planned directories that are gone now.
-func (pl *deletePlan) removedDirs(files Files) []string {
-	out := []string{}
-	for _, dir := range pl.dirs {
-		if _, err := fs.Stat(files, dir); errors.Is(err, fs.ErrNotExist) {
-			out = append(out, dir)
-		}
+// linkAlong is model.LinkAlong for delete: a path along name it cannot
+// describe (other than one that is not there) is recorded and refuses the
+// delete (unreadable), never taken for "no link".
+// It returns the link ("" for none) and whether the way was checked.
+func (sc *deleteScan) linkAlong(name string) (string, bool) {
+	link, err := model.LinkAlong(sc.files, name)
+	if err != nil {
+		sc.unreadable = append(sc.unreadable, name+": "+err.Error())
+		return "", false
 	}
-	slices.Sort(out)
-	return out
+	return link, true
 }
