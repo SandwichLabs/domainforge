@@ -757,7 +757,7 @@ func (m *Model) rulesWSCommands() []palCmd {
 			// refuse it too).
 			if ref, _, ok := caseRefOf(r.rule.Tests, rw.caseCur.row); ok {
 				add("Edit case "+ref+" of "+r.rule.ID, "e", cli("rule.case.edit", core.RuleCaseEditIn{Rule: r.rule.ID, Case: ref, Payload: strPtr("{…}")}))
-				add("Remove case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
+				add("Delete case "+ref+" of "+r.rule.ID, "d", cli("rule.case.rm", core.RuleCaseRmIn{Rule: r.rule.ID, Case: ref, Yes: true}))
 			}
 		}
 	case inTab(rtLinks) && r != nil && r.kind == rkRule:

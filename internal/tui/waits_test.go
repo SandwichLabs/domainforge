@@ -35,15 +35,26 @@ func TestWaits_Matrix(t *testing.T) {
 		pending func(m *Model)
 		keys    []string
 	}
+	searching := func(m *Model) { m.ws, m.sch.focus, m.sch.debouncing = wsSchema, sSearch, true }
 	spaces := []ws{
 		{"projects", func(m *Model) { m.ws, m.pj.listDone = wsProjects, false }, []string{"j", "o"}},
+		{"projects-no-list", func(m *Model) { m.ws, m.pj.listDone, m.o.Deps.Projects = wsProjects, false, nil }, []string{"j"}},
 		{"generate", func(m *Model) { m.ws, m.gw.runSnap = wsGenerate, -1 }, []string{"w", "c", "j", "space"}},
 		{"generate-targets", func(m *Model) {
 			m.ws, m.gw.focus, m.gw.targetsSnap, m.gw.runSnap = wsGenerate, gTargets, -1, m.snap.gen
 		}, []string{"space", "w"}},
+		{"generate-settings", func(m *Model) {
+			m.ws, m.gw.focus, m.gw.tab, m.gw.cfgSnap, m.gw.runSnap = wsGenerate, focusMain, tabSettings, -1, m.snap.gen
+		}, []string{"e", "j", "space", "x", "w"}},
+		{"generate-no-snapshot", func(m *Model) { m.ws, m.gw.runSnap, m.snap.state = wsGenerate, -1, stateNoProject }, []string{"w", "space"}},
 		{"flows", func(m *Model) { m.ws, m.fw.sim.busy = wsFlows, true }, []string{"x", "E", "j"}},
 		{"rules", func(m *Model) { m.ws, m.rw.scaf.busy = wsRules, true }, []string{"a", "d"}},
-		{"schema", func(m *Model) { m.ws, m.sch.focus, m.sch.debouncing = wsSchema, sSearch, true }, []string{"m", "enter", "j"}},
+		{"schema", searching, []string{"m", "enter", "j"}},
+		{"schema-editing", func(m *Model) { searching(m); m.sch.editing = true }, []string{"m", "enter"}},
+		{"schema-props-filter", func(m *Model) { searching(m); m.sch.propEd = true }, []string{"m", "enter"}},
+		{"schema-main-after-search", func(m *Model) { searching(m); m.sch.focus, m.sch.last = focusMain, sSearch }, []string{"m", "space", "j"}},
+		{"schema-main-after-hier", func(m *Model) { searching(m); m.sch.focus, m.sch.last = focusMain, sHier }, []string{"m"}},
+		{"schema-hier", func(m *Model) { searching(m); m.sch.focus = sHier }, []string{"m"}},
 		{"mapping", func(m *Model) {
 			m.ws, m.sch.focus = wsSchema, focusMain
 			m.sch.mapv = mappingView{on: true, loading: true}
@@ -72,8 +83,9 @@ func TestWaits_Matrix(t *testing.T) {
 				w.pending(m)
 				if !pend {
 					// The same workspace with its results in.
-					m.pj.listDone, m.gw.runSnap, m.gw.targetsSnap = true, m.snap.gen, m.snap.gen
+					m.pj.listDone, m.gw.runSnap, m.gw.targetsSnap, m.gw.cfgSnap = true, m.snap.gen, m.snap.gen, m.snap.gen
 					m.fw.sim.busy, m.rw.scaf.busy, m.sch.debouncing = false, false, false
+					m.sch.ranKey = m.sch.queryID() // the results shown are the query's
 					m.sch.mapv.loading = false
 				}
 				c.set(m)
@@ -185,6 +197,11 @@ func TestFooter_ArchivedDimsExactlyTheWrites(t *testing.T) {
 	dim, lit = dimmedHints(h.m)
 	assert.Subset(t, lit, []string{"x simulate", "enter diagram", "o in Domain"})
 	assert.Subset(t, dim, []string{"n new state", "a add transition", "I/T initial/terminal", "r rename", "d delete"})
+	h.press("x", "esc") // the simulator (a read, allowed; its payload edit is not), its event picker closed
+	require.Equal(t, mtSimulate, h.m.fw.tab)
+	dim, lit = dimmedHints(h.m)
+	assert.Subset(t, lit, []string{"enter next event", "backspace undo event", "x restart"})
+	assert.Subset(t, dim, []string{"E object payload"})
 
 	toRules(h, "R-002")
 	dim, lit = dimmedHints(h.m)

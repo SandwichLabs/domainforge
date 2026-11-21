@@ -641,7 +641,7 @@ func TestRules_PaletteVerbsNameTheTarget(t *testing.T) {
 	for _, it := range h.m.paletteCommands() {
 		byLabel[it.label] = it
 	}
-	rm, ok := byLabel["Remove case mixed currencies of R-002"]
+	rm, ok := byLabel["Delete case mixed currencies of R-002"]
 	require.True(t, ok, "%v", byLabel)
 	assert.Equal(t, "d", rm.key)
 	assert.Equal(t, "domainforge rule case rm R-002 'mixed currencies' --yes", rm.cli)
@@ -653,7 +653,7 @@ func TestRules_PaletteVerbsNameTheTarget(t *testing.T) {
 
 	// Running one goes through its key: d asks to remove that case.
 	h.press(":")
-	h.typ("Remove case mixed")
+	h.typ("Delete case mixed")
 	h.press("enter")
 	require.NotNil(t, h.m.confirm)
 	assert.Equal(t, "Delete case mixed currencies of R-002?", h.m.confirm.title)

@@ -278,5 +278,10 @@ func (m *Model) helpDoc() ([]string, [wsGenerate + 1]int) {
 		"   "+st.key.Render(fit("u ctrl+r", 11, ""))+st.text.Render("undo / redo model edits this session (not gen writes; cleared by a change on disk)"), "")
 	lines = append(lines, " "+st.muted.Render("Every change is written at once and shows its CLI command in the log (@)."),
 		" "+st.muted.Render("Mouse: click to focus, wheel to scroll; shift+drag selects text in most terminals."))
+	// Pad the end so the last workspace's section can scroll to the top of
+	// the box (centered shows m.h-6 rows): ? in Generate shows its title.
+	for len(lines) < at[wsGenerate]+m.h-6 {
+		lines = append(lines, "")
+	}
 	return lines, at
 }

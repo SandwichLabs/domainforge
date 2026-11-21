@@ -117,7 +117,8 @@ downloads a database: without one it shows `domainforge db pull`.
 | `w`, `p`, `o`, `y` | why matched (matched words and the closest sentence), include pending terms, open on schema.org, copy the id |
 | `m` | map the object Schema was opened for to the focused type (asks before replacing a mapping), then open the mapping view |
 | `c` | create a domain object from the type (context, name and kind), and map it |
-| mapping view | `space` accepts the row's suggestion (or unmaps), `←`/`→` other candidates, `a` accepts every one scoring 0.6 or more, `.` marks the field custom (as in the Fields table), `r` sets its type to the object mapped to the property's expected type, `esc` back to the object in Domain |
+| `esc` | opened by `s` on an object: back to it in Domain (`esc` only: `h`/`left` stay in Schema). Leaving Schema any other way ends that: a later `g s` and `esc` stays, the `for:` scope kept |
+| mapping view | `space` accepts the row's suggestion (or unmaps), `←`/`→` other candidates, `a` accepts every one scoring 0.6 or more, `.` marks the field custom (as in the Fields table), `r` sets its type to the object mapped to the property's expected type, `esc` back to the object in Domain (when Schema was opened by `s` and not left since; else back to Schema's lists) |
 
 `s` on an object pre-fills the query with `type:`, its name and its
 description; the Fields table's schema.org cell then suggests the mapped

@@ -1016,8 +1016,8 @@ func (m *Model) mapFooter(mapped, custom, iw int) []string {
 	}
 	out = append(out, m.schemaStrip(iw)...)
 	out = append(out, " "+st.text.Render(fitStyled(tally, iw-2, g.ellipsis)))
-	hint := fmt.Sprintf("space accept %s a accept all %s %.1f %s . custom %s ←→ candidates %s r relate %s esc back to Domain",
-		g.dot, "≥", acceptFloor, g.dot, g.dot, g.dot, g.dot)
+	hint := fmt.Sprintf("space accept %s a accept all %s %.1f %s . custom %s ←→ candidates %s r relate %s esc %s",
+		g.dot, "≥", acceptFloor, g.dot, g.dot, g.dot, g.dot, m.schemaBack())
 	if g.ascii {
 		hint = strings.ReplaceAll(hint, "≥", ">=")
 	}
@@ -1050,11 +1050,20 @@ func (m *Model) schemaChip() string {
 }
 
 // schemaHints are the footer's keys in Schema.
+// schemaBack is what esc does in the mapping view: back to Domain right
+// after s opened Schema from there, else back to Schema's lists.
+func (m *Model) schemaBack() string {
+	if m.sch.back {
+		return "back to Domain"
+	}
+	return "back"
+}
+
 func (m *Model) schemaHints() []hint {
 	s := &m.sch
 	switch {
 	case s.focus == focusMain && s.mapv.on:
-		return []hint{{key: "space", label: "accept", write: true}, {key: "a", label: "accept all", write: true}, {key: ".", label: "custom", write: true}, {key: m.g.text("←→"), label: "candidate"}, {key: "r", label: "relate", write: true}, {key: "esc", label: "back to Domain"}}
+		return []hint{{key: "space", label: "accept", write: true}, {key: "a", label: "accept all", write: true}, {key: ".", label: "custom", write: true}, {key: m.g.text("←→"), label: "candidate"}, {key: "r", label: "relate", write: true}, {key: "esc", label: m.schemaBack()}}
 	case s.focus == focusMain:
 		h := []hint{{key: "[ ]", label: "tabs"}, {key: "j/k", label: "scroll"}, {key: "m", label: "map", write: true}, {key: "c", label: "create object", write: true}, {key: "o", label: "schema.org"}}
 		if m.curSchemaTab() == "Properties" {
@@ -1063,7 +1072,7 @@ func (m *Model) schemaHints() []hint {
 		return append(h, hint{key: "esc", label: "back"})
 	}
 	h := []hint{{key: "/", label: "query"}, {key: "enter", label: "open"}, {key: "m", label: "map", write: true}, {key: "w", label: "why matched"}, {key: "c", label: "create object", write: true}, {key: "p", label: "pending"}, {key: "o", label: "schema.org"}}
-	if s.forRef != "" {
+	if s.forRef != "" && s.back {
 		h = append(h, hint{key: "esc", label: "back to " + s.forRef})
 	}
 	return append(h, hint{key: "y", label: "copy id"}, hint{key: "R", label: "recheck"})

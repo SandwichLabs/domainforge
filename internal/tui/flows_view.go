@@ -1132,7 +1132,7 @@ func (m *Model) flowsHints() []hint {
 	if fw.focus == focusMain {
 		switch fw.tab {
 		case mtSimulate:
-			return []hint{{key: "enter", label: "next event"}, {key: "backspace", label: "undo event"}, {key: "E", label: "object payload"}, {key: "x", label: "restart"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
+			return []hint{{key: "enter", label: "next event"}, {key: "backspace", label: "undo event"}, {key: "E", label: "object payload", write: true}, {key: "x", label: "restart"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		case mtAnalysis:
 			return []hint{{key: "j/k", label: "select"}, {key: "enter", label: "go to it"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		case mtSource:

@@ -87,7 +87,11 @@ type schemaWS struct {
 	editing bool // the query line has the keys
 	pending bool // include pending terms (p)
 	forRef  string
-	why     bool
+	// back: esc returns to forRef in Domain. Set when Domain's s opened
+	// Schema for the object; leaving Schema any way clears it, so a later
+	// g s and esc stays in Schema (forRef stays: the for: scope).
+	back bool
+	why  bool
 
 	focus, last int
 
@@ -181,7 +185,7 @@ func (s *schemaWS) editingInput(ws int) *input {
 func (m *Model) schemaFor(ref, query string) tea.Cmd {
 	s := &m.sch
 	m.ws = wsSchema
-	s.forRef, s.forID = ref, ""
+	s.forRef, s.forID, s.back = ref, "", ref != ""
 	if _, o := m.objectByRef(ref); o != nil {
 		s.forID = fragment(o.Meta)
 	}
@@ -324,6 +328,7 @@ func (s *schemaWS) stale() bool { return s.debouncing || s.ranKey != s.queryID()
 // again on return.
 func (m *Model) leftSchema() {
 	s := &m.sch
+	s.back = false // only esc right after s goes back to Domain
 	if s.cancel != nil {
 		s.cancel()
 		s.cancel = nil
@@ -790,7 +795,8 @@ func (m *Model) schemaKey(k tea.KeyPressMsg) tea.Cmd {
 		switch {
 		case s.focus == focusMain:
 			s.focus = s.last
-		case s.forRef != "":
+		case s.forRef != "" && s.back && k.String() == "esc":
+			// esc only, as after every jump; h and left stay in Schema.
 			return m.backToDomain()
 		}
 		return nil

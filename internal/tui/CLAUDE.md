@@ -22,5 +22,5 @@ Read [docs/tui.md](../../docs/tui.md) before changing anything here (the keys as
 - Read callbacks never call `replay` (the `readMsg` case does, after `adopt`); a new wait goes in its
   workspace's rule in `input.go` (`waitResults`), and `TestWaits_Matrix` must change only on purpose.
 - Keys: "custom" is `.`, delete is `d delete` in every footer, and only `esc` goes back after a jump
-  (`backWS`: Domain, Flows, Rules); there `h`/`left` never leave the workspace. No stub bindings: a key
+  (`backWS` in Domain, Flows, Rules; `sch.back` in Schema); `h`/`left` never leave a workspace. No stub bindings: a key
   either works or is unbound.

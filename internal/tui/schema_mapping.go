@@ -145,6 +145,11 @@ func (m *Model) mappingKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "r":
 		return m.relateField(), true
 	case "esc":
+		if !m.sch.back {
+			// Schema was not opened from Domain just now: back to its lists.
+			m.sch.mapv.on, m.sch.focus = false, sSearch
+			return nil, true
+		}
 		return m.backToDomain(), true
 	default:
 		return nil, false
