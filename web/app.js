@@ -12,6 +12,7 @@ import { createDomain } from "./domain.js";
 import { createSchema } from "./schema.js";
 import { createGenerate } from "./generate.js";
 import { createProjects } from "./projects.js";
+import { createProjectsWS } from "./projects-ws.js";
 import { createTransfer } from "./transfer.js";
 import { anyOpen } from "./forms.js";
 import { openPalette, BAR_KEY } from "./palette.js";
@@ -27,13 +28,15 @@ const page = {
   project: "",
   writable: false,
   projects: [],
+  incomplete: [], // directories in OPFS projects/ that are no finished project (Projects lists them with delete)
+  listGen: 0, // lists of projects loaded (the Projects workspace's reads of other projects follow it)
   entries: [],
   busy: 0,
   running: 0, // the id of the command in flight (Cancel)
   counts: 0, // snapshot loads (each runs validate for the counts; the exit test checks when)
   workspace: "command",
   limits: { files: 16, bytes: 16 << 20, archive: 272 << 20, expr: 4096 }, // the bridge's, from the engine
-  switching: 0, // an open, create, example, import or remove of a project is in flight
+  switching: 0, // a project verb (open, create, example, import, duplicate, rename, remove) is in flight
   templates: [], // init --template's, from the engine
   lastExport: null, // {name, files, size, url}: the last zip handed to the browser (the exit test)
   lastImport: null, // the last import's reply
@@ -76,6 +79,14 @@ function say(text) {
   $("run-status").textContent = text;
 }
 
+// lockNotice puts back the notice the project and its lock call for (the
+// read-only one, or none), dropping a refusal an earlier verb left.
+function lockNotice() {
+  if (page.error) return;
+  if (page.project && !page.writable) notice("Read-only: " + page.project + " is open in another tab, so this tab refuses writes. It becomes writable when the other tab closes the project.");
+  else notice("");
+}
+
 function showStatus(s) {
   if (s.error) {
     page.error = s.error;
@@ -93,13 +104,16 @@ function showStatus(s) {
   }
   if (s.project !== undefined) {
     if (s.project !== page.project) session.reset(); // another project: nothing carries over
+    // The notice follows the project and the lock: a status that changes
+    // neither (a list another tab's change asked for) leaves what it says.
+    const moved = s.project !== page.project || !!s.writable !== page.writable;
     page.project = s.project;
     page.writable = !!s.writable;
     $("project-button").textContent = (s.project || "no project") + " ▾";
     const lock = $("lock-state");
     lock.hidden = !s.project || s.writable;
     lock.textContent = "read-only";
-    if (s.project && !s.writable && !page.error) {
+    if (!moved) { /* the notice stays */ } else if (s.project && !s.writable && !page.error) {
       notice("Read-only: " + s.project + " is open in another tab, so this tab refuses writes. It becomes writable when the other tab closes the project.");
     } else if (!page.error) {
       notice("");
@@ -121,6 +135,9 @@ function showStatus(s) {
   // or the tab holding it wrote: the snapshot and counts may have changed.
   if (s.changed) session.reload("foreign");
   else if (s.files === "changed") refreshCounts();
+  // Another tab created, imported, duplicated, renamed or removed a
+  // project: the list reloads (coalesced).
+  if (s.projects === "changed") projects.loadProjects();
   session.renderAll();
 }
 bridge.onstatus = showStatus;
@@ -236,6 +253,14 @@ function log(e) {
 // is) or, with start, at start-up (Domain's lists and Generate only with a
 // project open); false when it took none (start-up then focuses the bar).
 const registry = {
+  projects: {
+    id: "projects", get view() { return projectsWS.view; }, get keys() { return projectsWS; },
+    shown: () => projectsWS.shown(), left() {},
+    focus() {
+      projectsWS.focus();
+      return true;
+    },
+  },
   domain: {
     id: "domain", get view() { return domain.view; }, get keys() { return domain; },
     shown: () => domain.render(), left() {},
@@ -397,8 +422,10 @@ const generate = createGenerate({
 page.generate = generate;
 session.activate(domain.view);
 
-const projects = createProjects({ bridge, page, store, session, notice, run, showStatus, refreshCounts });
-createTransfer({ bridge, page, session, notice, say, log, entry, switching: projects.switching, loadProjects: projects.loadProjects, refreshCounts, showStatus });
+const projects = createProjects({ bridge, page, store, session, notice, lockNotice, run, showStatus, refreshCounts, say, setLast, log, openExport: (name) => transfer.openExport(name) });
+const projectsWS = createProjectsWS({ bridge, page, say, switchTo, openProblems, focusBar: () => $("cmd").focus() }, session, projects);
+page.projectsWS = projectsWS;
+const transfer = createTransfer({ bridge, page, session, notice, say, log, entry, switching: projects.switching, loadProjects: projects.loadProjects, refreshCounts, showStatus });
 
 // Cancel stops the command in flight (or drops it if it has not started):
 // it ends run.cancelled, exit 4.
@@ -463,7 +490,7 @@ function gDone() {
 // here; the g hint is one element, moved into the footer on screen when
 // g is pressed (Log's footer lists its own keys and shows no hint).
 const SHARED_KEYS = [[":", "command palette"], ["!", "problems"], [BAR_KEY, "command bar"], ["u U", "undo redo"], ["?", "help"]];
-for (const w of ["domain", "schema", "generate"]) {
+for (const w of ["projects", "domain", "schema", "generate"]) {
   $("keys-" + w).append(...SHARED_KEYS.map(([k, what]) => h("span", {}, h("b", {}, k), " " + what)));
 }
 function gShow() {
@@ -542,7 +569,7 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // GO are the g prefix's go-tos.
-const GO = new Map([["d", registry.domain], ["s", registry.schema], ["o", registry.generate], ["l", registry.log]]);
+const GO = new Map([["p", registry.projects], ["d", registry.domain], ["s", registry.schema], ["o", registry.generate], ["l", registry.log]]);
 
 // dispatch runs a key outside fields and dialogs (the g prefix, then the
 // workspace's keys); true when it acted.
@@ -596,6 +623,7 @@ function logPalette() {
   openPalette({
     entries: [
       { group: "Commands", text: "Focus the command bar", key: BAR_KEY, cli: "", run: () => $("cmd").focus() },
+      { group: "Commands", text: "Projects workspace", key: "g p", cli: "", run: () => go(registry.projects) },
       { group: "Commands", text: "Domain workspace", key: "g d", cli: "", run: () => go(registry.domain) },
       { group: "Commands", text: "Schema workspace", key: "g s", cli: "", run: () => go(registry.schema) },
       { group: "Commands", text: "Generate workspace", key: "g o", cli: "", run: () => go(registry.generate) },

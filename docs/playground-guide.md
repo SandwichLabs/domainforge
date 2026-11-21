@@ -21,6 +21,23 @@ go. The picker's New from example makes a project from one of `init`'s
 templates in one click (commerce as `checkout`, booking, crud as `catalog`,
 event-sourced as `accounts`; change the name first if you like).
 
+The Projects workspace (`g p`) is the TUI's Projects workspace over the
+projects in this browser: `[1]` lists them (the open one marked), `[2]` the
+examples. The main pane shows the selected project: Overview (for the open
+project its counts, problems and what Generate last wrote; for another only
+what its directory says: files, size, whether it has `domainforge.yaml`,
+whether another tab has it open, when you last opened it), Settings (the
+open project's name, namespace and schema.org release: `e` edits them in
+one `project edit`, undoable) and Files (every file with its size). `n`
+makes a project (from the example under the cursor in `[2]`), `o` or
+`enter` opens one, `D` duplicates it (`project duplicate`: the model with
+new identities, its generator settings, never its generated files; the
+original is not touched), `r` renames its directory, `d` deletes it once you
+type its name, and `x` exports it as a zip without opening it. A project
+another tab has open cannot be renamed or deleted from this one. The header's
+picker does the same through the same steps. There is no archive in the
+browser: it keeps no list of projects besides its storage.
+
 ## Domain
 
 The Domain workspace (`g d`, the default) is the TUI's Domain workspace in

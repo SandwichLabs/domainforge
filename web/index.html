@@ -26,7 +26,7 @@
 </header>
 
 <nav class="tabs" aria-label="Workspaces">
-  <button type="button" disabled title="arrives in a later slice">Projects <span class="key">g p</span></button>
+  <button type="button" id="ws-tab-projects" data-ws="projects">Projects <span class="key">g p</span></button>
   <button type="button" id="ws-tab-domain" data-ws="domain">Domain <span class="key">g d</span></button>
   <button type="button" id="ws-tab-schema" data-ws="schema">Schema <span class="key">g s</span></button>
   <button type="button" disabled title="arrives in a later slice">Flows <span class="key">g f</span></button>
@@ -37,6 +37,33 @@
 
 <div class="banner" id="banner">This project is stored only in this browser. Export it to keep it or to open it in the CLI.</div>
 <div class="banner alert" id="notice" hidden><span id="notice-text" role="status"></span> <button type="button" id="notice-reload" class="btn plain" hidden>Reload the page</button></div>
+
+<main class="work projects" id="ws-projects" aria-label="Projects workspace" hidden>
+  <div class="stack">
+    <section class="panel list-panel" id="s-projects" aria-labelledby="h-projects">
+      <div class="panel-head"><span class="grow" id="h-projects">1 · Projects in this browser</span><span id="n-projects"></span></div>
+      <button type="button" class="btn plain more" id="u-projects" hidden></button>
+      <ul class="rows" role="listbox" id="l-projects" tabindex="0" aria-labelledby="h-projects"></ul>
+      <button type="button" class="btn plain more" id="m-projects" hidden></button>
+    </section>
+    <section class="panel list-panel" id="s-examples" aria-labelledby="h-examples-ws">
+      <div class="panel-head"><span class="grow" id="h-examples-ws">2 · Examples</span></div>
+      <ul class="rows" role="listbox" id="l-examples" tabindex="0" aria-labelledby="h-examples-ws"></ul>
+    </section>
+  </div>
+  <section class="panel mainpane" id="p-main" aria-labelledby="p-title">
+    <div class="d-head">
+      <h1 id="p-title">Projects</h1>
+      <span id="p-chips" class="chips"></span>
+      <span class="grow"></span>
+      <span id="p-busy" class="chip busy" hidden>busy</span>
+    </div>
+    <div id="p-toolbar" class="toolbar" role="toolbar" aria-label="Project actions"></div>
+    <div id="p-toast" class="toast mono"></div>
+    <div role="tablist" id="p-tabs" class="views" aria-label="Project views"></div>
+    <div role="tabpanel" id="p-body" class="d-body" tabindex="0"></div>
+  </section>
+</main>
 
 <main class="work domain" id="ws-domain" aria-label="Domain workspace" hidden>
   <div class="stack">
@@ -180,10 +207,13 @@
 </div>
 
 <footer class="keys" id="keys-command">
-  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>;</b> command bar</span><span><b>:</b> command palette</span><span><b>!</b> problems</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>;</b> command bar</span><span><b>:</b> command palette</span><span><b>!</b> problems</span><span><b>g p</b> Projects</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
 </footer>
 <footer class="keys" id="keys-domain" hidden>
-  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>.</b> quick fix (problems)</span><span id="g-pending" hidden><b>g</b> … d Domain · s Schema · o Generate · l Log</span>
+  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>/</b> filter</span><span><b>.</b> quick fix (problems)</span><span id="g-pending" hidden><b>g</b> … p Projects · d Domain · s Schema · o Generate · l Log</span>
+</footer>
+<footer class="keys" id="keys-projects" hidden>
+  <span><b>n</b> new</span><span><b>o</b> open</span><span><b>D</b> duplicate</span><span><b>r</b> rename</span><span><b>d</b> delete</span><span><b>x</b> export</span><span><b>e</b> settings</span>
 </footer>
 <footer class="keys" id="keys-generate" hidden>
   <span><b>x X</b> dry run</span><span><b>w</b> write files</span><span><b>space</b> toggle target</span><span><b>t</b> trace</span><span><b>J K</b> next/prev hunk</span><span><b>s</b> side by side</span><span><b>[ ]</b> tabs</span>

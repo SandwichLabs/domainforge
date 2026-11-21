@@ -26,16 +26,21 @@ export function createTransfer(ctx) {
     return url;
   }
 
-  $("export-button").addEventListener("click", () => {
-    if (!page.project) {
+  // target is the project the dialog exports (the open one, or the
+  // Projects workspace's selection: x), captured when it opens.
+  let target = "";
+  function openExport(name) {
+    if (!name) {
       notice("Open a project to export it.");
       return;
     }
+    target = name;
     $("export-error").textContent = "";
-    $("export-title").textContent = "Export " + page.project + ".zip";
+    $("export-title").textContent = "Export " + name + ".zip";
     $("export-dlg").showModal();
     $("export-go").focus();
-  });
+  }
+  $("export-button").addEventListener("click", () => openExport(page.project));
   $("export-cancel").addEventListener("click", () => $("export-dlg").close());
   $("export-form").addEventListener("submit", async (ev) => {
     ev.preventDefault();
@@ -44,7 +49,9 @@ export function createTransfer(ctx) {
     go.disabled = true;
     try {
       const specs = $("export-specs").checked;
-      const res = await bridge.send("export", { specsOnly: specs });
+      // Another project than the open one is zipped without its lock (a
+      // read, as a read-only tab reads).
+      const res = await bridge.send("export", target && target !== page.project ? { specsOnly: specs, project: target } : { specsOnly: specs });
       if (!res.ok) {
         $("export-error").textContent = res.error || "the export failed";
         return;
@@ -162,4 +169,6 @@ export function createTransfer(ctx) {
       session.renderAll();
     }
   });
+
+  return { openExport };
 }

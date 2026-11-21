@@ -1,0 +1,332 @@
+//go:build browser
+
+package playground
+
+import (
+	"fmt"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+)
+
+// A read of a project another tab is writing is never torn: one tab loops
+// context renames (each moves a directory: new files written, old ones
+// removed), the other exports it (as another project, then as its own
+// read-only open project) and duplicates it. Every success holds one
+// state: never both directories. Refusals ("being written") are fine.
+func TestBrowser_ProjectsNoTornReads(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("other")
+	one.create("torn")
+	ok(t, one.run("context add Ordering"))
+	for _, o := range []string{"Order", "Line", "Cart", "Payment"} {
+		ok(t, one.run("object add Ordering." + o + " --kind entity"))
+	}
+	two := s.tab(t, one.ctx)
+	poll[bool](two, `dfPage.project === "torn" && !dfPage.writable && dfPage.busy === 0`, wait)
+	require.Equal(t, "", eval[string](two, `dfPage.send("open", {project: "other"}).then(r => r.ok ? "" : r.error)`))
+	// one: rename Ordering <-> Sales in a loop until told to stop.
+	start := func() {
+		eval[bool](one, `(() => {
+			window.__stop = false;
+			window.__loop = (async () => {
+				let a = "Ordering", b = "Sales", n = 0;
+				while (!window.__stop) {
+					const r = await dfPage.send("run", {argv: ["--json", "rename", a, b]});
+					if (r.exit === 0) { [a, b] = [b, a]; n++; }
+					await new Promise((r) => setTimeout(r, 15));
+				}
+				return n;
+			})();
+			return true;
+		})()`)
+	}
+	stop := func() int {
+		return eval[int](one, `(async () => { window.__stop = true; return await window.__loop; })()`)
+	}
+	const tornJS = `(files) => files.some(f => f.startsWith("contexts/ordering/")) && files.some(f => f.startsWith("contexts/sales/"))`
+	start()
+	exp := eval[map[string]int](two, `(async () => {
+		const torn = `+tornJS+`;
+		const out = {ok: 0, torn: 0, refused: 0};
+		for (let i = 0; i < 30; i++) {
+			const r = await dfPage.send("export", {project: "torn", expect: "other"});
+			if (!r.ok) { out.refused++; continue; }
+			out.ok++;
+			if (torn(r.files)) out.torn++;
+		}
+		return out;
+	})()`)
+	dup := eval[map[string]int](two, `(async () => {
+		const torn = `+tornJS+`;
+		const out = {ok: 0, torn: 0, refused: 0};
+		for (let i = 0; i < 8; i++) {
+			const r = await dfPage.send("duplicate", {source: "torn", dest: "copy" + i});
+			if (!r.ok) { out.refused++; window.__why = r.error || (r.run && r.run.stdout); continue; }
+			out.ok++;
+			const f = await dfPage.send("files", {project: "copy" + i, sizes: true});
+			if (torn(f.files.map(x => x.path))) out.torn++;
+			await dfPage.send("remove", {project: "copy" + i});
+		}
+		return out;
+	})()`)
+	n := stop()
+	t.Logf("a refusal: %s", eval[string](two, `String(window.__why || "")`))
+	t.Logf("renames %d, export %v, duplicate %v", n, exp, dup)
+	assert.Zero(t, exp["torn"], "no torn export")
+	assert.Zero(t, dup["torn"], "no torn duplicate")
+	assert.Greater(t, n, 5, "the writer ran")
+	assert.Positive(t, exp["ok"]+dup["ok"], "some reads succeed between the writes")
+
+	// The read-only tab's export of its own open project.
+	require.Equal(t, "", eval[string](two, `dfPage.send("open", {project: "torn"}).then(r => r.ok && !r.writable ? "" : (r.error || "writable"))`))
+	start()
+	ro := eval[map[string]int](two, `(async () => {
+		const torn = `+tornJS+`;
+		const out = {ok: 0, torn: 0, refused: 0};
+		for (let i = 0; i < 30; i++) {
+			const r = await dfPage.send("export", {expect: "torn"});
+			if (!r.ok) { out.refused++; continue; }
+			out.ok++;
+			if (torn(r.files)) out.torn++;
+		}
+		return out;
+	})()`)
+	stop()
+	t.Logf("read-only export %v", ro)
+	assert.Zero(t, ro["torn"], "no torn export from the read-only tab")
+}
+
+// A rename's record is dropped once the name is a project again: p is
+// renamed to q, p is made again, and when p is then removed, the tab that
+// waited on it says removed, not "renamed to q".
+func TestBrowser_ProjectsStaleRenameRecord(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("other")
+	two := s.tab(t, one.ctx) // other, read-only
+	poll[bool](two, `dfPage.project === "other" && dfPage.busy === 0`, wait)
+	one.create("p")
+	require.Equal(t, "", eval[string](one, `dfPage.send("rename", {project: "p", to: "q"}).then(r => r.ok ? "" : r.error)`))
+	poll[bool](two, `dfPage.projects.includes("q")`, wait)
+	one.create("p")
+	poll[bool](two, `dfPage.projects.includes("p")`, wait)
+	require.Equal(t, "", eval[string](two, `dfPage.send("open", {project: "p"}).then(r => r.ok && !r.writable ? "" : (r.error || "writable"))`))
+	eval[bool](two, `(() => { dfPage.bridge.onstatus({type: "status", project: "p", writable: false}); return true })()`)
+	require.Equal(t, "", eval[string](one, `dfPage.send("remove", {project: "p"}).then(r => r.ok ? "" : r.error)`))
+	poll[bool](two, `dfPage.project === "" && dfPage.busy === 0`, wait)
+	text := eval[string](two, `document.getElementById("notice-text").textContent`)
+	assert.Contains(t, text, "p was removed in another tab")
+	assert.NotContains(t, text, "renamed")
+}
+
+// plantDir makes an OPFS project directory with these files behind the
+// worker's back (a crash left it so).
+func (b tab) plantDir(name string, files map[string]string) {
+	b.t.Helper()
+	require.True(b.t, opfs[bool](b, fmt.Sprintf(`await (await root.getDirectoryHandle("projects")).getDirectoryHandle(%q, {create: true}); return true;`, name)))
+	for p, c := range files {
+		b.plant(name, p, []byte(c))
+	}
+}
+
+// A rename interrupted at either crash point heals on the next list: before
+// the commit (the copy still marked) the copy goes; after it (the old
+// directory marked) the old one goes. A directory that is no project is
+// listed as incomplete, refuses open, create, rename and duplicate onto
+// it with the offer to delete it, and deletes with its typed name.
+func TestBrowser_ProjectsIncompleteAndCrashPoints(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("o1")
+	b.create("o2")
+	yaml := b.files()["domainforge.yaml"]
+	b.create("main")
+	// Before the commit: n1 is o1's marked copy.
+	b.plantDir("n1", map[string]string{"domainforge.yaml": yaml, ".domainforge-import": "rename in progress\n"})
+	// After the commit: o2's old directory marked, its copy n2 complete.
+	b.plantDir("n2", map[string]string{"domainforge.yaml": yaml})
+	b.plant("o2", ".domainforge-import", []byte("renamed to n2\n"))
+	// No project: files, no domainforge.yaml.
+	b.plantDir("inc", map[string]string{"contexts/x.yaml": "name: X\n"})
+	b.projectsWS()
+	eval[bool](b, `(() => { dfPage.bridge.onstatus({type: "status", projects: "changed"}); return true })()`) // as another tab's change asks
+	poll[bool](b, `JSON.stringify(dfPage.projects) === '["main","n2","o1"]'`, wait)
+	b.pjSettled()
+	assert.Equal(t, []string{"inc", "main", "n2", "o1"}, b.opfsList(), "both crash points healed")
+	assert.Equal(t, []string{"inc"}, eval[[]string](b, `dfPage.incomplete`))
+	assert.Contains(t, b.pj().Projects, "inc", "listed")
+
+	b.pick("inc")
+	assert.Contains(t, b.pBody(), "no finished project")
+	assert.Contains(t, eval[string](b, `document.getElementById("p-chips").textContent`), "incomplete")
+	b.press("o")
+	assert.Contains(t, b.pj().Toast, "incomplete")
+	assert.Equal(t, "main", eval[string](b, `dfPage.project`))
+	// Onto it: create (form and worker), rename, duplicate.
+	b.press("n")
+	b.dialog("New project")
+	b.fill(map[string]string{"name": "inc"})
+	assert.Contains(t, b.formError(), "incomplete project directory")
+	b.escForm()
+	assert.Contains(t, eval[string](b, `dfPage.send("create", {project: "inc"}).then(r => r.error || "made")`), "incomplete project directory")
+	assert.Contains(t, eval[string](b, `dfPage.send("rename", {project: "o1", to: "inc"}).then(r => r.error || "renamed")`), "incomplete project directory")
+	assert.Contains(t, eval[string](b, `dfPage.send("duplicate", {source: "o1", dest: "inc"}).then(r => r.error || "made")`), "incomplete project directory")
+	assert.Equal(t, []string{"inc", "main", "n2", "o1"}, b.opfsList())
+	// Delete with the typed name; then the name is free.
+	b.pick("inc")
+	b.press("d")
+	b.dialog("Delete inc")
+	b.fill(map[string]string{"confirm": "inc"})
+	b.closed()
+	b.pjSettled()
+	assert.Equal(t, []string{"main", "n2", "o1"}, b.opfsList())
+	b.press("n")
+	b.dialog("New project")
+	b.fill(map[string]string{"name": "inc"})
+	b.closed()
+	b.pjSettled()
+	assert.Equal(t, "inc", eval[string](b, `dfPage.project`))
+}
+
+// Rename onto a name an unfinished import holds (its marker, no tab on
+// it): the stale import goes and the rename lands; nothing of it is left.
+func TestBrowser_ProjectsRenameOntoUnfinishedImport(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("src")
+	want := b.files()
+	b.create("main")
+	b.plantDir("half", map[string]string{".domainforge-import": "import in progress\n", "glossary.yaml": "junk\n"})
+	require.Equal(t, "", eval[string](b, `dfPage.send("rename", {project: "src", to: "half"}).then(r => r.ok ? "" : r.error)`))
+	require.Equal(t, "", eval[string](b, `dfPage.send("open", {project: "half"}).then(r => r.ok ? "" : r.error)`))
+	eval[bool](b, `(() => { dfPage.bridge.onstatus({type: "status", project: "half", writable: true}); return true })()`)
+	b.idle()
+	assert.Equal(t, want, b.files(), "only src's files")
+}
+
+// A delete or rename form acts on the project as it saw it: changed since
+// it opened (a file added behind its back), the worker refuses.
+func TestBrowser_ProjectsChangedSinceTheForm(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("victim")
+	b.create("main")
+	b.projectsWS()
+	b.pick("victim")
+	b.press("d")
+	b.dialog("Delete victim")
+	b.plant("victim", "contexts/new.yaml", []byte("name: New\n"))
+	b.fill(map[string]string{"confirm": "victim"})
+	assert.Contains(t, b.formError(), "changed since the form opened")
+	b.escForm()
+	b.press("r")
+	b.dialog("Rename victim")
+	b.plant("victim", "contexts/newer.yaml", []byte("name: Newer\n"))
+	b.fill(map[string]string{"to": "renamed"})
+	assert.Contains(t, b.formError(), "changed since the form opened")
+	b.escForm()
+	assert.Equal(t, []string{"main", "victim"}, b.opfsList())
+}
+
+// create takes the name's lock before it looks at the name: a name whose
+// lock another tab holds (it is making that project) is refused, never
+// opened read-only half made.
+func TestBrowser_ProjectsCreateUnderLock(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("main")
+	two := s.tab(t, one.ctx)
+	eval[bool](two, `(() => { navigator.locks.request("domainforge:project:held", () => new Promise(() => {})); return true })()`)
+	got := eval[string](one, `dfPage.send("create", {project: "held"}).then(r => r.ok ? "made, writable " + r.writable : r.error)`)
+	assert.Contains(t, got, "open in another tab")
+	assert.Equal(t, []string{"main"}, one.opfsList())
+}
+
+// Raw worker requests with hostile names are refused, and make nothing.
+func TestBrowser_ProjectsHostileRequests(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("main")
+	for _, req := range []string{
+		`{type: "rename", project: "../x", to: "a"}`, `{type: "rename", project: "main", to: "../../x"}`, `{type: "rename", project: "main", to: "A"}`,
+		`{type: "duplicate", source: "main", dest: "a/b"}`, `{type: "duplicate", source: "..", dest: "z"}`, `{type: "duplicate", source: "constructor", dest: "z"}`,
+		`{type: "info", project: "__proto__"}`, `{type: "info", project: "constructor"}`, `{type: "files", project: "..", sizes: true}`,
+		`{type: "export", project: "/etc"}`, `{type: "export", project: "constructor"}`, `{type: "remove", project: "a/b"}`,
+		`{type: "ident", project: "../main"}`, `{type: "create", project: "main/x"}`, `{type: "open", project: "."}`,
+	} {
+		ok := eval[bool](b, `(() => { const m = `+req+`; const {type, ...rest} = m; return dfPage.send(type, rest).then(r => !!r.ok); })()`)
+		assert.False(t, ok, req)
+	}
+	assert.Equal(t, []string{"main"}, b.opfsList())
+	assert.Equal(t, []string{"projects"}, opfs[[]string](b, `const out = []; for await (const [n] of root.entries()) if (!n.startsWith(".")) out.push(n); return out.sort();`), "nothing outside projects/")
+}
+
+// A failed duplicate leaves no directory and lets go of the name's lock:
+// the name can be made at once.
+func TestBrowser_ProjectsFailedDuplicateCleanup(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("main")
+	got := eval[string](b, `dfPage.send("duplicate", {source: "main", dest: "copy", name: "x".repeat(200)}).then(r => r.ok ? "made" : "refused")`)
+	require.Equal(t, "refused", got)
+	assert.Equal(t, []string{"main"}, b.opfsList())
+	assert.Equal(t, "", eval[string](b, `navigator.locks.query().then(q => q.held.filter(l => l.name === "domainforge:project:copy").map(l => l.name).join())`), "no lock left")
+	assert.Equal(t, "made", eval[string](b, `dfPage.send("create", {project: "copy"}).then(r => r.ok ? "made" : r.error)`))
+}
+
+// The last-opened map is read again before it is saved: another tab's
+// entry (written while this one was open) survives this tab's open.
+func TestBrowser_ProjectsOpenedMerges(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("a")
+	b.create("b")
+	eval[bool](b, `(() => { const m = JSON.parse(localStorage.getItem("domainforge.projects.opened") || "[]"); m.push(["elsewhere", "2026-01-01T00:00:00.000Z"]); localStorage.setItem("domainforge.projects.opened", JSON.stringify(m)); return true })()`)
+	b.projectsWS()
+	b.pick("a")
+	b.pkeys("o")
+	names := eval[[]string](b, `JSON.parse(localStorage.getItem("domainforge.projects.opened")).map((x) => x[0]).sort()`)
+	assert.Equal(t, []string{"a", "b", "elsewhere"}, names)
+}
+
+// A rename whose old directory will not go after the commit (a file in it
+// held open) is a success with a warning: the copy is the project, the old
+// directory is marked, listed as incomplete, and goes once it can.
+func TestBrowser_ProjectsRenamePostCommitFailure(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("r1")
+	want := b.files()
+	b.create("main")
+	require.True(t, opfs[bool](b, `const d = await (await root.getDirectoryHandle("projects")).getDirectoryHandle("r1");
+		window.__w = await (await d.getFileHandle("held.txt", {create: true})).createWritable(); return true;`))
+	got := eval[string](b, `dfPage.send("rename", {project: "r1", to: "r2"}).then(r => r.ok ? "ok " + (r.warning || "") : "failed " + r.error)`)
+	require.True(t, strings.HasPrefix(got, "ok renamed, but the old directory r1 could not be removed"), got)
+	require.Equal(t, "", eval[string](b, `dfPage.send("open", {project: "r2"}).then(r => r.ok ? "" : r.error)`))
+	eval[bool](b, `(() => { dfPage.bridge.onstatus({type: "status", project: "r2", writable: true}); return true })()`)
+	b.idle()
+	files := b.files()
+	delete(files, "held.txt")
+	delete(files, "held.txt.crswap") // Chrome's swap file of the open stream
+	assert.Equal(t, want, files)
+	eval[bool](b, `(() => { dfPage.bridge.onstatus({type: "status", projects: "changed"}); return true })()`)
+	poll[bool](b, `JSON.stringify(dfPage.incomplete) === '["r1"]'`, wait)
+	eval[bool](b, `window.__w.abort().then(() => true)`)
+	eval[bool](b, `(() => { dfPage.bridge.onstatus({type: "status", projects: "changed"}); return true })()`)
+	poll[bool](b, `JSON.stringify(dfPage.incomplete) === '[]'`, wait)
+	assert.Equal(t, []string{"main", "r2"}, b.opfsList(), "the marked old directory went once it could")
+}

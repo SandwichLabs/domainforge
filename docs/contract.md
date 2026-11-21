@@ -431,11 +431,15 @@ is a no-op (`cancelled: false`). A run cancelled while it ran ends
 Messages without an `id` are status pushes `{type: "status", project,
 writable, engine?, load_ms?, limits?: {files, bytes, archive, expr}, templates?: [{name,
 title, summary, contains}], error?, fatal?,
-changed?, files?: "changed", removed?, notice?}`: `changed` when the lock
+changed?, files?: "changed", projects?: "changed", removed?, notice?}`: `changed` when the lock
 came to this tab, `files: "changed"` when the tab holding the project's
-lock wrote (a `BroadcastChannel` per project), `removed` (with `notice`)
-when the project this tab waited on was removed in another tab (the tab
-closes it rather than take its lock), `fatal` when the engine is gone:
+lock wrote (a `BroadcastChannel` per project), `projects: "changed"` when
+another tab created (its `init` wrote), imported, duplicated, renamed or
+removed a project (the `BroadcastChannel` `domainforge:projects`; the page
+reloads its list), `removed` (with `notice`) when the project this tab
+waited on was removed in another tab (the tab closes it rather than take
+its lock; `was renamed to NEW in another tab` when a rename removed it),
+`fatal` when the engine is gone:
 every request in flight and after is answered `{ok: false, fatal: true,
 error}` and the page offers a reload.
 
@@ -445,21 +449,35 @@ error}` and the page offers a reload.
 | `cancel` | `target`: a run's id | `{ok, cancelled}` at once |
 | `exprLex` | `text`, `cursor` (UTF-16 units) | `{ok, roles, in_string, token_start, token}` at once (`internal/exprlex`, the TUI's lexer): `roles` has one digit per UTF-16 unit (0 plain, 1 identifier, 2 function, 3 operator, 4 string, 5 number); `in_string` and `token_start`/`token` (the field path before the cursor) are for completion; text over `core.MaxCheckExpr` units is `{ok, error: "too_large"}` |
 | `attach` | `files: {path: content}` | `{ok, files: n}`: the files every later run's file flags read (a run's own `files` replace them) |
-| `list` | | `{ok, projects: [names], project, writable}`: only finished projects (a `domainforge.yaml`, no import marker); imports that never finished are removed here by a tab that can take their lock |
-| `create` | `project` | `{ok, project, writable}`: made in OPFS and opened (an empty directory of that name is reused) |
+| `list` | | `{ok, projects: [names], incomplete: [names], project, writable}`: only finished projects (a `domainforge.yaml`, no import marker); imports, duplicates and renames that never finished (the marker) are removed here by a tab that can take their lock; `incomplete` names the other directories no tab holds (no `domainforge.yaml`, empty, or a marker that would not go) |
+| `create` | `project` | `{ok, project, writable}`: the name's lock taken first, then made in OPFS and opened under it (an empty directory of that name is reused; an incomplete one refuses) |
 | `open` | `project` | `{ok, project, writable}`; refused for a directory without `domainforge.yaml` or with the import marker |
 | `close` | | `{ok, ...}` |
-| `remove` | `project` | `{ok, ...}`; refused while another tab holds the project |
-| `files` | | `{ok, files: {path: text}}`: the open project's files, without `model.WriteTemp`'s temp files |
+| `remove` | `project`, `ident?` | `{ok, ...}`; refused while another tab holds the project, for a name that is not there, and when `ident` is given and the project's is another now |
+| `ident` | `project` | `{ok, project, ident}`: the SHA-256 of its `domainforge.yaml` (empty when it has none) and its file count, as `HASH:COUNT`, for a delete or rename form to send back |
+| `files` | `sizes?`, `project?` | `{ok, files: {path: text}}`: the open project's files, without `model.WriteTemp`'s temp files; with `sizes: true`, `{ok, project, files: [{path, size}]}` for `project` (default the open one): a listing in path order, no lock taken, temp files and the import marker left out |
+| `info` | `project` | `{ok, project, files, bytes, yaml, held, mine}`: a walk of a finished project's directory (file count, total size, whether it has `domainforge.yaml`) and whether another tab holds its lock now (`navigator.locks.query`, which takes nothing); never its lock, never a load |
+| `duplicate` | `source`, `dest`, `name?` | `{ok, run: {argv, line, exit, stdout, stderr}, project, writable}`: core's `project duplicate /projects/SOURCE /projects/DEST [--name NAME] --json`, the source opened read-only and read consistently (below), the destination made under its own lock with the import marker first and removed again on any failure; the open project stays open. Only this request gives the bridge directories besides the open project (`others`) |
+| `rename` | `project`, `to`, `ident?` | `{ok, from, to, warning, project, writable}`: the project's directory copied to `to` (bytes; OPFS directories have no `move()`) under both names' locks with the import marker on the copy, the marker removed (the commit), then the old directory marked and removed (a failure after the commit is `ok` with `warning`); refused while another tab holds the project, when `to` exists or is incomplete, when `ident` is given and differs, and in a tab that has the project read-only. The open project reopens as `to`, keeping its lock throughout |
 | `status` | | `{ok, project, writable}` |
-| `export` | `specsOnly?`; `expect?` | `{ok, data: Uint8Array, files: [paths], name}`: the open project as a zip (read-only tabs too) |
+| `export` | `specsOnly?`; `project?`; `expect?` | `{ok, data: Uint8Array, files: [paths], name}`: the open project as a zip (read-only tabs too), or `project`, another finished project |
 | `import` | `project`, `kind: "zip"` with `data` (the archive's bytes), or `kind: "document"` with `data` (text) and `filename` | `{ok, files: n, skipped: [{path, why}], wrapper, runs: [{argv, line, exit, stdout, stderr}], project, writable}`; a refusal is `{ok: false, code, error, runs}` |
 
 A failed non-`run` request is `{id, ok: false, error}`.
 
+A read of a project another tab may be writing (`export` of another
+project, or a read-only tab's of its own, and `duplicate`'s source) is
+consistent: under this tab's own lock, else under the lock taken
+`ifAvailable`, else between two equal signatures of the directory (each
+entry's path, size and last-modified time), tried up to five times, then
+refused `{ok: false, error: "X is being written in another tab; try
+again"}`. A rename's broadcast is `{changed, renamed: [old, new], names}`;
+create, import, duplicate and open broadcast `names` (the names that are
+projects now).
+
 Under the worker, the wasm build's `domainforge` object (`internal/bridge`)
 answers one reply shape, which the worker maps onto the rows above:
-`run(argv, opts)` resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
+`run(argv, opts)` (`opts.others`: at most two `/projects/<name>` directories, each `true` writable or `false` read-only, that the command may open besides the open project; anything else refuses the request) resolves `{exit, stdout, stderr, wrote, inproc?, stamp?}`
 always, a request it refuses included (exit 2, `stderr` `error: …`,
 `wrote: false`); `exportZip`, `checkZip` and `importZip` resolve `{ok:
 true, ...}` or `{ok: false, code, error}`, where `code` is the first

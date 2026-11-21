@@ -283,6 +283,19 @@ self.dfOPFS = {
   // sweepLeftovers removes what failed writes left (see above); the
   // worker calls it before each run of the lock holder.
   sweepLeftovers: (dir) => sweepLeftovers(dir, false),
+
+  // leftovers are the paths still recorded for dir; dropLeftovers forgets
+  // them (a renamed project's old directory is gone).
+  async leftovers(dir) {
+    return new Set(await loadLeftovers(dir));
+  },
+  async dropLeftovers(dir) {
+    leftovers.delete(dir);
+    try {
+      const [d, name] = await leftoverHandle(dir, false);
+      await d.removeEntry(name);
+    } catch { /* none recorded */ }
+  },
 };
 
 // MARKER is written first into a project an import makes and removed
@@ -354,6 +367,85 @@ self.dfProjects = {
   async remove(name) {
     const root = await dirAt("/projects", false);
     await root.removeEntry(name, { recursive: true });
+  },
+
+  // stat is what a walk of a project's directory says, with no lock and
+  // no load (the Projects workspace's Overview of another project):
+  // {files, bytes, yaml}. Temp files are left out.
+  async stat(name) {
+    let files = 0;
+    let bytes = 0;
+    let yaml = false;
+    await walkTree("/projects/" + name, async (p, h) => {
+      if (h.kind !== "file" || TEMP.test(h.name) || p === MARKER) return;
+      files++;
+      bytes += (await h.getFile()).size;
+      if (p === "domainforge.yaml") yaml = true;
+    });
+    return { files, bytes, yaml };
+  },
+
+  // signature is every entry of a project's directory with its size and
+  // last-modified time, temp files included (a write in flight shows): a
+  // read of a project another tab may be writing is consistent when the
+  // signature before it equals the one after. A NotFoundError (an entry
+  // went while it walked) is thrown as is.
+  async signature(name) {
+    const out = [];
+    const root = await dirAt("/projects/" + name, false);
+    async function walk(h, prefix) {
+      for await (const [n, child] of h.entries()) {
+        const p = prefix ? prefix + "/" + n : n;
+        if (out.length > MAX_ENTRIES) throw new LoadError("too_large", "over " + MAX_ENTRIES + " files and directories");
+        if (child.kind === "directory") {
+          out.push(p + "/");
+          await walk(child, p);
+        } else {
+          const f = await child.getFile();
+          out.push(p + "\u0000" + f.size + "\u0000" + f.lastModified);
+        }
+      }
+    }
+    await walk(root, "");
+    return out.sort().join("\n");
+  },
+
+  // read is one file of a project as bytes, or null when it is not there.
+  async read(name, path) {
+    try {
+      const [d, base] = await parentOf("/projects/" + name, path, false);
+      return new Uint8Array(await (await (await d.getFileHandle(base)).getFile()).arrayBuffer());
+    } catch {
+      return null;
+    }
+  },
+
+  // sizes lists a project's files with their sizes, [{path, size}] in path
+  // order, without temp files or the import marker (a listing: no lock).
+  async sizes(name) {
+    const out = [];
+    await walkTree("/projects/" + name, async (p, h) => {
+      if (h.kind !== "file" || TEMP.test(h.name) || p === MARKER) return;
+      out.push({ path: p, size: (await h.getFile()).size });
+    });
+    return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));
+  },
+
+  // copy copies every file (as bytes) and directory of project from into
+  // project to, which exists (a rename: OPFS directories have no move()).
+  // skip: recorded leftovers, not copied while empty. The import marker
+  // and temp files never go.
+  async copy(from, to, skip = new Set()) {
+    const { files, dirs } = await readTreeOnce("/projects/" + from, { skipTemp: true });
+    const root = "/projects/" + to;
+    for (const d of dirs) await dirAt(root + "/" + d, true);
+    for (const [p, bytes] of files) {
+      // A recorded leftover is skipped only while it is still empty (one
+      // with content was written since: it is the project's).
+      if (p === MARKER || (skip.has(p) && bytes.length === 0)) continue;
+      await self.dfOPFS.write(root, p, bytes);
+    }
+    return files.length;
   },
 
   // files is the project's files as text, {path: content}, without the
