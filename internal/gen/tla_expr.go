@@ -154,7 +154,7 @@ const (
 	whyDyn       = "values whose type is not known (dyn), maps or null"
 	whyIndex     = "list indexing"
 	whyDivision  = "division by anything but a non-zero integer literal"
-	whyLiteral   = "a string literal TLA+ cannot write (not printable ASCII, longer than 64 bytes, or past 32 in the module)"
+	whyLiteral   = "a string literal longer than 64 bytes, or past 32 in the module"
 	whyRecursive = "a value of a recursive object type"
 	whyWhole     = "the whole object (self) where its fields are separate variables"
 	whyMacro     = "a comprehension other than all, exists, exists_one, map or filter over a list"
@@ -1035,17 +1035,19 @@ func decimalRat(v float64) (*big.Rat, bool) {
 	return new(big.Rat).SetString(strconv.FormatFloat(v, 'g', -1, 64))
 }
 
-// stringLiteral writes s and adds it to the module's Strings pool.
+// stringLiteral writes s through the module's one pool of string values
+// (enum values, state values and literals alike, so a value TLA+ strings
+// cannot hold, escaped, never meets an ASCII literal of the same text),
+// and so into Strings.
 func (m *tlaModule) stringLiteral(s string) (string, bool) {
-	lit, ok := tlaString(s)
-	if !ok || len(s) > tlaMaxLiteral {
+	if len(s) > tlaMaxLiteral {
 		return "", false
 	}
-	if !slices.Contains(m.strs, lit) {
+	if _, ok := m.vals.by[s]; !ok {
 		if len(m.strs) >= tlaMaxLiterals {
 			return "", false
 		}
-		m.strs = append(m.strs, lit)
+		m.strs = append(m.strs, s)
 	}
-	return lit, true
+	return m.vals.lit(s), true
 }

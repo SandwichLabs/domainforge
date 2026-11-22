@@ -121,7 +121,7 @@ func TestTLA_TranslatesTheCleanSubset(t *testing.T) {
 		assert.Empty(t, res.reasons, tc.cel)
 		assert.Empty(t, res.unknowns, tc.cel)
 	}
-	assert.Contains(t, m.strs, `"x"`, "string literals join the Strings pool")
+	assert.Contains(t, m.vals.order, `"x"`, "string literals join the Strings pool")
 	assert.ElementsMatch(t, []string{"label", "on"}, m.used[m.g.tla().byName["Shop.Tag"]], "a whole-object comparison reads every field")
 }
 
@@ -219,7 +219,7 @@ func TestTLA_UntranslatedBecomesUnknown(t *testing.T) {
 		{"n / n == 1", "u_8", whyDivision},
 		{"n / 0 == 1", "u_9", whyDivision},
 		{"dyn(n) == 1", "u_10", whyDyn},
-		{`"café" == s`, "u_11", whyLiteral},
+		{`"` + strings.Repeat("y", 65) + `" == s`, "u_11", whyLiteral},
 		{"item == item", "u_12", whyDecimal},
 		{`b && s.contains("x")`, "(o.b /\\ u_13)", whyString},
 		{"nope > 1", "u_14", "it does not type-check"},
@@ -597,7 +597,16 @@ func TestTLA_HostileFixture(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 21, n, "TLC.IF#Next, TLC.Many#lifecycle, TLC.Two#lifecycle, TLC.Init, TLC.Erring, TLC.IF's and TLC.Bag's rules: .tla, .cfg, .witness.cfg each")
+	assert.Equal(t, 27, n, "TLC.IF#Next, Many, Two and Mix lifecycles, TLC.Init, TLC.Erring, TLC.IF's, Bag's and Mix's rules: .tla, .cfg, .witness.cfg each; Clash and Counted refused")
+	var refused []string
+	for _, f := range out.Findings {
+		if f.Code == CodeTLAStateCollision {
+			refused = append(refused, f.Message)
+		}
+	}
+	require.Len(t, refused, 2)
+	assert.Contains(t, refused[0], "OnHold and On_Hold share the status value")
+	assert.Contains(t, refused[1], "not text")
 	// Thirteen unknowns in one delivery: the whole delivery is one.
 	assert.True(t, slices.ContainsFunc(out.Findings, func(f contract.Problem) bool {
 		return f.Code == CodeTLAUntranslated && strings.Contains(f.Message, "delivering ELSE to Many takes more than 12 unknown booleans")

@@ -25,12 +25,13 @@ import (
 
 // Codes of the tla target's findings.
 const (
-	CodeTLAUntranslated = "gen.tla_untranslated"   // part of a guard or rule is not TLA+: it is an unknown boolean
-	CodeTLARounding     = "gen.tla_rounding"       // a decimal result finer than decimal_scale is an unknown boolean
-	CodeTLAOptional     = "gen.tla_optional_field" // a read of (or has() on) a field that is not required is an unknown boolean
-	CodeTLAEmptyDomain  = "gen.tla_empty_domain"   // a field's or machine's set is empty within the bounds: TLC would explore nothing
-	CodeTLATooLarge     = "gen.tla_too_large"      // a module over the size cap is not written
-	CodeTLALiterals     = "gen.tla_literals"       // numeric literals past the cap are not added to Ints
+	CodeTLAUntranslated   = "gen.tla_untranslated"    // part of a guard or rule is not TLA+: it is an unknown boolean
+	CodeTLARounding       = "gen.tla_rounding"        // a decimal result finer than decimal_scale is an unknown boolean
+	CodeTLAOptional       = "gen.tla_optional_field"  // a read of (or has() on) a field that is not required is an unknown boolean
+	CodeTLAEmptyDomain    = "gen.tla_empty_domain"    // a field's or machine's set is empty within the bounds: TLC would explore nothing
+	CodeTLATooLarge       = "gen.tla_too_large"       // a module over the size cap is not written
+	CodeTLAStateCollision = "gen.tla_state_collision" // error: a machine whose states share a status value, or whose status field is not text: its modules are not written
+	CodeTLALiterals       = "gen.tla_literals"        // numeric literals past the cap are not added to Ints
 )
 
 // Bounds on the tla settings.
@@ -131,7 +132,7 @@ func (b tlaBounds) describe() []string {
 	}
 	return []string{
 		fmt.Sprintf("Bounded check, not a proof: integers %d..%d and the literals the expressions use (with +-1), strings", b.intMin, b.intMax),
-		fmt.Sprintf("from %d symbolic values and the expressions' literals,", b.strs),
+		fmt.Sprintf("from %d symbolic values and every string the module compares with (literals, enum and state values),", b.strs),
 		fmt.Sprintf("lists of at most %d items; %s. The .cfg sets these bounds.", b.listMax, dec),
 		"Unknown booleans (u_1, ...) stand for what is not translated: any value. A property that holds is",
 		"trustworthy only in a module with no unknowns; witnesses and liveness in one with unknowns are optimistic.",
@@ -401,6 +402,9 @@ func (m *tlaModule) elemDom(o *model.Object, f *model.Field, ft model.FieldType)
 		case "integer":
 			if s := m.enumSet(f, func(v string) (string, bool) {
 				n, err := strconv.ParseInt(v, 10, 64)
+				if err == nil {
+					m.number(n) // Ints holds what the field can be compared with
+				}
 				return intLit(n), err == nil
 			}); s != "" {
 				return s
@@ -576,7 +580,10 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	for i := 1; i <= m.b.strs; i++ {
 		strs = append(strs, `"s`+strconv.Itoa(i)+`"`)
 	}
-	for _, s := range m.strs {
+	// Every string value the module can compare a string with: its
+	// expressions' literals, its enum values and its state values (the
+	// one pool, m.vals).
+	for _, s := range m.vals.order {
 		if !slices.Contains(strs, s) {
 			strs = append(strs, s)
 		}
@@ -763,6 +770,7 @@ type tlaMod struct {
 	mod         rendered
 	checks, wit []tlaLine
 	notes       []string // the module's header notes, repeated in its .cfgs
+	skip        string   // why the module is not written (said as a finding)
 }
 
 // genTLA writes a module per machine, per flow (with flows: true) and per
@@ -775,6 +783,10 @@ func genTLA(g *generator, cfg *Config) []*File {
 	var out []*File
 	emit := func(name string, src *Source, tm tlaMod) {
 		base := cfg.Output + "/" + name
+		if tm.skip != "" {
+			g.find(CodeTLAStateCollision, contract.SeverityError, src, tm.skip)
+			return
+		}
 		limit := tlaMaxModule
 		if g.tlaCap > 0 {
 			limit = g.tlaCap
@@ -903,6 +915,37 @@ func (g *generator) eventOf(o *model.Object, t *model.Transition) *model.Object 
 	return g.r.Object(o, t.Event)
 }
 
+// stateProblem says why a machine cannot be modelled with its status
+// field's value as its state: two states share one value (Placed and
+// placed, OnHold and On_Hold: machine simulate tells them apart, a value
+// cannot), or the field is not text (its value is not a state name). ""
+// when it can.
+func (g *generator) stateProblem(c *model.Context, o *model.Object, mc *model.Machine) string {
+	ref := c.Name + "." + model.MachineRef(o, mc)
+	if f := model.FieldNamed(o, mc.Field); f != nil {
+		ft, err := model.ParseType(f.Type)
+		if err != nil || ft.List || ft.Ref || !slices.Contains([]string{"string", "text", "uuid", "uri", "email"}, ft.Primitive) {
+			return fmt.Sprintf("%s is bound to %s.%s, which is not text, so its states are not values of it: the tla target writes no module of it (machine.field_type)", ref, o.Name, f.Name)
+		}
+	}
+	by := map[string][]string{}
+	var order []string
+	for _, s := range mc.States {
+		v := model.StateValue(o, mc, s.Name)
+		if by[v] == nil {
+			order = append(order, v)
+		}
+		by[v] = append(by[v], s.Name)
+	}
+	for _, v := range order {
+		if len(by[v]) > 1 {
+			return fmt.Sprintf("%s's states %s share the status value %q, so the tla target cannot tell them apart and writes no module of it; give each its own value (machine.state_mismatch)",
+				ref, strings.Join(by[v], " and "), v)
+		}
+	}
+	return ""
+}
+
 // statusVars maps each machine's status field to its state variable.
 func statusVars(o *model.Object, vars map[*model.Machine]string) map[string]string {
 	out := map[string]string{}
@@ -920,7 +963,10 @@ func statusVars(o *model.Object, vars map[*model.Machine]string) map[string]stri
 func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, mc *model.Machine, name string) tlaMod {
 	m := g.newTLAModule(b)
 	msrc := g.src.machine(c, o, mc)
-	vals := newTLAValues()
+	vals := m.vals
+	if why := g.stateProblem(c, o, mc); why != "" {
+		return tlaMod{skip: why}
+	}
 	status := m.names.take("status")
 	self := m.names.take("self")
 	env := tlaEnv{self: o, selfVar: self, status: statusVars(o, map[*model.Machine]string{mc: status})}
@@ -1024,7 +1070,7 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 	m.line(msrc, "NoDeadEnd == ("+status+" \\in Terminal) \\/ (ENABLED Next)")
 	checks := []tlaLine{{msrc, "INVARIANT TypeOK"}, {msrc, "INVARIANT NoDeadEnd"}}
 	if b.liveness && len(terminal) > 0 {
-		m.line(msrc, "\\* Every run ends in a terminal state: any cycle through two or more states violates it (a self loop is a stutter).")
+		m.witness(msrc, "\\* Every run ends in a terminal state: any cycle through two or more states violates it (a self loop is a stutter).")
 		m.line(msrc, "AlwaysTerminates == <>("+status+" \\in Terminal)")
 		checks = append(checks, tlaLine{msrc, "PROPERTY AlwaysTerminates"})
 	}
@@ -1033,21 +1079,16 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 		wit = g.reachable(m, c, o, mc, status, stateVal)
 	}
 	mod := m.render(name, msrc)
-	return tlaMod{mod, checks, wit, m.notes()}
+	return tlaMod{mod: mod, checks: checks, wit: wit, notes: m.notes()}
 }
 
 // reachable writes a machine's Reachable_<State> witnesses, one per
 // state value.
 func (g *generator) reachable(m *tlaModule, c *model.Context, o *model.Object, mc *model.Machine, status string, stateVal func(string) string) []tlaLine {
 	var wit []tlaLine
-	seen := map[string]bool{}
 	for _, s := range mc.States {
 		ssrc := g.src.state(c, o, mc, s)
 		v := stateVal(s.Name)
-		if seen[v] {
-			continue
-		}
-		seen[v] = true
 		wn := m.names.take("Reachable_" + s.Name)
 		m.witness(ssrc, "\\* @df "+tlaComment(ssrc.Label)+": violated when reachable")
 		m.line(ssrc, wn+" == ~("+status+" = "+v+")")
@@ -1139,5 +1180,5 @@ func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, nam
 		wit = append(wit, tlaLine{osrc, "INVARIANT Satisfiable_All"})
 	}
 	mod := m.render(name, osrc)
-	return tlaMod{mod, []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit, m.notes()}
+	return tlaMod{mod: mod, checks: []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit: wit, notes: m.notes()}
 }

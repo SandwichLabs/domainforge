@@ -439,7 +439,8 @@ or a name the generator defines itself (`Init`, `Next`, `vars`,
 (`Draft_2`). Record field names have their own set per object. Model text
 in a comment is one line of printable ASCII with no `(*` or `*)`; a model
 value TLA+ strings cannot hold (anything but printable ASCII) is written
-escaped and made distinct (`"caf??~1"`). No ULID, timestamp or build
+escaped and made distinct (`"caf??~1"`), in one pool per module with
+the enum, state and literal values. No ULID, timestamp or build
 information is written, so a second run changes nothing, and every line
 traces like any other target's. A module over 4 MiB is not written
 (`gen.tla_too_large`, warning).
@@ -463,6 +464,16 @@ can be blocked by an error and the step take its failure path. A machine
 module leaves that out, which over-approximates (a transition may fire
 whenever its guard can hold).
 
+**A machine is modelled by its status field's value**, so the value must
+tell its states apart and be text: a machine whose states share one value
+(`OnHold` and `On_Hold` against an enum `on_hold`: `machine simulate`
+tracks the state's name and tells them apart) or whose status field is
+not text gets no module, and no flow driving it does
+(`gen.tla_state_collision`, error; `validate` warns first,
+`machine.state_mismatch`, `machine.field_type`). Another machine's status
+field, read by a guard, is a free field in a machine module (any value of
+its type) but that machine's state in a flow module that drives it.
+
 **A machine module** has `VARIABLES status` (the state, as the status
 field's value: `"placed"`) and `self` (a record of the fields its guards
 read; left out when they read none), `States`, `Terminal`, `Initial`
@@ -476,7 +487,7 @@ checks:
 |---|---|---|
 | `TypeOK` | invariant | the variables stay in their domains |
 | `NoDeadEnd` | invariant | a state that is not terminal always has a transition that can fire (`ENABLED Next`), for every value of the fields: guard-aware, where `machine.dead_end` only looks at the graph |
-| `AlwaysTerminates` | property (`liveness: true`, machines with terminal states) | under weak fairness every run reaches a terminal state: any cycle through two or more states violates it (a transition back to the same state is a stutter, not a step) |
+| `AlwaysTerminates` | property (`liveness: true`, machines with terminal states) | under weak fairness every run reaches a terminal state: any cycle through two or more states violates it (a transition back to the same state is a stutter, not a step); optimistic, and marked so, in a module with unknowns |
 | `Reachable_<State>` | witness | `~(status = "<value>")`: violated exactly when the state can be reached with the guards as written |
 
 **A flow module** has `pc` (the step about to run, as its command, then
@@ -516,16 +527,28 @@ two rules or more, `Satisfiable_All` (every rule at once). A witness that
 holds is a finding: the rule (or the rules together, with the field
 constraints) cannot be satisfied within the bounds.
 
-**Domains.** `Ints` is `IntMin..IntMax` and `Lits`: every numeric literal
-the module's expressions use, with a minus folded in (`-5`), in the units
-of what it meets (a decimal compared with an integer as the integers on
-either side, an integer compared with a decimal at the scale, through
-`int(d)`, `double(i)` and a literal factor in the units inside: `i * 2 ==
-100` adds 50), with its neighbours (±1), so a comparison with a literal
-outside the bounds is explored on both sides. At most 16 literals: past
-that `gen.tla_literals` (warning), and the module's header and `.cfg`s
-list the ones left out. A literal of a part that became an unknown does
-not count. A field ranges over
+**Domains.** `Ints` is `IntMin..IntMax` and `Lits`: every numeric
+literal of the module's expressions, with a minus folded in (`-5`), and
+every value of an `integer` field's `enum`, each with its neighbours (±1).
+A literal is recorded in the units of what it meets in these forms only: a
+direct comparison or arithmetic with a field (a decimal beside an integer
+as the integers on either side, an integer beside a decimal at the scale),
+through `int(d)` and `double(i)` (in the units inside), and through a
+literal factor (`i * 2 == 100` adds 50). Any other form is bounded like the
+rest: `n / 2 == 50`, `-n == 100` or `n + 5 == 100` add 50, 100 or 100 as
+written, not the value of `n` they need, so such a comparison may never be
+true within the bounds. At most 16 literals: past that `gen.tla_literals`
+(warning), and the module's header and `.cfg`s list the ones left out. A
+literal of a part that became an unknown does not count. `Strings` is
+`string_values` symbolic strings and **every string the module can compare
+a string with**: its expressions' literals, every `enum` value of the
+fields it models and every state value, all through one pool (a value
+TLA+ strings cannot hold is escaped, `"caf??~1"`, and kept apart from an
+ASCII literal of that text), so a plain string field can equal an enum
+field or a status. The domains assume a value obeys its object's `required`,
+`enum`, `min`, `max` and length constraints (`machine simulate` and `rule
+test` do not enforce them on a payload).
+A field ranges over
 its type within the bounds and its constraints: text, `uuid`, `uri`,
 `email` and `ref X` over `Strings` (the `string_values` symbolic strings
 and every string literal the module's expressions use), or its `enum`;

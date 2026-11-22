@@ -89,3 +89,14 @@ hostile/TLC_Two_lifecycle.cfg holds TypeOK
 hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_A
 hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_B
 hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_Z
+# TLC.Clash (two states, one status value) and TLC.Counted (an integer status field) are refused: gen.tla_state_collision.
+hostile/TLC_Mix_lifecycle.cfg holds AlwaysTerminates
+hostile/TLC_Mix_lifecycle.cfg holds NoDeadEnd
+hostile/TLC_Mix_lifecycle.cfg holds TypeOK
+hostile/TLC_Mix_lifecycle.witness.cfg violated Reachable_A
+hostile/TLC_Mix_lifecycle.witness.cfg violated Reachable_B  # event.tag can equal the status: Strings holds the state values
+hostile/TLC_Mix_rules.cfg holds TypeOK
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_All
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R030  # a plain string can equal an enum value: Strings holds the enum's values
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R031  # the escaped cafe and the literal 'caf??~1' are two values (one pool)
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R032  # Ints holds the integer enum's values

@@ -65,6 +65,7 @@ type flowGen struct {
 	// delivers are the witnesses StepDelivers_<Step>: the step's pc after
 	// it took its event.
 	delivers []stepWitness
+	skip     string // why the module is not written
 }
 
 // stepWitness is a step whose event some machine can take: reaching next
@@ -96,6 +97,9 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 		fg.label[s] = labels.fresh(s.Command)
 	}
 	fg.collect()
+	if fg.skip != "" {
+		return tlaMod{skip: fg.skip}
+	}
 	var steps []flowStep
 	for i, s := range f.Steps {
 		steps = append(steps, fg.step(i, s))
@@ -113,7 +117,7 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 	}
 	cw := fg.checks(names)
 	mod := fg.m.render(name, g.src.flow(c, f))
-	return tlaMod{mod, cw[0], cw[1], fg.m.notes()}
+	return tlaMod{mod: mod, checks: cw[0], wit: cw[1], notes: fg.m.notes()}
 }
 
 // collect finds the objects the steps drive, in order, with their
@@ -132,7 +136,10 @@ func (fg *flowGen) collect() {
 		fg.objs = append(fg.objs, o)
 		fg.recVar[o] = m.names.take(o.Name)
 		for _, mc := range o.Machines {
-			fm := &flowMachine{o: o, c: oc, mc: mc, v: m.names.take(o.Name + "_" + mc.Name), vals: newTLAValues()}
+			if why := fg.g.stateProblem(oc, o, mc); why != "" && fg.skip == "" {
+				fg.skip = "flow " + fg.c.Name + "." + fg.f.Name + " drives " + why
+			}
+			fm := &flowMachine{o: o, c: oc, mc: mc, v: m.names.take(o.Name + "_" + mc.Name), vals: m.vals}
 			fm.states = m.names.take("States_" + o.Name + "_" + mc.Name)
 			fm.term = m.names.take("Terminal_" + o.Name + "_" + mc.Name)
 			fm.init = m.names.take("Initial_" + o.Name + "_" + mc.Name)

@@ -146,8 +146,9 @@ func tlaComment(s string) string {
 // machine's state values): a value that is printable ASCII is itself, any
 // other is escaped to one that is and made distinct.
 type tlaValues struct {
-	used map[string]bool
-	by   map[string]string
+	used  map[string]bool
+	by    map[string]string
+	order []string // every literal allocated, in order
 }
 
 func newTLAValues() *tlaValues { return &tlaValues{used: map[string]bool{}, by: map[string]string{}} }
@@ -178,6 +179,7 @@ func (v *tlaValues) fresh(s string) string {
 		}
 	}
 	v.used[l] = true
+	v.order = append(v.order, l)
 	if _, ok := v.by[s]; !ok {
 		v.by[s] = l
 	}
