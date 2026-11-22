@@ -88,6 +88,35 @@ the checked ones, `a` accepts every suggestion scoring 0.60 or more; each is
 one `schema map` (or `unmap`) on the "Last:" line, undoable from either
 workspace. `c` creates an object from the type in Domain's form.
 
+## Flows
+
+The Flows workspace (`g f`, or `f` on an object in Domain) shows the
+project's state machines and flows as the TUI does: [1] every machine, [2]
+the selected machine's states and transitions, [3] the flows (the
+machine's context's first) with the problems of what is selected under
+them. The main pane's tabs: Diagram (the TUI's layout: each layer of states
+a column, the transitions drawn between them, the focused state's box and
+the highlighted transition drawn heavy; `j`/`k` move the state, a click on
+a box selects it), Table (states by events), Swimlane (a flow's steps and
+their failure paths, broken references marked ✖), Simulate, Analysis
+(`machine analyze`: unreachable states, dead ends, overlapping guards;
+enter goes to the state) and Source (the machine's part of its file).
+
+Edits are the Lifecycle tab's: `n` adds a state or a transition, `a` a
+transition from the focused state, `c` edits a guard (checked as you
+type), `I`/`T` mark a state, `r` renames, `d` deletes after a confirm. In
+[3] `n` adds a flow; in the Swimlane `n` adds a step (its aggregate and
+event picked from the model's objects, `(none)` for none), `e` edits it, `F`
+adds what can go wrong at it, `r` renames it and `d` deletes a step or a
+failure path. Each edit is one command on the "Last:" line, undoable.
+
+`x` simulates from the focused state: `n` (or enter) picks the next event
+allowed and its payload, `backspace` takes one back, `E` sets the object's
+payload; each step shows which transition fired and every guard's pass or
+fail. Nothing is written; the Log keeps one entry per simulation. `o` opens
+the machine, state or transition in Domain's Lifecycle tab, and `esc` comes
+back.
+
 ## Generate
 
 The Generate workspace (`g o`) runs `gen all --dry-run` as soon as it is
@@ -134,11 +163,13 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 
 | Key | Action |
 |---|---|
-| `g d`, `g s`, `g o`, `g l` | Domain, Schema, Generate, Log (the `g` prefix lapses after 1.5 s) |
+| `g p`, `g d`, `g s`, `g f`, `g o`, `g l` | Projects, Domain, Schema, Flows, Generate, Log (the `g` prefix lapses after 1.5 s) |
 | `1`–`4`, `j`/`k`, arrows, `<`/`>` | focus a panel; move; top and bottom |
 | `enter`/`l`, `esc`/`h`, `[`/`]` | open the main pane; back; previous or next tab |
 | `n`, `e`, `r`, `d`, `m`, `L`, `/` | add, edit, rename, delete, move, link, filter (Domain) |
 | `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
+| `f`, `s` | an object's lifecycle in Flows; its schema.org type in Schema (Domain) |
+| `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate, failure path, open in Domain |
 | `u`, `U` | undo, redo (ctrl+r reloads the page) |
 | `:`, `;` | the command palette; focus the command bar (in every workspace) |
 | `!`, `?` | the problems list, in every workspace (validate's problems and the dry run's `gen` findings; `.` applies a row's fix); help |

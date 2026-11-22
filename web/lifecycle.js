@@ -12,13 +12,78 @@
 // toast, resolve(t), gone(t), label(t), removalLines(data, problems),
 // recent: [] (the events picked this session, latest first)}.
 import { oneLine } from "./dom.js";
-import { cmd, done, frag, pick, AMBIG } from "./session.js";
+import { cmd, done, frag, pick, plural, AMBIG } from "./session.js";
 import { problemText } from "./forms.js";
 import { picker } from "./picker.js";
 import { exprField, guardScope, docObject } from "./expr.js";
 
 // trKey is a transition's name, From:Event:To, as references take it.
 export const trKey = (t) => t.from + ":" + (t.event || "") + ":" + t.to;
+
+// resolveMachine finds a captured machine, state or transition ({kind,
+// obj: objectOf's capture, mach: {id, name, shared}, el: {id, name,
+// shared}}) in the session's snapshot by identity: {r, missed}, r null
+// when it is gone or ambiguous (missed "ambiguous"). One resolver for
+// every workspace that edits machines (Domain's Lifecycle tab, Flows).
+export function resolveMachine(P, t) {
+  let missed = "";
+  const at = (xs, sel, idf, namef) => {
+    const i = pick(xs, sel, idf, namef);
+    if (i === AMBIG) missed = "ambiguous";
+    return i >= 0 ? xs[i] : null;
+  };
+  const byFrag = (x) => frag(x.meta);
+  const co = P.findObject(t.obj);
+  if (P.missed) missed = P.missed;
+  if (!co) return { r: null, missed };
+  const m = at(co.o.machines || [], t.mach, byFrag, (x) => x.name);
+  if (!m) return { r: null, missed };
+  const mref = co.ref + "#" + m.name;
+  const base = { c: co.c, o: co.o, m, objRef: co.ref };
+  if (t.kind === "machine") return { r: { ...base, ref: mref }, missed };
+  if (t.kind === "state") {
+    const st = at(m.states || [], t.el, byFrag, (x) => x.name);
+    return { r: st ? { ...base, s: st, ref: mref + "/" + st.name } : null, missed };
+  }
+  const tr = at(m.transitions || [], t.el, byFrag, trKey);
+  // Two transitions with one From:Event:To: the CLI's reference cannot
+  // tell them apart (a hand-written duplicate), so neither is acted on.
+  if (tr && (m.transitions || []).filter((x) => trKey(x) === trKey(tr)).length > 1) return { r: null, missed: "ambiguous" };
+  return { r: tr ? { ...base, tr, ref: mref + "/" + trKey(tr) } : null, missed };
+}
+
+// machineLabel is a machine target as a notice names it.
+export function machineLabel(t) {
+  return t.kind + " " + t.obj.ctxName + "." + t.obj.name + "#" + t.mach.name + (t.el ? "/" + t.el.name : "");
+}
+
+// removalLines is the confirm's text from a removal's dry run, as the
+// TUI says it: what goes with the element (relation removed, counted by
+// kind; extra adds counts the dry run cannot list, a step's failure
+// paths), what else it changes or breaks (listed with the relation), and
+// the problems it would leave.
+export function removalLines(data, problems, extra = []) {
+  const counts = new Map();
+  const rest = [];
+  (data.also_refs || []).forEach((a, i) => {
+    if (a.relation === "removed") counts.set(a.kind, (counts.get(a.kind) || 0) + 1);
+    else rest.push(oneLine((data.also || [])[i] || a.label) + " (" + oneLine(a.relation || "changed") + ")");
+  });
+  for (const [k, n] of extra) if (n > 0) counts.set(k, (counts.get(k) || 0) + n);
+  const lines = [];
+  if (counts.size) lines.push("Removes " + [...counts].map(([k, n]) => plural(n, k)).join(", ") + " with it.");
+  if (rest.length) lines.push("Also changes:");
+  const list = rest.slice(0, 20);
+  if (rest.length > 20) list.push("and " + (rest.length - 20) + " more");
+  const after = [];
+  if (problems.length) {
+    after.push(plural(problems.length, "problem") + " it would leave:");
+    for (const p of problems.slice(0, 4)) after.push("⚠ " + oneLine(p.message, 200));
+    if (problems.length > 4) after.push("… and " + (problems.length - 4) + " more");
+  }
+  if (!rest.length && !problems.length) lines.push("Nothing else refers to it.");
+  return { lines, list, after };
+}
 
 // eventChoices are the events a transition of m can name: those picked
 // this session first, then the machine's own (latest first), then the

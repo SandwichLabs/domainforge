@@ -1101,7 +1101,7 @@ export function createGenerate(ctx, P) {
     ["[ ]", "previous, next tab: Preview, Diff, Trace, Lint, Settings"], ["x", "dry run the focused target"], ["X", "dry run every enabled target"], ["w", "write the files the dry run shows"],
     ["space", "Targets: enable or disable the target"], ["t", "trace the line under the cursor"], ["J K", "next, previous hunk"], ["s", "Diff: side by side or unified (side by side from " + SIDE_MIN + " px)"],
     ["Settings", "enter edits, space flips, x unsets"], ["u U", "undo, redo (targets and settings; generated files are not undone)"],
-    ["c", "commit: not in the browser (no git)"], ["!", "problems (every workspace's, with this run's gen findings; enter on one opens Lint)"], [":", "command palette"], [";", "focus the command bar"], ["g p  g d  g s  g o  g l", "Projects, Domain, Schema, Generate, Log"], ["?", "this help"],
+    ["c", "commit: not in the browser (no git)"], ["!", "problems (every workspace's, with this run's gen findings; enter on one opens Lint)"], [":", "command palette"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["?", "this help"],
   ];
 
   const openHelp = () => F.openHelp();

@@ -154,7 +154,15 @@ export function problemsOf(D) {
           close();
           return ctx.openLint(p);
         }
-        const at = locate(p);
+        // A machine, state, transition, flow or step: Flows, on its row.
+        if (ctx.flowsProblem && ctx.flowsProblem.peek(p)) {
+          close();
+          ctx.flowsProblem(p);
+          return null;
+        }
+        // A problem located in a flows file is a flow's: never an object
+        // that happens to share the flow's name.
+        const at = ctx.flowsProblem && ctx.flowsProblem.flowsFile(p) ? null : locate(p);
         if (!at) {
           const text = "This problem names no element to go to";
           probNote.textContent = text;

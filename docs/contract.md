@@ -50,7 +50,7 @@ problems on stderr; `--quiet` hides warnings but never errors.
 | `location` | Optional: a project file path, with `:line` when known, then the element in parentheses: `contexts/ordering/objects/order.yaml:10 (Order.customer)` |
 | `hint` | Optional: the exact command that fixes the problem |
 | `uri` | Optional: the meta URI of the model element the problem is about (`df://com.example.checkout/ordering/Order#01JD…`); its fragment finds the element whatever its file and line are now |
-| `field` | Optional: which part of the element the problem is about, as a `/`-separated path within it, where one element can have the problem in more than one place. Today only a flow step's object references set it: `aggregate`, `event`, or `failures/<i>/event` (the failure's 0-based position in the step) on `flow.unknown_object` and `flow.wrong_kind` |
+| `field` | Optional: which part of the element the problem is about, as a `/`-separated path within it, where one element can have the problem in more than one place. Today only a flow step's object references set it: `aggregate`, `event`, or `failures/<i>/event` (the failure's 0-based position in the step) on `flow.unknown_object` and `flow.wrong_kind`, and `failures/<i>/when` on `flow.failure_space` |
 
 Codes in use:
 
@@ -422,7 +422,7 @@ The page posts `{id, type, ...}` to the worker (`web/worker.js`) and gets
 exactly one reply `{id, ...}` per request, in the order sent: the worker
 handles one request at a time, except `exprLex` (the expression editor's
 lexer, pure and quick, answered at once so highlighting never waits behind
-a run) and `cancel` `{target}`, which is
+a run), `diagram` (the Flows Diagram's layout, pure, answered at once) and `cancel` `{target}`, which is
 answered at once (`{ok, cancelled}`): a target run in flight has its
 context cancelled, a target still queued is answered at once (out of
 order) with exit 4 and `run.cancelled` and never runs, and any other target
@@ -448,6 +448,7 @@ error}` and the page offers a reload.
 | `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?`; `stamp?`; `guard?`; `expect?` | `{argv, line, exit, stdout, stderr, wrote, inproc?, stamp?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files, `stamp` (with `stamp: true`) the fingerprint of the project's files as the command loaded them |
 | `cancel` | `target`: a run's id | `{ok, cancelled}` at once |
 | `exprLex` | `text`, `cursor` (UTF-16 units) | `{ok, roles, in_string, token_start, token}` at once (`internal/exprlex`, the TUI's lexer): `roles` has one digit per UTF-16 unit (0 plain, 1 identifier, 2 function, 3 operator, 4 string, 5 number); `in_string` and `token_start`/`token` (the field path before the cursor) are for completion; text over `core.MaxCheckExpr` units is `{ok, error: "too_large"}` |
+| `diagram` | `machine` (a machine as `export` has it, JSON) | `{ok, layout}` at once (`internal/diagram`, the TUI's layout, no focus): `layout` is JSON `{rows, roles, boxes: [{name, x, y, w, h}], edges: [{key, row, x, cells}], other: [{key, kind}], width, height, heavy}`; a row is one code point per cell (a wide rune's tail is U+0000), its roles one digit per cell (`internal/diagram`'s roles), `heavy` the light-to-heavy glyph pairs the focus is drawn with; JSON over 1 MiB (checked on the length first), over 300 states or 1 000 transitions or a canvas over 4 Mi cells is `{ok, error: "too_large"}`, anything else that is no machine `{ok, error}` |
 | `attach` | `files: {path: content}` | `{ok, files: n}`: the files every later run's file flags read (a run's own `files` replace them) |
 | `list` | | `{ok, projects: [names], incomplete: [names], project, writable}`: only finished projects (a `domainforge.yaml`, no import marker); imports, duplicates and renames that never finished (the marker) are removed here by a tab that can take their lock; `incomplete` names the other directories no tab holds (no `domainforge.yaml`, empty, or a marker that would not go) |
 | `create` | `project` | `{ok, project, writable}`: the name's lock taken first, then made in OPFS and opened under it (an empty directory of that name is reused; an incomplete one refuses) |
@@ -482,7 +483,7 @@ always, a request it refuses included (exit 2, `stderr` `error: …`,
 `wrote: false`); `exportZip`, `checkZip` and `importZip` resolve `{ok:
 true, ...}` or `{ok: false, code, error}`, where `code` is the first
 problem's code, `""` when the failure carries none (a malformed call) and
-`internal` for a panic; `split` is `{argv}` or `{error}`, `exprLex` the row's
+`internal` for a panic; `split` is `{argv}` or `{error}`, `exprLex` and `diagram` the row's
 fields or `{error}`, `line` a string (`""` for anything but an argv).
 
 `expect` is the project the page believes is open (the page's bridge adds

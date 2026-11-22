@@ -1,0 +1,319 @@
+// The Flows workspace's simulator (the TUI's flows_sim.go): step a machine
+// through events from a state without writing anything. x starts from the
+// focused state and opens the next-event form; each event (with its
+// payload) runs machine simulate over the whole history, a read, so the tab
+// shows each step's outcome and every guard's pass or fail. E edits the
+// object's payload, backspace takes the last event back. While a step is
+// in flight the keys that act on the simulation are ignored (the frame's
+// wait; no queue). A run that fails undoes only what its caller changed:
+// the event just added, or the object's payload just edited (kept as a
+// draft E opens again). One Log entry per simulation, replaced as it grows.
+import { h, put, oneLine, cell } from "./dom.js";
+import { cmd, cliOf, envOf, cancelled, frag, plural } from "./session.js";
+import { picker } from "./picker.js";
+
+// The page's bounds before anything is sent: core's payload cap (and the
+// bridge's per-argument cap is the same 64 KiB), core's event cap.
+const MAX_PAYLOAD = 64 << 10;
+// MAX_ARGV: the bridge's MaxArgBytes (cliform.MaxLine), checked on the
+// whole command line of the simulation: past it the page says so plainly
+// rather than send what the bridge refuses.
+const MAX_ARGV = 64 << 10;
+const MAX_EVENTS = 1000;
+const bytes = (s) => new TextEncoder().encode(s).length;
+
+export function simOf(host) {
+  const { W, P, ctx, bridge, page } = host;
+  // sim is the simulation: the machine it runs on (captured by identity,
+  // and its CLI ref when it started), where it starts, the object's
+  // payload, the events so far and the last run's result.
+  let sim = null;
+  let seq = 0;
+  let runs = 0;
+
+  const active = () => !!sim && !!host.machine() && sameMachine();
+  function sameMachine() {
+    const e = host.machine();
+    return !!sim && !!e && frag(e.m.meta) === sim.mach.mach.id && e.ref === sim.ref;
+  }
+  const busy = () => !!sim && sim.busy;
+
+  // now is the state the simulation is in.
+  function now() {
+    if (!sim) return "";
+    if (sim.out && sim.out.steps.length === sim.events.length) return sim.out.final;
+    return sim.from;
+  }
+
+  // allowed are the events of the transitions out of state, in order.
+  function allowed(m, state) {
+    const out = [];
+    for (const t of m.transitions || []) if (t.from === state && t.event && !out.includes(t.event)) out.push(t.event);
+    return out;
+  }
+
+  // start is x: a new simulation from the focused state (the object's
+  // payload is kept for the same machine), then the next-event form.
+  function start() {
+    const e = host.machine();
+    const s = host.focusedState();
+    if (!e || !s) return host.toast("Select a state ([2], or the diagram's): x simulates from it");
+    const object = sim && sim.mach.mach.id === frag(e.m.meta) ? sim.object : "";
+    seq++;
+    runs++;
+    sim = { mach: host.machCap(e), ref: e.ref, from: s.name, object, draft: "", evDraft: null, events: [], out: null, err: [], probs: [], busy: false, seq, gen: P.S.gen, row: 0, log: "sim-" + runs };
+    W.tab = 3; // Simulate
+    W.focus = "main";
+    host.render();
+    host.focusPanel("main", true);
+    return next();
+  }
+
+  // resolveNow is the simulation's machine in the snapshot of the moment
+  // (gone: refused).
+  function resolveNow() {
+    const r = host.resolve({ ...sim.mach, kind: "machine" });
+    if (!r) {
+      host.gone({ ...sim.mach, kind: "machine" });
+      return null;
+    }
+    return r;
+  }
+
+  // next opens the next-event form: a picker over the events allowed in
+  // the state the simulation is in, and the event's payload.
+  function next() {
+    if (!active()) return host.toast("Select a state ([2]) and press x to simulate from it");
+    const r = resolveNow();
+    if (!r) return null;
+    const at = now();
+    const evs = allowed(r.m, at);
+    if (!evs.length) return host.toast("No transition leaves " + oneLine(at) + ": the simulation ends here (x starts again)");
+    if (sim.events.length >= MAX_EVENTS) return host.toast("A simulation takes at most " + MAX_EVENTS + " events: x starts again");
+    // A failed event's text is kept as a draft and offered again (the
+    // event, if still allowed here, and its payload).
+    const draft = sim.evDraft && evs.includes(sim.evDraft.name) ? sim.evDraft : null;
+    const pk = picker({ what: "event", choices: evs, create: false, value: draft ? draft.name : evs[0] });
+    const mine = sim;
+    return host.openForm({ title: "Next event in " + oneLine(at), submitLabel: "Fire", cls: "wide",
+      note: "An event allowed in " + at + "; its payload as JSON or YAML (the event's fields: event in a guard). Nothing is written.",
+      fields: [{ name: "event", label: "Event", type: "custom", widget: pk },
+        { name: "payload", label: "Payload", type: "textarea", value: draft ? draft.payload : "{}" }],
+      onSubmit: (v) => {
+        if (sim !== mine || !active()) return { error: "The simulation was restarted or its machine changed: nothing was run" };
+        if (!v.event) return { error: pk.missing() };
+        // The whole --event argument (Name=PAYLOAD) within the bridge's
+        // per-argument cap, which is core's payload cap too.
+        if (bytes(v.event + "=" + v.payload.trim()) > MAX_PAYLOAD) return { error: "The payload is over 64 KiB, the most a simulation takes" };
+        sim.events.push({ name: v.event, payload: v.payload });
+        sim.evDraft = null;
+        sim.row = sim.events.length - 1;
+        const ev = { name: v.event, payload: v.payload };
+        run(() => { sim.events.pop(); sim.evDraft = ev; sim.row = Math.max(sim.events.length - 1, 0); }, "");
+        return true;
+      } });
+  }
+
+  // back takes the last event back and runs the rest again.
+  function back() {
+    if (!active() || !sim.events.length) return host.toast(active() ? "No event to take back" : "x starts a simulation first");
+    const popped = sim.events.pop();
+    sim.row = Math.max(sim.events.length - 1, 0);
+    if (!sim.events.length) {
+      sim.out = null;
+      sim.err = [];
+      sim.probs = [];
+      seq++;
+      sim.seq = seq;
+      host.render();
+      return null;
+    }
+    // A rerun that fails puts the event back, so now() still reads the
+    // last good result.
+    const mine = sim;
+    return run(() => { mine.events.push(popped); mine.row = mine.events.length - 1; }, "");
+  }
+
+  // objectPayload is E: the object's payload (its fields; the status field
+  // is set as the machine moves), then the events again on it. One that
+  // does not read leaves the payload as it was, kept as a draft.
+  function objectPayload() {
+    if (!active()) return host.toast("x starts a simulation first");
+    const mine = sim;
+    const text = sim.draft || sim.object || "{}";
+    return host.openForm({ title: "Object payload of " + oneLine(sim.ref), submitLabel: "Use", cls: "wide",
+      note: "The object's fields as JSON or YAML; the machine's status field is set as it moves. A payload that does not read is kept here to fix.",
+      fields: [{ name: "object", label: "Object payload", type: "textarea", value: text }],
+      onSubmit: (v) => {
+        if (sim !== mine || !active()) return { error: "The simulation was restarted or its machine changed: nothing was run" };
+        const t = v.object.trim();
+        if (bytes(t) > MAX_PAYLOAD) return { error: "The payload is over 64 KiB, the most a simulation takes" };
+        const was = sim.object;
+        sim.object = t === "{}" ? "" : t;
+        sim.draft = "";
+        run(() => { sim.object = was; sim.draft = t; }, sim.events.length ? "" : "The object's payload is set: n picks an event");
+        return true;
+      } });
+  }
+
+  // argv is the simulation as a command line.
+  function argv(s = sim) {
+    const flags = [["--from", s.from]];
+    if (s.object) flags.push(["--object", s.object]);
+    for (const e of s.events) {
+      const p = e.payload.trim();
+      flags.push(["--event", p && p !== "{}" ? e.name + "=" + p : e.name]);
+    }
+    return cmd(["machine", "simulate"], [s.ref], flags);
+  }
+
+  // run runs machine simulate over the whole history; only the latest
+  // run's reply installs (seq). A failure calls undo, which takes back what
+  // the caller changed, and keeps the last good result.
+  function run(undo, toast) {
+    seq++;
+    const mine = sim;
+    mine.seq = seq;
+    mine.busy = true;
+    mine.undo = undo;
+    mine.toastText = toast;
+    const my = seq;
+    const gen = P.S.gen;
+    const words = argv(mine);
+    if (bytes(words.join(" ")) > MAX_ARGV) {
+      mine.busy = false;
+      mine.err = [{ severity: "error", message: "The simulation is too long to run here: its command line is over 64 KiB (the events and payloads). Take events back (backspace) or start again (x)." }];
+      if (undo) undo();
+      host.render();
+      return null;
+    }
+    const { id, done } = bridge.start("run", { argv: ["--json", ...words], files: {} });
+    mine.id = id;
+    mine.again = null;
+    page.busy++;
+    host.render();
+    done.then((res) => {
+      if (sim !== mine || mine.seq !== my) return; // restarted, or a newer run
+      const env = envOf(res);
+      if (cancelled(env)) {
+        // A write or reload queued (writing): asked again after it, the
+        // same run (its result then says whether the model changed).
+        if (mine.again) {
+          const again = mine.again;
+          mine.again = null;
+          setTimeout(() => { if (sim === mine && mine.seq === my) run(again.undo, again.toast); }, 0);
+          return;
+        }
+        mine.busy = false;
+        if (undo) undo();
+        return;
+      }
+      mine.busy = false;
+      const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
+      const ok = !!env && env.ok === true && res.exit === 0;
+      if (res.ok !== false) ctx.logRead(mine.log, { shown, exit: res.exit, summary: ok ? simSummary(env.data) : (env && env.problems && env.problems[0] ? env.problems[0].message : res.error || res.stderr || "it failed") });
+      if (!ok) {
+        mine.err = (env && env.problems && env.problems.length) ? env.problems : [{ severity: "error", message: res.error || res.stderr || "the simulation failed" }];
+        if (undo) undo();
+      } else {
+        mine.out = env.data;
+        mine.probs = env.problems || [];
+        mine.err = [];
+        mine.gen = gen;
+        if (toast) host.toast(toast);
+      }
+      mine.row = Math.max(mine.events.length - 1, 0);
+    }).finally(() => {
+      page.busy--;
+      host.render();
+    });
+    return null;
+  }
+
+  function simSummary(d) {
+    if (!d) return "";
+    return plural((d.steps || []).length, "event") + ", " + oneLine(d.start) + " → " + oneLine(d.final) + (d.terminal ? " (terminal)" : "") + (d.completed ? "" : " (not every event fired)");
+  }
+
+  // writing: a write or reload is about to queue; a step in flight is
+  // cancelled (it would delay the write in the worker's queue) and run
+  // again after it, still busy meanwhile.
+  function writing() {
+    if (!sim || !sim.busy || !sim.id || sim.again) return;
+    sim.again = { undo: sim.undo, toast: sim.toastText };
+    bridge.send("cancel", { target: sim.id });
+  }
+
+  function reset() {
+    sim = null;
+    seq++;
+  }
+
+  function move(d) {
+    if (sim) sim.row = Math.min(Math.max(sim.row + d, 0), Math.max(sim.events.length - 1, 0));
+  }
+
+  // body is the Simulate tab.
+  function body(e) {
+    if (!sim || !sameMachine()) {
+      return [h("p", { class: "muted" }, "x on a state ([2], or the diagram's focused one) simulates from it: pick the events allowed, give each a payload, see every guard pass or fail. Nothing is written.")];
+    }
+    const out = [];
+    const at = now();
+    const term = (e.m.states || []).some((s) => s.name === at && s.terminal);
+    out.push(h("p", { class: "mono" }, h("span", { class: "dim" }, "from "), cell(sim.from, "strong"), h("span", { class: "dim" }, " · now "), cell(at, "strong"), term ? h("span", { class: "good" }, " ◉ terminal") : null,
+      sim.busy ? h("span", { class: "chip busy", role: "status" }, "running") : null));
+    out.push(h("p", { class: "mono small" }, h("span", { class: "dim" }, "object "), cell(sim.object || "{}", "", 300), h("span", { class: "dim" }, "  (E edits it)"),
+      sim.draft ? h("span", { class: "err-t" }, "  a draft that did not read is kept: E opens it") : null));
+    if (sim.evDraft) out.push(h("p", { class: "mono small err-t" }, "the event ↯ " + oneLine(sim.evDraft.name) + " did not run: n offers it again with its payload"));
+    if (sim.out && sim.gen !== P.S.gen) out.push(h("p", { class: "warn-t" }, "⚠ the model changed since this ran: x starts again"));
+    for (const p of sim.err) out.push(h("p", { class: "error-text", role: "alert" }, "✖ " + oneLine(p.message, 1000)));
+    if (!sim.events.length) {
+      out.push(h("p", { class: "muted" }, "No events yet: n or enter picks one allowed in " + oneLine(at) + "."));
+      return out;
+    }
+    const ul = h("ul", { class: "rows lc", id: "fw-sim", role: "listbox", tabindex: "0", "aria-label": "Simulation steps", "aria-activedescendant": "fsi-" + sim.row });
+    sim.events.forEach((ev, i) => {
+      const step = sim.out && i < sim.out.steps.length ? sim.out.steps[i] : null;
+      const on = i === sim.row;
+      const li = h("li", { role: "option", id: "fsi-" + i, "data-index": i, "aria-selected": on ? "true" : "false", class: "row sim" + (on && W.focus === "main" ? " on" : on ? " sel" : "") });
+      const pl = ev.payload.trim() && ev.payload.trim() !== "{}" ? cell("  " + ev.payload.trim(), "dim", 120) : null;
+      if (!step) put(li, h("span", { class: "dim" }, String(i + 1)), h("span", { class: "dim" }, "…"), cell("↯ " + ev.name, "ev"), pl);
+      else {
+        const fired = step.outcome === "fired";
+        put(li, h("span", { class: "dim" }, String(i + 1)), h("span", { class: fired ? "good" : "err-t", "aria-label": step.outcome }, fired ? "✓" : "✖"), cell("↯ " + ev.name, "ev"),
+          fired ? cell(step.from + " → " + step.to, "grow") : cell(step.outcome + " in " + step.from, "grow err-t"), pl);
+        li.setAttribute("aria-label", "event " + oneLine(ev.name) + ": " + step.outcome + (fired ? ", " + oneLine(step.from) + " to " + oneLine(step.to) : " in " + oneLine(step.from)));
+      }
+      li.onclick = () => { sim.row = i; W.focus = "main"; host.render(); document.getElementById("fw-sim")?.focus(); };
+      ul.append(li);
+      if (step) {
+        for (const c of step.candidates || []) {
+          if (!c.guard && c.result === "pass" && didFire(step)) continue;
+          const res = c.result === "pass" ? h("span", { class: "good" }, "pass") : h("span", { class: "err-t" }, c.result);
+          ul.append(h("li", { role: "presentation", class: "cand mono small" }, cell(c.transition, "dim"), "  ", c.guard ? cell("λ " + c.guard, "", 200) : h("span", { class: "dim" }, "no guard"), "  ", res,
+            c.result === "error" && c.error ? h("div", { class: "err-t" }, oneLine(c.error, 1000)) : null));
+        }
+        if (step.note) ul.append(h("li", { role: "presentation", class: "cand dim small" }, oneLine(step.note, 600)));
+      }
+    });
+    out.push(ul);
+    out.push(h("p", { class: "muted small" }, "n enter next event · backspace takes one back · E object payload · x restarts from the focused state"));
+    return out;
+  }
+  const didFire = (step) => step.outcome === "fired";
+
+  function state() {
+    if (!sim) return null;
+    return { ref: sim.ref, from: sim.from, now: now(), events: sim.events.map((e) => e.name), payloads: sim.events.map((e) => e.payload), object: sim.object, draft: sim.draft, evDraft: sim.evDraft ? sim.evDraft.payload : "", busy: sim.busy,
+      outcomes: sim.out ? sim.out.steps.map((s) => s.outcome) : [], final: sim.out ? sim.out.final : "", err: sim.err.map((p) => p.message), argv: argv() };
+  }
+  const startCli = () => {
+    const e = host.machine();
+    const s = host.focusedState();
+    return e && s ? cliOf(cmd(["machine", "simulate"], [e.ref], [["--from", s.name], ["--event", "EVENT"]])) : "";
+  };
+  const cli = () => (active() ? cliOf(argv()) : "");
+
+  return { start, next, back, objectPayload, busy, active, writing, reset, move, body, state, startCli, cli };
+}

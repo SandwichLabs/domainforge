@@ -312,12 +312,20 @@ self.dfProjects = {
 
   // all lists every project directory, finished or not.
   async all() {
-    const root = await dirAt("/projects", true);
-    const names = [];
-    for await (const [name, h] of root.entries()) {
-      if (h.kind === "directory" && NAME.test(name)) names.push(name);
+    // A walk that an entry vanishing under it breaks is taken again (a
+    // few times): another tab's rename removes a directory mid-list.
+    for (let tries = 0; ; tries++) {
+      const root = await dirAt("/projects", true);
+      const names = [];
+      try {
+        for await (const [name, h] of root.entries()) {
+          if (h.kind === "directory" && NAME.test(name)) names.push(name);
+        }
+        return names.sort();
+      } catch (e) {
+        if (!e || e.name !== "NotFoundError" || tries >= 4) throw e;
+      }
     }
-    return names.sort();
   },
 
   // kind says what a project directory holds: "none" (no directory),
@@ -333,10 +341,18 @@ self.dfProjects = {
     }
     let n = 0;
     let yaml = false;
-    for await (const [entry, h] of d.entries()) {
-      if (entry === MARKER) return "importing";
-      if (entry === "domainforge.yaml" && h.kind === "file") yaml = true;
-      n++;
+    try {
+      for await (const [entry, h] of d.entries()) {
+        if (entry === MARKER) return "importing";
+        if (entry === "domainforge.yaml" && h.kind === "file") yaml = true;
+        n++;
+      }
+    } catch (e) {
+      // The directory went while it was walked (another tab's rename or
+      // remove): it is no project now, so it is skipped, never a failed
+      // list.
+      if (e && e.name === "NotFoundError") return "none";
+      throw e;
     }
     return yaml ? "complete" : n === 0 ? "empty" : "incomplete";
   },

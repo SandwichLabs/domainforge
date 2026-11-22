@@ -8,6 +8,7 @@ import (
 
 	"charm.land/lipgloss/v2"
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	diag "github.com/SandwichLabs/domainforge/internal/diagram"
 	"github.com/charmbracelet/x/ansi"
 )
 
@@ -41,23 +42,7 @@ func fit(s string, w int, ell string) string {
 // width, never by rune or byte, so a wide rune at a cut is dropped whole;
 // at most width ell+2 it cuts on the right instead.
 func truncMid(s string, w int, ell string, num, den int) string {
-	sw, ew := ansi.StringWidth(s), ansi.StringWidth(ell)
-	if sw <= w {
-		return s
-	}
-	if w <= ew+2 {
-		return truncRight(s, w, ell)
-	}
-	keep := w - ew
-	head := ansi.Truncate(s, keep-keep*num/den, "")
-	room := keep - ansi.StringWidth(head)
-	cut := sw - room
-	tail := ansi.TruncateLeft(s, cut, "")
-	for ansi.StringWidth(tail) > room && cut < sw { // a wide rune at the cut: cut it whole
-		cut++
-		tail = ansi.TruncateLeft(s, cut, "")
-	}
-	return head + ell + tail
+	return diag.TruncMid(s, w, ell, num, den)
 }
 
 // truncPath is truncMid for a path: the file name stays visible.
