@@ -52,7 +52,8 @@ problems list each row says how to fix it and `.` applies the fix: an
 entity's only possible aggregate or an unknown schema.org mapping (marked
 custom) is one write; a forbidden synonym opens the rename, an aggregate
 missing from the glossary the new-term form, a guard that does not
-type-check its guard editor, a rule's type error its editor in the Rules
+type-check its guard editor, an effect's finding (a type error, a status,
+identity or unknown field) the transition's effects editor, a rule's type error its editor in the Rules
 workspace, and a rule's failing case its tests there (run at once). In the
 Fields table `.` marks a field custom
 (deliberately unmapped) or not. Every
@@ -67,13 +68,24 @@ machine's states and transitions are rows (`enter` focuses them, `j`/`k`
 move). `n` on an add row adds a lifecycle, a state or a transition; `enter`
 on a state starts a transition from it (From, To, the event, an optional
 guard); `I`/`T` mark a state initial or terminal; `c` edits a transition's
-guard; `r` renames a state (its transitions follow) or a machine; `d`
+guard; `e` edits its effects (the fields it sets as it fires); `r`
+renames a state (its transitions follow) or a machine; `d`
 removes a state, transition or machine after a confirm. The event is picked
 from the context's events (type to filter); an event that does not exist
 yet is made only by choosing "+ create new event". A guard is highlighted
 as you type, completes field paths (`self.`, `event.`, embedded objects;
 `↑`/`↓` pick) and is type-checked on each pause (`rule check`), with the
 result under the field.
+
+The effects editor is rows of `field = expression`: the field picked from
+the object's fields an effect may set (never a machine's status field or
+an identity), the expression highlighted, completed and checked as you
+type as a value of that field (`rule check --field`); `+ add an effect`
+adds a row and ✕ removes one. Save is one command that replaces them all
+(`machine transition edit … --effects-clear --effect FIELD=EXPR …`; no rows
+clears them). A transition's row shows what it sets (`set total = …`, ✖ on
+an effect with a problem), and the cursor's transition lists its effects
+under the rows.
 
 ## Schema
 
@@ -104,7 +116,7 @@ enter goes to the state) and Source (the machine's part of its file).
 
 Edits are the Lifecycle tab's: `n` adds a state or a transition, `a` a
 transition from the focused state, `c` edits a guard (checked as you
-type), `I`/`T` mark a state, `r` renames, `d` deletes after a confirm. In
+type), `e` a transition's effects, `I`/`T` mark a state, `r` renames, `d` deletes after a confirm. In
 [3] `n` adds a flow; in the Swimlane `n` adds a step (its aggregate and
 event picked from the model's objects, `(none)` for none), `e` edits it, `F`
 adds what can go wrong at it, `r` renames it and `d` deletes a step or a
@@ -118,7 +130,10 @@ command bar), and a failure path no guard can take is marked.
 `x` simulates from the focused state: `n` (or enter) picks the next event
 allowed and its payload, `backspace` takes one back, `E` sets the object's
 payload; each step shows which transition fired and every guard's pass or
-fail. Nothing is written; the Log keeps one entry per simulation. `o` opens
+fail, what its effects changed (`set total.amount: 10 → 15`, `(absent)` for
+a field that was not set) and the object's rules that fail after it (a
+report, not a stop), then the object as it ends; an effect that cannot be
+evaluated blocks the step and says which. Nothing is written; the Log keeps one entry per simulation. `o` opens
 the machine, state or transition in Domain's Lifecycle tab, and `esc` comes
 back.
 
@@ -204,7 +219,8 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 | `n`, `e`, `r`, `d`, `m`, `L`, `/` | add, edit, rename, delete, move, link, filter (Domain) |
 | `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
 | `f`, `s` | an object's lifecycle in Flows; its schema.org type in Schema (Domain) |
-| `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate, failure path, open in Domain |
+| `a`, `c`, `e`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, effects (in the Swimlane: edit the step), initial/terminal, simulate, failure path, open in Domain |
+| `c`, `e` | Domain's Lifecycle tab: a transition's guard, its effects |
 | `n`, `e`, `c`, `d`, `t`/`T`, `S`/`a`, `L` | Rules: new rule, edit, new case, delete, test one/all, scaffold/accept, link |
 | `u`, `U` | undo, redo (ctrl+r reloads the page) |
 | `:`, `;` | the command palette; focus the command bar (in every workspace) |

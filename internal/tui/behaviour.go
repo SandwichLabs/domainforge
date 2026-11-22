@@ -13,6 +13,7 @@ package tui
 // the rule's ID), n adds, d deletes (after a dry run, as everywhere).
 
 import (
+	"maps"
 	"slices"
 	"strconv"
 
@@ -172,12 +173,25 @@ func (m *Model) lifecycleTabKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.lcMark(r, k.String() == "I"), true
 	case "c":
 		return m.lcGuard(r), true
+	case "e":
+		if r.kind != lcTransition {
+			return nil, false // Domain's e: edit the object
+		}
+		c, o := m.selObject()
+		return m.effectsForm(machTarget{c, o, r.mach}, r.tr, r.key(), m.lcSelect(r.mach)), true
 	case "d":
 		return m.lcRemove(r), true
 	case "y":
 		return m.copyRef(m.lcRef(r)), true
 	}
 	return nil, false
+}
+
+// onTransitionRow reports whether the focused Lifecycle tab's cursor is on
+// a transition (where e edits its effects, not the object).
+func (m *Model) onTransitionRow() bool {
+	rows := m.lcRows()
+	return m.inTab("Lifecycle") && m.lcCur.row < len(rows) && rows[m.lcCur.row].kind == lcTransition
 }
 
 // lcRef is a lifecycle row's reference, as the CLI takes it.
@@ -327,7 +341,7 @@ func (m *Model) lifecycleTab(iw, ih int) []string {
 			cursorAt = len(lines) - 2 // the form's last line stays in view
 			continue
 		}
-		lines = append(lines, " "+m.row(m.lcRowText(r, cur), "", iw-2, cur))
+		lines = append(lines, m.lcRowLines(r, cur, iw)...)
 	}
 	if len(o.Machines) == 0 && m.form == nil {
 		lines = append([]string{" " + st.muted.Render("No lifecycle yet: its states and the events that move between them.")}, lines...)
@@ -335,12 +349,22 @@ func (m *Model) lifecycleTab(iw, ih int) []string {
 	}
 	hint := "enter focuses the lifecycle: n adds, I/T mark initial/terminal, d deletes"
 	if focused {
-		hint = "n add " + g.dot + " enter transition from state " + g.dot + " c guard " + g.dot + " I/T marks " + g.dot + " d delete " + g.dot + " f Flows"
+		hint = "n add " + g.dot + " enter transition from state " + g.dot + " c guard " + g.dot + " e effects " + g.dot + " I/T marks " + g.dot + " d delete " + g.dot + " f Flows"
 	}
 	if m.form == nil {
 		lines = append(lines, "", " "+st.muted.Render(g.text(hint)))
 	}
 	return keepInView(lines, cursorAt, ih)
+}
+
+// lcRowLines draw a lifecycle row: its text, and under a transition with
+// effects what it sets as it fires, on a line of its own.
+func (m *Model) lcRowLines(r lcRow, cur bool, iw int) []string {
+	out := []string{" " + m.row(m.lcRowText(r, cur), "", iw-2, cur)}
+	if r.kind == lcTransition && len(r.tr.Effects) > 0 {
+		out = append(out, " "+m.row(m.st.on(m.st.text, cur).Render("      ")+m.effectsSpan(r.tr, cur), "", iw-2, cur))
+	}
+	return out
 }
 
 // lcRowText is a lifecycle row's text.
@@ -386,6 +410,34 @@ func (m *Model) lcRowText(r lcRow, cur bool) string {
 	}
 	return on(st.muted).Render("+ add a lifecycle (n)")
 }
+
+// effectsSpan is a transition's effects on one line, sorted by field:
+// sets attempts = attempts + 1; lastReason = event.reason, an effect with
+// a problem (validate's, by Problem.Field effects/<field>) led by ✖ or ⚠.
+func (m *Model) effectsSpan(t *model.DocTransition, cur bool) string {
+	st := m.st
+	on := func(s lipgloss.Style) lipgloss.Style { return st.on(s, cur) }
+	probs := effectProblems(m.elemProblems(t.Meta))
+	out := on(st.muted).Render("sets ")
+	names := slices.Sorted(maps.Keys(t.Effects))
+	for i, n := range names {
+		if i == maxSpanEffects {
+			out += on(st.muted).Render("; +" + strconv.Itoa(len(names)-i) + " more")
+			break
+		}
+		if i > 0 {
+			out += on(st.muted).Render("; ")
+		}
+		if ps := probs[n]; len(ps) > 0 {
+			out += m.probMark(ps, cur) + on(st.text).Render(" ")
+		}
+		out += on(st.text).Render(oneLine(n)) + on(st.muted).Render(" = ") + on(st.text).Render(oneLine(t.Effects[n]))
+	}
+	return out
+}
+
+// maxSpanEffects is how many effects a row names before "+N more".
+const maxSpanEffects = 6
 
 // keepInView cuts lines from the top so line at stays within h lines.
 func keepInView(lines []string, at, h int) []string {

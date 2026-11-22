@@ -11,10 +11,10 @@
 │      Placed:PaymentReceived:Paid  λ event.amount == total  fail    │
 │      no guard passed                                               │
 │  2 ✓ ↯ OrderCancelled  Placed → Cancelled                          │
+│      ⚠ rule R-001 cannot be evaluated: evaluating it failed: the … │
+│      ⚠ rule R-002 cannot be evaluated: evaluating it failed: the … │
 │      Cancelled is terminal                                         │
-│                                                                    │
-│ enter next event · backspace takes one back · E object payload · … │
 │          ╭────────────────────────────────────────────────────────╮│
-│          │ The object's payload is set: x or enter picks an event ││
+│ enter nex│ The object's payload is set: x or enter picks an event ││
 ╰──────────╰────────────────────────────────────────────────────────╯╯
   NORMAL   enter next event  backspace undo event              ? help 

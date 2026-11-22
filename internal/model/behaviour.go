@@ -2,6 +2,7 @@ package model
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 )
@@ -51,11 +52,29 @@ type Transition struct {
 	// Command is the verb that asks for the transition (cancel, pay): it
 	// names the generated action operation. Optional; transitions with one
 	// command fire one event.
-	Command     string   `json:"command,omitempty"`
-	Guard       string   `json:"guard,omitempty"`
-	Actions     []string `json:"actions,omitempty"`
-	Description string   `json:"description,omitempty"`
-	Pos         Pos      `json:"-"`
+	Command string `json:"command,omitempty"`
+	Guard   string `json:"guard,omitempty"`
+	// Effects set fields of the object as the transition fires: field
+	// name to a CEL expression over the guard's variables, all evaluated
+	// on the object before the transition (docs/project-format.md,
+	// Effects). A value of the transition, like Actions.
+	Effects     map[string]string `json:"effects,omitempty"`
+	Actions     []string          `json:"actions,omitempty"`
+	Description string            `json:"description,omitempty"`
+	Pos         Pos               `json:"-"`
+}
+
+// MaxEffects is the most effects one transition may have.
+const MaxEffects = 64
+
+// EffectFields lists the fields a transition's effects set, sorted.
+func (t *Transition) EffectFields() []string {
+	out := make([]string, 0, len(t.Effects))
+	for f := range t.Effects {
+		out = append(out, f)
+	}
+	slices.Sort(out)
+	return out
 }
 
 // Key is the transition's name in meta and in references: From:Event:To.
@@ -192,6 +211,9 @@ type Instance struct {
 	Name      string `json:"name"`
 	Aggregate string `json:"aggregate,omitempty"`
 	Start     string `json:"start,omitempty"`
+	// With is the field values the instance starts with (a payload of
+	// its aggregate's fields); the others may hold any value.
+	With map[string]any `json:"with,omitempty"`
 }
 
 // Interruption is what may cut a flow short at any step, with the event

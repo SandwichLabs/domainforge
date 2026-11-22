@@ -86,12 +86,56 @@ func RenameField(p *Project, o *Object, f *Field, name string) error {
 			return renameRefused(CodeDuplicateName, fieldLoc(c, o, f), fmt.Sprintf("%s already has a field %s", o.Name, name))
 		}
 	}
+	if err := renameFieldKeys(p, c, o, f, name); err != nil {
+		return err
+	}
 	for _, m := range o.Machines {
 		if m.Field == f.Name {
 			m.Field = name
 		}
 	}
 	f.Name = name
+	return nil
+}
+
+// renameFieldKeys renames the effect keys on o's transitions and the
+// with: keys of o's instances from f's name to name, refusing first when a
+// key of that name is already there (a hand-written one naming no field):
+// renaming onto it would drop one of the two.
+func renameFieldKeys(p *Project, c *Context, o *Object, f *Field, name string) error {
+	r := Resolve(p)
+	refuse := func(msg string) error { return renameRefused(CodeDuplicateName, fieldLoc(c, o, f), msg) }
+	var trs []*Transition
+	for _, m := range o.Machines {
+		for _, t := range m.Transitions {
+			if _, from := t.Effects[f.Name]; from {
+				if _, onto := t.Effects[name]; onto {
+					return refuse(fmt.Sprintf("transition %s already has an effect on %s; remove one first", t.Key(), name))
+				}
+				trs = append(trs, t)
+			}
+		}
+	}
+	var ins []*Instance
+	for _, fl := range WithUsers(p, o, f.Name) {
+		for _, in := range fl.Instances {
+			if _, from := in.With[f.Name]; !from || r.FlowObject(fl, in.Aggregate) != o {
+				continue
+			}
+			if _, onto := in.With[name]; onto {
+				return refuse(fmt.Sprintf("instance %s of flow %s already starts with %s; remove one first", in.Name, fl.Name, name))
+			}
+			ins = append(ins, in)
+		}
+	}
+	for _, t := range trs {
+		t.Effects[name] = t.Effects[f.Name]
+		delete(t.Effects, f.Name)
+	}
+	for _, in := range ins {
+		in.With[name] = in.With[f.Name]
+		delete(in.With, f.Name)
+	}
 	return nil
 }
 

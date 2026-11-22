@@ -337,7 +337,13 @@ func (x *rulesIndex) indexProblems(problems []contract.Problem) {
 // else by its location's element.
 func (x *rulesIndex) entryProblems(e ruleEntry) []contract.Problem {
 	if f := fragment(e.meta()); f != "" {
-		return x.byFrag[f]
+		ps := x.byFrag[f]
+		if e.kind == rkGuard && slices.ContainsFunc(ps, isEffectProblem) {
+			// A guard shares its transition's identity: its effects'
+			// problems are the effects', not the guard's.
+			ps = slices.DeleteFunc(slices.Clone(ps), isEffectProblem)
+		}
+		return ps
 	}
 	return x.byLoc[e.locName()]
 }

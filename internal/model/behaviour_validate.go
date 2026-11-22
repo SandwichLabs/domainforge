@@ -113,6 +113,13 @@ func (b *blocker) behaviour(c *Context, o *Object) {
 			keys[t.Key()] = true
 			b.long(tloc, "transition "+Clip(t.Key()), t.From, t.To, t.Event, t.Command)
 			b.text(tloc, "transition "+t.Key(), append([]string{t.From, t.To, t.Event, t.Command, t.Guard, t.Description}, t.Actions...)...)
+			if len(t.Effects) > MaxEffects {
+				b.add(CodeInvalid, tloc, "transition %s has %d effects; a transition has at most %d", Clip(t.Key()), len(t.Effects), MaxEffects)
+			}
+			for _, f := range t.EffectFields() {
+				b.long(tloc, "an effect of transition "+Clip(t.Key()), f)
+				b.text(tloc, "an effect of transition "+t.Key(), f, t.Effects[f])
+			}
 		}
 	}
 	for _, r := range o.Rules {
@@ -506,6 +513,7 @@ func (v *validator) checkMachine(c *Context, o *Object, m *Machine) {
 			outgoing[t.From]++
 		}
 		v.checkEvent(c, o, m, t, tloc)
+		v.checkEffects(c, o, m, t, tloc)
 	}
 	v.checkSameTransitions(c, o, m)
 	v.checkReachability(c, o, m, mref)
@@ -866,6 +874,7 @@ func (v *validator) checkExpressions(ctx context.Context, opts Options) {
 			}
 			for _, m := range o.Machines {
 				for _, t := range m.Transitions {
+					v.checkEffectTypes(sc, c, o, m, t)
 					if t.Guard == "" {
 						continue
 					}
@@ -991,7 +1000,7 @@ func hasExpressions(p *Project) bool {
 				return true
 			}
 			for _, m := range o.Machines {
-				if slices.ContainsFunc(m.Transitions, func(t *Transition) bool { return t.Guard != "" }) {
+				if slices.ContainsFunc(m.Transitions, func(t *Transition) bool { return t.Guard != "" || len(t.Effects) > 0 }) {
 					return true
 				}
 			}

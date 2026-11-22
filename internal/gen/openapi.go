@@ -560,6 +560,15 @@ func (o *openapi) transitionsExtension(r *root, ts []machineTransition) *Node {
 		if mt.t.Guard != "" {
 			n.set("guard", str(mt.t.Guard))
 		}
+		if len(mt.t.Effects) > 0 {
+			// The fields the server sets as it fires, each from its CEL
+			// expression over the object before the transition.
+			eff := obj(o.g.src.transition(r.c, r.o, mt.m, mt.t))
+			for _, f := range mt.t.EffectFields() {
+				eff.set(f, str(mt.t.Effects[f]))
+			}
+			n.set("effects", eff)
+		}
 		out.add(n)
 	}
 	return out

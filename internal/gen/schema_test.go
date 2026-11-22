@@ -677,3 +677,29 @@ func TestOpenAPI_OpenEmbeddedReadSchemasAndStringDecimals(t *testing.T) {
 		assert.Equal(t, true, amount["x-domainforge-decimal"])
 	}
 }
+
+// Effects are carried with their transition in x-domainforge-lifecycle and
+// x-domainforge-transitions, keys sorted, each line traced to it.
+func TestLifecycle_CarriesEffects(t *testing.T) {
+	p := loadExample(t)
+	order := p.Contexts[0].Objects[0]
+	for _, o := range p.Contexts[0].Objects {
+		if o.Name == "Order" {
+			order = o
+		}
+	}
+	tr := model.TransitionKeyed(order.Machines[0], "Placed:PaymentReceived:Paid")
+	tr.Effects = map[string]string{"total": "event.amount", "placedAt": "placedAt"}
+	out := generate(t, p, nil)
+	files := map[string]*File{}
+	for _, f := range out.Files {
+		files[f.Path] = f
+	}
+	schema := string(files["gen/schemas/Order.json"].Data)
+	assert.Contains(t, schema, "\"guard\": \"event.amount == total\",\n          \"effects\": {\n            \"placedAt\": \"placedAt\",\n            \"total\": \"event.amount\"\n          }")
+	api := files["gen/openapi.yaml"]
+	assert.Contains(t, string(api.Data), "effects:\n")
+	s, _, ok := api.Pointer("/paths/~1orders~1{id}~1pay/post/x-domainforge-transitions/0/effects/total")
+	require.True(t, ok)
+	assert.Equal(t, "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", s.Label)
+}

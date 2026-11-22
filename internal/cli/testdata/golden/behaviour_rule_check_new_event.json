@@ -3,6 +3,7 @@
   "data": {
     "object": "Ordering.Order",
     "event": "OrderHeld",
+    "field": "",
     "expression": "event.amount > 0",
     "valid": false,
     "issues": [

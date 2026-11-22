@@ -29,6 +29,13 @@
       }
     ],
     "final": "Placed",
+    "object": {
+      "status": "placed",
+      "total": {
+        "amount": 25,
+        "currency": "EUR"
+      }
+    },
     "terminal": false,
     "completed": false
   },

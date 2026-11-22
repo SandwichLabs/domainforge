@@ -49,6 +49,45 @@ differential/FlowSplit.cfg violated Witness_FailedLifeOnly  # simulate: E fires 
 differential/FlowSplit.cfg violated Witness_InterruptedLifeOnly
 differential/FlowSplit.cfg holds OnePayload
 
+# The effects fixture (internal/gen/testdata/tla/effects.yaml), G2.
+# Counter: Bump counts up (bounded: CONSTRAINT InBounds, TypeOK by type),
+# GiveUp's tag takes any value. CountToTwo starts with count 0 and seen
+# false (with:), bumps twice, then Finish's guard (count == 2 && seen)
+# reads what the effects wrote: it always holds, so its failure path is
+# never taken (Reachable_failed holds), which validate's
+# flow.failure_unreachable cannot settle (the step's transition has a
+# guard). PairGo: two machines with effects on Go take any value.
+effects/Fx_Counter_lifecycle.cfg holds AlwaysTerminates
+effects/Fx_Counter_lifecycle.cfg holds NoDeadEnd
+effects/Fx_Counter_lifecycle.cfg holds NoTrap
+effects/Fx_Counter_lifecycle.cfg holds TypeOK
+effects/Fx_Counter_lifecycle.witness.cfg violated Reachable_Done
+effects/Fx_Counter_lifecycle.witness.cfg violated Reachable_Gave
+effects/Fx_Counter_lifecycle.witness.cfg violated Reachable_Open
+effects/Fx_CountToTwo.cfg holds NeverStuck
+effects/Fx_CountToTwo.cfg holds TypeOK
+effects/Fx_CountToTwo.witness.cfg holds Reachable_failed  # the later guard reads the effects: Finish always takes Close
+effects/Fx_CountToTwo.witness.cfg violated Reachable_done
+effects/Fx_CountToTwo.witness.cfg violated StepDelivers_Finish
+effects/Fx_CountToTwo.witness.cfg violated StepDelivers_First
+effects/Fx_CountToTwo.witness.cfg violated StepDelivers_Second
+effects/Fx_Pair_a.cfg holds AlwaysTerminates
+effects/Fx_Pair_a.cfg holds NoDeadEnd
+effects/Fx_Pair_a.cfg holds NoTrap
+effects/Fx_Pair_a.cfg holds TypeOK
+effects/Fx_Pair_a.witness.cfg violated Reachable_A0
+effects/Fx_Pair_a.witness.cfg violated Reachable_A1
+effects/Fx_Pair_b.cfg holds AlwaysTerminates
+effects/Fx_Pair_b.cfg holds NoDeadEnd
+effects/Fx_Pair_b.cfg holds NoTrap
+effects/Fx_Pair_b.cfg holds TypeOK
+effects/Fx_Pair_b.witness.cfg violated Reachable_B0
+effects/Fx_Pair_b.witness.cfg violated Reachable_B1
+effects/Fx_PairGo.cfg holds NeverStuck
+effects/Fx_PairGo.cfg holds TypeOK
+effects/Fx_PairGo.witness.cfg violated Reachable_done
+effects/Fx_PairGo.witness.cfg violated StepDelivers_Start
+
 # The hostile fixture (internal/gen/testdata/tla/hostile.yaml): made to
 # break each property somewhere.
 hostile/TLC_Bag_rules.cfg holds TypeOK

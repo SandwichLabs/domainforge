@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"slices"
 )
 
@@ -184,6 +185,20 @@ func optTrue(b bool) *bool {
 		return nil
 	}
 	return &b
+}
+
+func optStrMap(m map[string]string) map[string]string {
+	if len(m) == 0 {
+		return nil
+	}
+	return maps.Clone(m)
+}
+
+func optPayload(m map[string]any) map[string]any {
+	if len(m) == 0 {
+		return nil
+	}
+	return clonePayloadMap(m)
 }
 
 func optList(s []string) []string {

@@ -323,6 +323,23 @@ func putStr(m *yaml.Node, key, v string) {
 }
 
 // putTrue adds key: true when b is set.
+// putStrMap writes a mapping of strings, keys sorted, when it has any.
+func putStrMap(m *yaml.Node, key string, vs map[string]string) {
+	if len(vs) == 0 {
+		return
+	}
+	keys := make([]string, 0, len(vs))
+	for k := range vs {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	n := mapNode()
+	for _, k := range keys {
+		put(n, k, strNode(vs[k]))
+	}
+	put(m, key, n)
+}
+
 func putTrue(m *yaml.Node, key string, b bool) {
 	if b {
 		put(m, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: "true"})

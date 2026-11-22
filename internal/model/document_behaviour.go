@@ -1,6 +1,7 @@
 package model
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -39,14 +40,17 @@ type DocState struct {
 
 // DocTransition is one transition. From, to and on are its name.
 type DocTransition struct {
-	From        string   `json:"from"`
-	To          string   `json:"to"`
-	Event       string   `json:"event,omitempty"`
-	Command     *string  `json:"command,omitempty"`
-	Guard       *string  `json:"guard,omitempty"`
-	Actions     []string `json:"actions,omitempty"`
-	Description *string  `json:"description,omitempty"`
-	Meta        *DocMeta `json:"meta,omitempty"`
+	From    string  `json:"from"`
+	To      string  `json:"to"`
+	Event   string  `json:"event,omitempty"`
+	Command *string `json:"command,omitempty"`
+	Guard   *string `json:"guard,omitempty"`
+	// Effects is a value: a present mapping replaces the transition's
+	// (empty clears), nil keeps it.
+	Effects     map[string]string `json:"effects,omitempty"`
+	Actions     []string          `json:"actions,omitempty"`
+	Description *string           `json:"description,omitempty"`
+	Meta        *DocMeta          `json:"meta,omitempty"`
 	line        int
 }
 
@@ -85,9 +89,10 @@ type DocFlow struct {
 
 // DocInstance is an instance a flow declares.
 type DocInstance struct {
-	Name      string `json:"name"`
-	Aggregate string `json:"aggregate,omitempty"`
-	Start     string `json:"start,omitempty"`
+	Name      string         `json:"name"`
+	Aggregate string         `json:"aggregate,omitempty"`
+	Start     string         `json:"start,omitempty"`
+	With      map[string]any `json:"with,omitempty"`
 }
 
 // DocStep is one step of a flow.
@@ -122,7 +127,7 @@ func exportMachines(p *Project, c *Context, o *Object) []*DocMachine {
 		}
 		for _, t := range m.Transitions {
 			dm.Transitions = append(dm.Transitions, &DocTransition{From: t.From, To: t.To, Event: t.Event, Command: opt(t.Command), Guard: opt(t.Guard),
-				Actions: optList(t.Actions), Description: opt(t.Description), Meta: docMeta(t.ID, TransitionURI(p, c, o, m, t))})
+				Effects: optStrMap(t.Effects), Actions: optList(t.Actions), Description: opt(t.Description), Meta: docMeta(t.ID, TransitionURI(p, c, o, m, t))})
 		}
 		out = append(out, dm)
 	}
@@ -147,7 +152,7 @@ func exportFlows(p *Project, c *Context) []*DocFlow {
 	for _, f := range c.Flows {
 		df := &DocFlow{Name: f.Name, Description: opt(f.Description), Requirements: optList(f.Requirements), Meta: docMeta(f.ID, FlowURI(p, c, f))}
 		for _, in := range f.Instances {
-			df.Instances = append(df.Instances, &DocInstance{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start})
+			df.Instances = append(df.Instances, &DocInstance{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start, With: optPayload(in.With)})
 		}
 		for _, it := range f.Interruptions {
 			df.Interruptions = append(df.Interruptions, &DocFailure{When: it.When, Event: it.Event, Compensation: it.Compensation})
@@ -201,6 +206,7 @@ func encodeDocMachines(m *yaml.Node, ms []*DocMachine) {
 				putStr(tn, "event", dt.Event)
 				putOpt(tn, "command", dt.Command)
 				putOpt(tn, "guard", dt.Guard)
+				putDocStrMap(tn, "effects", dt.Effects)
 				putList(tn, "actions", dt.Actions, false)
 				putOpt(tn, "description", dt.Description)
 				putDocMeta(tn, dt.Meta)
@@ -262,6 +268,9 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 				putStr(in2, "name", in.Name)
 				putStr(in2, "aggregate", in.Aggregate)
 				putStr(in2, "start", in.Start)
+				if in.With != nil {
+					put(in2, "with", payloadNode(in.With))
+				}
 				ins.Content = append(ins.Content, in2)
 			}
 			put(n, "instances", ins)
@@ -332,9 +341,10 @@ func (d decoder) docMachines(n *yaml.Node) []*DocMachine {
 		if tn := v["transitions"]; tn != nil {
 			dm.Transitions = []*DocTransition{}
 			for _, t := range d.seq(tn, "transitions") {
-				tv := d.docMapping(t, "a transition", "from", "to", "event", "command", "guard", "actions", "description", "meta")
+				tv := d.docMapping(t, "a transition", "from", "to", "event", "command", "guard", "effects", "actions", "description", "meta")
 				dm.Transitions = append(dm.Transitions, &DocTransition{From: d.str(tv["from"], "from"), To: d.str(tv["to"], "to"),
-					Event: d.str(tv["event"], "event"), Command: d.optStr(tv["command"], "command"), Guard: d.optStr(tv["guard"], "guard"), Actions: d.optStrs(tv["actions"], "actions"),
+					Event: d.str(tv["event"], "event"), Command: d.optStr(tv["command"], "command"), Guard: d.optStr(tv["guard"], "guard"),
+					Effects: d.optStrMap(tv["effects"], "effects"), Actions: d.optStrs(tv["actions"], "actions"),
 					Description: d.optStr(tv["description"], "description"), Meta: d.docMeta(tv["meta"]), line: t.Line})
 			}
 		}
@@ -378,9 +388,9 @@ func (d decoder) docFlows(n *yaml.Node) []*DocFlow {
 		if in := v["instances"]; in != nil {
 			df.Instances = []*DocInstance{}
 			for _, x := range d.seq(in, "instances") {
-				xv := d.docMapping(x, "an instance", "name", "aggregate", "start")
+				xv := d.docMapping(x, "an instance", "name", "aggregate", "start", "with")
 				df.Instances = append(df.Instances, &DocInstance{Name: d.str(xv["name"], "instance name"), Aggregate: d.str(xv["aggregate"], "aggregate"),
-					Start: d.str(xv["start"], "start")})
+					Start: d.str(xv["start"], "start"), With: d.optPayloadMap(xv["with"], "with")})
 			}
 		}
 		if it := v["interruptions"]; it != nil {
@@ -616,6 +626,12 @@ func (a *applier) transitions(c *Context, o *Object, m *Machine, dm *DocMachine)
 		t.From, t.To, t.Event = from, to, on
 		setStr(&t.Command, dt.Command)
 		setStr(&t.Guard, dt.Guard)
+		if dt.Effects != nil {
+			t.Effects = nil
+			if len(dt.Effects) > 0 {
+				t.Effects = maps.Clone(dt.Effects)
+			}
+		}
 		setList(&t.Actions, dt.Actions)
 		setStr(&t.Description, dt.Description)
 	}
@@ -807,7 +823,7 @@ func (a *applier) flowValues(c *Context, f *Flow, df *DocFlow) {
 	if df.Instances != nil {
 		f.Instances = nil
 		for _, di := range df.Instances {
-			in := &Instance{Name: di.Name, Aggregate: di.Aggregate, Start: di.Start}
+			in := &Instance{Name: di.Name, Aggregate: di.Aggregate, Start: di.Start, With: optPayload(di.With)}
 			f.Instances = append(f.Instances, in)
 			if in.Aggregate == "" {
 				continue

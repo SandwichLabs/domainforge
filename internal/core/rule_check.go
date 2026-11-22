@@ -32,6 +32,7 @@ type RuleCheckIn struct {
 	Object   string `json:"object" flag:"object" jsonschema:"the object whose fields the expression reads (and self): Context.Object"`
 	Expr     string `json:"expr" flag:"expr" jsonschema:"the CEL expression to type-check as a condition: total.amount > 0"`
 	Event    string `json:"event,omitempty" flag:"event" jsonschema:"for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"`
+	Field    string `json:"field,omitempty" flag:"field" jsonschema:"for an effect: the field of the object it sets; the expression is checked as a value that field can take (with event, as the transition's effect)"`
 	NewEvent bool   `json:"new_event,omitempty" flag:"new-event" jsonschema:"for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)"`
 }
 
@@ -46,10 +47,28 @@ type ExprIssueView struct {
 type RuleCheckOut struct {
 	Object     string          `json:"object" jsonschema:"the object whose scope it was checked in"`
 	Event      string          `json:"event" jsonschema:"the event read as event, if any"`
+	Field      string          `json:"field" jsonschema:"for an effect: the field it sets"`
 	Expression string          `json:"expression" jsonschema:"the expression checked"`
-	Valid      bool            `json:"valid" jsonschema:"it parses and type-checks as a boolean condition"`
+	Valid      bool            `json:"valid" jsonschema:"it parses and type-checks as a boolean condition (with field: as a value the field can take)"`
 	Issues     []ExprIssueView `json:"issues" jsonschema:"why it does not, with positions; empty when valid"`
 	Reads      []string        `json:"reads" jsonschema:"when valid: the variables it reads (a field read through self counts as the field)"`
+}
+
+// checkEffect checks src as an effect on field (none: a condition, whose
+// code it returns), with the problem code for its issues.
+func checkEffect(sc *model.Scope, r *model.Resolution, c *model.Context, o *model.Object, ev, field, src string) (string, []model.ExprIssue, []string) {
+	if field == "" {
+		return model.CodeRuleTypeError, nil, nil
+	}
+	if tc, msg := model.EffectTarget(o, field); tc != "" {
+		return tc, []model.ExprIssue{{Message: msg}}, nil
+	}
+	t := &model.Transition{Event: model.CanonicalEvent(c, ev)}
+	eff, iss := model.CompileEffect(sc, r, c, o, t, model.FieldNamed(o, field), src)
+	if eff == nil {
+		return model.CodeEffectType, iss, nil
+	}
+	return model.CodeEffectType, nil, eff.Fields()
 }
 
 // RuleCheck type-checks one expression in an object's scope, as validate
@@ -94,17 +113,27 @@ func RuleCheck() Op[RuleCheckIn, RuleCheckOut] {
 			if ev != "" {
 				vars = model.GuardVars(r, c, o, &model.Transition{Event: model.CanonicalEvent(c, ev)})
 			}
-			out := RuleCheckOut{Object: objRef(c, o), Event: ev, Expression: src, Issues: []ExprIssueView{}, Reads: []string{}}
-			check, issues := sc.Compile(vars, src)
+			field := strings.TrimSpace(in.Field)
+			out := RuleCheckOut{Object: objRef(c, o), Event: ev, Field: field, Expression: src, Issues: []ExprIssueView{}, Reads: []string{}}
+			code, issues, reads := checkEffect(sc, r, c, o, ev, field, src)
+			if field == "" {
+				check, iss := sc.Compile(vars, src)
+				if issues = iss; check != nil {
+					reads = check.Fields()
+				}
+			}
 			probs := []contract.Problem{}
 			for _, is := range issues {
 				out.Issues = append(out.Issues, ExprIssueView{Message: is.Message, Line: is.Line, Column: is.Column})
-				probs = append(probs, contract.Problem{Code: model.CodeRuleTypeError, Severity: contract.SeverityError,
-					Message: fmt.Sprintf("%s (line %d, column %d)", is.Message, is.Line, is.Column), Location: out.Object})
+				msg := is.Message
+				if is.Line > 0 {
+					msg = fmt.Sprintf("%s (line %d, column %d)", is.Message, is.Line, is.Column)
+				}
+				probs = append(probs, contract.Problem{Code: code, Severity: contract.SeverityError, Message: msg, Location: out.Object})
 			}
-			if check != nil {
+			if len(issues) == 0 {
 				out.Valid = true
-				out.Reads = append(out.Reads, check.Fields()...)
+				out.Reads = append(out.Reads, reads...)
 			}
 			return Result[RuleCheckOut]{Data: out, Problems: probs, Next: []string{}}, nil
 		},

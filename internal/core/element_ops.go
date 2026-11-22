@@ -331,5 +331,8 @@ func readersOf(p *model.Project, el element) []ElementRef {
 			out = append(out, element{kind: KindTransition, ctx: r.Context, obj: r.Object, mach: r.Machine, tr: r.Transition}.ref(p))
 		}
 	}
+	for _, f := range model.WithUsers(p, el.obj, el.fld.Name) {
+		out = append(out, element{kind: KindFlow, ctx: model.FlowOf(p, f), flow: f}.ref(p))
+	}
 	return out
 }

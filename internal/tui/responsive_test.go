@@ -46,6 +46,25 @@ func TestResponsive_EveryWorkspaceFitsEverySize(t *testing.T) {
 		{"flows-transition-form", "checkout", nil, func(h *harness) { toFlows(h, fStates, "Placed"); h.press("a") }},
 		{"flows-step-form", "checkout", nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "n") }},
 		{"flows-sim-picker", "checkout", nil, func(h *harness) { toFlows(h, fStates, "Placed"); h.press("x") }},
+		{"flows-effects", "checkout", nil, func(h *harness) { manyEffects(h); toFlows(h, fTransitions, "Placed:PaymentReceived:Paid") }},
+		{"flows-effects-form", "checkout", nil, func(h *harness) {
+			manyEffects(h)
+			toFlows(h, fTransitions, "Placed:PaymentReceived:Paid")
+			h.press("e", "tab", "tab", "tab")
+		}},
+		{"lifecycle-effects", "checkout", nil, func(h *harness) { manyEffects(h); orderFields(h); toLifecycle(h); h.press(">") }},
+		{"lifecycle-effects-form", "checkout", nil, func(h *harness) {
+			manyEffects(h)
+			orderFields(h)
+			toLifecycle(h)
+			for range 20 {
+				if h.m.lcCur.key == "t:lifecycle/Placed:PaymentReceived:Paid" {
+					break
+				}
+				h.press("j")
+			}
+			h.press("e")
+		}},
 		{"rules-ws", "checkout", nil, rulesPanels},
 		{"rules-editor", "checkout", nil, rulesEditor},
 		{"rules-complete", "checkout", nil, rulesComplete},

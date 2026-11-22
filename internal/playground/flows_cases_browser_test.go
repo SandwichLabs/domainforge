@@ -260,6 +260,7 @@ func flowsTriggers() []trigger {
 		{name: "mark", counted: true, input: func(one tab) { one.press("I") }},
 		{name: "add", counted: true, input: func(one tab) { one.press("n") }},
 		{name: "from", counted: true, input: func(one tab) { one.press("a") }},
+		{name: "effects", counted: true, input: func(one tab) { one.press("e") }},
 		{name: "remove", counted: true, input: func(one tab) { one.press("d") }},
 		{name: "simulate", counted: true, input: func(one tab) { one.press("x") }},
 		{name: "open", counted: true, input: func(one tab) { one.press("o") }},

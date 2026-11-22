@@ -7,9 +7,11 @@ instances:
   - name: old
     aggregate: ProjectDirectory
     start: Complete
+    with: {marked: false}
   - name: new
     aggregate: ProjectDirectory
     start: Claimed
+    with: {marked: false}
 steps:
   - command: TakeLocks
     actor: Worker

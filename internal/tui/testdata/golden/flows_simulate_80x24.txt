@@ -11,11 +11,11 @@
 │    Shipped               ││      Placed:PaymentReceived:Paid  λ event…  fail │
 │  ◉ Delivered    terminal ││      no guard passed                             │
 │  ◉ Cancelled    terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled        │
-│  ◉ Refunded     terminal ││      Cancelled is terminal                       │
-╰──────────────────────────╯│                                                  │
-╭─ [3] Transitions ·…─ 2/7 ╮│ enter next event · backspace takes one back · E… │
+│  ◉ Refunded     terminal ││      ⚠ rule R-001 cannot be evaluated: evaluati… │
+╰──────────────────────────╯│      ⚠ rule R-002 cannot be evaluated: evaluati… │
+╭─ [3] Transitions ·…─ 2/7 ╮│      Cancelled is terminal                       │
 │    Draft → P… λ 1 action ││                                                  │
-│▸   Placed → Paid ↯ Pa… λ ││                                                  │
+│▸   Placed → Paid ↯ Pa… λ ││ enter next event · backspace takes one back · E… │
 │    Paid → Shipped ↯ Or…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…╭────────────────────────────────────────────────────────╮│

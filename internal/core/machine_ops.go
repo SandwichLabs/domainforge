@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
 	"strings"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -42,15 +43,16 @@ type StateView struct {
 
 // TransitionView is one transition of a machine.
 type TransitionView struct {
-	Transition  string   `json:"transition" jsonschema:"its name: From:Event:To"`
-	From        string   `json:"from" jsonschema:"the state it leaves"`
-	To          string   `json:"to" jsonschema:"the state it enters"`
-	Event       string   `json:"event" jsonschema:"the domain event that fires it"`
-	Command     string   `json:"command" jsonschema:"the verb that asks for it (cancel), naming its generated operation; empty when it has none"`
-	Guard       string   `json:"guard" jsonschema:"a CEL condition that must hold, if any"`
-	Actions     []string `json:"actions" jsonschema:"what the system does as it fires"`
-	Description string   `json:"description" jsonschema:"what it means"`
-	URI         string   `json:"uri" jsonschema:"its meta URI"`
+	Transition  string       `json:"transition" jsonschema:"its name: From:Event:To"`
+	From        string       `json:"from" jsonschema:"the state it leaves"`
+	To          string       `json:"to" jsonschema:"the state it enters"`
+	Event       string       `json:"event" jsonschema:"the domain event that fires it"`
+	Command     string       `json:"command" jsonschema:"the verb that asks for it (cancel), naming its generated operation; empty when it has none"`
+	Guard       string       `json:"guard" jsonschema:"a CEL condition that must hold, if any"`
+	Effects     []EffectView `json:"effects" jsonschema:"the fields it sets as it fires, each from a CEL expression evaluated on the object before it, by field"`
+	Actions     []string     `json:"actions" jsonschema:"what the system does as it fires"`
+	Description string       `json:"description" jsonschema:"what it means"`
+	URI         string       `json:"uri" jsonschema:"its meta URI"`
 }
 
 // MachineShowOut describes a machine.
@@ -79,7 +81,7 @@ func machineShow(p *model.Project, el element) MachineShowOut {
 	}
 	for _, t := range m.Transitions {
 		out.Transitions = append(out.Transitions, TransitionView{Transition: t.Key(), From: t.From, To: t.To, Event: t.Event, Command: t.Command,
-			Guard: t.Guard, Actions: nonNilStrings(t.Actions), Description: t.Description, URI: model.TransitionURI(p, el.ctx, el.obj, m, t)})
+			Guard: t.Guard, Effects: effectViews(t), Actions: nonNilStrings(t.Actions), Description: t.Description, URI: model.TransitionURI(p, el.ctx, el.obj, m, t)})
 	}
 	return out
 }
@@ -422,6 +424,7 @@ type MachineTransitionAddIn struct {
 	Event       string   `json:"event" flag:"event" jsonschema:"the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event"`
 	Command     string   `json:"command,omitempty" flag:"command" jsonschema:"the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's"`
 	Guard       string   `json:"guard,omitempty" flag:"guard" jsonschema:"a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"`
+	Effect      []string `json:"effect,omitempty" flag:"effect" jsonschema:"a field it sets as it fires: FIELD=EXPR, a CEL expression over the guard's variables evaluated on the object before the transition (repeat the flag for more): attempts=attempts + 1"`
 	Action      []string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires (repeat the flag for more)"`
 	Description string   `json:"description,omitempty" flag:"description" jsonschema:"what it means"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the machine already has this transition (same states and event)"`
@@ -435,6 +438,10 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 			Summary: "Add a transition between two states, fired by an event (created when new), with an optional guard"},
 		Run: func(ctx context.Context, d Deps, in MachineTransitionAddIn) (Result[EditOut], error) {
 			if err := exprTooLarge("a guard", in.Guard); err != nil {
+				return Result[EditOut]{}, err
+			}
+			effects, err := parseEffects(in.Effect)
+			if err != nil {
 				return Result[EditOut]{}, err
 			}
 			ev := strings.TrimSpace(in.Event)
@@ -461,6 +468,9 @@ func MachineTransitionAdd() Op[MachineTransitionAddIn, EditOut] {
 						return nil
 					}
 					return exists(el.label(), "domainforge machine show "+quote(machineRef(el.ctx, el.obj, el.mach)))
+				}
+				if err := applyEffects(el.obj, t, effects, false); err != nil {
+					return err
 				}
 				el.tr = t
 				el.mach.Transitions = append(el.mach.Transitions, t)
@@ -588,31 +598,26 @@ func CheckEventName(ev, home string, contextExists func(string) bool, kindOf fun
 
 // MachineTransitionEditIn changes a transition.
 type MachineTransitionEditIn struct {
-	Transition  string    `json:"transition" arg:"transition" jsonschema:"the transition: Ordering.Order#lifecycle/Placed:PaymentReceived:Paid (or Placed:Paid when unique)"`
-	Event       *string   `json:"event,omitempty" flag:"event" jsonschema:"the event that fires it (created when it does not exist yet)"`
-	Command     *string   `json:"command,omitempty" flag:"command" jsonschema:"the verb that asks for it (cancel), naming its generated operation; empty clears"`
-	Guard       *string   `json:"guard,omitempty" flag:"guard" jsonschema:"a CEL condition that must hold; empty clears"`
-	Action      *[]string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires (repeat; replaces the list; empty clears)"`
-	Description *string   `json:"description,omitempty" flag:"description" jsonschema:"what it means; empty clears"`
-	DryRun      bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	Transition   string    `json:"transition" arg:"transition" jsonschema:"the transition: Ordering.Order#lifecycle/Placed:PaymentReceived:Paid (or Placed:Paid when unique)"`
+	Event        *string   `json:"event,omitempty" flag:"event" jsonschema:"the event that fires it (created when it does not exist yet)"`
+	Command      *string   `json:"command,omitempty" flag:"command" jsonschema:"the verb that asks for it (cancel), naming its generated operation; empty clears"`
+	Guard        *string   `json:"guard,omitempty" flag:"guard" jsonschema:"a CEL condition that must hold; empty clears"`
+	Effect       []string  `json:"effect,omitempty" flag:"effect" jsonschema:"set a field as it fires: FIELD=EXPR (repeat the flag for more; FIELD= removes that effect)"`
+	EffectsClear bool      `json:"effects_clear,omitempty" flag:"effects-clear" jsonschema:"remove every effect first (with --effect: replace them)"`
+	Action       *[]string `json:"action,omitempty" flag:"action" jsonschema:"what the system does as it fires (repeat; replaces the list; empty clears)"`
+	Description  *string   `json:"description,omitempty" flag:"description" jsonschema:"what it means; empty clears"`
+	DryRun       bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
 // MachineTransitionEdit changes a transition's event, guard, actions or
 // description.
 func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 	return Op[MachineTransitionEditIn, EditOut]{
-		Meta: Meta{Name: "machine.transition.edit", Path: []string{"machine", "transition", "edit"}, Summary: "Change a transition's event, command, guard, actions or description"},
+		Meta: Meta{Name: "machine.transition.edit", Path: []string{"machine", "transition", "edit"}, Summary: "Change a transition's event, command, guard, effects, actions or description"},
 		Run: func(ctx context.Context, d Deps, in MachineTransitionEditIn) (Result[EditOut], error) {
-			if in.Event == nil && in.Command == nil && in.Guard == nil && in.Action == nil && in.Description == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of event, command, guard, action, description", "")
-			}
-			if in.Event != nil && strings.TrimSpace(*in.Event) == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "a transition needs the event that fires it", "")
-			}
-			if in.Guard != nil {
-				if err := exprTooLarge("a guard", *in.Guard); err != nil {
-					return Result[EditOut]{}, err
-				}
+			effects, err := checkTransitionEdit(in)
+			if err != nil {
+				return Result[EditOut]{}, err
 			}
 			var el element
 			var also []ElementRef
@@ -633,6 +638,11 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 				}
 				setPtr(&el.tr.Command, in.Command)
 				setPtr(&el.tr.Guard, in.Guard)
+				if len(effects) > 0 || in.EffectsClear {
+					if err := applyEffects(el.obj, el.tr, effects, in.EffectsClear); err != nil {
+						return err
+					}
+				}
 				if in.Action != nil {
 					el.tr.Actions = cleanList(*in.Action)
 				}
@@ -646,6 +656,23 @@ func MachineTransitionEdit() Op[MachineTransitionEditIn, EditOut] {
 				[]string{"domainforge machine analyze " + quote(machineRef(el.ctx, el.obj, el.mach))}), nil
 		},
 	}
+}
+
+// checkTransitionEdit refuses an edit that changes nothing, clears the
+// event, or has a guard or effect over the limits, before anything loads.
+func checkTransitionEdit(in MachineTransitionEditIn) ([]effectArg, error) {
+	if in.Event == nil && in.Command == nil && in.Guard == nil && in.Effect == nil && !in.EffectsClear && in.Action == nil && in.Description == nil {
+		return nil, usage(CodeNothingToChange, "give at least one of event, command, guard, effect, effects_clear, action, description", "")
+	}
+	if in.Event != nil && strings.TrimSpace(*in.Event) == "" {
+		return nil, usage(CodeBadValue, "a transition needs the event that fires it", "")
+	}
+	if in.Guard != nil {
+		if err := exprTooLarge("a guard", *in.Guard); err != nil {
+			return nil, err
+		}
+	}
+	return parseEffects(in.Effect)
 }
 
 // MachineAnalyzeOut is a machine's analysis; the findings are the problems.
@@ -717,6 +744,10 @@ type MachineSimulateIn struct {
 	InterruptPayload string `json:"interrupt_payload,omitempty" flag:"interrupt-payload" jsonschema:"the payload of the interruption's event, as JSON or YAML"`
 }
 
+// CodeSimRuleFailed is a rule that does not hold on the simulated object
+// after a transition fired (info: a report, not a stop).
+const CodeSimRuleFailed = "machine.rule_failed"
+
 // MachineSimulate steps a machine through a sequence of events.
 func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 	return Op[MachineSimulateIn, model.SimOutput]{
@@ -769,12 +800,7 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 				return Result[model.SimOutput]{}, usage(CodeBadValue, err.Error(), "domainforge machine show "+quote(el.name()))
 			}
 			probs := unknownKeyWarnings(sc, model.ExprType{Kind: model.ExprObject, Object: el.ctx.Name + "." + el.obj.Name}, sim.Object, "object")
-			for _, s := range out.Steps {
-				if s.Outcome != model.SimFired {
-					probs = append(probs, contract.Problem{Code: "machine.event_" + s.Outcome, Severity: contract.SeverityInfo,
-						Message: fmt.Sprintf("%s in %s: %s", s.Event, s.From, s.Note), Location: model.ObjectFile(el.ctx, el.obj)})
-				}
-			}
+			probs = append(probs, simProblems(el, out)...)
 			next := []string{"domainforge machine show " + quote(el.name())}
 			if len(out.Steps) == 0 {
 				next = []string{"domainforge machine simulate " + quote(el.name()) + " --event <Event>"}
@@ -782,6 +808,52 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			return Result[model.SimOutput]{Data: out, Problems: probs, Next: next}, nil
 		},
 	}
+}
+
+// simProblems are a simulation's info problems: each event that fired
+// nothing, and each rule that fails after a transition fired.
+func simProblems(el element, out model.SimOutput) []contract.Problem {
+	var probs []contract.Problem
+	reported := map[string]bool{} // rules already reported failing
+	at := model.ObjectFile(el.ctx, el.obj)
+	steps := out.Steps
+	if out.Interruption != nil && out.Interruption.Step != nil {
+		steps = append(slices.Clone(steps), *out.Interruption.Step)
+	}
+	for i, s := range steps {
+		if s.Outcome != model.SimFired && i < len(out.Steps) {
+			probs = append(probs, contract.Problem{Code: "machine.event_" + s.Outcome, Severity: contract.SeverityInfo,
+				Message: fmt.Sprintf("%s in %s: %s", s.Event, s.From, s.Note), Location: at})
+		}
+		for _, rr := range s.Rules {
+			if reported[rr.Rule] {
+				continue // the steps list every time; a problem says it once
+			}
+			reported[rr.Rule] = true
+			why := "does not hold"
+			if rr.Result == model.ResultError {
+				why = "cannot be evaluated: " + rr.Error
+			}
+			probs = append(probs, contract.Problem{Code: CodeSimRuleFailed, Severity: contract.SeverityInfo,
+				Message: fmt.Sprintf("after %s (%s), and maybe later: rule %s %s", s.Event, s.Fired, rr.Rule, why), Location: at})
+		}
+	}
+	return probs
+}
+
+// startWith puts an instance's with: values under the simulated object's.
+func startWith(inst *model.Instance, sim *model.SimInput) {
+	if len(inst.With) == 0 {
+		return
+	}
+	obj := map[string]any{}
+	for k, v := range inst.With {
+		obj[k] = model.ClonePayload(v)
+	}
+	for k, v := range sim.Object {
+		obj[k] = v
+	}
+	sim.Object = obj
 }
 
 // simInFlow sets where a simulation in a flow starts (the instance's start
@@ -811,6 +883,7 @@ func simInFlow(p *model.Project, el element, in MachineSimulateIn, sim *model.Si
 		if st := model.InstanceStart(el.obj, el.mach, inst); st != "" && sim.From == "" {
 			sim.From = st
 		}
+		startWith(inst, sim)
 	}
 	if ref := in.Interrupt; strings.TrimSpace(ref) != "" {
 		i := model.InterruptionIndex(f.Interruptions, ref)

@@ -422,7 +422,10 @@ func (m *Model) domainCommands() []palCmd {
 		out = append(out, m.rulesCommands()...)
 	}
 	if lifecycle || rules {
-		add("Edit object "+ref, "e", cli("object.edit", core.ObjectEditIn{Object: ref, Description: strPtr("<text>")}))
+		if !m.onTransitionRow() {
+			// On a transition row e edits its effects (lifecycleCommands).
+			add("Edit object "+ref, "e", cli("object.edit", core.ObjectEditIn{Object: ref, Description: strPtr("<text>")}))
+		}
 		add("Rename object "+ref, "r", cli("rename", core.RenameIn{Ref: ref, NewName: "<new>"}))
 	} else if fields {
 		f := m.fieldRef()
@@ -516,6 +519,7 @@ func (m *Model) lifecycleCommands() []palCmd {
 		add("Delete state "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "state", Yes: true}))
 		add("Copy "+ref, "y", "")
 	case lcTransition:
+		add("Edit the effects of "+ref, "e", cli("machine.transition.edit", core.MachineTransitionEditIn{Transition: ref, Effect: []string{"<field>=<CEL>"}}))
 		add("Delete transition "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "transition", Yes: true}))
 		add("Copy "+ref, "y", "")
 	}
@@ -585,6 +589,7 @@ func (m *Model) flowsCommands() []palCmd {
 	}
 	if list == fTransitions && tr != nil {
 		add("Edit the guard of "+t.trRef(tr), "c", cli("machine.transition.edit", core.MachineTransitionEditIn{Transition: t.trRef(tr), Guard: strPtr("<CEL>")}))
+		add("Edit the effects of "+t.trRef(tr), "e", cli("machine.transition.edit", core.MachineTransitionEditIn{Transition: t.trRef(tr), Effect: []string{"<field>=<CEL>"}}))
 	}
 	switch {
 	case list == fStates && s != nil:

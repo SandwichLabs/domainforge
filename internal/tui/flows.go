@@ -411,7 +411,7 @@ func (m *Model) flowsKey(k tea.KeyPressMsg) tea.Cmd {
 		if fw.flowShown {
 			return m.editStep()
 		}
-		return m.say("c edits a transition's guard; r renames a state; E opens the file (Source tab)")
+		return m.fwEffects()
 	case "F":
 		return m.addFailure()
 	case "E":
@@ -548,6 +548,16 @@ func (m *Model) fwGuard() tea.Cmd {
 		return m.say("Select a transition ([3]): c edits its guard")
 	}
 	return m.guardForm(t, tr, "flows", m.fwSelect())
+}
+
+// fwEffects is e: the effects editor of the focused transition.
+func (m *Model) fwEffects() tea.Cmd {
+	t, ok := m.fwTarget()
+	tr := m.fwTransition()
+	if !ok || tr == nil || m.fwList() != fTransitions {
+		return m.say("Select a transition ([3]): e edits its effects, c its guard; r renames a state; E opens the file (Source tab)")
+	}
+	return m.effectsForm(t, tr, "flows", m.fwSelect())
 }
 
 // fwMark is I and T on the focused state.

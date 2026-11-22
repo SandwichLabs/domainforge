@@ -1389,6 +1389,7 @@ func argsMachineTransitionAdd(in core.MachineTransitionAddIn) []string {
 	b.str("event", in.Event)
 	b.str("command", in.Command)
 	b.str("guard", in.Guard)
+	b.list("effect", in.Effect, false)
 	b.list("action", in.Action, false)
 	b.str("description", in.Description)
 	b.boolean("if-not-exists", in.IfNotExists)
@@ -1409,6 +1410,8 @@ func argsMachineTransitionEdit(in core.MachineTransitionEditIn) []string {
 	if in.Guard != nil {
 		b.flag("guard", *in.Guard)
 	}
+	b.list("effect", in.Effect, false)
+	b.boolean("effects-clear", in.EffectsClear)
 	if in.Action != nil {
 		b.setList("action", *in.Action, false)
 	}
@@ -1532,6 +1535,7 @@ func argsFlowInstanceAdd(in core.FlowInstanceAddIn) []string {
 	b.arg(in.Name)
 	b.str("aggregate", in.Aggregate)
 	b.str("start", in.Start)
+	b.list("with", in.With, false)
 	b.boolean("if-not-exists", in.IfNotExists)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
@@ -1548,6 +1552,8 @@ func argsFlowInstanceEdit(in core.FlowInstanceEditIn) []string {
 	if in.Start != nil {
 		b.flag("start", *in.Start)
 	}
+	b.list("with", in.With, false)
+	b.boolean("with-clear", in.WithClear)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
@@ -1692,6 +1698,7 @@ func argsRuleCheck(in core.RuleCheckIn) []string {
 	b.str("object", in.Object)
 	b.str("expr", in.Expr)
 	b.str("event", in.Event)
+	b.str("field", in.Field)
 	b.boolean("new-event", in.NewEvent)
 	return b.done()
 }

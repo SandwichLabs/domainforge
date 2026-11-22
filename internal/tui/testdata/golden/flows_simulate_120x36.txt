@@ -11,11 +11,11 @@
 │    Shipped                             ││      Placed:PaymentReceived:Paid  λ event.amount == total  fail            │
 │  ◉ Delivered                  terminal ││      no guard passed                                                       │
 │  ◉ Cancelled                  terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled                                  │
-│  ◉ Refunded                   terminal ││      Cancelled is terminal                                                 │
+│  ◉ Refunded                   terminal ││      ⚠ rule R-001 cannot be evaluated: evaluating it failed: the payload … │
+│                                        ││      ⚠ rule R-002 cannot be evaluated: evaluating it failed: the payload … │
+│                                        ││      Cancelled is terminal                                                 │
 │                                        ││                                                                            │
 │                                        ││ enter next event · backspace takes one back · E object payload · x restar… │
-│                                        ││                                                                            │
-│                                        ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [3] Transitions · Order ───────── 2/7 ╮│                                                                            │
 │    Draft → Placed ↯ OrderP… λ 1 action ││                                                                            │

@@ -1,0 +1,42 @@
+{
+  "ok": true,
+  "data": {
+    "machine": "Ordering.Order#lifecycle",
+    "start": "Paid",
+    "steps": [
+      {
+        "event": "OrderShipped",
+        "from": "Paid",
+        "to": "Paid",
+        "outcome": "blocked",
+        "candidates": [
+          {
+            "transition": "Paid:OrderShipped:Shipped",
+            "to": "Shipped",
+            "guard": "",
+            "result": "error",
+            "error": "the effect on placedAt: evaluating it failed: the payload does not set a value it reads (CEL: no such attribute(s): placedAt)"
+          }
+        ],
+        "note": "an effect of Paid:OrderShipped:Shipped could not be evaluated, so no later transition was tried"
+      }
+    ],
+    "final": "Paid",
+    "object": {
+      "status": "paid"
+    },
+    "terminal": false,
+    "completed": false
+  },
+  "problems": [
+    {
+      "code": "machine.event_blocked",
+      "severity": "info",
+      "message": "OrderShipped in Paid: an effect of Paid:OrderShipped:Shipped could not be evaluated, so no later transition was tried",
+      "location": "contexts/ordering/objects/order.yaml"
+    }
+  ],
+  "next": [
+    "domainforge machine show 'Ordering.Order#lifecycle'"
+  ]
+}

@@ -294,19 +294,45 @@ export function simOf(host) {
           ul.append(h("li", { role: "presentation", class: "cand mono small" }, cell(c.transition, "dim"), "  ", c.guard ? cell("λ " + c.guard, "", 200) : h("span", { class: "dim" }, "no guard"), "  ", res,
             c.result === "error" && c.error ? h("div", { class: "err-t" }, oneLine(c.error, 1000)) : null));
         }
+        // What the fired transition's effects changed, then the object's
+        // rules that fail on it now (a report, not a stop).
+        for (const c of step.changes || []) {
+          ul.append(h("li", { role: "presentation", class: "cand change mono small" }, h("span", { class: "dim" }, "set "), cell(c.path, "strong", 120), h("span", { class: "dim" }, ": "),
+            c.before === null || c.before === undefined ? h("span", { class: "dim" }, "(absent)") : cell(valueText(c.before), "", 200), h("span", { class: "dim" }, " → "), cell(valueText(c.after), "", 200)));
+        }
+        for (const rr of step.rules || []) {
+          ul.append(h("li", { role: "presentation", class: "cand rule-failed mono small" }, h("span", { class: "warn-t", "aria-label": rr.result }, "⚠ "), cell(rr.rule, "strong", 80), " ", h("span", { class: "err-t" }, rr.result === "error" ? "cannot be evaluated" : "fails"),
+            rr.message ? [h("span", { class: "dim" }, ": "), cell(rr.message, "", 300)] : null, rr.result === "error" && rr.error ? h("div", { class: "err-t" }, oneLine(rr.error, 1000)) : null));
+        }
         if (step.note) ul.append(h("li", { role: "presentation", class: "cand dim small" }, oneLine(step.note, 600)));
       }
     });
     out.push(ul);
+    // The object at the end (the status field and what effects set), when
+    // it is the result of every event shown.
+    if (sim.out && sim.out.object && typeof sim.out.object === "object" && sim.out.steps.length === sim.events.length) {
+      out.push(h("p", { class: "mono small", id: "fw-sim-object" }, h("span", { class: "dim" }, "object now "), cell(valueText(sim.out.object), "", 400)));
+    }
     out.push(h("p", { class: "muted small" }, "n enter next event · backspace takes one back · E object payload · x restarts from the focused state"));
     return out;
   }
   const didFire = (step) => step.outcome === "fired";
+  // valueText is a payload value as one line of JSON (core writes them as
+  // payloads are: a timestamp as RFC 3339, a duration as 1h30m).
+  const valueText = (v) => {
+    try {
+      return JSON.stringify(v) ?? String(v);
+    } catch {
+      return String(v);
+    }
+  };
 
   function state() {
     if (!sim) return null;
     return { ref: sim.ref, from: sim.from, now: now(), events: sim.events.map((e) => e.name), payloads: sim.events.map((e) => e.payload), object: sim.object, draft: sim.draft, evDraft: sim.evDraft ? sim.evDraft.payload : "", busy: sim.busy,
-      outcomes: sim.out ? sim.out.steps.map((s) => s.outcome) : [], final: sim.out ? sim.out.final : "", err: sim.err.map((p) => p.message), argv: argv() };
+      outcomes: sim.out ? sim.out.steps.map((s) => s.outcome) : [], final: sim.out ? sim.out.final : "",
+      changes: sim.out ? sim.out.steps.map((s) => (s.changes || []).map((c) => c.path + ": " + (c.before === null || c.before === undefined ? "(absent)" : valueText(c.before)) + " → " + valueText(c.after))) : [],
+      rules: sim.out ? sim.out.steps.map((s) => (s.rules || []).map((r) => r.rule + " " + r.result)) : [], err: sim.err.map((p) => p.message), argv: argv() };
   }
   const startCli = () => {
     const e = host.machine();

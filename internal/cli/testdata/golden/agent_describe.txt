@@ -65,7 +65,7 @@ machine edit             -                 Change a state machine's status field
 machine state add        -                 Add a state to a state machine
 machine state edit       -                 Mark a state initial or terminal, or change its description
 machine transition add   -                 Add a transition between two states, fired by an event (created when new), with an optional guard
-machine transition edit  -                 Change a transition's event, command, guard, actions or description
+machine transition edit  -                 Change a transition's event, command, guard, effects, actions or description
 machine analyze          -                 Analyse a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards
 machine simulate         machine_simulate  Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail
 flow add                 -                 Add a flow (a use case of ordered steps) to a context
@@ -76,7 +76,7 @@ flow step edit           -                 Change a flow step's actor, aggregate
 flow failure add         -                 Add a failure path to a flow step: what goes wrong, the event raised and the compensation
 flow failure rm          -                 Remove a failure path from a flow step
 flow instance add        -                 Declare an instance a flow drives: an object and the state it starts in (two instances of one object are two)
-flow instance edit       -                 Change a flow instance's object or the state it starts in
+flow instance edit       -                 Change a flow instance's object, the state it starts in or the field values it starts with
 flow instance rm         -                 Remove an instance from a flow (the steps that name it are left and reported)
 flow interruption add    -                 Add an interruption to a flow: what may happen at any step, and the event delivered to every instance
 flow interruption rm     -                 Remove an interruption from a flow

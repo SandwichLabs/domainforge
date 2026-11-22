@@ -3,6 +3,8 @@
 package tui
 
 import (
+	"bytes"
+	"encoding/json"
 	"fmt"
 	"slices"
 	"strconv"
@@ -210,6 +212,9 @@ func (r flowRows) transitions() []string {
 		if deref(t.Guard) != "" {
 			right = st.on(st.accent, cur).Render(g.guard)
 		}
+		if n := len(t.Effects); n > 0 {
+			right += st.on(st.muted, cur).Render(" " + plainCount(n, "effect"))
+		}
 		if n := len(t.Actions); n > 0 {
 			right += st.on(st.muted, cur).Render(" " + strconv.Itoa(n) + " action" + plural(n))
 		}
@@ -305,7 +310,7 @@ func (m *Model) fwMain(w, h int) []string {
 	focused := fw.focus == focusMain
 	if m.form != nil && !m.form.row {
 		var lines []string
-		for _, l := range m.form.render(st, g, iw-2) {
+		for _, l := range m.form.renderIn(st, g, iw-2, ih) {
 			lines = append(lines, " "+l)
 		}
 		return panel{lines: lines, focused: true}.render(st, g, w, h)
@@ -400,10 +405,12 @@ func (m *Model) fwTabRow(iw int) string {
 	return fitStyled(row, iw-1, g.ellipsis)
 }
 
-// fwStrip is the bottom strip: the focused state's or transition's
-// problems (the first first), then the last command's.
+// fwStrip is the bottom strip: the focused transition's effects, then the
+// focused state's or transition's problems (the first first), then the
+// last command's.
 func (m *Model) fwStrip(iw int) []string {
 	var ps []contract.Problem
+	var lead []string
 	if e := m.fwMachine(); e != nil && !m.fw.flowShown {
 		switch m.fwList() {
 		case fStates:
@@ -413,6 +420,10 @@ func (m *Model) fwStrip(iw int) []string {
 		case fTransitions:
 			if t := m.fwTransition(); t != nil {
 				ps = append(ps, m.elemProblems(t.Meta)...)
+				if len(t.Effects) > 0 {
+					// What the transition sets as it fires (e edits it).
+					lead = append(lead, fitStyled(" "+m.effectsSpan(t, false), iw, m.g.ellipsis))
+				}
 			}
 		}
 	}
@@ -426,7 +437,7 @@ func (m *Model) fwStrip(iw int) []string {
 			ps = append(ps, m.flowElemProblems(*f, nil)...)
 		}
 	}
-	return m.problemStrip(append(ps, m.opProbs...), iw)
+	return append(lead, m.problemStrip(append(ps, m.opProbs...), iw)...)
 }
 
 // problemStrip is a main pane's bottom strip: the first two of ps (no
@@ -878,6 +889,27 @@ func (m *Model) simStepRows(i int, ev simEv, step *model.SimStep, cur bool, iw i
 			}
 		}
 	}
+	// What the fired transition's effects changed, then the rules that do
+	// not hold on the object now (a report: the step still fired).
+	for _, c := range step.Changes {
+		line := st.muted.Render("set ") + st.text.Render(oneLine(c.Path)) + st.muted.Render(": ") +
+			st.text.Render(simValue(c.Before, g.ellipsis)) + st.muted.Render(" "+g.arrow+" ") + st.text.Render(simValue(c.After, g.ellipsis))
+		rows = append(rows, "      "+fitStyled(line, max(iw-7, 8), g.ellipsis))
+	}
+	for _, r := range step.Rules {
+		// One line each, cut to the pane: a rule that fails is an error
+		// mark, one that cannot be evaluated (the sample payload lacks
+		// what it reads, say) a warning.
+		mark, style, verb, why := g.errG, st.er, "fails", r.Message
+		if r.Result == "error" {
+			mark, style, verb, why = g.warn, st.warning, "cannot be evaluated", r.Error
+		}
+		line := mark + " rule " + oneLine(r.Rule) + " " + verb
+		if why != "" {
+			line += ": " + oneLine(why)
+		}
+		rows = append(rows, "      "+style.Render(fitStyled(line, max(iw-7, 8), g.ellipsis)))
+	}
 	if step.Note != "" {
 		for _, l := range wrap(oneLine(step.Note), max(iw-7, 8)) {
 			rows = append(rows, "      "+st.muted.Render(l))
@@ -885,6 +917,30 @@ func (m *Model) simStepRows(i int, ev simEv, step *model.SimStep, cur bool, iw i
 	}
 	return rows
 }
+
+// simValue is a value of a simulated object as compact JSON, as payloads
+// are written; absent (nil) says so.
+func simValue(v any, ell string) string {
+	if v == nil {
+		return "(absent)"
+	}
+	var b bytes.Buffer
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return oneLine(fmt.Sprint(v))
+	}
+	out := strings.TrimSpace(b.String())
+	if r := []rune(out); len(r) > maxSimValue {
+		// Drawn on one line and cut to the pane anyway: a large list is
+		// never escaped whole each frame.
+		out = string(r[:maxSimValue]) + ell
+	}
+	return oneLine(out)
+}
+
+// maxSimValue is how many characters of a value the simulator draws.
+const maxSimValue = 400
 
 // analysisView draws machine analyze's findings; enter goes to the state
 // or transition.
@@ -1297,7 +1353,7 @@ func (m *Model) flowsHints() []hint {
 			return []hint{{key: "j/k", label: "scroll"}, {key: "E", label: "$EDITOR", write: true}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		}
 		if m.fwList() == fTransitions {
-			return []hint{{key: "j/k", label: "state"}, {key: "c", label: "edit guard", write: true}, {key: "d", label: "delete transition", write: true}, {key: "o", label: "in Domain"}, {key: g2(m.g, "←→", "left/right"), label: "scroll"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
+			return []hint{{key: "j/k", label: "state"}, {key: "c", label: "edit guard", write: true}, {key: "e", label: "effects", write: true}, {key: "d", label: "delete transition", write: true}, {key: "o", label: "in Domain"}, {key: g2(m.g, "←→", "left/right"), label: "scroll"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 		}
 		return []hint{{key: "j/k", label: "state"}, {key: "a", label: "add from state", write: true}, {key: "x", label: "simulate"}, {key: "I/T", label: "initial/terminal", write: true}, {key: "r", label: "rename", write: true}, {key: "d", label: "delete state", write: true}, {key: "o", label: "in Domain"}, {key: g2(m.g, "←→", "left/right"), label: "scroll"}, {key: "[ ]", label: "tabs"}, {key: "esc", label: "back"}}
 	}
@@ -1306,7 +1362,7 @@ func (m *Model) flowsHints() []hint {
 	case fStates:
 		h = []hint{{key: "n", label: "new state", write: true}, {key: "a", label: "add transition", write: true}, {key: "x", label: "simulate"}, {key: "I/T", label: "initial/terminal", write: true}, {key: "r", label: "rename", write: true}, {key: "d", label: "delete", write: true}, {key: "enter", label: "diagram"}, {key: "o", label: "in Domain"}}
 	case fTransitions:
-		h = []hint{{key: "n", label: "new transition", write: true}, {key: "c", label: "edit guard", write: true}, {key: "d", label: "delete", write: true}, {key: "enter", label: "diagram"}, {key: "o", label: "in Domain"}}
+		h = []hint{{key: "n", label: "new transition", write: true}, {key: "c", label: "edit guard", write: true}, {key: "e", label: "effects", write: true}, {key: "d", label: "delete", write: true}, {key: "enter", label: "diagram"}, {key: "o", label: "in Domain"}}
 	case fFlows:
 		h = []hint{{key: "enter", label: "steps"}, {key: "n", label: "add step", write: true}, {key: "d", label: "delete flow", write: true}}
 	default:
@@ -1331,6 +1387,7 @@ func (m *Model) flowsHelp() []string {
 		{"n", "new state ([1], [2]) or transition ([3]); in a flow, a new step"},
 		{"a", "add a transition from the focused state (From → To on Event if guard)"},
 		{"c", "edit the focused transition's guard ([3]), type-checked as you type"},
+		{"e", "edit the focused transition's effects ([3]): field = expression, each checked"},
 		{"x", "simulate from the focused state: pick events, see the guards (writes nothing)"},
 		{"I / T", "mark the focused state initial / terminal"},
 		{"r", "rename the focused state (transitions follow), or a flow's step"},

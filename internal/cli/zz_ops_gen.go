@@ -1235,6 +1235,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Event, "event", "", "the domain event that fires it: an event object of the machine's context (created, kind event, when it does not exist yet) or Context.Event")
 		cmd.Flags().StringVar(&in.Command, "command", "", "the verb that asks for it (cancel, pay): it names the generated action operation (POST /orders/{id}/cancel); default the event's name less the object's")
 		cmd.Flags().StringVar(&in.Guard, "guard", "", "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total")
+		cmd.Flags().StringArrayVar(&in.Effect, "effect", nil, "a field it sets as it fires: FIELD=EXPR, a CEL expression over the guard's variables evaluated on the object before the transition (repeat the flag for more): attempts=attempts + 1")
 		cmd.Flags().StringArrayVar(&in.Action, "action", nil, "what the system does as it fires (repeat the flag for more)")
 		cmd.Flags().StringVar(&in.Description, "description", "", "what it means")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the machine already has this transition (same states and event)")
@@ -1250,7 +1251,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagDescription string
 		cmd := &cobra.Command{
 			Use:         "edit <transition>",
-			Short:       "Change a transition's event, command, guard, actions or description",
+			Short:       "Change a transition's event, command, guard, effects, actions or description",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "machine.transition.edit", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1276,6 +1277,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&flagEvent, "event", "", "the event that fires it (created when it does not exist yet)")
 		cmd.Flags().StringVar(&flagCommand, "command", "", "the verb that asks for it (cancel), naming its generated operation; empty clears")
 		cmd.Flags().StringVar(&flagGuard, "guard", "", "a CEL condition that must hold; empty clears")
+		cmd.Flags().StringArrayVar(&in.Effect, "effect", nil, "set a field as it fires: FIELD=EXPR (repeat the flag for more; FIELD= removes that effect)")
+		cmd.Flags().BoolVar(&in.EffectsClear, "effects-clear", false, "remove every effect first (with --effect: replace them)")
 		cmd.Flags().StringArrayVar(&flagAction, "action", nil, "what the system does as it fires (repeat; replaces the list; empty clears)")
 		cmd.Flags().StringVar(&flagDescription, "description", "", "what it means; empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
@@ -1475,6 +1478,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&in.Aggregate, "aggregate", "", "the object it is an instance of: an aggregate of the flow's context, or Context.Name")
 		cmd.Flags().StringVar(&in.Start, "start", "", "the state its machine starts in (Machine/State when the object has several machines); default: the initial state")
+		cmd.Flags().StringArrayVar(&in.With, "with", nil, "a field value it starts with: FIELD=VALUE, VALUE a YAML or JSON value (repeat the flag for more): conflicts=0")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has an instance with this name")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "flow", "instance").AddCommand(cmd)
@@ -1485,7 +1489,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagStart string
 		cmd := &cobra.Command{
 			Use:         "edit <flow> <name>",
-			Short:       "Change a flow instance's object or the state it starts in",
+			Short:       "Change a flow instance's object, the state it starts in or the field values it starts with",
 			Args:        usageArgs(cobra.ExactArgs(2)),
 			Annotations: map[string]string{"operation": "flow.instance.edit", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1502,6 +1506,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object it is an instance of")
 		cmd.Flags().StringVar(&flagStart, "start", "", "the state its machine starts in; empty: the initial state")
+		cmd.Flags().StringArrayVar(&in.With, "with", nil, "a field value it starts with: FIELD=VALUE (repeat the flag for more; FIELD= removes it)")
+		cmd.Flags().BoolVar(&in.WithClear, "with-clear", false, "remove every with value first (with --with: replace them)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "flow", "instance").AddCommand(cmd)
 	}
@@ -1744,6 +1750,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Object, "object", "", "the object whose fields the expression reads (and self): Context.Object")
 		cmd.Flags().StringVar(&in.Expr, "expr", "", "the CEL expression to type-check as a condition: total.amount > 0")
 		cmd.Flags().StringVar(&in.Event, "event", "", "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)")
+		cmd.Flags().StringVar(&in.Field, "field", "", "for an effect: the field of the object it sets; the expression is checked as a value that field can take (with event, as the transition's effect)")
 		cmd.Flags().BoolVar(&in.NewEvent, "new-event", false, "for a guard of a transition not added yet: an event that names nothing is read as the event object machine transition add would create, with no fields (so its fields do not type-check, as validate will say after the add)")
 		group(root, "rule").AddCommand(cmd)
 	}

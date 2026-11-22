@@ -1,6 +1,7 @@
 package cli
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 
@@ -54,11 +55,27 @@ func renderSimulation(w io.Writer, d model.SimOutput) error {
 		_, _ = fmt.Fprintln(w, head)
 		for _, c := range s.Candidates {
 			if c.Guard == "" {
+				if c.Error != "" { // an effect that errs
+					_, _ = fmt.Fprintf(w, "      effects of %s: %s: %s\n", printable(c.Transition), c.Result, printable(c.Error))
+				}
 				continue
 			}
 			line := fmt.Sprintf("      guard of %s: %s: %s", printable(c.Transition), printable(c.Guard), c.Result)
 			if c.Error != "" {
 				line += ": " + printable(c.Error)
+			}
+			_, _ = fmt.Fprintln(w, line)
+		}
+		for _, ch := range s.Changes {
+			_, _ = fmt.Fprintf(w, "      set %s: %s → %s\n", printable(ch.Path), simValue(ch.Before), simValue(ch.After))
+		}
+		for _, rr := range s.Rules {
+			line := fmt.Sprintf("      rule %s %ss", printable(rr.Rule), rr.Result)
+			if rr.Result == model.ResultError {
+				line = fmt.Sprintf("      rule %s cannot be evaluated: %s", printable(rr.Rule), printable(rr.Error))
+			}
+			if rr.Message != "" {
+				line += " (" + printable(rr.Message) + ")"
 			}
 			_, _ = fmt.Fprintln(w, line)
 		}
@@ -72,6 +89,18 @@ func renderSimulation(w io.Writer, d model.SimOutput) error {
 	}
 	_, err := fmt.Fprintln(w, end+".")
 	return err
+}
+
+// simValue is a simulated value on one line: JSON, absent as "(absent)".
+func simValue(v any) string {
+	if v == nil {
+		return "(absent)"
+	}
+	b, err := json.Marshal(v)
+	if err != nil {
+		return printable(fmt.Sprint(v))
+	}
+	return printable(string(b))
 }
 
 func renderRuleTest(w io.Writer, d core.RuleTestOut) error {

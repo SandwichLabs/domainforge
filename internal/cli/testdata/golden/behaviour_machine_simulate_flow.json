@@ -5,6 +5,9 @@
     "start": "Placed",
     "steps": [],
     "final": "Cancelled",
+    "object": {
+      "status": "cancelled"
+    },
     "terminal": true,
     "completed": true,
     "interruption": {
@@ -24,12 +27,39 @@
             "result": "pass"
           }
         ],
+        "rules": [
+          {
+            "rule": "R-001",
+            "result": "error",
+            "message": "The order total equals the sum of its lines.",
+            "error": "evaluating it failed: the payload does not set a value it reads (CEL: no such attribute(s): total)"
+          },
+          {
+            "rule": "R-002",
+            "result": "error",
+            "message": "Every line is priced in the order's currency.",
+            "error": "evaluating it failed: the payload does not set a value it reads (CEL: no such attribute(s): lines)"
+          }
+        ],
         "note": "Cancelled is terminal"
       }
     },
     "interrupted": true
   },
-  "problems": [],
+  "problems": [
+    {
+      "code": "machine.rule_failed",
+      "severity": "info",
+      "message": "after OrderCancelled (Placed:OrderCancelled:Cancelled), and maybe later: rule R-001 cannot be evaluated: evaluating it failed: the payload does not set a value it reads (CEL: no such attribute(s): total)",
+      "location": "contexts/ordering/objects/order.yaml"
+    },
+    {
+      "code": "machine.rule_failed",
+      "severity": "info",
+      "message": "after OrderCancelled (Placed:OrderCancelled:Cancelled), and maybe later: rule R-002 cannot be evaluated: evaluating it failed: the payload does not set a value it reads (CEL: no such attribute(s): lines)",
+      "location": "contexts/ordering/objects/order.yaml"
+    }
+  ],
   "next": [
     "domainforge machine simulate 'Ordering.Order#lifecycle' --event <Event>"
   ]

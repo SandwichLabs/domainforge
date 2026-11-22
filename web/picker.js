@@ -117,7 +117,15 @@ export function picker({ what, choices, onChange = () => {}, create = true, valu
     const act = choice >= 0 ? ul.querySelector("#" + id + "-o" + choice) : null;
     if (act) {
       input.setAttribute("aria-activedescendant", act.id);
-      act.scrollIntoView({ block: "nearest" });
+      // The list scrolls to the chosen row, never the dialog under it
+      // (scrollIntoView would scroll the form too, and when the list
+      // closes on blur the form jumps back: a click on Save would land on
+      // whatever moved under the pointer). The list is the row's
+      // offsetParent (absolutely positioned).
+      const top = act.offsetTop;
+      const bottom = top + act.offsetHeight;
+      if (top < ul.scrollTop) ul.scrollTop = top;
+      else if (bottom > ul.scrollTop + ul.clientHeight) ul.scrollTop = bottom - ul.clientHeight;
     } else input.removeAttribute("aria-activedescendant");
     const v = value();
     note.textContent = v ? (creating() ? "creates the " + what + " " + oneLine(v, 120) : lead + " " + oneLine(v, 120)) : missing();

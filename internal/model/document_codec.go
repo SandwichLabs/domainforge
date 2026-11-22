@@ -129,6 +129,21 @@ func putOpt(m *yaml.Node, key string, v *string) {
 	}
 }
 
+// putDocStrMap writes a present mapping of strings, keys sorted (an
+// empty one too: it clears).
+func putDocStrMap(m *yaml.Node, key string, vs map[string]string) {
+	if vs == nil {
+		return
+	}
+	if len(vs) == 0 {
+		n := mapNode()
+		n.Style = yaml.FlowStyle
+		put(m, key, n)
+		return
+	}
+	putStrMap(m, key, vs)
+}
+
 func putOptBool(m *yaml.Node, key string, v *bool) {
 	if v != nil {
 		put(m, key, &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!bool", Value: fmt.Sprint(*v)})
@@ -310,6 +325,39 @@ func (d decoder) optBool(n *yaml.Node, what string) *bool {
 	}
 	b := d.boolean(n, what)
 	return &b
+}
+
+// optStrMap reads a mapping of strings (effects): nil when the key is
+// absent or null, non-nil (perhaps empty) when present; a null value is a
+// key left out.
+func (d decoder) optStrMap(n *yaml.Node, what string) map[string]string {
+	if n == nil {
+		return nil
+	}
+	vals := d.docMapping(n, what)
+	out := make(map[string]string, len(vals))
+	for k, v := range vals {
+		out[k] = d.str(v, what+"."+k)
+	}
+	return out
+}
+
+// optPayloadMap reads a payload mapping (with): nil when absent or null,
+// non-nil when present; a null value at the top is a key left out.
+func (d decoder) optPayloadMap(n *yaml.Node, what string) map[string]any {
+	if n == nil || isNull(deref(n)) {
+		return nil
+	}
+	m := d.payloadMap(n, what)
+	if m == nil {
+		return map[string]any{}
+	}
+	for k, v := range m {
+		if v == nil {
+			delete(m, k)
+		}
+	}
+	return m
 }
 
 // optStrs is nil when the key is absent and non-nil (perhaps empty) when it

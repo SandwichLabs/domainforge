@@ -1,0 +1,383 @@
+package model
+
+import (
+	"context"
+	"encoding/json"
+	"fmt"
+	"slices"
+	"strconv"
+	"strings"
+	"time"
+	"unicode/utf8"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// Effects (docs/project-format.md, Effects): a transition sets fields of
+// its object as it fires, each a CEL expression over the guard's
+// variables, all evaluated on the object before the transition. And a
+// flow instance's with: values, the fields it starts with.
+
+// Problem codes for effects and with: values.
+const (
+	CodeEffectUnknownField = "machine.effect_unknown_field"
+	CodeEffectStatus       = "machine.effect_status"
+	CodeEffectIdentity     = "machine.effect_identity"
+	CodeEffectType         = "machine.effect_type"
+	CodeEffectConflict     = "machine.effect_conflict"
+	CodeWithUnknownField   = "flow.with_unknown_field"
+	CodeWithValue          = "flow.with_value"
+	CodeWithStatus         = "flow.with_status"
+)
+
+// EffectProblemField is a problem's Field for the effect on field f: the
+// cell a front end marks.
+func EffectProblemField(f string) string { return "effects/" + f }
+
+// statusFields are the status fields of o's machines.
+func statusFields(o *Object) map[string]bool {
+	out := map[string]bool{}
+	for _, m := range o.Machines {
+		if m.Field != "" {
+			out[m.Field] = true
+		}
+	}
+	return out
+}
+
+// EffectTarget says why field name of o cannot be an effect's target, as
+// a problem code and message ("" when it can): it is no field of o, the
+// status field of one of its machines, or an identity.
+func EffectTarget(o *Object, name string) (string, string) {
+	f := FieldNamed(o, name)
+	switch {
+	case f == nil:
+		return CodeEffectUnknownField, fmt.Sprintf("%s has no field %s", o.Name, name)
+	case statusFields(o)[name]:
+		return CodeEffectStatus, fmt.Sprintf("%s.%s is the status field of a machine: a transition sets its own, and no effect may set one", o.Name, name)
+	case f.Identity:
+		return CodeEffectIdentity, fmt.Sprintf("%s.%s is an identity field; an effect cannot change an identity", o.Name, name)
+	}
+	return "", ""
+}
+
+// checkEffects checks a transition's effect targets (the types are
+// checkExpressions').
+func (v *validator) checkEffects(c *Context, o *Object, m *Machine, t *Transition, tloc string) {
+	for _, name := range t.EffectFields() {
+		if code, msg := EffectTarget(o, name); code != "" {
+			v.add(code, contract.SeverityError, tloc, "domainforge machine transition edit "+shellQuote(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --effect "+shellQuote(name+"="),
+				"%s: the effect on %s: %s", t.Key(), name, msg)
+			v.probs[len(v.probs)-1].Field = EffectProblemField(name)
+		}
+		if strings.TrimSpace(t.Effects[name]) == "" {
+			v.add(CodeEffectType, contract.SeverityError, tloc, "", "%s: the effect on %s has no expression", t.Key(), name)
+			v.probs[len(v.probs)-1].Field = EffectProblemField(name)
+		}
+	}
+}
+
+// checkEffectConflicts reports two machines of o that set one field on
+// transitions of one event: they would move together and both set it.
+func (v *validator) checkEffectConflicts(c *Context, o *Object) {
+	if len(o.Machines) < 2 {
+		return
+	}
+	type writer struct {
+		m *Machine
+		t *Transition
+	}
+	type at struct {
+		ev    *Object
+		field string
+	}
+	first := map[at]writer{} // the first machine (in order) to set the field on the event
+	for _, m := range o.Machines {
+		for _, t := range m.Transitions {
+			ev := v.r.Object(o, t.Event)
+			if ev == nil || t.Event == "" {
+				continue
+			}
+			for _, f := range t.EffectFields() {
+				w, seen := first[at{ev, f}]
+				switch {
+				case !seen:
+					first[at{ev, f}] = writer{m, t}
+				case w.m != m:
+					v.add(CodeEffectConflict, contract.SeverityError, transitionLoc(c, o, m, t), "",
+						"%s/%s and %s/%s both set %s.%s on %s: the machines take the event together, so only one of them may set the field",
+						MachineRef(o, w.m), w.t.Key(), MachineRef(o, m), t.Key(), o.Name, f, t.Event)
+					v.probs[len(v.probs)-1].Field = EffectProblemField(f)
+				}
+			}
+		}
+	}
+}
+
+// checkEffectTypes type-checks a transition's effects against the fields
+// they set.
+func (v *validator) checkEffectTypes(sc *Scope, c *Context, o *Object, m *Machine, t *Transition) {
+	if len(t.Effects) == 0 {
+		return
+	}
+	loc := transitionLoc(c, o, m, t)
+	ref := c.Name + "." + MachineRef(o, m) + "/" + t.Key()
+	for _, name := range t.EffectFields() {
+		f := FieldNamed(o, name)
+		src := t.Effects[name]
+		if f == nil || strings.TrimSpace(src) == "" {
+			continue // checkEffects reported it
+		}
+		_, issues := CompileEffect(sc, v.r, c, o, t, f, src)
+		for _, is := range issues {
+			at := ""
+			if is.Line > 0 {
+				at = fmt.Sprintf(" (line %d, column %d)", is.Line, is.Column)
+			}
+			v.add(CodeEffectType, contract.SeverityError, loc, "domainforge machine transition edit "+shellQuote(ref)+" --effect "+shellQuote(name+"=…"),
+				"%s: the effect on %s does not type-check%s: %s", t.Key(), name, at, is.Message)
+			v.probs[len(v.probs)-1].Field = EffectProblemField(name)
+		}
+	}
+}
+
+// Effect is a compiled effect: the value of one field.
+type Effect struct {
+	Field string
+	e     ValueExpression
+	want  ExprType
+	sc    *Scope
+	types map[string]ExprType
+}
+
+// Bind bounds and converts the effect's variables, as Check.Bind does.
+func (e *Effect) Bind(vars map[string]any) (map[string]any, error) {
+	return (&Check{types: e.types, sc: e.sc}).Bind(vars)
+}
+
+// CompileEffect type-checks the effect src on field f of o, in the
+// guard's scope of t: its type must be assignable to f's, and a string
+// literal must be one of f's enum values when it has them.
+func CompileEffect(sc *Scope, r *Resolution, c *Context, o *Object, t *Transition, f *Field, src string) (*Effect, []ExprIssue) {
+	if utf8.RuneCountInString(src) > maxExprRunes {
+		return nil, []ExprIssue{{Message: fmt.Sprintf("an expression is at most %d characters; this one has %d", maxExprRunes, utf8.RuneCountInString(src))}}
+	}
+	vc, ok := sc.engine.(ValueCompiler)
+	if !ok {
+		return nil, []ExprIssue{{Message: "this expression checker cannot check effects"}}
+	}
+	want := FieldExprType(r, o, f.Type)
+	vars := GuardVars(r, c, o, t)
+	e, issues := vc.CompileValue(vars, src, want)
+	if len(issues) > 0 {
+		return nil, issues
+	}
+	if k, ok := e.Constant(); ok && len(f.Enum) > 0 {
+		if s, isStr := k.(string); isStr && !slices.Contains(f.Enum, s) {
+			return nil, []ExprIssue{{Line: 1, Column: 1, Message: fmt.Sprintf("%q is not one of %s.%s's values (%s)", s, o.Name, f.Name, strings.Join(f.Enum, ", "))}}
+		}
+	}
+	types := make(map[string]ExprType, len(vars))
+	for _, v := range vars {
+		types[v.Name] = v.Type
+	}
+	return &Effect{Field: f.Name, e: e, want: want, sc: sc, types: types}, nil
+}
+
+// maxExprRunes is the longest expression, as internal/expr counts it.
+const maxExprRunes = 4096
+
+// Fields lists what the effect reads.
+func (e *Effect) Fields() []string { return e.e.Fields() }
+
+// Eval evaluates the effect on bound variables (Check.Bind's) and
+// converts the value to the field's type.
+func (e *Effect) Eval(ctx context.Context, vars map[string]any) (any, error) {
+	v, err := e.e.EvalValue(ctx, vars)
+	if err != nil {
+		return nil, fmt.Errorf("evaluating it failed: %w", err)
+	}
+	cv, err := e.sc.Coerce(e.want, v, e.Field)
+	if err != nil {
+		return nil, fmt.Errorf("its value does not fit the field: %w", err)
+	}
+	if cv == nil {
+		return nil, fmt.Errorf("it gave null; an effect sets a value")
+	}
+	return cv, nil
+}
+
+// checkWith checks an instance's with: values against its aggregate o.
+func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at string) {
+	if len(in.With) == 0 {
+		return
+	}
+	floc := flowLoc(c, f)
+	fref := c.Name + "." + f.Name
+	if v.withScope == nil {
+		v.withScope = &Scope{objects: ExprObjects(v.p, v.r)}
+	}
+	sc := v.withScope
+	if err := CheckPayload(in.With, "the with: of instance "+in.Name); err != nil {
+		v.add(CodeWithValue, contract.SeverityError, floc, "", "flow %s: %v", f.Name, err)
+		v.probs[len(v.probs)-1].Field = at + "/with"
+		return
+	}
+	keys := make([]string, 0, len(in.With))
+	for k := range in.With {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	status := statusFields(o)
+	for _, k := range keys {
+		fld := FieldNamed(o, k)
+		hint := "domainforge flow instance edit " + shellQuote(fref) + " " + shellQuote(in.Name) + " --with " + shellQuote(k+"=")
+		switch {
+		case fld == nil:
+			v.add(CodeWithUnknownField, contract.SeverityError, floc, hint, "flow %s: the instance %s starts with %s, which is not a field of %s", f.Name, in.Name, k, o.Name)
+		case status[k]:
+			v.add(CodeWithStatus, contract.SeverityError, floc, hint, "flow %s: the instance %s sets %s.%s, the status field of a machine: give its start instead", f.Name, in.Name, o.Name, k)
+		default:
+			msg := WithValueProblem(sc, v.r, o, fld, in.With[k])
+			if msg == "" {
+				continue
+			}
+			v.add(CodeWithValue, contract.SeverityError, floc, hint, "flow %s: the instance %s starts with %s: %s", f.Name, in.Name, k, msg)
+		}
+		v.probs[len(v.probs)-1].Field = at + "/with/" + k
+	}
+}
+
+// WithValueProblem says why value x does not fit field f of o (its type,
+// enum, bounds or lengths), or "".
+func WithValueProblem(sc *Scope, r *Resolution, o *Object, f *Field, x any) string {
+	if x == nil {
+		return "null is no value; leave the field out"
+	}
+	cv, err := sc.Coerce(FieldExprType(r, o, f.Type), x, f.Name)
+	if err != nil {
+		return err.Error()
+	}
+	if len(f.Enum) > 0 {
+		if s := enumText(cv); s != "" && !slices.Contains(f.Enum, s) {
+			return fmt.Sprintf("%s is not one of its values (%s)", s, strings.Join(f.Enum, ", "))
+		}
+	}
+	num := func() (float64, bool) {
+		switch n := cv.(type) {
+		case int64:
+			return float64(n), true
+		case float64:
+			return n, true
+		}
+		return 0, false
+	}
+	if n, ok := num(); ok {
+		if f.Min != nil && n < *f.Min {
+			return fmt.Sprintf("%v is below its min %v", n, *f.Min)
+		}
+		if f.Max != nil && n > *f.Max {
+			return fmt.Sprintf("%v is above its max %v", n, *f.Max)
+		}
+	}
+	size := -1
+	switch s := cv.(type) {
+	case string:
+		size = utf8.RuneCountInString(s)
+	case []any:
+		size = len(s)
+	}
+	if size >= 0 {
+		if f.MinLength != nil && size < *f.MinLength {
+			return fmt.Sprintf("its length %d is below its min_length %d", size, *f.MinLength)
+		}
+		if f.MaxLength != nil && size > *f.MaxLength {
+			return fmt.Sprintf("its length %d is above its max_length %d", size, *f.MaxLength)
+		}
+	}
+	return ""
+}
+
+// enumText is a scalar as an enum value is written, or "".
+func enumText(v any) string {
+	switch x := v.(type) {
+	case string:
+		return x
+	case int64:
+		return strconv.FormatInt(x, 10)
+	case float64:
+		return formatFloat(x)
+	case bool:
+		return strconv.FormatBool(x)
+	}
+	return ""
+}
+
+// PayloadValue writes a bound value as a payload writes it: a timestamp
+// as RFC 3339, a duration as 1h30m; lists and mappings element by
+// element. A simulation's output can then be given back as a payload.
+func PayloadValue(v any) any {
+	switch x := v.(type) {
+	case time.Time:
+		return x.UTC().Format(time.RFC3339Nano)
+	case time.Duration:
+		return x.String()
+	case []any:
+		out := make([]any, len(x))
+		for i, e := range x {
+			out[i] = PayloadValue(e)
+		}
+		return out
+	case map[string]any:
+		out := make(map[string]any, len(x))
+		for k, e := range x {
+			out[k] = PayloadValue(e)
+		}
+		return out
+	}
+	return v
+}
+
+// SimChange is one value an effect changed, by path.
+type SimChange struct {
+	Path   string `json:"path" jsonschema:"what changed: a field (attempts), or a field of an embedded object (total.amount)"`
+	Before any    `json:"before" jsonschema:"its value before the transition (null when it was absent)"`
+	After  any    `json:"after" jsonschema:"its value after"`
+}
+
+// changes lists what differs between two bound values at path, in field
+// order for objects (o's fields, then other keys sorted): mappings key by
+// key, anything else (a list, a scalar) as one change.
+func changes(path string, before, after any) []SimChange {
+	bm, bok := before.(map[string]any)
+	am, aok := after.(map[string]any)
+	if bok && aok {
+		keys := map[string]bool{}
+		for k := range bm {
+			keys[k] = true
+		}
+		for k := range am {
+			keys[k] = true
+		}
+		names := make([]string, 0, len(keys))
+		for k := range keys {
+			names = append(names, k)
+		}
+		slices.Sort(names)
+		var out []SimChange
+		for _, k := range names {
+			out = append(out, changes(path+"."+k, bm[k], am[k])...)
+		}
+		return out
+	}
+	if sameValueJSON(PayloadValue(before), PayloadValue(after)) {
+		return nil
+	}
+	return []SimChange{{Path: path, Before: PayloadValue(before), After: PayloadValue(after)}}
+}
+
+func sameValueJSON(a, b any) bool {
+	ja, errA := json.Marshal(a)
+	jb, errB := json.Marshal(b)
+	return errA == nil && errB == nil && string(ja) == string(jb)
+}

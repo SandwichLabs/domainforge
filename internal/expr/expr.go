@@ -120,6 +120,34 @@ func typeKey(t model.ExprType) string {
 
 // Compile type-checks src as a boolean expression.
 func (s *scope) Compile(vars []model.ExprVar, src string) (model.Expression, []model.ExprIssue) {
+	c, issues := s.compile(vars, src, func(out *types.Type) string {
+		if !out.IsExactType(types.BoolType) && !out.IsExactType(types.DynType) {
+			return fmt.Sprintf("the expression is a %s, not a bool: a rule or guard must be true or false", out)
+		}
+		return ""
+	}, "a rule or guard")
+	if c == nil {
+		return nil, issues
+	}
+	return c, nil
+}
+
+// CompileValue type-checks src as a value assignable to a field of type
+// want (a transition's effect).
+func (s *scope) CompileValue(vars []model.ExprVar, src string, want model.ExprType) (model.ValueExpression, []model.ExprIssue) {
+	c, issues := s.compile(vars, src, func(out *types.Type) string {
+		if !assignable(want, out) {
+			return fmt.Sprintf("the expression gives %s; the field holds %s", typeName(out), typeName(celType(want)))
+		}
+		return ""
+	}, "an effect")
+	if c == nil {
+		return nil, issues
+	}
+	return c, nil
+}
+
+func (s *scope) compile(vars []model.ExprVar, src string, check func(*types.Type) string, what string) (*compiled, []model.ExprIssue) {
 	env, err := s.env(vars)
 	if err != nil {
 		return nil, []model.ExprIssue{{Message: err.Error()}}
@@ -132,13 +160,13 @@ func (s *scope) Compile(vars []model.ExprVar, src string) (model.Expression, []m
 		}
 		return nil, out
 	}
-	if !checked.OutputType().IsExactType(types.BoolType) && !checked.OutputType().IsExactType(types.DynType) {
-		return nil, []model.ExprIssue{{Message: fmt.Sprintf("the expression is a %s, not a bool: a rule or guard must be true or false", checked.OutputType()), Line: 1, Column: 1}}
+	if msg := check(checked.OutputType()); msg != "" {
+		return nil, []model.ExprIssue{{Message: msg, Line: 1, Column: 1}}
 	}
 	if bad := growthCalls(checked.NativeRep()); len(bad) > 0 {
 		return nil, []model.ExprIssue{{Line: 1, Column: 1, Message: fmt.Sprintf(
-			"%s cannot be used in a rule or guard: it can build values far larger than its input, so evaluation could exhaust memory",
-			strings.Join(bad, ", "))}}
+			"%s cannot be used in %s: it can build values far larger than its input, so evaluation could exhaust memory",
+			strings.Join(bad, ", "), what)}}
 	}
 	prg, err := env.Program(checked,
 		cel.CostLimit(CostLimit),
@@ -153,17 +181,158 @@ func (s *scope) Compile(vars []model.ExprVar, src string) (model.Expression, []m
 	}
 	c := &compiled{prg: prg}
 	c.fields, c.deep = analyse(checked.NativeRep(), types)
+	if root := checked.NativeRep().Expr(); root.Kind() == ast.LiteralKind {
+		if v, err := native(root.AsLiteral()); err == nil {
+			c.constant, c.isConst = v, true
+		}
+	}
 	return c, nil
 }
 
-type compiled struct {
-	prg    cel.Program
-	fields []string
-	deep   bool
+// typeName says a CEL type for people: an int, a timestamp, a list of
+// strings, Ordering.Money.
+func typeName(t *types.Type) string {
+	switch t.Kind() {
+	case types.IntKind:
+		return "an int"
+	case types.UintKind:
+		return "an unsigned int"
+	case types.DoubleKind:
+		return "a double (number)"
+	case types.StringKind:
+		return "a string"
+	case types.BoolKind:
+		return "a bool"
+	case types.TimestampKind:
+		return "a timestamp"
+	case types.DurationKind:
+		return "a duration"
+	case types.NullTypeKind:
+		return "null"
+	case types.ListKind:
+		return "a list of " + strings.TrimPrefix(strings.TrimPrefix(typeName(t.Parameters()[0]), "a "), "an ")
+	case types.MapKind:
+		return "a map"
+	case types.StructKind:
+		return t.TypeName()
+	}
+	return t.String()
 }
 
-func (c *compiled) Fields() []string { return c.fields }
-func (c *compiled) Deep() bool       { return c.deep }
+// assignable reports whether a value of CEL type got can be set into a
+// field of type want: the same type, an int into a double, the object's
+// type or a map (checked field by field when it is evaluated) for an
+// embedded object, a list of assignable elements, or dyn.
+func assignable(want model.ExprType, got *types.Type) bool {
+	if got.IsExactType(types.DynType) || want.Kind == model.ExprDyn {
+		return true
+	}
+	switch want.Kind {
+	case model.ExprDouble:
+		return got.IsExactType(types.DoubleType) || got.IsExactType(types.IntType)
+	case model.ExprObject:
+		if got.Kind() == types.MapKind {
+			k := got.Parameters()[0]
+			return k.IsExactType(types.StringType) || k.IsExactType(types.DynType)
+		}
+		return got.IsExactType(types.NewObjectType(want.Object))
+	case model.ExprList:
+		if got.Kind() != types.ListKind {
+			return false
+		}
+		if want.Elem == nil {
+			return true
+		}
+		return assignable(*want.Elem, got.Parameters()[0])
+	}
+	return got.IsExactType(celType(want))
+}
+
+type compiled struct {
+	prg      cel.Program
+	fields   []string
+	deep     bool
+	constant any
+	isConst  bool
+}
+
+func (c *compiled) Fields() []string      { return c.fields }
+func (c *compiled) Deep() bool            { return c.deep }
+func (c *compiled) Constant() (any, bool) { return c.constant, c.isConst }
+
+// EvalValue evaluates the expression and returns its value as plain Go.
+func (c *compiled) EvalValue(ctx context.Context, vars map[string]any) (any, error) {
+	ctx, cancel := context.WithTimeout(ctx, Timeout)
+	defer cancel()
+	out, _, err := c.prg.ContextEval(ctx, vars)
+	if err != nil {
+		return nil, evalError(err)
+	}
+	return native(out)
+}
+
+// native converts a CEL value to plain Go: strings, int64, float64, bool,
+// nil, time.Time, time.Duration, []any and map[string]any.
+func native(v ref.Val) (any, error) {
+	return nativeAt(v, 0)
+}
+
+func nativeAt(v ref.Val, depth int) (any, error) {
+	if depth > MaxNesting {
+		return nil, errors.New("the value nests too deeply")
+	}
+	switch x := v.(type) {
+	case types.String:
+		return string(x), nil
+	case types.Int:
+		return int64(x), nil
+	case types.Uint:
+		if uint64(x) > 1<<63-1 {
+			return nil, fmt.Errorf("%d is too large for an integer", uint64(x))
+		}
+		return int64(x), nil
+	case types.Double:
+		return float64(x), nil
+	case types.Bool:
+		return bool(x), nil
+	case types.Null:
+		return nil, nil
+	case types.Timestamp:
+		return x.Time, nil
+	case types.Duration:
+		return x.Duration, nil
+	case *types.Err:
+		return nil, evalError(x)
+	}
+	if l, ok := v.(traits.Lister); ok {
+		out := []any{}
+		for it := l.Iterator(); it.HasNext() == types.True; {
+			e, err := nativeAt(it.Next(), depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out = append(out, e)
+		}
+		return out, nil
+	}
+	if m, ok := v.(traits.Mapper); ok {
+		out := map[string]any{}
+		for it := m.Iterator(); it.HasNext() == types.True; {
+			k := it.Next()
+			ks, ok := k.(types.String)
+			if !ok {
+				return nil, fmt.Errorf("a map key %v is not a string", k.Value())
+			}
+			e, err := nativeAt(m.Get(k), depth+1)
+			if err != nil {
+				return nil, err
+			}
+			out[string(ks)] = e
+		}
+		return out, nil
+	}
+	return nil, fmt.Errorf("a value of type %s cannot be stored in a field", v.Type())
+}
 
 // Eval evaluates the expression; the model has converted vars to their
 // declared types (model.Check.Bind).

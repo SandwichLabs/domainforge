@@ -209,6 +209,18 @@ func TestApply_StatesTheCommandsWriteRoundTrip(t *testing.T) {
 			_, err = Rm().Run(ctx, d, RmIn{Ref: "Ordering.OrderShipped", Yes: true})
 			require.NoError(t, err)
 		}},
+		// Effects and with: (REQ-039, G2), and an effect key left dangling
+		// by the removal of its field.
+		{"effects and with: values, one left dangling", func(t *testing.T, d Deps) {
+			_, err := MachineTransitionEdit().Run(ctx, d, MachineTransitionEditIn{Transition: "Ordering.Order#lifecycle/Placed:Paid",
+				Effect: []string{"total=event.amount", "placedAt=placedAt"}})
+			require.NoError(t, err)
+			_, err = FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "second", Aggregate: "Order",
+				With: []string{`total={"amount": 5, "currency": "EUR"}`, "placedAt='2026-01-01T00:00:00Z'"}})
+			require.NoError(t, err)
+			_, err = Rm().Run(ctx, d, RmIn{Ref: "Ordering.Order.placedAt", Yes: true})
+			require.NoError(t, err)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, d := checkoutDeps(t, nil)

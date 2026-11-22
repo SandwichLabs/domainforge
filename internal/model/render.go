@@ -508,6 +508,7 @@ func renderMachine(m *Machine) *yaml.Node {
 			putStr(tn, "event", t.Event)
 			putStr(tn, "command", t.Command)
 			putStr(tn, "guard", t.Guard)
+			putStrMap(tn, "effects", t.Effects)
 			putStrs(tn, "actions", t.Actions, false)
 			putStr(tn, "description", t.Description)
 			trans.Content = append(trans.Content, tn)
@@ -553,6 +554,9 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 			putStr(n, "name", in.Name)
 			putStr(n, "aggregate", in.Aggregate)
 			putStr(n, "start", in.Start)
+			if len(in.With) > 0 {
+				put(n, "with", payloadNode(in.With))
+			}
 			ins.Content = append(ins.Content, n)
 		}
 		put(root, "instances", ins)

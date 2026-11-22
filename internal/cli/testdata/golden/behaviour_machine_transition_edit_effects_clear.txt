@@ -1,0 +1,15 @@
+Would update transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid.
+Would write 1 file:
+  update  contexts/ordering/objects/order.yaml  +0 -2
+
+--- a/contexts/ordering/objects/order.yaml
++++ b/contexts/ordering/objects/order.yaml
+@@ -56,8 +56,6 @@
+         event: PaymentReceived
+         command: pay
+         guard: event.amount == total
+-        effects:
+-          total: event.amount
+       - from: Paid
+         to: Shipped
+         event: OrderShipped

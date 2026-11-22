@@ -1,0 +1,72 @@
+# Effects in TLA+ (docs/generation.md, Effects in TLA+): an exact effect
+# that may leave its domain (a bounded module), one that is not TLA+ (any
+# value), an enum copied from an event, a flow whose later guard reads what
+# earlier effects wrote from an instance's with: values, and two machines
+# of one object with effects on one event (any value).
+# scripts/tla-check.sh generates this with the tla target and runs TLC on
+# it; TestTLA_EffectsFixture generates it in Go.
+contexts:
+  - name: Fx
+    objects:
+      - name: Counter
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: count, type: integer, required: true, min: 0, max: 3}
+          - {name: seen, type: boolean, required: true}
+          - {name: code, type: string, required: true, enum: [a, b]}
+          - {name: tag, type: string}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Open, initial: true}
+              - {name: Done, terminal: true}
+              - {name: Gave, terminal: true}
+            transitions:
+              - {from: Open, to: Open, event: Bump, guard: count < 3, effects: {count: count + 1, seen: "true"}}
+              - {from: Open, to: Done, event: Close, guard: count == 2 && seen}
+              - {from: Open, to: Gave, event: GiveUp, effects: {code: event.code, tag: "'x' + string(count)"}}
+      - name: Bump
+        kind: event
+      - name: Close
+        kind: event
+      - name: GiveUp
+        kind: event
+        fields:
+          - {name: code, type: string, required: true, enum: [a, b]}
+      - name: Pair
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: sa, type: string}
+          - {name: sb, type: string}
+          - {name: x, type: integer, required: true}
+          - {name: y, type: integer, required: true}
+        machines:
+          - name: a
+            field: sa
+            states: [{name: A0, initial: true}, {name: A1, terminal: true}]
+            transitions: [{from: A0, to: A1, event: Go, effects: {x: x + 1}}]
+          - name: b
+            field: sb
+            states: [{name: B0, initial: true}, {name: B1, terminal: true}]
+            transitions: [{from: B0, to: B1, event: Go, effects: {y: "1"}}]
+      - name: Go
+        kind: event
+    flows:
+      - name: CountToTwo
+        instances:
+          - {name: c, aggregate: Counter, with: {count: 0, seen: false}}
+        steps:
+          - {command: First, instance: c, event: Bump}
+          - {command: Second, instance: c, event: Bump}
+          - command: Finish
+            instance: c
+            event: Close
+            failures:
+              - {when: The count is not two}
+      - name: PairGo
+        steps:
+          - {command: Start, aggregate: Pair, event: Go}

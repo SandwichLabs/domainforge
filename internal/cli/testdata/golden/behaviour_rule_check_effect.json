@@ -1,0 +1,16 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "event": "PaymentReceived",
+    "field": "total",
+    "expression": "event.amount",
+    "valid": true,
+    "issues": [],
+    "reads": [
+      "event"
+    ]
+  },
+  "problems": [],
+  "next": []
+}

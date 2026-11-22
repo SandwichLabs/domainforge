@@ -175,7 +175,7 @@ func FlowShow() Op[FlowShowIn, FlowShowOut] {
 			out := FlowShowOut{Flow: el.name(), Description: f.Description, Requirements: nonNilStrings(f.Requirements),
 				Instances: []InstanceView{}, Steps: []StepView{}, Interruptions: []InterruptionView{}, URI: model.FlowURI(p, el.ctx, f), File: model.FlowFile(el.ctx, f)}
 			for _, in := range f.Instances {
-				out.Instances = append(out.Instances, InstanceView{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start})
+				out.Instances = append(out.Instances, InstanceView{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start, With: withViews(in)})
 			}
 			for _, it := range f.Interruptions {
 				out.Interruptions = append(out.Interruptions, InterruptionView{When: it.When, Event: it.Event, Compensation: it.Compensation})

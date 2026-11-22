@@ -134,7 +134,7 @@ func (m *Model) mainTabHints() []hint {
 	case "Trace":
 		return []hint{{key: "[ ]", label: "tabs"}, {key: "j/k", label: "select"}, {key: "enter", label: "open in Generate"}}
 	case "Lifecycle":
-		return []hint{{key: "n", label: "add", write: true}, {key: "enter", label: "transition", write: true}, {key: "c", label: "guard", write: true}, {key: "I/T", label: "initial/terminal", write: true}, {key: "d", label: "delete", write: true}, {key: "f", label: "in Flows"}, {key: "j/k", label: "select"}, {key: "[ ]", label: "tabs"}}
+		return []hint{{key: "n", label: "add", write: true}, {key: "enter", label: "transition", write: true}, {key: "c", label: "guard", write: true}, {key: "e", label: "effects", write: true}, {key: "I/T", label: "initial/terminal", write: true}, {key: "d", label: "delete", write: true}, {key: "f", label: "in Flows"}, {key: "j/k", label: "select"}, {key: "[ ]", label: "tabs"}}
 	case "Rules":
 		return []hint{{key: "n", label: "add rule", write: true}, {key: "c", label: "test case", write: true}, {key: "t", label: "run tests"}, {key: "d", label: "delete", write: true}, {key: "o", label: "in Rules"}, {key: "j/k", label: "select"}, {key: "[ ]", label: "tabs"}}
 	}
@@ -259,8 +259,9 @@ func (m *Model) helpDoc() ([]string, [wsGenerate + 1]int) {
 		"   "+st.text.Render(m.g.text("From → To on Event if guard). enter on a state adds a transition from it. From is")),
 		"   "+st.text.Render("that state, else the initial one; To is empty until chosen. on picks an event of the"),
 		"   "+st.text.Render("context (recent first); a new one needs its + create new row, then it becomes an"),
-		"   "+st.text.Render("event object. c edits a transition's guard (type-checked as you type), I/T mark a state"),
-		"   "+st.text.Render("initial/terminal, d deletes, y copies the reference"), "",
+		"   "+st.text.Render("event object. c edits a transition's guard (type-checked as you type), e its effects"),
+		"   "+st.text.Render("(field = expression rows, each checked as a value of its field; empty removes one),"),
+		"   "+st.text.Render("I/T mark a state initial/terminal, d deletes, y copies the reference"), "",
 		" "+st.bold.Render("Rules tab")+st.muted.Render("  (the tab after Lifecycle; o opens the rule in the Rules workspace)"),
 		"   "+st.text.Render("n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,"),
 		"   "+st.text.Render("d deletes, y copies its ID"), "")

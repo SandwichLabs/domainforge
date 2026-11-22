@@ -21,4 +21,4 @@
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
 │▸ PlaceOrder      3 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
-  NORMAL   n new transition  c edit guard  d delete  enter diagram       ? help 
+  NORMAL   n new transition  c edit guard  e effects  d delete           ? help 

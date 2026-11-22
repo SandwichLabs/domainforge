@@ -10,6 +10,7 @@ package tui
 // command lines: one implementation, two places to reach it.
 
 import (
+	"maps"
 	"slices"
 	"strings"
 
@@ -165,6 +166,134 @@ func (m *Model) guardForm(t machTarget, tr *model.DocTransition, at string, sel 
 	// typing.
 	f.check.seq++
 	return m.startExprCheck(m.form, f)
+}
+
+// effectsForm opens the effects editor of a transition: a row per effect,
+// field = CEL expression, each type-checked as a value of its field (rule
+// check --field, with the transition's event) on each pause in typing,
+// its result under it; then a row that adds one, a picker over the fields
+// an effect can set (not an identity, not any machine's status field, not
+// one already set). Emptying an expression removes its effect. Saving is
+// one machine transition edit with an --effect per change (FIELD=EXPR,
+// FIELD= to remove), so one log line and one undo step; nothing changed
+// writes nothing.
+func (m *Model) effectsForm(t machTarget, tr *model.DocTransition, at string, sel lcSelect) tea.Cmd {
+	ref, key, ev := t.trRef(tr), trKey(tr), tr.Event
+	was := maps.Clone(tr.Effects)
+	names := slices.Sorted(maps.Keys(was))
+	if len(names) > model.MaxEffects {
+		// Hand-written past the cap (validate says so): the first rows
+		// only; the others are left as they are.
+		names = names[:model.MaxEffects]
+	}
+	writable := effectTargets(t.o)
+	free := slices.DeleteFunc(slices.Clone(writable), func(n string) bool { _, ok := was[n]; return ok })
+	if len(names) == 0 && len(free) == 0 {
+		return m.say(t.o.Name + " has no field an effect can set (identities and status fields are not set by effects)")
+	}
+	complete := func(text string) []string { return m.guardScope(t, ev).complete(text) }
+	exprField := func(label, val string, field func(*form) string, fixed bool) *formField {
+		fl := &formField{label: label, in: newInput(val), tokens: true,
+			check: &exprCheck{object: t.obj(), event: func(*form) string { return ev }, field: field, fixed: fixed}}
+		fl.complete = complete
+		return fl
+	}
+	var fields []*formField
+	for _, n := range names {
+		fields = append(fields, exprField(truncRight(oneLine(n), 24, m.g.ellipsis)+" =", was[n], func(*form) string { return n }, true))
+	}
+	// What each row held when the form opened, as the form reads it: a
+	// row is a change only when it differs (an expression written with
+	// spaces round it, or none, is not sent again untouched).
+	opened := make([]string, len(fields))
+	for i, fl := range fields {
+		opened[i] = fl.value()
+	}
+	var pick *formField
+	if len(free) > 0 && len(was) < model.MaxEffects {
+		pick = choiceField("+ set", append([]string{noneChoice}, free...), noneChoice)
+		pick.optional = true
+		fields = append(fields, pick, exprField("  =", "", func(*form) string { return pick.value() }, false))
+	}
+	m.form = &form{anyChange: true, checkInline: true, at: at, title: "Effects of " + ref, fields: fields,
+		note: func([]string) string {
+			return "CEL values read before it fires: the fields, self and event (the " + ev + " payload)"
+		},
+		hint: "empty removes one " + m.g.dot + " tab move " + m.g.dot + " enter on the last saves " + m.g.dot + " esc cancel",
+		submit: func(m *Model, v []string) tea.Cmd {
+			var args []string
+			for i, n := range names {
+				if v[i] != opened[i] {
+					args = append(args, n+"="+v[i]) // n= removes it
+				}
+			}
+			if pick != nil {
+				i := len(names)
+				f, e := v[i], v[i+1]
+				switch {
+				case f == "" && e != "":
+					m.form.busy, m.form.err, m.form.cur = false, "choose the field this effect sets", i
+					return nil
+				case f != "" && e == "":
+					m.form.busy, m.form.err, m.form.cur = false, "give the expression that sets "+oneLine(f), i+1
+					return nil
+				case f != "":
+					args = append(args, f+"="+e)
+				}
+			}
+			if len(args) == 0 {
+				m.closeFormNow()
+				return m.say("The effects are unchanged")
+			}
+			in := core.MachineTransitionEditIn{Transition: ref, Effect: args}
+			return runOp(m, core.MachineTransitionEdit(), in, opSpec[core.EditOut]{
+				then: m.edited("Effects of "+key+" saved", func(m *Model) { sel.transition(m, key) }),
+				fail: formFail,
+			})
+		}}
+	// The current effects are checked at once: their problems show before
+	// any typing.
+	var cmds []tea.Cmd
+	for _, fl := range fields[:min(len(names), maxOpenChecks)] {
+		fl.check.seq++
+		cmds = append(cmds, m.startExprCheck(m.form, fl))
+	}
+	return tea.Batch(cmds...)
+}
+
+// maxOpenChecks is how many of a transition's effects the effects editor
+// checks as it opens (the rest are checked when edited).
+const maxOpenChecks = 16
+
+// effectTargets are the fields of o an effect can set, in field order:
+// not an identity, not the status field of any of its machines.
+func effectTargets(o *model.DocObject) []string {
+	status := map[string]bool{}
+	for _, mc := range o.Machines {
+		status[deref(mc.Field)] = true
+	}
+	var out []string
+	for _, f := range o.Fields {
+		if !deref(f.Identity) && !status[f.Name] {
+			out = append(out, f.Name)
+		}
+	}
+	return out
+}
+
+// isEffectProblem reports whether p is about one effect of a transition.
+func isEffectProblem(p contract.Problem) bool { return strings.HasPrefix(p.Field, "effects/") }
+
+// effectProblems are the problems among ps on an effect (Problem.Field
+// effects/<field>), by field.
+func effectProblems(ps []contract.Problem) map[string][]contract.Problem {
+	out := map[string][]contract.Problem{}
+	for _, p := range ps {
+		if f, ok := strings.CutPrefix(p.Field, "effects/"); ok {
+			out[f] = append(out[f], p)
+		}
+	}
+	return out
 }
 
 // guardScope is the expression scope of a guard of t's machine on event

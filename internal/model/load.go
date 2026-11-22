@@ -485,13 +485,14 @@ func decodeMachine(d decoder, n *yaml.Node) *Machine {
 		})
 	}
 	for _, tn := range d.seq(v["transitions"], "transitions") {
-		tv := d.mapping(tn, "a transition", "from", "to", "event", "command", "guard", "actions", "description")
+		tv := d.mapping(tn, "a transition", "from", "to", "event", "command", "guard", "effects", "actions", "description")
 		m.Transitions = append(m.Transitions, &Transition{
 			From:        d.str(tv["from"], "from"),
 			To:          d.str(tv["to"], "to"),
 			Event:       d.str(tv["event"], "event"),
 			Command:     d.str(tv["command"], "command"),
 			Guard:       d.str(tv["guard"], "guard"),
+			Effects:     d.strMap(tv["effects"], "effects"),
 			Actions:     d.strs(tv["actions"], "actions"),
 			Description: d.str(tv["description"], "description"),
 			Pos:         Pos{File: d.file, Line: tn.Line},
@@ -537,11 +538,12 @@ func decodeFlow(d decoder, root *yaml.Node) *Flow {
 	}
 	f.ID = idOf(f.URI)
 	for _, n := range d.seq(top["instances"], "instances") {
-		v := d.mapping(n, "an instance", "name", "aggregate", "start")
+		v := d.mapping(n, "an instance", "name", "aggregate", "start", "with")
 		f.Instances = append(f.Instances, &Instance{
 			Name:      d.str(v["name"], "instance name"),
 			Aggregate: d.str(v["aggregate"], "aggregate"),
 			Start:     d.str(v["start"], "start"),
+			With:      d.payloadMap(v["with"], "with"),
 		})
 	}
 	for _, n := range d.seq(top["interruptions"], "interruptions") {
