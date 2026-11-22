@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "flow.bad_step",
+      "severity": "error",
+      "message": "a step names its aggregate or its instance, not both"
+    }
+  ],
+  "next": []
+}

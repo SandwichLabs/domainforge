@@ -1,12 +1,12 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ Problems  ⚠ 0  ✖ 0 ────────────────────────────────────────────────────────────────────────────── 1/3  filter: info ╮
+╭─ Problems  ⚠ 0  ✖ 0 ────────────────────────────────────────────────────────────────────────────── 1/5  filter: info ╮
 │ generate  the last dry run's findings · enter opens Lint                                                             │
-│▸ i gen.rule_extension  contexts/…er.yaml:81 (R-001) rule R-001 is a CEL expression: the schemas carry it as x-domain…│
-│  i gen.rule_extension  contexts/…r.yaml:102 (R-002) rule R-002 is a CEL expression: the schemas carry it as x-domain…│
+│▸ i gen.rule_extension  contexts/…er.yaml:82 (R-001) rule R-001 is a CEL expression: the schemas carry it as x-domain…│
+│  i gen.rule_extension  contexts/…r.yaml:103 (R-002) rule R-002 is a CEL expression: the schemas carry it as x-domain…│
+│  i gen.rule_extension  contexts/…rderPlaced:Placed) the guard of Draft:OrderPlaced:Placed is a CEL expression: it is…│
 │  i gen.rule_extension  contexts/…mentReceived:Paid) the guard of Placed:PaymentReceived:Paid is a CEL expression: it…│
-│                                                                                                                      │
-│                                                                                                                      │
+│  i gen.rule_extension  contexts/…Received:Captured) the guard of Pending:Ordering.PaymentReceived:Captured is a CEL …│
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

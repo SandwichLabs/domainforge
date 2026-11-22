@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "machine": "Ordering.Order#lifecycle",
+    "start": "Placed",
+    "steps": [],
+    "final": "Cancelled",
+    "terminal": true,
+    "completed": true,
+    "interruption": {
+      "when": "The customer leaves",
+      "event": "OrderCancelled",
+      "step": {
+        "event": "OrderCancelled",
+        "from": "Placed",
+        "to": "Cancelled",
+        "outcome": "fired",
+        "fired": "Placed:OrderCancelled:Cancelled",
+        "candidates": [
+          {
+            "transition": "Placed:OrderCancelled:Cancelled",
+            "to": "Cancelled",
+            "guard": "",
+            "result": "pass"
+          }
+        ],
+        "note": "Cancelled is terminal"
+      }
+    },
+    "interrupted": true
+  },
+  "problems": [],
+  "next": [
+    "domainforge machine simulate 'Ordering.Order#lifecycle' --event <Event>"
+  ]
+}

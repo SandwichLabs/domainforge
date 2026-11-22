@@ -93,11 +93,12 @@ func TestRename_ContextMovesItsDirectory(t *testing.T) {
 	p, tree := loadExample(t)
 	fsys := modeltest.NewMemFS(tree)
 	p.Contexts[1].Name = "Billing"           // Payments
-	assert.Equal(t, 2, RewriteStaleNames(p)) // the relation, and the CapturePayment step's Payments.Payment
+	assert.Equal(t, 3, RewriteStaleNames(p)) // the relation, and the CapturePayment step's Payments.Payment and failure event
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
 	assert.Equal(t, []string{
 		"move contexts/billing/context.yaml <- contexts/payments/context.yaml",
+		"move contexts/billing/objects/payment-declined.yaml <- contexts/payments/objects/payment-declined.yaml",
 		"move contexts/billing/objects/payment.yaml <- contexts/payments/objects/payment.yaml",
 		"update contexts/ordering/context.yaml",
 		"update contexts/ordering/flows/place-order.yaml",

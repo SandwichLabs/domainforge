@@ -581,8 +581,10 @@ func (m *Model) fwDelete() tea.Cmd {
 			for _, s := range f.f.Steps {
 				n += len(s.Failures)
 			}
+			// Failure paths, instances and interruptions are values of the
+			// flow (no element, so not in rm's also_refs): counted here.
 			return confirmRemove(m, "flow "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "flow", DryRun: true}, core.RmIn{Ref: ref, Kind: "flow", Yes: true},
-				plainCount(n, "failure path"))
+				plainCount(n, "failure path"), plainCount(len(f.f.Instances), "instance"), plainCount(len(f.f.Interruptions), "interruption"))
 		}
 	case fMachines:
 		if ok {

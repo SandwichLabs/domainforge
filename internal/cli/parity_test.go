@@ -154,6 +154,21 @@ func TestParity_ProjectOperations(t *testing.T) {
 		require.Equal(t, contract.ExitOK, p.run("init", "Checkout").code)
 		return dir
 	}
+	// A flow with an instance starting part way and an interruption
+	// (REQ-039, G1).
+	const instancesDoc = "contexts:\n  - name: Ordering\n    flows:\n      - name: PlaceOrder\n        instances:\n          - {name: second, aggregate: Order, start: Nowhere}\n" +
+		"        interruptions:\n          - {when: The customer leaves, event: OrderCancelled}\n"
+	withInstance := func(t *testing.T) string {
+		dir := copyExample(t)
+		p := newProject(t, dir)
+		for _, args := range [][]string{
+			{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed"},
+			{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "OrderCancelled"},
+		} {
+			require.Equal(t, contract.ExitOK, p.run(args...).code, args)
+		}
+		return dir
+	}
 	cases := []struct {
 		name    string
 		dir     func(*testing.T) string
@@ -195,6 +210,12 @@ func TestParity_ProjectOperations(t *testing.T) {
 			"model_rm", map[string]any{"ref": "Ordering.Order#lifecycle", "kind": "machine", "yes": true}},
 		{"rm flow dry run", copyExample, nil, []string{"rm", "Ordering.PlaceOrder", "--kind", "flow", "--dry-run"}, "",
 			"model_rm", map[string]any{"ref": "Ordering.PlaceOrder", "kind": "flow", "dry_run": true}},
+		{"simulate in a flow", withInstance, nil, []string{"machine", "simulate", "Ordering.Order#lifecycle", "--flow", "PlaceOrder", "--instance", "second",
+			"--interrupt", "The customer leaves"}, "", "machine_simulate",
+			map[string]any{"machine": "Ordering.Order#lifecycle", "flow": "PlaceOrder", "instance": "second", "interrupt": "The customer leaves"}},
+		{"simulate an unknown interruption", withInstance, nil, []string{"machine", "simulate", "Ordering.Order#lifecycle", "--flow", "PlaceOrder", "--interrupt", "x"}, "",
+			"machine_simulate", map[string]any{"machine": "Ordering.Order#lifecycle", "flow": "PlaceOrder", "interrupt": "x"}},
+		{"apply instances", copyExample, nil, []string{"apply", "-f", "-"}, instancesDoc, "model_apply", map[string]any{"document": instancesDoc}},
 		{"rm ambiguous", copyExample, nil, []string{"rm", "Order"}, "", "model_rm", map[string]any{"ref": "Order"}},
 		{"rm by uri", copyExample, nil, []string{"rm", "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "--yes"}, "",
 			"model_rm", map[string]any{"ref": "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "yes": true}},

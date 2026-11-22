@@ -492,23 +492,43 @@ checks:
 | `Reachable_<State>` | witness | `~(status = "<value>")`: violated exactly when the state can be reached with the guards as written |
 
 **A flow module** has `pc` (the step about to run, as its command, then
-`"done"`, `"failed"` or `"stuck"`; a step named like one of those takes a
-number), one state variable per machine of the objects its steps name as
-aggregate (`Order_lifecycle`) and one record variable per object for the
-fields their guards read (`Order`). Each step is `Step_<Command>`; `Take_…`
+`"done"`, `"failed"` or `"stuck"`, and `"interrupted"` when the flow has
+interruptions; a step named like one of those takes a number), one state
+variable per machine of each instance its steps drive (an implicit
+instance is named after its object, `Order_lifecycle`; a declared one
+after itself, `old_lifecycle`) and one record variable per instance for
+the fields their guards read (`Order`, `old`): two instances of one
+object are two variables each, never shared. `Init` puts each instance's
+machines in their initial states, except the one its `start` names,
+which starts there. Every declared instance whose aggregate has a
+machine gets its variables, in declaration order before the implicit
+ones, even one no step names (an interruption still moves it). Each step is `Step_<Command>`; `Take_…`
 and `Fire_…` operators per machine say whether it takes an event and how it
 moves, defined once per object and event in the module, whatever steps and
 failure paths deliver it. The event's payload and the guards' unknowns are
-bound once per step (at most 12 unknowns for all its guards; past that the
-whole delivery is one), so the step either fires every listening machine
+bound once per step (at most 12 unknowns for all its guards; past that
+each machine's guards on the event are one unknown and one error boolean
+of its own, so machines still move apart), so the step either fires every listening machine
 and moves on, or is blocked and takes one of its failure paths (delivering
 each failure's event as compensation: `IF Take THEN Fire ELSE UNCHANGED`,
 each machine on its own) to `"failed"`, or, with none, goes to `"stuck"`.
-Its `.cfg` checks `TypeOK` and `NeverStuck` (`pc /= "stuck"`). Its
+Each interruption is an action `Interrupt_<when>` (its `when` escaped),
+enabled whenever `pc` is not an end state: it binds its event's payload
+once (the event happens once, so every instance sees one payload), each
+instance's guards' unknowns in a conjunct of its own, moves every machine
+that takes it (`IF Take THEN Fire ELSE UNCHANGED`, each on its own) and
+sets `pc` to `"interrupted"`; one without an event changes only `pc`. A
+flow with no steps is done at once: it has no `"interrupted"` end and no
+interruption actions. Its `.cfg`
+checks `TypeOK` and `NeverStuck` (`pc /= "stuck"`). Its
 witnesses are `StepDelivers_<Step>` for each step whose event some machine
 listens to (`~(pc = <the next step>)`: violated when a machine takes it,
-so a step whose event can never be taken shows), `Reachable_done` and,
-with failure paths, `Reachable_failed`. `DoneMeansTerminal` (a flow that
+so a step whose event can never be taken shows), `Reachable_done`,
+with failure paths `Reachable_failed`, and with interruptions
+`Reachable_interrupted`. A flow with no instances and no interruptions
+gives the module it gave before, byte for byte. Trace comments name the
+instance a step drives (`@df step … (instance old)`) and each
+interruption. `DoneMeansTerminal` (a flow that
 ends `done` leaves each driven machine with terminal states in one) is
 defined but not in the `.cfg`: a use case often ends with its aggregate
 part way through its lifecycle; add `INVARIANT DoneMeansTerminal` to check
@@ -725,18 +745,25 @@ as `violated` or `holds`: a new violation is a finding to fix or list with
 its reason, and a check that holds is listed too, so a vacuous pass
 shows. It skips with a message when `java` is missing.
 
-The example's `PlaceOrder` flow: `PlaceOrder` places the order,
-`CapturePayment` (on `Payments.Payment`, which has no machine) completes,
-and `MarkPaid` delivers `PaymentReceived` to the order, whose guard
-`event.amount == total` reads `Order.total`, which is required, so it
-translates (`ev.amount = Order.total`) and the flow's module has no
-unknowns: the flow ends `done` (an amount equal to the total: the order
-paid) or `failed` (any other amount: the order cancelled), `NeverStuck`
-holds and both end witnesses fire, all trustworthy within the bounds. The
+The example's `PlaceOrder` flow: `PlaceOrder` places the order when its
+guard `size(lines) > 0` holds (`Len(Order.lines) > 0`), `CapturePayment`
+delivers `PaymentReceived` to the payment, captured when `event.amount ==
+amount` (`Payment.amount` is required), and `MarkPaid` delivers
+`PaymentReceived` to the order, whose guard `event.amount == total` reads
+`Order.total`, which is required; every guard translates, so the flow's
+module has no unknowns. Each step's event is chosen on its own (two
+`PaymentReceived`s, each any value in the bounds). The flow ends `done`
+(an order with lines, a payment of its amount, then one of the order's
+total) or `failed` (at `PlaceOrder`, an order with no lines, which stays
+in `Draft`; at `CapturePayment`, an amount that is not the payment's:
+the payment declined, the order still `Placed`; at
+`MarkPaid`, one that is not the order's total: the order cancelled),
+`NeverStuck` holds and every step and end witness fires, all trustworthy
+within the bounds. The
 rules module keeps one unknown: R-001 computes with decimals
 (`l.price.amount * double(l.quantity)`, summed), which CEL's binary doubles
-may round (`gen.tla_rounding`). `PlaceOrder`'s own failure path ("the order has no lines") can
-never be taken: `Draft → Placed` has no guard.
+may round (`gen.tla_rounding`). TLC's shortest `failed` trace is the
+order with no lines, failing at `PlaceOrder`.
 
 ## Trace
 

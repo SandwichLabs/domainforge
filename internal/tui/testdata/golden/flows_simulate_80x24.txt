@@ -1,22 +1,22 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
 │▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
-╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
-╭─ [2] States · Orde…─ 2/7 ╮│──────────────────────────────────────────────────│
-│  ▸ Draft         initial ││ from Placed · now Cancelled ◉ terminal           │
-│▸   Placed                ││ object {"total": {"amount": 10, "currency": "EU… │
-│    Paid                  ││                                                  │
-│    Shipped               ││  1 ✖ ↯ PaymentReceived  blocked in Placed  {"am… │
-│  ◉ Delivered    terminal ││      Placed:PaymentReceived:Paid  λ event…  fail │
-│  ◉ Cancelled    terminal ││      no guard passed                             │
-│  ◉ Refunded     terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled        │
-╰──────────────────────────╯│      Cancelled is terminal                       │
-╭─ [3] Transitions ·…─ 2/7 ╮│                                                  │
-│    Draft → Pl…  1 action ││ enter next event · backspace takes one back · E… │
+│  ◆ Payments.… status · 3 ││  Diagram   Table   Simulate   Analysis   Source  │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] States · Orde…─ 2/7 ╮│ from Placed · now Cancelled ◉ terminal           │
+│  ▸ Draft         initial ││ object {"total": {"amount": 10, "currency": "EU… │
+│▸   Placed                ││                                                  │
+│    Paid                  ││  1 ✖ ↯ PaymentReceived  blocked in Placed  {"am… │
+│    Shipped               ││      Placed:PaymentReceived:Paid  λ event…  fail │
+│  ◉ Delivered    terminal ││      no guard passed                             │
+│  ◉ Cancelled    terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled        │
+│  ◉ Refunded     terminal ││      Cancelled is terminal                       │
+╰──────────────────────────╯│                                                  │
+╭─ [3] Transitions ·…─ 2/7 ╮│ enter next event · backspace takes one back · E… │
+│    Draft → P… λ 1 action ││                                                  │
 │▸   Placed → Paid ↯ Pa… λ ││                                                  │
 │    Paid → Shipped ↯ Or…  ││                                                  │
-│    Shipped → Delivered…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…╭────────────────────────────────────────────────────────╮│
 │▸ PlaceOrder      3 │ The object's payload is set: x or enter picks an event ││

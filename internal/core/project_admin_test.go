@@ -149,7 +149,7 @@ func TestProjectShow_CountsAndGeneration(t *testing.T) {
 	require.NoError(t, err)
 	out := res.Data
 	assert.Equal(t, "Checkout", out.Name)
-	assert.Equal(t, ProjectCounts{Contexts: 2, Objects: 11, Machines: 1, Flows: 1, Rules: 2, Terms: 3, Requirements: 2}, out.Counts)
+	assert.Equal(t, ProjectCounts{Contexts: 2, Objects: 12, Machines: 2, Flows: 1, Rules: 2, Terms: 3, Requirements: 2}, out.Counts)
 	require.NotNil(t, out.Generation)
 	assert.Positive(t, out.Generation.Files)
 	assert.False(t, out.Registered)

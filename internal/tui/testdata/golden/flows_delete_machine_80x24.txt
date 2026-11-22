@@ -1,23 +1,23 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
-│▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
-╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
-╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
-│▸ ▸ Draft         initial ││ ┏━━━━━━━━━┓                     ╭─────────────╮  │
-│    Pla╭─ Delete machine Ordering.Order#lifecycle? ───────────────────╮    ├─λ│
-│    Pai│                                                              │    ├─O│
-│    Shi│ Removes 7 states and 7 transitions with it.                  │────╯  │
-│  ◉ Del│ Nothing else refers to it.                                   │       │
-╰───────│                                                              │────╮  │
-╭─ [3] T│ [ Cancel ]  [ Delete ]                                       │led │◀─│
-│▸   Dra│ tab switch · enter choose · esc cancel                       │────╯  │
+╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Ord╭─ Delete machine Ordering.Order#lifecycle? ───────────────────╮ 7 sta…│
+│  ◆ Pay│                                                              │ource  │
+╰───────│ Removes 7 states and 7 transitions with it.                  │───────│
+╭─ [2] S│ It leaves 2 problems:                                        │────╮  │
+│▸ ▸ Dra│   ⚠ step PlaceOrder of PlaceOrder has failure paths that are │    ├─λ│
+│    Pla│ never taken: Order has no machine, so the step always        │    ├─O│
+│    Pai│ succeeds; give a transition a guard that says when it is     │────╯  │
+│    Shi│ blocked                                                      │       │
+│  ◉ Del│   ⚠ step MarkPaid of PlaceOrder has failure paths that are   │────╮  │
+╰───────│ never taken: Order has no machine, so the step always        │led │◀─│
+╭─ [3] T│ succeeds; give a transition a guard that says when it is     │────╯  │
+│▸   Dra│ blocked                                                      │       │
 │    Pla│                                                              │       │
-│    Pai╰──────────────────────────────────────────────────────────────╯       │
-│    Shipped → Delivered…  ││                                                  │
-│    Draft → Cancelled ↯…  ││                                                  │
-│    Placed → Cancelled …  ││                                                  │
-╰──────────────────────────╯│                                                  │
+│    Pai│ [ Cancel ]  [ Delete ]                                       │       │
+│    Shi│ tab switch · enter choose · esc cancel                       │       │
+│    Dra│                                                              │       │
+╰───────╰──────────────────────────────────────────────────────────────╯       │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
 │▸ PlaceOrder      3 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯

@@ -24,12 +24,58 @@
         "card",
         "bank_transfer"
       ]
+    },
+    "status": {
+      "type": "string",
+      "enum": [
+        "pending",
+        "captured",
+        "declined"
+      ]
     }
   },
   "required": [
     "id",
     "orderId",
-    "amount"
+    "amount",
+    "status"
   ],
-  "additionalProperties": false
+  "additionalProperties": false,
+  "x-domainforge-lifecycle": [
+    {
+      "name": "lifecycle",
+      "field": "status",
+      "description": "A payment from request to capture.",
+      "states": [
+        {
+          "name": "Pending",
+          "value": "pending",
+          "initial": true
+        },
+        {
+          "name": "Captured",
+          "value": "captured",
+          "terminal": true
+        },
+        {
+          "name": "Declined",
+          "value": "declined",
+          "terminal": true
+        }
+      ],
+      "transitions": [
+        {
+          "from": "pending",
+          "to": "captured",
+          "event": "Ordering.PaymentReceived",
+          "guard": "event.amount == amount"
+        },
+        {
+          "from": "pending",
+          "to": "declined",
+          "event": "PaymentDeclined"
+        }
+      ]
+    }
+  ]
 }

@@ -52,7 +52,13 @@ func TestBehaviour_SavesAndLoadsBack(t *testing.T) {
 	f := p.Contexts[0].Flows[0]
 	assert.Equal(t, "contexts/ordering/flows/place-order.yaml", f.Pos.File)
 	assert.Equal(t, "Payments.Payment", f.Steps[1].Aggregate)
-	assert.Equal(t, "OrderCancelled", f.Steps[1].Failures[0].Event)
+	assert.Equal(t, "Payments.PaymentDeclined", f.Steps[1].Failures[0].Event)
+	assert.Equal(t, "OrderCancelled", f.Steps[2].Failures[0].Event)
+	pay := findObject(p, "Payments", "Payment")
+	require.Len(t, pay.Machines, 1)
+	assert.Equal(t, "event.amount == amount", pay.Machines[0].Transitions[0].Guard)
+	assert.Equal(t, "Ordering.PaymentReceived", pay.Machines[0].Transitions[0].Event)
+	assert.Equal(t, "size(lines) > 0", m.Transitions[0].Guard)
 
 	orderFile := string(fsys.Files["contexts/ordering/objects/order.yaml"])
 	for _, want := range []string{
@@ -181,7 +187,8 @@ func TestBehaviour_RenamesFollow(t *testing.T) {
 	// Moving an event to another context qualifies the names that follow it.
 	require.NoError(t, MoveObject(p, findObject(p, "Ordering", "OrderCancelled"), p.Contexts[1], "OrderCancelled"))
 	assert.Equal(t, "Billing.OrderCancelled", m.Transitions[4].Event)
-	assert.Equal(t, "Billing.OrderCancelled", flow.Steps[1].Failures[0].Event)
+	assert.Equal(t, "Billing.OrderCancelled", flow.Steps[2].Failures[0].Event)
+	assert.Equal(t, "Billing.PaymentDeclined", flow.Steps[1].Failures[0].Event, "the context rename rewrote it")
 
 	// Renaming a state rewrites its machine's transitions.
 	require.NoError(t, RenameState(p, order, m, m.States[1], "Submitted"))
@@ -226,14 +233,13 @@ func TestBehaviour_RemovalLeavesReferences(t *testing.T) {
 	assert.Equal(t, []string{
 		"transition Ordering.Order#lifecycle/Draft:OrderCancelled:Cancelled",
 		"transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled",
-		"step Ordering.PlaceOrder/CapturePayment",
 		"step Ordering.PlaceOrder/MarkPaid",
 	}, from)
 	require.NoError(t, RemoveObject(p, ev))
 	order := findObject(p, "Ordering", "Order")
 	assert.Equal(t, "OrderCancelled", order.Machines[0].Transitions[4].Event)
 	probs := validateNoCEL(p)
-	assert.Contains(t, codesAt(probs), CodeUnknownEvent+" contexts/ordering/objects/order.yaml:66 (Order#lifecycle/Draft:OrderCancelled:Cancelled)")
+	assert.Contains(t, codesAt(probs), CodeUnknownEvent+" contexts/ordering/objects/order.yaml:67 (Order#lifecycle/Draft:OrderCancelled:Cancelled)")
 	assert.True(t, slices.ContainsFunc(probs, func(pr contract.Problem) bool {
 		return pr.Code == CodeFlowUnknownObject && strings.Contains(pr.Message, "failure event OrderCancelled")
 	}))

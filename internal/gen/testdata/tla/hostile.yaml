@@ -202,3 +202,22 @@ contexts:
             aggregate: Two
             event: Poke
             failures: [{when: the guard errs}]
+      # Two instances of one object, one starting part way (in a terminal
+      # state), a step named like the end it may reach, and interruptions
+      # with and without an event (REQ-039, G1).
+      - name: Twins
+        instances:
+          - {name: Init, aggregate: Two}
+          - {name: b, aggregate: Two, start: Z}
+        steps:
+          - command: interrupted
+            instance: Init
+            event: Poke
+            failures: [{when: the guard errs}]
+          - command: second
+            instance: b
+            event: Poke
+            failures: [{when: b is done already}]
+        interruptions:
+          - {when: the tab closes, event: Poke}
+          - {when: "the power fails (*) at once"}

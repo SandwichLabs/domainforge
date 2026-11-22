@@ -1,0 +1,58 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "flow Ordering.PlaceOrder",
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+    "element_ref": {
+      "kind": "flow",
+      "label": "flow Ordering.PlaceOrder",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+      "paths": [
+        "contexts/ordering/flows/place-order.yaml"
+      ]
+    },
+    "also": [
+      "step Ordering.PlaceOrder/MarkPaid"
+    ],
+    "also_refs": [
+      {
+        "kind": "step",
+        "label": "step Ordering.PlaceOrder/MarkPaid",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
+        ],
+        "relation": "broken"
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/flows/place-order.yaml",
+        "added": 0,
+        "removed": 4
+      }
+    ],
+    "totals": {
+      "errors": 1,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "flow.unknown_instance",
+      "severity": "error",
+      "message": "step MarkPaid of PlaceOrder names the instance second, which the flow does not declare",
+      "location": "contexts/ordering/flows/place-order.yaml:26 (PlaceOrder/MarkPaid)",
+      "hint": "domainforge flow instance add Ordering.PlaceOrder second --aggregate <Object>",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "field": "instance"
+    }
+  ],
+  "next": [
+    "domainforge flow show Ordering.PlaceOrder"
+  ]
+}

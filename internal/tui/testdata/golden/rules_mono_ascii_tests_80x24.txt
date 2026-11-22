@@ -1,20 +1,20 @@
  DomainForge - Checkout - main *                                       ! 0  x 2 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-+- [1] Rule sets ----- 1/5 ++==================================================+
-|> Ordering            5 x || ~ R-002  rule of Ordering.Order - warning  x 1   |
++- [1] Rule sets ----- 1/6 ++==================================================+
+|> Ordering            6 x || ~ R-002  rule of Ordering.Order - warning  x 1   |
 |    V Money           1 x || ~ extension: only x-domainforge aware generato...|
 |    E OrderLine         1 ||  Editor   Tests   Output   Links                 |
-|    A Order           3 x ||--------------------------------------------------|
-|  Payments              0 || 2 cases - t runs - S scaffolds        x 1/2 pass |
-+--------------------------+|   + one currency        expects pass - got pass  |
-+- [2] Rules - Ord...- 4/5 +|     {"lines":[{"price":{"amount":10,"currenc...  |
-|  ~ R-003 Mone... error x || > x mixed currencies    expects pass - got fail  |
-|  + OrderLine.q...  error ||     {"lines":[{"price":{"amount":10,"currenc...  |
-|  ~ R-001 Order ... error ||   + add a test case (n)                          |
+|    A Order           4 x ||--------------------------------------------------|
+|  Payments              1 || 2 cases - t runs - S scaffolds        x 1/2 pass |
+|    A Payment           1 ||   + one currency        expects pass - got pass  |
++--------------------------+|     {"lines":[{"price":{"amount":10,"currenc...  |
++- [2] Rules - Ord...- 4/6 +| > x mixed currencies    expects pass - got fail  |
+|  ~ R-003 Mone... error x ||     {"lines":[{"price":{"amount":10,"currenc...  |
+|  + OrderLine.q...  error ||   + add a test case (n)                          |
+|  ~ R-001 Order ... error ||                                                  |
 |> ~ R-002 li... warning x ||                                                  |
+|  ~ Draft:Order...  error ||                                                  |
 |  ~ Placed:Paym...  error ||                                                  |
-|                          ||                                                  |
-|                          ||                                                  |
 |                          ||                                                  |
 +--------------------------+|                                                  |
 +- [3] Problems ------ 1/2 +|                                                  |

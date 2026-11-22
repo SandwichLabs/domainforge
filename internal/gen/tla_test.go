@@ -404,7 +404,7 @@ func TestTLA_CheckoutGolden(t *testing.T) {
 	// Order.total is required, so the guard and R-002 translate; R-001
 	// computes with decimals, which CEL's doubles may round.
 	assert.Equal(t, []string{
-		"gen.tla_rounding contexts/ordering/objects/order.yaml:81 (R-001)",
+		"gen.tla_rounding contexts/ordering/objects/order.yaml:82 (R-001)",
 	}, codes)
 }
 
@@ -422,6 +422,7 @@ func TestTLA_Checkout(t *testing.T) {
 		"gen/tla/Ordering_Order_lifecycle.cfg", "gen/tla/Ordering_Order_lifecycle.tla", "gen/tla/Ordering_Order_lifecycle.witness.cfg",
 		"gen/tla/Ordering_Order_rules.cfg", "gen/tla/Ordering_Order_rules.tla", "gen/tla/Ordering_Order_rules.witness.cfg",
 		"gen/tla/Ordering_PlaceOrder.cfg", "gen/tla/Ordering_PlaceOrder.tla", "gen/tla/Ordering_PlaceOrder.witness.cfg",
+		"gen/tla/Payments_Payment_lifecycle.cfg", "gen/tla/Payments_Payment_lifecycle.tla", "gen/tla/Payments_Payment_lifecycle.witness.cfg",
 	}, paths)
 	at := func(path, contains string) *Source {
 		f := byPath[path]
@@ -458,7 +459,10 @@ func TestTLA_Checkout(t *testing.T) {
 		}
 	}
 	guard := strings.Split(string(byPath[mach].Data), "\n")
-	assert.Contains(t, guard, `  (\E ev \in D_Ordering_PaymentReceived : ((ev.amount = self.total))) /\`, "total is required: the guard translates")
+	assert.Contains(t, guard, `  ((Len(self.lines) > 0)) /\`, "PlaceOrder's guard: an order with no lines stays in Draft")
+	// The guards take their event's name from one used-set: Draft's takes
+	// ev (it reads no event), PaymentReceived's ev_2.
+	assert.Contains(t, guard, `  (\E ev_2 \in D_Ordering_PaymentReceived : ((ev_2.amount = self.total))) /\`, "total is required: the guard translates")
 }
 
 // Total: a model with errors still generates, every line traced.
@@ -596,7 +600,7 @@ func TestTLA_HostileFixture(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 30, n, "TLC.IF#Next, Many, Two and Mix lifecycles, TLC.Init, TLC.Erring, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
+	assert.Equal(t, 33, n, "TLC.IF#Next, Many, Two and Mix lifecycles, TLC.Init, TLC.Erring, TLC.Twins, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
 	var refused []string
 	for _, f := range out.Findings {
 		if f.Code == CodeTLAStateCollision || f.Code == CodeTLAOutOfRange {
@@ -832,4 +836,69 @@ func TestTLA_HasThroughChains(t *testing.T) {
 		res := m.translate(model.RuleVars(g.r, c, o), x, tlaEnv{self: o, selfVar: "o", selfText: "o"})
 		assert.True(t, strings.HasPrefix(res.text, want), "%s: %s", x, res.text)
 	}
+}
+
+// A flow with instances and interruptions (REQ-039, G1): two instances of
+// one object have their own variables and operators, a start state is
+// Init's, and an interruption delivers to every instance and ends the flow
+// interrupted.
+func TestTLA_InstancesAndInterruptions(t *testing.T) {
+	data, err := os.ReadFile(filepath.Join("testdata", "tla", "hostile.yaml"))
+	require.NoError(t, err)
+	p := projectFrom(t, string(data))
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true), Settings: map[string]string{"decimal_scale": "1"}}}
+	out := generate(t, p, nil)
+	var text, wit string
+	for _, f := range out.Files {
+		switch f.Path {
+		case "gen/tla/TLC_Twins.tla":
+			text = string(f.Data)
+		case "gen/tla/TLC_Twins.witness.cfg":
+			wit = string(f.Data)
+		}
+	}
+	require.NotEmpty(t, text)
+	for _, want := range []string{
+		"VARIABLES pc, Init_lifecycle, b_lifecycle\n",
+		"(Init_lifecycle \\in Initial_Init_lifecycle) /\\ (b_lifecycle = \"Z\")",
+		"Labels == {\"interrupted~2\", \"second\", \"done\", \"failed\", \"stuck\", \"interrupted\"}",
+		"Take_Init_Poke_lifecycle(", "Take_b_Poke_lifecycle(",
+		"\\* @df machine TLC.Two#lifecycle (instance b)",
+		"\\* @df step TLC.Twins/interrupted (instance Init)",
+		"(Fire_Init_Poke_lifecycle(u_1_2, u_2_2) /\\ (pc' = \"second\") /\\ UNCHANGED b_lifecycle)",
+		"Interrupt_the_tab_closes ==",
+		"(pc \\notin {\"done\", \"failed\", \"stuck\", \"interrupted\"}) /\\",
+		// Each instance's unknowns in its own \\E (none shared).
+		"((\\E u_1_3 \\in BOOLEAN, u_2_3 \\in BOOLEAN : ((IF Take_Init_Poke_lifecycle(u_1_3, u_2_3) THEN Fire_Init_Poke_lifecycle(u_1_3, u_2_3) ELSE UNCHANGED Init_lifecycle))) /\\ (\\E u_3_3 \\in BOOLEAN, u_4_3 \\in BOOLEAN : ((IF Take_b_Poke_lifecycle(u_3_3, u_4_3)",
+		"((pc' = \"interrupted\") /\\ UNCHANGED <<Init_lifecycle, b_lifecycle>>)",
+		"Reachable_interrupted == ~(pc = \"interrupted\")",
+		"  Interrupt_the_tab_closes \\/\n  Interrupt_the_power_fails_____at_once\n",
+	} {
+		assert.True(t, strings.Contains(text, want), "TLC_Twins.tla lacks %q", want)
+	}
+	assert.Contains(t, wit, "INVARIANT Reachable_interrupted")
+}
+
+// Hundreds of instances times hundreds of interruptions: generation stays
+// bounded (the module is over the size cap and not written, with a
+// finding), and finishes.
+func TestTLA_InstancesTimesInterruptionsIsBounded(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("contexts:\n  - name: B\n    objects:\n      - name: A\n        kind: aggregate\n        fields: [{name: status, type: string, required: true}]\n" +
+		"        machines:\n          - name: lifecycle\n            field: status\n            states: [{name: X, initial: true}, {name: Y}]\n" +
+		"            transitions: [{from: X, to: Y, event: E}, {from: Y, to: X, event: E}]\n      - {name: E, kind: event}\n    flows:\n      - name: F\n        instances:\n")
+	for i := range 300 {
+		fmt.Fprintf(&b, "          - {name: i%d, aggregate: A}\n", i)
+	}
+	b.WriteString("        steps:\n          - {command: s, instance: i0, event: E}\n        interruptions:\n")
+	for i := range 300 {
+		fmt.Fprintf(&b, "          - {when: w%d, event: E}\n", i)
+	}
+	p := projectFrom(t, b.String())
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
+	out := generate(t, p, nil)
+	for _, f := range out.Files {
+		assert.NotEqual(t, "gen/tla/B_F.tla", f.Path, "over the cap: not written")
+	}
+	assert.True(t, slices.ContainsFunc(out.Findings, func(f contract.Problem) bool { return f.Code == CodeTLATooLarge }))
 }

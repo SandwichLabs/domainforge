@@ -274,7 +274,9 @@ func objectNames(o *Object) []namedRef {
 }
 
 // flowNames lists the object names a flow writes, in meta.refs order: each
-// step's aggregate and event, then the events of its failures.
+// step's aggregate and event, then the events of its failures; then each
+// instance's aggregate and each interruption's event (after the steps', so
+// a flow without them keeps its meta.refs).
 func flowNames(f *Flow) []namedRef {
 	nm := &namer{}
 	for _, s := range f.Steps {
@@ -284,6 +286,12 @@ func flowNames(f *Flow) []namedRef {
 		for _, fl := range s.Failures {
 			nm.add(fl.Event, s.Pos, elem)
 		}
+	}
+	for _, in := range f.Instances {
+		nm.add(in.Aggregate, f.Pos, f.Name)
+	}
+	for _, it := range f.Interruptions {
+		nm.add(it.Event, f.Pos, f.Name)
 	}
 	return nm.out
 }
@@ -421,6 +429,12 @@ func renameInFlow(f *Flow, renames map[string]string) int {
 		for _, fl := range s.Failures {
 			swap(&fl.Event)
 		}
+	}
+	for _, in := range f.Instances {
+		swap(&in.Aggregate)
+	}
+	for _, it := range f.Interruptions {
+		swap(&it.Event)
 	}
 	f.Refs = renameKeys(f.Refs, renames)
 	return n

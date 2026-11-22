@@ -66,7 +66,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 	t.Cleanup(func() { _ = dst.Close() })
 	ch, err := model.Save(p, dst, model.SystemULIDs())
 	require.NoError(t, err)
-	assert.Len(t, ch.Files, 17)
+	assert.Len(t, ch.Files, 18)
 
 	require.NoError(t, fs.WalkDir(src, ".", func(name string, d fs.DirEntry, err error) error {
 		if err != nil || d.IsDir() || name == "model.yaml" || strings.HasPrefix(name, "gen/") {
@@ -96,7 +96,7 @@ func TestOSFiles_SavesTheCheckoutExample(t *testing.T) {
 			moves++
 		}
 	}
-	assert.Equal(t, 3, moves)
+	assert.Equal(t, 4, moves) // the context, its two objects, Money
 	entries, err := os.ReadDir(filepath.Join(dir, "contexts", "ordering", "objects"))
 	require.NoError(t, err)
 	for _, e := range entries {

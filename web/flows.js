@@ -445,7 +445,11 @@ export function createFlows(ctx, P) {
   function remove() {
     const t = target();
     if (!t) return toast("Select a state, transition, machine, flow, step or failure to delete it");
-    if (t.kind === "flow") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "flow"], ...f]), (r) => [["failure path", (r.f.steps || []).reduce((a, s) => a + (s.failures || []).length, 0)]]);
+    // A flow's failure paths, instances and interruptions are values with
+    // no element (rm's also_refs does not list them): counted from the
+    // snapshot.
+    if (t.kind === "flow") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "flow"], ...f]), (r) => [["failure path", (r.f.steps || []).reduce((a, s) => a + (s.failures || []).length, 0)],
+      ["instance", (r.f.instances || []).length], ["interruption", (r.f.interruptions || []).length]]);
     if (t.kind === "step") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "step"], ...f]), (r) => [["failure path", (r.s.failures || []).length]]);
     if (t.kind === "failure") return removeVia(t, (ref, r, f) => cmd(["flow", "failure", "rm"], [r.ref, r.fl.when], f), () => []);
     if ((t.kind === "state" || t.kind === "transition") && t.row === t.kind) return LC.remove(t);
@@ -564,10 +568,15 @@ export function createFlows(ctx, P) {
     if (!t || t.kind !== "step") return toast("Select a step in the Swimlane: e edits it");
     const r = resolve(t);
     if (!r) return gone(t);
-    const was = { actor: r.s.actor || "", aggregate: r.s.aggregate || "", event: r.s.event || "", policy: r.s.policy || "" };
+    // instance is not a field of the form (read-only here) but part of
+    // what the form was filled from: a step whose instance changed since
+    // is refused like any other field. An untouched Aggregate sends
+    // nothing, so a step on an instance keeps it.
+    const was = { actor: r.s.actor || "", aggregate: r.s.aggregate || "", instance: r.s.instance || "", event: r.s.event || "", policy: r.s.policy || "" };
     const agg = optPicker("aggregate", objectChoices(r.c, "aggregate", was.aggregate), was.aggregate);
     const ev = optPicker("event", objectChoices(r.c, "event", was.event), was.event);
-    return openForm({ title: "Edit step " + oneLine(r.ref), submitLabel: "Save", cls: "wide", note: "Empty, or (none), clears.",
+    const note = "Empty, or (none), clears." + (was.instance ? " This step drives the flow's instance " + oneLine(was.instance, 60) + ": choosing an aggregate replaces it (flow step edit --instance in the command bar changes the instance)." : "");
+    return openForm({ title: "Edit step " + oneLine(r.ref), submitLabel: "Save", cls: "wide", note,
       fields: [{ name: "actor", label: "Actor", value: was.actor },
         { name: "aggregate", label: "Aggregate", type: "custom", widget: agg },
         { name: "event", label: "Resulting event", type: "custom", widget: ev },
@@ -575,7 +584,7 @@ export function createFlows(ctx, P) {
       onSubmit: (v, { initial }) => {
         const n = resolve(t);
         if (!n) return gone(t);
-        const now = { actor: n.s.actor || "", aggregate: n.s.aggregate || "", event: n.s.event || "", policy: n.s.policy || "" };
+        const now = { actor: n.s.actor || "", aggregate: n.s.aggregate || "", instance: n.s.instance || "", event: n.s.event || "", policy: n.s.policy || "" };
         const moved = Object.keys(was).find((k) => now[k] !== was[k]);
         if (moved) return { error: "The step's " + moved + " changed since the form opened (it is " + (oneLine(now[moved]) || "empty") + " now): Cancel and edit it again" };
         const flags = [];
@@ -865,7 +874,10 @@ export function createFlows(ctx, P) {
         if (r.add) put(li, h("span", { class: "dim grow" }, "+ add a flow (n)"));
         else {
           const nf = (r.f.steps || []).reduce((a, s) => a + (s.failures || []).length, 0);
-          put(li, h("span", { class: "glyph", "aria-hidden": "true" }, "⇢"), cell(r.f.name, "grow strong"), h("span", { class: "dim" }, plural((r.f.steps || []).length, "step") + (nf ? " · " + plural(nf, "failure") : "")), flowSev(r));
+          const ni = (r.f.instances || []).length;
+          const nx = (r.f.interruptions || []).length;
+          put(li, h("span", { class: "glyph", "aria-hidden": "true" }, "⇢"), cell(r.f.name, "grow strong"), h("span", { class: "dim" }, plural((r.f.steps || []).length, "step") + (nf ? " · " + plural(nf, "failure") : "") +
+            (ni ? " · " + plural(ni, "instance") : "") + (nx ? " · " + plural(nx, "interruption") : "")), flowSev(r));
           li.setAttribute("aria-label", "flow " + oneLine(r.ref) + ", " + plural((r.f.steps || []).length, "step"));
         }
         li.onclick = () => clickRow("flows", i);

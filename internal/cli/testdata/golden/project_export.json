@@ -365,6 +365,7 @@
                     "to": "Placed",
                     "event": "OrderPlaced",
                     "command": "place",
+                    "guard": "size(lines) > 0",
                     "actions": [
                       "Request payment"
                     ],
@@ -608,9 +609,9 @@
                 "policy": "When the payment is received, the order is paid.",
                 "failures": [
                   {
-                    "when": "The card is declined",
-                    "event": "OrderCancelled",
-                    "compensation": "Cancel the order"
+                    "when": "The amount received is not the payment's amount",
+                    "event": "Payments.PaymentDeclined",
+                    "compensation": "Decline the payment; the order stays placed (nothing in this flow cancels it yet)"
                   }
                 ],
                 "meta": {
@@ -657,6 +658,13 @@
         ],
         "objects": [
           {
+            "name": "PaymentDeclined",
+            "kind": "event",
+            "meta": {
+              "uri": "df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5"
+            }
+          },
+          {
             "name": "Payment",
             "kind": "aggregate",
             "schema": "schema:PayAction",
@@ -698,6 +706,75 @@
                 ],
                 "meta": {
                   "uri": "df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6"
+                }
+              },
+              {
+                "name": "status",
+                "type": "string",
+                "required": true,
+                "custom": true,
+                "enum": [
+                  "pending",
+                  "captured",
+                  "declined"
+                ],
+                "meta": {
+                  "uri": "df://com.example.checkout/payments/Payment/status#01M823KSAM5HYQNMWNHYJW4Y43"
+                }
+              }
+            ],
+            "machines": [
+              {
+                "name": "lifecycle",
+                "field": "status",
+                "description": "A payment from request to capture.",
+                "states": [
+                  {
+                    "name": "Pending",
+                    "initial": true,
+                    "description": "Requested; not yet captured.",
+                    "meta": {
+                      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending#01M823KSC9X1ZPWM6MKCEC8E7V"
+                    }
+                  },
+                  {
+                    "name": "Captured",
+                    "terminal": true,
+                    "meta": {
+                      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Captured#01M823KSCVA6C8KESFKDNVQMNW"
+                    }
+                  },
+                  {
+                    "name": "Declined",
+                    "terminal": true,
+                    "meta": {
+                      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Declined#01M823KSDDBAX6BK42RSKHJCS4"
+                    }
+                  }
+                ],
+                "transitions": [
+                  {
+                    "from": "Pending",
+                    "to": "Captured",
+                    "event": "Ordering.PaymentReceived",
+                    "command": "capture",
+                    "guard": "event.amount == amount",
+                    "meta": {
+                      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G"
+                    }
+                  },
+                  {
+                    "from": "Pending",
+                    "to": "Declined",
+                    "event": "PaymentDeclined",
+                    "command": "decline",
+                    "meta": {
+                      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA"
+                    }
+                  }
+                ],
+                "meta": {
+                  "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK"
                 }
               }
             ],

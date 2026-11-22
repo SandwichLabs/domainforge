@@ -57,9 +57,26 @@
           "bank_transfer"
         ],
         "uri": "df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6"
+      },
+      {
+        "name": "status",
+        "type": "string",
+        "required": true,
+        "identity": false,
+        "description": "",
+        "schema": "",
+        "custom": true,
+        "enum": [
+          "pending",
+          "captured",
+          "declined"
+        ],
+        "uri": "df://com.example.checkout/payments/Payment/status#01M823KSAM5HYQNMWNHYJW4Y43"
       }
     ],
-    "machines": [],
+    "machines": [
+      "Payments.Payment#lifecycle"
+    ],
     "rules": [],
     "references": [
       {
@@ -73,6 +90,18 @@
         "to": "object Ordering.Money",
         "text": "Ordering.Money",
         "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG"
+      },
+      {
+        "from": "transition Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured",
+        "to": "object Ordering.PaymentReceived",
+        "text": "event: Ordering.PaymentReceived",
+        "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G"
+      },
+      {
+        "from": "transition Payments.Payment#lifecycle/Pending:PaymentDeclined:Declined",
+        "to": "object Payments.PaymentDeclined",
+        "text": "event: PaymentDeclined",
+        "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA"
       }
     ],
     "referenced_by": [
@@ -85,7 +114,7 @@
     ],
     "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM",
     "file": "contexts/payments/objects/payment.yaml",
-    "source": "name: Payment\nkind: aggregate\nschema: schema:PayAction\nrequirements: [REQ-002]\nfields:\n  - name: id\n    type: uuid\n    identity: true\n  - name: orderId\n    type: ref Ordering.Order\n    required: true\n  - name: amount\n    type: Ordering.Money\n    required: true\n  - name: method\n    type: string\n    custom: true\n    enum: [card, bank_transfer]\nmeta: # written by DomainForge; do not edit\n  uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM\n  fields:\n    id: df://com.example.checkout/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR\n    orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA\n    amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG\n    method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6\n  refs:\n    Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3\n    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6\n    REQ-002: df://com.example.checkout/requirements/REQ-002\n"
+    "source": "name: Payment\nkind: aggregate\nschema: schema:PayAction\nrequirements: [REQ-002]\nfields:\n  - name: id\n    type: uuid\n    identity: true\n  - name: orderId\n    type: ref Ordering.Order\n    required: true\n  - name: amount\n    type: Ordering.Money\n    required: true\n  - name: method\n    type: string\n    custom: true\n    enum: [card, bank_transfer]\n  - name: status\n    type: string\n    required: true\n    custom: true\n    enum: [pending, captured, declined]\nmachines:\n  - name: lifecycle\n    field: status\n    description: A payment from request to capture.\n    states:\n      - name: Pending\n        initial: true\n        description: Requested; not yet captured.\n      - name: Captured\n        terminal: true\n      - name: Declined\n        terminal: true\n    transitions:\n      - from: Pending\n        to: Captured\n        event: Ordering.PaymentReceived\n        command: capture\n        guard: event.amount == amount\n      - from: Pending\n        to: Declined\n        event: PaymentDeclined\n        command: decline\nmeta: # written by DomainForge; do not edit\n  uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM\n  fields:\n    id: df://com.example.checkout/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR\n    orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA\n    amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG\n    method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6\n    status: df://com.example.checkout/payments/Payment/status#01M823KSAM5HYQNMWNHYJW4Y43\n  machines:\n    lifecycle:\n      uri: df://com.example.checkout/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK\n      states:\n        Pending: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending#01M823KSC9X1ZPWM6MKCEC8E7V\n        Captured: df://com.example.checkout/payments/Payment/machine:lifecycle/Captured#01M823KSCVA6C8KESFKDNVQMNW\n        Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Declined#01M823KSDDBAX6BK42RSKHJCS4\n      transitions:\n        Pending:Ordering.PaymentReceived:Captured: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G\n        Pending:PaymentDeclined:Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA\n  refs:\n    Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3\n    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6\n    Ordering.PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN\n    PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5\n    REQ-002: df://com.example.checkout/requirements/REQ-002\n"
   },
   "problems": [],
   "next": [

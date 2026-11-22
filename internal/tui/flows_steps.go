@@ -102,6 +102,19 @@ func (m *Model) objectChoices(c *model.DocContext, kind, cur string) []string {
 	return out
 }
 
+// instanceChoices are the flow's declared instances, cur first when it
+// is none of them (an unknown instance stays as it is unless changed).
+func instanceChoices(f *model.DocFlow, cur string) []string {
+	out := []string{noneChoice}
+	for _, in := range f.Instances {
+		out = append(out, in.Name)
+	}
+	if cur != "" && !slices.Contains(out, cur) {
+		out = append([]string{noneChoice, cur}, out[1:]...)
+	}
+	return out
+}
+
 // optionalChoice is a picker that may be left empty.
 func optionalChoice(label string, choices []string, cur string) *formField {
 	if cur == "" {
@@ -127,14 +140,29 @@ func (m *Model) newStep() tea.Cmd {
 		return m.say("No flow here: domainforge flow add <Context.Name> adds one")
 	}
 	ref := f.ref()
-	m.form = &form{create: true, title: "New step of " + ref, fields: []*formField{
+	fields := []*formField{
 		textField("Command", ""), textField("Actor", ""),
 		optionalChoice("Aggregate", m.objectChoices(f.c, model.KindAggregate, ""), ""),
 		optionalChoice("Event", m.objectChoices(f.c, model.KindEvent, ""), ""),
 		textField("Policy", ""),
-	}, hint: "the command names the step; aggregate and event pick objects of the model (type to filter) " + m.g.dot + " enter next " + m.g.dot + " esc cancel",
+	}
+	// A flow that declares instances offers them too (a step names one or
+	// an aggregate; core refuses both).
+	withInst := len(f.f.Instances) > 0
+	hint := "the command names the step; aggregate and event pick objects of the model (type to filter) "
+	if withInst {
+		fields = slices.Insert(fields, 3, optionalChoice("Instance", instanceChoices(f.f, ""), ""))
+		hint = "the command names the step; it is handled by an aggregate or by one of the flow's instances "
+	}
+	m.form = &form{create: true, title: "New step of " + ref, fields: fields,
+		hint: hint + m.g.dot + " enter next " + m.g.dot + " esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
-			in := core.FlowStepAddIn{Flow: ref, Command: v[0], Actor: v[1], Aggregate: v[2], Event: v[3], Policy: v[4]}
+			inst := ""
+			if withInst {
+				inst = v[3]
+				v = slices.Delete(slices.Clone(v), 3, 4)
+			}
+			in := core.FlowStepAddIn{Flow: ref, Command: v[0], Actor: v[1], Aggregate: v[2], Instance: inst, Event: v[3], Policy: v[4]}
 			return runOp(m, core.FlowStepAdd(), in, opSpec[core.EditOut]{
 				then: m.edited("Added step "+v[0]+" to "+ref, m.stepSelect("s:"+v[0])),
 				fail: formFail,
@@ -155,16 +183,34 @@ func (m *Model) editStep() tea.Cmd {
 	}
 	s := r.step
 	ref := f.ref() + "/" + s.Command
-	was := []string{deref(s.Actor), deref(s.Aggregate), deref(s.Event), deref(s.Policy)}
-	m.form = &form{anyChange: true, title: "Edit step " + ref, fields: []*formField{
+	was := []string{deref(s.Actor), deref(s.Aggregate), deref(s.Event), deref(s.Policy), deref(s.Instance)}
+	fields := []*formField{
 		textField("Actor", was[0]),
 		optionalChoice("Aggregate", m.objectChoices(f.c, model.KindAggregate, was[1]), was[1]),
 		optionalChoice("Event", m.objectChoices(f.c, model.KindEvent, was[2]), was[2]),
 		textField("Policy", was[3]),
-	}, submit: func(m *Model, v []string) tea.Cmd {
+	}
+	// The instance picker shows when the flow declares instances or the
+	// step names one (even one the flow lacks: it stays unless changed).
+	// Each of aggregate and instance is sent only when it changed, so a
+	// step that uses an instance never gets an aggregate it was not given
+	// (core clears the other when one is set).
+	withInst := len(f.f.Instances) > 0 || was[4] != ""
+	if withInst {
+		fields = slices.Insert(fields, 2, optionalChoice("Instance", instanceChoices(f.f, was[4]), was[4]))
+	}
+	m.form = &form{anyChange: true, title: "Edit step " + ref, fields: fields, submit: func(m *Model, v []string) tea.Cmd {
+		inst := ""
+		if withInst {
+			inst = v[2]
+			v = slices.Delete(slices.Clone(v), 2, 3)
+		}
 		in := core.FlowStepEditIn{Step: ref, Actor: changed(was[0], v[0]), Aggregate: changed(was[1], v[1]),
 			Event: changed(was[2], v[2]), Policy: changed(was[3], v[3])}
-		if in.Actor == nil && in.Aggregate == nil && in.Event == nil && in.Policy == nil {
+		if withInst {
+			in.Instance = changed(was[4], inst)
+		}
+		if in.Actor == nil && in.Aggregate == nil && in.Instance == nil && in.Event == nil && in.Policy == nil {
 			m.closeFormNow()
 			return m.say("Nothing changed")
 		}

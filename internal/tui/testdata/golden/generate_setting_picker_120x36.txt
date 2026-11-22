@@ -5,7 +5,7 @@
 │ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
 ╰────────────────────────────────────────╯│ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
-╭─ [2] Outputs · dry run ────────── 1/13 ╮│                                                                            │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│                                                                            │
 │▸= gen/openapi.yaml                     ││   enabled           [✓] true                                               │
 │ = gen/schemas/Customer.json            ││   output            gen/openapi.yaml                               default │
 │ = gen/schemas/Money.json               ││   version           3.1.0                                          default │
@@ -17,9 +17,9 @@
 │ = gen/schemas/OrderRefunded.json       ││ ▸ transitions       ‹ patch ›                                              │
 │ = gen/schemas/OrderShipped.json        ││                     actions · patch                                        │
 │ = gen/schemas/Payment.json             ││                     ↑↓ choose · enter set · esc cancel                     │
-│ = gen/schemas/PaymentReceived.json     ││   strict_responses  [ ] false                                      default │
-│ = gen/.manifest                        ││   ids               model                                          default │
-│                                        ││   decimal           string                                         default │
+│ = gen/schemas/PaymentDeclined.json     ││   strict_responses  [ ] false                                      default │
+│ = gen/schemas/PaymentReceived.json     ││   ids               model                                          default │
+│ = gen/.manifest                        ││   decimal           string                                         default │
 │                                        ││                                                                            │
 │                                        ││ transitions: how lifecycle transitions are exposed: actions (POST          │
 │                                        ││ /orders/{id}/<command>) or patch (PATCH the status field)                  │

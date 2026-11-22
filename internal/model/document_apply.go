@@ -64,7 +64,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 		p: q, whole: doc.Project != nil, ids: map[string]string{}, claimed: map[string]bool{},
 		before: map[any]snap{}, made: map[any]bool{}, initial: map[any]string{},
 		ctxAlias: map[string]*Context{}, objAlias: map[*Context]map[string]*Object{},
-		stateAlias: map[*Machine]map[string]*State{},
+		stateAlias: map[*Machine]map[string]*State{}, machAlias: map[*Object]map[string]*Machine{},
 	}
 	for _, c := range claims(q) {
 		if *c.id != "" {
@@ -146,6 +146,8 @@ type applier struct {
 	objAlias map[*Context]map[string]*Object // per context: old object name -> object
 	// stateAlias is, per machine, old state names -> renamed state.
 	stateAlias map[*Machine]map[string]*State
+	// machAlias is, per object, old machine names -> renamed machine.
+	machAlias  map[*Object]map[string]*Machine
 	pending    []func() // reference updates, run after every element exists
 	events     []EventUse
 	flowEvents []EventUse // recorded by pending, after every transition's

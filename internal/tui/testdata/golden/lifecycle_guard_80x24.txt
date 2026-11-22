@@ -5,7 +5,7 @@
 ╰──────────────────────────╯│  Info  Fields  Rels  Life  Rules  Trace  Src     │
 ╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
 │  ◆ Customer        ⇄  AR ││ Transitions                                      │
-│  ○ Money           ⇄  VO ││   Draft → Placed  on OrderPlaced  (place)        │
+│  ○ Money           ⇄  VO ││   Draft → Placed  on OrderPlaced  (place)  λ si… │
 │  ↯ OrderCancelled     EV ││   Placed → Paid  on PaymentReceived  (pay)  λ e… │
 │  ↯ OrderDelivered     EV ││   Paid → Shipped  on OrderShipped  (ship)        │
 │  ● OrderLine       ⇄   E ││   Shipped → Delivered  on OrderDelivered  (deli… │

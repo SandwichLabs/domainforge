@@ -1,0 +1,24 @@
+ DomainForge - Checkout - main *                                       ! 2  x 3 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
++- [1] Machines ------ 1/2 ++==================================================+
+|> A Orderin... status - 7 || Refund  flow of Ordering - 4 steps               |
+|  A Payment... status - 3 || Two orders, the old one cancelled, the new one...|
++--------------------------+|--------------------------------------------------|
++- [2] States - Or...- 1/7 +| Instances                                        |
+|> > Draft         initial ||   o old: Order (starts Placed)                   |
+|    Placed                ||   o new: Order (starts initial)                  |
+|    Paid                  ||   o lost: x Missing (starts Nowhere)             |
+|    Shipped               ||     Actor     Command    Aggregate  Event    ... |
++--------------------------+| >   Support   CancelOld  o old      ! OrderCa... |
++- [3] Transitions...- 1/7 +|     Customer  PlaceNew   o new      ! OrderPl... |
+|>   Draft -... ? 1 action ||               `-The new order has no lines  -... |
+|    Placed -> Paid !... ? ||   % interruption: The tab closes  raises ! Or... |
+|    Paid -> Shipped !...  ||   % interruption: !  The card expires            |
+|    Shipped -> Delive...  ||   % interruption: The shop closes  raises x !... |
+|    Draft -> Cancelle...  ||                                                  |
++--------------------------+| n add step - e edit - F add failure - r renam... |
++- [4] Flows - Ord...- 2/2 +|--------------------------------------------------|
+|  PlaceOrder      3 steps || x flow Refund: the in...   domainforge object ...|
+|> Refund        4 steps x || x flow Refund: interr...   domainforge object ...|
++--------------------------++==================================================+
+  NORMAL   n add step  e edit  F add failure  d delete  r rename         ? help 

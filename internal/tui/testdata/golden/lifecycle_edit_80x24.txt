@@ -7,7 +7,7 @@
 │  ◆ Customer        ⇄  AR ││   ◉ Refunded  terminal                           │
 │  ○ Money           ⇄  VO ││   + add a state (n)                              │
 │  ↯ OrderCancelled     EV ││ Transitions                                      │
-│  ↯ OrderDelivered     EV ││   Draft → Placed  on OrderPlaced  (place)        │
+│  ↯ OrderDelivered     EV ││   Draft → Placed  on OrderPlaced  (place)  λ si… │
 │  ● OrderLine       ⇄   E ││   Placed → Paid  on PaymentReceived  (pay)  λ e… │
 │  ↯ OrderPlaced        EV ││   Paid → Shipped  on OrderShipped  (ship)        │
 │  ↯ OrderRefunded      EV ││   Shipped → Delivered  on OrderDelivered  (deli… │

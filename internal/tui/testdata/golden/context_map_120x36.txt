@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                           10 ││ Ordering  bounded context · 10 objects                                     │
-│  Payments                            1 ││  Overview   Context map                                                    │
+│  Payments                            2 ││  Overview   Context map                                                    │
 │                                        ││────────────────────────────────────────────────────────────────────────────│
 │                                        ││ ╭──────────╮    customer supplier    ╭──────────╮                          │
 │                                        ││ │ Ordering │<────────────────────────│ Payments │                          │

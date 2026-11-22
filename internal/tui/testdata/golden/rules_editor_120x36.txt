@@ -1,18 +1,18 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Rule sets ─────────────────── 1/4 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ Ordering                            4 ││ ~ R-001  rule of Ordering.Order · error                                    │
+╭─ [1] Rule sets ─────────────────── 1/5 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                            5 ││ ~ R-001  rule of Ordering.Order · error                                    │
 │    ● OrderLine                       1 ││ ~ extension: only x-domainforge aware generators enforce it                │
-│    ◆ Order                           3 ││  Editor   Tests   Output   Links                                           │
-│  Payments                            0 ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ Edit rule R-001 of Ordering.Order                                          │
-╭─ [2] Rules · Ordering ──────────── 2/4 ╮│                                                                            │
-│  ✓ OrderLine.quantity qua… error field ││ Expression  price.amount * double(l.quantity)).sum() && total.amont > 0.0  │
-│▸ ~ R-001 Order total.am… error 2 cases ││ Message     The order total equals the sum of its lines.                   │
-│  ~ R-002 Order lines.… warning 2 cases ││ Severity    error                                                          │
-│  ~ Placed:PaymentReceived:Paid … error ││             ✖ undefined field 'amont' · col 81                             │
-│                                        ││                                                                            │
-│                                        ││ the expression is checked as you type · ↑↓ picks a completion · empty make…│
+│    ◆ Order                           4 ││  Editor   Tests   Output   Links                                           │
+│  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
+│    ◆ Payment                         1 ││ Edit rule R-001 of Ordering.Order                                          │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Rules · Ordering ──────────── 2/5 ╮│ Expression  price.amount * double(l.quantity)).sum() && total.amont > 0.0  │
+│  ✓ OrderLine.quantity qua… error field ││ Message     The order total equals the sum of its lines.                   │
+│▸ ~ R-001 Order total.am… error 2 cases ││ Severity    error                                                          │
+│  ~ R-002 Order lines.… warning 2 cases ││             ✖ undefined field 'amont' · col 81                             │
+│  ~ Draft:OrderPlaced:Placed siz… error ││                                                                            │
+│  ~ Placed:PaymentReceived:Paid … error ││ the expression is checked as you type · ↑↓ picks a completion · empty make…│
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

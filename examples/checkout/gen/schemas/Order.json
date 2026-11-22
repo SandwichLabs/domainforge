@@ -114,7 +114,8 @@
         {
           "from": "draft",
           "to": "placed",
-          "event": "OrderPlaced"
+          "event": "OrderPlaced",
+          "guard": "size(lines) > 0"
         },
         {
           "from": "placed",

@@ -108,7 +108,12 @@ type), `I`/`T` mark a state, `r` renames, `d` deletes after a confirm. In
 [3] `n` adds a flow; in the Swimlane `n` adds a step (its aggregate and
 event picked from the model's objects, `(none)` for none), `e` edits it, `F`
 adds what can go wrong at it, `r` renames it and `d` deletes a step or a
-failure path. Each edit is one command on the "Last:" line, undoable.
+failure path. Each edit is one command on the "Last:" line, undoable. A
+flow that declares the instances it drives lists them above the steps
+(◇ name, its aggregate and the state it starts in), a step on one shows
+it, and what may interrupt the flow at any step is listed under them;
+both are read-only here (`flow instance …` and `flow interruption …` in the
+command bar), and a failure path no guard can take is marked.
 
 `x` simulates from the focused state: `n` (or enter) picks the next event
 allowed and its payload, `backspace` takes one back, `E` sets the object's

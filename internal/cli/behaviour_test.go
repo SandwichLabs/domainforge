@@ -21,6 +21,10 @@ import (
 func TestBehaviour_Golden(t *testing.T) {
 	const machine, guard = "Ordering.Order#lifecycle", "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"
 	onHold := with([]string{"machine", "state", "add", machine, "OnHold"})
+	withSecond := with(
+		[]string{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed"},
+		[]string{"flow", "step", "edit", "Ordering.PlaceOrder/MarkPaid", "--instance", "second"},
+		[]string{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "OrderCancelled"})
 	failingCase := with([]string{"rule", "case", "add", "R-001", "--name", "wrong", "--expect", "fail",
 		"--payload", `{"total": {"amount": 10, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`})
 	cases := []struct {
@@ -46,7 +50,7 @@ func TestBehaviour_Golden(t *testing.T) {
 			[]string{"machine", "state", "add", machine, "OnHold"},
 			[]string{"machine", "transition", "add", machine, "Placed", "Cancelled", "--event", "PaymentReceived"},
 		), []string{"machine", "analyze", machine, "--json"}, contract.ExitOK},
-		{"machine_simulate.txt", example, []string{"machine", "simulate", machine, "--object", `{"total": {"amount": 25, "currency": "EUR"}}`,
+		{"machine_simulate.txt", example, []string{"machine", "simulate", machine, "--object", `{"total": {"amount": 25, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 25, "currency": "EUR"}}]}`,
 			"--event", "OrderPlaced", "--event", `PaymentReceived={"amount": {"amount": 25, "currency": "EUR"}}`, "--event", "OrderShipped"}, contract.ExitOK},
 		{"machine_simulate.json", example, []string{"machine", "simulate", machine, "--from", "Placed", "--event", `PaymentReceived={"amount": {"amount": 1, "currency": "EUR"}}`,
 			"--event", "OrderShipped", "--object", `{"total": {"amount": 25, "currency": "EUR"}}`, "--json"}, contract.ExitOK},
@@ -59,6 +63,25 @@ func TestBehaviour_Golden(t *testing.T) {
 			"--aggregate", "Shipping.Parcel", "--event", "OrderShipped", "--json"}, contract.ExitOK},
 		{"flow_failure_add.json", example, []string{"flow", "failure", "add", "Ordering.PlaceOrder/CapturePayment", "--when", "The bank is down",
 			"--compensation", "Retry later", "--json"}, contract.ExitOK},
+		// flow instances and interruptions (REQ-039, G1)
+		{"flow_instance_add.json", example, []string{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed", "--json"}, contract.ExitOK},
+		{"flow_instance_add_unknown_start.json", example, []string{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Nowhere", "--json"}, contract.ExitOK},
+		{"flow_instance_add_exists.json", withSecond, []string{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--json"}, contract.ExitConflict},
+		{"flow_instance_edit.json", withSecond, []string{"flow", "instance", "edit", "Ordering.PlaceOrder", "second", "--start", "", "--json"}, contract.ExitOK},
+		{"flow_instance_rm_needs_yes.json", withSecond, []string{"flow", "instance", "rm", "Ordering.PlaceOrder", "second", "--json"}, contract.ExitUsage},
+		{"flow_instance_rm.json", withSecond, []string{"flow", "instance", "rm", "Ordering.PlaceOrder", "second", "--yes", "--json"}, contract.ExitOK},
+		{"flow_step_edit_instance.json", withSecond, []string{"flow", "step", "edit", "Ordering.PlaceOrder/MarkPaid", "--aggregate", "Order", "--json"}, contract.ExitOK},
+		{"flow_step_add_both.json", example, []string{"flow", "step", "add", "Ordering.PlaceOrder", "Ship", "--aggregate", "Order", "--instance", "second", "--json"}, contract.ExitUsage},
+		{"flow_interruption_add.json", example, []string{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "OrderCancelled",
+			"--compensation", "Cancel the order", "--json"}, contract.ExitOK},
+		{"flow_interruption_add_unknown_event.json", example, []string{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "Nope", "--json"}, contract.ExitInvalid},
+		{"flow_interruption_rm.json", withSecond, []string{"flow", "interruption", "rm", "Ordering.PlaceOrder", "1", "--yes", "--json"}, contract.ExitOK},
+		{"flow_show_instances.json", withSecond, []string{"flow", "show", "PlaceOrder", "--json"}, contract.ExitOK},
+		{"machine_simulate_flow.json", withSecond, []string{"machine", "simulate", machine, "--flow", "PlaceOrder", "--instance", "second", "--interrupt", "The customer leaves", "--json"}, contract.ExitOK},
+		{"machine_simulate_flow_wrong_instance.json", withSecond, []string{"machine", "simulate", machine, "--flow", "PlaceOrder", "--instance", "nobody", "--json"}, contract.ExitNotFound},
+		{"machine_simulate_interrupt_no_flow.json", example, []string{"machine", "simulate", machine, "--interrupt", "1", "--json"}, contract.ExitUsage},
+		{"rename_state_with_start.json", withSecond, []string{"rename", machine + "/Placed", "Ordered", "--json"}, contract.ExitOK},
+		{"rm_state_with_start.json", withSecond, []string{"rm", machine + "/Placed", "--yes", "--json"}, contract.ExitOK},
 		// rule
 		{"rule_list.txt", example, []string{"rule", "list"}, contract.ExitOK},
 		{"rule_list_native.json", example, []string{"rule", "list", "--enforcement", "native", "--json"}, contract.ExitOK},
@@ -130,9 +153,9 @@ func TestParity_BehaviourTools(t *testing.T) {
 		toolIn  map[string]any
 	}{
 		{"simulate", []string{"machine", "simulate", "Ordering.Order", "--event", "OrderPlaced", "--event", `PaymentReceived={"amount": {"amount": 25, "currency": "EUR"}}`,
-			"--object", `{"total": {"amount": 25, "currency": "EUR"}}`},
+			"--object", `{"total": {"amount": 25, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 25, "currency": "EUR"}}]}`},
 			"machine_simulate", map[string]any{"machine": "Ordering.Order", "event": []string{"OrderPlaced", `PaymentReceived={"amount": {"amount": 25, "currency": "EUR"}}`},
-				"object": `{"total": {"amount": 25, "currency": "EUR"}}`}},
+				"object": `{"total": {"amount": 25, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 25, "currency": "EUR"}}]}`}},
 		{"simulate unknown machine", []string{"machine", "simulate", "Ordering.Customer"}, "machine_simulate", map[string]any{"machine": "Ordering.Customer"}},
 		{"rule cases", []string{"rule", "test", "R-002"}, "rule_test", map[string]any{"rule": "R-002"}},
 		{"rule ad hoc", []string{"rule", "test", "Ordering.Order", "--expression", "status == 'draft'", "--payload", `{"status": "draft"}`, "--expect", "pass"},
@@ -225,10 +248,11 @@ func TestRename_ListsExpressionReadersEverywhere(t *testing.T) {
 		require.NoError(t, json.Unmarshal(p.ok(t, args...).Data, &out))
 		return out.Also
 	}
-	assert.Equal(t, []string{"rule R-001", "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"},
+	pay := "transition Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured"
+	assert.Equal(t, []string{"rule R-001", "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", pay},
 		also("rename", "Ordering.Money.amount", "value", "--dry-run"))
-	assert.Equal(t, []string{"transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"},
-		also("rename", "Ordering.PaymentReceived.amount", "paid", "--dry-run"))
+	assert.Equal(t, []string{"transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", pay},
+		also("rename", "Ordering.PaymentReceived.amount", "paid", "--dry-run"), "an event's field is read by every guard its event fires, in any context")
 	// A state's rename lists its transitions under their new names, and
 	// removing the status field lists the machine bound to it.
 	assert.Contains(t, also("rename", "Ordering.Order#lifecycle/Placed", "Submitted", "--dry-run"),
@@ -298,4 +322,26 @@ func TestCaseAndFailureCommands(t *testing.T) {
 	assert.Equal(t, "Shopper", flow.Steps[0].Actor)
 	assert.Empty(t, flow.Steps[0].Policy)
 	assert.Empty(t, flow.Steps[1].Failures)
+}
+
+// A second machine on an object makes a bare start ambiguous: machine add
+// names the first machine in each bare start first, and lists them.
+func TestMachineAdd_SecondMachineQualifiesBareStarts(t *testing.T) {
+	p := example(t)
+	p.ok(t, "flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed")
+	p.ok(t, "flow", "instance", "add", "Ordering.PlaceOrder", "third", "--aggregate", "Order", "--start", "lifecycle/Paid")
+	r := p.run("machine", "add", "Ordering.Order#payment", "--field", "status", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	out := editOut(t, r)
+	require.Len(t, out.AlsoRefs, 1, "only the bare start")
+	assert.Equal(t, core.RelRewritten, out.AlsoRefs[0].Relation)
+	assert.Equal(t, "instance Ordering.PlaceOrder/second", out.AlsoRefs[0].Label)
+	var flow core.FlowShowOut
+	require.NoError(t, json.Unmarshal(p.ok(t, "flow", "show", "PlaceOrder").Data, &flow))
+	assert.Equal(t, "lifecycle/Placed", flow.Instances[0].Start)
+	assert.Equal(t, "lifecycle/Paid", flow.Instances[1].Start)
+	// A third machine changes nothing more.
+	r = p.run("machine", "add", "Ordering.Order#extra", "--field", "status", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Empty(t, editOut(t, r).AlsoRefs)
 }

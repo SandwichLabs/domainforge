@@ -5,7 +5,7 @@
 │ [x] JSON Sch… up to date ││  Diff   Preview   Trace   Lint   Settings        │
 │ [ ] TLA+ · gen/tla never ││──────────────────────────────────────────────────│
 ╰──────────────────────────╯│ openapi  OpenAPI 3.1: schemas, and paths for ev… │
-╭─ [2] Outputs · dr…─ 1/13 ╮│                                                  │
+╭─ [2] Outputs · dr…─ 1/14 ╮│                                                  │
 │▸= gen/openapi.yaml       ││   enabled           [✓] true                     │
 │ = gen/schemas/Customer.… ││   output            gen/openapi.yaml     default │
 │ = gen/schemas/Money.json ││   version           3.1.0                default │

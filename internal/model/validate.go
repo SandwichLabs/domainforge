@@ -723,6 +723,10 @@ func tooLong(names ...string) bool {
 
 func refsTooLong(refs ...string) bool { return slices.ContainsFunc(refs, RefTooLong) }
 
+// startTooLong reports an instance start (State or Machine/State) with a
+// part over the name limit.
+func startTooLong(start string) bool { return tooLong(strings.Split(start, "/")...) }
+
 func oversizedContext(c *Context) bool {
 	if tooLong(c.Name) || slices.ContainsFunc(c.Relations, func(r *Relation) bool { return RefTooLong(r.To) }) {
 		return true
@@ -734,8 +738,18 @@ func oversizedFlow(f *Flow) bool {
 	if tooLong(f.Name) {
 		return true
 	}
+	for _, in := range f.Instances {
+		if tooLong(in.Name) || refsTooLong(in.Aggregate) || startTooLong(in.Start) {
+			return true
+		}
+	}
+	for _, it := range f.Interruptions {
+		if RefTooLong(it.Event) {
+			return true
+		}
+	}
 	for _, s := range f.Steps {
-		if tooLong(s.Command) || refsTooLong(s.Aggregate, s.Event) {
+		if tooLong(s.Command, s.Instance) || refsTooLong(s.Aggregate, s.Event) {
 			return true
 		}
 		for _, fl := range s.Failures {

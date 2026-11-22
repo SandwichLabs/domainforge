@@ -1,16 +1,16 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
 │▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
-╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
-╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
-│▸ ▸ Draft         initial ││            ╭─────────────╮                       │
-│    Placed                ││ ed────────▶│ Placed      ┣━λ PaymentReceived━━━━━│
-│    Paid                  ││ elled───┐  │             ├─OrderCancelled──────┐ │
-│    Shipped               ││         │  ╰─────────────╯                     │ │
+│  ◆ Payments.… status · 3 ││  Diagram   Table   Simulate   Analysis   Source  │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] States · Orde…─ 1/7 ╮│            ╭─────────────╮                       │
+│▸ ▸ Draft         initial ││ aced──────▶│ Placed      ┣━λ PaymentReceived━━━━━│
+│    Placed                ││ elled───┐  │             ├─OrderCancelled──────┐ │
+│    Paid                  ││         │  ╰─────────────╯                     │ │
 ╰──────────────────────────╯│         │                                      │ │
 ╭─ [3] Transitions ·…─ 2/7 ╮│         │  ╭─────────────╮                     │ │
-│    Draft → Pl…  1 action ││         └─▶│ ◉ Cancelled │◀────────────────────┘ │
+│    Draft → P… λ 1 action ││         └─▶│ ◉ Cancelled │◀────────────────────┘ │
 │▸   Placed → Paid ↯ Pa… λ ││            ╰─────────────╯                       │
 │    Paid → Shipped ↯ Or…  ││ columns 22-70 of 148 · ←→ scroll                 │
 │    Shipped → Delivered…  ││                                                  │

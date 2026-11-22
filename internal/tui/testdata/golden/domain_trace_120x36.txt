@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
-│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
+│  Payments                            2 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] Objects · Ordering ───────── 9/10 ╮│ Requirements                                                               │
 │  ◆ Customer                      ⇄  AR ││   REQ-001 Place an order  ~ accepted                                       │
@@ -18,16 +18,16 @@
 │                                        ││   gen/openapi.yaml:292-298  - name: id            field Ordering.Order.id  │
 │                                        ││   gen/openapi.yaml:299-326  post:        machine Ordering.Order#lifecycle  │
 │                                        ││   gen/opena… transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed  │
-│                                        ││   gen/openapi.yaml:333-334  /orders/{id… machine Ordering.Order#lifecycle  │
-╰────────────────────────────────────────╯│   gen/openapi.yaml:335-341  - name: id            field Ordering.Order.id  │
-╭─ [3] Language ──────────────────── 1/3 ╮│   gen/openapi.yaml:342-369  post:        machine Ordering.Order#lifecycle  │
+│                                        ││   gen/openapi.yaml:334-335  /orders/{id… machine Ordering.Order#lifecycle  │
+╰────────────────────────────────────────╯│   gen/openapi.yaml:336-342  - name: id            field Ordering.Order.id  │
+╭─ [3] Language ──────────────────── 1/3 ╮│   gen/openapi.yaml:343-370  post:        machine Ordering.Order#lifecycle  │
 │▸ Order                         used 1× ││   gen/op… transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid  │
-│  Customer                      used 2× ││   gen/openapi.yaml:377-378  /orders/{id… machine Ordering.Order#lifecycle  │
-│  Payment                       used 1× ││   gen/openapi.yaml:379-385  - name: id            field Ordering.Order.id  │
-╰────────────────────────────────────────╯│   gen/openapi.yaml:386-413  post:        machine Ordering.Order#lifecycle  │
+│  Customer                      used 2× ││   gen/openapi.yaml:378-379  /orders/{id… machine Ordering.Order#lifecycle  │
+│  Payment                       used 1× ││   gen/openapi.yaml:380-386  - name: id            field Ordering.Order.id  │
+╰────────────────────────────────────────╯│   gen/openapi.yaml:387-414  post:        machine Ordering.Order#lifecycle  │
 ╭─ [4] Requirements ──────────────── 1/2 ╮│   gen/open… transition Ordering.Order#lifecycle/Paid:OrderShipped:Shipped  │
-│▸ REQ-001 Place an order              ~ ││   gen/openapi.yaml:420-421  /orders/{id… machine Ordering.Order#lifecycle  │
-│  REQ-002 Pay for an order            · ││   gen/openapi.yaml:422-428  - name: id            field Ordering.Order.id  │
+│▸ REQ-001 Place an order              ~ ││   gen/openapi.yaml:421-422  /orders/{id… machine Ordering.Order#lifecycle  │
+│  REQ-002 Pay for an order            · ││   gen/openapi.yaml:423-429  - name: id            field Ordering.Order.id  │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Every change shows its CLI command here.                                                                             │

@@ -60,7 +60,7 @@ Would write 6 files:
      required: true
      custom: true
    - name: status
-@@ -152,7 +152,7 @@
+@@ -153,7 +153,7 @@
    refs:
      Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
      OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
@@ -113,10 +113,12 @@ Would write 6 files:
      required: true
    - name: method
      type: string
-@@ -25,5 +25,5 @@
-     method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+@@ -63,7 +63,7 @@
+         Pending:PaymentDeclined:Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA
    refs:
      Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 -    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
 +    Money: df://com.example.checkout/payments/Money#01M7N59SS620QHFB5GH7HC54W6
+     Ordering.PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+     PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
      REQ-002: df://com.example.checkout/requirements/REQ-002

@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 2  ✖ 3 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Ordering.… status · 7 ││ Refund  flow of Ordering · 4 steps               │
+│  ◆ Payments.… status · 3 ││ Two orders, the old one cancelled, the new one p…│
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] States · Orde…─ 1/7 ╮│ Instances                                        │
+│▸ ▸ Draft         initial ││   ◇ old: Order (starts Placed)                   │
+│    Placed                ││   ◇ new: Order (starts initial)                  │
+│    Paid                  ││   ◇ lost: ✖ Missing (starts Nowhere)             │
+│    Shipped               ││     Actor     Command    Aggregate  Event      … │
+╰──────────────────────────╯│ ▸   Support   CancelOld  ◇ old      ↯ OrderCanc… │
+╭─ [3] Transitions ·…─ 1/7 ╮│     Customer  PlaceNew   ◇ new      ↯ OrderPlac… │
+│▸   Draft → P… λ 1 action ││               └ The new order has no lines  → K… │
+│    Placed → Paid ↯ Pa… λ ││   ⌁ interruption: The tab closes  raises ↯ Orde… │
+│    Paid → Shipped ↯ Or…  ││   ⌁ interruption: ⚠  The card expires            │
+│    Shipped → Delivered…  ││   ⌁ interruption: The shop closes  raises ✖ ↯ N… │
+│    Draft → Cancelled ↯…  ││                                                  │
+╰──────────────────────────╯│ n add step · e edit · F add failure · r rename … │
+╭─ [4] Flows · Order…─ 2/2 ╮│──────────────────────────────────────────────────│
+│  PlaceOrder      3 steps ││ ✖ flow Refund: the inst…   domainforge object ad…│
+│▸ Refund        4 steps ✖ ││ ✖ flow Refund: interrup…   domainforge object ad…│
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   n add step  e edit  F add failure  d delete  r rename         ? help 

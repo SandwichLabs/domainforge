@@ -16,9 +16,9 @@ steps:
     event: PaymentReceived
     policy: When the payment is received, the order is paid.
     failures:
-      - when: The card is declined
-        event: OrderCancelled
-        compensation: Cancel the order
+      - when: The amount received is not the payment's amount
+        event: Payments.PaymentDeclined
+        compensation: Decline the payment; the order stays placed (nothing in this flow cancels it yet)
   - command: MarkPaid
     actor: Ordering
     aggregate: Order
@@ -39,6 +39,7 @@ meta: # written by DomainForge; do not edit
     OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
     Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
     PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+    Payments.PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
     OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
     REQ-001: df://com.example.checkout/requirements/REQ-001
     REQ-002: df://com.example.checkout/requirements/REQ-002

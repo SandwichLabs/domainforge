@@ -1,22 +1,22 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
 │▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
-╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
-╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
-│▸ ▸ Draft         initial ││ ┏━━━━━━━━━┓                     ╭─────────────╮  │
-│    Placed                ││ ┃ ▸ Draft ┃─OrderPlaced────────▶│ Placed      ├─λ│
-│    Paid                  ││ ┃         ┃─OrderCancelled───┐  │             ├─O│
-│    Shipped               ││ ┗━━━━━━━━━┛                  │  ╰─────────────╯  │
-│  ◉ Delivered    terminal ││                              │                   │
-╰──────────────────────────╯│                              │  ╭─────────────╮  │
-╭─ [3] Transitions ·…─ 1/7 ╮│                              └─▶│ ◉ Cancelled │◀─│
-│▸   Draft → Pl…  1 action ││                                 ╰─────────────╯  │
-│    Placed → Paid ↯ Pa… λ ││ columns 1-49 of 148 · ←→ scroll                  │
+│  ◆ Payments.… status · 3 ││  Diagram   Table   Simulate   Analysis   Source  │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] States · Orde…─ 1/7 ╮│ ┏━━━━━━━━━┓                     ╭─────────────╮  │
+│▸ ▸ Draft         initial ││ ┃ ▸ Draft ┃─λ OrderPlaced──────▶│ Placed      ├─λ│
+│    Placed                ││ ┃         ┃─OrderCancelled───┐  │             ├─O│
+│    Paid                  ││ ┗━━━━━━━━━┛                  │  ╰─────────────╯  │
+│    Shipped               ││                              │                   │
+│  ◉ Delivered    terminal ││                              │  ╭─────────────╮  │
+╰──────────────────────────╯│                              └─▶│ ◉ Cancelled │◀─│
+╭─ [3] Transitions ·…─ 1/7 ╮│                                 ╰─────────────╯  │
+│▸   Draft → P… λ 1 action ││ columns 1-49 of 148 · ←→ scroll                  │
+│    Placed → Paid ↯ Pa… λ ││                                                  │
 │    Paid → Shipped ↯ Or…  ││                                                  │
 │    Shipped → Delivered…  ││                                                  │
 │    Draft → Cancelled ↯…  ││                                                  │
-│    Placed → Cancelled …  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
 │▸ PlaceOrder      3 steps ││                                                  │

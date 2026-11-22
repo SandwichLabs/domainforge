@@ -153,7 +153,12 @@ type Flow struct {
 	Name         string   `json:"name"`
 	Description  string   `json:"description,omitempty"`
 	Requirements []string `json:"requirements,omitempty"`
-	Steps        []*Step  `json:"steps,omitempty"`
+	// Instances are the flow's declared instances (docs/project-format.md,
+	// Instances and interruptions): values, named by Name.
+	Instances []*Instance `json:"instances,omitempty"`
+	Steps     []*Step     `json:"steps,omitempty"`
+	// Interruptions may happen at any step; values, named by When.
+	Interruptions []*Interruption `json:"interruptions,omitempty"`
 	// Refs is meta.refs; see Context.Refs.
 	Refs map[string]string `json:"refs,omitempty"`
 	Pos  Pos               `json:"-"`
@@ -166,6 +171,7 @@ type Step struct {
 	Command   string     `json:"command"`
 	Actor     string     `json:"actor,omitempty"`
 	Aggregate string     `json:"aggregate,omitempty"` // the object that handles the command
+	Instance  string     `json:"instance,omitempty"`  // or the flow's instance that does
 	Event     string     `json:"event,omitempty"`     // the event that results
 	Policy    string     `json:"policy,omitempty"`    // what happens next, as prose
 	Failures  []*Failure `json:"failures,omitempty"`
@@ -177,6 +183,47 @@ type Failure struct {
 	When         string `json:"when"`
 	Event        string `json:"event,omitempty"` // an event raised on failure
 	Compensation string `json:"compensation,omitempty"`
+}
+
+// Instance is one instance a flow drives: an object, by name, and the
+// state its machine starts in (empty: the initial state). With several
+// machines, Start is Machine/State.
+type Instance struct {
+	Name      string `json:"name"`
+	Aggregate string `json:"aggregate,omitempty"`
+	Start     string `json:"start,omitempty"`
+}
+
+// Interruption is what may cut a flow short at any step, with the event
+// delivered as compensation.
+type Interruption struct {
+	When         string `json:"when"`
+	Event        string `json:"event,omitempty"`
+	Compensation string `json:"compensation,omitempty"`
+}
+
+// InstanceNamed returns f's instance called name, or nil.
+func InstanceNamed(f *Flow, name string) *Instance {
+	for _, in := range f.Instances {
+		if in.Name == name {
+			return in
+		}
+	}
+	return nil
+}
+
+// StartState splits an instance's start into its machine and state name
+// for object o: Machine/State names that machine; a bare state names the
+// machine when o has exactly one. The machine is nil when it names none
+// (or a bare start on an object with several machines).
+func StartState(o *Object, start string) (*Machine, string) {
+	if mn, st, ok := strings.Cut(start, "/"); ok {
+		return MachineNamed(o, mn), st
+	}
+	if len(o.Machines) == 1 {
+		return o.Machines[0], start
+	}
+	return nil, start
 }
 
 // FlowFile is the file a flow of context c is written to.

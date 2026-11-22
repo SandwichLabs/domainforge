@@ -445,7 +445,7 @@ func TestBrowser_RulesOutputAndRoundTrips(t *testing.T) {
 	assert.Equal(t, []string{"R-002"}, one.rw().Rules)
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.rsettled()
-	assert.Len(t, one.rw().Rules, 3)
+	assert.Len(t, one.rw().Rules, 4, "R-001, R-002 and the two guards")
 }
 
 // Model text is shown as text: a rule's message and expression with

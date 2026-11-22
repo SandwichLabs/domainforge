@@ -56,21 +56,18 @@ machines:
       - from: Copying
         to: Committed
         event: CopyCommitted
-        guard: event.tabOpen
       - from: Copying
         to: CopyLeft
         event: TabClosed
       - from: Committed
         to: OldMarked
         event: OldDirectoryMarked
-        guard: event.tabOpen
       - from: Committed
         to: BothComplete
         event: TabClosed
       - from: OldMarked
         to: Done
         event: DirectoryRemoved
-        guard: event.tabOpen
       - from: OldMarked
         to: OldLeft
         event: TabClosed

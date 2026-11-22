@@ -535,7 +535,11 @@ func (m *Model) flowsCommands() []palCmd {
 			return nil
 		}
 		ref := f.ref()
-		add("Add a step to "+ref, "n", cli("flow.step.add", core.FlowStepAddIn{Flow: ref, Command: "<Command>", Aggregate: "<Object>", Event: "<Event>"}))
+		stepIn := core.FlowStepAddIn{Flow: ref, Command: "<Command>", Aggregate: "<Object>", Event: "<Event>"}
+		if len(f.f.Instances) > 0 { // a flow with instances: steps name one
+			stepIn.Aggregate, stepIn.Instance = "", "<instance>"
+		}
+		add("Add a step to "+ref, "n", cli("flow.step.add", stepIn))
 		if fw.focus != focusMain {
 			add("Show the steps of "+ref, "enter", cli("flow.show", core.FlowShowIn{Flow: ref}))
 			add("Delete flow "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "flow", Yes: true}))

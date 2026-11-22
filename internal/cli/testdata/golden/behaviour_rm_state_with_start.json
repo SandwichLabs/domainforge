@@ -1,0 +1,152 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "removed",
+    "element": "state Ordering.Order#lifecycle/Placed",
+    "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV",
+    "element_ref": {
+      "kind": "state",
+      "label": "state Ordering.Order#lifecycle/Placed",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed#01M7NQ08M7NSGH6A9DYJ96V5KV",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [
+      "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
+      "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
+      "transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled",
+      "instance Ordering.PlaceOrder/second"
+    ],
+    "also_refs": [
+      {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ],
+        "relation": "broken"
+      },
+      {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ],
+        "relation": "broken"
+      },
+      {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ],
+        "relation": "broken"
+      },
+      {
+        "kind": "instance",
+        "label": "instance Ordering.PlaceOrder/second",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
+        ],
+        "relation": "broken"
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 0,
+        "removed": 2
+      }
+    ],
+    "totals": {
+      "errors": 4,
+      "warnings": 7,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "machine.state_mismatch",
+      "severity": "warning",
+      "message": "Order.status holds the state of Order#lifecycle, but they differ (enum values that are not states: placed)",
+      "location": "contexts/ordering/objects/order.yaml:30 (Order#lifecycle)",
+      "hint": "domainforge object field edit Ordering.Order.status --enum 'draft,paid,shipped,delivered,cancelled,refunded'",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0"
+    },
+    {
+      "code": "machine.unknown_state",
+      "severity": "error",
+      "message": "Draft:OrderPlaced:Placed: the to state Placed is not a state of Order#lifecycle",
+      "location": "contexts/ordering/objects/order.yaml:47 (Order#lifecycle/Draft:OrderPlaced:Placed)",
+      "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Placed",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0"
+    },
+    {
+      "code": "machine.unknown_state",
+      "severity": "error",
+      "message": "Placed:PaymentReceived:Paid: the from state Placed is not a state of Order#lifecycle",
+      "location": "contexts/ordering/objects/order.yaml:54 (Order#lifecycle/Placed:PaymentReceived:Paid)",
+      "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Placed",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0"
+    },
+    {
+      "code": "machine.unknown_state",
+      "severity": "error",
+      "message": "Placed:OrderCancelled:Cancelled: the from state Placed is not a state of Order#lifecycle",
+      "location": "contexts/ordering/objects/order.yaml:71 (Order#lifecycle/Placed:OrderCancelled:Cancelled)",
+      "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Placed",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7"
+    },
+    {
+      "code": "machine.unreachable_state",
+      "severity": "warning",
+      "message": "Order#lifecycle/Paid cannot be reached from the initial state: no chain of transitions leads to it",
+      "location": "contexts/ordering/objects/order.yaml:38 (Order#lifecycle/Paid)",
+      "hint": "domainforge machine transition add 'Ordering.Order#lifecycle' <From> Paid --event <Event>",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid#01M7NQ08MHHBTF41KJRMNSR9HN"
+    },
+    {
+      "code": "machine.unreachable_state",
+      "severity": "warning",
+      "message": "Order#lifecycle/Shipped cannot be reached from the initial state: no chain of transitions leads to it",
+      "location": "contexts/ordering/objects/order.yaml:39 (Order#lifecycle/Shipped)",
+      "hint": "domainforge machine transition add 'Ordering.Order#lifecycle' <From> Shipped --event <Event>",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped#01M7NQ08MRRB4S3VJ9KXACQ7DE"
+    },
+    {
+      "code": "machine.unreachable_state",
+      "severity": "warning",
+      "message": "Order#lifecycle/Delivered cannot be reached from the initial state: no chain of transitions leads to it",
+      "location": "contexts/ordering/objects/order.yaml:40 (Order#lifecycle/Delivered)",
+      "hint": "domainforge machine transition add 'Ordering.Order#lifecycle' <From> Delivered --event <Event>",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5"
+    },
+    {
+      "code": "machine.unreachable_state",
+      "severity": "warning",
+      "message": "Order#lifecycle/Refunded cannot be reached from the initial state: no chain of transitions leads to it",
+      "location": "contexts/ordering/objects/order.yaml:44 (Order#lifecycle/Refunded)",
+      "hint": "domainforge machine transition add 'Ordering.Order#lifecycle' <From> Refunded --event <Event>",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Refunded#01M7NQ08NKPF2DDS0A56EK95Y2"
+    },
+    {
+      "code": "flow.unknown_state",
+      "severity": "error",
+      "message": "flow PlaceOrder: the instance second starts in Placed, which is not a state of Order#lifecycle",
+      "location": "contexts/ordering/flows/place-order.yaml:1 (PlaceOrder)",
+      "hint": "domainforge machine show 'Order#lifecycle'",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+      "field": "instances/0/start"
+    }
+  ],
+  "next": [
+    "domainforge validate"
+  ]
+}

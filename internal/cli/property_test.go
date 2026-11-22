@@ -261,11 +261,17 @@ var fixtures = map[string][]fixture{
 	"flow.step.add":           {{in: map[string]any{"flow": "Ordering.PlaceOrder", "command": "ShipOrder", "actor": "Warehouse"}}},
 	"flow.step.edit":          {{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "actor": "Clerk"}}},
 	"flow.failure.add":        {{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "when": "Out of stock", "compensation": "Tell the customer"}}},
-	"flow.failure.rm":         {{in: map[string]any{"step": "Ordering.PlaceOrder/CapturePayment", "failure": "The card is declined", "yes": true}}},
-	"rule.add":                {{in: map[string]any{"object": "Ordering.OrderLine", "expression": "quantity > 0", "message": "Lines have a quantity."}}},
-	"rule.list":               {{}},
-	"rule.show":               {{in: map[string]any{"rule": "R-001"}}},
-	"rule.edit":               {{in: map[string]any{"rule": "R-002", "severity": "error"}}},
+	"flow.failure.rm":         {{in: map[string]any{"step": "Ordering.PlaceOrder/CapturePayment", "failure": "The amount received is not the payment's amount", "yes": true}}},
+	"flow.instance.add":       {{in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "aggregate": "Order", "start": "Placed"}}},
+	"flow.instance.edit":      {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "start": "Paid"}}},
+	"flow.instance.rm":        {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "yes": true}}},
+	"flow.interruption.add": {{in: map[string]any{"flow": "Ordering.PlaceOrder", "when": "The customer leaves", "event": "OrderCancelled",
+		"compensation": "Cancel the order"}}},
+	"flow.interruption.rm": {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "interruption": "The customer leaves", "yes": true}}},
+	"rule.add":             {{in: map[string]any{"object": "Ordering.OrderLine", "expression": "quantity > 0", "message": "Lines have a quantity."}}},
+	"rule.list":            {{}},
+	"rule.show":            {{in: map[string]any{"rule": "R-001"}}},
+	"rule.edit":            {{in: map[string]any{"rule": "R-002", "severity": "error"}}},
 	"rule.case.add": {{in: map[string]any{"rule": "R-001", "expect": "pass", "name": "empty order",
 		"payload": `{"total": {"amount": 0, "currency": "EUR"}, "lines": []}`}}},
 	"rule.case.edit": {{in: map[string]any{"rule": "R-001", "case": "lines add up", "name": "sums match"}}},
@@ -380,6 +386,23 @@ func handEdit(t *testing.T, dir string) {
 	data, err := os.ReadFile(path)
 	require.NoError(t, err)
 	require.NoError(t, os.WriteFile(path, append([]byte("# written by hand\n"), data...), 0o644))
+}
+
+// withInstance declares an instance and an interruption in checkout's
+// PlaceOrder flow, and points MarkPaid at the instance.
+func withInstance(t *testing.T, dir string) {
+	t.Helper()
+	for _, c := range []struct {
+		op string
+		in map[string]any
+	}{
+		{"flow.instance.add", map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "aggregate": "Order", "start": "Placed"}},
+		{"flow.step.edit", map[string]any{"step": "Ordering.PlaceOrder/MarkPaid", "instance": "second"}},
+		{"flow.interruption.add", map[string]any{"flow": "Ordering.PlaceOrder", "when": "The customer leaves", "event": "OrderCancelled"}},
+	} {
+		r := cliRun(t, dir, c.op, c.in, nil)
+		require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	}
 }
 
 // modelChanged adds a field, so the generated files are stale.

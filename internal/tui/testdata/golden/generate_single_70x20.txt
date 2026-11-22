@@ -4,16 +4,16 @@
 │ ~ gen/openapi.yaml  openapi  +8 −0                                 │
 │  Diff   Preview   Trace   Lint   Settings                          │
 │────────────────────────────────────────────────────────────────────│
-│ @@ -801,6 +801,8 @@  field Ordering.Order.notes                    │
-│   801             type: string                                     │
-│   802             format: date-time                                │
-│   803             x-schema-org: "https://schema.org/orderDate"     │
-│   804 +         notes:                                             │
-│   805 +           type: string                                     │
-│   806         required:                                            │
-│   807           - id                                               │
-│   808           - customer                                         │
-│ @@ -965,6 +967,8 @@  field Ordering.Order.notes                    │
+│ @@ -894,6 +894,8 @@  field Ordering.Order.notes                    │
+│   894             type: string                                     │
+│   895             format: date-time                                │
+│   896             x-schema-org: "https://schema.org/orderDate"     │
+│   897 +         notes:                                             │
+│   898 +           type: string                                     │
+│   899         required:                                            │
+│   900           - id                                               │
+│   901           - customer                                         │
+│ @@ -1107,6 +1109,8 @@  field Ordering.Order.notes                  │
 │────────────────────────────────────────────────────────────────────│
 │ trace  field Ordering.Order.notes  contexts/ordering/… t traces it │
 ╰────────────────────────────────────────────────────────────────────╯

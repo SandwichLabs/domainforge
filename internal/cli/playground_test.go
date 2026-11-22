@@ -203,7 +203,7 @@ func TestPlayground_BrowserFilesBuildTheExample(t *testing.T) {
 		require.Equal(t, contract.ExitOK, r.code, "%v: %s%s", args, r.stdout, r.stderr)
 		assert.Equal(t, strings.ReplaceAll(diskOut[i], disk, dir), r.stdout, "%v prints the same", args)
 	}
-	assert.Contains(t, diskOut[len(diskOut)-1], `"unchanged": 13`)
+	assert.Contains(t, diskOut[len(diskOut)-1], `"unchanged": 14`)
 
 	want := readDir(t, disk)
 	got, _, err := b.Load(dir)

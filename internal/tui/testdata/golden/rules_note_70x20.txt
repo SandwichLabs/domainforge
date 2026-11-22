@@ -1,12 +1,12 @@
  DomainForge · Checkout · main ●                             ⚠ 0  ✖ 2 
    Projects   Domain   Schema   Flows   Rules   Generate              
-╭─ [2] Rules · Ordering ──────────────────────────────────────── 4/5 ╮
+╭─ [2] Rules · Ordering ──────────────────────────────────────── 4/6 ╮
 │  ~ R-003 Money amount >= 'zero'                    error 0 cases ✖ │
 │  ✓ OrderLine.quantity quantity: min 1, max 99          error field │
 │  ~ R-001 Order total.amount == lines.map(l, l.price… error 2 cases │
 │▸ ~ R-002 Order lines.all(l, l.price.currency ==… warning 2 cases ✖ │
+│  ~ Draft:OrderPlaced:Placed Order size(lines) > 0      error guard │
 │  ~ Placed:PaymentReceived:Paid Order event.amount == … error guard │
-│                                                                    │
 │                                                                    │
 │                                                                    │
 │                                                                    │

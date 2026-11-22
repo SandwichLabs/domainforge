@@ -1,12 +1,5 @@
 name: OldDirectoryMarked
 kind: event
 description: After a rename's commit, the old directory got the marker "renamed to N" before its remove.
-fields:
-  - name: tabOpen
-    type: boolean
-    required: true
-    description: 'the tab was still open: false is a tab that closed first'
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked#01M816ZS004KQB33AA2KX5JS97
-  fields:
-    tabOpen: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked/tabOpen#01M816ZS00BR1Y4XC7XFTAP750

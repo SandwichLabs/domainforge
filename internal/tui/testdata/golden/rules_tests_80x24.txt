@@ -1,20 +1,20 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 2 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Rule sets ───── 1/5 ╮╭──────────────────────────────────────────────────╮
-│▸ Ordering            5 ✖ ││ ~ R-002  rule of Ordering.Order · warning  ✖ 1   │
+╭─ [1] Rule sets ───── 1/6 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering            6 ✖ ││ ~ R-002  rule of Ordering.Order · warning  ✖ 1   │
 │    ○ Money           1 ✖ ││ ~ extension: only x-domainforge aware generators…│
 │    ● OrderLine         1 ││  Editor   Tests   Output   Links                 │
-│    ◆ Order           3 ✖ ││──────────────────────────────────────────────────│
-│  Payments              0 ││ 2 cases · t runs · S scaffolds        ✖ 1/2 pass │
-╰──────────────────────────╯│   ✓ one currency        expects pass · got pass  │
-╭─ [2] Rules · Order…─ 4/5 ╮│     {"lines":[{"price":{"amount":10,"currency"…  │
-│  ~ R-003 Money … error ✖ ││ ▸ ✖ mixed currencies    expects pass · got fail  │
-│  ✓ OrderLine.qua…  error ││     {"lines":[{"price":{"amount":10,"currency"…  │
-│  ~ R-001 Order to… error ││   + add a test case (n)                          │
+│    ◆ Order           4 ✖ ││──────────────────────────────────────────────────│
+│  Payments              1 ││ 2 cases · t runs · S scaffolds        ✖ 1/2 pass │
+│    ◆ Payment           1 ││   ✓ one currency        expects pass · got pass  │
+╰──────────────────────────╯│     {"lines":[{"price":{"amount":10,"currency"…  │
+╭─ [2] Rules · Order…─ 4/6 ╮│ ▸ ✖ mixed currencies    expects pass · got fail  │
+│  ~ R-003 Money … error ✖ ││     {"lines":[{"price":{"amount":10,"currency"…  │
+│  ✓ OrderLine.qua…  error ││   + add a test case (n)                          │
+│  ~ R-001 Order to… error ││                                                  │
 │▸ ~ R-002 line… warning ✖ ││                                                  │
+│  ~ Draft:OrderPl…  error ││                                                  │
 │  ~ Placed:Paymen…  error ││                                                  │
-│                          ││                                                  │
-│                          ││                                                  │
 │                          ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [3] Problems ────── 1/2 ╮│                                                  │

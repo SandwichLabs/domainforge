@@ -83,7 +83,7 @@ func TestRemove_LeavesReferencesForValidation(t *testing.T) {
 	for _, r := range refs {
 		from = append(from, r.From)
 	}
-	assert.Equal(t, []string{"relation Payments -> Ordering", "field Payments.Payment.orderId", "field Payments.Payment.amount"}, from)
+	assert.Equal(t, []string{"relation Payments -> Ordering", "field Payments.Payment.orderId", "field Payments.Payment.amount", "transition Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured"}, from)
 	require.NoError(t, RemoveContext(p, ordering))
 	got = codes(validateNoCEL(p))
 	assert.Contains(t, got, CodeUnknownContext)

@@ -52,7 +52,7 @@
         "op": "delete",
         "path": "contexts/ordering/flows/place-order.yaml",
         "added": 0,
-        "removed": 44
+        "removed": 45
       }
     ],
     "totals": {

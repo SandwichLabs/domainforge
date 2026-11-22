@@ -5,10 +5,10 @@
 │                                        ││ open now · g d goes to Domain                                              │
 │                                        ││  Overview   Activity   Settings                                            │
 │                                        ││────────────────────────────────────────────────────────────────────────────│
-│                                        ││ Model        2 contexts · 11 objects · 1 flow · 2 rules                    │
-│                                        ││              1 lifecycle · 3 terms · 2 requirements                        │
+│                                        ││ Model        2 contexts · 12 objects · 1 flow · 2 rules                    │
+│                                        ││              2 lifecycles · 3 terms · 2 requirements                       │
 │                                        ││ Problems     ✓ none                                                        │
-│                                        ││ Generated    2026-01-02 03:04 (12 files)                                   │
+│                                        ││ Generated    2026-01-02 03:04 (13 files)                                   │
 │                                        ││ Git          git is not available here                                     │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

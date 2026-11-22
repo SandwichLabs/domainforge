@@ -469,6 +469,36 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.FlowFailureRmIn, not %T", op, in)
 		}
 		return argsFlowFailureRm(v), nil
+	case "flow.instance.add":
+		v, ok := in.(core.FlowInstanceAddIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowInstanceAddIn, not %T", op, in)
+		}
+		return argsFlowInstanceAdd(v), nil
+	case "flow.instance.edit":
+		v, ok := in.(core.FlowInstanceEditIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowInstanceEditIn, not %T", op, in)
+		}
+		return argsFlowInstanceEdit(v), nil
+	case "flow.instance.rm":
+		v, ok := in.(core.FlowInstanceRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowInstanceRmIn, not %T", op, in)
+		}
+		return argsFlowInstanceRm(v), nil
+	case "flow.interruption.add":
+		v, ok := in.(core.FlowInterruptionAddIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowInterruptionAddIn, not %T", op, in)
+		}
+		return argsFlowInterruptionAdd(v), nil
+	case "flow.interruption.rm":
+		v, ok := in.(core.FlowInterruptionRmIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowInterruptionRmIn, not %T", op, in)
+		}
+		return argsFlowInterruptionRm(v), nil
 	case "rule.add":
 		v, ok := in.(core.RuleAddIn)
 		if !ok {
@@ -1403,6 +1433,10 @@ func argsMachineSimulate(in core.MachineSimulateIn) []string {
 	b.str("from", in.From)
 	b.list("event", in.Event, false)
 	b.str("object", in.Object)
+	b.str("flow", in.Flow)
+	b.str("instance", in.Instance)
+	b.str("interrupt", in.Interrupt)
+	b.str("interrupt-payload", in.InterruptPayload)
 	return b.done()
 }
 
@@ -1438,6 +1472,7 @@ func argsFlowStepAdd(in core.FlowStepAddIn) []string {
 	b.arg(in.Command)
 	b.str("actor", in.Actor)
 	b.str("aggregate", in.Aggregate)
+	b.str("instance", in.Instance)
 	b.str("event", in.Event)
 	b.str("policy", in.Policy)
 	b.boolean("if-not-exists", in.IfNotExists)
@@ -1454,6 +1489,9 @@ func argsFlowStepEdit(in core.FlowStepEditIn) []string {
 	}
 	if in.Aggregate != nil {
 		b.flag("aggregate", *in.Aggregate)
+	}
+	if in.Instance != nil {
+		b.flag("instance", *in.Instance)
 	}
 	if in.Event != nil {
 		b.flag("event", *in.Event)
@@ -1482,6 +1520,65 @@ func argsFlowFailureRm(in core.FlowFailureRmIn) []string {
 	b := builder{path: []string{"flow", "failure", "rm"}}
 	b.arg(in.Step)
 	b.arg(in.Failure)
+	b.boolean("yes", in.Yes)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsFlowInstanceAdd renders a flow.instance.add input.
+func argsFlowInstanceAdd(in core.FlowInstanceAddIn) []string {
+	b := builder{path: []string{"flow", "instance", "add"}}
+	b.arg(in.Flow)
+	b.arg(in.Name)
+	b.str("aggregate", in.Aggregate)
+	b.str("start", in.Start)
+	b.boolean("if-not-exists", in.IfNotExists)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsFlowInstanceEdit renders a flow.instance.edit input.
+func argsFlowInstanceEdit(in core.FlowInstanceEditIn) []string {
+	b := builder{path: []string{"flow", "instance", "edit"}}
+	b.arg(in.Flow)
+	b.arg(in.Name)
+	if in.Aggregate != nil {
+		b.flag("aggregate", *in.Aggregate)
+	}
+	if in.Start != nil {
+		b.flag("start", *in.Start)
+	}
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsFlowInstanceRm renders a flow.instance.rm input.
+func argsFlowInstanceRm(in core.FlowInstanceRmIn) []string {
+	b := builder{path: []string{"flow", "instance", "rm"}}
+	b.arg(in.Flow)
+	b.arg(in.Name)
+	b.boolean("yes", in.Yes)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsFlowInterruptionAdd renders a flow.interruption.add input.
+func argsFlowInterruptionAdd(in core.FlowInterruptionAddIn) []string {
+	b := builder{path: []string{"flow", "interruption", "add"}}
+	b.arg(in.Flow)
+	b.str("when", in.When)
+	b.str("event", in.Event)
+	b.str("compensation", in.Compensation)
+	b.boolean("if-not-exists", in.IfNotExists)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsFlowInterruptionRm renders a flow.interruption.rm input.
+func argsFlowInterruptionRm(in core.FlowInterruptionRmIn) []string {
+	b := builder{path: []string{"flow", "interruption", "rm"}}
+	b.arg(in.Flow)
+	b.arg(in.Interruption)
 	b.boolean("yes", in.Yes)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()

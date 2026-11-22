@@ -1,18 +1,18 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Rule sets ───── 1/4 ╮╭──────────────────────────────────────────────────╮
-│▸ Ordering              4 ││ ~ R-001  rule of Ordering.Order · error          │
+╭─ [1] Rule sets ───── 1/5 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering              5 ││ ~ R-001  rule of Ordering.Order · error          │
 │    ● OrderLine         1 ││ ~ extension: only x-domainforge aware generators…│
-│    ◆ Order             3 ││  Editor   Tests   Output   Links                 │
-│  Payments              0 ││──────────────────────────────────────────────────│
-╰──────────────────────────╯│ Requirements R-001 satisfies · L links one · d u…│
-╭─ [2] Rules · Order…─ 2/4 ╮│ ▸ REQ-001  Place an order              accepted  │
+│    ◆ Order             4 ││  Editor   Tests   Output   Links                 │
+│  Payments              1 ││──────────────────────────────────────────────────│
+│    ◆ Payment           1 ││ Requirements R-001 satisfies · L links one · d u…│
+╰──────────────────────────╯│ ▸ REQ-001  Place an order              accepted  │
+╭─ [2] Rules · Order…─ 2/5 ╮│                                                  │
 │  ✓ OrderLine.qua…  error ││                                                  │
 │▸ ~ R-001 Order to… error ││                                                  │
 │  ~ R-002 Order … warning ││                                                  │
+│  ~ Draft:OrderPl…  error ││                                                  │
 │  ~ Placed:Paymen…  error ││                                                  │
-│                          ││                                                  │
-│                          ││                                                  │
 │                          ││                                                  │
 │                          ││                                                  │
 │                          ││                                                  │

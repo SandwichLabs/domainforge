@@ -1,7 +1,7 @@
-Would delete the project Checkout: 30 files and 8 empty directories.
-Would write 30 files:
+Would delete the project Checkout: 32 files and 8 empty directories.
+Would write 32 files:
   delete  contexts/ordering/context.yaml                   +0 -11
-  delete  contexts/ordering/flows/place-order.yaml         +0 -44
+  delete  contexts/ordering/flows/place-order.yaml         +0 -45
   delete  contexts/ordering/objects/customer.yaml          +0 -21
   delete  contexts/ordering/objects/money.yaml             +0 -17
   delete  contexts/ordering/objects/order-cancelled.yaml   +0 -4
@@ -10,23 +10,25 @@ Would write 30 files:
   delete  contexts/ordering/objects/order-placed.yaml      +0 -19
   delete  contexts/ordering/objects/order-refunded.yaml    +0 -4
   delete  contexts/ordering/objects/order-shipped.yaml     +0 -4
-  delete  contexts/ordering/objects/order.yaml             +0 -162
+  delete  contexts/ordering/objects/order.yaml             +0 -163
   delete  contexts/ordering/objects/payment-received.yaml  +0 -17
   delete  contexts/payments/context.yaml                   +0 -11
-  delete  contexts/payments/objects/payment.yaml           +0 -29
+  delete  contexts/payments/objects/payment-declined.yaml  +0 -4
+  delete  contexts/payments/objects/payment.yaml           +0 -69
   delete  domainforge.yaml                                 +0 -6
-  delete  gen/.manifest                                    +0 -66
-  delete  gen/openapi.yaml                                 +0 -1150
+  delete  gen/.manifest                                    +0 -71
+  delete  gen/openapi.yaml                                 +0 -1292
   delete  gen/schemas/Customer.json                        +0 -29
   delete  gen/schemas/Money.json                           +0 -25
-  delete  gen/schemas/Order.json                           +0 -153
+  delete  gen/schemas/Order.json                           +0 -154
   delete  gen/schemas/OrderCancelled.json                  +0 -9
   delete  gen/schemas/OrderDelivered.json                  +0 -9
   delete  gen/schemas/OrderLine.json                       +0 -32
   delete  gen/schemas/OrderPlaced.json                     +0 -22
   delete  gen/schemas/OrderRefunded.json                   +0 -9
   delete  gen/schemas/OrderShipped.json                    +0 -9
-  delete  gen/schemas/Payment.json                         +0 -35
+  delete  gen/schemas/Payment.json                         +0 -81
+  delete  gen/schemas/PaymentDeclined.json                 +0 -9
   delete  gen/schemas/PaymentReceived.json                 +0 -22
   delete  glossary.yaml                                    +0 -14
   delete  requirements.yaml                                +0 -11
@@ -48,7 +50,7 @@ Would write 30 files:
 
 --- a/contexts/ordering/flows/place-order.yaml
 +++ /dev/null
-@@ -1,44 +0,0 @@
+@@ -1,45 +0,0 @@
 -name: PlaceOrder
 -description: A customer checks out and pays for the order.
 -requirements: [REQ-001, REQ-002]
@@ -67,9 +69,9 @@ Would write 30 files:
 -    event: PaymentReceived
 -    policy: When the payment is received, the order is paid.
 -    failures:
--      - when: The card is declined
--        event: OrderCancelled
--        compensation: Cancel the order
+-      - when: The amount received is not the payment's amount
+-        event: Payments.PaymentDeclined
+-        compensation: Decline the payment; the order stays placed (nothing in this flow cancels it yet)
 -  - command: MarkPaid
 -    actor: Ordering
 -    aggregate: Order
@@ -90,6 +92,7 @@ Would write 30 files:
 -    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
 -    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 -    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-    Payments.PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 -    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
 -    REQ-001: df://com.example.checkout/requirements/REQ-001
 -    REQ-002: df://com.example.checkout/requirements/REQ-002
@@ -232,7 +235,7 @@ Would write 30 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ /dev/null
-@@ -1,162 +0,0 @@
+@@ -1,163 +0,0 @@
 -name: Order
 -kind: aggregate
 -description: A customer's purchase of one or more products.
@@ -283,6 +286,7 @@ Would write 30 files:
 -        to: Placed
 -        event: OrderPlaced
 -        command: place
+-        guard: size(lines) > 0
 -        actions:
 -          - Request payment
 -      - from: Placed
@@ -432,9 +436,17 @@ Would write 30 files:
 -  refs:
 -    Ordering: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
 
+--- a/contexts/payments/objects/payment-declined.yaml
++++ /dev/null
+@@ -1,4 +0,0 @@
+-name: PaymentDeclined
+-kind: event
+-meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
+
 --- a/contexts/payments/objects/payment.yaml
 +++ /dev/null
-@@ -1,29 +0,0 @@
+@@ -1,69 +0,0 @@
 -name: Payment
 -kind: aggregate
 -schema: schema:PayAction
@@ -453,6 +465,33 @@ Would write 30 files:
 -    type: string
 -    custom: true
 -    enum: [card, bank_transfer]
+-  - name: status
+-    type: string
+-    required: true
+-    custom: true
+-    enum: [pending, captured, declined]
+-machines:
+-  - name: lifecycle
+-    field: status
+-    description: A payment from request to capture.
+-    states:
+-      - name: Pending
+-        initial: true
+-        description: Requested; not yet captured.
+-      - name: Captured
+-        terminal: true
+-      - name: Declined
+-        terminal: true
+-    transitions:
+-      - from: Pending
+-        to: Captured
+-        event: Ordering.PaymentReceived
+-        command: capture
+-        guard: event.amount == amount
+-      - from: Pending
+-        to: Declined
+-        event: PaymentDeclined
+-        command: decline
 -meta: # written by DomainForge; do not edit
 -  uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 -  fields:
@@ -460,9 +499,22 @@ Would write 30 files:
 -    orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
 -    amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
 -    method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+-    status: df://com.example.checkout/payments/Payment/status#01M823KSAM5HYQNMWNHYJW4Y43
+-  machines:
+-    lifecycle:
+-      uri: df://com.example.checkout/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK
+-      states:
+-        Pending: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending#01M823KSC9X1ZPWM6MKCEC8E7V
+-        Captured: df://com.example.checkout/payments/Payment/machine:lifecycle/Captured#01M823KSCVA6C8KESFKDNVQMNW
+-        Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Declined#01M823KSDDBAX6BK42RSKHJCS4
+-      transitions:
+-        Pending:Ordering.PaymentReceived:Captured: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G
+-        Pending:PaymentDeclined:Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA
 -  refs:
 -    Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 -    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-    Ordering.PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-    PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 -    REQ-002: df://com.example.checkout/requirements/REQ-002
 
 --- a/domainforge.yaml
@@ -477,7 +529,7 @@ Would write 30 files:
 
 --- a/gen/.manifest
 +++ /dev/null
-@@ -1,66 +0,0 @@
+@@ -1,71 +0,0 @@
 -{
 -  "generated_by": "domainforge",
 -  "model": "df://com.example.checkout",
@@ -485,7 +537,7 @@ Would write 30 files:
 -    {
 -      "path": "gen/openapi.yaml",
 -      "target": "openapi",
--      "sha256": "dbaccc421284750c2df5e98f1bed2775dd922e27bd301a34212c32b7dbfb1a38"
+-      "sha256": "7218e2416067a4bd291ebe913dd6149f32cd909c0a635443fb7688fd52c17421"
 -    },
 -    {
 -      "path": "gen/schemas/Customer.json",
@@ -500,7 +552,7 @@ Would write 30 files:
 -    {
 -      "path": "gen/schemas/Order.json",
 -      "target": "jsonschema",
--      "sha256": "d1579b099cd6c0736f8fecf8820d2a6b4e2e1bacf497ebace8341e1ac38d2b0f"
+-      "sha256": "08bef7fca41193855c1002d3b42b19ce18ea6e08741935b686cbfc04fbae5e20"
 -    },
 -    {
 -      "path": "gen/schemas/OrderCancelled.json",
@@ -535,7 +587,12 @@ Would write 30 files:
 -    {
 -      "path": "gen/schemas/Payment.json",
 -      "target": "jsonschema",
--      "sha256": "ddff541fb606194be359ad4ccb2f3bfd021eb9ba801410e80ba5d75d0d844ef5"
+-      "sha256": "365575fd1857b67de623c043bc53765af0b276b5bdf249ef9ae63f77fa6c824c"
+-    },
+-    {
+-      "path": "gen/schemas/PaymentDeclined.json",
+-      "target": "jsonschema",
+-      "sha256": "a60f17f1a39daa86f35d4da928e4a941786ab449866dd1df6da1d15eaa67fc98"
 -    },
 -    {
 -      "path": "gen/schemas/PaymentReceived.json",
@@ -547,7 +604,7 @@ Would write 30 files:
 
 --- a/gen/openapi.yaml
 +++ /dev/null
-@@ -1,1150 +0,0 @@
+@@ -1,1292 +0,0 @@
 -# Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen openapi`.
 -openapi: "3.1.0"
 -info:
@@ -849,7 +906,7 @@ Would write 30 files:
 -    post:
 -      operationId: placeOrder
 -      summary: Place an order (OrderPlaced)
--      description: "Records the event OrderPlaced on an order, which fires its lifecycle: Draft → Placed. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+-      description: "Records the event OrderPlaced on an order, which fires its lifecycle: Draft → Placed when size(lines) > 0. From any other state, or when no guard holds, it is a 409. The path's id names the order."
 -      tags:
 -        - Ordering
 -      requestBody:
@@ -880,6 +937,7 @@ Would write 30 files:
 -          to: placed
 -          event: OrderPlaced
 -          command: place
+-          guard: "size(lines) > 0"
 -  /orders/{id}/pay:
 -    parameters:
 -      - name: id
@@ -1182,6 +1240,7 @@ Would write 30 files:
 -      summary: Replace a payment
 -      tags:
 -        - Payments
+-      description: "The lifecycle field is not in the body: it changes only through its operations (POST /payments/{id}/…)."
 -      requestBody:
 -        required: true
 -        content:
@@ -1206,6 +1265,7 @@ Would write 30 files:
 -      summary: Change some fields of a payment
 -      tags:
 -        - Payments
+-      description: "The lifecycle field is not in the body: it changes only through its operations (POST /payments/{id}/…)."
 -      requestBody:
 -        required: true
 -        content:
@@ -1230,13 +1290,103 @@ Would write 30 files:
 -      summary: Delete a payment
 -      tags:
 -        - Payments
+-      description: A 409 when its lifecycle state does not allow it to go.
 -      responses:
 -        "204":
 -          description: Deleted.
 -        "404":
 -          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
 -        default:
 -          $ref: "#/components/responses/Error"
+-  /payments/{id}/capture:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The payment's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: capturePayment
+-      summary: Capture a payment (Ordering.PaymentReceived)
+-      description: "Records the event Ordering.PaymentReceived on a payment, which fires its lifecycle: Pending → Captured when event.amount == amount. From any other state, or when no guard holds, it is a 409. The path's id names the payment."
+-      tags:
+-        - Payments
+-      requestBody:
+-        required: true
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/PaymentReceived"
+-      responses:
+-        "200":
+-          description: The payment, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Payment"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: pending
+-          to: captured
+-          event: Ordering.PaymentReceived
+-          command: capture
+-          guard: "event.amount == amount"
+-  /payments/{id}/decline:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The payment's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: declinePayment
+-      summary: Decline a payment (PaymentDeclined)
+-      description: "Records the event PaymentDeclined on a payment, which fires its lifecycle: Pending → Declined. From any other state, or when no guard holds, it is a 409. The path's id names the payment."
+-      tags:
+-        - Payments
+-      requestBody:
+-        required: false
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/PaymentDeclined"
+-      responses:
+-        "200":
+-          description: The payment, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Payment"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: pending
+-          to: declined
+-          event: PaymentDeclined
+-          command: decline
 -components:
 -  schemas:
 -    Customer:
@@ -1395,6 +1545,7 @@ Would write 30 files:
 -            - from: draft
 -              to: placed
 -              event: OrderPlaced
+-              guard: "size(lines) > 0"
 -            - from: placed
 -              to: paid
 -              event: PaymentReceived
@@ -1414,6 +1565,25 @@ Would write 30 files:
 -            - from: paid
 -              to: refunded
 -              event: OrderRefunded
+-    PaymentReceived:
+-      title: PaymentReceived
+-      type: object
+-      properties:
+-        orderId:
+-          type: string
+-          format: uuid
+-          x-domainforge-ref: Ordering.Order
+-        amount:
+-          $ref: "#/components/schemas/Money"
+-      required:
+-        - orderId
+-        - amount
+-      additionalProperties: false
+-    PaymentDeclined:
+-      title: PaymentDeclined
+-      type: object
+-      properties: {}
+-      additionalProperties: false
 -    Payment:
 -      title: Payment
 -      type: object
@@ -1433,10 +1603,39 @@ Would write 30 files:
 -          enum:
 -            - card
 -            - bank_transfer
+-        status:
+-          type: string
+-          enum:
+-            - pending
+-            - captured
+-            - declined
 -      required:
 -        - id
 -        - orderId
 -        - amount
+-        - status
+-      x-domainforge-lifecycle:
+-        - name: lifecycle
+-          field: status
+-          description: A payment from request to capture.
+-          states:
+-            - name: Pending
+-              value: pending
+-              initial: true
+-            - name: Captured
+-              value: captured
+-              terminal: true
+-            - name: Declined
+-              value: declined
+-              terminal: true
+-          transitions:
+-            - from: pending
+-              to: captured
+-              event: Ordering.PaymentReceived
+-              guard: "event.amount == amount"
+-            - from: pending
+-              to: declined
+-              event: PaymentDeclined
 -    CustomerPage:
 -      title: CustomerPage
 -      description: A page of customers.
@@ -1560,7 +1759,7 @@ Would write 30 files:
 -        - items
 -    PaymentInput:
 -      title: PaymentInput
--      description: "The fields of a payment a client sends: no identity (the server assigns it)."
+-      description: "The fields of a payment a client sends: no identity (the server assigns it) and no lifecycle field (its operations change it)."
 -      type: object
 -      properties:
 -        orderId:
@@ -1763,7 +1962,7 @@ Would write 30 files:
 
 --- a/gen/schemas/Order.json
 +++ /dev/null
-@@ -1,153 +0,0 @@
+@@ -1,154 +0,0 @@
 -{
 -  "$schema": "https://json-schema.org/draft/2020-12/schema",
 -  "$id": "https://checkout.example.com/schemas/Order.json",
@@ -1880,7 +2079,8 @@ Would write 30 files:
 -        {
 -          "from": "draft",
 -          "to": "placed",
--          "event": "OrderPlaced"
+-          "event": "OrderPlaced",
+-          "guard": "size(lines) > 0"
 -        },
 -        {
 -          "from": "placed",
@@ -2034,7 +2234,7 @@ Would write 30 files:
 
 --- a/gen/schemas/Payment.json
 +++ /dev/null
-@@ -1,35 +0,0 @@
+@@ -1,81 +0,0 @@
 -{
 -  "$schema": "https://json-schema.org/draft/2020-12/schema",
 -  "$id": "https://checkout.example.com/schemas/Payment.json",
@@ -2061,13 +2261,72 @@ Would write 30 files:
 -        "card",
 -        "bank_transfer"
 -      ]
+-    },
+-    "status": {
+-      "type": "string",
+-      "enum": [
+-        "pending",
+-        "captured",
+-        "declined"
+-      ]
 -    }
 -  },
 -  "required": [
 -    "id",
 -    "orderId",
--    "amount"
+-    "amount",
+-    "status"
 -  ],
+-  "additionalProperties": false,
+-  "x-domainforge-lifecycle": [
+-    {
+-      "name": "lifecycle",
+-      "field": "status",
+-      "description": "A payment from request to capture.",
+-      "states": [
+-        {
+-          "name": "Pending",
+-          "value": "pending",
+-          "initial": true
+-        },
+-        {
+-          "name": "Captured",
+-          "value": "captured",
+-          "terminal": true
+-        },
+-        {
+-          "name": "Declined",
+-          "value": "declined",
+-          "terminal": true
+-        }
+-      ],
+-      "transitions": [
+-        {
+-          "from": "pending",
+-          "to": "captured",
+-          "event": "Ordering.PaymentReceived",
+-          "guard": "event.amount == amount"
+-        },
+-        {
+-          "from": "pending",
+-          "to": "declined",
+-          "event": "PaymentDeclined"
+-        }
+-      ]
+-    }
+-  ]
+-}
+
+--- a/gen/schemas/PaymentDeclined.json
++++ /dev/null
+@@ -1,9 +0,0 @@
+-{
+-  "$schema": "https://json-schema.org/draft/2020-12/schema",
+-  "$id": "https://checkout.example.com/schemas/PaymentDeclined.json",
+-  "$comment": "Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen jsonschema`.",
+-  "title": "PaymentDeclined",
+-  "type": "object",
+-  "properties": {},
 -  "additionalProperties": false
 -}
 

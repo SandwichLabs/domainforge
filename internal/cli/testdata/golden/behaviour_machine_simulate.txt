@@ -1,5 +1,6 @@
 Ordering.Order#lifecycle from Draft:
   OrderPlaced: Draft -> Placed
+      guard of Draft:OrderPlaced:Placed: size(lines) > 0: pass
   PaymentReceived: Placed -> Paid
       guard of Placed:PaymentReceived:Paid: event.amount == total: pass
   OrderShipped: Paid -> Shipped

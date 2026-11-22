@@ -1,26 +1,26 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Machines ──────────────────── 1/1 ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions        │
-╰────────────────────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source                            │
-╭─ [2] States · Order ────────────── 1/7 ╮│────────────────────────────────────────────────────────────────────────────│
-│▸ ▸ Draft                       initial ││ Guard of Ordering.Order#lifecycle/Placed:PaymentReceived:Paid              │
-│    Placed                              ││  λ if event.amont == total                                                 │
-│    Paid                                ││  ✖ undefined field 'amont' · col 6                                         │
-│    Shipped                             ││  a CEL condition over the fields, self and event (the PaymentReceived payl…│
-│  ◉ Delivered                  terminal ││────────────────────────────────────────────────────────────────────────────│
-│  ◉ Cancelled                  terminal ││ ┏━━━━━━━━━┓                     ╭─────────────╮                        ╭───│
-│  ◉ Refunded                   terminal ││ ┃ ▸ Draft ┃─OrderPlaced────────▶│ Placed      ┣━λ PaymentReceived━━━━━▶│ Pa│
-╰────────────────────────────────────────╯│ ┃         ┃─OrderCancelled───┐  │             ├─OrderCancelled──────┐  │   │
-╭─ [3] Transitions · Order ───────── 2/7 ╮│ ┗━━━━━━━━━┛                  │  ╰─────────────╯                     │  ╰───│
-│    Draft → Placed ↯ OrderPl…  1 action ││                              │                                      │      │
-│▸   Placed → Paid ↯ PaymentReceived   λ ││                              │  ╭─────────────╮                     │      │
-│    Paid → Shipped ↯ OrderShipped       ││                              └─▶│ ◉ Cancelled │◀────────────────────┘      │
-│    Shipped → Delivered ↯ OrderDelive…  ││                                 ╰─────────────╯                            │
-│    Draft → Cancelled ↯ OrderCancelled  ││ columns 1-75 of 148 · ←→ scroll                                            │
+│  ◆ Payments.Payment         status · 3 ││  Diagram   Table   Simulate   Analysis   Source                            │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] States · Order ────────────── 1/7 ╮│ Guard of Ordering.Order#lifecycle/Placed:PaymentReceived:Paid              │
+│▸ ▸ Draft                       initial ││  λ if event.amont == total                                                 │
+│    Placed                              ││  ✖ undefined field 'amont' · col 6                                         │
+│    Paid                                ││  a CEL condition over the fields, self and event (the PaymentReceived payl…│
+│    Shipped                             ││────────────────────────────────────────────────────────────────────────────│
+│  ◉ Delivered                  terminal ││ ┏━━━━━━━━━┓                     ╭─────────────╮                        ╭───│
+│  ◉ Cancelled                  terminal ││ ┃ ▸ Draft ┃─λ OrderPlaced──────▶│ Placed      ┣━λ PaymentReceived━━━━━▶│ Pa│
+│  ◉ Refunded                   terminal ││ ┃         ┃─OrderCancelled───┐  │             ├─OrderCancelled──────┐  │   │
+╰────────────────────────────────────────╯│ ┗━━━━━━━━━┛                  │  ╰─────────────╯                     │  ╰───│
+╭─ [3] Transitions · Order ───────── 2/7 ╮│                              │                                      │      │
+│    Draft → Placed ↯ OrderP… λ 1 action ││                              │  ╭─────────────╮                     │      │
+│▸   Placed → Paid ↯ PaymentReceived   λ ││                              └─▶│ ◉ Cancelled │◀────────────────────┘      │
+│    Paid → Shipped ↯ OrderShipped       ││                                 ╰─────────────╯                            │
+│    Shipped → Delivered ↯ OrderDelive…  ││ columns 1-75 of 148 · ←→ scroll                                            │
+│    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
 │    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
 │    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
-│                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

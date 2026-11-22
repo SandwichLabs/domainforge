@@ -2,6 +2,7 @@ package model
 
 import (
 	"slices"
+	"strings"
 
 	"go.yaml.in/yaml/v3"
 )
@@ -11,8 +12,9 @@ import (
 // present sets, null is absent, elements match by meta fragment and then
 // by name (a transition by From:Event:To, a rule by ID, a step by
 // command), and elements the document leaves out are reported, never
-// removed. A rule's tests, a step's failures and a transition's actions
-// are values, not elements: a present list replaces the whole list.
+// removed. A rule's tests, a step's failures, a flow's instances and
+// interruptions and a transition's actions are values, not elements: a
+// present list replaces the whole list.
 
 // DocMachine is a state machine of an object.
 type DocMachine struct {
@@ -69,12 +71,23 @@ type DocRuleTest struct {
 
 // DocFlow is a flow of a context.
 type DocFlow struct {
-	Name         string     `json:"name,omitempty"`
-	Description  *string    `json:"description,omitempty"`
-	Requirements []string   `json:"requirements,omitempty"`
-	Steps        []*DocStep `json:"steps,omitempty"`
-	Meta         *DocMeta   `json:"meta,omitempty"`
-	line         int
+	Name         string         `json:"name,omitempty"`
+	Description  *string        `json:"description,omitempty"`
+	Requirements []string       `json:"requirements,omitempty"`
+	Instances    []*DocInstance `json:"instances,omitempty"`
+	Steps        []*DocStep     `json:"steps,omitempty"`
+	// Interruptions are values like Instances: a present list replaces the
+	// flow's.
+	Interruptions []*DocFailure `json:"interruptions,omitempty"`
+	Meta          *DocMeta      `json:"meta,omitempty"`
+	line          int
+}
+
+// DocInstance is an instance a flow declares.
+type DocInstance struct {
+	Name      string `json:"name"`
+	Aggregate string `json:"aggregate,omitempty"`
+	Start     string `json:"start,omitempty"`
 }
 
 // DocStep is one step of a flow.
@@ -82,6 +95,7 @@ type DocStep struct {
 	Command   string        `json:"command,omitempty"`
 	Actor     *string       `json:"actor,omitempty"`
 	Aggregate *string       `json:"aggregate,omitempty"`
+	Instance  *string       `json:"instance,omitempty"`
 	Event     *string       `json:"event,omitempty"`
 	Policy    *string       `json:"policy,omitempty"`
 	Failures  []*DocFailure `json:"failures,omitempty"`
@@ -132,8 +146,14 @@ func exportFlows(p *Project, c *Context) []*DocFlow {
 	var out []*DocFlow
 	for _, f := range c.Flows {
 		df := &DocFlow{Name: f.Name, Description: opt(f.Description), Requirements: optList(f.Requirements), Meta: docMeta(f.ID, FlowURI(p, c, f))}
+		for _, in := range f.Instances {
+			df.Instances = append(df.Instances, &DocInstance{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start})
+		}
+		for _, it := range f.Interruptions {
+			df.Interruptions = append(df.Interruptions, &DocFailure{When: it.When, Event: it.Event, Compensation: it.Compensation})
+		}
 		for _, s := range f.Steps {
-			ds := &DocStep{Command: s.Command, Actor: opt(s.Actor), Aggregate: opt(s.Aggregate), Event: opt(s.Event),
+			ds := &DocStep{Command: s.Command, Actor: opt(s.Actor), Aggregate: opt(s.Aggregate), Instance: opt(s.Instance), Event: opt(s.Event),
 				Policy: opt(s.Policy), Meta: docMeta(s.ID, StepURI(p, c, f, s))}
 			for _, fl := range s.Failures {
 				ds.Failures = append(ds.Failures, &DocFailure{When: fl.When, Event: fl.Event, Compensation: fl.Compensation})
@@ -235,6 +255,17 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 		putStr(n, "name", df.Name)
 		putOpt(n, "description", df.Description)
 		putList(n, "requirements", df.Requirements, true)
+		if df.Instances != nil {
+			ins := seqNode(len(df.Instances) == 0)
+			for _, in := range df.Instances {
+				in2 := mapNode()
+				putStr(in2, "name", in.Name)
+				putStr(in2, "aggregate", in.Aggregate)
+				putStr(in2, "start", in.Start)
+				ins.Content = append(ins.Content, in2)
+			}
+			put(n, "instances", ins)
+		}
 		if df.Steps != nil {
 			steps := seqNode(len(df.Steps) == 0)
 			for _, ds := range df.Steps {
@@ -242,6 +273,7 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 				putStr(sn, "command", ds.Command)
 				putOpt(sn, "actor", ds.Actor)
 				putOpt(sn, "aggregate", ds.Aggregate)
+				putOpt(sn, "instance", ds.Instance)
 				putOpt(sn, "event", ds.Event)
 				putOpt(sn, "policy", ds.Policy)
 				if ds.Failures != nil {
@@ -259,6 +291,17 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 				steps.Content = append(steps.Content, sn)
 			}
 			put(n, "steps", steps)
+		}
+		if df.Interruptions != nil {
+			ints := seqNode(len(df.Interruptions) == 0)
+			for _, it := range df.Interruptions {
+				fn := mapNode()
+				putStr(fn, "when", it.When)
+				putStr(fn, "event", it.Event)
+				putStr(fn, "compensation", it.Compensation)
+				ints.Content = append(ints.Content, fn)
+			}
+			put(n, "interruptions", ints)
 		}
 		putDocMeta(n, df.Meta)
 		s.Content = append(s.Content, n)
@@ -329,15 +372,31 @@ func (d decoder) docFlows(n *yaml.Node) []*DocFlow {
 	}
 	out := []*DocFlow{}
 	for _, fn := range d.seq(n, "flows") {
-		v := d.docMapping(fn, "a flow", "name", "description", "requirements", "steps", "meta")
+		v := d.docMapping(fn, "a flow", "name", "description", "requirements", "instances", "steps", "interruptions", "meta")
 		df := &DocFlow{Name: d.str(v["name"], "flow name"), Description: d.optStr(v["description"], "description"),
 			Requirements: d.optStrs(v["requirements"], "requirements"), Meta: d.docMeta(v["meta"]), line: fn.Line}
+		if in := v["instances"]; in != nil {
+			df.Instances = []*DocInstance{}
+			for _, x := range d.seq(in, "instances") {
+				xv := d.docMapping(x, "an instance", "name", "aggregate", "start")
+				df.Instances = append(df.Instances, &DocInstance{Name: d.str(xv["name"], "instance name"), Aggregate: d.str(xv["aggregate"], "aggregate"),
+					Start: d.str(xv["start"], "start")})
+			}
+		}
+		if it := v["interruptions"]; it != nil {
+			df.Interruptions = []*DocFailure{}
+			for _, x := range d.seq(it, "interruptions") {
+				xv := d.docMapping(x, "an interruption", "when", "event", "compensation")
+				df.Interruptions = append(df.Interruptions, &DocFailure{When: d.str(xv["when"], "when"), Event: d.str(xv["event"], "event"),
+					Compensation: d.str(xv["compensation"], "compensation")})
+			}
+		}
 		if sn := v["steps"]; sn != nil {
 			df.Steps = []*DocStep{}
 			for _, s := range d.seq(sn, "steps") {
-				sv := d.docMapping(s, "a step", "command", "actor", "aggregate", "event", "policy", "failures", "meta")
+				sv := d.docMapping(s, "a step", "command", "actor", "aggregate", "instance", "event", "policy", "failures", "meta")
 				ds := &DocStep{Command: d.str(sv["command"], "command"), Actor: d.optStr(sv["actor"], "actor"),
-					Aggregate: d.optStr(sv["aggregate"], "aggregate"), Event: d.optStr(sv["event"], "event"),
+					Aggregate: d.optStr(sv["aggregate"], "aggregate"), Instance: d.optStr(sv["instance"], "instance"), Event: d.optStr(sv["event"], "event"),
 					Policy: d.optStr(sv["policy"], "policy"), Meta: d.docMeta(sv["meta"]), line: s.Line}
 				if fl := sv["failures"]; fl != nil {
 					ds.Failures = []*DocFailure{}
@@ -388,6 +447,13 @@ func (a *applier) renameMachines(o *Object, do *DocObject) []rename {
 		switch {
 		case m != nil:
 			if dm.Name != "" && dm.Name != m.Name {
+				alias := a.machAlias[o]
+				if alias == nil {
+					alias = map[string]*Machine{}
+					a.machAlias[o] = alias
+				}
+				alias[m.Name] = m
+				alias[strings.TrimPrefix(lastSegment(dm.Meta.URI), "machine:")] = m
 				plan = append(plan, rename{dm.Name, dm.line, func(n string) error { return RenameMachine(a.p, o, m, n) }})
 			}
 		case dm.Name != "":
@@ -633,6 +699,7 @@ func (a *applier) flows(c *Context, dc *DocContext) {
 		seen[f] = true
 		setStr(&f.Description, df.Description)
 		setList(&f.Requirements, df.Requirements)
+		a.flowValues(c, f, df)
 		a.steps(c, f, df)
 	}
 	if dc.Flows == nil && !a.whole {
@@ -668,6 +735,7 @@ func (a *applier) steps(c *Context, f *Flow, df *DocFlow) {
 		}
 		seen[s] = true
 		setStr(&s.Actor, ds.Actor)
+		setStr(&s.Instance, ds.Instance)
 		setStr(&s.Policy, ds.Policy)
 		a.stepRefs(c, f, s, ds)
 	}
@@ -728,6 +796,87 @@ func (a *applier) stepRefs(c *Context, f *Flow, s *Step, ds *DocStep) {
 			}
 		}
 	}
+}
+
+// flowValues sets a flow's instances and interruptions from the document:
+// a present list replaces the flow's. Aggregates and events are resolved
+// after every element exists; a start after the document's state renames
+// (an old state name still names the state); interruption events are
+// recorded for the caller's check, as failures' are.
+func (a *applier) flowValues(c *Context, f *Flow, df *DocFlow) {
+	if df.Instances != nil {
+		f.Instances = nil
+		for _, di := range df.Instances {
+			in := &Instance{Name: di.Name, Aggregate: di.Aggregate, Start: di.Start}
+			f.Instances = append(f.Instances, in)
+			if in.Aggregate == "" {
+				continue
+			}
+			a.pending = append(a.pending, func() { a.resolveInstance(c, in) })
+		}
+	}
+	if df.Interruptions != nil {
+		had := map[[2]string]bool{}
+		for _, it := range f.Interruptions {
+			had[[2]string{it.When, it.Event}] = true
+		}
+		f.Interruptions = nil
+		for _, dit := range df.Interruptions {
+			it := &Interruption{When: dit.When, Event: dit.Event, Compensation: dit.Compensation}
+			f.Interruptions = append(f.Interruptions, it)
+			if it.Event != "" {
+				line := df.line
+				a.pending = append(a.pending, func() {
+					it.Event = a.objectRef(c, it.Event)
+					if !had[[2]string{it.When, it.Event}] {
+						a.flowEvents = append(a.flowEvents, EventUse{Event: it.Event, Location: a.docLoc(line, f.Name)})
+					}
+				})
+			}
+		}
+	}
+}
+
+// resolveInstance resolves an instance's aggregate, and its start after
+// the document's state renames.
+func (a *applier) resolveInstance(c *Context, in *Instance) {
+	in.Aggregate = a.objectRef(c, in.Aggregate)
+	if in.Start == "" {
+		return
+	}
+	o := a.flowTarget(c, in.Aggregate)
+	if o == nil {
+		return
+	}
+	m, st := StartState(o, in.Start)
+	mn, _, qualified := strings.Cut(in.Start, "/")
+	if m == nil && qualified {
+		m = a.machAlias[o][mn] // a machine the document renamed
+	}
+	if m == nil {
+		return
+	}
+	now := a.stateRef(m, st)
+	switch {
+	case qualified && (now != st || mn != m.Name):
+		in.Start = m.Name + "/" + now
+	case !qualified && now != st:
+		in.Start = now
+	}
+}
+
+// flowTarget is the object a flow of c names by name (bare in c, else
+// Context.Name), by name only: meta.refs are refreshed by the next write.
+func (a *applier) flowTarget(c *Context, name string) *Object {
+	ctxName, objName, qualified := cutQualified(name)
+	home := c
+	if qualified {
+		home = ContextNamed(a.p, ctxName)
+	}
+	if home == nil {
+		return nil
+	}
+	return ObjectNamed(home, objName)
 }
 
 // ruleIDTaken reports whether an object other than o has a rule id.
