@@ -19,6 +19,7 @@ import (
 const (
 	TargetOpenAPI    = "openapi"
 	TargetJSONSchema = "jsonschema"
+	TargetTLA        = "tla"
 )
 
 // ManifestFile records every file the generators wrote, with its hash, so a
@@ -85,10 +86,32 @@ type Target struct {
 	DefaultOutput string
 	// Dir is set when the output is a directory of files (one per object)
 	// rather than one file.
-	Dir      bool
+	Dir bool
+	// Exts are the extensions of the files a Dir target writes directly
+	// in its output directory (default .json): what a manifest entry of
+	// it may name, and what a run may remove there.
+	Exts []string
+	// Off is set for a target gen all skips unless domainforge.yaml
+	// enables it (gen enable): enabled is false by default.
+	Off      bool
 	Settings []Setting
+	// relate checks the settings together (int_min <= int_max): the key
+	// at fault and why, or "".
+	relate   func(get func(string) string) (key, msg string)
 	generate func(g *generator, cfg *Config) []*File
 }
+
+// Extensions are the extensions of the files t writes in its directory.
+func (t *Target) Extensions() []string {
+	if len(t.Exts) > 0 {
+		return t.Exts
+	}
+	return []string{".json"}
+}
+
+// EnabledByDefault reports whether gen all runs t when domainforge.yaml
+// does not say.
+func (t *Target) EnabledByDefault() bool { return !t.Off }
 
 // OutputKey is the key gen set and gen unset take for a target's output.
 const OutputKey = "output"
@@ -203,6 +226,7 @@ func Targets() []*Target {
 			}, schemaSettings...),
 			generate: genJSONSchema,
 		},
+		tlaTarget(),
 	}
 }
 
@@ -258,6 +282,17 @@ type Config struct {
 // Get returns a setting's value.
 func (c *Config) Get(key string) string { return c.values[key] }
 
+// Writes reports whether the target writes path where it is configured
+// to: its output file, or a file with one of its extensions directly in
+// its output directory.
+func (c *Config) Writes(path string) bool {
+	return writesTo([]*Config{c}, ManifestEntry{Path: path, Target: c.Target.Name})
+}
+
+// Idle reports whether the target is off unless enabled (tla) and is not
+// enabled: nothing generates it but a run that names it.
+func (c *Config) Idle() bool { return !c.Enabled && !c.Target.EnabledByDefault() }
+
 // Override is what one run sets for a target, over domainforge.yaml.
 type Override struct {
 	Output string
@@ -295,7 +330,15 @@ func Resolve(p *model.Project, overrides map[string]Override) ([]*Config, error)
 		out = append(out, r.target(t, byName[t.Name], overrides[t.Name]))
 	}
 	if len(r.probs) == 0 {
-		r.probs = append(r.probs, overlaps(out)...)
+		// A target that is off unless enabled (tla) and is not, writes
+		// nothing unless this run names it: it overlaps nothing.
+		var writing []*Config
+		for _, c := range out {
+			if _, named := overrides[c.Target.Name]; c.Enabled || c.Target.EnabledByDefault() || named {
+				writing = append(writing, c)
+			}
+		}
+		r.probs = append(r.probs, overlaps(writing)...)
 	}
 	if len(r.probs) > 0 {
 		return nil, contract.Problems(contract.ExitUsage, r.probs)
@@ -316,7 +359,7 @@ func (r *resolver) bad(code, loc, msg string) {
 // target configures one target: its gen: entry (pt, nil when none) over
 // the defaults, and the run's override over both.
 func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
-	cfg := &Config{Target: t, Enabled: true, Output: t.DefaultOutput, OutputSource: FromDefault, values: map[string]string{}}
+	cfg := &Config{Target: t, Enabled: t.EnabledByDefault(), Output: t.DefaultOutput, OutputSource: FromDefault, values: map[string]string{}}
 	loc := ""
 	project := map[string]string{}
 	if pt != nil {
@@ -351,6 +394,17 @@ func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
 		}
 		cfg.values[s.Key] = v
 		cfg.Settings = append(cfg.Settings, Value{Key: s.Key, Value: v, Source: src})
+	}
+	if t.relate != nil && !slices.ContainsFunc(r.probs, func(p contract.Problem) bool { return strings.HasPrefix(p.Message, t.Name+" setting ") }) {
+		if key, msg := t.relate(cfg.Get); msg != "" {
+			src := FromDefault
+			for _, v := range cfg.Settings {
+				if v.Key == key {
+					src = v.Source
+				}
+			}
+			r.bad(CodeBadConfig, locFor(src, loc), fmt.Sprintf("%s setting %s %s", t.Name, key, msg))
+		}
 	}
 	r.unknownKeys(t, project, FromProject, loc)
 	r.unknownKeys(t, ov.Set, FromFlag, loc)
@@ -577,7 +631,10 @@ func Inspect(p *model.Project) (views []TargetView, problems []contract.Problem)
 		if pt == nil {
 			pt = &model.GenTarget{}
 		}
-		v := TargetView{Target: t, Enabled: pt.Enabled == nil || *pt.Enabled}
+		v := TargetView{Target: t, Enabled: t.EnabledByDefault()}
+		if pt.Enabled != nil {
+			v.Enabled = *pt.Enabled
+		}
 		for _, s := range t.Keys() {
 			kv := KeyView{Setting: s, Value: s.Default(p), Source: FromDefault, Declared: true}
 			set, ok := pt.Output, pt.Output != ""
@@ -594,9 +651,12 @@ func Inspect(p *model.Project) (views []TargetView, problems []contract.Problem)
 			}
 			v.Keys = append(v.Keys, kv)
 		}
+		relateKeys(t, v.Keys)
 		v.Keys, v.Problem = append(v.Keys, unknownKeys(t, pt)...), unknownProblem(t, pt)
 		views = append(views, v)
-		cfgs = append(cfgs, &Config{Target: t, Output: v.Keys[0].Value})
+		if v.Enabled || t.EnabledByDefault() {
+			cfgs = append(cfgs, &Config{Target: t, Output: v.Keys[0].Value})
+		}
 	}
 	for _, pr := range overlaps(cfgs) {
 		for i := range views {
@@ -606,6 +666,29 @@ func Inspect(p *model.Project) (views []TargetView, problems []contract.Problem)
 		}
 	}
 	return views, problems
+}
+
+// relateKeys gives the key at fault the problem of t's settings taken
+// together (int_min above int_max), when each is valid alone.
+func relateKeys(t *Target, keys []KeyView) {
+	if t.relate == nil || slices.ContainsFunc(keys, func(k KeyView) bool { return k.Problem != "" }) {
+		return
+	}
+	get := func(key string) string {
+		for _, k := range keys {
+			if k.Key == key {
+				return k.Value
+			}
+		}
+		return ""
+	}
+	if key, msg := t.relate(get); msg != "" {
+		for i := range keys {
+			if keys[i].Key == key {
+				keys[i].Problem = msg
+			}
+		}
+	}
 }
 
 func keysWord(n int) string {

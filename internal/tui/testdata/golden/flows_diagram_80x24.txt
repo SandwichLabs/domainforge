@@ -19,6 +19,6 @@
 │    Paid → Ref…  1 action ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      2 steps ││                                                  │
+│▸ PlaceOrder      3 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   n new transition  c edit guard  d delete  enter diagram       ? help 

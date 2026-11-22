@@ -19,6 +19,6 @@
 │    Shipped → Delivered…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      2 steps ││                                                  │
+│▸ PlaceOrder      3 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   n new state  a add transition  x simulate                     ? help 

@@ -19,6 +19,6 @@
 │▸   Paid → Shipped ↯ Or…  ││                                                  │
 ╰──────────────────────────╯│──────────────────────────────────────────────────│
 ╭─ [4] Flows · Order…─ 1/1 ╮│ ⚠ Order#lifecycle/OnHol… ╭──────────────────────╮│
-│▸ PlaceOrder      2 steps ││ ⚠ Order#lifecycle/OnHol… │ ✓ Added state OnHold ││
+│▸ PlaceOrder      3 steps ││ ⚠ Order#lifecycle/OnHol… │ ✓ Added state OnHold ││
 ╰──────────────────────────╯╰──────────────────────────╰──────────────────────╯╯
   NORMAL   j/k select  enter go to it  [ ] tabs  esc back                ? help 

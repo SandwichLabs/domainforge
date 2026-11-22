@@ -1,0 +1,317 @@
+package gen
+
+import (
+	"context"
+	"fmt"
+	"math/rand/v2"
+	"os"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/expr"
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// The differential check: each translated construct, and the reviews'
+// repros, evaluated by real CEL (internal/expr, the engine validate uses)
+// on a fixed sample of values, and written as a TLA+ module of ASSUMEs
+// that the translation agrees: R(v) = what CEL says, or, for an expression
+// with unknowns, that some value of them gives what CEL says (an unknown
+// may only over-approximate), and that the translation can give both
+// TRUE and FALSE when CEL does (so a row of unknowns still says
+// something). A CEL error counts as FALSE: a rule that errs fails, a
+// guard that errs does not fire. task tla:check runs TLC on the module
+// (the golden in testdata/tla/differential, rewritten with -update), so
+// Go tests stay free of Java.
+
+const diffDoc = `
+project: {name: Diff, namespace: com.example.diff}
+contexts:
+  - name: D
+    objects:
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: n, type: integer, required: true}
+          - {name: m, type: integer, required: true}
+          - {name: s, type: string, required: true}
+          - {name: b, type: boolean, required: true}
+          - {name: xs, type: list integer, required: true}
+          - {name: d, type: decimal, required: true}
+          - {name: opt, type: integer}
+          - {name: a, type: Addr, required: true}
+          - {name: a2, type: Addr}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: open, initial: true}, {name: shut, terminal: true}]
+            transitions: [{from: open, to: shut, event: Ev}]
+      - name: Addr
+        kind: value_object
+        fields:
+          - {name: city, type: string}
+          - {name: geo, type: Geo, required: true}
+      - name: Geo
+        kind: value_object
+        fields: [{name: lat, type: integer, required: true}]
+      - name: Ev
+        kind: event
+        fields:
+          - {name: k, type: integer, required: true}
+          - {name: j, type: integer}
+          - {name: at, type: Addr}
+`
+
+// diffRow is one expression: a rule of Thing, or a guard of its
+// transition on Ev.
+type diffRow struct {
+	src   string
+	guard bool
+}
+
+func rules(srcs ...string) []diffRow {
+	var out []diffRow
+	for _, s := range srcs {
+		out = append(out, diffRow{src: s})
+	}
+	return out
+}
+
+func guards(srcs ...string) []diffRow {
+	var out []diffRow
+	for _, s := range srcs {
+		out = append(out, diffRow{src: s, guard: true})
+	}
+	return out
+}
+
+var diffRows = append(rules(
+	"n > m", "n + m * 2 == 3", "n - m != 1", "n / 2 == m", "n % 2 == 1", "-n < m", "n / 3 == 0",
+	"n / -2 == m", "n % -2 == 1", "-5 < n", "n > -1",
+	"b && n >= 0", "!b || m < 1", "b ? n > 0 : m > 0", "(n > 0 ? n : m) == 1", "n <= 1.5",
+	`s == "a"`, `s in ["a", "b"]`, `s != "c"`,
+	"n in xs", "size(xs) == 2", "xs.size() < 2", "xs == [n, m]", "xs + [n] == [m, n]",
+	"xs.all(v, v > n)", "xs.exists(v, v == m)", "xs.exists_one(v, v > 0)",
+	"xs.map(v, v * 2).sum() == n", "xs.map(v, v > 0, v).sum() > 0", "xs.filter(v, v != n).size() == 1",
+	"xs.all(v, xs.exists(w, w >= v))",
+	"d > 0.5", "d <= 0.2", "double(n) == d", "int(d) == n", "double(n) * 2.0 > d", "int(d) == 2", "double(n) > 1.5",
+	"d + 0.1 == 0.3", "d * 3.0 == 0.6", "-d < 0.0",
+	// uint: sums and products cannot overflow in the bounds; a difference
+	// below zero is an error.
+	"1u + 2u == 3u", "2u * 2u > 3u", "2u - 3u > 0u", "uint(n) > 0u",
+	// An unknown inside a comprehension.
+	`xs.filter(v, string(v).startsWith("1")).size() == 1`,
+	`xs.exists_one(v, string(v).startsWith("2"))`,
+	`xs.all(v, string(v) != "1")`,
+	`n > 0 || string(n) == "0"`,
+	`xs.map(v, string(v)).size() == size(xs)`,
+	// An erring ternary condition errs, whatever its branches.
+	"xs[5] > 0 ? n > -5 : m > -5",
+	`(string(n).startsWith("1") ? n : m) > 0`,
+	// A failing boolean off the spine (a condition, an operand, a list
+	// item): it errs as a whole.
+	"(opt > 0 || b) == b", "(opt > 0 && b) ? n > 0 : m > 0", "[opt > 0 || b] == [true]",
+	"(opt > 0 || b) in [true]", "!((opt > 0 || b) == true)", "(xs[5] > 0 || b) == b",
+	// A field that is not required: absent in some values.
+	"has(self.opt)", "opt > 0", "n > 0 || opt > 0", "opt > 0 ? n > 0 : m > 0", "!(opt > 0) || b",
+	// Embedded objects: optional links, has() through them, whole values.
+	"has(a.city)", "has(a.geo)", "has(a.geo.lat)", "has(a2.geo)", "a.geo.lat > 0", "a.geo == a.geo",
+	"a == a", "a2.geo.lat > 0", "xs.exists(v, has(a2.geo))", `has(a.city) && a.city == "x"`,
+), guards(
+	// The guard environment: the event's payload and the machine's state.
+	"event.k > n", "has(event.j)", "event.j > 0", `status == "open"`, "event.k > n && has(event.j)",
+	"has(event.at.geo)", "event.k == 1 || event.j == 1",
+)...)
+
+// diffInputs are a fixed sample of the domain: every value exact at the
+// scale (1), lists of up to 2, optional fields left out at random.
+func diffInputs() []map[string]any {
+	ints := []int64{-1, 0, 1, 2}
+	lists := [][]any{{}, {int64(0)}, {int64(1)}, {int64(1), int64(2)}, {int64(2), int64(-1)}, {int64(12), int64(1)}}
+	decs := []float64{0, 0.2, 0.5, 2.9, -0.1}
+	rng := rand.New(rand.NewPCG(1, 2))
+	addr := func() map[string]any {
+		a := map[string]any{"geo": map[string]any{"lat": ints[rng.IntN(len(ints))]}}
+		if rng.IntN(2) == 1 {
+			a["city"] = []string{"x", "y"}[rng.IntN(2)]
+		}
+		return a
+	}
+	var out []map[string]any
+	for range 48 {
+		in := map[string]any{
+			"n": ints[rng.IntN(len(ints))], "m": ints[rng.IntN(len(ints))],
+			"s": []string{"a", "b", "c"}[rng.IntN(3)], "b": rng.IntN(2) == 1,
+			"xs": lists[rng.IntN(len(lists))], "d": decs[rng.IntN(len(decs))], "a": addr(),
+			"status": []string{"open", "shut"}[rng.IntN(2)],
+		}
+		if rng.IntN(2) == 1 {
+			in["opt"] = ints[rng.IntN(len(ints))]
+		}
+		if rng.IntN(2) == 1 {
+			in["a2"] = addr()
+		}
+		ev := map[string]any{"k": ints[rng.IntN(len(ints))]}
+		if rng.IntN(2) == 1 {
+			ev["j"] = ints[rng.IntN(len(ints))]
+		}
+		if rng.IntN(2) == 1 {
+			ev["at"] = addr()
+		}
+		in["$event"] = ev
+		out = append(out, in)
+	}
+	return out
+}
+
+func diffModule(t *testing.T) (rendered, rendered) {
+	t.Helper()
+	p := projectFrom(t, diffDoc)
+	g := newGenerator(p)
+	g.tla()
+	b := tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: 1}
+	m := g.newTLAModule(b)
+	c := p.Contexts[0]
+	o := c.Objects[0]
+	ev := g.tla().byName["D.Ev"]
+	tr := o.Machines[0].Transitions[0]
+	sc, err := model.NewScope(expr.New(), p, g.r)
+	require.NoError(t, err)
+	inputs := diffInputs()
+	src := g.src.object(c, o)
+	// Each input once, by name: In_k (Thing), Ev_k (its event).
+	m.line(src, "")
+	for k, in := range inputs {
+		m.line(src, fmt.Sprintf("In_%d == %s", k+1, diffRecord(m, o, in)))
+		evIn, _ := in["$event"].(map[string]any)
+		m.line(src, fmt.Sprintf("Ev_%d == %s", k+1, diffRecord(m, ev, evIn)))
+	}
+	for i, row := range diffRows {
+		vars, env := model.RuleVars(g.r, c, o), tlaEnv{self: o, selfVar: "o", selfText: "o"}
+		formals := []string{"o"}
+		if row.guard {
+			vars = model.GuardVars(g.r, c, o, tr)
+			env = tlaEnv{self: o, selfVar: "o", status: map[string]string{"status": "st"}, event: ev, eventText: "ev"}
+			formals = append(formals, "ev", "st")
+		}
+		res := m.translate(vars, row.src, env)
+		ck, iss := sc.Compile(vars, row.src)
+		require.Empty(t, iss, row.src)
+		op := "R" + strconv.Itoa(i+1)
+		m.line(src, "")
+		m.line(src, "\\* "+tlaComment(row.src))
+		m.line(src, op+"("+strings.Join(append(formals, res.unknowns...), ", ")+") == "+res.text)
+		seen := map[string]string{}
+		for k, in := range inputs {
+			vals := model.ObjectVars(withoutEvent(in))
+			args := []string{fmt.Sprintf("In_%d", k+1)}
+			if row.guard {
+				vals[model.VarEvent] = in["$event"]
+				status, _ := in["status"].(string)
+				st, _ := tlaString(status)
+				args = append(args, fmt.Sprintf("Ev_%d", k+1), st)
+			}
+			got, err := ck.Eval(context.Background(), vals)
+			want := "TRUE"
+			if err != nil || !got {
+				want = "FALSE" // an error fails a rule and stops a guard
+			}
+			call := op + "(" + strings.Join(append(args, res.unknowns...), ", ") + ")"
+			m.line(src, "ASSUME "+quant(unknownBinds(res.unknowns), "("+call+" = "+want+")"))
+			seen[want] = strings.Join(args, ", ")
+		}
+		// Both outcomes CEL gives are ones the translation can give: a
+		// row is never decided by its unknowns alone.
+		if len(res.unknowns) > 0 && len(seen) == 2 {
+			for _, want := range []string{"TRUE", "FALSE"} {
+				call := op + "(" + strings.Join(append([]string{seen[want]}, res.unknowns...), ", ") + ")"
+				m.line(src, "ASSUME "+quant(unknownBinds(res.unknowns), "("+call+" = "+want+")"))
+			}
+		}
+	}
+	m.line(src, "")
+	m.line(src, "VARIABLE x_v")
+	m.line(src, "vars == x_v")
+	m.line(src, "Init == x_v = 0")
+	m.line(src, "Next == UNCHANGED x_v")
+	m.line(src, "Spec == Init /\\ [][Next]_vars")
+	mod := m.render("Differential", src)
+	return mod, g.tlaCfg(b, src, nil, m.notes())
+}
+
+func withoutEvent(in map[string]any) map[string]any {
+	out := map[string]any{}
+	for k, v := range in {
+		if k != "$event" {
+			out[k] = v
+		}
+	}
+	return out
+}
+
+// diffRecord writes a payload as the module's record of it: the fields
+// it has (an absent one is never read by a translation).
+func diffRecord(m *tlaModule, o *model.Object, in map[string]any) string {
+	var parts []string
+	for _, f := range o.Fields {
+		x, ok := in[f.Name]
+		if !ok {
+			continue
+		}
+		var v string
+		switch x := x.(type) {
+		case int64:
+			v = intLit(x)
+		case bool:
+			v = map[bool]string{true: "TRUE", false: "FALSE"}[x]
+		case string:
+			v, _ = tlaString(x)
+		case float64:
+			n, _, why := m.scaleLiteral(x)
+			if why != "" {
+				panic(fmt.Sprintf("%v is not exact at the scale", x))
+			}
+			v = intLit(n)
+		case []any:
+			var items []string
+			for _, it := range x {
+				n, _ := it.(int64)
+				items = append(items, intLit(n))
+			}
+			v = "<<" + strings.Join(items, ", ") + ">>"
+			if len(items) == 0 {
+				v = "<< >>"
+			}
+		case map[string]any:
+			v = diffRecord(m, m.target(o, f), x)
+		}
+		parts = append(parts, m.recField(o, f.Name)+" |-> "+v)
+	}
+	if len(parts) == 0 {
+		return `[x_none |-> "?"]`
+	}
+	return "[" + strings.Join(parts, ", ") + "]"
+}
+
+func TestTLA_DifferentialGolden(t *testing.T) {
+	mod, cfg := diffModule(t)
+	dir := filepath.Join("testdata", "tla", "differential")
+	files := map[string][]byte{"Differential.tla": mod.data, "Differential.cfg": cfg.data}
+	for name, data := range files {
+		path := filepath.Join(dir, name)
+		if *update {
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			require.NoError(t, os.WriteFile(path, data, 0o644))
+		}
+		want, err := os.ReadFile(path)
+		require.NoError(t, err, "run go test ./internal/gen -update")
+		assert.Equal(t, string(want), string(data), "%s: run go test ./internal/gen -update (task tla:check runs it)", name)
+	}
+	assert.Less(t, len(mod.data), 480<<10, "the golden stays under the repository's blob limit")
+}

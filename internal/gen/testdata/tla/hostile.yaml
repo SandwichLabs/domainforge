@@ -1,0 +1,204 @@
+# Names TLA+ reserves or the generated modules define, values TLA+ strings
+# cannot hold, every way a flow ends, and each CEL construct the target
+# translates: scripts/tla-check.sh generates this with the tla target and
+# runs SANY and TLC on it; TestTLA_HostileFixture generates it in Go.
+contexts:
+  - name: TLC
+    objects:
+      - name: IF
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: DOMAIN, type: integer, min: 0, max: 3, required: true}
+          - {name: label, type: string, enum: ['a"b', 'c\d', café, Init], required: true}
+          - {name: vars, type: boolean, required: true}
+          - {name: status, type: string}
+        machines:
+          - name: Next
+            field: status
+            states:
+              - {name: Init, initial: true}
+              - {name: CASE}
+              - {name: done}
+              - {name: WF_x, terminal: true}
+            transitions:
+              - {from: Init, to: CASE, event: UNCHANGED, guard: "DOMAIN > 1 && label == 'a\"b'"}
+              - {from: CASE, to: done, event: UNCHANGED, guard: "label in ['c\\\\d', 'Init'] || vars"}
+              - {from: CASE, to: WF_x, event: ELSE, guard: "self.DOMAIN == event.THEN"}
+              - {from: done, to: WF_x, event: ELSE}
+              - {from: Init, to: Init, event: ELSE, guard: "size(label) > 100"}
+        rules:
+          - {id: R-010, expression: "DOMAIN >= 0 && label != 'x\"y'", message: "A (* comment *) and \\* a line one"}
+          - {id: R-011, expression: "!vars || DOMAIN == 3"}
+      - name: Bag
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: xs, type: list integer, min_length: 1, max_length: 2, required: true}
+          - {name: k, type: integer, enum: ['1', '2'], required: true}
+          - {name: d, type: decimal, min: 0, required: true}
+          - {name: name, type: string}
+        rules:
+          - {id: R-020, expression: "xs.exists(v, v == 1) || xs.exists_one(v, v > 2)"}
+          - {id: R-021, expression: "xs.filter(v, v > 0).size() == size(xs)"}
+          - {id: R-022, expression: "xs.map(v, v > 0, v * 2).sum() >= 0 && xs.map(v, -v).sum() <= 0"}
+          - {id: R-023, expression: "k in xs && (xs + [k]).size() > 1 && [1, 2] == [1, 2]"}
+          - {id: R-024, expression: "(k > 1 ? k / 2 : -k % 2) <= 1 && int(d) >= 0 && d * 2.0 >= 0.05"}
+          - {id: R-025, expression: "size(name) > 0 || k == 1"}
+      - name: Many
+        kind: aggregate
+        fields:
+          - {name: name, type: string, required: true}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: A, initial: true}
+              - {name: B0, terminal: true}
+              - {name: B1, terminal: true}
+              - {name: B2, terminal: true}
+              - {name: B3, terminal: true}
+              - {name: B4, terminal: true}
+              - {name: B5, terminal: true}
+              - {name: B6, terminal: true}
+              - {name: B7, terminal: true}
+              - {name: B8, terminal: true}
+              - {name: B9, terminal: true}
+              - {name: B10, terminal: true}
+              - {name: B11, terminal: true}
+              - {name: B12, terminal: true}
+            transitions:
+              - {from: A, to: B0, event: ELSE, guard: "name.startsWith('a')"}
+              - {from: A, to: B1, event: ELSE, guard: "name.startsWith('b')"}
+              - {from: A, to: B2, event: ELSE, guard: "name.startsWith('c')"}
+              - {from: A, to: B3, event: ELSE, guard: "name.startsWith('d')"}
+              - {from: A, to: B4, event: ELSE, guard: "name.startsWith('e')"}
+              - {from: A, to: B5, event: ELSE, guard: "name.startsWith('f')"}
+              - {from: A, to: B6, event: ELSE, guard: "name.startsWith('g')"}
+              - {from: A, to: B7, event: ELSE, guard: "name.startsWith('h')"}
+              - {from: A, to: B8, event: ELSE, guard: "name.startsWith('i')"}
+              - {from: A, to: B9, event: ELSE, guard: "name.startsWith('j')"}
+              - {from: A, to: B10, event: ELSE, guard: "name.startsWith('k')"}
+              - {from: A, to: B11, event: ELSE, guard: "name.startsWith('l')"}
+              - {from: A, to: B12, event: ELSE, guard: "name.startsWith('m')"}
+      - name: Two
+        kind: aggregate
+        fields:
+          - {name: opt, type: integer}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: A, initial: true}, {name: B, terminal: true}, {name: Z, terminal: true}]
+            transitions:
+              - {from: A, to: B, event: Poke, guard: "opt > 1"}
+              - {from: A, to: Z, event: Poke}
+      - {name: Poke, kind: event}
+      - name: Mix
+        kind: aggregate
+        fields:
+          - {name: kind, type: string, enum: [café, x], required: true}
+          - {name: tag, type: string, required: true}
+          - {name: level, type: integer, enum: ['7', '9'], required: true}
+          - {name: n, type: integer, required: true}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: A, initial: true}, {name: B, terminal: true}]
+            transitions:
+              - {from: A, to: B, event: Tagged, guard: "event.tag == status"}
+        rules:
+          - {id: R-030, expression: "tag == kind", message: a plain string can equal an enum value}
+          - {id: R-031, expression: "kind != 'caf??~1' && kind != 'x'", message: an escaped value is not an ASCII literal}
+          - {id: R-032, expression: "n == level", message: an integer can equal an integer enum value}
+      - name: Vals
+        kind: aggregate
+        fields:
+          - {name: d2, type: decimal, min: 6.5, max: 7.5, required: true}
+          - {name: price, type: decimal, enum: ['0.5', '1.5'], required: true}
+          - {name: fine, type: decimal, enum: ['0.25'], required: true}
+          - {name: flag, type: boolean, enum: ['true'], required: true}
+          - {name: code, type: string, enum: [s1], required: true}
+          - {name: other, type: string, required: true}
+          - {name: level, type: integer, enum: ['7', '9'], required: true}
+          - {name: d, type: decimal, required: true}
+          - {name: s, type: string, required: true}
+          - {name: k, type: string, enum: [e33], required: true}
+        rules:
+          - {id: R-040, expression: "price > 1.0", message: a decimal enum is the domain}
+          - {id: R-041, expression: "price < 0.5", message: no enum value is below 0.5}
+          - {id: R-042, expression: "fine > 0.0", message: an enum value off the scale grid is an unknown}
+          - {id: R-043, expression: "!flag", message: a boolean enum is the domain}
+          - {id: R-044, expression: "other != code && other != 's2'", message: the symbolic strings are never model values}
+          - {id: R-045, expression: "double(level) == d", message: integer enum values join Ints at the scale}
+          - {id: R-046, expression: "double(level) == d2", message: an enum declared after the field it meets}
+          - {id: R-047, expression: "(s == 'l1' || s == 'l2' || s == 'l3' || s == 'l4' || s == 'l5' || s == 'l6' || s == 'l7' || s == 'l8' || s == 'l9' || s == 'l10' || s == 'l11' || s == 'l12' || s == 'l13' || s == 'l14' || s == 'l15' || s == 'l16' || s == 'l17' || s == 'l18' || s == 'l19' || s == 'l20' || s == 'l21' || s == 'l22' || s == 'l23' || s == 'l24' || s == 'l25' || s == 'l26' || s == 'l27' || s == 'l28' || s == 'l29' || s == 'l30' || s == 'l31') && k == 'e33'", message: an enum value is never a literal past the cap}
+      - name: Shared
+        kind: aggregate
+        fields:
+          - {name: status, type: string, required: true}
+        machines:
+          - name: one
+            field: status
+            states: [{name: A, initial: true}, {name: B, terminal: true}]
+            transitions: [{from: A, to: B, event: Poke}]
+          - name: two
+            field: status
+            states: [{name: A, initial: true}, {name: C, terminal: true}]
+            transitions: [{from: A, to: C, event: Poke}]
+      - name: Huge
+        kind: aggregate
+        fields: [{name: n, type: integer, required: true}]
+        rules:
+          - {id: R-050, expression: "n > 3000000000", message: past TLC's integers}
+      - name: Tagged
+        kind: event
+        fields: [{name: tag, type: string, required: true}]
+      - name: Clash
+        kind: aggregate
+        fields:
+          - {name: state, type: string, enum: [on_hold], required: true}
+        machines:
+          - name: lifecycle
+            field: state
+            states: [{name: OnHold, initial: true}, {name: On_Hold, terminal: true}]
+            transitions: [{from: OnHold, to: On_Hold, event: Poke}]
+      - name: Counted
+        kind: aggregate
+        fields:
+          - {name: phase, type: integer, required: true}
+        machines:
+          - name: lifecycle
+            field: phase
+            states: [{name: One, initial: true}, {name: Two, terminal: true}]
+            transitions: [{from: One, to: Two, event: Poke}]
+      - name: UNCHANGED
+        kind: event
+        fields: [{name: x, type: integer}]
+      - name: ELSE
+        kind: event
+        fields: [{name: THEN, type: integer, min: 0, max: 2, required: true}]
+    flows:
+      - name: Init
+        steps:
+          - command: done
+            aggregate: IF
+            event: UNCHANGED
+            failures: [{when: it does not take it, event: ELSE}]
+          - {command: failed, aggregate: IF, event: UNCHANGED}
+          - command: many
+            aggregate: Many
+            event: ELSE
+            failures: [{when: none of thirteen, compensation: nothing}]
+          - command: stuck
+            aggregate: IF
+            event: ELSE
+            failures: [{when: it is refused, event: ELSE}]
+      - name: Erring
+        steps:
+          - command: poke
+            aggregate: Two
+            event: Poke
+            failures: [{when: the guard errs}]

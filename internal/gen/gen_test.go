@@ -41,11 +41,20 @@ func TestExample_GeneratedFilesAreCurrent(t *testing.T) {
 	p := loadExample(t)
 	out := generate(t, p, nil)
 	fsys := modeltest.NewDirFS(exampleDir)
-	pl, err := PlanRun(fsys, p, out, TargetNames())
+	// The targets gen all runs: tla is off in the example (its TLA+ is
+	// testdata/tla/checkout, TestTLA_CheckoutGolden).
+	var ran []string
+	for _, c := range out.Configs {
+		if c.Enabled {
+			ran = append(ran, c.Target.Name)
+		}
+	}
+	require.Equal(t, []string{TargetOpenAPI, TargetJSONSchema}, ran)
+	pl, err := PlanRun(fsys, p, out, ran)
 	require.NoError(t, err)
 	if *update {
 		require.NoError(t, Apply(fsys, pl))
-		pl, err = PlanRun(fsys, p, out, TargetNames())
+		pl, err = PlanRun(fsys, p, out, ran)
 		require.NoError(t, err)
 	}
 	assert.Empty(t, pl.Problems)

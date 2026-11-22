@@ -19,6 +19,6 @@
 │    Placed → Cancelled …  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      2 steps ││                                                  │
+│▸ PlaceOrder      3 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   CONFIRM   tab switch  enter choose  esc cancel                         ? help 

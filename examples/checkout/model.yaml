@@ -159,6 +159,13 @@ contexts:
             policy: When the payment is received, the order is paid.
             failures:
               - {when: The card is declined, event: OrderCancelled, compensation: Cancel the order}
+          - command: MarkPaid
+            actor: Ordering
+            aggregate: Order
+            event: PaymentReceived
+            policy: When the amount received is the order's total, the order is paid.
+            failures:
+              - {when: The amount does not match the order total, event: OrderCancelled, compensation: Cancel the order}
 
   - name: Payments
     description: Charging customers and recording the result.

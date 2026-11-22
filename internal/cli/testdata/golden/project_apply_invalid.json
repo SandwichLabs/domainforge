@@ -98,6 +98,14 @@
       "field": "aggregate"
     },
     {
+      "code": "flow.wrong_kind",
+      "severity": "warning",
+      "message": "step MarkPaid of PlaceOrder: the aggregate Order is an aggregat, not aggregate or entity",
+      "location": "contexts/ordering/flows/place-order.yaml:22 (PlaceOrder/MarkPaid)",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "field": "aggregate"
+    },
+    {
       "code": "model.schema_unchecked",
       "severity": "warning",
       "message": "schema.org mappings were not checked: no schema database is installed",

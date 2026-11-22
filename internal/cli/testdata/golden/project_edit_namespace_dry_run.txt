@@ -1,7 +1,7 @@
 Would update project Checkout.
 Would write 16 files:
   update  contexts/ordering/context.yaml                   +2 -2
-  update  contexts/ordering/flows/place-order.yaml         +10 -10
+  update  contexts/ordering/flows/place-order.yaml         +11 -11
   update  contexts/ordering/objects/customer.yaml          +4 -4
   update  contexts/ordering/objects/money.yaml             +3 -3
   update  contexts/ordering/objects/order-cancelled.yaml   +1 -1
@@ -31,7 +31,7 @@ Would write 16 files:
 
 --- a/contexts/ordering/flows/place-order.yaml
 +++ b/contexts/ordering/flows/place-order.yaml
-@@ -20,15 +20,15 @@
+@@ -29,16 +29,16 @@
          event: OrderCancelled
          compensation: Cancel the order
  meta: # written by DomainForge; do not edit
@@ -40,8 +40,10 @@ Would write 16 files:
    steps:
 -    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
 -    CapturePayment: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
+-    MarkPaid: df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y
 +    PlaceOrder: df://org.acme.shop/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
 +    CapturePayment: df://org.acme.shop/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
++    MarkPaid: df://org.acme.shop/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y
    refs:
 -    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 -    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW

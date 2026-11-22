@@ -326,3 +326,43 @@ func TestQuit_CancelsSlowReads(t *testing.T) {
 		t.Fatal("quitting left the read running")
 	}
 }
+
+// The tla target, off in the example, runs alone from [1] (x), and its
+// modules preview, diff and trace like any output.
+func TestGenerate_TLATarget(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.press("g", "o", "1", "<", "j", "j")
+	name, _ := h.m.genTargetName()
+	require.Equal(t, gen.TargetTLA, name)
+	assert.Contains(t, h.frame(), "TLA+")
+	h.press("x")
+	assert.Equal(t, "domainforge gen tla --dry-run", h.lastLog())
+	st := statuses(h.m.gw.run.Files)
+	assert.Equal(t, gen.StatusNew, st["gen/tla/Ordering_Order_lifecycle.tla"])
+	assert.Equal(t, gen.StatusNew, st["gen/tla/Ordering_PlaceOrder.witness.cfg"])
+	for h.m.gw.outCur.key != "gen/tla/Ordering_Order_lifecycle.tla" {
+		before := h.m.gw.outCur.key
+		h.press("2", "j")
+		require.NotEqual(t, before, h.m.gw.outCur.key, "no lifecycle module in [2]")
+	}
+	for h.m.gw.tab != tabPreview {
+		h.press("]")
+	}
+	f := h.frame()
+	assert.Contains(t, f, "---- MODULE Ordering_Order_lifecycle ----")
+	h.press("enter")
+	for range 60 {
+		h.press("j")
+	}
+	h.press("t")
+	require.NotNil(t, h.m.gw.chain)
+	assert.Contains(t, h.m.gw.chainFor, "gen/tla/Ordering_Order_lifecycle.tla:")
+	assert.NotEmpty(t, h.m.gw.chain.Sources)
+	h.press("w")
+	assert.Contains(t, h.read("gen/tla/Ordering_Order_lifecycle.tla"), "Placed_PaymentReceived_Paid ==")
+	var lines []string
+	for _, l := range h.m.log {
+		lines = append(lines, l.line)
+	}
+	assert.Contains(t, lines, "domainforge gen tla")
+}

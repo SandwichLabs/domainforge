@@ -1,13 +1,14 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Targets ─ 2 of 2 on ╮╭──────────────────────────────────────────────────╮
+╭─ [1] Targets ─ 2 of 3 on ╮╭──────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 ·… stale ││ ! gen/openapi.yaml  openapi  stale: left alone   │
 │ [x] JSON Sch… up to date ││  Diff   Preview   Trace   Lint   Settings        │
-╰──────────────────────────╯│──────────────────────────────────────────────────│
-╭─ [2] Outputs · dr…─ 2/14 ╮│ Stale: openapi wrote this file, but writes       │
-│ + api/openapi.yaml +1150 ││ elsewhere now (its output moved). A run leaves   │
-│ ! gen/openapi.yaml stale ││ it alone: remove it by hand when nothing needs   │
-│ = gen/schemas/Customer.… ││ it.                                              │
+│ [ ] TLA+ · gen/tla never ││──────────────────────────────────────────────────│
+╰──────────────────────────╯│ Stale: openapi wrote this file, but writes       │
+╭─ [2] Outputs · dr…─ 2/14 ╮│ elsewhere now (its output moved). A run leaves   │
+│ + api/openapi.yaml +1150 ││ it alone: remove it by hand when nothing needs   │
+│ ! gen/openapi.yaml stale ││ it.                                              │
+│ = gen/schemas/Customer.… ││                                                  │
 │ = gen/schemas/Money.json ││                                                  │
 │ = gen/schemas/Order.json ││                                                  │
 │ = gen/schemas/OrderCanc… ││                                                  │
@@ -15,7 +16,6 @@
 │ = gen/schemas/OrderLine… ││                                                  │
 │ = gen/schemas/OrderPlac… ││                                                  │
 │ = gen/schemas/OrderRefu… ││                                                  │
-│ = gen/schemas/OrderShip… ││                                                  │
 │ ~ changed + new = unchan…││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭╭────────────────────────────────────────────────────────────────────────────╮│

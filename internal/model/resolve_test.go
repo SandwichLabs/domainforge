@@ -78,8 +78,8 @@ func TestRename_MovesTheFileAndRewritesReferences(t *testing.T) {
 	id := order.ID
 	order.Name = "Purchase"
 	// OrderLine.aggregate, OrderPlaced.orderId, PaymentReceived.orderId,
-	// the PlaceOrder step's aggregate, Payment.orderId
-	assert.Equal(t, 5, RewriteStaleNames(p))
+	// the PlaceOrder and MarkPaid steps' aggregate, Payment.orderId
+	assert.Equal(t, 6, RewriteStaleNames(p))
 
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)

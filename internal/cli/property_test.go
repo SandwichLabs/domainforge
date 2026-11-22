@@ -278,6 +278,7 @@ var fixtures = map[string][]fixture{
 	"rule.unlink":    {{in: map[string]any{"rule": "R-001", "id": "REQ-001"}}},
 	"gen.openapi":    {{prep: modelChanged, in: map[string]any{}}},
 	"gen.jsonschema": {{prep: modelChanged, in: map[string]any{}}},
+	"gen.tla":        {{prep: modelChanged, in: map[string]any{}}},
 	"gen.all":        {{prep: modelChanged, in: map[string]any{}}},
 	"gen.diff":       {{prep: modelChanged, in: map[string]any{"dry_run": false}}},
 	"gen.trace":      {{in: map[string]any{"location": "gen/openapi.yaml:12"}}},

@@ -19,6 +19,6 @@
 │    Placed → Cancelled …  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      2 steps ││                                                  │
+│▸ PlaceOrder      3 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   n new state  d delete machine  enter diagram  o in Domain     ? help 

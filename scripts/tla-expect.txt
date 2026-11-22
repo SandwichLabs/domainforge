@@ -1,0 +1,113 @@
+# What TLC reports on the tla target's output (scripts/tla-check.sh), one
+# line per check every .cfg names, each run alone: PROJECT/FILE.cfg
+# violated NAME, or PROJECT/FILE.cfg holds NAME, with why after a #. The
+# run's result must be exactly this file: a new violation is a finding (fix
+# the model, or list it with its reason), and a check that holds is listed
+# too, so a vacuous pass shows. Witnesses (Reachable_*, StepDelivers_*,
+# Satisfiable_*) are invariants a check should violate: a violation is the
+# trace that reaches the state, takes the step's event, ends the flow or
+# satisfies the rule. In a module with unknowns, "holds" and witnesses are
+# optimistic (docs/generation.md, TLA+).
+
+
+# The checkout example (tla enabled, decimal_scale 2).
+checkout/Ordering_Order_lifecycle.cfg holds AlwaysTerminates  # optimistic, as NoDeadEnd; the machine has no cycle
+checkout/Ordering_Order_lifecycle.cfg holds NoDeadEnd  # optimistic: the PaymentReceived guard reads Order.total, not required, so it is an unknown
+checkout/Ordering_Order_lifecycle.cfg holds TypeOK
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Cancelled
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Delivered
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Draft
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Paid
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Placed
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Refunded
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Shipped
+checkout/Ordering_Order_rules.cfg holds TypeOK
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_All
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002
+checkout/Ordering_PlaceOrder.cfg holds NeverStuck  # MarkPaid takes PaymentReceived, or cancels the order when it does not
+checkout/Ordering_PlaceOrder.cfg holds TypeOK
+checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_done
+checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_failed
+checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_MarkPaid  # optimistic: the guard is an unknown
+checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_PlaceOrder
+
+# The hostile fixture (internal/gen/testdata/tla/hostile.yaml): made to
+# break each property somewhere.
+hostile/TLC_Bag_rules.cfg holds TypeOK
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_All
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R020
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R021
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R022
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R023
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R024
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R025
+hostile/TLC_IF_Next.cfg holds TypeOK
+hostile/TLC_IF_Next.cfg violated AlwaysTerminates  # the same run stops short of WF_x
+hostile/TLC_IF_Next.cfg violated NoDeadEnd  # CASE with DOMAIN 3 and no matching label: no guard holds
+hostile/TLC_IF_Next.witness.cfg violated Reachable_CASE
+hostile/TLC_IF_Next.witness.cfg violated Reachable_Init
+hostile/TLC_IF_Next.witness.cfg violated Reachable_WF_x
+hostile/TLC_IF_Next.witness.cfg violated Reachable_done_2  # the state done: Reachable_done is a generated name
+hostile/TLC_IF_rules.cfg holds TypeOK
+hostile/TLC_IF_rules.witness.cfg violated Satisfiable_All
+hostile/TLC_IF_rules.witness.cfg violated Satisfiable_R010
+hostile/TLC_IF_rules.witness.cfg violated Satisfiable_R011
+hostile/TLC_Init.cfg holds TypeOK
+hostile/TLC_Init.cfg violated NeverStuck  # step failed has no failure path
+hostile/TLC_Init.witness.cfg violated Reachable_done
+hostile/TLC_Init.witness.cfg violated Reachable_failed
+hostile/TLC_Init.witness.cfg violated StepDelivers_done
+hostile/TLC_Init.witness.cfg violated StepDelivers_failed
+hostile/TLC_Init.witness.cfg violated StepDelivers_stuck
+hostile/TLC_Init.witness.cfg violated StepDelivers_many
+hostile/TLC_Many_lifecycle.cfg holds AlwaysTerminates
+hostile/TLC_Many_lifecycle.cfg holds NoDeadEnd  # optimistic: thirteen unknown guards, one delivery in the flow
+hostile/TLC_Many_lifecycle.cfg holds TypeOK
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_A
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B0
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B1
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B10
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B11
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B12
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B2
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B3
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B4
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B5
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B6
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B7
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B8
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B9
+hostile/TLC_Erring.cfg holds NeverStuck
+hostile/TLC_Erring.cfg holds TypeOK
+hostile/TLC_Erring.witness.cfg violated Reachable_done
+hostile/TLC_Erring.witness.cfg violated Reachable_failed  # Two's guard opt > 1 may err (opt is optional), which stops the event before A -> Z: blocked, so failed
+hostile/TLC_Erring.witness.cfg violated StepDelivers_poke
+hostile/TLC_Two_lifecycle.cfg holds AlwaysTerminates
+hostile/TLC_Two_lifecycle.cfg holds NoDeadEnd
+hostile/TLC_Two_lifecycle.cfg holds TypeOK
+hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_A
+hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_B
+hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_Z
+# TLC.Clash (two states, one status value) and TLC.Counted (an integer status field) are refused: gen.tla_state_collision.
+hostile/TLC_Mix_lifecycle.cfg holds AlwaysTerminates
+hostile/TLC_Mix_lifecycle.cfg holds NoDeadEnd
+hostile/TLC_Mix_lifecycle.cfg holds TypeOK
+hostile/TLC_Mix_lifecycle.witness.cfg violated Reachable_A
+hostile/TLC_Mix_lifecycle.witness.cfg violated Reachable_B  # event.tag can equal the status: Strings holds the state values
+hostile/TLC_Mix_rules.cfg holds TypeOK
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_All
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R030  # a plain string can equal an enum value: Strings holds the enum's values
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R031  # the escaped cafe and the literal 'caf??~1' are two values (one pool)
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R032  # Ints holds the integer enum's values
+# TLC.Shared (two machines on one field) and TLC.Huge (a literal past TLC's integers) are refused: gen.tla_state_collision, gen.tla_out_of_range.
+hostile/TLC_Vals_rules.cfg holds TypeOK
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_All  # R-041 and R-043 never hold
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_R041  # no enum value of price is below 0.5 (no unknowns: trustworthy)
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_R043  # flag is true by its enum
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R040  # a decimal enum is the domain: price is 1.5
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R042  # optimistic: 0.25 is off the scale grid, so the read is an unknown
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R044  # the symbolic strings are fresh (s1~2), never the enum value s1
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R045  # Ints holds 70 and 90: the integer enum at the scale
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R046  # the enum is pooled before d2 (declared first) is checked: no empty domain
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R047  # e33 is an enum value, not a literal past the 32 cap

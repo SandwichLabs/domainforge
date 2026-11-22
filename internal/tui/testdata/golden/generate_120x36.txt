@@ -1,24 +1,24 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Targets ─────────────── 2 of 2 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ─────────────── 2 of 3 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
 │ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
-╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
-╭─ [2] Outputs · dry run ────────── 1/13 ╮│ @@ -801,6 +801,8 @@  field Ordering.Order.notes                            │
-│ ~ gen/openapi.yaml                  +8 ││   801             type: string                                             │
-│ = gen/schemas/Customer.json            ││   802             format: date-time                                        │
-│ = gen/schemas/Money.json               ││   803             x-schema-org: "https://schema.org/orderDate"             │
-│ ~ gen/schemas/Order.json            +3 ││   804 +         notes:                                                     │
-│ = gen/schemas/OrderCancelled.json      ││   805 +           type: string                                             │
-│ = gen/schemas/OrderDelivered.json      ││   806         required:                                                    │
-│ = gen/schemas/OrderLine.json           ││   807           - id                                                       │
-│ = gen/schemas/OrderPlaced.json         ││   808           - customer                                                 │
-│ = gen/schemas/OrderRefunded.json       ││ @@ -964,6 +966,8 @@  field Ordering.Order.notes                            │
-│ = gen/schemas/OrderShipped.json        ││   966             type: string                                             │
-│ = gen/schemas/Payment.json             ││   967             format: date-time                                        │
-│ = gen/schemas/PaymentReceived.json     ││   968             x-schema-org: "https://schema.org/orderDate"             │
-│ ~ gen/.manifest                  +2 −2 ││   969 +         notes:                                                     │
-│                                        ││   970 +           type: string                                             │
+│ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
+╰────────────────────────────────────────╯│ @@ -801,6 +801,8 @@  field Ordering.Order.notes                            │
+╭─ [2] Outputs · dry run ────────── 1/13 ╮│   801             type: string                                             │
+│ ~ gen/openapi.yaml                  +8 ││   802             format: date-time                                        │
+│ = gen/schemas/Customer.json            ││   803             x-schema-org: "https://schema.org/orderDate"             │
+│ = gen/schemas/Money.json               ││   804 +         notes:                                                     │
+│ ~ gen/schemas/Order.json            +3 ││   805 +           type: string                                             │
+│ = gen/schemas/OrderCancelled.json      ││   806         required:                                                    │
+│ = gen/schemas/OrderDelivered.json      ││   807           - id                                                       │
+│ = gen/schemas/OrderLine.json           ││   808           - customer                                                 │
+│ = gen/schemas/OrderPlaced.json         ││ @@ -964,6 +966,8 @@  field Ordering.Order.notes                            │
+│ = gen/schemas/OrderRefunded.json       ││   966             type: string                                             │
+│ = gen/schemas/OrderShipped.json        ││   967             format: date-time                                        │
+│ = gen/schemas/Payment.json             ││   968             x-schema-org: "https://schema.org/orderDate"             │
+│ = gen/schemas/PaymentReceived.json     ││   969 +         notes:                                                     │
+│ ~ gen/.manifest                  +2 −2 ││   970 +           type: string                                             │
 │                                        ││   971         required:                                                    │
 │                                        ││   972           - customer                                                 │
 │                                        ││   973           - lines                                                    │

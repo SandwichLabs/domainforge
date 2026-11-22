@@ -357,7 +357,7 @@ func TestFlows_BrokenStepReferenceIsMarkedInline(t *testing.T) {
 	f := h.frame()
 	assert.Contains(t, f, "✖ Nope")
 	assert.Contains(t, f, "✖ ↯ Gone")
-	assert.Contains(t, f, "2 steps ✖", "the Flows list marks it too")
+	assert.Contains(t, f, "3 steps ✖", "the Flows list marks it too")
 }
 
 // Domain's f opens the object's machine in Flows; esc comes back (h and
@@ -695,7 +695,7 @@ func TestFlows_DeleteSaysWhatGoesWithIt(t *testing.T) {
 	assert.Equal(t, "Removes 7 states and 7 transitions with it.", h.m.confirm.lines[0])
 	h.press("esc", "4", "d")
 	require.NotNil(t, h.m.confirm)
-	assert.Equal(t, "Removes 2 steps and 2 failure paths with it.", h.m.confirm.lines[0])
+	assert.Equal(t, "Removes 3 steps and 3 failure paths with it.", h.m.confirm.lines[0])
 	h.press("esc", "enter")
 	require.True(t, h.m.fw.flowShown)
 	h.press("d")

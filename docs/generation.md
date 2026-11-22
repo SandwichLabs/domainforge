@@ -6,14 +6,16 @@ commands, `gen:` settings, the mappings and the trace); the last part,
 problem codes are in [contract.md](contract.md#problems).
 
 DomainForge generates **OpenAPI 3.1** and **JSON Schema 2020-12** from the
-model (`internal/gen`, plain Go, also in the browser build). AsyncAPI and
+model (`internal/gen`, plain Go, also in the browser build), and, when
+enabled, **TLA+** modules for bounded model checking with TLC
+([TLA+](#tla)). AsyncAPI and
 documentation targets are later; a target is one entry in `gen.Targets()`
 (a name, a default output, its settings and a function from the model to
 files), so adding one changes nothing else.
 
 | CLI | MCP tool | What it does |
 |---|---|---|
-| `gen openapi`, `gen jsonschema` | (CLI only) | Generate one target; `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
+| `gen openapi`, `gen jsonschema`, `gen tla` | (CLI only) | Generate one target (`gen tla` runs even while tla is disabled); `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
 | `gen all` | (CLI only) | Generate every enabled target |
 | `gen diff [--target T,…]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes |
 | `gen trace FILE[:LINE\|#POINTER]` | `trace` | The model element a generated line or JSON pointer comes from |
@@ -27,6 +29,9 @@ files), so adding one changes nothing else.
 gen/
   openapi.yaml               the openapi target (.json for JSON)
   schemas/<Object>.json      the jsonschema target: one file per object
+  tla/<Module>.tla           the tla target (off unless enabled): a module per machine,
+  tla/<Module>.cfg           flow and object with rules, each with its TLC configuration
+  tla/<Module>.witness.cfg   and its witnesses
   .manifest                  every file the generators wrote, with its SHA-256
 ```
 
@@ -56,7 +61,7 @@ a clean path (no empty, `.` or `..` segment, no drive at its start), not a
 model file, nor inside one
 (`glossary.yaml/x.yaml`), and, against the files, no symbolic link on its
 way or at it, no file where a directory must be, and a directory for
-`jsonschema` or a file for `openapi` if something is already there. It
+`jsonschema` and `tla` or a file for `openapi` if something is already there. It
 refuses a change after which `gen:` would not resolve (two outputs
 overlapping) or `gen targets` would fail (every target generates and
 plans against the files); problems a hand edit left are not its to
@@ -89,6 +94,10 @@ gen:
       pagination: offset
   jsonschema:
     output: gen/schemas
+  tla:
+    enabled: true                 # off by default: gen enable tla
+    settings:
+      decimal_scale: "2"          # gen set tla decimal_scale 2
 ```
 
 | Target | Setting | Values (default first) | What it does |
@@ -104,6 +113,13 @@ gen:
 | both | `decimal` | `string`, `number` | `decimal` fields: `type: string` with a pattern and `x-domainforge-decimal: true`, no `format` (openapi-generator turns `format: decimal` into a float even on a string) (exact: `"10.50"`; `min` and `max` then cannot be keywords: `gen.constraint_dropped`), or `type: number, format: decimal`. The default is a string because code generators read a JSON number as a binary float (`float64`, `double`), which cannot hold `0.1` and loses money |
 | openapi | `strict_responses` | `false`, `true` | read schemas, the roots' and the objects they embed (`OrderLine`, `Money`), open (a server may add members, such as links) or `additionalProperties: false`; request schemas (`…Input`, `…Patch`, event bodies) are always closed, though an input's embedded objects refer to the read schemas |
 | jsonschema | `base_uri` | `https://` + the namespace reversed + `/schemas/` | each schema's `$id` is this and its file name |
+| tla | `int_min`, `int_max` | `-2`, `3`; whole numbers from -1000 to 1000, `int_min` ≤ `int_max` ≤ `int_min` + 64 | the integers a check tries |
+| tla | `string_values` | `2`; 1 to 8 | how many symbolic strings (`"s1"`, `"s2"`…) a check tries, beside the string literals the expressions use |
+| tla | `list_max` | `2`; 0 to 4 | the longest list a check tries |
+| tla | `decimal_scale` | `off`; 0 to 6 | `decimal` and `number` values as integers in units of 10^-N; `off`: they are not modelled, and expressions on them are unknown booleans |
+| tla | `flows` | `true`, `false` | a module per flow |
+| tla | `witnesses` | `true`, `false` | a `.witness.cfg` per module (below) |
+| tla | `liveness` | `true`, `false` | `AlwaysTerminates` in a machine's `.cfg` |
 
 Settings resolve flag (this run), then `gen:` in `domainforge.yaml`, then
 the default; `gen targets` shows each value's source. Output paths are
@@ -150,7 +166,8 @@ knows which files are its own:
   `edited: true` on the file;
 - a file the manifest does not list is never removed, and neither is a
   listed file outside where its target writes now (its output file, or a
-  `.json` file directly in its output directory): after an output moves
+  file with one of its extensions directly in its output directory: `.json`
+  for `jsonschema`, `.tla` and `.cfg` for `tla`): after an output moves
   (`gen set <target> output …`), or a one-off `--output`, the old file
   stays, still listed. After the configured output moves, every run of
   that target lists its old files as `stale` (one `gen.stale_output` info
@@ -371,6 +388,344 @@ no operation (`gen.unknown_event`), each a warning.
   as annotations; a validator in a strict mode refuses unknown keywords, so
   run Ajv with `strict: false` (or register the keywords).
 
+## TLA+
+
+The `tla` target writes [TLA+](https://lamport.azurewebsites.net/tla/tla.html)
+specifications of the model's behaviour, for TLC, the TLA+ model checker:
+which states a machine can reach, whether a flow can get stuck, whether a
+rule can hold at all. It is **off unless enabled** (`gen enable tla`), so
+a project's outputs do not change until it asks; `gen tla` runs it either
+way. A check is **bounded, not a proof**: integers, strings and lists range
+over the small sets the settings give, and every generated file says so in
+its first lines.
+
+**The rule the translation keeps.** What cannot be translated exactly is
+over-approximated, never under-approximated: it becomes an independent
+**unknown** (a free boolean the check tries both ways), so the
+specification allows at least every behaviour the model has. A result
+reads accordingly:
+
+- a **violation** is a trace TLC found; in a module with no unknowns it is
+  one the model has, and in a module with unknowns it may need an unknown
+  to take a value the model never gives;
+- a property that **holds** is trustworthy only in a module with **no
+  unknowns**: there it holds for every value within the bounds; with
+  unknowns it may hold only because an unknown let a transition fire;
+- so **witnesses** (a state reached, a step's event taken, a flow's end, a
+  rule satisfied) and **liveness** (`AlwaysTerminates`) in a module with
+  unknowns are **optimistic**. Such a module says so in its header, in its
+  `.cfg`s, and after each witness's comment ("optimistic: this module has
+  unknowns").
+
+**Files** (default output `gen/tla/`), one module per machine, per flow
+(`flows: true`) and per object with expression rules, each with a TLC
+configuration:
+
+| File | What it is |
+|---|---|
+| `<Context>_<Object>_<machine>.tla` | the machine: its states, one action per transition, `Next`, `Spec` |
+| `<Context>_<Flow>.tla` | the flow, with the machines it drives inlined |
+| `<Context>_<Object>_rules.tla` | each rule as an operator over a record of the object's fields |
+| `<Module>.cfg` | the bounds, `SPECIFICATION Spec` and the properties that should hold |
+| `<Module>.witness.cfg` | (`witnesses: true`) invariants a check should violate: each violation is a trace that reaches a state, takes a step's event, ends a flow or satisfies a rule |
+
+Module names are escaped and allocated through one set per run, compared
+ignoring case (file names on macOS); every name inside a module goes
+through one set per module: a character outside `[A-Za-z0-9_]` becomes
+`_`, a name with no letter takes an `x`, and a TLA+ keyword, an operator of
+the standard modules (`Nat`, `Seq`, `Len`, `Print`…), a `WF_`/`SF_` prefix
+or a name the generator defines itself (`Init`, `Next`, `vars`,
+`TypeOK`…) is prefixed `x_`; two names that escape alike take a number
+(`Draft_2`). Record field names have their own set per object. Model text
+in a comment is one line of printable ASCII with no `(*` or `*)`; a model
+value TLA+ strings cannot hold (anything but printable ASCII) is written
+escaped and made distinct (`"caf??~1"`), in one pool per module with
+the enum, state and literal values. No ULID, timestamp or build
+information is written, so a second run changes nothing, and every line
+traces like any other target's. A module over 4 MiB is not written
+(`gen.tla_too_large`, warning).
+
+**Semantics** are the model's own: a machine as in
+[Machines](project-format.md#machines), a flow as in [What a flow
+means](project-format.md#flows). Transitions change only the state:
+fields keep the value they start with (any value within the bounds), and
+an event's payload is any value each time it is delivered. Every
+transition whose guard holds may fire (TLC explores each; `machine
+simulate` fires the first listed, and `validate` warns of two that can
+fire together, `machine.overlapping_guards`). A field that is not
+`required` (nor an identity) may be absent from a value: reading it is a
+CEL error, which blocks a guard and fails a rule (as `machine simulate`
+does), so such a read is an unknown. A guard that errs stops the whole
+event (no transition after it in declaration order fires): in a flow
+module each guard with unknowns has a third outcome, an error boolean
+(`u_N` in its step's `\E`), and `Take`/`Fire` of a transition require
+that it, and no earlier candidate from the same state, errs, so an event
+can be blocked by an error and the step take its failure path. A machine
+module leaves that out, which over-approximates (a transition may fire
+whenever its guard can hold).
+
+**A machine is modelled by its status field's value**, so the value must
+tell its states apart, be text and be the machine's own: a machine bound to
+the same field as another (`machine.shared_field`), a machine whose states share one value
+(`OnHold` and `On_Hold` against an enum `on_hold`: `machine simulate`
+tracks the state's name and tells them apart) or whose status field is
+not text gets no module, and no flow driving it does
+(`gen.tla_state_collision`, error; `validate` warns first,
+`machine.state_mismatch`, `machine.field_type`). Another machine's status
+field, read by a guard, is a free field in a machine module (any value of
+its type) but that machine's state in a flow module that drives it.
+
+**A machine module** has `VARIABLES status` (the state, as the status
+field's value: `"placed"`) and `self` (a record of the fields its guards
+read; left out when they read none), `States`, `Terminal`, `Initial`
+(with `ASSUME Initial /= {}`), `TypeOK`, `Init`, one action per transition
+named `From_Event_To` (`Placed_PaymentReceived_Paid`) with the event's
+payload bound by `\E ev \in D_<Context>_<Event>` when the guard reads it,
+`Next`, and `Spec == Init /\ [][Next]_vars /\ WF_vars(Next)`. Its `.cfg`
+checks:
+
+| Property | Kind | Says |
+|---|---|---|
+| `TypeOK` | invariant | the variables stay in their domains |
+| `NoDeadEnd` | invariant | a state that is not terminal always has a transition that can fire (`ENABLED Next`), for every value of the fields: guard-aware, where `machine.dead_end` only looks at the graph |
+| `AlwaysTerminates` | property (`liveness: true`, machines with terminal states) | under weak fairness every run reaches a terminal state: any cycle through two or more states violates it (a transition back to the same state is a stutter, not a step); optimistic, and marked so, in a module with unknowns |
+| `Reachable_<State>` | witness | `~(status = "<value>")`: violated exactly when the state can be reached with the guards as written |
+
+**A flow module** has `pc` (the step about to run, as its command, then
+`"done"`, `"failed"` or `"stuck"`; a step named like one of those takes a
+number), one state variable per machine of the objects its steps name as
+aggregate (`Order_lifecycle`) and one record variable per object for the
+fields their guards read (`Order`). Each step is `Step_<Command>`; `Take_…`
+and `Fire_…` operators per machine say whether it takes an event and how it
+moves, defined once per object and event in the module, whatever steps and
+failure paths deliver it. The event's payload and the guards' unknowns are
+bound once per step (at most 12 unknowns for all its guards; past that the
+whole delivery is one), so the step either fires every listening machine
+and moves on, or is blocked and takes one of its failure paths (delivering
+each failure's event as compensation: `IF Take THEN Fire ELSE UNCHANGED`,
+each machine on its own) to `"failed"`, or, with none, goes to `"stuck"`.
+Its `.cfg` checks `TypeOK` and `NeverStuck` (`pc /= "stuck"`). Its
+witnesses are `StepDelivers_<Step>` for each step whose event some machine
+listens to (`~(pc = <the next step>)`: violated when a machine takes it,
+so a step whose event can never be taken shows), `Reachable_done` and,
+with failure paths, `Reachable_failed`. `DoneMeansTerminal` (a flow that
+ends `done` leaves each driven machine with terminal states in one) is
+defined but not in the `.cfg`: a use case often ends with its aggregate
+part way through its lifecycle; add `INVARIANT DoneMeansTerminal` to check
+it. There is no `FailedLeavesCompensated`: a failure path's compensation
+is prose, and its event may be one no machine can take from where the
+flow stopped, so "compensated" has no meaning the model gives. A flow
+module inlines the machines rather than `INSTANCE` them: the flow delivers
+events to one machine's transitions at a time and must tell a blocked
+event apart, which a machine's `Next` cannot express.
+
+**A rules module** has `Object` (the record of the fields the rules read),
+`VARIABLE self` ranging over it and never changing, and one operator per
+rule, `R001(o, …)`, its parameters `o` and the rule's unknowns. Its `.cfg`
+checks `TypeOK`; its witnesses are `Satisfiable_R001` (`~R001(self)`:
+violated when some object within the bounds satisfies the rule) and, with
+two rules or more, `Satisfiable_All` (every rule at once). A witness that
+holds is a finding: the rule (or the rules together, with the field
+constraints) cannot be satisfied within the bounds.
+
+**Domains.** `Ints` is `IntMin..IntMax` and `Lits`: every numeric
+literal of the module's expressions, with a minus folded in (`-5`), with
+its neighbours (±1), and every `enum` value of its `integer`, `number` and
+`decimal` fields in every unit it can meet (as an integer and at the
+scale: `level` in `[7, 9]` adds 7, 9, 70 and 90 at scale 1, so `double(level)
+== d` is explorable). Enum values are the fields' domains, so they are
+always in, before anything is computed from them (no empty-domain finding
+for a field declared before the enum it meets), and never count toward a
+cap.
+A literal is recorded in the units of what it meets in these forms only: a
+direct comparison or arithmetic with a field (a decimal beside an integer
+as the integers on either side, an integer beside a decimal at the scale),
+through `int(d)` and `double(i)` (in the units inside), and through a
+literal factor (`i * 2 == 100` adds 50). Any other form is bounded like the
+rest: `n / 2 == 50`, `-n == 100` or `n + 5 == 100` add 50, 100 or 100 as
+written, not the value of `n` they need, so such a comparison may never be
+true within the bounds. At most 16 expression literals: past that `gen.tla_literals`
+(warning), and the module's header and `.cfg`s list the ones left out. A
+literal of a part that became an unknown does not count. `Strings` is
+`string_values` symbolic strings, allocated fresh from the module's pool
+so none equals a model value (`"s1~2"` when an enum or literal is `s1`),
+and **every string the module can compare a string with**: its expressions' literals, every `enum` value of the
+fields it models and every state value, all through one pool (a value
+TLA+ strings cannot hold is escaped, `"caf??~1"`, and kept apart from an
+ASCII literal of that text), so a plain string field can equal an enum
+field or a status; an enum value never counts toward the 32 string
+literals a module takes. **Every field's `enum` is its domain**, in the
+field's units: strings and refs as pooled strings, integers as written,
+decimals at the scale (an enum value finer than the scale makes every read
+of the field an unknown, `gen.tla_rounding`), booleans as `TRUE`/`FALSE`.
+A value past TLC's integers (±2^31−1: a literal, a bound or an enum value,
+at the scale) refuses the module (`gen.tla_out_of_range`, error). The domains assume a value obeys its object's `required`,
+`enum`, `min`, `max` and length constraints (`machine simulate` and `rule
+test` do not enforce them on a payload).
+A field ranges over
+its type within the bounds and its constraints: text, `uuid`, `uri`,
+`email` and `ref X` over `Strings` (the `string_values` symbolic strings
+and every string literal the module's expressions use), or its `enum`;
+`integer` over `Ints` cut by `min` and `max` (`Within(1, 99)`) or its
+`enum`; `decimal` and `number` likewise in units of 10^-`decimal_scale`
+(the header states the range: `-0.02 to 0.03` at scale 2), the bounds
+taken from their decimal text exactly (`min: 0.1` is 1 at scale 1, never
+`ceil(1.0000000000000002)`), or not modelled (`Opaque`, one value) when it
+is `off` (decimals are explored on that grid only: `0.005` is never tried
+at scale 2, a bound like the others); `boolean` over `BOOLEAN`; `date`, `datetime` and `duration` not
+modelled; `list T` over the sequences of at most `list_max` items (cut by
+`min_length`, `max_length`); an embedded object over the record of its
+fields that are read (`D_Ordering_Money == [amount : Ints, currency :
+Strings]`), all of them when it is compared whole. An object that embeds
+itself (through any chain) has no finite domain: it is not modelled, and
+reading into it is not translated. **No set may be empty**: each field's
+set (`ASSUME Within(1, 99) /= {}`, list lengths as `ASSUME Max2(0, lo) <=
+Min2(ListMax, hi)`; never the record product, which TLC would build) and
+`Initial` are asserted, so TLC refuses to run rather than check nothing
+and report every invariant as holding, and the
+generator says so first (`gen.tla_empty_domain`, warning: a field whose
+constraints leave no value within the bounds, a machine with no initial
+state).
+
+**CEL to TLA+.** A guard or rule is type-checked by CEL itself, in the
+environment `validate` uses, and its checked AST translated node by node by
+CEL's types (`internal/gen/tla_expr.go`); no text is pattern-matched.
+Everything is fully parenthesised.
+
+| CEL | TLA+ |
+|---|---|
+| `true`, `false`, `!a`, `a && b`, `a \|\| b`, `c ? a : b` | `TRUE`, `FALSE`, `(~a)`, `(a /\ b)`, `(a \/ b)`, `(IF c THEN a ELSE b)` |
+| integer literals, `+`, `-`, `*`, unary `-` | the same (`(-3)`) |
+| `a / n`, `a % n` (n a non-zero integer literal, `-2` too) | `TDiv(a, n)`, `TMod(a, n)`: CEL's truncating division, not TLA+'s floor `\div` |
+| `==`, `!=`, `<`, `<=`, `>`, `>=` on numbers | `=`, `/=`, `<`, `<=`, `>`, `>=`; an integer beside a double is scaled |
+| `==`, `!=` on booleans, strings, enums, lists and objects of those | `=`, `/=` (an object compared whole reads all its fields, which must all be required) |
+| string literals | TLA+ strings (`"EUR"`), added to the module's `Strings` |
+| `x.f` on an object, a field, `self.f` (a required field) | `x.f`, `o.f` (rules), `self.f` (machines), the state variable for a machine's status field |
+| `event.f` (a required field) | `ev.f`, the payload bound by the action |
+| `[a, b]`, `l + m` (lists) | `<<a, b>>`, `(l \o m)` |
+| `x in [a, b]`, `x in l` | `(x \in {a, b})`, `InSeq(x, l)` |
+| `size(l)`, `l.size()` | `Len(l)` |
+| `l.all(v, p)`, `l.exists(v, p)` | `(\A v \in Range(l) : p)`, `(\E v \in Range(l) : p)` |
+| `l.exists_one(v, p)` | `Cardinality({i \in DOMAIN l : LET v == l[i] IN p}) = 1` |
+| `l.map(v, e)`, `l.map(v, p, e)`, `l.filter(v, p)` | `[i \in DOMAIN l \|-> LET v == l[i] IN e]`, the same over `SelectSeq(l, LAMBDA v : p)`, `SelectSeq(l, LAMBDA v : p)` |
+| `l.sum()` (integers) | `SumSeq(l)` |
+| `has(x.f)` of a required field, through required links only | `TRUE` (`has(a.b.f)` through an optional `b` is an unknown) |
+| with `decimal_scale: N`: double literals exact at the scale, comparisons, `-d`, `int(d)`, `double(i)` | integers in units of 10^-N (`1.5` is `150` at N = 2), the same, `(-d)`, `TDiv(d, Scale)`, `(i * Scale)` |
+| with `decimal_scale: N`: `+`, `-`, `*` of two whole numbers (`double(i)`, `2.0`) | exact: `((i * 2) * Scale)` |
+
+Anything else is **not translated**: doubles and decimals with
+`decimal_scale: off`; with it, a literal finer than the scale (decided on
+its decimal text: `0.001` at scale 2) and any sum, difference, product or
+`sum()` that is not of whole numbers, since CEL's doubles are binary
+floating point (`0.1 + 0.2 == 0.3` and `3.0 * 0.1 == 0.3` are false in
+CEL), which is `gen.tla_rounding` (warning); a read of, or `has()` on, a
+field that is not required, `gen.tla_optional_field` (warning); string
+functions and string ordering (`size(s)`, `startsWith`, `matches`, `+` on
+strings, `<` on strings), timestamps and durations, `dyn`, maps, `null`,
+list indexing (`l[0]`: an index out of range is an error TLC would stop
+on), unsigned subtraction (an error below zero; uint sums and products
+cannot overflow within the bounds), division by anything but a non-zero integer literal, string literals
+that are not printable ASCII (or over 64 bytes, or past 32 in a module), a
+value of a recursive type, the whole object where its fields are separate
+variables (machines and flows), and other macros, `gen.tla_untranslated`
+(warning). Each such part is lifted to the nearest boolean around it that
+is **outside every comprehension and on the boolean spine** (the root,
+an operand of `&&`, `||` or `!`, a branch of a boolean `?:`), which
+becomes the unknown: under those, a CEL error is absorbed or passed on as
+a free boolean is; anywhere else (a condition, a comparison's or `in`'s
+operand, a list item) it is not, so the failure goes up to the nearest
+spine position: a fresh
+boolean `u_1`, `u_2`… bound by the action (`\E u_1 \in BOOLEAN`) or a
+parameter of the rule's operator. One boolean inside a comprehension's
+body would stand for every element at once (`xs.filter(v,
+string(v).startsWith("1"))` would keep all or none), so there the whole
+comprehension is the unknown. An expression with more than 12 unknowns,
+or one that does not type-check, is one unknown. Integers are unbounded
+in TLA+, so CEL's int64 overflow errors are not modelled.
+
+**Running TLC.** Each `.cfg` sets the bounds by substitution (`IntMin <-
+Default_IntMin`: TLC's configuration files cannot write a negative
+number), so a check with other bounds is a copy of the `.cfg` with
+`IntMax = 5`, or `gen set tla int_max 5`. With `tla2tools.jar`
+(the TLA+ release; Java 11 or later):
+
+```
+cd gen/tla
+java -cp tla2tools.jar tlc2.TLC -metadir /tmp/tlc -config Ordering_Order_lifecycle.cfg Ordering_Order_lifecycle.tla
+java -cp tla2tools.jar tlc2.TLC -metadir /tmp/tlc -continue -config Ordering_Order_lifecycle.witness.cfg Ordering_Order_lifecycle.tla
+```
+
+`-metadir` keeps TLC's state files out of `gen/` (they would read as files
+the generators did not write). `-continue` goes on past a violation, but
+TLC reports one violated invariant per state, so one can hide another:
+check a witness alone (a `.cfg` with only its `INVARIANT`) to know it.
+`CHECK_DEADLOCK FALSE` is in every `.cfg`: a terminal state has no action,
+and `NoDeadEnd` is the check that means something.
+
+**Reading a counterexample.** TLC names each step of a trace by its action
+and where it is written (`<Placed_PaymentReceived_Paid line 57, col 3 to
+line 59, col 40 of module Ordering_Order_lifecycle>`); every action and
+operator has a `\* @df <element>` comment above it, and `gen trace` maps
+the line back to the model:
+
+```
+$ domainforge gen trace gen/tla/Ordering_Order_lifecycle.tla:57
+gen/tla/Ordering_Order_lifecycle.tla:57  (status = "placed") /\
+  transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid  contexts/ordering/objects/order.yaml:52
+    machine Ordering.Order#lifecycle  contexts/ordering/objects/order.yaml:29
+      object Ordering.Order  contexts/ordering/objects/order.yaml:1
+        context Ordering  contexts/ordering/context.yaml:1
+          project Checkout  domainforge.yaml:2
+```
+
+and `gen locate <element>` lists the TLA+ lines of an element (once `tla`
+is enabled).
+
+**Cost while off.** `Generate` runs only what is asked: `gen targets`
+reports a target that is off unless enabled, and is not, without
+generating it (no files, state `never`) unless the manifest lists files
+of it: then it is generated and reported as it is (disabled, its files,
+and `stale` when they are not what the model generates), `gen trace
+FILE` generates only the target that writes `FILE`, and `gen locate`
+leaves such a target out.
+
+**The checkout example** leaves `tla` off, so its committed `gen/` and
+`domainforge.yaml` are what every other test reads; its TLA+ with `gen
+enable tla` and `gen set tla decimal_scale 2` is the reference output,
+`internal/gen/testdata/tla/checkout/`, a golden (`go test ./internal/gen
+-update` rewrites it). `task tla:check` (`scripts/tla-check.sh`, CI job
+`tla`) downloads the pinned `tla2tools.jar` (TLA+ v1.8.0, by SHA-256, into
+`data/tla/`) and runs TLC on:
+
+- the example, generated that way (checked to be the golden byte for
+  byte);
+- a hostile fixture (`internal/gen/testdata/tla/hostile.yaml`: names TLA+
+  reserves, values its strings cannot hold, every way a flow ends, each
+  translated construct);
+- the **differential module** (`internal/gen/testdata/tla/differential/`,
+  written by `TestTLA_DifferentialGolden`, so Go tests need no Java): each
+  translated construct and the reviewed repros, evaluated by real CEL on
+  a fixed sample of values, as `ASSUME R(v) = <CEL's result>`, or, with
+  unknowns, `ASSUME \E u : R(v, u) = <CEL's result>` (an unknown may only
+  over-approximate).
+
+Each `INVARIANT` and `PROPERTY` of each `.cfg` runs alone (so none hides
+another), and every run must finish over at least one state (a false
+`ASSUME`, a parse error or any TLC error but a violation fails). The
+result is compared with `scripts/tla-expect.txt`, which lists every check
+as `violated` or `holds`: a new violation is a finding to fix or list with
+its reason, and a check that holds is listed too, so a vacuous pass
+shows. It skips with a message when `java` is missing.
+
+The example's `PlaceOrder` flow: `PlaceOrder` places the order,
+`CapturePayment` (on `Payments.Payment`, which has no machine) completes,
+and `MarkPaid` delivers `PaymentReceived` to the order, whose guard
+`event.amount == total` reads `Order.total`, which is not required, so it
+is an unknown: the flow ends `done` (the order paid) or `failed` (the
+order cancelled), `NeverStuck` holds and both end witnesses fire, all
+optimistic. `PlaceOrder`'s own failure path ("the order has no lines") can
+never be taken: `Draft → Placed` has no guard.
+
 ## Trace
 
 Every line of a generated file maps back to the model element it comes
@@ -413,7 +768,8 @@ gen/schemas/Order.json:20  "lines": {
 
 ## Internals
 
-- `internal/gen` is plain Go (builds for js) and never touches the filesystem: `Resolve` (settings: flag > `gen:` in `domainforge.yaml` > default), `Generate` (files in memory with their trace), `PlanRun` (compare with the files and `gen/.manifest`), `Apply` (write). The ops are in `internal/core/gen_ops.go`; a new target is one entry in `gen.Targets()`.
+- `internal/gen` is plain Go (builds for js) and never touches the filesystem: `Resolve` (settings: flag > `gen:` in `domainforge.yaml` > default), `Generate` (files in memory with their trace), `PlanRun` (compare with the files and `gen/.manifest`), `Apply` (write). The ops are in `internal/core/gen_ops.go`; a new target is one entry in `gen.Targets()` (a `Dir` target lists its file extensions in `Exts`, which the manifest check and removals use; `Off` makes it disabled by default; `relate` checks its settings together, in `Resolve` and `Inspect`).
+- The tla target (`tla.go`, `tla_flow.go`, `tla_expr.go`, `tla_names.go`) writes modules line by line (`tlaModule`, each line with its `Source`), translating guards and rules from CEL's checked AST (`expr.Checker`, the environment `validate` uses, with macro calls recorded), never from text. Every name in a module goes through its used-set (`tlaNames`), seeded with TLA+'s keywords and standard operators and the generator's fixed names; a record domain is built at the end from the fields the translations read. A target that is off unless enabled, and is not (`Config.Idle`), is not generated by `gen targets`, `gen locate` or `project delete`, and `gen trace FILE` generates only the target that writes FILE (`Deps.generated` lets tests count it); the target must still stay total (no initial state, unknown states or events, a model with errors) and linear in the model. A new construct is translated only with a case in the differential module (`tla_diff_test.go`), which CEL itself decides.
 - One JSON Schema mapping (`schema.go`) serves both targets; they differ in how a schema names another (`refTo`). Documents are `Node` trees emitted by `node.go`, never through map iteration, so output is deterministic, and every line records its source element: that is the trace, recomputed by generating again.
 - Generated bytes hold no ULIDs, timestamps or build info: `examples/checkout/gen/` is committed and must regenerate byte for byte (`go test ./internal/gen -update` rewrites it; `scripts/checkout.sh` diffs it).
 - A write refuses on any validation error (`gen.blocked`, exit 1), and replacing or removing a file the manifest does not vouch for needs `yes` (`confirm.required`). The manifest is untrusted input (it comes with a clone): entries are checked like outputs, and a run removes only files where its target writes now.

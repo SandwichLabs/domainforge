@@ -1712,7 +1712,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.GenOpenapi(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Output, "output", "", "write here instead (a path in the project; a directory for jsonschema)")
+		cmd.Flags().StringVar(&in.Output, "output", "", "write here instead (a path in the project; a directory for jsonschema and tla)")
 		cmd.Flags().StringArrayVar(&in.Set, "set", nil, "a setting for this run, KEY=VALUE (repeat; see gen targets)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "replace or remove generated files edited by hand since")
@@ -1729,7 +1729,24 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.GenJsonschema(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Output, "output", "", "write here instead (a path in the project; a directory for jsonschema)")
+		cmd.Flags().StringVar(&in.Output, "output", "", "write here instead (a path in the project; a directory for jsonschema and tla)")
+		cmd.Flags().StringArrayVar(&in.Set, "set", nil, "a setting for this run, KEY=VALUE (repeat; see gen targets)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
+		cmd.Flags().BoolVar(&in.Yes, "yes", false, "replace or remove generated files edited by hand since")
+		group(root, "gen").AddCommand(cmd)
+	}
+	{ // gen.tla
+		var in core.GenTargetIn
+		cmd := &cobra.Command{
+			Use:         "tla",
+			Short:       "Generate TLA+: a module and TLC config per machine and flow, and per object with rules (bounded model checking; off unless enabled) (default gen/tla)",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.tla", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenTla(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Output, "output", "", "write here instead (a path in the project; a directory for jsonschema and tla)")
 		cmd.Flags().StringArrayVar(&in.Set, "set", nil, "a setting for this run, KEY=VALUE (repeat; see gen targets)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show each file's diff without writing")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "replace or remove generated files edited by hand since")
@@ -1739,7 +1756,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.GenAllIn
 		cmd := &cobra.Command{
 			Use:         "all",
-			Short:       "Generate every enabled target (openapi, jsonschema) into gen/",
+			Short:       "Generate every enabled target (openapi, jsonschema; tla when enabled) into gen/",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "gen.all", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1755,7 +1772,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagDryRun bool
 		cmd := &cobra.Command{
 			Use:         "diff",
-			Short:       "Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false",
+			Short:       "Generate OpenAPI, JSON Schema and TLA+ from the model: a dry run with each file's diff unless dry_run is false",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "gen.diff", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1765,7 +1782,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.GenDiff(), in)
 			},
 		}
-		cmd.Flags().StringSliceVar(&in.Targets, "target", nil, "the targets to run (default: every enabled one): openapi, jsonschema")
+		cmd.Flags().StringSliceVar(&in.Targets, "target", nil, "the targets to run (default: every enabled one): openapi, jsonschema, tla")
 		cmd.Flags().BoolVar(&flagDryRun, "dry-run", false, "report each file's diff without writing (the default); false writes")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "when writing, replace or remove generated files edited by hand since")
 		group(root, "gen").AddCommand(cmd)
@@ -2030,7 +2047,7 @@ func groupSummary(name string) string {
 	case "flow":
 		return "Add and show flows (use cases) and their steps"
 	case "gen":
-		return "Generate OpenAPI and JSON Schema from the model, and trace them back to it"
+		return "Generate OpenAPI, JSON Schema and TLA+ from the model, and trace them back to it"
 	case "machine":
 		return "Add, show, change, analyse and simulate state machines (lifecycles)"
 	case "object":

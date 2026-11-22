@@ -21,7 +21,7 @@ import (
 
 // GenToggleIn is the input to gen enable and gen disable.
 type GenToggleIn struct {
-	Target string `json:"target" arg:"target" jsonschema:"the target: openapi or jsonschema"`
+	Target string `json:"target" arg:"target" jsonschema:"the target: openapi, jsonschema or tla"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the change to domainforge.yaml without writing it"`
 }
 
@@ -47,19 +47,27 @@ func genToggleOp(on bool) Op[GenToggleIn, EditOut] {
 			changed := false
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				i := slices.IndexFunc(p.Gen, func(t *model.GenTarget) bool { return t.Name == name })
-				if i >= 0 && (p.Gen[i].Enabled == nil && on || p.Gen[i].Enabled != nil && *p.Gen[i].Enabled == on) {
+				def := gen.TargetNamed(name).EnabledByDefault()
+				if i >= 0 && (p.Gen[i].Enabled == nil && on == def || p.Gen[i].Enabled != nil && *p.Gen[i].Enabled == on) {
 					return nil // already so
 				}
-				if i < 0 && on {
-					return nil // no entry: enabled by default
+				if i < 0 && on == def {
+					return nil // no entry: the target's default
 				}
 				changed = true
+				_, before := gen.Resolve(p, nil)
 				if i < 0 {
 					p.Gen = append(p.Gen, &model.GenTarget{Name: name, Enabled: &on})
 					slices.SortFunc(p.Gen, func(a, b *model.GenTarget) int { return strings.Compare(a.Name, b.Name) })
-					return nil
+				} else {
+					p.Gen[i].Enabled = &on
 				}
-				p.Gen[i].Enabled = &on
+				// Enabling a target that is off by default (tla) makes its
+				// output count: refuse one that would overlap another's.
+				_, after := gen.Resolve(p, nil)
+				if added := newGenProblems(before, after); len(added) > 0 {
+					return contract.Problems(contract.ExitUsage, added)
+				}
 				return nil
 			})
 			if err != nil {
@@ -90,7 +98,7 @@ const MaxGenValue = gen.MaxValue
 
 // GenSetIn is the input to gen set.
 type GenSetIn struct {
-	Target string `json:"target" arg:"target" jsonschema:"the target: openapi or jsonschema"`
+	Target string `json:"target" arg:"target" jsonschema:"the target: openapi, jsonschema or tla"`
 	Key    string `json:"key" arg:"key" jsonschema:"the setting: output, or one of the target's settings (gen targets lists them)"`
 	Value  string `json:"value" arg:"value" jsonschema:"its value: true or false for a yes/no setting, one of the listed values for a choice"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the change to domainforge.yaml without writing it"`
@@ -98,7 +106,7 @@ type GenSetIn struct {
 
 // GenUnsetIn is the input to gen unset.
 type GenUnsetIn struct {
-	Target string `json:"target" arg:"target" jsonschema:"the target: openapi or jsonschema"`
+	Target string `json:"target" arg:"target" jsonschema:"the target: openapi, jsonschema or tla"`
 	Key    string `json:"key" arg:"key" jsonschema:"the setting: output, one of the target's settings (gen targets lists them), or any other key domainforge.yaml sets under the target's settings"`
 	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the change to domainforge.yaml without writing it"`
 }
@@ -371,12 +379,22 @@ func targetPlans(d Deps, p *model.Project, files Files) ([]*gen.Config, []*gen.P
 	if d.generations != nil {
 		d.generations.Add(1)
 	}
-	out, err := gen.Generate(p, cfgs)
+	// A target that is off unless enabled, and is not, is not generated
+	// unless it has files on disk (the manifest lists them): then gen
+	// targets reports it as it is, disabled, with its files and whether
+	// they are stale; otherwise with none.
+	man := gen.ReadManifest(files)
+	skip := func(c *gen.Config) bool { return c.Idle() && man.Hash(c.Target.Name) == "" }
+	out, err := d.generate(p, slices.DeleteFunc(slices.Clone(cfgs), skip))
 	if err != nil {
 		return nil, nil, err
 	}
 	var pls []*gen.Plan
 	for _, c := range cfgs {
+		if skip(c) {
+			pls = append(pls, &gen.Plan{})
+			continue
+		}
 		pl, err := gen.PlanRun(files, p, out, []string{c.Target.Name})
 		if err != nil {
 			return nil, nil, err
@@ -494,7 +512,8 @@ type GenLocateOut struct {
 
 // GenLocate lists every generated line that traces to an element (or to an
 // element inside it), from a generation in memory of every target, enabled
-// or not. It writes nothing.
+// or not (a target that is off by default, tla, only when enabled). It
+// writes nothing.
 func GenLocate() Op[GenLocateIn, GenLocateOut] {
 	return Op[GenLocateIn, GenLocateOut]{
 		Meta: Meta{Name: "gen.locate", Path: []string{"gen", "locate"}, ReadOnly: true,
@@ -512,7 +531,11 @@ func GenLocate() Op[GenLocateIn, GenLocateOut] {
 			if err != nil {
 				return Result[GenLocateOut]{}, err
 			}
-			out, err := gen.Generate(p, cfgs)
+			// A target that is off unless enabled (tla) counts only when
+			// domainforge.yaml enables it: a project that never asked for
+			// it would otherwise see lines of files it never generates.
+			cfgs = slices.DeleteFunc(cfgs, (*gen.Config).Idle)
+			out, err := d.generate(p, cfgs)
 			if err != nil {
 				return Result[GenLocateOut]{}, err
 			}

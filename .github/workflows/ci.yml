@@ -3,7 +3,7 @@ name: CI
 # The local gate (task check) runs here, with the smoke tests as their own
 # jobs: `domainforge version --json` on Linux and macOS, the browser wasm
 # build with its size recorded, the property tests, the TUI and browser
-# smoke tests and the OpenAPI lint. macOS minutes cost 10x on a private
+# smoke tests, the OpenAPI lint and TLC on the generated TLA+. macOS minutes cost 10x on a private
 # repo, so (as in Slaw) the macOS smoke build runs on push to main and on
 # manual dispatch, not on every PR.
 on:
@@ -247,6 +247,33 @@ jobs:
 
       - name: Redocly lint of the checkout example's OpenAPI and each setting variant
         run: task lint:openapi
+
+  # The tla generation target's exit test: TLC (SANY first) on every module
+  # the target generates for the checkout example and a hostile fixture,
+  # each run's violations compared with scripts/tla-expect.txt. The
+  # tla2tools.jar is the TLA+ v1.8.0 release asset, pinned by SHA-256 in
+  # scripts/tla-check.sh.
+  tla:
+    name: tla
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version-file: go.mod
+          cache: true
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: "21"
+
+      - uses: go-task/setup-task@a00fbb05ce67b35648be3c78cbc9fd85354c757e # v2.2.0
+
+      - name: TLC on the generated TLA+
+        run: task tla:check
 
   wasm:
     name: wasm
