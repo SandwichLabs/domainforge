@@ -5,6 +5,7 @@ package tui
 import (
 	"context"
 	"errors"
+	"io/fs"
 	"os"
 	"path/filepath"
 	"regexp"
@@ -938,4 +939,62 @@ func TestProjects_MovedAndLinkedBackStaysArchived(t *testing.T) {
 	}
 	assert.Equal(t, 1, n, "one row for the project")
 	assert.True(t, h.m.readOnly())
+}
+
+// The editor is an operation like a write: the keys held behind it wait
+// for what it returns. Before V1 a held burst replayed the editor's key
+// and went on, so a switch typed after it ran before the editor did, and
+// the text the editor returned (editorMsg, which carries no epoch) was
+// written to the new project (docs/specs/SessionSwitch.tla,
+// NoOldResultApplied).
+func TestProjects_EditorHeldBeforeASwitch(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p") // the list loads, so the switch below need not wait for it
+	h.press("g", "d")
+	h.press("1", "n")
+	h.typ("Shipping")
+	h.press("enter")
+	h.hold()
+	h.press("enter") // a write in flight: the burst below is held behind it
+	h.text = "Edited in the old project"
+	h.press("E", "g", "p", "1", "<", "j", "o")
+	h.release()
+	assert.Equal(t, w.dir("rooms"), h.m.o.Dir, "then the session switched")
+	grep := func(dir string) bool {
+		found := false
+		_ = filepath.WalkDir(dir, func(p string, d fs.DirEntry, err error) error {
+			if err == nil && !d.IsDir() {
+				if b, _ := os.ReadFile(p); strings.Contains(string(b), h.text) {
+					found = true
+				}
+			}
+			return nil
+		})
+		return found
+	}
+	assert.False(t, grep(w.dir("rooms")), "the old project's edit never reaches the new one")
+	assert.True(t, grep(w.dir("shop")), "it lands in the project it was made in: %v", h.logLines())
+}
+
+// A read the old session started just before a switch (a poll, a snapshot
+// load or a detail: none holds a context the switch cancels) never runs on
+// its files once they are closed (docs/specs/SessionSwitch.tla,
+// NoReadAfterClose); its result would be dropped by epoch anyway.
+func TestProjects_NoReadAfterTheOldSessionCloses(t *testing.T) {
+	w := newPJWorld(t)
+	h := w.harness("shop", 120, 36)
+	h.press("g", "p")
+	oldEx := h.m.exec
+	poll := h.m.pollCmd() // made in shop, run after the switch
+	h.press("1", "<", "j", "o")
+	require.Equal(t, w.dir("rooms"), h.m.o.Dir)
+	require.NotSame(t, oldEx, h.m.exec, "a session has its own executor")
+	ran := false
+	oldEx.read(func() { ran = true })
+	assert.False(t, ran, "no read of shop runs once its files are closed")
+	msg, ok := poll().(stampMsg)
+	require.True(t, ok)
+	assert.Empty(t, msg.stamp, "the poll did not fingerprint closed files")
+	assert.True(t, h.m.stale(msg), "and its result is dropped")
 }

@@ -241,8 +241,13 @@ type Model struct {
 	toast    string
 	toastSeq int
 
-	busy      int       // writes and dry runs in flight
-	reloadW   bool      // the reload after a write is still on its way
+	busy    int  // writes and dry runs in flight
+	reloadW bool // the reload after a write is still on its way
+	// editing: $EDITOR has the terminal (runEditor) and its result has not
+	// come back; input waits behind it as behind a write, so no key held
+	// with it replays before it (a switch would take its result to another
+	// project: editorMsg carries no epoch).
+	editing   bool
 	keybuf    []tea.Msg // input held while busy, replayed in order after
 	quitting  bool      // q was pressed while busy: quit when they finish
 	nextID    int       // ids for forms and dialogs
@@ -606,17 +611,22 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case editorMsg:
+		// The editor is done: the input held behind it replays after what
+		// it returns has started (a write holds it again).
+		m.editing = false
 		if msg.err != nil && msg.cleanup != nil {
 			msg.cleanup()
 		}
 		if msg.err != nil {
 			m.fail([]contract.Problem{{Code: "editor.failed", Severity: contract.SeverityError, Message: "the editor failed: " + msg.err.Error()}})
-			return m, m.loadCmd()
+			return m, tea.Batch(m.loadCmd(), m.replay())
 		}
 		if msg.then != nil {
-			return m, msg.then(m)
+			cmd := msg.then(m)
+			m.adopt()
+			return m, tea.Batch(cmd, m.replay())
 		}
-		return m, m.loadCmd()
+		return m, tea.Batch(m.loadCmd(), m.replay())
 	case tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.KeyPressMsg:
 		return m, m.onInput(msg)
 	}
@@ -1020,5 +1030,6 @@ func (m *Model) runEditor(c *exec.Cmd, then func(m *Model) tea.Cmd, cleanup func
 		}
 		return m.say(readOnlyMsg)
 	}
+	m.editing = true
 	return m.o.Exec(c, func(err error) tea.Msg { return editorMsg{err: err, then: then, cleanup: cleanup} })
 }

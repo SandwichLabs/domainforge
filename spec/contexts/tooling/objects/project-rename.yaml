@@ -1,0 +1,126 @@
+name: ProjectRename
+kind: aggregate
+description: One rename of a browser project, a copy then a remove (OPFS directories have no move), and what a tab closing at each step leaves behind.
+requirements: [REQ-034, REQ-038]
+fields:
+  - name: from
+    type: string
+    required: true
+    description: the project's name before the rename
+  - name: to
+    type: string
+    required: true
+    description: the new name, claimed under its own lock
+  - name: status
+    type: string
+    description: how far the rename got, and what a closed tab left
+    enum: [requested, copying, committed, old_marked, done, refused, copy_left, both_complete, old_left]
+machines:
+  - name: lifecycle
+    field: status
+    description: 'A rename: both locks, the marked copy, the commit, the old directory marked and removed.'
+    states:
+      - name: Requested
+        initial: true
+        description: The rename form was submitted; the identity it captured is checked under the lock.
+      - name: Copying
+        description: 'Both names'' locks held: the copy has the marker and the files are copied as bytes.'
+      - name: Committed
+        description: 'The copy''s marker removed: the rename has happened; the old directory is still complete.'
+      - name: OldMarked
+        description: The old directory is marked "renamed to N" and its recursive remove runs.
+      - name: Done
+        terminal: true
+        description: 'The old directory is gone, the new name adopted: one project.'
+      - name: Refused
+        terminal: true
+        description: 'Another tab holds the old lock, the name is taken, or the project changed since the form opened: nothing written.'
+      - name: CopyLeft
+        terminal: true
+        description: 'The tab closed before the commit: the original is intact and the marked copy is removed by the next list.'
+      - name: BothComplete
+        terminal: true
+        description: 'The tab closed between the commit and the old marker: two complete projects sharing identities (accepted; either can be deleted).'
+      - name: OldLeft
+        terminal: true
+        description: 'The tab closed after the old marker: the new project and a marked old directory the next list removes.'
+    transitions:
+      - from: Requested
+        to: Copying
+        event: LocksTaken
+        command: rename
+        guard: event.oldLockFree && event.nameFree && event.sameIdent
+      - from: Requested
+        to: Refused
+        event: RenameRefused
+      - from: Copying
+        to: Committed
+        event: CopyCommitted
+        guard: event.tabOpen
+      - from: Copying
+        to: CopyLeft
+        event: TabClosed
+      - from: Committed
+        to: OldMarked
+        event: OldDirectoryMarked
+        guard: event.tabOpen
+      - from: Committed
+        to: BothComplete
+        event: TabClosed
+      - from: OldMarked
+        to: Done
+        event: DirectoryRemoved
+        guard: event.tabOpen
+      - from: OldMarked
+        to: OldLeft
+        event: TabClosed
+rules:
+  - id: R-090
+    expression: self.from != self.to
+    message: A rename names a new name, never the project's own.
+    tests:
+      - name: new name
+        expect: pass
+        payload: {from: a, to: b}
+      - name: same name
+        expect: fail
+        payload: {from: a, to: a}
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/ProjectRename#01M816ZS00A21FD0SXP6DE12G8
+  fields:
+    from: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/from#01M816ZS00Z52F3SG3V8PNS2J8
+    to: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/to#01M816ZS00AM8HF52JY2HSZ5DR
+    status: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/status#01M816ZS00D6A7BMENAYEDC87A
+  machines:
+    lifecycle:
+      uri: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle#01M816ZS00JRD78XAHKW2XXKMC
+      states:
+        Requested: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Requested#01M816ZS003DFGFRCRQX816J41
+        Copying: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Copying#01M816ZS00CHTC1SHSGG2HSYQD
+        Committed: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Committed#01M816ZS00TMGVVJQFZKZWR51J
+        OldMarked: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/OldMarked#01M816ZS007K2MT30RFN8XJQHT
+        Done: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Done#01M816ZS00C3HDKE2RYTJVK4GP
+        Refused: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Refused#01M816ZS006JE4QS922S8W59KN
+        CopyLeft: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/CopyLeft#01M816ZS00MYM18YZECY3KJS71
+        BothComplete: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/BothComplete#01M816ZS000AF333ZQXVTYP9K5
+        OldLeft: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/OldLeft#01M816ZS00JNN4HJ9DHTA1G45R
+      transitions:
+        Requested:LocksTaken:Copying: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Requested:LocksTaken:Copying#01M816ZS00S33PRDNW6JH8D37K
+        Requested:RenameRefused:Refused: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Requested:RenameRefused:Refused#01M816ZS00WSK0TM96PX6BSD13
+        Copying:CopyCommitted:Committed: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Copying:CopyCommitted:Committed#01M816ZS00N1YZC2A7SND80HB1
+        Copying:TabClosed:CopyLeft: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Copying:TabClosed:CopyLeft#01M816ZS00FHS8BD1MRJHGVQND
+        Committed:OldDirectoryMarked:OldMarked: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Committed:OldDirectoryMarked:OldMarked#01M816ZS00T3QNQRJQ29AWC6XX
+        Committed:TabClosed:BothComplete: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Committed:TabClosed:BothComplete#01M816ZS00R6X5GK5B4AG4JT06
+        OldMarked:DirectoryRemoved:Done: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/OldMarked:DirectoryRemoved:Done#01M816ZS00YAZGVJQS3MXCEEVC
+        OldMarked:TabClosed:OldLeft: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/OldMarked:TabClosed:OldLeft#01M816ZS0037GC313WD925WESH
+  rules:
+    R-090: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/rule:R-090#01M816ZS00S5JX6WA55MAE65S7
+  refs:
+    LocksTaken: df://dev.sandwichlabs.domainforge/tooling/LocksTaken#01M816ZS00PDMGQCC3V6W44S4G
+    RenameRefused: df://dev.sandwichlabs.domainforge/tooling/RenameRefused#01M816ZS00SJT9AS3CDDCK9B6P
+    CopyCommitted: df://dev.sandwichlabs.domainforge/tooling/CopyCommitted#01M816ZS002VX0AEPPYZ073VR8
+    TabClosed: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA
+    OldDirectoryMarked: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked#01M816ZS004KQB33AA2KX5JS97
+    DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
+    REQ-034: df://dev.sandwichlabs.domainforge/requirements/REQ-034
+    REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

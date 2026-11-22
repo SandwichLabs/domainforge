@@ -1,0 +1,12 @@
+name: CopyCommitted
+kind: event
+description: 'The rename''s copy is complete and its marker removed: the commit point of a rename.'
+fields:
+  - name: tabOpen
+    type: boolean
+    required: true
+    description: 'the tab was still open: false is a tab that closed first'
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/CopyCommitted#01M816ZS002VX0AEPPYZ073VR8
+  fields:
+    tabOpen: df://dev.sandwichlabs.domainforge/tooling/CopyCommitted/tabOpen#01M816ZS00PNYMJMB2D264C0WZ

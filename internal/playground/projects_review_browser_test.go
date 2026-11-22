@@ -330,3 +330,108 @@ func TestBrowser_ProjectsRenamePostCommitFailure(t *testing.T) {
 	poll[bool](b, `JSON.stringify(dfPage.incomplete) === '[]'`, wait)
 	assert.Equal(t, []string{"main", "r2"}, b.opfsList(), "the marked old directory went once it could")
 }
+
+// A remove cut short (here a file in it held open by a stream; a tab or the
+// browser closing part way is the same cut) leaves a directory that reads
+// as unfinished, never a project with files missing: the entries go first
+// and the import marker last, since one recursive removeEntry removes them
+// in whatever order the browser takes (docs/specs/OpfsProjects.tla,
+// NoTornProject). The next list that can lock it removes it once it can.
+func TestBrowser_ProjectsRemoveCutShort(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("gone")
+	b.create("main")
+	// Held files named to sort before and after every other entry.
+	require.True(t, opfs[bool](b, `const d = await (await root.getDirectoryHandle("projects")).getDirectoryHandle("gone");
+		window.__w = [];
+		for (const n of ["!held", "zz-held"]) window.__w.push(await (await d.getFileHandle(n, {create: true})).createWritable());
+		return true;`))
+	got := eval[string](b, `dfPage.send("remove", {project: "gone"}).then(r => r.ok ? "removed" : r.error)`)
+	require.NotEqual(t, "removed", got, "a held file stops the remove")
+	left := opfs[[]string](b, `const d = await (await root.getDirectoryHandle("projects")).getDirectoryHandle("gone");
+		const out = []; for await (const [n] of d.entries()) out.push(n); return out.sort();`)
+	assert.Contains(t, left, ".domainforge-import", "the marker goes last: left %v", left)
+	eval[bool](b, `(() => { dfPage.bridge.onstatus({type: "status", projects: "changed"}); return true })()`)
+	poll[bool](b, `JSON.stringify(dfPage.incomplete) === '["gone"]' && !dfPage.projects.includes("gone")`, wait)
+	assert.Contains(t, eval[string](b, `dfPage.send("open", {project: "gone"}).then(r => r.ok ? "opened" : r.error)`), "being imported")
+	eval[bool](b, `Promise.all(window.__w.map((w) => w.abort())).then(() => true)`)
+	eval[bool](b, `(() => { dfPage.bridge.onstatus({type: "status", projects: "changed"}); return true })()`)
+	poll[bool](b, `JSON.stringify(dfPage.incomplete) === '[]'`, wait)
+	assert.Equal(t, []string{"main"}, b.opfsList(), "the marked directory went once it could")
+}
+
+// A remove is a sequence of OPFS calls that a cut (the browser closing, an
+// I/O error) can stop between any two, so the call that takes the import
+// marker must take nothing else of the project: one recursive removeEntry
+// of the directory with its files and the marker inside could leave
+// domainforge.yaml without the marker, a project with files missing that
+// the next tab opens writable (docs/specs/OpfsProjects.tla, NoTornProject,
+// RemoveOrder "any"). opfs.js runs in the page here, its removeEntry calls
+// recorded with what each takes along.
+func TestBrowser_ProjectsRemoveMarkerLast(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("main")
+	b.plantDir("cut", map[string]string{"domainforge.yaml": "project:\n  name: Cut\n", "contexts/a/context.yaml": "name: A\n", "glossary.yaml": "terms: []\n"})
+	calls := opfs[[]string](b, `await new Promise((ok, fail) => { const s = document.createElement("script"); s.src = "opfs.js"; s.onload = ok; s.onerror = fail; document.head.append(s); });
+		const proto = FileSystemDirectoryHandle.prototype, orig = proto.removeEntry, calls = [];
+		proto.removeEntry = async function (name, opts) {
+			const inside = [];
+			try { for await (const [n] of (await this.getDirectoryHandle(name)).entries()) inside.push(n); } catch { /* a file */ }
+			calls.push(this.name + "/" + name + ":" + inside.sort().join(","));
+			return orig.call(this, name, opts);
+		};
+		try { await self.dfProjects.remove("cut"); } finally { proto.removeEntry = orig; }
+		return calls;`)
+	require.NotEmpty(t, calls)
+	for _, c := range calls {
+		if strings.HasPrefix(c, "projects/cut:") {
+			assert.Equal(t, "projects/cut:.domainforge-import", c, "the directory goes with the marker alone in it: %v", calls)
+		}
+		assert.NotEqual(t, "cut/.domainforge-import:", c, "the marker is never removed on its own: %v", calls)
+	}
+	assert.Equal(t, []string{"main"}, b.opfsList())
+}
+
+// A snapshot load in flight when the project closes under it (the worker's
+// wait() callback closes a read-only tab's project when another tab removed
+// it, between the load's export and its reply) is dropped: the snapshot of
+// a project no longer open is never shown (docs/specs/README.md, the
+// browser's session switch). The page holds the export's reply back until
+// the closing status has landed, the order the worker can post them in.
+func TestBrowser_ProjectsLoadAcrossAClose(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	b := s.tab(t, nil)
+	b.create("gone")
+	b.idle()
+	require.True(t, eval[bool](b, `(() => {
+		const br = dfPage.bridge, send = br.send.bind(br);
+		window.__go = null;
+		const gate = new Promise((r) => { window.__go = r; });
+		br.send = (type, payload) => {
+			const p = send(type, payload);
+			if (type === "run" && payload && Array.isArray(payload.argv) && payload.argv[0] === "export") { br.send = send; return p.then((r) => gate.then(() => r)); }
+			return p;
+		};
+		// Every snapshot set is recorded with the project open then.
+		const S = dfPage.session.S;
+		let snap = S.snap;
+		window.__stale = false;
+		Object.defineProperty(S, "snap", { configurable: true, get: () => snap, set: (v) => { if (v && dfPage.project !== "gone") window.__stale = true; snap = v; } });
+		dfPage.session.reload("foreign");
+		return true;
+	})()`))
+	poll[bool](b, `dfPage.session.loading`, wait)
+	// The worker closes the project (as its callback does), then the page
+	// hears so, both before the export's reply.
+	eval[bool](b, `dfPage.send("close").then(() => { dfPage.bridge.onstatus({type: "status", project: "", writable: false, removed: "gone", notice: "project gone was removed in another tab"}); return true })`)
+	eval[bool](b, `(() => { window.__go(); return true })()`)
+	poll[bool](b, `!dfPage.session.loading`, wait)
+	assert.Equal(t, "", eval[string](b, `dfPage.project`))
+	assert.True(t, eval[bool](b, `dfPage.session.S.snap === null`), "no snapshot with no project open")
+	assert.False(t, eval[bool](b, `window.__stale`), "the closed project's snapshot is dropped, never shown")
+}

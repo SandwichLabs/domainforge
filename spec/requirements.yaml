@@ -242,8 +242,16 @@ requirements:
       - 'task tla:check (CI job tla) runs pinned TLC (tla2tools.jar by SHA-256), each check alone, on every module of the checkout example, a hostile fixture and the differential module: every module parses, every run explores a state, and every check is violated or holds exactly as scripts/tla-expect.txt lists.'
   - id: REQ-038
     title: Verify DomainForge's own protocols with TLA+
-    status: draft
-    body: 'Next step after T1: hand-written TLA+ specifications of DomainForge''s own concurrency protocols, checked by TLC in CI like the tla target''s output: the browser''s OPFS project lock handover (rename, duplicate, delete, a tab closing, a tab queued on the old lock) and the TUI and browser session switch (reads cancelled, epochs, held input).'
+    status: done
+    body: 'Hand-written TLA+ specifications of DomainForge''s own concurrency protocols, checked by TLC in CI with the tla target''s output (docs/specs/): the browser''s OPFS projects across tabs (OpfsProjects.tla: locks, markers, rename, duplicate, delete, a tab closing, a tab queued on the old lock, consistent reads), the TUI''s session switch (SessionSwitch.tla: epochs, held input, reads cancelled, the old files closed) and the page''s (PageSwitch.tla); and spec/ models the project directory''s and the rename''s lifecycles with the tla target itself. Found and fixed: a remove cut short could leave a project with files missing (the marker now goes last), rename and consistent reads now look at the kind again under the lock, a held $EDITOR key no longer lets a switch take its result to the next project, a closed session''s executor runs no read, and the page drops a snapshot of a project that closed under its load. Accepted: the rename window that leaves two complete projects, the late rename broadcast, a read of a write paused mid-way.'
     acceptance:
       - Each protocol has a spec in the repository with its invariants (always one complete project; a tab never writes a directory it does not hold the lock of; no result of an old session is applied) and a .cfg, run by task tla:check.
       - A violation found is either fixed in the code with a test that reproduces it, or recorded as accepted with its reason.
+  - id: REQ-039
+    title: Flows the tla target can say more of
+    status: draft
+    body: 'What dogfooding the tla target on spec/ (REQ-038) showed it cannot express: a flow whose aggregate starts part way through its lifecycle (a delete starts at Complete; today every flow starts in the initial state, so DeleteProject never starts), two instances of one aggregate in a flow (a rename''s old and new directory), an interruption at any step (a tab closing: today encoded as a guard on each event), transitions that change fields, and several flow runs interleaved (two tabs). Also a check that a failure path can be taken at all: GenerateOutputs'' and ApplyDocument''s failures are prose that no guard can block, so they are never explored.'
+    acceptance:
+      - A flow can name the state each aggregate starts in, and the generated module starts there; validate checks it is a state of the machine.
+      - validate warns of a failure path no guard of its step can take (flow.failure_unreachable), at the step's URI.
+      - The checkout example and spec/ regenerate with the expectations in scripts/tla-expect.txt updated on purpose.

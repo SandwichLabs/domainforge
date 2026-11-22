@@ -250,9 +250,16 @@ export function createSession(ctx) {
     // The export takes the stamp of the files it read: the snapshot's
     // stamp (a write aimed at what was shown, a case named by its number,
     // carries it as a guard; test runs and proposals are kept per stamp).
+    const project = page.project;
     const runs = [["export", "--json"], ["validate", "--json"], ["term", "list", "--usage", "--json"]]
       .map((argv, i) => bridge.send("run", { argv, files: {}, stamp: i === 0 }));
     const [ex, va, tl] = await Promise.all(runs);
+    // The project closed or changed under the load (the worker's wait()
+    // callback closes a read-only tab's project another tab removed, and
+    // its status can land before the export's reply): this snapshot is of
+    // a project no longer open, never shown; the reset, and the reload the
+    // new project asks for, follow (docs/specs/README.md).
+    if (page.project !== project) return;
     const { env: e1, lossy } = envExact(ex);
     const e2 = envOf(va);
     const e3 = envOf(tl);

@@ -1,0 +1,5 @@
+name: TabClosed
+kind: event
+description: 'The tab doing the work closed (or crashed): its locks go with it and its work stops where it was.'
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA

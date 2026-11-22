@@ -382,9 +382,13 @@ self.dfProjects = {
 
   // remove removes a project's directory, recursively. The import marker
   // goes in first (unless one is there: a rename's "renamed to N" keeps
-  // its target), so a remove cut short (the tab closed, an error part way)
-  // leaves a directory that reads as unfinished, never as a project with
-  // files missing.
+  // its target) and out last: every other entry is removed before the
+  // directory goes with the marker alone in it, so a remove cut short (the
+  // tab or the browser closed, an error part way) leaves a directory that
+  // reads as unfinished, never as a project with files missing. One
+  // recursive removeEntry of the whole directory would take its entries in
+  // whatever order the browser does, the marker possibly before
+  // domainforge.yaml (docs/specs/OpfsProjects.tla, NoTornProject).
   async remove(name) {
     const root = await dirAt("/projects", false);
     const d = await root.getDirectoryHandle(name);
@@ -396,6 +400,17 @@ self.dfProjects = {
       marked = false;
     }
     if (!marked) await self.dfOPFS.write("/projects/" + name, MARKER, new TextEncoder().encode("removing\n"));
+    const rest = [];
+    for await (const [entry] of d.entries()) {
+      if (entry !== MARKER) rest.push(entry);
+    }
+    for (const entry of rest) {
+      try {
+        await d.removeEntry(entry, { recursive: true });
+      } catch (e) {
+        if (!e || e.name !== "NotFoundError") throw e;
+      }
+    }
     await root.removeEntry(name, { recursive: true });
   },
 

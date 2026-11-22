@@ -287,6 +287,10 @@ async function consistent(name, read) {
   const release = await take(name);
   if (release) {
     try {
+      // Looked at again under the lock: a tab that marked it (a remove or
+      // a rename cut short) after the caller's check leaves no finished
+      // project to read (docs/specs/OpfsProjects.tla, NoUnfinishedRead).
+      await finished(name);
       return await read();
     } finally {
       release();
@@ -296,6 +300,12 @@ async function consistent(name, read) {
     if (i > 0) await new Promise((r) => setTimeout(r, 25 << i));
     let before;
     try { before = await self.dfProjects.signature(name); } catch (e) { if (vanished(e)) continue; throw e; }
+    // A finished project still, looked at between the two signatures
+    // (they cover the marker), so the read is of one. A walk an entry
+    // vanished under ("none") is a write in flight: tried again.
+    const k = await self.dfProjects.kind(name);
+    if (k === "none") continue;
+    if (k !== "complete") throw new Error(name + " is not a finished project (a remove or rename in another tab did not finish?): Projects lists it");
     const r = await read();
     let after = null;
     try { after = await self.dfProjects.signature(name); } catch (e) { if (!vanished(e)) throw e; }
@@ -677,6 +687,10 @@ const handlers = {
     let newRelease = null;
     let committed = false;
     try {
+      // Looked at again under the old lock, as open does: a tab that marked
+      // it (a remove or a rename cut short) and closed after finished above
+      // leaves no finished project to copy (docs/specs/OpfsProjects.tla).
+      if (!open) await finished(from);
       await sameIdent(from, msg);
       newRelease = await claim(to);
       const oldDir = self.dfProjects.dir(from);
@@ -693,8 +707,10 @@ const handlers = {
       // the marker first (a tab closed now leaves it for list to remove),
       // then goes. A failure here is a warning, never a failed rename.
       let warning = "";
+      let marked = false;
       try {
         await self.dfOPFS.write(oldDir, self.dfProjects.marker, new TextEncoder().encode("renamed to " + to + "\n"));
+        marked = true;
         await self.dfProjects.remove(from);
         await self.dfOPFS.dropLeftovers(oldDir);
         // Again once the old directory is gone: a list another tab took
@@ -702,7 +718,11 @@ const handlers = {
         // broke), and must not be its last.
         announce();
       } catch (e) {
-        warning = "renamed, but the old directory " + from + " could not be removed (" + String((e && e.message) || e) + "): Projects lists it as incomplete; delete it there";
+        // Unmarked, the old directory is still a finished project, sharing
+        // the copy's identities (accepted: docs/specs/README.md).
+        warning = marked
+          ? "renamed, but the old directory " + from + " could not be removed (" + String((e && e.message) || e) + "): Projects lists it as incomplete; delete it there"
+          : "renamed, but the old directory " + from + " could not be marked as renamed (" + String((e && e.message) || e) + "): it is still listed as a project, a copy of " + to + " with the same identities; delete it there";
       }
       if (open) {
         adopt(to, newRelease); // lets go of the old lock: a waiting tab finds it gone

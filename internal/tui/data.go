@@ -27,7 +27,17 @@ import (
 // (search, show, tree, db and embed status) take no lock: a slow search
 // never delays a write.
 
-type executor struct{ mu sync.RWMutex }
+// A session's executor closes with it (switchTo): its files are released
+// under the write lock once the reads in flight are done, and a read that
+// reaches the lock after that does not run. The snapshot loads, details
+// and polls a session started just before a switch hold no context that
+// the switch cancels, so without this they would run on closed files
+// (their results are dropped by epoch either way; docs/specs/SessionSwitch.tla,
+// NoReadAfterClose).
+type executor struct {
+	mu     sync.RWMutex
+	closed bool
+}
 
 // do runs a write.
 func (x *executor) do(f func()) {
@@ -36,11 +46,24 @@ func (x *executor) do(f func()) {
 	f()
 }
 
-// read runs a read of the project files.
+// read runs a read of the project files, unless the session closed.
 func (x *executor) read(f func()) {
 	x.mu.RLock()
 	defer x.mu.RUnlock()
-	f()
+	if !x.closed {
+		f()
+	}
+}
+
+// close runs release (nil: nothing to release) under the write lock and
+// marks the session closed: no read runs after it.
+func (x *executor) close(release func()) {
+	x.mu.Lock()
+	defer x.mu.Unlock()
+	x.closed = true
+	if release != nil {
+		release()
+	}
 }
 
 // readsProject reports whether a read-only operation loads the project
