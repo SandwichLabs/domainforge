@@ -597,16 +597,22 @@ func TestTLA_HostileFixture(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 27, n, "TLC.IF#Next, Many, Two and Mix lifecycles, TLC.Init, TLC.Erring, TLC.IF's, Bag's and Mix's rules: .tla, .cfg, .witness.cfg each; Clash and Counted refused")
+	assert.Equal(t, 30, n, "TLC.IF#Next, Many, Two and Mix lifecycles, TLC.Init, TLC.Erring, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
 	var refused []string
 	for _, f := range out.Findings {
-		if f.Code == CodeTLAStateCollision {
+		if f.Code == CodeTLAStateCollision || f.Code == CodeTLAOutOfRange {
 			refused = append(refused, f.Message)
 		}
 	}
-	require.Len(t, refused, 2)
-	assert.Contains(t, refused[0], "OnHold and On_Hold share the status value")
-	assert.Contains(t, refused[1], "not text")
+	all := strings.Join(refused, "\n")
+	assert.Contains(t, all, "OnHold and On_Hold share the status value")
+	assert.Contains(t, all, "not text")
+	assert.Contains(t, all, "both bound to Shared.status")
+	assert.Contains(t, all, "the literal 3000000000, past TLC's integers")
+	// The 32-string cap: an enum value is never a literal past it.
+	assert.False(t, slices.ContainsFunc(out.Findings, func(f contract.Problem) bool {
+		return strings.HasPrefix(f.Code, "gen.tla") && strings.Contains(f.Message, "R-047")
+	}), "R-047 translates whole")
 	// Thirteen unknowns in one delivery: the whole delivery is one.
 	assert.True(t, slices.ContainsFunc(out.Findings, func(f contract.Problem) bool {
 		return f.Code == CodeTLAUntranslated && strings.Contains(f.Message, "delivering ELSE to Many takes more than 12 unknown booleans")

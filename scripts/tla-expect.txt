@@ -100,3 +100,14 @@ hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_All
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R030  # a plain string can equal an enum value: Strings holds the enum's values
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R031  # the escaped cafe and the literal 'caf??~1' are two values (one pool)
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R032  # Ints holds the integer enum's values
+# TLC.Shared (two machines on one field) and TLC.Huge (a literal past TLC's integers) are refused: gen.tla_state_collision, gen.tla_out_of_range.
+hostile/TLC_Vals_rules.cfg holds TypeOK
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_All  # R-041 and R-043 never hold
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_R041  # no enum value of price is below 0.5 (no unknowns: trustworthy)
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_R043  # flag is true by its enum
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R040  # a decimal enum is the domain: price is 1.5
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R042  # optimistic: 0.25 is off the scale grid, so the read is an unknown
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R044  # the symbolic strings are fresh (s1~2), never the enum value s1
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R045  # Ints holds 70 and 90: the integer enum at the scale
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R046  # the enum is pooled before d2 (declared first) is checked: no empty domain
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R047  # e33 is an enum value, not a literal past the 32 cap

@@ -117,6 +117,9 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 	}
 	cw := fg.checks(names)
 	mod := fg.m.render(name, g.src.flow(c, f))
+	if why := fg.m.rangeProblem(g.src.flow(c, f)); why != "" {
+		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
+	}
 	return tlaMod{mod: mod, checks: cw[0], wit: cw[1], notes: fg.m.notes()}
 }
 

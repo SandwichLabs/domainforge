@@ -465,7 +465,8 @@ module leaves that out, which over-approximates (a transition may fire
 whenever its guard can hold).
 
 **A machine is modelled by its status field's value**, so the value must
-tell its states apart and be text: a machine whose states share one value
+tell its states apart, be text and be the machine's own: a machine bound to
+the same field as another (`machine.shared_field`), a machine whose states share one value
 (`OnHold` and `On_Hold` against an enum `on_hold`: `machine simulate`
 tracks the state's name and tells them apart) or whose status field is
 not text gets no module, and no flow driving it does
@@ -528,8 +529,14 @@ holds is a finding: the rule (or the rules together, with the field
 constraints) cannot be satisfied within the bounds.
 
 **Domains.** `Ints` is `IntMin..IntMax` and `Lits`: every numeric
-literal of the module's expressions, with a minus folded in (`-5`), and
-every value of an `integer` field's `enum`, each with its neighbours (±1).
+literal of the module's expressions, with a minus folded in (`-5`), with
+its neighbours (±1), and every `enum` value of its `integer`, `number` and
+`decimal` fields in every unit it can meet (as an integer and at the
+scale: `level` in `[7, 9]` adds 7, 9, 70 and 90 at scale 1, so `double(level)
+== d` is explorable). Enum values are the fields' domains, so they are
+always in, before anything is computed from them (no empty-domain finding
+for a field declared before the enum it meets), and never count toward a
+cap.
 A literal is recorded in the units of what it meets in these forms only: a
 direct comparison or arithmetic with a field (a decimal beside an integer
 as the integers on either side, an integer beside a decimal at the scale),
@@ -537,15 +544,22 @@ through `int(d)` and `double(i)` (in the units inside), and through a
 literal factor (`i * 2 == 100` adds 50). Any other form is bounded like the
 rest: `n / 2 == 50`, `-n == 100` or `n + 5 == 100` add 50, 100 or 100 as
 written, not the value of `n` they need, so such a comparison may never be
-true within the bounds. At most 16 literals: past that `gen.tla_literals`
+true within the bounds. At most 16 expression literals: past that `gen.tla_literals`
 (warning), and the module's header and `.cfg`s list the ones left out. A
 literal of a part that became an unknown does not count. `Strings` is
-`string_values` symbolic strings and **every string the module can compare
-a string with**: its expressions' literals, every `enum` value of the
+`string_values` symbolic strings, allocated fresh from the module's pool
+so none equals a model value (`"s1~2"` when an enum or literal is `s1`),
+and **every string the module can compare a string with**: its expressions' literals, every `enum` value of the
 fields it models and every state value, all through one pool (a value
 TLA+ strings cannot hold is escaped, `"caf??~1"`, and kept apart from an
 ASCII literal of that text), so a plain string field can equal an enum
-field or a status. The domains assume a value obeys its object's `required`,
+field or a status; an enum value never counts toward the 32 string
+literals a module takes. **Every field's `enum` is its domain**, in the
+field's units: strings and refs as pooled strings, integers as written,
+decimals at the scale (an enum value finer than the scale makes every read
+of the field an unknown, `gen.tla_rounding`), booleans as `TRUE`/`FALSE`.
+A value past TLC's integers (±2^31−1: a literal, a bound or an enum value,
+at the scale) refuses the module (`gen.tla_out_of_range`, error). The domains assume a value obeys its object's `required`,
 `enum`, `min`, `max` and length constraints (`machine simulate` and `rule
 test` do not enforce them on a payload).
 A field ranges over

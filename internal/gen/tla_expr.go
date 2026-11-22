@@ -160,7 +160,7 @@ const (
 	whyMacro     = "a comprehension other than all, exists, exists_one, map or filter over a list"
 	whyUint      = "unsigned subtraction, which is an error in CEL below zero"
 	whyOptional  = "a field that is not required, which a value may leave out (reading it then is an error, which blocks a guard and fails a rule)"
-	whyRounding  = "decimal arithmetic CEL's binary doubles may round (a sum, difference or product that is not of whole numbers, a sum() of doubles), or a literal finer than decimal_scale"
+	whyRounding  = "decimal arithmetic CEL's binary doubles may round (a sum, difference or product that is not of whole numbers, a sum() of doubles), or a literal or decimal enum value finer than decimal_scale"
 )
 
 // required reports whether every value of f's object has f: a required
@@ -281,6 +281,18 @@ func (t *tlaTr) literal(e ast.Expr) (string, string) {
 	return "", whyDyn
 }
 
+// unreadable says why a read of f is an unknown: it may be absent, or its
+// enum is finer than the scale. "" when it reads.
+func (m *tlaModule) unreadable(f *model.Field) string {
+	switch {
+	case !required(f):
+		return whyOptional
+	case m.offGrid(f):
+		return whyRounding
+	}
+	return ""
+}
+
 func fieldOf(o *model.Object, name string) *model.Field {
 	if o == nil {
 		return nil
@@ -332,8 +344,8 @@ func (t *tlaTr) field(o *model.Object, name string) (string, string) {
 	if t.m.g.recursive[o] {
 		return "", whyRecursive
 	}
-	if !required(model.FieldNamed(o, name)) {
-		return "", whyOptional
+	if why := t.m.unreadable(model.FieldNamed(o, name)); why != "" {
+		return "", why
 	}
 	return t.env.selfVar + "." + t.m.recField(o, name), ""
 }
@@ -387,8 +399,8 @@ func (t *tlaTr) sel(e ast.Expr) (string, string) {
 		if model.FieldNamed(t.env.event, s.FieldName()) == nil || t.m.g.recursive[t.env.event] {
 			return "", whyDyn
 		}
-		if !required(model.FieldNamed(t.env.event, s.FieldName())) {
-			return "", whyOptional
+		if why := t.m.unreadable(model.FieldNamed(t.env.event, s.FieldName())); why != "" {
+			return "", why
 		}
 		t.res.event = true
 		return t.env.eventText + "." + t.m.recField(t.env.event, s.FieldName()), ""
@@ -400,8 +412,8 @@ func (t *tlaTr) sel(e ast.Expr) (string, string) {
 	if t.m.g.recursive[o] {
 		return "", whyRecursive
 	}
-	if !required(model.FieldNamed(o, s.FieldName())) {
-		return "", whyOptional
+	if why := t.m.unreadable(model.FieldNamed(o, s.FieldName())); why != "" {
+		return "", why
 	}
 	x, why := t.value(op)
 	if why != "" {
@@ -748,7 +760,10 @@ func (t *tlaTr) recordRat(r *big.Rat, scale int) {
 	}
 	x := new(big.Rat).Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil)))
 	q := new(big.Int).Quo(x.Num(), x.Denom())
-	if q.CmpAbs(big.NewInt(1e15)) > 0 {
+	if !q.IsInt64() || !tlcRange(q.Int64()) {
+		if l := "the literal " + x.FloatString(0); !slices.Contains(t.m.outRange, l) {
+			t.m.outRange = append(t.m.outRange, l)
+		}
 		return
 	}
 	n := q.Int64()
@@ -1021,8 +1036,11 @@ func (m *tlaModule) scaleLiteral(v float64) (n int64, whole, why string) {
 	if !sr.IsInt() {
 		return 0, "", whyRounding
 	}
-	if !sr.Num().IsInt64() || sr.Num().CmpAbs(big.NewInt(1e15)) > 0 {
-		return 0, "", whyDecimal
+	if !sr.Num().IsInt64() || !tlcRange(sr.Num().Int64()) {
+		if l := "the literal " + sr.FloatString(0); !slices.Contains(m.outRange, l) {
+			m.outRange = append(m.outRange, l)
+		}
+		return 0, "", ""
 	}
 	return sr.Num().Int64(), whole, ""
 }
@@ -1043,7 +1061,7 @@ func (m *tlaModule) stringLiteral(s string) (string, bool) {
 	if len(s) > tlaMaxLiteral {
 		return "", false
 	}
-	if _, ok := m.vals.by[s]; !ok {
+	if _, ok := m.vals.by[s]; !ok && !m.g.tla().enumStrings[s] {
 		if len(m.strs) >= tlaMaxLiterals {
 			return "", false
 		}
