@@ -31,8 +31,8 @@ The generated modules come from `scripts/tla-check.sh` and the hand-written ones
 | differential | `internal/gen/testdata/tla/differential` | 2 / 1 | CEL's own results as `ASSUME`s; written by a Go test |
 | specs | `docs/specs/*.tla` (OPFS projects, TUI and page session switch) | 24 / 40 | hand-written; millions of states; `-workers auto` |
 
-A full run of `tla:check` in this container took **TBD** (baseline below). Nearly all of the time is the
-hand-written specs. The generated modules finish in seconds each, and most of that is JVM start-up.
+A full run of `tla:check` in this container took **about 17 minutes** on 4 cores (baseline below). Nearly all of
+the time is the hand-written specs. The generated modules finish in seconds each, and most of that is JVM start-up.
 
 **`tla-expect.txt` already works as an oracle without Java.** It records TLC's verdict for every check, so any
 replacement checker can be validated against it without running Java again. Recording TLC's distinct-state count for
@@ -203,4 +203,11 @@ completeness.
 
 ## Baseline
 
-The TLC run of `scripts/tla-check.sh` in this container: **TBD**.
+`scripts/tla-check.sh` with TLC 1.8.0 on 4 cores, 2026-11-22:
+
+- Result: `160 checks violated and 100 holding as listed, over 261 TLC runs` (the 261st run is the script's
+  self-test).
+- Time: 16 min 55 s wall clock, 50 min 11 s user CPU. The `specs` runs use `-workers auto`; all the others use one
+  worker.
+
+This is the time and verdict set a replacement has to match or beat.
