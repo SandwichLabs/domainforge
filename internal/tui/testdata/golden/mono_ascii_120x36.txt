@@ -9,7 +9,7 @@
 |  V Money                        ~>  VO || id               uuid             id   1     -                           - |
 |  ! OrderCancelled                   EV || customer         -> Customer      +    1     customer                    - |
 |  ! OrderDelivered                   EV || lines            OrderLine        +    1..*  orderedItem                 - |
-|  E OrderLine                    ~>   E || total            Money                 0..1  - custom                    - |
+|  E OrderLine                    ~>   E || total            Money            +    1     - custom                    - |
 |  ! OrderPlaced                      EV || status           string                0..1  orderStatus            -> FSM |
 |  ! OrderRefunded                    EV || placedAt         datetime              0..1  orderDate                   - |
 |  ! OrderShipped                     EV || + add field (n)                                                            |

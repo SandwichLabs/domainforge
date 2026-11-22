@@ -4,9 +4,9 @@
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
 │ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ i gen.rule_extension  contexts/orde…ts/order.yaml:82 (R-001)               │
+╰────────────────────────────────────────╯│ i gen.rule_extension  contexts/orde…ts/order.yaml:83 (R-001)               │
 ╭─ [2] Outputs · dry run ────────── 1/13 ╮│   rule R-001 is a CEL expression: the schemas carry it as x-domainforge-r… │
-│▸~ gen/openapi.yaml                  +8 ││ i gen.rule_extension  contexts/orde…s/order.yaml:103 (R-002)               │
+│▸~ gen/openapi.yaml                  +8 ││ i gen.rule_extension  contexts/orde…s/order.yaml:104 (R-002)               │
 │ = gen/schemas/Customer.json            ││   rule R-002 is a CEL expression: the schemas carry it as x-domainforge-r… │
 │ = gen/schemas/Money.json               ││ i gen.rule_extension  contexts/orde…ed:PaymentReceived:Paid)               │
 │ ~ gen/schemas/Order.json            +3 ││   the guard of Placed:PaymentReceived:Paid is a CEL expression: it is car… │

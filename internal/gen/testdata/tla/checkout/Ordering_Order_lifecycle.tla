@@ -5,7 +5,6 @@
 \* Unknown booleans (u_1, ...) stand for what is not translated: any value. A property that holds is
 \* trustworthy only in a module with no unknowns; witnesses and liveness in one with unknowns are optimistic.
 \* Transitions change only the state; fields keep their first value.
-\* This module has unknowns: what holds here may not hold for the model, and its witnesses are optimistic.
 ---- MODULE Ordering_Order_lifecycle ----
 \* @df machine Ordering.Order#lifecycle
 EXTENDS Integers, Sequences, FiniteSets, TLC
@@ -37,53 +36,60 @@ Abs(n) == IF n < 0 THEN -n ELSE n
 TDiv(a, b) == IF (a < 0) = (b < 0) THEN Abs(a) \div Abs(b) ELSE -(Abs(a) \div Abs(b))
 TMod(a, b) == a - b * TDiv(a, b)
 
+\* @df object Ordering.Money
+D_Ordering_Money == [amount : Ints, currency : Strings]
+\* @df object Ordering.PaymentReceived
+D_Ordering_PaymentReceived == [amount : D_Ordering_Money]
+\* @df object Ordering.Order
+D_Ordering_Order == [total : D_Ordering_Money]
+
 \* @df machine Ordering.Order#lifecycle
 States == {"draft", "placed", "paid", "shipped", "delivered", "cancelled", "refunded"}
 Terminal == {"delivered", "cancelled", "refunded"}
 Initial == {"draft"}
 ASSUME Initial /= {}
 
-VARIABLES status
-vars == status
+VARIABLES status, self
+vars == <<status, self>>
 
-TypeOK == (status \in States)
-Init == (status \in Initial)
+TypeOK == (status \in States) /\ (self \in D_Ordering_Order)
+Init == (status \in Initial) /\ (self \in D_Ordering_Order)
 
 \* @df transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed
 Draft_OrderPlaced_Placed ==
   (status = "draft") /\
-  (status' = "placed")
+  (status' = "placed") /\ UNCHANGED self
 
 \* @df transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid
 Placed_PaymentReceived_Paid ==
   (status = "placed") /\
-  (\E u_1 \in BOOLEAN : u_1) /\
-  (status' = "paid")
+  (\E ev \in D_Ordering_PaymentReceived : ((ev.amount = self.total))) /\
+  (status' = "paid") /\ UNCHANGED self
 
 \* @df transition Ordering.Order#lifecycle/Paid:OrderShipped:Shipped
 Paid_OrderShipped_Shipped ==
   (status = "paid") /\
-  (status' = "shipped")
+  (status' = "shipped") /\ UNCHANGED self
 
 \* @df transition Ordering.Order#lifecycle/Shipped:OrderDelivered:Delivered
 Shipped_OrderDelivered_Delivered ==
   (status = "shipped") /\
-  (status' = "delivered")
+  (status' = "delivered") /\ UNCHANGED self
 
 \* @df transition Ordering.Order#lifecycle/Draft:OrderCancelled:Cancelled
 Draft_OrderCancelled_Cancelled ==
   (status = "draft") /\
-  (status' = "cancelled")
+  (status' = "cancelled") /\ UNCHANGED self
 
 \* @df transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled
 Placed_OrderCancelled_Cancelled ==
   (status = "placed") /\
-  (status' = "cancelled")
+  (status' = "cancelled") /\ UNCHANGED self
 
 \* @df transition Ordering.Order#lifecycle/Paid:OrderRefunded:Refunded
 Paid_OrderRefunded_Refunded ==
   (status = "paid") /\
-  (status' = "refunded")
+  (status' = "refunded") /\ UNCHANGED self
 
 \* @df machine Ordering.Order#lifecycle
 Next ==
@@ -97,21 +103,21 @@ Next ==
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
 NoDeadEnd == (status \in Terminal) \/ (ENABLED Next)
-\* Every run ends in a terminal state: any cycle through two or more states violates it (a self loop is a stutter). (optimistic: this module has unknowns)
+\* Every run ends in a terminal state: any cycle through two or more states violates it (a self loop is a stutter).
 AlwaysTerminates == <>(status \in Terminal)
-\* @df state Ordering.Order#lifecycle/Draft: violated when reachable (optimistic: this module has unknowns)
+\* @df state Ordering.Order#lifecycle/Draft: violated when reachable
 Reachable_Draft == ~(status = "draft")
-\* @df state Ordering.Order#lifecycle/Placed: violated when reachable (optimistic: this module has unknowns)
+\* @df state Ordering.Order#lifecycle/Placed: violated when reachable
 Reachable_Placed == ~(status = "placed")
-\* @df state Ordering.Order#lifecycle/Paid: violated when reachable (optimistic: this module has unknowns)
+\* @df state Ordering.Order#lifecycle/Paid: violated when reachable
 Reachable_Paid == ~(status = "paid")
-\* @df state Ordering.Order#lifecycle/Shipped: violated when reachable (optimistic: this module has unknowns)
+\* @df state Ordering.Order#lifecycle/Shipped: violated when reachable
 Reachable_Shipped == ~(status = "shipped")
-\* @df state Ordering.Order#lifecycle/Delivered: violated when reachable (optimistic: this module has unknowns)
+\* @df state Ordering.Order#lifecycle/Delivered: violated when reachable
 Reachable_Delivered == ~(status = "delivered")
-\* @df state Ordering.Order#lifecycle/Cancelled: violated when reachable (optimistic: this module has unknowns)
+\* @df state Ordering.Order#lifecycle/Cancelled: violated when reachable
 Reachable_Cancelled == ~(status = "cancelled")
-\* @df state Ordering.Order#lifecycle/Refunded: violated when reachable (optimistic: this module has unknowns)
+\* @df state Ordering.Order#lifecycle/Refunded: violated when reachable
 Reachable_Refunded == ~(status = "refunded")
 
 ====

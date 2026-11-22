@@ -13,11 +13,11 @@
 │ = gen/schemas/OrderCanc… ││   806         required:                          │
 │ = gen/schemas/OrderDeli… ││   807           - id                             │
 │ = gen/schemas/OrderLine… ││   808           - customer                       │
-│ = gen/schemas/OrderPlac… ││ @@ -964,6 +966,8 @@  field Ordering.Order.notes  │
-│ = gen/schemas/OrderRefu… ││   966             type: string                   │
-│ = gen/schemas/OrderShip… ││   967             format: date-time              │
-│ ~ changed + new = unchan…││   968             x-schema-org: "https://schema… │
-╰──────────────────────────╯│   969 +         notes:                           │
+│ = gen/schemas/OrderPlac… ││ @@ -965,6 +967,8 @@  field Ordering.Order.notes  │
+│ = gen/schemas/OrderRefu… ││   967             type: string                   │
+│ = gen/schemas/OrderShip… ││   968             format: date-time              │
+│ ~ changed + new = unchan…││   969             x-schema-org: "https://schema… │
+╰──────────────────────────╯│   970 +         notes:                           │
 ╭─ [3] History ────────────╮│──────────────────────────────────────────────────│
 │ git is not available here││ trace  field Ordering.Order.notes  … t traces it │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯

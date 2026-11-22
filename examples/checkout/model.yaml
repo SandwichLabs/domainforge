@@ -47,7 +47,7 @@ contexts:
           - {name: id, type: uuid, identity: true}
           - {name: customer, type: ref Customer, schema: schema:customer, required: true}
           - {name: lines, type: list OrderLine, required: true, schema: schema:orderedItem}
-          - {name: total, type: Money, custom: true}
+          - {name: total, type: Money, required: true, custom: true}
           - {name: status, type: string, enum: [draft, placed, paid, shipped, delivered, cancelled, refunded], schema: schema:orderStatus}
           - {name: placedAt, type: datetime, schema: schema:orderDate}
         machines:

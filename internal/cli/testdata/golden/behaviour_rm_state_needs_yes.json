@@ -12,7 +12,7 @@
       "code": "machine.state_mismatch",
       "severity": "warning",
       "message": "Order.status holds the state of Order#lifecycle, but they differ (enum values that are not states: shipped)",
-      "location": "contexts/ordering/objects/order.yaml:29 (Order#lifecycle)",
+      "location": "contexts/ordering/objects/order.yaml:30 (Order#lifecycle)",
       "hint": "domainforge object field edit Ordering.Order.status --enum 'draft,placed,paid,delivered,cancelled,refunded'",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0"
     },
@@ -20,7 +20,7 @@
       "code": "machine.unknown_state",
       "severity": "error",
       "message": "Paid:OrderShipped:Shipped: the to state Shipped is not a state of Order#lifecycle",
-      "location": "contexts/ordering/objects/order.yaml:57 (Order#lifecycle/Paid:OrderShipped:Shipped)",
+      "location": "contexts/ordering/objects/order.yaml:58 (Order#lifecycle/Paid:OrderShipped:Shipped)",
       "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Shipped",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB"
     },
@@ -28,7 +28,7 @@
       "code": "machine.unknown_state",
       "severity": "error",
       "message": "Shipped:OrderDelivered:Delivered: the from state Shipped is not a state of Order#lifecycle",
-      "location": "contexts/ordering/objects/order.yaml:61 (Order#lifecycle/Shipped:OrderDelivered:Delivered)",
+      "location": "contexts/ordering/objects/order.yaml:62 (Order#lifecycle/Shipped:OrderDelivered:Delivered)",
       "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Shipped",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270"
     },
@@ -36,7 +36,7 @@
       "code": "machine.unreachable_state",
       "severity": "warning",
       "message": "Order#lifecycle/Delivered cannot be reached from the initial state: no chain of transitions leads to it",
-      "location": "contexts/ordering/objects/order.yaml:39 (Order#lifecycle/Delivered)",
+      "location": "contexts/ordering/objects/order.yaml:40 (Order#lifecycle/Delivered)",
       "hint": "domainforge machine transition add 'Ordering.Order#lifecycle' <From> Delivered --event <Event>",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Delivered#01M7NQ08N26DD4JS6TKTDR77R5"
     }

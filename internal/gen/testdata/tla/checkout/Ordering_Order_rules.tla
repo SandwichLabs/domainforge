@@ -38,11 +38,11 @@ TDiv(a, b) == IF (a < 0) = (b < 0) THEN Abs(a) \div Abs(b) ELSE -(Abs(a) \div Ab
 TMod(a, b) == a - b * TDiv(a, b)
 
 \* @df object Ordering.Money
-D_Ordering_Money == [currency : Strings]
+D_Ordering_Money == [amount : Ints, currency : Strings]
 \* @df object Ordering.OrderLine
 D_Ordering_OrderLine == [price : D_Ordering_Money]
 \* @df object Ordering.Order
-D_Ordering_Order == [lines : Seqs(D_Ordering_OrderLine)]
+D_Ordering_Order == [lines : Seqs(D_Ordering_OrderLine), total : D_Ordering_Money]
 
 \* @df object Ordering.Order
 Object == D_Ordering_Order
@@ -61,12 +61,12 @@ R001(o, u_1) ==
 Satisfiable_R001 == ~(\E u_1 \in BOOLEAN : R001(self, u_1))
 
 \* @df rule R-002: Every line is priced in the order's currency.
-R002(o, u_2) ==
-  u_2
+R002(o) ==
+  (\A l \in Range(o.lines) : (l.price.currency = o.total.currency))
 \* @df rule R-002: violated when some value satisfies it (optimistic: this module has unknowns)
-Satisfiable_R002 == ~(\E u_2 \in BOOLEAN : R002(self, u_2))
+Satisfiable_R002 == ~R002(self)
 
 \* @df object Ordering.Order: violated when some value satisfies every rule (optimistic: this module has unknowns)
-Satisfiable_All == ~(\E u_1 \in BOOLEAN, u_2 \in BOOLEAN : (R001(self, u_1) /\ R002(self, u_2)))
+Satisfiable_All == ~(\E u_1 \in BOOLEAN : (R001(self, u_1) /\ R002(self)))
 
 ====

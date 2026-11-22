@@ -9,7 +9,7 @@
 │  ↯ OrderCancelled     EV ││ id         uuid       id  1    —               — │
 │  ↯ OrderDelivered     EV ││ customer   → Customer ✓   1    customer        — │
 │  ● OrderLine       ⇄   E ││ lines      OrderLine  ✓   1..* orderedIt…      — │
-│  ↯ OrderPlaced        EV ││ total      Money          0..1 — custom        — │
+│  ↯ OrderPlaced        EV ││ total      Money      ✓   1    — custom        — │
 │  ↯ OrderRefunded      EV ││ status     string         0..1 orderStat…  → FSM │
 │  ↯ OrderShipped       EV ││ placedAt   datetime       0..1 orderDate       — │
 │▸ ◆ Order           ⇄  AR ││ + add field (n)                                  │

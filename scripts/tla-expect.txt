@@ -11,8 +11,8 @@
 
 
 # The checkout example (tla enabled, decimal_scale 2).
-checkout/Ordering_Order_lifecycle.cfg holds AlwaysTerminates  # optimistic, as NoDeadEnd; the machine has no cycle
-checkout/Ordering_Order_lifecycle.cfg holds NoDeadEnd  # optimistic: the PaymentReceived guard reads Order.total, not required, so it is an unknown
+checkout/Ordering_Order_lifecycle.cfg holds AlwaysTerminates  # no unknowns: trustworthy; the machine has no cycle
+checkout/Ordering_Order_lifecycle.cfg holds NoDeadEnd  # no unknowns: Order.total is required, so the PaymentReceived guard translates
 checkout/Ordering_Order_lifecycle.cfg holds TypeOK
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Cancelled
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Delivered
@@ -22,14 +22,14 @@ checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Placed
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Refunded
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Shipped
 checkout/Ordering_Order_rules.cfg holds TypeOK
-checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_All
-checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001
-checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_All  # optimistic: R-001 computes with decimals (price.amount * double(quantity), summed) where CEL's doubles may round: gen.tla_rounding, an unknown
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001  # optimistic, as above
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002  # R-002 itself translates (no unknown of its own); the module stays marked optimistic for R-001
 checkout/Ordering_PlaceOrder.cfg holds NeverStuck  # MarkPaid takes PaymentReceived, or cancels the order when it does not
 checkout/Ordering_PlaceOrder.cfg holds TypeOK
 checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_done
 checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_failed
-checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_MarkPaid  # optimistic: the guard is an unknown
+checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_MarkPaid  # no unknowns: some PaymentReceived amount equals the order's total
 checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_PlaceOrder
 
 # The hostile fixture (internal/gen/testdata/tla/hostile.yaml): made to

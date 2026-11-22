@@ -334,7 +334,7 @@ func TestFindings(t *testing.T) {
 		"gen.rule_extension rule:R-001", "gen.rule_extension rule:R-002",
 		"gen.rule_extension Placed:PaymentReceived:Paid",
 		// The tla target (generated though disabled), decimal_scale off.
-		"gen.tla_untranslated rule:R-001", "gen.tla_untranslated Placed:PaymentReceived:Paid", "gen.tla_optional_field rule:R-002",
+		"gen.tla_untranslated rule:R-001", "gen.tla_untranslated Placed:PaymentReceived:Paid",
 	}, got)
 }
 
@@ -589,8 +589,9 @@ contexts:
 }
 
 // The write and patch schemas take what a client sends: create without
-// an identity, a merge patch with null for an optional field and a partial
-// embedded object; the read schema requires the identity and status.
+// an identity, a merge patch with null for an optional field (never for a
+// required one) and a partial embedded object; the read schema requires the
+// identity and status.
 func TestOpenAPI_ReadWriteAndPatchSchemas(t *testing.T) {
 	out := generate(t, loadExample(t), nil)
 	doc := openAPIDoc(t, out)
@@ -603,18 +604,18 @@ func TestOpenAPI_ReadWriteAndPatchSchemas(t *testing.T) {
 	}
 	valid := func(s *jsonschema.Schema, payload string) error { return s.Validate(jsonDoc(t, []byte(payload))) }
 	line := `{"id": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f00", "sku": "ABC-1", "quantity": 1, "price": {"amount": "10.00", "currency": "EUR"}}`
-	create := `{"customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [` + line + `]}`
+	create := `{"customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [` + line + `], "total": {"amount": "10.00", "currency": "EUR"}}`
 	input, read, patch := compile("OrderInput"), compile("Order"), compile("OrderPatch")
 	assert.NoError(t, valid(input, create), "create needs no identity")
-	assert.Error(t, valid(input, `{"customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [], "status": "paid"}`),
+	assert.Error(t, valid(input, `{"customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [], "total": {"amount": "0.00", "currency": "EUR"}, "status": "paid"}`),
 		"in actions mode the status is not in the body")
 	assert.Error(t, valid(read, create), "a response has the identity and status")
-	assert.NoError(t, valid(read, `{"id": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f02", "status": "draft", "customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [], "_links": {}}`),
+	assert.NoError(t, valid(read, `{"id": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f02", "status": "draft", "customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01", "lines": [], "total": {"amount": "0.00", "currency": "EUR"}, "_links": {}}`),
 		"responses are open: a server may add members")
-	for _, ok := range []string{`{"placedAt": null}`, `{"total": {"amount": "5.00"}}`, `{"total": null}`, `{}`} {
+	for _, ok := range []string{`{"placedAt": null}`, `{"total": {"amount": "5.00"}}`, `{}`} {
 		assert.NoError(t, valid(patch, ok), ok)
 	}
-	for _, bad := range []string{`{"customer": null}`, `{"lines": null}`, `{"total": {"amount": 5}}`, `{"status": "paid"}`, `{"id": "x"}`} {
+	for _, bad := range []string{`{"customer": null}`, `{"lines": null}`, `{"total": null}`, `{"total": {"amount": 5}}`, `{"status": "paid"}`, `{"id": "x"}`} {
 		assert.Error(t, valid(patch, bad), bad)
 	}
 	// An event operation's body does not repeat the path's id.
@@ -659,7 +660,8 @@ func TestOpenAPI_OpenEmbeddedReadSchemasAndStringDecimals(t *testing.T) {
 		read, err := c.Compile("https://example.test/openapi.json#/components/schemas/Order")
 		require.NoError(t, err)
 		err = read.Validate(jsonDoc(t, []byte(`{"id": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f02", "status": "draft", "customer": "0b6f6a4c-5a3e-4a39-9f2b-6a1f4f6b8f01",
-			"lines": [{"sku": "A", "quantity": 1, "price": {"amount": "1.00", "currency": "EUR", "_links": {}}, "_links": {}}]}`)))
+			"lines": [{"sku": "A", "quantity": 1, "price": {"amount": "1.00", "currency": "EUR", "_links": {}}, "_links": {}}],
+			"total": {"amount": "1.00", "currency": "EUR"}}`)))
 		if strict == "true" {
 			assert.Error(t, err)
 		} else {

@@ -61,7 +61,7 @@ df object field add Ordering.Order id uuid --identity
 df object field add Ordering.Order customer "ref Customer" --required --schema schema:customer
 df object field add Ordering.Order lines "list OrderLine" --required
 df schema map Ordering.Order.lines schema:orderedItem
-df object field add Ordering.Order total Money --custom
+df object field add Ordering.Order total Money --required --custom
 df object field add Ordering.Order placedAt datetime --schema schema:orderDate
 df object field add Ordering.Order status string --enum draft,placed,paid,shipped,cancelled --schema schema:orderStatus
 df object field mv Ordering.Order.status --before placedAt

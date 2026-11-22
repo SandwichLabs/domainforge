@@ -172,7 +172,7 @@ Would write 16 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ b/contexts/ordering/objects/order.yaml
-@@ -118,44 +118,44 @@
+@@ -119,44 +119,44 @@
                quantity: 1
            total: {amount: 10, currency: EUR}
  meta: # written by DomainForge; do not edit

@@ -5,7 +5,6 @@
 \* Unknown booleans (u_1, ...) stand for what is not translated: any value. A property that holds is
 \* trustworthy only in a module with no unknowns; witnesses and liveness in one with unknowns are optimistic.
 \* Transitions change only the state; fields keep their first value.
-\* This module has unknowns: what holds here may not hold for the model, and its witnesses are optimistic.
 ---- MODULE Ordering_PlaceOrder ----
 \* @df flow Ordering.PlaceOrder
 EXTENDS Integers, Sequences, FiniteSets, TLC
@@ -37,6 +36,13 @@ Abs(n) == IF n < 0 THEN -n ELSE n
 TDiv(a, b) == IF (a < 0) = (b < 0) THEN Abs(a) \div Abs(b) ELSE -(Abs(a) \div Abs(b))
 TMod(a, b) == a - b * TDiv(a, b)
 
+\* @df object Ordering.Money
+D_Ordering_Money == [amount : Ints, currency : Strings]
+\* @df object Ordering.PaymentReceived
+D_Ordering_PaymentReceived == [amount : D_Ordering_Money]
+\* @df object Ordering.Order
+D_Ordering_Order == [total : D_Ordering_Money]
+
 \* @df flow Ordering.PlaceOrder
 Labels == {"PlaceOrder", "CapturePayment", "MarkPaid", "done", "failed", "stuck"}
 \* @df machine Ordering.Order#lifecycle
@@ -45,11 +51,11 @@ Terminal_Order_lifecycle == {"delivered", "cancelled", "refunded"}
 Initial_Order_lifecycle == {"draft"}
 ASSUME Initial_Order_lifecycle /= {}
 
-VARIABLES pc, Order_lifecycle
-vars == <<pc, Order_lifecycle>>
+VARIABLES pc, Order_lifecycle, Order
+vars == <<pc, Order_lifecycle, Order>>
 
-TypeOK == (pc \in Labels) /\ (Order_lifecycle \in States_Order_lifecycle)
-Init == (pc = "PlaceOrder") /\ (Order_lifecycle \in Initial_Order_lifecycle)
+TypeOK == (pc \in Labels) /\ (Order_lifecycle \in States_Order_lifecycle) /\ (Order \in D_Ordering_Order)
+Init == (pc = "PlaceOrder") /\ (Order_lifecycle \in Initial_Order_lifecycle) /\ (Order \in D_Ordering_Order)
 
 \* @df step Ordering.PlaceOrder/PlaceOrder: whether the machines take its event, and their moves
 Take_Order_OrderPlaced_lifecycle ==
@@ -60,19 +66,19 @@ Fire_Order_OrderPlaced_lifecycle ==
 Step_PlaceOrder ==
   (pc = "PlaceOrder") /\
   (
-    (Fire_Order_OrderPlaced_lifecycle /\ (pc' = "CapturePayment")) \/
+    (Fire_Order_OrderPlaced_lifecycle /\ (pc' = "CapturePayment") /\ UNCHANGED Order) \/
     ((~(Take_Order_OrderPlaced_lifecycle)) /\ (
-      ((pc' = "failed") /\ UNCHANGED Order_lifecycle))))
+      ((pc' = "failed") /\ UNCHANGED <<Order_lifecycle, Order>>))))
 
 \* @df step Ordering.PlaceOrder/CapturePayment
 Step_CapturePayment ==
-  (pc = "CapturePayment") /\ (pc' = "MarkPaid") /\ UNCHANGED Order_lifecycle
+  (pc = "CapturePayment") /\ (pc' = "MarkPaid") /\ UNCHANGED <<Order_lifecycle, Order>>
 
 \* @df step Ordering.PlaceOrder/MarkPaid: whether the machines take its event, and their moves
-Take_Order_PaymentReceived_lifecycle(u_1, u_2) ==
-  ((Order_lifecycle = "placed") /\ u_1 /\ (~u_2))
-Fire_Order_PaymentReceived_lifecycle(u_1, u_2) ==
-  ((Order_lifecycle = "placed") /\ u_1 /\ (~u_2) /\ (Order_lifecycle' = "paid"))
+Take_Order_PaymentReceived_lifecycle(ev_2) ==
+  ((Order_lifecycle = "placed") /\ ((ev_2.amount = Order.total)))
+Fire_Order_PaymentReceived_lifecycle(ev_2) ==
+  ((Order_lifecycle = "placed") /\ ((ev_2.amount = Order.total)) /\ (Order_lifecycle' = "paid"))
 Take_Order_OrderCancelled_lifecycle ==
   ((Order_lifecycle = "draft")) \/
   ((Order_lifecycle = "placed"))
@@ -82,10 +88,10 @@ Fire_Order_OrderCancelled_lifecycle ==
 \* @df step Ordering.PlaceOrder/MarkPaid
 Step_MarkPaid ==
   (pc = "MarkPaid") /\
-  (\E u_1_2 \in BOOLEAN, u_2_2 \in BOOLEAN :
-    (Fire_Order_PaymentReceived_lifecycle(u_1_2, u_2_2) /\ (pc' = "done")) \/
-    ((~(Take_Order_PaymentReceived_lifecycle(u_1_2, u_2_2))) /\ (
-      ((IF Take_Order_OrderCancelled_lifecycle THEN Fire_Order_OrderCancelled_lifecycle ELSE UNCHANGED Order_lifecycle) /\ (pc' = "failed")))))
+  (\E ev_2_2 \in D_Ordering_PaymentReceived :
+    (Fire_Order_PaymentReceived_lifecycle(ev_2_2) /\ (pc' = "done") /\ UNCHANGED Order) \/
+    ((~(Take_Order_PaymentReceived_lifecycle(ev_2_2))) /\ (
+      ((IF Take_Order_OrderCancelled_lifecycle THEN Fire_Order_OrderCancelled_lifecycle ELSE UNCHANGED Order_lifecycle) /\ (pc' = "failed") /\ UNCHANGED Order))))
 
 \* @df flow Ordering.PlaceOrder
 Next ==
@@ -97,13 +103,13 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 NeverStuck == pc /= "stuck"
 \* Not checked by default: add INVARIANT DoneMeansTerminal to the .cfg when the flow should finish its objects.
 DoneMeansTerminal == (pc = "done") => ((Order_lifecycle \in Terminal_Order_lifecycle))
-\* @df step Ordering.PlaceOrder/PlaceOrder: violated when a machine takes the step's event (optimistic: this module has unknowns)
+\* @df step Ordering.PlaceOrder/PlaceOrder: violated when a machine takes the step's event
 StepDelivers_PlaceOrder == ~(pc = "CapturePayment")
-\* @df step Ordering.PlaceOrder/MarkPaid: violated when a machine takes the step's event (optimistic: this module has unknowns)
+\* @df step Ordering.PlaceOrder/MarkPaid: violated when a machine takes the step's event
 StepDelivers_MarkPaid == ~(pc = "done")
-\* @df flow Ordering.PlaceOrder: violated when the flow can end done (optimistic: this module has unknowns)
+\* @df flow Ordering.PlaceOrder: violated when the flow can end done
 Reachable_done == ~(pc = "done")
-\* @df flow Ordering.PlaceOrder: violated when the flow can end failed (optimistic: this module has unknowns)
+\* @df flow Ordering.PlaceOrder: violated when the flow can end failed
 Reachable_failed == ~(pc = "failed")
 
 ====

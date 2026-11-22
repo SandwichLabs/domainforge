@@ -7,9 +7,9 @@
 │────────────────────────────────────────────────────────────────────│
 │ Where R-001 appears in the generated files · enter opens one in G… │
 │ gen/openapi.yaml  openapi                                          │
-│   810-815   x-domainforge-rules entry  - id: R-001                 │
+│   811-816   x-domainforge-rules entry  - id: R-001                 │
 │ gen/schemas/Order.json  jsonschema                                 │
-│ ▸ 57-65     x-domainforge-rules entry  {                           │
+│ ▸ 58-66     x-domainforge-rules entry  {                           │
 │                                                                    │
 │                                                                    │
 │                                                                    │

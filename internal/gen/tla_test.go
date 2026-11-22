@@ -401,11 +401,10 @@ func TestTLA_CheckoutGolden(t *testing.T) {
 			codes = append(codes, f.Code+" "+f.Location)
 		}
 	}
-	// Order.total is not required: every read of it is an unknown.
+	// Order.total is required, so the guard and R-002 translate; R-001
+	// computes with decimals, which CEL's doubles may round.
 	assert.Equal(t, []string{
-		"gen.tla_optional_field contexts/ordering/objects/order.yaml:52 (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid)",
-		"gen.tla_optional_field contexts/ordering/objects/order.yaml:80 (R-001)",
-		"gen.tla_optional_field contexts/ordering/objects/order.yaml:101 (R-002)",
+		"gen.tla_rounding contexts/ordering/objects/order.yaml:81 (R-001)",
 	}, codes)
 }
 
@@ -459,7 +458,7 @@ func TestTLA_Checkout(t *testing.T) {
 		}
 	}
 	guard := strings.Split(string(byPath[mach].Data), "\n")
-	assert.Contains(t, guard, `  (\E u_1 \in BOOLEAN : u_1) /\`, "total is not required: the guard is an unknown")
+	assert.Contains(t, guard, `  (\E ev \in D_Ordering_PaymentReceived : ((ev.amount = self.total))) /\`, "total is required: the guard translates")
 }
 
 // Total: a model with errors still generates, every line traced.

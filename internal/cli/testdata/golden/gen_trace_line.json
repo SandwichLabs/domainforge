@@ -12,7 +12,7 @@
         "label": "machine Ordering.Order#lifecycle",
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0",
         "file": "contexts/ordering/objects/order.yaml",
-        "line": 29
+        "line": 30
       },
       {
         "kind": "object",
