@@ -52,7 +52,7 @@ requirements:
   - id: REQ-010
     title: Browser playground
     status: done
-    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap). It has the Projects, Domain, Schema, Flows, Generate and Log workspaces; Rules is a disabled tab until REQ-036 (REQ-033).
+    body: The browser playground runs the same Cobra tree and core as WebAssembly in a Web Worker, with OPFS for project files and the schema API of domainforge serve (local for now, hosted later by a host swap). It has the Projects, Domain, Schema, Flows, Rules, Generate and Log workspaces (REQ-033).
   - id: REQ-011
     title: apply never deletes
     status: done
@@ -201,7 +201,7 @@ requirements:
     body: 'W6: the problems list''s quick fixes in the playground (the TUI''s quickFixFor and ruleQuickFix: . on a row, each row''s fix hint, palette entries with CLI forms; one write through the gate, or the form, guard editor or command-bar line that fixes it; the element found by identity when . is pressed), Fields'' . (toggle custom), and a side-by-side view of Generate''s diffs (s, old left and new right, from 1100 px, kept per viewer).'
   - id: REQ-033
     title: Browser Projects, Flows and Rules workspaces
-    status: accepted
+    status: done
     body: 'The playground''s disabled Projects, Flows and Rules tabs become workspaces that mirror the TUI''s, on the shared session and the same core operations as Domain, Schema and Generate. Delivered in three slices: REQ-034 (Projects over the browser''s OPFS projects: list, open, duplicate, rename, delete, export), REQ-035 (Flows with the machine diagram, swimlanes and the simulator) and REQ-036 (Rules with the rule editor, cases and test runs).'
     acceptance:
       - 'Each workspace runs only core operations through the worker, and every edit is one CLI command on the Last: line, replayed natively to the same export.'
@@ -224,5 +224,9 @@ requirements:
       - The busy, identity (failures by step and when text) and windowing rules, the read-only tab and the simulator's in-flight keys are covered by the browser tests.
   - id: REQ-036
     title: Browser Rules workspace
-    status: accepted
-    body: 'The playground''s Rules tab becomes the TUI''s Rules workspace: each object''s field constraints, rules and guards, the rule editor with the live check, cases, test runs (rule report) and scaffolded cases, on the shared session; every edit one core op through the write gate.'
+    status: done
+    body: 'W9: the playground''s Rules tab (g r) is the TUI''s Rules workspace on the shared frame and registry: [1] each context then each object with rules, [2] the set''s field constraints (read-only), rules and guards in rule list''s order led by the enforcement glyph, [3] validate''s rule.* and model.unknown_payload_key problems (moving its cursor selects the problem''s rule); Expression, Tests, Output (gen locate) and Links. Rules and cases through one shared rule editor (web/rules-edit.js), guards through the shared lifecycle guard form; rule add, rule edit, rule case add|edit|rm, rm --kind rule, rule link|unlink, each one core op through the write gate; rule report, rule scaffold and gen locate are latest-wins reads; the problems list and its quick fixes jump into Rules for a rule''s findings.'
+    acceptance:
+      - 'Every edit is one core op through the write gate, undoable, its Last: line replayed natively to the same export.'
+      - Test runs and proposals are stored per rule with the snapshot's stamp and shown only while current; accepting a proposal is one rule case add --case … write, all or none.
+      - A case named by its number is removed or edited only while the project is as shown (page.changed_since_shown); case names are never all digits; the busy, identity and windowing rules, the read-only tab and the keys that wait for a read are covered by the browser tests.

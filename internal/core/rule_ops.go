@@ -416,7 +416,7 @@ func RuleCaseAdd() Op[RuleCaseAddIn, EditOut] {
 			next:
 				for _, t := range adds {
 					for i, have := range el.rule.Tests {
-						if (t.Name != "" && have.Name == t.Name) || (t.Name == "" && have.Name == "" && sameJSONValue(have.Payload, t.Payload)) {
+						if (t.Name != "" && (have.Name == t.Name || strings.TrimSpace(have.Name) == t.Name)) || (t.Name == "" && have.Name == "" && sameJSONValue(have.Payload, t.Payload)) {
 							if in.IfNotExists {
 								continue next
 							}
@@ -598,20 +598,54 @@ func ruleTestResults(ctx context.Context, el element, in RuleTestIn, e *model.Ch
 		"domainforge rule test "+quote(in.Rule)+" --payload '{…}'")
 }
 
-// findCase finds a rule's case by name, or by its number (1-based, all
-// digits). A name that is a number (refused since, but possible in a file
-// written by hand) is matched first, as a name.
+// findCase finds a rule's case: one named ref exactly; else one named ref
+// trimmed; else one whose name, trimmed, is ref trimmed; only when no
+// name matches either way, the case at ref's number (1-based, all digits).
+// So a name with space around it (written by hand: the commands trim) is
+// the case named, never its sibling, and a name that is a number (refused
+// since, but possible in a file written by hand) is matched first, as a
+// name (the TUI's failureIndex rule for flow failures).
 func findCase(el element, ref string) (int, error) {
-	ref = strings.TrimSpace(ref)
-	for i, t := range el.rule.Tests {
-		if t.Name != "" && t.Name == ref {
-			return i, nil
-		}
-	}
-	if n, err := strconv.Atoi(ref); err == nil && model.CaseNameIsNumber(ref) && n >= 1 && n <= len(el.rule.Tests) {
-		return n - 1, nil
+	if i := caseIndex(el.rule.Tests, ref); i >= 0 {
+		return i, nil
 	}
 	return 0, notFound(fmt.Sprintf("case %s of %s", quote(ref), el.label()), "domainforge rule show "+el.rule.ID)
+}
+
+// caseIndex is findCase's lookup: the case ref names, or -1.
+func caseIndex(ts []*model.RuleTest, ref string) int {
+	if i := slices.IndexFunc(ts, func(t *model.RuleTest) bool { return t.Name != "" && t.Name == ref }); i >= 0 {
+		return i
+	}
+	t := strings.TrimSpace(ref)
+	if t == "" {
+		return -1
+	}
+	if i := slices.IndexFunc(ts, func(c *model.RuleTest) bool { return c.Name == t }); i >= 0 {
+		return i
+	}
+	if i := slices.IndexFunc(ts, func(c *model.RuleTest) bool { return c.Name != "" && strings.TrimSpace(c.Name) == t }); i >= 0 {
+		return i
+	}
+	if n, err := strconv.Atoi(t); err == nil && model.CaseNameIsNumber(t) && n >= 1 && n <= len(ts) {
+		return n - 1
+	}
+	return -1
+}
+
+// caseNamed is the case other than skip whose name is name, or whose name
+// with the white space around it trimmed is (a name that findCase would
+// confuse with it); -1 when none. name is trimmed already (caseName).
+func caseNamed(ts []*model.RuleTest, name string, skip int) int {
+	if name == "" {
+		return -1
+	}
+	for i, t := range ts {
+		if i != skip && t.Name != "" && (t.Name == name || strings.TrimSpace(t.Name) == name) {
+			return i
+		}
+	}
+	return -1
 }
 
 // RuleCaseRmIn removes a case.
@@ -694,19 +728,7 @@ func RuleCaseEdit() Op[RuleCaseEditIn, EditOut] {
 				if el, err = findRule(p, in.Rule); err != nil {
 					return err
 				}
-				i, err := findCase(el, in.Case)
-				if err != nil {
-					return err
-				}
-				t := el.rule.Tests[i]
-				if in.Payload != nil {
-					t.Payload = payloadOrEmpty(payload)
-				}
-				if in.Expect != nil {
-					t.Expect = *in.Expect
-				}
-				setPtr(&t.Name, in.Name)
-				return nil
+				return editCase(el, in, payload)
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
@@ -714,6 +736,29 @@ func RuleCaseEdit() Op[RuleCaseEditIn, EditOut] {
 			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge rule test " + el.rule.ID}), nil
 		},
 	}
+}
+
+// editCase changes the case in names: a name another case of the rule has
+// (or has once trimmed) is refused, as rule case add refuses it.
+func editCase(el element, in RuleCaseEditIn, payload map[string]any) error {
+	i, err := findCase(el, in.Case)
+	if err != nil {
+		return err
+	}
+	if in.Name != nil {
+		if j := caseNamed(el.rule.Tests, *in.Name, i); j >= 0 {
+			return exists(fmt.Sprintf("a case named %s in %s (case %d)", quote(*in.Name), el.label(), j+1), "give it another name, or remove that case first: domainforge rule show "+el.rule.ID)
+		}
+	}
+	t := el.rule.Tests[i]
+	if in.Payload != nil {
+		t.Payload = payloadOrEmpty(payload)
+	}
+	if in.Expect != nil {
+		t.Expect = *in.Expect
+	}
+	setPtr(&t.Name, in.Name)
+	return nil
 }
 
 // RuleLinkIn names a rule and a requirement.

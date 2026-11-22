@@ -160,27 +160,48 @@ function take(name) {
 }
 
 // wait queues a request for the lock: the tab turns writable when the other
-// tab lets go, unless that tab removed the project.
+// tab lets go, unless the directory is no finished project by then (the
+// other tab removed it, a rename marked it as the old copy and its tab
+// closed before the remove, an import marker, no domainforge.yaml): kind,
+// looked at under the granted lock, decides, never mere existence; such a
+// directory is never opened writable.
 function wait(name) {
   const ac = new AbortController();
   navigator.locks.request(LOCK(name), { signal: ac.signal }, async (lock) => {
     if (!lock || state.project !== name || state.writable) return undefined;
-    const exists = await self.dfProjects.exists(name);
+    // A directory that cannot be read counts as no finished project:
+    // never left silently read-only, never opened writable.
+    let kind;
+    let unreadable = "";
+    try {
+      kind = await self.dfProjects.kind(name);
+    } catch (e) {
+      kind = "incomplete";
+      unreadable = String((e && e.message) || e);
+    }
     // The tab may have switched project while we looked.
     if (state.project !== name || state.writable) return undefined;
-    if (!exists) {
+    if (kind !== "complete") {
       // A rename announces itself before it removes the old directory;
       // its message may still be on its way. The project closes after,
       // in the same turn as the notice, so the page sees both at once.
-      if (!renamed.has(name)) await new Promise((r) => setTimeout(r, 100));
+      if (kind === "none" && !renamed.has(name)) await new Promise((r) => setTimeout(r, 100));
+      if (state.project !== name || state.writable) return undefined;
+      // A record is used once, and only while its target is a project; a
+      // marked old directory names its target in the marker (a rename
+      // whose tab closed before the remove).
+      let to = renamed.get(name) || (kind === "importing" ? await markedTarget(name).catch(() => "") : "");
+      renamed.delete(name);
+      if (to && (await self.dfProjects.kind(to).catch(() => "")) !== "complete") to = "";
       if (state.project !== name || state.writable) return undefined;
       state.waiting = null;
       close();
-      // A record is used once, and only while its target is a project.
-      let to = renamed.get(name);
-      renamed.delete(name);
-      if (to && (await self.dfProjects.kind(to)) !== "complete") to = "";
-      postMessage(status({ removed: name, notice: "project " + name + (to ? " was renamed to " + to + " in another tab" : " was removed in another tab") }));
+      const what = to ? " was renamed to " + to + " in another tab"
+        : kind === "none" ? " was removed in another tab"
+          : kind === "importing" ? " was removed in another tab (its directory is marked as an unfinished import, duplicate or rename)"
+            : unreadable ? " could not be read (" + unreadable.slice(0, 200) + "): it was closed; Projects lists it"
+              : " is no finished project any more (no domainforge.yaml): Projects lists it as incomplete";
+      postMessage(status({ removed: name, notice: "project " + name + what }));
       return undefined; // lets go of the lock at once
     }
     await sweep(name);
@@ -195,6 +216,14 @@ function wait(name) {
   return ac;
 }
 
+// markedTarget is the new name a rename's marker on its old directory
+// records ("renamed to NAME"), or "".
+async function markedTarget(name) {
+  const b = await self.dfProjects.read(name, self.dfProjects.marker);
+  const m = b && b.length <= 256 ? /^renamed to ([a-z0-9][a-z0-9._-]{0,63})\n?$/.exec(new TextDecoder().decode(b)) : null;
+  return m && m[1] !== name ? m[1] : "";
+}
+
 function close() {
   if (state.release) state.release();
   if (state.waiting) state.waiting.abort();
@@ -206,9 +235,24 @@ async function open(name) {
   if (!self.dfProjects.valid(name)) throw new Error("not a project name: " + name);
   if (!(await self.dfProjects.exists(name))) throw new Error("no project " + name + " in this browser");
   if (state.project === name) return status();
-  close();
   const release = await take(name);
-  adopt(name, release);
+  // Looked at again under the lock, before the open project closes: a tab
+  // that marked the directory (a rename's old copy, an import) and closed
+  // between the handler's kind check and take leaves no finished project,
+  // never one to open writable; the refused open leaves the open project
+  // as it was.
+  let adopted = false;
+  try {
+    if (release) {
+      const kind = await self.dfProjects.kind(name);
+      if (kind !== "complete") throw new Error(kind === "none" ? "no project " + name + " in this browser" : "project " + name + " is no finished project (" + kind + "): Projects lists it");
+    }
+    adopt(name, release);
+    adopted = true;
+  } finally {
+    // Any throw before the project is adopted lets go of its lock.
+    if (!adopted && release) release();
+  }
   announce({ names: [name] }, false);
   if (release) await sweep(name);
   return status();
@@ -340,6 +384,7 @@ const handlers = {
       inproc: !!msg.inproc,
       stamp: !!msg.stamp,
       guard: msg.guard, // as sent: the bridge refuses one that is not a stamp, never drops it
+      guardShown: !!msg.guardShown, // the guard is the stamp of what the page showed (page.changed_since_shown)
     }), dead]);
     if (res.wrote && state.channel && state.project === project) state.channel.postMessage({ wrote: true });
     // init made a project the other tabs' lists can show now.

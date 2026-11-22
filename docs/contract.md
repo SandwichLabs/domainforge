@@ -445,7 +445,7 @@ error}` and the page offers a reload.
 
 | type | request | reply |
 |---|---|---|
-| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?`; `stamp?`; `guard?`; `expect?` | `{argv, line, exit, stdout, stderr, wrote, inproc?, stamp?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files, `stamp` (with `stamp: true`) the fingerprint of the project's files as the command loaded them |
+| `run` | `argv: [..]` or `line: "..."` (split by `cliform.Split`, one leading `domainforge` dropped); `files?: {path: content}`; `stdin?`; `inproc?`; `stamp?`; `guard?`; `guardShown?`; `expect?` | `{argv, line, exit, stdout, stderr, wrote, inproc?, stamp?}`: `line` is the command as the CLI prints it (`cliform.Line`), `wrote` whether it changed the project's files, `stamp` (with `stamp: true`) the fingerprint of the project's files as the command loaded them |
 | `cancel` | `target`: a run's id | `{ok, cancelled}` at once |
 | `exprLex` | `text`, `cursor` (UTF-16 units) | `{ok, roles, in_string, token_start, token}` at once (`internal/exprlex`, the TUI's lexer): `roles` has one digit per UTF-16 unit (0 plain, 1 identifier, 2 function, 3 operator, 4 string, 5 number); `in_string` and `token_start`/`token` (the field path before the cursor) are for completion; text over `core.MaxCheckExpr` units is `{ok, error: "too_large"}` |
 | `diagram` | `machine` (a machine as `export` has it, JSON) | `{ok, layout}` at once (`internal/diagram`, the TUI's layout, no focus): `layout` is JSON `{rows, roles, boxes: [{name, x, y, w, h}], edges: [{key, row, x, cells}], other: [{key, kind}], width, height, heavy}`; a row is one code point per cell (a wide rune's tail is U+0000), its roles one digit per cell (`internal/diagram`'s roles), `heavy` the light-to-heavy glyph pairs the focus is drawn with; JSON over 1 MiB (checked on the length first), over 300 states or 1 000 transitions or a canvas over 4 Mi cells is `{ok, error: "too_large"}`, anything else that is no machine `{ok, error}` |
@@ -508,7 +508,12 @@ envelope with `--json`. The fingerprint is taken in the same run as the
 write (the worker runs one request at a time), so nothing of this tab's
 can slip between the check and the write. A `guard` that is not a stamp
 (not a string, empty, over 128 characters) is refused with the bridge's
-usage error (exit 2, `guard is not a stamp`), never dropped.
+usage error (exit 2, `guard is not a stamp`), never dropped. With `guardShown: true` the
+guard is the stamp of what the page showed rather than of a dry run (the
+snapshot's, taken with its `export`: Rules' removal or edit of a case named
+by its number), and the refusal is `page.changed_since_shown` (exit 5, `the
+project changed since this was shown; nothing was written: look again, then
+retry`), the TUI's `tui.changed_since_shown`.
 
 `export` zips the open project (`internal/bundle`): `domainforge.yaml`, the
 glossary, the requirements, everything under `contexts/` and `gen/`, and

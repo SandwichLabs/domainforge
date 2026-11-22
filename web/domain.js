@@ -103,7 +103,7 @@ export function createDomain(ctx, P) {
   const { syncField, fieldsTable, editField, toggleRequired, toggleCustom, moveField } = FL;
   const { lcRows, lcRowNow, syncLc, lcTarget, lifecycle, lcNew, lcMark, lcGuard, lcRename, lcRemove, lcActions } = LT;
   const { newItem, editItem, renameItem, deleteItem, moveObject, linkReq, findSchema, newObjectFrom } = FM;
-  const { problemList, locate, jumpTo, openProblems, fixOf, fixEntries } = PR;
+  const { problemList, locate, jumpTo, openProblems, fixOf, fixEntries, quickFix } = PR;
 
   // The workspace frame (workspace.js): toast, toolbar, keys, busy rule,
   // help and palette; Domain's own parts are the hooks.
@@ -1097,6 +1097,21 @@ export function createDomain(ctx, P) {
     jumpObject(c, o) {
       jumpTo({ p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name } });
     },
+    // openObject shows an object's Overview (Rules' o on a rule: Domain
+    // has no Rules tab here).
+    openObject(c, o) {
+      jumpTo({ p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name } });
+      S.tab.object = 0;
+      render();
+    },
+    // openField shows an object's field in the Fields tab (Rules' o on a
+    // field's constraints).
+    openField(c, o, f) {
+      jumpTo({ p: "objects", ctx: { id: frag(c.meta), name: c.name }, sel: { id: frag(o.meta), name: o.name }, field: { id: frag(f.meta), name: f.name } });
+    },
+    // quickFix applies a problem's fix (Rules' . on [3]): the problems
+    // list's, from whichever workspace is shown.
+    quickFix: (p) => quickFix(p),
     key,
     ignore,
     // locate for the exit test: where a problem would jump, as a ref.

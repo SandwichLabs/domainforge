@@ -72,7 +72,11 @@ type Request struct {
 	InProc   bool
 	Stamp    bool   // reply with the files' fingerprint
 	Guard    string // the fingerprint the files must still have ("": none)
-	ID       int    // the worker's request id, for cancel
+	// GuardShown: the guard is the stamp of what the page showed (a case
+	// named by its number), not of a dry run: its refusal says so
+	// (CodeChangedSinceShown).
+	GuardShown bool
+	ID         int // the worker's request id, for cancel
 	// Others are project directories the command may open besides the
 	// open project, each writable or read-only (the worker's duplicate:
 	// the source read-only, the copy writable). Only the worker's own
@@ -180,6 +184,7 @@ func Parse(argv []Value) (r Request, err error) {
 		}
 		r.Guard = g.String()
 	}
+	r.GuardShown = o.Get("guardShown").Truthy()
 	if id := o.Get("id"); id.Type() == TypeNumber {
 		r.ID = id.Int()
 	}
@@ -411,6 +416,11 @@ func (b *Bridge) openFiles(req Request, st *runState, locked error, dir string) 
 	return f, nil
 }
 
+// CodeChangedSinceShown refuses a guarded run whose guard is the stamp of
+// what the page showed (GuardShown) when the files changed since: the
+// TUI's tui.changed_since_shown.
+const CodeChangedSinceShown = "page.changed_since_shown"
+
 // stampFiles takes the stamp of the command's first load of the project
 // and checks the guard against it (the worker runs one request at a time,
 // so nothing of this tab's writes in between).
@@ -421,6 +431,10 @@ func stampFiles(f *store.Browser, req Request, stamp *string) error {
 	var err error
 	if *stamp, err = bundle.Fingerprint(f); err != nil {
 		return fmt.Errorf("fingerprint the project: %w", err)
+	}
+	if req.Guard != "" && *stamp != req.Guard && req.GuardShown {
+		return contract.Fail(contract.ExitConflict, CodeChangedSinceShown,
+			"the project changed since this was shown; nothing was written: look again, then retry", "")
 	}
 	if req.Guard != "" && *stamp != req.Guard {
 		return contract.Fail(contract.ExitConflict, core.CodeGenChangedSince,

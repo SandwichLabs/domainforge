@@ -380,8 +380,22 @@ self.dfProjects = {
     await dirAt("/projects/" + name, true);
   },
 
+  // remove removes a project's directory, recursively. The import marker
+  // goes in first (unless one is there: a rename's "renamed to N" keeps
+  // its target), so a remove cut short (the tab closed, an error part way)
+  // leaves a directory that reads as unfinished, never as a project with
+  // files missing.
   async remove(name) {
     const root = await dirAt("/projects", false);
+    const d = await root.getDirectoryHandle(name);
+    let marked = true;
+    try {
+      await d.getFileHandle(MARKER);
+    } catch (e) {
+      if (!e || e.name !== "NotFoundError") throw e;
+      marked = false;
+    }
+    if (!marked) await self.dfOPFS.write("/projects/" + name, MARKER, new TextEncoder().encode("removing\n"));
     await root.removeEntry(name, { recursive: true });
   },
 

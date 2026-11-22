@@ -4,7 +4,7 @@
 // the TUI's quickFixFor (fixOf, quickFix; the palette's fixEntries). It
 // works on Domain's state: D is Domain's host (domain.js), called late
 // (via); ctx is Domain's ctx from app.js (switchTo, genFindings, openLint,
-// prefillLine, lineOf, swallow, runLine, notice).
+// rulesProblem, flowsProblem, swallow, runLine, notice).
 import { h, put, oneLine, cell, $ } from "./dom.js";
 import { panel, problemText } from "./forms.js";
 import { IGNORED, frag, uriFrag, cmd, cliOf, done } from "./session.js";
@@ -154,6 +154,14 @@ export function problemsOf(D) {
           close();
           return ctx.openLint(p);
         }
+        // An object rule's finding: Rules, on the rule (its Tests for a
+        // failing case).
+        if (ctx.rulesProblem && ctx.rulesProblem.peek(p)) {
+          close();
+          const b = behaviourOf(p);
+          if (!ctx.rulesProblem(p, "", b && b.rule)) P.toast("The rule of this problem is gone, or a copy shares its identity (meta.duplicate_id): nothing was opened");
+          return null;
+        }
         // A machine, state, transition, flow or step: Flows, on its row.
         if (ctx.flowsProblem && ctx.flowsProblem.peek(p)) {
           close();
@@ -261,10 +269,11 @@ export function problemsOf(D) {
   // fixOf is what . does for a problem now, from the snapshot of the
   // moment (the problem's element found by identity): kind "write" (one
   // op: argv), "form" (jump and open a form: open), "guard" (the
-  // Lifecycle guard editor), "bar" (a command put in the command bar, not
-  // run: there is no Rules workspace here), "gone" (its element is gone or
-  // cannot be told from a copy), or "hint" (no fix: the problem's own
-  // hint). hint is the row's text, cli the palette's.
+  // Lifecycle guard editor), "rules" (the Rules workspace on the rule: its
+  // editor for a type error, its Tests with a run for a failing case),
+  // "gone" (its element is gone or cannot be told from a copy), or "hint"
+  // (no fix: the problem's own hint). hint is the row's text, cli the
+  // palette's.
   function fixOf(p) {
     const none = { kind: "hint", hint: p.hint || "", cli: "" };
     if (!FIXABLE.has(p.code)) return none;
@@ -279,17 +288,8 @@ export function problemsOf(D) {
         return { kind: "guard", b: x, hint: "press . to edit the guard (Lifecycle tab)", cli: cliOf(["machine", "transition", "edit", ref, "--guard", "EXPR"]) };
       }
       const id = b.rule.r.id;
-      // Trailing newlines (a YAML block scalar's) are not the expression's.
-      const expr = (b.rule.r.expression || "").replace(/[\r\n]+$/, "");
-      let text;
-      let empty = false;
-      if (p.code === QF.typeError) {
-        // A multi-line expression does not fit the one-line bar: the flag
-        // is left for the user to fill.
-        empty = /[\r\n]/.test(expr);
-        text = empty ? ctx.lineOf(["rule", "edit", id]) + " --expression " : ctx.lineOf(["rule", "edit", id, "--expression", expr]);
-      } else text = ctx.lineOf(["rule", "report", "--rule", id]);
-      return { kind: "bar", text, empty, hint: "press . to put domainforge " + text + " in the command bar (no Rules workspace here)", cli: "domainforge " + text };
+      if (p.code === QF.typeError) return { kind: "rules", rule: b.rule, mode: "edit", hint: "press . to edit " + id + " in Rules (the live check)", cli: cliOf(["rule", "edit", id, "--expression", "EXPR"]) };
+      return { kind: "rules", rule: b.rule, mode: "test", hint: "press . to run " + id + "'s tests in Rules (its Tests tab)", cli: cliOf(["rule", "report", "--rule", id]) };
     }
     // locate falls back to the location's name when no element has the
     // fragment (Generate's jumps want that); a fix never does: an element
@@ -345,7 +345,8 @@ export function problemsOf(D) {
     const at = fx.at ? [fx.at.p, fx.at.sel.id, fx.at.sel.name, fx.at.field ? [fx.at.field.id, fx.at.field.name] : null] : null;
     const b = fx.b ? [frag(fx.b.tr.meta), fx.b.c.name, fx.b.o.name, fx.b.m.name, trKey(fx.b.tr)] : null;
     const t = fx.t ? [fx.t.kind, fx.t.id, fx.t.name] : null;
-    return JSON.stringify([fx.kind, fx.argv || null, fx.text || "", fx.cli || "", at, b, t]);
+    const r = fx.rule ? [frag(fx.rule.r.meta), fx.rule.c.name, fx.rule.o.name, fx.rule.r.id, fx.mode] : null;
+    return JSON.stringify([fx.kind, fx.argv || null, fx.text || "", fx.cli || "", at, b, t, r]);
   }
 
   // quickFix applies a problem's fix. shown is the fix its row (or palette
@@ -361,10 +362,17 @@ export function problemsOf(D) {
     if (fx.kind === "gone") return say("The element of this problem is gone (removed or changed since the list was shown), or a copy shares its identity: nothing was changed");
     if (shown !== null && fixSig(fx) !== shown) return say("The fix changed since it was shown (the project changed): nothing was changed — press ! to see it again");
     if (fx.kind === "hint") return say(fx.hint ? "No quick fix here; on the command line: " + oneLine(fx.hint, 300) : "No quick fix for this problem");
-    if (fx.kind === "bar") {
+    // A rule's: Rules on the rule. Its tests are a read (they run
+    // read-only too); its editor writes, so it is refused up front like
+    // the keys that open it.
+    if (fx.kind === "rules") {
+      if (fx.mode === "edit") {
+        const why = blocked();
+        if (why) return say(why);
+      }
       close();
-      ctx.prefillLine(fx.text);
-      return say("No Rules workspace in the browser: the command bar holds domainforge " + oneLine(fx.text, 300) + (fx.empty ? " (fill in the expression, then enter runs it)" : " (enter runs it)"));
+      if (!ctx.rulesProblem(p, fx.mode, fx.rule)) return say("The rule of this problem is gone, or a copy shares its identity (meta.duplicate_id): nothing was changed");
+      return null;
     }
     // The rest write, or open what writes: refused up front while read-only
     // or busy, as the keys that open them are.
@@ -409,7 +417,7 @@ export function problemsOf(D) {
       const fx = fixOf(p);
       if (fx.kind === "hint" || fx.kind === "gone") continue;
       const sig = fixSig(fx);
-      out.push({ group: "Quick fixes", text: "Quick fix: " + oneLine(p.message, 160), key: ".", cli: fx.cli, off: fx.kind === "bar" ? "" : why, run: () => quickFix(p, () => {}, sig) });
+      out.push({ group: "Quick fixes", text: "Quick fix: " + oneLine(p.message, 160), key: ".", cli: fx.cli, off: fx.kind === "rules" && fx.mode === "test" ? "" : why, run: () => quickFix(p, () => {}, sig) });
       if (out.length === 50) break;
     }
     return out;
