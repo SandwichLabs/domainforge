@@ -47,15 +47,17 @@ export function undoActions(P) {
 
 // navActions are the palette's commands every workspace has: the problems
 // list (!, from every workspace), help, the other workspaces and the bar.
-// domain, projects, flows: list "Domain workspace", "Projects workspace",
-// "Flows workspace" (not in their own palettes).
-export function navActions(ctx, { help, domain = true, projects = true, flows = true }) {
+// domain, projects, flows, rules: list "Domain workspace", "Projects
+// workspace", "Flows workspace", "Rules workspace" (not in their own
+// palettes).
+export function navActions(ctx, { help, domain = true, projects = true, flows = true, rules = true }) {
   return [
     act({ id: "problems", key: "!", title: () => "Problems", cli: () => cliOf(cmd(["validate"], [])), run: () => ctx.openProblems() }),
     act({ id: "help", key: "?", title: () => "Help: keys", run: help }),
     projects ? act({ id: "projects", key: "g p", title: () => "Projects workspace", run: () => ctx.switchTo("projects") }) : null,
     domain ? act({ id: "domain", key: "g d", title: () => "Domain workspace", run: () => ctx.switchTo("domain") }) : null,
     flows ? act({ id: "flows", key: "g f", title: () => "Flows workspace", run: () => ctx.switchTo("flows") }) : null,
+    rules ? act({ id: "rules", key: "g r", title: () => "Rules workspace", run: () => ctx.switchTo("rules") }) : null,
     act({ id: "command", key: "g l", title: () => "Log workspace (command output)", run: () => ctx.switchTo("command") }),
     act({ id: "bar", key: BAR_KEY, title: () => "Focus the command bar", run: () => ctx.focusBar() }),
   ].filter(Boolean);

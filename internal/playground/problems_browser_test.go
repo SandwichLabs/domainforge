@@ -125,7 +125,7 @@ func TestBrowser_ProblemsFromEveryWorkspace(t *testing.T) {
 
 // The registry's start-up focus: a reload restores the workspace and puts
 // the focus where its keys act (Domain's first list, Schema's query with
-// no query yet, Generate's panel), the bar on the Log.
+// no query yet, Generate's panel, Rules' first list), the bar on the Log.
 func TestBrowser_StartupFocusEachWorkspace(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
@@ -138,6 +138,7 @@ func TestBrowser_StartupFocusEachWorkspace(t *testing.T) {
 		{"domain", `document.activeElement.id === "l-contexts"`, tab.domain},
 		{"schema", `document.activeElement.id === "q"`, tab.schemaWS},
 		{"generate", `!!document.activeElement && document.activeElement.closest("#ws-generate") !== null`, tab.generateWS},
+		{"rules", `document.activeElement.id === "l-rsets"`, tab.rules},
 		{"command", `document.activeElement.id === "cmd"`, func(b tab) { b.keys("g", "l") }},
 	}
 	for _, c := range cases {

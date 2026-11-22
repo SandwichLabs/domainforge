@@ -30,7 +30,7 @@
   <button type="button" id="ws-tab-domain" data-ws="domain">Domain <span class="key">g d</span></button>
   <button type="button" id="ws-tab-schema" data-ws="schema">Schema <span class="key">g s</span></button>
   <button type="button" id="ws-tab-flows" data-ws="flows">Flows <span class="key">g f</span></button>
-  <button type="button" disabled title="arrives in a later slice">Rules <span class="key">g r</span></button>
+  <button type="button" id="ws-tab-rules" data-ws="rules">Rules <span class="key">g r</span></button>
   <button type="button" id="ws-tab-generate" data-ws="generate">Generate <span class="key">g o</span></button>
   <button type="button" id="ws-tab-command" data-ws="command">Log <span class="key">g l</span></button>
 </nav>
@@ -183,6 +183,47 @@
   </section>
 </main>
 
+<main class="work rules" id="ws-rules" aria-label="Rules workspace" hidden>
+  <div class="stack">
+    <section class="panel list-panel" id="s-rsets" aria-labelledby="h-rsets">
+      <div class="panel-head"><span class="grow" id="h-rsets">1 · Rule sets</span><span id="n-rsets"></span></div>
+      <label class="sr-only" for="f-rsets">Filter rule sets</label>
+      <input type="text" class="filter" id="f-rsets" placeholder="filter (esc clears)" spellcheck="false" autocomplete="off" hidden>
+      <button type="button" class="btn plain more" id="u-rsets" hidden></button>
+      <ul class="rows" role="listbox" id="l-rsets" tabindex="0" aria-labelledby="h-rsets"></ul>
+      <button type="button" class="btn plain more" id="m-rsets" hidden></button>
+    </section>
+    <section class="panel list-panel" id="s-rrules" aria-labelledby="h-rrules">
+      <div class="panel-head"><span class="grow" id="h-rrules">2 · Rules</span><span id="n-rrules"></span></div>
+      <label class="sr-only" for="f-rrules">Filter rules</label>
+      <input type="text" class="filter" id="f-rrules" placeholder="filter (esc clears)" spellcheck="false" autocomplete="off" hidden>
+      <button type="button" class="btn plain more" id="u-rrules" hidden></button>
+      <ul class="rows" role="listbox" id="l-rrules" tabindex="0" aria-labelledby="h-rrules"></ul>
+      <button type="button" class="btn plain more" id="m-rrules" hidden></button>
+    </section>
+    <section class="panel list-panel" id="s-rprobs" aria-labelledby="h-rprobs">
+      <div class="panel-head"><span class="grow" id="h-rprobs">3 · Problems</span><span id="n-rprobs"></span></div>
+      <button type="button" class="btn plain more" id="u-rprobs" hidden></button>
+      <ul class="rows" role="listbox" id="l-rprobs" tabindex="0" aria-labelledby="h-rprobs"></ul>
+      <button type="button" class="btn plain more" id="m-rprobs" hidden></button>
+    </section>
+  </div>
+  <section class="panel mainpane" id="r-main" aria-labelledby="r-title">
+    <div class="d-head">
+      <h1 id="r-title">Rules</h1>
+      <span id="r-chips" class="chips"></span>
+      <span class="grow"></span>
+      <span id="r-busy" class="chip busy" hidden>busy</span>
+    </div>
+    <div id="r-enf" class="enf-line mono"></div>
+    <div id="r-toolbar" class="toolbar" role="toolbar" aria-label="Rules actions"></div>
+    <div id="r-toast" class="toast mono"></div>
+    <div role="tablist" id="r-tabs" class="views" aria-label="Rule views"></div>
+    <div role="tabpanel" id="r-body" class="d-body" tabindex="0"></div>
+    <div id="r-strip" class="lc-problems pad" aria-label="Problems of the selected rule"></div>
+  </section>
+</main>
+
 <main class="work generate" id="ws-generate" aria-label="Generate workspace" hidden>
   <div class="stack">
     <section class="panel list-panel" id="s-targets" aria-labelledby="h-targets">
@@ -243,16 +284,19 @@
 </div>
 
 <footer class="keys" id="keys-command">
-  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>;</b> command bar</span><span><b>:</b> command palette</span><span><b>!</b> problems</span><span><b>g p</b> Projects</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g f</b> Flows</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
+  <span><b>enter</b> run</span><span><b>↑ ↓</b> history</span><span><b>;</b> command bar</span><span><b>:</b> command palette</span><span><b>!</b> problems</span><span><b>g p</b> Projects</span><span><b>g d</b> Domain</span><span><b>g s</b> Schema</span><span><b>g f</b> Flows</span><span><b>g r</b> Rules</span><span><b>g o</b> Generate</span><span><b>--help</b> every command</span>
 </footer>
 <footer class="keys" id="keys-domain" hidden>
-  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>f</b> flows</span><span><b>/</b> filter</span><span><b>.</b> quick fix (problems)</span><span id="g-pending" hidden><b>g</b> … p Projects · d Domain · s Schema · f Flows · o Generate · l Log</span>
+  <span><b>n</b> new</span><span><b>e</b> edit</span><span><b>d</b> delete</span><span><b>s</b> find schema type</span><span><b>f</b> flows</span><span><b>/</b> filter</span><span><b>.</b> quick fix (problems)</span><span id="g-pending" hidden><b>g</b> … p Projects · d Domain · s Schema · f Flows · r Rules · o Generate · l Log</span>
 </footer>
 <footer class="keys" id="keys-projects" hidden>
   <span><b>n</b> new</span><span><b>o</b> open</span><span><b>D</b> duplicate</span><span><b>r</b> rename</span><span><b>d</b> delete</span><span><b>x</b> export</span><span><b>e</b> settings</span>
 </footer>
 <footer class="keys" id="keys-flows" hidden>
   <span><b>n</b> new</span><span><b>a</b> transition from</span><span><b>c</b> guard</span><span><b>d</b> delete</span><span><b>x</b> simulate</span><span><b>F</b> failure</span><span><b>o</b> open in Domain</span><span><b>[ ]</b> tabs</span>
+</footer>
+<footer class="keys" id="keys-rules" hidden>
+  <span><b>n</b> new rule</span><span><b>e</b> edit</span><span><b>c</b> new case</span><span><b>d</b> delete</span><span><b>t T</b> test</span><span><b>S a</b> scaffold, accept</span><span><b>L</b> link</span><span><b>o</b> open in Domain</span><span><b>[ ]</b> tabs</span>
 </footer>
 <footer class="keys" id="keys-generate" hidden>
   <span><b>x X</b> dry run</span><span><b>w</b> write files</span><span><b>space</b> toggle target</span><span><b>t</b> trace</span><span><b>J K</b> next/prev hunk</span><span><b>s</b> side by side</span><span><b>[ ]</b> tabs</span>

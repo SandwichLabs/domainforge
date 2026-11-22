@@ -290,9 +290,9 @@ func TestBrowser_QuickFixForms(t *testing.T) {
 }
 
 // Rule findings: a guard's type error opens the Lifecycle guard editor on
-// that transition (not the other one); a rule's type error or failing case
-// puts the command in the command bar, not run (there is no Rules
-// workspace here).
+// that transition (not the other one); a rule's type error opens its
+// editor in Rules, and a failing case or an unknown payload key its Tests
+// tab with a run (the TUI's ruleQuickFix); esc in Rules comes back.
 func TestBrowser_QuickFixRules(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
@@ -310,28 +310,51 @@ func TestBrowser_QuickFixRules(t *testing.T) {
 	one.escForm()
 	assert.Equal(t, n, one.actions())
 
-	for _, c := range []struct{ code, row, bar string }{
-		{"rule.type_error", "rule R-001", "rule edit R-001 --expression 'self.missing == 1'"},
-		{"rule.test_failed", "R-002", "rule report --rule R-002"},
-		{"model.unknown_payload_key", "R-002", "rule report --rule R-002"},
-	} {
-		one.problems()
-		assert.Contains(t, one.rowFix(c.code, c.row), "domainforge "+c.bar)
-		one.fix(c.code, c.row)
-		assert.False(t, one.dialogOpen())
-		assert.Equal(t, c.bar, eval[string](one, `document.getElementById("cmd").value`), c.code)
-		assert.Equal(t, "cmd", eval[string](one, `document.activeElement.id`))
-		assert.Equal(t, n, one.actions(), "not run")
-		eval[bool](one, `(() => { document.getElementById("cmd").value = ""; return true })()`)
-	}
-	// Run as offered, it is the CLI's.
+	// A rule's type error: its editor in Rules, the live check on it.
 	one.problems()
-	one.fix("rule.test_failed", "R-002")
-	e := one.run("rule report --rule R-002")
-	assert.Equal(t, 0, e.Exit, e.Stderr)
+	assert.Contains(t, one.rowFix("rule.type_error", "rule R-001"), "edit R-001 in Rules")
+	one.fix("rule.type_error", "rule R-001")
+	one.dialog("Edit rule R-001 of Shop.Order")
+	assert.Equal(t, "rules", eval[string](one, `dfPage.workspace`))
+	assert.Equal(t, "R-001", one.rw().Rule)
+	assert.Equal(t, "self.missing == 1", eval[string](one, `document.querySelector("dialog[open] input[name=expression]").value`), "the . typed nothing")
+	one.exprSettled()
+	assert.Contains(t, one.exprs()[0].Result, "✖", "checked at once")
+	one.escForm()
+	assert.Equal(t, n, one.actions(), "nothing written")
+	one.keys(kb.Escape, kb.Escape)
+	poll[bool](one, `dfPage.workspace === "domain"`, wait)
+
+	// A failing case and an unknown payload key: Tests with a run (a read).
+	for _, code := range []string{"rule.test_failed", "model.unknown_payload_key"} {
+		one.problems()
+		assert.Contains(t, one.rowFix(code, "R-002"), "run R-002's tests in Rules", code)
+		one.fix(code, "R-002")
+		one.rsettled()
+		assert.False(t, one.dialogOpen())
+		st := one.rw()
+		assert.Equal(t, "R-002", st.Rule, code)
+		assert.Equal(t, "Tests", st.Tab, code)
+		require.NotNil(t, st.Run, code)
+		assert.Equal(t, 1, st.Run.Failed, "%s: %+v", code, st.Run)
+		assert.Equal(t, n, one.actions(), "a read, not a write")
+		one.keys(kb.Escape, kb.Escape)
+		poll[bool](one, `dfPage.workspace === "domain"`, wait)
+	}
+
+	// enter on a rule's row goes to Rules on that rule (Tests for a
+	// failing case), esc comes back.
+	one.problems()
+	one.fixRow("rule.test_failed", "R-002")
+	one.do(chromedp.KeyEvent(kb.Enter))
+	one.rsettled()
+	assert.Equal(t, "rules", eval[string](one, `dfPage.workspace`))
+	assert.Equal(t, "Tests", one.rw().Tab)
+	assert.Equal(t, "R-002", one.rw().Rule)
+	one.keys(kb.Escape, kb.Escape)
+	poll[bool](one, `dfPage.workspace === "domain"`, wait)
 
 	// Anything else: the problem's own hint.
-	one.domain()
 	one.problems()
 	assert.Contains(t, one.rowFix("req.unknown", "REQ-999"), "req unlink REQ-999")
 	one.fix("req.unknown", "REQ-999")
@@ -401,7 +424,7 @@ func TestBrowser_QuickFixStaleBusyReadOnly(t *testing.T) {
 	one.closed()
 
 	// A second tab is read-only: the writing fixes are refused, nothing
-	// opens; the command-bar ones still offer their command.
+	// opens; a rule's tests still run.
 	two := s.tab(t, one.ctx)
 	poll[bool](two, `dfPage.project === "qf-stale" && !dfPage.writable`, wait)
 	two.domain()
@@ -414,9 +437,19 @@ func TestBrowser_QuickFixStaleBusyReadOnly(t *testing.T) {
 		two.do(chromedp.KeyEvent(kb.Escape))
 		two.closed()
 	}
+	// A rule's type error opens its editor, which writes: refused; its
+	// failing case runs its tests, a read: it works read-only.
 	two.problems()
 	two.fix("rule.type_error", "rule R-001")
-	assert.Equal(t, "rule edit R-001 --expression 'self.missing == 1'", eval[string](two, `document.getElementById("cmd").value`))
+	assert.Contains(t, two.state().Toast, "Read-only")
+	assert.True(t, two.dialogOpen(), "nothing opened instead")
+	two.do(chromedp.KeyEvent(kb.Escape))
+	two.closed()
+	two.problems()
+	two.fix("rule.test_failed", "R-002")
+	two.rsettled()
+	require.NotNil(t, two.rw().Run)
+	assert.Equal(t, 1, two.rw().Run.Failed)
 	assert.Equal(t, files, two.files())
 }
 
@@ -438,8 +471,8 @@ func TestBrowser_QuickFixPalette(t *testing.T) {
 }
 
 // Hostile text in a problem (markup and a bidi control in a rule's
-// expression) is shown escaped in the row and its fix, never parsed; the
-// command bar gets the expression as it is.
+// expression) is shown escaped in the row, never parsed; the rule editor
+// gets the expression as it is.
 func TestBrowser_QuickFixHostile(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
@@ -447,11 +480,15 @@ func TestBrowser_QuickFixHostile(t *testing.T) {
 	one.applied("qf-hostile", fixDoc)
 	one.problems()
 	assert.False(t, eval[bool](one, `!!document.querySelector("dialog[open] img")`))
-	fix := one.rowFix("rule.type_error", "rule R-003")
-	assert.Contains(t, fix, `<img src=x onerror=alert(1)>\u202e`, "escaped as the CLI prints it")
-	assert.NotContains(t, fix, "\u202e")
 	one.fix("rule.type_error", "rule R-003")
-	assert.Equal(t, `rule edit R-003 --expression '"<img src=x onerror=alert(1)>`+"\u202e"+`" == self.nope'`, eval[string](one, `document.getElementById("cmd").value`))
+	one.dialog("Edit rule R-003 of Billing.Invoice")
+	assert.Equal(t, `"<img src=x onerror=alert(1)>`+"\u202e"+`" == self.nope`, eval[string](one, `document.querySelector("dialog[open] input[name=expression]").value`))
+	assert.False(t, eval[bool](one, `!!document.querySelector("img")`))
+	one.escForm()
+	// The Expression tab shows it escaped, as the CLI prints it.
+	body := one.rBody()
+	assert.Contains(t, body, `<img src=x onerror=alert(1)>\u202e`)
+	assert.NotContains(t, body, "\u202e")
 	assert.False(t, eval[bool](one, `!!document.querySelector("img")`))
 }
 
@@ -545,23 +582,24 @@ func TestBrowser_QuickFixRefusalsVisible(t *testing.T) {
 	assert.Contains(t, two.note(), "Read-only")
 }
 
-// A one-line expression with a trailing newline is prefilled without it;
-// a multi-line one leaves the flag to fill and does not say enter runs it.
+// A rule's expression with a trailing newline, and a multi-line one, open
+// in the rule editor on one line; saved unchanged, nothing is sent.
 func TestBrowser_QuickFixExpressionNewlines(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.applied("qf-newlines", fixDoc)
-	one.problems()
-	one.fix("rule.type_error", "rule R-004")
-	assert.Equal(t, "rule edit R-004 --expression 'self.zz == 1'", eval[string](one, `document.getElementById("cmd").value`))
-	assert.Contains(t, one.state().Toast, "(enter runs it)")
-	one.domain()
-	one.problems()
-	one.fix("rule.type_error", "rule R-005")
-	assert.Equal(t, "rule edit R-005 --expression ", eval[string](one, `document.getElementById("cmd").value`))
-	assert.NotContains(t, one.state().Toast, "(enter runs it)")
-	assert.Contains(t, one.state().Toast, "fill in the expression")
+	for _, c := range [][2]string{{"R-004", "self.zz == 1"}, {"R-005", "self.zz  == 1"}} {
+		one.domain()
+		one.problems()
+		one.fix("rule.type_error", "rule "+c[0])
+		one.dialog("Edit rule " + c[0])
+		assert.Equal(t, c[1], eval[string](one, `document.querySelector("dialog[open] input[name=expression]").value`), c[0])
+		n := one.actions()
+		one.submitted()
+		assert.Equal(t, n, one.actions(), "unchanged: nothing sent")
+		assert.Contains(t, one.rw().Toast, c[0]+" is unchanged")
+	}
 }
 
 var metaBlock = regexp.MustCompile(`(?m)^meta:.*\n(?:[ \t].*\n?)*`)

@@ -7,11 +7,12 @@
 // the busy rule of the open project. The project picker is projects.js;
 // Export and Import are transfer.js.
 import { Bridge } from "./bridge.js";
-import { createSession, quote, cliOf, cmd, IGNORED } from "./session.js";
+import { createSession, cliOf, cmd, IGNORED } from "./session.js";
 import { createDomain } from "./domain.js";
 import { createSchema } from "./schema.js";
 import { createGenerate } from "./generate.js";
 import { createFlows } from "./flows.js";
+import { createRules } from "./rules.js";
 import { createProjects } from "./projects.js";
 import { createProjectsWS } from "./projects-ws.js";
 import { createTransfer } from "./transfer.js";
@@ -312,6 +313,15 @@ const registry = {
       return true;
     },
   },
+  rules: {
+    id: "rules", get view() { return rulesWS.view; }, get keys() { return rulesWS; },
+    shown: () => rulesWS.shown(), left: () => rulesWS.left(),
+    focus(start) {
+      if (start && !page.project) return false;
+      rulesWS.focus();
+      return true;
+    },
+  },
   generate: {
     id: "generate", get view() { return generate.view; }, get keys() { return generate; },
     shown: () => generate.shown(), left() {},
@@ -381,13 +391,14 @@ const domain = createDomain({
   notice,
   switchTo,
   focusBar: () => $("cmd").focus(),
-  // A quick fix with no workspace here (a rule's): the command, not run.
-  prefillLine: (text) => {
-    $("cmd").value = text;
-    $("cmd").focus();
-  },
-  // lineOf is argv as the command bar takes it (cliform.Quote per word).
-  lineOf: (argv) => argv.map(quote).join(" "),
+  // The problems list's jump and the quick fixes of a rule finding: Rules
+  // on the rule (esc comes back where the list was opened); mode "edit"
+  // opens its editor, "test" runs its tests. false: no rule of it here.
+  rulesProblem: Object.assign((p, mode = "") => {
+    if (!rulesWS.isRuleOf(p)) return false;
+    if (page.workspace !== "rules") switchTo("rules", page.workspace);
+    return rulesWS.openProblem(p, mode);
+  }, { peek: (p) => rulesWS.isRuleOf(p) }),
   // swallow: a key a dialog acted on; its keypress must not type.
   swallow: (k) => { swallow = k; },
   runLine: (line) => {
@@ -488,6 +499,45 @@ const flowsWS = createFlows({
   },
 }, session);
 page.flows = flowsWS;
+
+const rulesWS = createRules({
+  bridge,
+  page,
+  say,
+  switchTo,
+  openProblems,
+  logRead,
+  focusBar: () => $("cmd").focus(),
+  // o: the entry's object in Domain on the tab that edits it; esc there
+  // comes back.
+  openField: (c, o, f) => {
+    switchTo("domain", "rules");
+    domain.openField(c, o, f);
+  },
+  openLifecycle: (c, o, key) => {
+    switchTo("domain", "rules");
+    domain.openLifecycle(c, o, key);
+  },
+  openObject: (c, o) => {
+    switchTo("domain", "rules");
+    domain.openObject(c, o);
+  },
+  // Output: a generated line in Generate's Preview; esc there comes back.
+  openGenerate: (path, line) => {
+    switchTo("generate", "rules");
+    generate.openAt(path, line);
+  },
+  // . on [3]: the problems list's quick fix of that problem.
+  quickFix: (p) => domain.quickFix(p),
+  // enter on [3] for a problem about no rule here: Domain's jump.
+  jump: (p) => {
+    if (!domain.locate(p)) return false;
+    switchTo("domain", "rules");
+    domain.jump(p);
+    return true;
+  },
+}, session);
+page.rules = rulesWS;
 session.activate(domain.view);
 
 const projects = createProjects({ bridge, page, store, session, notice, lockNotice, run, showStatus, refreshCounts, say, setLast, log, openExport: (name) => transfer.openExport(name) });
@@ -558,7 +608,7 @@ function gDone() {
 // here; the g hint is one element, moved into the footer on screen when
 // g is pressed (Log's footer lists its own keys and shows no hint).
 const SHARED_KEYS = [[":", "command palette"], ["!", "problems"], [BAR_KEY, "command bar"], ["u U", "undo redo"], ["?", "help"]];
-for (const w of ["projects", "domain", "schema", "flows", "generate"]) {
+for (const w of ["projects", "domain", "schema", "flows", "rules", "generate"]) {
   $("keys-" + w).append(...SHARED_KEYS.map(([k, what]) => h("span", {}, h("b", {}, k), " " + what)));
 }
 function gShow() {
@@ -637,7 +687,7 @@ document.addEventListener("keydown", (ev) => {
 });
 
 // GO are the g prefix's go-tos.
-const GO = new Map([["p", registry.projects], ["d", registry.domain], ["s", registry.schema], ["f", registry.flows], ["o", registry.generate], ["l", registry.log]]);
+const GO = new Map([["p", registry.projects], ["d", registry.domain], ["s", registry.schema], ["f", registry.flows], ["r", registry.rules], ["o", registry.generate], ["l", registry.log]]);
 
 // dispatch runs a key outside fields and dialogs (the g prefix, then the
 // workspace's keys); true when it acted.
@@ -650,7 +700,7 @@ function dispatch(ev) {
       say("The output is the Log workspace now: g l");
       session.toast("The output is the Log workspace now: g l");
     }
-    else if (ev.key !== "Escape") say("g " + ev.key + ": that workspace arrives in a later slice");
+    else if (ev.key !== "Escape") say("g " + ev.key + ": no such workspace (g p, g d, g s, g f, g r, g o, g l)");
     return true;
   }
   // ; focuses the command bar in every workspace (BAR_KEY; bound nowhere
@@ -695,6 +745,7 @@ function logPalette() {
       { group: "Commands", text: "Domain workspace", key: "g d", cli: "", run: () => go(registry.domain) },
       { group: "Commands", text: "Schema workspace", key: "g s", cli: "", run: () => go(registry.schema) },
       { group: "Commands", text: "Flows workspace", key: "g f", cli: "", run: () => go(registry.flows) },
+      { group: "Commands", text: "Rules workspace", key: "g r", cli: "", run: () => go(registry.rules) },
       { group: "Commands", text: "Generate workspace", key: "g o", cli: "", run: () => go(registry.generate) },
       { group: "Commands", text: "Problems", key: "!", cli: cliOf(cmd(["validate"], [])), run: openProblems },
       { group: "Commands", text: "Clear the output", key: "", cli: "", run: () => $("clear").click() },

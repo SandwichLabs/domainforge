@@ -52,9 +52,9 @@ problems list each row says how to fix it and `.` applies the fix: an
 entity's only possible aggregate or an unknown schema.org mapping (marked
 custom) is one write; a forbidden synonym opens the rename, an aggregate
 missing from the glossary the new-term form, a guard that does not
-type-check its guard editor; a rule's type error or failing case puts the
-`rule edit`/`rule report` command in the command bar (there is no Rules
-workspace in the browser). In the Fields table `.` marks a field custom
+type-check its guard editor, a rule's type error its editor in the Rules
+workspace, and a rule's failing case its tests there (run at once). In the
+Fields table `.` marks a field custom
 (deliberately unmapped) or not. Every
 edit is one CLI command, shown on the "Last:" line, so the page teaches the
 CLI as you click; the command bar still runs anything (`;` focuses it
@@ -117,6 +117,36 @@ fail. Nothing is written; the Log keeps one entry per simulation. `o` opens
 the machine, state or transition in Domain's Lifecycle tab, and `esc` comes
 back.
 
+## Rules
+
+The Rules workspace (`g r`) lists every rule the way the TUI does: [1] each
+context, then each of its objects that has rules; [2] the selected set's
+field constraints, rules and guards, each led by how far the generated specs
+enforce it (✓ the schemas do, ~ only x-domainforge aware tools, ✎ docs only:
+your code must) with its severity; [3] the project's rule problems (moving
+there selects the problem's rule). The main pane's tabs: Expression (the
+rule highlighted, whether it type-checks, its message, severity and links),
+Tests (its cases with their last results), Output (where it appears in the
+generated files; enter opens the line in Generate) and Links (the
+requirements it satisfies).
+
+`n` adds a rule: pick the object, type the expression (completed from the
+object's fields and checked as you type), a message and a severity. `e`
+edits a rule (or a guard, in the same guard editor as Flows); `c` adds a
+test case (its payload as JSON or YAML, pass or fail, an optional name that
+is not a number) and, on the Tests tab, enter edits the case under the
+cursor; `d` deletes the rule, the case or the link under the cursor after a
+confirm. `t` runs the rule's cases, `T` every rule's; the results show until
+the project changes. `S` proposes a valid and an invalid sample from the
+field types and constraints, and `a` adds the ones you tick in one write.
+`L` links a requirement, `/` filters, `o` opens the rule's object in Domain
+(the field for a constraint, the transition for a guard) and `esc` comes
+back. A field's constraints are read-only here: edit them in Domain's
+Fields tab. Each edit is one command on the "Last:" line, undoable. A case
+without a name is named by its number, so removing or editing one is
+refused when the project changed since it was shown: look again, then
+retry.
+
 ## Generate
 
 The Generate workspace (`g o`) runs `gen all --dry-run` as soon as it is
@@ -163,13 +193,14 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 
 | Key | Action |
 |---|---|
-| `g p`, `g d`, `g s`, `g f`, `g o`, `g l` | Projects, Domain, Schema, Flows, Generate, Log (the `g` prefix lapses after 1.5 s) |
+| `g p`, `g d`, `g s`, `g f`, `g r`, `g o`, `g l` | Projects, Domain, Schema, Flows, Rules, Generate, Log (the `g` prefix lapses after 1.5 s) |
 | `1`–`4`, `j`/`k`, arrows, `<`/`>` | focus a panel; move; top and bottom |
 | `enter`/`l`, `esc`/`h`, `[`/`]` | open the main pane; back; previous or next tab |
 | `n`, `e`, `r`, `d`, `m`, `L`, `/` | add, edit, rename, delete, move, link, filter (Domain) |
 | `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
 | `f`, `s` | an object's lifecycle in Flows; its schema.org type in Schema (Domain) |
 | `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate, failure path, open in Domain |
+| `n`, `e`, `c`, `d`, `t`/`T`, `S`/`a`, `L` | Rules: new rule, edit, new case, delete, test one/all, scaffold/accept, link |
 | `u`, `U` | undo, redo (ctrl+r reloads the page) |
 | `:`, `;` | the command palette; focus the command bar (in every workspace) |
 | `!`, `?` | the problems list, in every workspace (validate's problems and the dry run's `gen` findings; `.` applies a row's fix); help |

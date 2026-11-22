@@ -433,3 +433,28 @@ table.ftable td.d-focus { font-weight: 700; box-shadow: inset 0 0 0 2px var(--in
 .rows .cand { padding: 2px 12px 4px 40px; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
 .rows .row.sim .ev, .rows.lane .row .ev { font-weight: 700; }
 .entry.read .cmdline { color: var(--muted); }
+
+/* The Rules workspace: the left stack (rule sets, rules, problems) and the
+   rule's main pane; flex-wrap stacks them on a phone. The enforcement
+   glyph leads every rule row and the pane's sentence. */
+.work.rules { flex-wrap: wrap; gap: 20px; align-items: flex-start; }
+#l-rsets, #l-rrules, #l-rprobs { max-height: 34vh; }
+.rows .row.sub { padding-left: 28px; }
+.rows .row.rule .glyph.enf, .enf-line .glyph.enf { font-family: var(--mono); font-weight: 700; width: 1.5ch; text-align: center; }
+.enf-native { color: var(--good); }
+.enf-extension, .enf-docs { color: var(--ink); }
+.rows .row.on .enf-native { color: var(--sel-fg); }
+.enf-line { padding: 4px 0 8px; font-size: 12px; }
+.accent-t { font-weight: 700; }
+.expr-view { font-family: var(--mono); font-size: 13px; line-height: 20px; white-space: pre-wrap; overflow-wrap: anywhere; margin: 4px 0; padding: 10px 12px; border: 2px solid var(--ink); background: var(--paper); color: var(--ink); }
+.rules .check { margin: 4px 0 10px; }
+.constraints { margin: 4px 0 10px; padding-left: 20px; }
+.tests-head { display: flex; gap: 12px; align-items: center; padding: 4px 0 8px; }
+.rows .row.case, .rows .row.loc { flex-direction: column; align-items: stretch; gap: 2px; padding-top: 6px; padding-bottom: 6px; }
+.rows .row .case-line { display: flex; gap: 10px; align-items: baseline; min-width: 0; }
+.rows .row .payload { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 12px; }
+.rows .row .file-head { padding: 2px 0 4px; }
+.proposal { margin-top: 12px; padding: 10px 12px; border: 2px solid var(--ink); box-shadow: 4px 4px 0 var(--ink); background: var(--paper); }
+.proposal .sample { padding: 6px 0; border-top: 1px solid var(--rule); }
+.proposal .sample .payload { display: block; overflow-wrap: anywhere; font-size: 12px; }
+.rows .row.on .good { color: var(--sel-fg); }

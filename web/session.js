@@ -208,8 +208,11 @@ export function createSession(ctx) {
     page.counts++;
     const wasForeign = foreign;
     foreign = false;
+    // The export takes the stamp of the files it read: the snapshot's
+    // stamp (a write aimed at what was shown, a case named by its number,
+    // carries it as a guard; test runs and proposals are kept per stamp).
     const runs = [["export", "--json"], ["validate", "--json"], ["term", "list", "--usage", "--json"]]
-      .map((argv) => bridge.send("run", { argv, files: {} }));
+      .map((argv, i) => bridge.send("run", { argv, files: {}, stamp: i === 0 }));
     const [ex, va, tl] = await Promise.all(runs);
     const e1 = envOf(ex);
     const e2 = envOf(va);
@@ -227,6 +230,7 @@ export function createSession(ctx) {
       doc: doc || { contexts: [], glossary: [], requirements: [] },
       failed: doc ? null : (e1 && e1.problems) || [{ code: "engine", severity: "error", message: ex.error || ex.stderr || "export failed" }],
       problems,
+      stamp: (doc && typeof ex.stamp === "string" && ex.stamp) || "",
       usage: new Map(((e3 && e3.data && e3.data.usage) || []).map((u) => [u.term, u])),
     };
     for (const k of ["contexts", "glossary", "requirements"]) S.snap.doc[k] = S.snap.doc[k] || [];
@@ -272,6 +276,7 @@ export function createSession(ctx) {
       for (const o of c.objects || []) {
         add(o.meta);
         for (const f of o.fields || []) add(f.meta);
+        for (const r of o.rules || []) add(r.meta);
         for (const m of o.machines || []) {
           add(m.meta);
           for (const st of m.states || []) add(st.meta);
@@ -287,8 +292,8 @@ export function createSession(ctx) {
     for (const q of d.requirements) if (q.id) fragCount.set("req:" + q.id, (fragCount.get("req:" + q.id) || 0) + 1);
   }
   const shared = (id, req = false) => !!id && (fragCount.get(req ? "req:" + id : id) || 0) > 1;
-  // has: some element of the snapshot (a context, object, field, machine,
-  // state, transition, flow, step or term) has the fragment.
+  // has: some element of the snapshot (a context, object, field, rule,
+  // machine, state, transition, flow, step or term) has the fragment.
   const has = (id) => !!id && fragCount.has(id);
 
   // objectOf captures an object ({c, o} of the snapshot) by identity;
@@ -354,6 +359,9 @@ export function createSession(ctx) {
       // guard: the stamp the files must still have (Generate's w after its
       // dry run): the bridge refuses the write otherwise.
       if (typeof opts.guard === "string") req.guard = opts.guard;
+      // guardShown: the guard is the stamp of what was shown, not of a dry
+      // run (page.changed_since_shown).
+      if (opts.guardShown) req.guardShown = true;
       const res = await bridge.send("run", req);
       if (res.ok === false) {
         toast("The engine failed: " + oneLine(res.error));

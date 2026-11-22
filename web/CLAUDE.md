@@ -20,3 +20,6 @@ Read [docs/playground.md](../docs/playground.md) before changing anything here (
   one action record (`act`); a workspace changes only its hooks. Domain's modules (`domain*.js`,
   `problems.js`) share one host `D` and call it late (`via`). A new module goes in `web.go`'s embed line,
   or the page fails to load (`TestFS_EmbedsEveryServedFile` checks); this file is not embedded.
+- The lifecycle and rule editors are shared (`lifecycle.js`, `rules-edit.js`): Domain, Flows and Rules call them,
+  never a copy. A write aimed at what was shown (a case named by its number) carries the snapshot's stamp as a
+  `guard` with `guardShown` (`page.changed_since_shown`).

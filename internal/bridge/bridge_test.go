@@ -160,11 +160,11 @@ func argv(words ...string) []any {
 func TestParse(t *testing.T) {
 	r, err := Parse(args(argv("validate", "--json"), map[string]any{
 		"project": "/projects/x", "writable": true, "api": "/api/schema", "stdin": "in",
-		"inproc": true, "stamp": 1, "guard": "abc", "id": 7.0, "files": map[string]any{"doc.yaml": "x: 1", "n": 3.0},
+		"inproc": true, "stamp": 1, "guard": "abc", "guardShown": true, "id": 7.0, "files": map[string]any{"doc.yaml": "x: 1", "n": 3.0},
 	}))
 	require.NoError(t, err)
 	assert.Equal(t, Request{Args: []string{"validate", "--json"}, Project: "/projects/x", Writable: true, API: "/api/schema",
-		Files: map[string]string{"doc.yaml": "x: 1", "n": ""}, Stdin: "in", InProc: true, Stamp: true, Guard: "abc", ID: 7}, r)
+		Files: map[string]string{"doc.yaml": "x: 1", "n": ""}, Stdin: "in", InProc: true, Stamp: true, Guard: "abc", GuardShown: true, ID: 7}, r)
 
 	r, err = Parse(args(argv("version")))
 	require.NoError(t, err)
@@ -270,6 +270,13 @@ func TestRun_Project(t *testing.T) {
 	res = b.Run(r)
 	assert.Equal(t, contract.ExitConflict, res["exit"], "the files changed since the stamp")
 	assert.Equal(t, core.CodeGenChangedSince, envelope(t, res).Problems[0].Code)
+	assert.Equal(t, false, res["wrote"])
+	// A guard of what the page showed says so.
+	r.GuardShown = true
+	r.Args = []string{"context", "add", "Returns", "--dry-run", "--json"}
+	res = b.Run(r)
+	assert.Equal(t, contract.ExitConflict, res["exit"])
+	assert.Equal(t, CodeChangedSinceShown, envelope(t, res).Problems[0].Code)
 	assert.Equal(t, false, res["wrote"])
 
 	// Only the open project.
