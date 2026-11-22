@@ -233,7 +233,7 @@ func TestBehaviour_RemovalLeavesReferences(t *testing.T) {
 	order := findObject(p, "Ordering", "Order")
 	assert.Equal(t, "OrderCancelled", order.Machines[0].Transitions[4].Event)
 	probs := validateNoCEL(p)
-	assert.Contains(t, codesAt(probs), CodeUnknownEvent+" contexts/ordering/objects/order.yaml:65 (Order#lifecycle/Draft:OrderCancelled:Cancelled)")
+	assert.Contains(t, codesAt(probs), CodeUnknownEvent+" contexts/ordering/objects/order.yaml:66 (Order#lifecycle/Draft:OrderCancelled:Cancelled)")
 	assert.True(t, slices.ContainsFunc(probs, func(pr contract.Problem) bool {
 		return pr.Code == CodeFlowUnknownObject && strings.Contains(pr.Message, "failure event OrderCancelled")
 	}))
@@ -246,7 +246,7 @@ func TestBehaviour_RemovalLeavesReferences(t *testing.T) {
 
 	m := order.Machines[0]
 	require.NoError(t, RemoveState(m, m.States[0]))
-	assert.Contains(t, codesAt(validateNoCEL(p)), CodeNoInitial+" contexts/ordering/objects/order.yaml:29 (Order#lifecycle)")
+	assert.Contains(t, codesAt(validateNoCEL(p)), CodeNoInitial+" contexts/ordering/objects/order.yaml:30 (Order#lifecycle)")
 }
 
 // Each case breaks the behaviour in one way and expects one new problem.

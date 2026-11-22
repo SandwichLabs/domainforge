@@ -34,7 +34,7 @@
       "code": "machine.state_mismatch",
       "severity": "warning",
       "message": "Order.status holds the state of Order#lifecycle, but they differ (states not in its enum: OnHold)",
-      "location": "contexts/ordering/objects/order.yaml:29 (Order#lifecycle)",
+      "location": "contexts/ordering/objects/order.yaml:30 (Order#lifecycle)",
       "hint": "domainforge object field edit Ordering.Order.status --enum 'draft,placed,paid,shipped,delivered,cancelled,refunded,onhold'",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0"
     },

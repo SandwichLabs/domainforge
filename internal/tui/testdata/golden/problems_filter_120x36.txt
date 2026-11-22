@@ -2,8 +2,8 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ Problems  ⚠ 0  ✖ 0 ────────────────────────────────────────────────────────────────────────────── 1/3  filter: info ╮
 │ generate  the last dry run's findings · enter opens Lint                                                             │
-│▸ i gen.rule_extension  contexts/…er.yaml:80 (R-001) rule R-001 is a CEL expression: the schemas carry it as x-domain…│
-│  i gen.rule_extension  contexts/…r.yaml:101 (R-002) rule R-002 is a CEL expression: the schemas carry it as x-domain…│
+│▸ i gen.rule_extension  contexts/…er.yaml:81 (R-001) rule R-001 is a CEL expression: the schemas carry it as x-domain…│
+│  i gen.rule_extension  contexts/…r.yaml:102 (R-002) rule R-002 is a CEL expression: the schemas carry it as x-domain…│
 │  i gen.rule_extension  contexts/…mentReceived:Paid) the guard of Placed:PaymentReceived:Paid is a CEL expression: it…│
 │                                                                                                                      │
 │                                                                                                                      │

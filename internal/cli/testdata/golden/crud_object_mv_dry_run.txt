@@ -57,10 +57,10 @@ Would write 6 files:
    - name: total
 -    type: Money
 +    type: Payments.Money
+     required: true
      custom: true
    - name: status
-     type: string
-@@ -151,7 +151,7 @@
+@@ -152,7 +152,7 @@
    refs:
      Customer: df://com.example.checkout/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
      OrderLine: df://com.example.checkout/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN

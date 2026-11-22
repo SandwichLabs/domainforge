@@ -94,7 +94,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:orderStatus is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order.yaml:21 (Order.status)",
+      "location": "contexts/ordering/objects/order.yaml:22 (Order.status)",
       "hint": "domainforge schema search \"orderStatus\"",
       "uri": "df://com.example.checkout/ordering/Order/status#01M7N59SS6YW2V24FZQH87XW7F"
     },
@@ -102,7 +102,7 @@
       "code": "model.schema_unknown",
       "severity": "error",
       "message": "schema:orderDate is not a term in the pinned schema.org release",
-      "location": "contexts/ordering/objects/order.yaml:25 (Order.placedAt)",
+      "location": "contexts/ordering/objects/order.yaml:26 (Order.placedAt)",
       "hint": "domainforge schema search \"orderDate\"",
       "uri": "df://com.example.checkout/ordering/Order/placedAt#01M7N59SS6RTQXF8NX55JR1AXP"
     },

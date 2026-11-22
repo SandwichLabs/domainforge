@@ -50,6 +50,7 @@
     "id",
     "customer",
     "lines",
+    "total",
     "status"
   ],
   "additionalProperties": false,

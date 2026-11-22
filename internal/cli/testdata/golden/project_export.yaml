@@ -168,6 +168,7 @@ contexts:
               uri: df://com.example.checkout/ordering/Order/lines#01M7N59SS6JSA9M6KWCBJZNW0W
           - name: total
             type: Money
+            required: true
             custom: true
             meta:
               uri: df://com.example.checkout/ordering/Order/total#01M7N59SS6HHSE0FTB2K8QDBHC

@@ -728,10 +728,14 @@ shows. It skips with a message when `java` is missing.
 The example's `PlaceOrder` flow: `PlaceOrder` places the order,
 `CapturePayment` (on `Payments.Payment`, which has no machine) completes,
 and `MarkPaid` delivers `PaymentReceived` to the order, whose guard
-`event.amount == total` reads `Order.total`, which is not required, so it
-is an unknown: the flow ends `done` (the order paid) or `failed` (the
-order cancelled), `NeverStuck` holds and both end witnesses fire, all
-optimistic. `PlaceOrder`'s own failure path ("the order has no lines") can
+`event.amount == total` reads `Order.total`, which is required, so it
+translates (`ev.amount = Order.total`) and the flow's module has no
+unknowns: the flow ends `done` (an amount equal to the total: the order
+paid) or `failed` (any other amount: the order cancelled), `NeverStuck`
+holds and both end witnesses fire, all trustworthy within the bounds. The
+rules module keeps one unknown: R-001 computes with decimals
+(`l.price.amount * double(l.quantity)`, summed), which CEL's binary doubles
+may round (`gen.tla_rounding`). `PlaceOrder`'s own failure path ("the order has no lines") can
 never be taken: `Draft → Placed` has no guard.
 
 ## Trace

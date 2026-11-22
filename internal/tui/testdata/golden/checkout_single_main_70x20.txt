@@ -9,7 +9,7 @@
 │ id               uuid             id  1    —                     — │
 │ customer         → Customer       ✓   1    customer              — │
 │ lines            OrderLine        ✓   1..* orderedItem           — │
-│ total            Money                0..1 — custom              — │
+│ total            Money            ✓   1    — custom              — │
 │ status           string               0..1 orderStatus       → FSM │
 │ placedAt         datetime             0..1 orderDate             — │
 │ + add field (n)                                                    │

@@ -13,7 +13,7 @@
 │   806         required:                                            │
 │   807           - id                                               │
 │   808           - customer                                         │
-│ @@ -964,6 +966,8 @@  field Ordering.Order.notes                    │
+│ @@ -965,6 +967,8 @@  field Ordering.Order.notes                    │
 │────────────────────────────────────────────────────────────────────│
 │ trace  field Ordering.Order.notes  contexts/ordering/… t traces it │
 ╰────────────────────────────────────────────────────────────────────╯

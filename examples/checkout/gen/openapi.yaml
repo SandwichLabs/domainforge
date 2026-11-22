@@ -805,6 +805,7 @@ components:
         - id
         - customer
         - lines
+        - total
         - status
       x-domainforge-rules:
         - id: R-001
@@ -967,6 +968,7 @@ components:
       required:
         - customer
         - lines
+        - total
       additionalProperties: false
     OrderPatch:
       title: OrderPatch
@@ -984,9 +986,7 @@ components:
             $ref: "#/components/schemas/OrderLine"
           x-schema-org: "https://schema.org/orderedItem"
         total:
-          anyOf:
-            - $ref: "#/components/schemas/MoneyPatch"
-            - type: "null"
+          $ref: "#/components/schemas/MoneyPatch"
         placedAt:
           type:
             - string

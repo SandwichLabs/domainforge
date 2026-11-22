@@ -10,7 +10,7 @@ Would write 30 files:
   delete  contexts/ordering/objects/order-placed.yaml      +0 -19
   delete  contexts/ordering/objects/order-refunded.yaml    +0 -4
   delete  contexts/ordering/objects/order-shipped.yaml     +0 -4
-  delete  contexts/ordering/objects/order.yaml             +0 -161
+  delete  contexts/ordering/objects/order.yaml             +0 -162
   delete  contexts/ordering/objects/payment-received.yaml  +0 -17
   delete  contexts/payments/context.yaml                   +0 -11
   delete  contexts/payments/objects/payment.yaml           +0 -29
@@ -19,7 +19,7 @@ Would write 30 files:
   delete  gen/openapi.yaml                                 +0 -1150
   delete  gen/schemas/Customer.json                        +0 -29
   delete  gen/schemas/Money.json                           +0 -25
-  delete  gen/schemas/Order.json                           +0 -152
+  delete  gen/schemas/Order.json                           +0 -153
   delete  gen/schemas/OrderCancelled.json                  +0 -9
   delete  gen/schemas/OrderDelivered.json                  +0 -9
   delete  gen/schemas/OrderLine.json                       +0 -32
@@ -232,7 +232,7 @@ Would write 30 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ /dev/null
-@@ -1,161 +0,0 @@
+@@ -1,162 +0,0 @@
 -name: Order
 -kind: aggregate
 -description: A customer's purchase of one or more products.
@@ -252,6 +252,7 @@ Would write 30 files:
 -    schema: schema:orderedItem
 -  - name: total
 -    type: Money
+-    required: true
 -    custom: true
 -  - name: status
 -    type: string
@@ -484,7 +485,7 @@ Would write 30 files:
 -    {
 -      "path": "gen/openapi.yaml",
 -      "target": "openapi",
--      "sha256": "c1c8116915f0056a9fa8e4f179ee1271033197c0982edc1905203ff567b4b507"
+-      "sha256": "dbaccc421284750c2df5e98f1bed2775dd922e27bd301a34212c32b7dbfb1a38"
 -    },
 -    {
 -      "path": "gen/schemas/Customer.json",
@@ -499,7 +500,7 @@ Would write 30 files:
 -    {
 -      "path": "gen/schemas/Order.json",
 -      "target": "jsonschema",
--      "sha256": "39c011d7e339481a3b186047896c5af5c410781b37f0547656130c4bcabf7f44"
+-      "sha256": "d1579b099cd6c0736f8fecf8820d2a6b4e2e1bacf497ebace8341e1ac38d2b0f"
 -    },
 -    {
 -      "path": "gen/schemas/OrderCancelled.json",
@@ -1354,6 +1355,7 @@ Would write 30 files:
 -        - id
 -        - customer
 -        - lines
+-        - total
 -        - status
 -      x-domainforge-rules:
 -        - id: R-001
@@ -1516,6 +1518,7 @@ Would write 30 files:
 -      required:
 -        - customer
 -        - lines
+-        - total
 -      additionalProperties: false
 -    OrderPatch:
 -      title: OrderPatch
@@ -1533,9 +1536,7 @@ Would write 30 files:
 -            $ref: "#/components/schemas/OrderLine"
 -          x-schema-org: "https://schema.org/orderedItem"
 -        total:
--          anyOf:
--            - $ref: "#/components/schemas/MoneyPatch"
--            - type: "null"
+-          $ref: "#/components/schemas/MoneyPatch"
 -        placedAt:
 -          type:
 -            - string
@@ -1762,7 +1763,7 @@ Would write 30 files:
 
 --- a/gen/schemas/Order.json
 +++ /dev/null
-@@ -1,152 +0,0 @@
+@@ -1,153 +0,0 @@
 -{
 -  "$schema": "https://json-schema.org/draft/2020-12/schema",
 -  "$id": "https://checkout.example.com/schemas/Order.json",
@@ -1815,6 +1816,7 @@ Would write 30 files:
 -    "id",
 -    "customer",
 -    "lines",
+-    "total",
 -    "status"
 -  ],
 -  "additionalProperties": false,

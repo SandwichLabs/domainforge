@@ -9,7 +9,7 @@
 │▸~ gen/openapi.yaml                  +8 ││ ⚠ not written yet: this is the line as the model generates it now          │
 │ = gen/schemas/Customer.json            ││                                                                            │
 │ = gen/schemas/Money.json               ││ comes from (enter goes to it in Domain):                                   │
-│ ~ gen/schemas/Order.json            +3 ││ ▸ field Ordering.Order.placedAt   contexts/ordering/objects/order.yaml:25  │
+│ ~ gen/schemas/Order.json            +3 ││ ▸ field Ordering.Order.placedAt   contexts/ordering/objects/order.yaml:26  │
 │ = gen/schemas/OrderCancelled.json      ││     object Ordering.Order          contexts/ordering/objects/order.yaml:1  │
 │ = gen/schemas/OrderDelivered.json      ││       context Ordering                   contexts/ordering/context.yaml:1  │
 │ = gen/schemas/OrderLine.json           ││         project Checkout                               domainforge.yaml:2  │

@@ -135,7 +135,7 @@ func TestValidate_SchemaMappings(t *testing.T) {
 	require.Len(t, probs, 1)
 	assert.Equal(t, CodeSchemaUnknown, probs[0].Code)
 	assert.Equal(t, contract.SeverityError, probs[0].Severity)
-	assert.Equal(t, "contexts/ordering/objects/order.yaml:25 (Order.placedAt)", probs[0].Location)
+	assert.Equal(t, "contexts/ordering/objects/order.yaml:26 (Order.placedAt)", probs[0].Location)
 	assert.Equal(t, `domainforge schema search "orderDate"`, probs[0].Hint)
 
 	// A database that fails is one warning, not one per mapping.
