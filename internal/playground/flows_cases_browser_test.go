@@ -29,6 +29,55 @@ func (b tab) setText(name, text string) {
 // way to Paid read it.
 const simObject = `{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`
 
+// The same event twice sends one payload per step (issue #47): a short
+// payment is blocked, then the full one fires; natively the same.
+func TestBrowser_FlowsSimulatorRepeatedEvent(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("simrep")
+	one.flows()
+	one.fkeys("2")
+	one.fTo("s:Placed", false)
+	one.keys("x")
+	one.dialog("Next event in Placed")
+	one.escForm()
+	one.keys("E")
+	one.dialog("Object payload of Ordering.Order#lifecycle")
+	one.setText("object", simObject)
+	one.submitted()
+	one.fsettled()
+	for _, amount := range []string{"5", "10"} {
+		one.keys("n")
+		one.dialog("Next event in Placed")
+		one.pickIn("event", "PaymentRec", "PaymentReceived")
+		one.setText("payload", `{"amount": {"amount": `+amount+`, "currency": "EUR"}}`)
+		one.submitted()
+		one.fsettled()
+	}
+	sim := one.fw().Sim
+	require.NotNil(t, sim)
+	assert.Equal(t, []string{"blocked", "fired"}, sim.Outcomes)
+	assert.Equal(t, "Paid", sim.Final)
+	var events []string
+	for i, a := range sim.Argv {
+		if a == "--event" && i+1 < len(sim.Argv) {
+			events = append(events, sim.Argv[i+1])
+		}
+	}
+	assert.Equal(t, []string{`PaymentReceived={"amount": {"amount": 5, "currency": "EUR"}}`, `PaymentReceived={"amount": {"amount": 10, "currency": "EUR"}}`}, events,
+		"one --event per step, each with its own payload")
+	nat, code := native(t, s.bin, s.env, nativeCheckout(t, s, "simrep"), append(sim.Argv, "--json")...)
+	require.Equal(t, 0, code, nat)
+	var env struct {
+		Data struct {
+			Final string `json:"final"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(nat), &env))
+	assert.Equal(t, "Paid", env.Data.Final)
+}
+
 func TestBrowser_FlowsSimulator(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)

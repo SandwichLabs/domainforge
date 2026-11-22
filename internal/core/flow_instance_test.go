@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"fmt"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -158,6 +159,41 @@ func TestMachineSimulate_InAFlow(t *testing.T) {
 			} else {
 				assert.Nil(t, out.Interruption)
 			}
+		})
+	}
+}
+
+// The same event given twice carries its own payload each time (issue
+// #47): "invalid payload blocked, then valid payload accepted" in one run.
+func TestMachineSimulate_RepeatedEventPayloads(t *testing.T) {
+	ctx := context.Background()
+	_, d := checkoutDeps(t, nil)
+	paid := func(n int) string {
+		return fmt.Sprintf(`PaymentReceived={"amount": {"amount": %d, "currency": "EUR"}}`, n)
+	}
+	const order = `{"total": {"amount": 10, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`
+	for _, c := range []struct {
+		name     string
+		events   []string
+		outcomes []string
+		final    string
+	}{
+		{"short then full", []string{"OrderPlaced", paid(5), paid(10)}, []string{model.SimFired, model.SimBlocked, model.SimFired}, "Paid"},
+		{"full then short", []string{"OrderPlaced", paid(10), paid(5)}, []string{model.SimFired, model.SimFired, model.SimRejected}, "Paid"},
+		{"full alone", []string{"OrderPlaced", paid(10)}, []string{model.SimFired, model.SimFired}, "Paid"},
+		{"short twice", []string{"OrderPlaced", paid(5), paid(5)}, []string{model.SimFired, model.SimBlocked, model.SimBlocked}, "Placed"},
+		{"short, full, then cancel is rejected", []string{"OrderPlaced", paid(5), paid(10), "OrderCancelled"},
+			[]string{model.SimFired, model.SimBlocked, model.SimFired, model.SimRejected}, "Paid"},
+	} {
+		t.Run(c.name, func(t *testing.T) {
+			res, err := MachineSimulate().Run(ctx, d, MachineSimulateIn{Machine: "Ordering.Order#lifecycle", Object: order, Event: c.events})
+			require.NoError(t, err)
+			var got []string
+			for _, s := range res.Data.Steps {
+				got = append(got, s.Outcome)
+			}
+			assert.Equal(t, c.outcomes, got)
+			assert.Equal(t, c.final, res.Data.Final)
 		})
 	}
 }

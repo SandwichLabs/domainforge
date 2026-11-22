@@ -192,6 +192,27 @@ func TestSimulate(t *testing.T) {
 	assert.Equal(t, model.ResultFail, out.Steps[1].Candidates[0].Result)
 	assert.Equal(t, "Placed", out.Final)
 
+	// The same event twice carries its own payload each time (issue #47):
+	// a short payment is blocked, then the full one is taken.
+	out = run(model.SimInput{Events: []model.SimEvent{{Name: "OrderPlaced"}, paid(20), paid(25)}})
+	require.Len(t, out.Steps, 3)
+	assert.Equal(t, model.SimBlocked, out.Steps[1].Outcome)
+	assert.Equal(t, model.SimFired, out.Steps[2].Outcome)
+	assert.Equal(t, "Paid", out.Final)
+	// And the other way round: the full one fires, the second is rejected in Paid.
+	out = run(model.SimInput{Events: []model.SimEvent{{Name: "OrderPlaced"}, paid(25), paid(20)}})
+	assert.Equal(t, model.SimFired, out.Steps[1].Outcome)
+	assert.Equal(t, model.SimRejected, out.Steps[2].Outcome)
+	assert.Equal(t, "Paid", out.Final)
+	// An interruption repeating an event's name binds its own payload too.
+	out = run(model.SimInput{From: "Placed", Events: []model.SimEvent{paid(20)},
+		Interrupt: &model.SimInterrupt{When: "late", Event: paid(25)}})
+	assert.Equal(t, model.SimBlocked, out.Steps[0].Outcome)
+	require.NotNil(t, out.Interruption)
+	require.NotNil(t, out.Interruption.Step)
+	assert.Equal(t, model.SimFired, out.Interruption.Step.Outcome)
+	assert.Equal(t, "Paid", out.Final)
+
 	// An order with no lines is not placed: PlaceOrder's failure path.
 	out = run(model.SimInput{Object: map[string]any{"total": eur(0), "lines": []any{}}, Events: []model.SimEvent{{Name: "OrderPlaced"}}})
 	assert.Equal(t, model.SimBlocked, out.Steps[0].Outcome)
