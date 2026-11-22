@@ -209,20 +209,34 @@ type combos struct {
 // follow the steps that drive it.
 func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 	at := map[instKey]*combos{}
-	unsettled := false // an earlier step whose target does not resolve
-	for _, s := range f.Steps {
+	// later[i]: a step after step i on the same instance has failure
+	// paths, so step i's moves matter (else advancing is skipped).
+	keys := make([]*instKey, len(f.Steps))
+	later := make([]bool, len(f.Steps))
+	pending := map[instKey]bool{}
+	for i := len(f.Steps) - 1; i >= 0; i-- {
+		s := f.Steps[i]
 		in, o := StepInstance(v.r, f, s)
-		bad := (s.Aggregate != "" && s.Instance != "") || (s.Instance != "" && in == nil)
-		if o == nil || bad {
+		if o == nil || (s.Aggregate != "" && s.Instance != "") || (s.Instance != "" && in == nil) {
+			continue
+		}
+		k := instKey{in, o}
+		keys[i], later[i] = &k, pending[k]
+		pending[k] = pending[k] || len(s.Failures) > 0
+	}
+	unsettled := false // an earlier step whose target does not resolve
+	for i, s := range f.Steps {
+		if keys[i] == nil {
 			if s.Aggregate != "" || s.Instance != "" {
 				unsettled = true // it might be any instance's
 			}
 			continue
 		}
-		key := instKey{in, o}
+		key := *keys[i]
+		o := key.o
 		cb := at[key]
 		if cb == nil {
-			cb = v.startCombos(o, in)
+			cb = v.startCombos(o, key.in)
 			at[key] = cb
 		}
 		var ev *Object
@@ -244,7 +258,7 @@ func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 				s.Command, f.Name, why)
 			v.probs[len(v.probs)-1].Field = "failures"
 		}
-		if ev != nil {
+		if ev != nil && later[i] {
 			v.advance(o, ev, cb)
 		}
 	}
@@ -253,6 +267,11 @@ func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 // startCombos are an instance's combinations before its first step: its
 // start, else its machines' initial states.
 func (v *validator) startCombos(o *Object, in *Instance) *combos {
+	if in != nil && in.Start != "" {
+		if sm, st := StartState(o, in.Start); sm == nil || StateNamed(sm, st) == nil {
+			return &combos{} // a start that names no state: settle nothing
+		}
+	}
 	out := &combos{sets: [][]string{{}}, settled: true}
 	for _, m := range o.Machines {
 		var states []string
@@ -342,6 +361,10 @@ func (v *validator) advance(o, ev *Object, cb *combos) {
 				continue // this machine ignores the event
 			}
 			listens = true
+			if len(outs)*len(tos) > maxCombos {
+				*cb = combos{} // past the cap: settle nothing
+				return
+			}
 			outs = grow(outs, k, tos) // none: blocked here
 		}
 		for _, out := range outs {

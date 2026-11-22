@@ -72,7 +72,7 @@ func TestBrowser_FlowsInstancesAndInterruptions(t *testing.T) {
 	require.Equal(t, "Swimlane", one.fw().Tab)
 	// The rows the cursor moves over are the steps and failures only.
 	assert.Equal(t, []string{"s:PlaceOrder", "f:PlaceOrder\x00The order has no lines", "s:Abandon", "f:Abandon\x00The order is gone", "s:Ghost",
-		"s:CapturePayment", "f:CapturePayment\x00The card is declined", "s:MarkPaid", "f:MarkPaid\x00The amount does not match the order total", "+s"}, one.fw().Steps)
+		"s:CapturePayment", "f:CapturePayment\x00The amount received is not the payment's amount", "s:MarkPaid", "f:MarkPaid\x00The amount does not match the order total", "+s"}, one.fw().Steps)
 
 	text := func(css string) []string {
 		return eval[[]string](one, fmt.Sprintf(`[...document.querySelectorAll(%q)].map(e => e.textContent)`, css))

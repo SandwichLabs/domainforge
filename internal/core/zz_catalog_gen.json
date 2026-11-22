@@ -3889,7 +3889,7 @@
           "name": "flow",
           "property": "flow",
           "type": "string",
-          "usage": "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption"
+          "usage": "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption; the events are the ones given, never the flow's steps"
         },
         {
           "name": "instance",
@@ -3937,7 +3937,7 @@
           },
           "flow": {
             "type": "string",
-            "description": "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption"
+            "description": "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption; the events are the ones given, never the flow's steps"
           },
           "instance": {
             "type": "string",

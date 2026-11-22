@@ -8,7 +8,7 @@
 │     Customer  PlaceOrder      Order           ↯ OrderPlaced   Whe… │
 │ ▸             └ The order has no lines  → Keep the order in Draft  │
 │     Payments  CapturePayment  Payments.Payme… ↯ PaymentRecei… Whe… │
-│               └ The card is declined  raises ↯ OrderCancelled  → … │
+│               └ The amount received is not the payment's amount  … │
 │     Ordering  MarkPaid        Order           ↯ PaymentRecei… Whe… │
 │               └ The amount does not match the order total  raises… │
 │    + add a step (n)                                                │

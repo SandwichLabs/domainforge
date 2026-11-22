@@ -384,10 +384,10 @@ func TestBrowser_FlowsStaleTargets(t *testing.T) {
 
 	// A failure's confirm, the failure removed meanwhile.
 	one.fkeys("3", kb.Enter)
-	one.fTo("f:CapturePayment\x00The card is declined", true)
+	one.fTo("f:CapturePayment\x00The amount received is not the payment's amount", true)
 	one.keys("d")
-	one.dialog(`Delete failure "The card is declined"`)
-	one.behind("flow", "failure", "rm", "Ordering.PlaceOrder/CapturePayment", "The card is declined", "--yes")
+	one.dialog(`Delete failure "The amount received is not the payment's amount"`)
+	one.behind("flow", "failure", "rm", "Ordering.PlaceOrder/CapturePayment", "The amount received is not the payment's amount", "--yes")
 	one.ping()
 	files, n = one.files(), sent()
 	one.click(`dialog[open] [data-action=confirm]`)

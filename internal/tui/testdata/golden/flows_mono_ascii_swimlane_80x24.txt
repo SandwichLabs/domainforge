@@ -8,7 +8,7 @@
 |> > Draft         initial ||     Customer  PlaceOrder      Order          ... |
 |    Placed                || >             `-The order has no lines  -> Ke... |
 |    Paid                  ||     Payments  CapturePayment  Payments.Pay...... |
-|    Shipped               ||               `-The card is declined  raises ... |
+|    Shipped               ||               `-The amount received is not th... |
 |  @ Delivered    terminal ||     Ordering  MarkPaid        Order          ... |
 +--------------------------+|               `-The amount does not match the... |
 +- [3] Transitions...- 1/7 +|    + add a step (n)                              |

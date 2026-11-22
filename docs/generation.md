@@ -506,16 +506,20 @@ ones, even one no step names (an interruption still moves it). Each step is `Ste
 and `Fire_…` operators per machine say whether it takes an event and how it
 moves, defined once per object and event in the module, whatever steps and
 failure paths deliver it. The event's payload and the guards' unknowns are
-bound once per step (at most 12 unknowns for all its guards; past that the
-whole delivery is one), so the step either fires every listening machine
+bound once per step (at most 12 unknowns for all its guards; past that
+each machine's guards on the event are one unknown and one error boolean
+of its own, so machines still move apart), so the step either fires every listening machine
 and moves on, or is blocked and takes one of its failure paths (delivering
 each failure's event as compensation: `IF Take THEN Fire ELSE UNCHANGED`,
 each machine on its own) to `"failed"`, or, with none, goes to `"stuck"`.
 Each interruption is an action `Interrupt_<when>` (its `when` escaped),
-enabled whenever `pc` is not an end state: it binds each instance's
-delivery of its event once, moves every machine that takes it
-(`IF Take THEN Fire ELSE UNCHANGED`, each on its own) and sets `pc` to
-`"interrupted"`; one without an event changes only `pc`. Its `.cfg`
+enabled whenever `pc` is not an end state: it binds its event's payload
+once (the event happens once, so every instance sees one payload), each
+instance's guards' unknowns in a conjunct of its own, moves every machine
+that takes it (`IF Take THEN Fire ELSE UNCHANGED`, each on its own) and
+sets `pc` to `"interrupted"`; one without an event changes only `pc`. A
+flow with no steps is done at once: it has no `"interrupted"` end and no
+interruption actions. Its `.cfg`
 checks `TypeOK` and `NeverStuck` (`pc /= "stuck"`). Its
 witnesses are `StepDelivers_<Step>` for each step whose event some machine
 listens to (`~(pc = <the next step>)`: violated when a machine takes it,
@@ -751,7 +755,8 @@ module has no unknowns. Each step's event is chosen on its own (two
 `PaymentReceived`s, each any value in the bounds). The flow ends `done`
 (an order with lines, a payment of its amount, then one of the order's
 total) or `failed` (at `PlaceOrder`, an order with no lines, which stays
-in `Draft`; at `CapturePayment`, an amount that is not the payment's; at
+in `Draft`; at `CapturePayment`, an amount that is not the payment's:
+the payment declined, the order still `Placed`; at
 `MarkPaid`, one that is not the order's total: the order cancelled),
 `NeverStuck` holds and every step and end witness fires, all trustworthy
 within the bounds. The

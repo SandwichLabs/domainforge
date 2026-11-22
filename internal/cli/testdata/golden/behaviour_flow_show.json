@@ -34,9 +34,9 @@
         "policy": "When the payment is received, the order is paid.",
         "failures": [
           {
-            "when": "The card is declined",
-            "event": "OrderCancelled",
-            "compensation": "Cancel the order"
+            "when": "The amount received is not the payment's amount",
+            "event": "Payments.PaymentDeclined",
+            "compensation": "Decline the payment; the order stays placed (nothing in this flow cancels it yet)"
           }
         ],
         "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y"

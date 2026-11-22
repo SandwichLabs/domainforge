@@ -54,6 +54,7 @@ type delivery struct {
 	takers  []taker
 	defs    []tlaLine
 	blocked bool // no machine of the object has a transition on the event
+	event   bool // the first formal is the event's payload
 }
 
 // flowGen writes one flow's module.
@@ -123,8 +124,10 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 	for i, s := range f.Steps {
 		steps = append(steps, fg.step(i, s))
 	}
-	for _, it := range f.Interruptions {
-		steps = append(steps, fg.interruption(it))
+	if fg.interruptible() {
+		for _, it := range f.Interruptions {
+			steps = append(steps, fg.interruption(it))
+		}
 	}
 	for _, fi := range fg.insts {
 		if len(fg.m.used[fi.o]) > 0 {
@@ -146,9 +149,10 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 }
 
 // ends are the flow's end labels: done, failed and stuck, and
-// interrupted when it has interruptions.
+// interrupted when it has interruptions and steps (a flow with no steps is
+// done at once: nothing can interrupt it).
 func (fg *flowGen) ends() []string {
-	if len(fg.f.Interruptions) > 0 {
+	if fg.interruptible() {
 		return []string{"done", "failed", "stuck", "interrupted"}
 	}
 	return []string{"done", "failed", "stuck"}
@@ -259,6 +263,13 @@ type alt struct {
 // transition on it, Take and Fire over the payload and the guards'
 // unknowns.
 func (fg *flowGen) deliver(src *Source, fi *flowInst, ev *model.Object) delivery {
+	return fg.deliverEv(src, fi, ev, "")
+}
+
+// deliverEv is deliver with the event's payload bound by the caller as
+// evArg (one event delivered to several instances has one payload); ""
+// binds it fresh like the unknowns.
+func (fg *flowGen) deliverEv(src *Source, fi *flowInst, ev *model.Object, evArg string) delivery {
 	key := deliveryKey{fi, ev}
 	d, ok := fg.delivered[key]
 	if !ok {
@@ -275,6 +286,10 @@ func (fg *flowGen) deliver(src *Source, fi *flowInst, ev *model.Object) delivery
 	out.binds = nil
 	var args []string
 	for i, f := range d.formals {
+		if i == 0 && d.event && evArg != "" {
+			args = append(args, evArg)
+			continue
+		}
 		b := fg.m.names.take(f)
 		out.binds = append(out.binds, b+" \\in "+d.sets[i])
 		args = append(args, b)
@@ -317,10 +332,11 @@ func (fg *flowGen) deliverOnce(src *Source, fi *flowInst, ev *model.Object, pref
 		}
 	}
 	if len(unknowns) > tlaMaxUnknowns {
-		unknowns, readsEvent = fg.collapse(src, o, ev, byMachine), false
+		unknowns, readsEvent = fg.collapse(src, fi, ev, byMachine), false
 	}
 	var params []string
 	if readsEvent {
+		d.event = true
 		params = append(params, env.eventText)
 		d.formals, d.sets = append(d.formals, env.eventText), append(d.sets, m.dom(ev))
 	}
@@ -342,21 +358,35 @@ func (fg *flowGen) deliverOnce(src *Source, fi *flowInst, ev *model.Object, pref
 
 // collapse makes a delivery past the cap on unknowns (every guard bound
 // in one step's \E: each doubles the states explored) one unknown, with
-// one error boolean, and returns them.
-func (fg *flowGen) collapse(src *Source, o, ev *model.Object, byMachine map[*flowMachine][]alt) []string {
-	u, e := fg.m.unknown(), fg.m.unknown()
-	for fm, alts := range byMachine {
+// one error boolean, per machine whose transitions on the event have
+// guards, and returns them: each machine still takes the event or not on
+// its own (a compensation may move one and leave another), and an
+// unguarded transition stays unguarded.
+func (fg *flowGen) collapse(src *Source, fi *flowInst, ev *model.Object, byMachine map[*flowMachine][]alt) []string {
+	var out []string
+	for _, fm := range fi.machines {
+		alts := byMachine[fm]
+		if !slices.ContainsFunc(alts, func(a alt) bool { return a.guard != "" }) {
+			continue
+		}
+		u, e := fg.m.unknown(), ""
+		out = append(out, u)
+		if slices.ContainsFunc(alts, func(a alt) bool { return a.err != "" }) {
+			e = fg.m.unknown()
+			out = append(out, e)
+		}
 		for i := range alts {
-			alts[i].guard = u
+			if alts[i].guard != "" {
+				alts[i].guard = u
+			}
 			if alts[i].err != "" {
 				alts[i].err = e
 			}
 		}
-		byMachine[fm] = alts
 	}
 	fg.g.find(CodeTLAUntranslated, contract.SeverityWarning, src, fmt.Sprintf(
-		"delivering %s to %s takes more than %d unknown booleans: the tla target checks the whole delivery as one", ev.Name, o.Name, tlaMaxUnknowns))
-	return []string{u, e}
+		"delivering %s to %s takes more than %d unknown booleans: the tla target checks each machine's guards on it as one", ev.Name, fi.o.Name, tlaMaxUnknowns))
+	return out
 }
 
 // operators writes one machine's Take and Fire for a delivery.
@@ -502,16 +532,31 @@ func (fg *flowGen) interruption(it *model.Interruption) flowStep {
 	if it.Event != "" {
 		ev = fg.g.r.FlowObject(fg.f, it.Event)
 	}
+	// The event happens once: one payload for every instance (bound
+	// outside), and each instance's unknowns bound in its own conjunct.
 	var binds, comp, changed []string
 	if ev != nil {
+		const evArg = "\x00ev\x00" // named once some instance reads it
+		reads := false
 		for _, fi := range fg.insts {
-			d := fg.deliver(fsrc, fi, ev)
+			d := fg.deliverEv(fsrc, fi, ev, evArg)
 			st.defs = append(st.defs, d.defs...)
-			binds = append(binds, d.binds...)
+			reads = reads || d.event
+			var mine []string
 			for _, tk := range d.takers {
 				changed = append(changed, tk.fm.v)
-				comp = append(comp, "(IF "+tk.take+d.args+" THEN "+tk.fire+d.args+" ELSE UNCHANGED "+tk.fm.v+")")
+				mine = append(mine, "(IF "+tk.take+d.args+" THEN "+tk.fire+d.args+" ELSE UNCHANGED "+tk.fm.v+")")
 			}
+			if len(mine) > 0 {
+				comp = append(comp, quant(d.binds, conj(mine...)))
+			}
+		}
+		if reads {
+			name := fg.m.names.take("ev")
+			for i := range comp {
+				comp[i] = strings.ReplaceAll(comp[i], evArg, name)
+			}
+			binds = []string{name + " \\in " + fg.m.dom(ev)}
 		}
 	}
 	st.lines = append(st.lines, func() tlaLine { return tlaLine{fsrc, st.name + " =="} }, func() tlaLine {
@@ -520,6 +565,12 @@ func (fg *flowGen) interruption(it *model.Interruption) flowStep {
 		return tlaLine{fsrc, "  " + quant(binds, conj(append(comp, "("+pc+"' = "+fg.end["interrupted"]+")", unchanged(fg.others(changed...)))...))}
 	})
 	return st
+}
+
+// interruptible says whether the flow can be interrupted: it has
+// interruptions and a step to interrupt.
+func (fg *flowGen) interruptible() bool {
+	return len(fg.f.Interruptions) > 0 && len(fg.f.Steps) > 0
 }
 
 // clipName is an interruption's when as the start of a TLA+ name: the
@@ -666,7 +717,7 @@ func (fg *flowGen) checks(names []string) [][]tlaLine {
 			m.line(fsrc, "Reachable_failed == ~("+pc+" = "+fg.end["failed"]+")")
 			wit = append(wit, tlaLine{fsrc, "INVARIANT Reachable_failed"})
 		}
-		if len(fg.f.Interruptions) > 0 {
+		if fg.interruptible() {
 			m.witness(fsrc, "\\* @df "+tlaComment(fsrc.Label)+": violated when the flow can end interrupted")
 			m.line(fsrc, "Reachable_interrupted == ~("+pc+" = "+fg.end["interrupted"]+")")
 			wit = append(wit, tlaLine{fsrc, "INVARIANT Reachable_interrupted"})

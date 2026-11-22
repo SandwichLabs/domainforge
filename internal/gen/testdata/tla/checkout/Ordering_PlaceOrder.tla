@@ -13,7 +13,7 @@ CONSTANTS IntMin, IntMax, Strings, ListMax
 
 Default_IntMin == -2
 Default_IntMax == 3
-Default_Strings == {"s1", "s2", "draft", "placed", "pending", "captured", "paid", "cancelled", "shipped", "delivered", "refunded", "declined"}
+Default_Strings == {"s1", "s2", "draft", "placed", "pending", "captured", "declined", "paid", "cancelled", "shipped", "delivered", "refunded"}
 Default_ListMax == 2
 
 Lits == {}
@@ -84,13 +84,17 @@ Take_Payment_PaymentReceived_lifecycle(ev_2) ==
   ((Payment_lifecycle = "pending") /\ ((ev_2.amount = Payment.amount)))
 Fire_Payment_PaymentReceived_lifecycle(ev_2) ==
   ((Payment_lifecycle = "pending") /\ ((ev_2.amount = Payment.amount)) /\ (Payment_lifecycle' = "captured"))
+Take_Payment_PaymentDeclined_lifecycle ==
+  ((Payment_lifecycle = "pending"))
+Fire_Payment_PaymentDeclined_lifecycle ==
+  ((Payment_lifecycle = "pending") /\ (Payment_lifecycle' = "declined"))
 \* @df step Ordering.PlaceOrder/CapturePayment
 Step_CapturePayment ==
   (pc = "CapturePayment") /\
   (\E ev_2_2 \in D_Ordering_PaymentReceived :
     (Fire_Payment_PaymentReceived_lifecycle(ev_2_2) /\ (pc' = "MarkPaid") /\ UNCHANGED <<Order_lifecycle, Order, Payment>>) \/
     ((~(Take_Payment_PaymentReceived_lifecycle(ev_2_2))) /\ (
-      ((pc' = "failed") /\ UNCHANGED <<Order_lifecycle, Payment_lifecycle, Order, Payment>>))))
+      ((IF Take_Payment_PaymentDeclined_lifecycle THEN Fire_Payment_PaymentDeclined_lifecycle ELSE UNCHANGED Payment_lifecycle) /\ (pc' = "failed") /\ UNCHANGED <<Order_lifecycle, Order, Payment>>))))
 
 \* @df step Ordering.PlaceOrder/MarkPaid: whether the machines take its event, and their moves
 Take_Order_PaymentReceived_lifecycle(ev_4) ==

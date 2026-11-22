@@ -28,7 +28,7 @@ checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002  # R-002 its
 checkout/Ordering_PlaceOrder.cfg holds NeverStuck  # MarkPaid takes PaymentReceived, or cancels the order when it does not
 checkout/Ordering_PlaceOrder.cfg holds TypeOK
 checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_done
-checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_failed  # at each step: PlaceOrder (no lines: size(lines) > 0 blocks OrderPlaced), CapturePayment (an amount that is not the payment's), MarkPaid (not the order's total)
+checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_failed  # at each step: PlaceOrder (no lines: size(lines) > 0 blocks OrderPlaced), CapturePayment (an amount that is not the payment's: PaymentDeclined moves the payment to Declined), MarkPaid (not the order's total)
 checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_CapturePayment  # a PaymentReceived of the payment's amount captures it
 checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_MarkPaid  # no unknowns: some PaymentReceived amount equals the order's total
 checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_PlaceOrder  # an order with a line is placed
@@ -38,6 +38,14 @@ checkout/Payments_Payment_lifecycle.cfg holds TypeOK
 checkout/Payments_Payment_lifecycle.witness.cfg violated Reachable_Captured
 checkout/Payments_Payment_lifecycle.witness.cfg violated Reachable_Declined
 checkout/Payments_Payment_lifecycle.witness.cfg violated Reachable_Pending
+
+# The flow differential (internal/gen/tla_flow_diff_test.go): a failure's
+# and an interruption's compensation move each machine on its own (each
+# collapses its guards to its own unknowns), and one interruption gives
+# every instance one payload.
+differential/FlowSplit.cfg violated Witness_FailedLifeOnly  # simulate: E fires life and leaves side
+differential/FlowSplit.cfg violated Witness_InterruptedLifeOnly
+differential/FlowSplit.cfg holds OnePayload
 
 # The hostile fixture (internal/gen/testdata/tla/hostile.yaml): made to
 # break each property somewhere.

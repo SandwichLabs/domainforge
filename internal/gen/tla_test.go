@@ -868,7 +868,8 @@ func TestTLA_InstancesAndInterruptions(t *testing.T) {
 		"(Fire_Init_Poke_lifecycle(u_1_2, u_2_2) /\\ (pc' = \"second\") /\\ UNCHANGED b_lifecycle)",
 		"Interrupt_the_tab_closes ==",
 		"(pc \\notin {\"done\", \"failed\", \"stuck\", \"interrupted\"}) /\\",
-		"(IF Take_Init_Poke_lifecycle(u_1_3, u_2_3) THEN Fire_Init_Poke_lifecycle(u_1_3, u_2_3) ELSE UNCHANGED Init_lifecycle) /\\ (IF Take_b_Poke_lifecycle(",
+		// Each instance's unknowns in its own \\E (none shared).
+		"((\\E u_1_3 \\in BOOLEAN, u_2_3 \\in BOOLEAN : ((IF Take_Init_Poke_lifecycle(u_1_3, u_2_3) THEN Fire_Init_Poke_lifecycle(u_1_3, u_2_3) ELSE UNCHANGED Init_lifecycle))) /\\ (\\E u_3_3 \\in BOOLEAN, u_4_3 \\in BOOLEAN : ((IF Take_b_Poke_lifecycle(u_3_3, u_4_3)",
 		"((pc' = \"interrupted\") /\\ UNCHANGED <<Init_lifecycle, b_lifecycle>>)",
 		"Reachable_interrupted == ~(pc = \"interrupted\")",
 		"  Interrupt_the_tab_closes \\/\n  Interrupt_the_power_fails_____at_once\n",

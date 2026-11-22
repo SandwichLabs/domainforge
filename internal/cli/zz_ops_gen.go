@@ -1310,7 +1310,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.From, "from", "", "the state to start in (default: the initial state)")
 		cmd.Flags().StringArrayVar(&in.Event, "event", nil, "an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}")
 		cmd.Flags().StringVar(&in.Object, "object", "", "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)")
-		cmd.Flags().StringVar(&in.Flow, "flow", "", "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption")
+		cmd.Flags().StringVar(&in.Flow, "flow", "", "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption; the events are the ones given, never the flow's steps")
 		cmd.Flags().StringVar(&in.Instance, "instance", "", "the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)")
 		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted")
 		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")

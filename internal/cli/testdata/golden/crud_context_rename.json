@@ -15,6 +15,7 @@
     },
     "also": [
       "relation Ordering -> Payments",
+      "step Ordering.PlaceOrder/CapturePayment",
       "step Ordering.PlaceOrder/CapturePayment"
     ],
     "also_refs": [
@@ -24,6 +25,15 @@
         "uri": "df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT",
         "paths": [
           "contexts/ordering/context.yaml"
+        ],
+        "relation": "rewritten"
+      },
+      {
+        "kind": "step",
+        "label": "step Ordering.PlaceOrder/CapturePayment",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
         ],
         "relation": "rewritten"
       },
@@ -68,8 +78,8 @@
       {
         "op": "update",
         "path": "contexts/ordering/flows/place-order.yaml",
-        "added": 2,
-        "removed": 2
+        "added": 4,
+        "removed": 4
       }
     ],
     "totals": {

@@ -261,7 +261,7 @@ var fixtures = map[string][]fixture{
 	"flow.step.add":           {{in: map[string]any{"flow": "Ordering.PlaceOrder", "command": "ShipOrder", "actor": "Warehouse"}}},
 	"flow.step.edit":          {{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "actor": "Clerk"}}},
 	"flow.failure.add":        {{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "when": "Out of stock", "compensation": "Tell the customer"}}},
-	"flow.failure.rm":         {{in: map[string]any{"step": "Ordering.PlaceOrder/CapturePayment", "failure": "The card is declined", "yes": true}}},
+	"flow.failure.rm":         {{in: map[string]any{"step": "Ordering.PlaceOrder/CapturePayment", "failure": "The amount received is not the payment's amount", "yes": true}}},
 	"flow.instance.add":       {{in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "aggregate": "Order", "start": "Placed"}}},
 	"flow.instance.edit":      {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "start": "Paid"}}},
 	"flow.instance.rm":        {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "yes": true}}},

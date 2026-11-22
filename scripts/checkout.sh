@@ -126,7 +126,7 @@ df flow add Ordering.PlaceOrder --description "A customer checks out and pays fo
 df flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggregate Order --event OrderPlaced --policy "When an order is placed, request payment for its total."
 df flow failure add Ordering.PlaceOrder/PlaceOrder --when "The order has no lines" --compensation "Keep the order in Draft"
 df flow step add Ordering.PlaceOrder CapturePayment --actor Payments --aggregate Payments.Payment --event PaymentReceived --policy "When the payment is received, the order is paid."
-df flow failure add Ordering.PlaceOrder/CapturePayment --when "The card is declined" --event OrderCancelled --compensation "Cancel the order"
+df flow failure add Ordering.PlaceOrder/CapturePayment --when "The amount received is not the payment's amount" --event Payments.PaymentDeclined --compensation "Decline the payment; the order stays placed (nothing in this flow cancels it yet)"
 df flow step add Ordering.PlaceOrder MarkPaid --actor Ordering --aggregate Order --event PaymentReceived --policy "When the amount received is the order's total, the order is paid."
 df flow failure add Ordering.PlaceOrder/MarkPaid --when "The amount does not match the order total" --event OrderCancelled --compensation "Cancel the order"
 # Phase 5: generate OpenAPI and JSON Schema into gen/.

@@ -2,6 +2,7 @@ package model
 
 import (
 	"context"
+	"runtime"
 	"strconv"
 	"strings"
 	"testing"
@@ -121,6 +122,28 @@ func TestFlowInstances_ApplyReadsStartAfterStateRenames(t *testing.T) {
 	applyDoc(t, p, doc)
 	assert.NotNil(t, StateNamed(findObject(p, "Ordering", "Order").Machines[0], "Ordered"))
 	assert.Equal(t, "Ordered", p.Contexts[0].Flows[0].Instances[0].Start)
+}
+
+// A start that names its machine follows the document's machine renames
+// (by fragment) too, alone and with a state rename.
+func TestFlowInstances_ApplyReadsStartAfterMachineRenames(t *testing.T) {
+	for name, states := range map[string]string{"machine only": "", "machine and state": "            states:\n              - name: Ordered\n                meta: {uri: PLACED}\n"} {
+		t.Run(name, func(t *testing.T) {
+			p, _ := withInstances(t, nil)
+			order := findObject(p, "Ordering", "Order")
+			m := order.Machines[0]
+			doc := "contexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        machines:\n          - name: main\n            meta: {uri: " + m.URI + "}\n" +
+				strings.ReplaceAll(states, "PLACED", StateNamed(m, "Placed").URI) +
+				"    flows:\n      - name: PlaceOrder\n        instances:\n          - {name: second, aggregate: Order, start: lifecycle/Placed}\n"
+			applyDoc(t, p, doc)
+			want := "main/Placed"
+			if states != "" {
+				want = "main/Ordered"
+			}
+			assert.Equal(t, "main", findObject(p, "Ordering", "Order").Machines[0].Name)
+			assert.Equal(t, want, p.Contexts[0].Flows[0].Instances[0].Start)
+		})
+	}
 }
 
 func TestFlowInstances_RenamesFollow(t *testing.T) {
@@ -380,4 +403,71 @@ func TestFlowFailureUnreachable_ManySteps(t *testing.T) {
 		}
 	}
 	assert.Equal(t, 3000, n)
+}
+
+// bombFlow is checkout with an aggregate Bomb of 24 machines, each A -E->
+// B | C (2^24 combinations after one delivery), and PlaceOrder's steps
+// replaced by steps on Bomb delivering E (OrderShipped).
+func bombFlow(t *testing.T, steps int) *Project {
+	t.Helper()
+	p, _ := loadExample(t)
+	c := p.Contexts[0]
+	bomb := &Object{Name: "Bomb", Kind: KindAggregate}
+	for i := range 24 {
+		bomb.Fields = append(bomb.Fields, &Field{Name: "s" + strconv.Itoa(i), Type: "string"})
+		bomb.Machines = append(bomb.Machines, &Machine{Name: "m" + strconv.Itoa(i), Field: "s" + strconv.Itoa(i),
+			States:      []*State{{Name: "A", Initial: true}, {Name: "B", Terminal: true}, {Name: "C", Terminal: true}},
+			Transitions: []*Transition{{From: "A", To: "B", Event: "OrderShipped"}, {From: "A", To: "C", Event: "OrderShipped"}}})
+	}
+	c.Objects = append(c.Objects, bomb)
+	f := c.Flows[0]
+	f.Steps = nil
+	for i := range steps {
+		f.Steps = append(f.Steps, &Step{Command: "S" + strconv.Itoa(i), Aggregate: "Bomb", Event: "OrderShipped",
+			Failures: []*Failure{{When: "blocked"}}})
+	}
+	return p
+}
+
+// The combinations an instance can be in are capped while they grow, not
+// after: 24 machines that each branch on one event never build 2^24
+// combinations, whether a later step needs them (the cap unsettles it) or
+// not (no later step on the instance has failures: nothing advances).
+func TestFlowFailureUnreachable_BranchingMachinesAreBounded(t *testing.T) {
+	for _, steps := range []int{1, 2} {
+		t.Run(strconv.Itoa(steps)+" steps", func(t *testing.T) {
+			p := bombFlow(t, steps)
+			var before, after runtime.MemStats
+			runtime.GC()
+			runtime.ReadMemStats(&before)
+			got := unreachableAt(p)
+			runtime.ReadMemStats(&after)
+			// S0 always succeeds (every machine takes E unguarded from A);
+			// S1 is past the cap: settled nothing, so no warning.
+			assert.Equal(t, []string{"PlaceOrder/S0"}, got)
+			assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(64<<20), "bytes allocated")
+		})
+	}
+}
+
+// A start that does not resolve (a bare start on an object with two
+// machines, a machine or state that is not there) settles nothing: the
+// instance's states are unknown, not its machines' initial ones.
+func TestFlowFailureUnreachable_UnresolvedStartSettlesNothing(t *testing.T) {
+	for start, warns := range map[string]bool{"lifecycle/Placed": true, "Placed": false, "nope/Placed": false, "lifecycle/Nowhere": false} {
+		t.Run(start, func(t *testing.T) {
+			p, _ := withInstances(t, func(s string) string { return strings.Replace(s, "start: Placed\n", "start: "+start+"\n", 1) })
+			order := findObject(p, "Ordering", "Order")
+			order.Fields = append(order.Fields, &Field{Name: "aux", Type: "string"})
+			order.Machines = append(order.Machines, &Machine{Name: "aux", Field: "aux", States: []*State{{Name: "X", Initial: true, Terminal: true}}})
+			// MarkPaid (on second) delivers OrderCancelled: Placed and Draft
+			// both take it unguarded, so from a known start it always succeeds.
+			p.Contexts[0].Flows[0].Steps[2].Event = "OrderCancelled"
+			if warns {
+				assert.Contains(t, unreachableAt(p), "PlaceOrder/MarkPaid")
+			} else {
+				assert.NotContains(t, unreachableAt(p), "PlaceOrder/MarkPaid")
+			}
+		})
+	}
 }

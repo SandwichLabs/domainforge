@@ -587,8 +587,11 @@ interruptions:
   error, when it names none). When the aggregate has several machines,
   `start` is `Machine/State` (a bare state name is then
   `flow.unknown_state`); with one machine either form works, and a
-  renamed state or machine rewrites it. The other machines of that
-  aggregate start in their initial states.
+  renamed state or machine rewrites it (apply too, for a machine or
+  state the document renames by fragment); `machine add` of a second
+  machine rewrites each bare `start` to `First/State` first (listed as
+  `rewritten`). The other machines of that aggregate start in their
+  initial states.
 - **A step names its target by `aggregate:` or by `instance:`**, not both:
   both is `flow.bad_step` (error); neither is `flow.bad_step` (warning: the
   step just completes, as before). An `instance:` that names no instance
@@ -687,11 +690,15 @@ whenever any part cannot be settled exactly:
    the step runs has, for each machine with a transition on the event, a
    transition from its state on the event. The combinations are worked
    out from the instance's start (its `start`, else its machines'
-   initial states; a machine with no initial state settles nothing)
+   initial states; a machine with no initial state, or a `start` that
+   names no state of it, such as a bare `start` on an object with two
+   machines, settles nothing)
    through each earlier step on the same instance, firing only the
    transitions that take that step's event (each one that can, when
    several can: all of them are explored): if any of those has a guard,
-   or the combinations pass 4096, nothing is settled. A combination an earlier
+   or the combinations pass 4096 (checked as each machine's moves are
+   added, never after), nothing is settled; a step after which no step
+   on the same instance has failure paths moves nothing. A combination an earlier
    step cannot take from is dropped (the flow ends there and never
    reaches this step); when none is left, the step is never reached and
    nothing is said.
@@ -709,7 +716,10 @@ only when `size(lines) > 0`, so its failure path ("The order has no
 lines") is taken when the guard fails; `CapturePayment`, on
 `Payments.Payment`, delivers `PaymentReceived` to the payment's machine,
 which captures it (`Pending` to `Captured`) only when `event.amount ==
-amount`, so "The card is declined" is taken when it does not; and
+amount`, so "The amount received is not the payment's amount" is taken
+when it does not (its event `Payments.PaymentDeclined` moves the payment
+to `Declined`; the order stays `Placed`, since a failure's event goes to
+its step's instance only); and
 `MarkPaid`, on `Order`, delivers `PaymentReceived` to the order's
 machine, which moves it to `Paid` when its guard holds, and otherwise
 the flow cancels the order and ends `failed`. Every failure path can be
@@ -815,7 +825,11 @@ number): after the events, its event, if any, is delivered as
 compensation by the same rules (output `interruption`: its `when`, its
 event and that step; a machine that cannot take it stays), and the run
 ends interrupted (`interrupted: true`). An interruption without an event
-changes no state. Without `--flow` the output is as before.
+changes no state. Without `--flow` the output is as before. The flow
+gives only the instance's start and the interruption: the events are the
+`--event`s given, never the flow's steps (a run that does not follow the
+steps is not refused; replaying a flow's steps is TLA+'s job, or yours,
+one `--event` per step).
 
 ## glossary.yaml
 

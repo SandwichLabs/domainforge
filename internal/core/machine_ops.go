@@ -146,6 +146,7 @@ func MachineAdd() Op[MachineAddIn, EditOut] {
 			objPart, name, _ := strings.Cut(machineDefault(in.Machine), "#")
 			name = strings.TrimSpace(name)
 			var el element
+			var also []ElementRef
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				c, o, err := findObject(p, objPart)
 				if err != nil {
@@ -172,13 +173,15 @@ func MachineAdd() Op[MachineAddIn, EditOut] {
 						"domainforge machine add "+quote(in.Machine)+" --field <field>")
 				}
 				el.mach = &model.Machine{Name: name, Field: field, Description: strings.TrimSpace(in.Description)}
+				// A bare start names the only machine: name it before there are two.
+				also = relate(RelRewritten, referenceRefs(p, model.QualifyStarts(p, o))...)
 				o.Machines = append(o.Machines, el.mach)
 				return nil
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionCreated, el.ref(e.p), nil,
+			return e.result(in.DryRun, ActionCreated, el.ref(e.p), also,
 				[]string{"domainforge machine state add " + quote(el.name()) + " <State> --initial"}), nil
 		},
 	}
@@ -707,7 +710,7 @@ type MachineSimulateIn struct {
 	From    string   `json:"from,omitempty" flag:"from" jsonschema:"the state to start in (default: the initial state)"`
 	Event   []string `json:"event,omitempty" flag:"event" jsonschema:"an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}"`
 	Object  string   `json:"object,omitempty" flag:"object" jsonschema:"the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)"`
-	Flow    string   `json:"flow,omitempty" flag:"flow" jsonschema:"simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption"`
+	Flow    string   `json:"flow,omitempty" flag:"flow" jsonschema:"simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption; the events are the ones given, never the flow's steps"`
 	// Instance and Interrupt need Flow.
 	Instance         string `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)"`
 	Interrupt        string `json:"interrupt,omitempty" flag:"interrupt" jsonschema:"after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted"`

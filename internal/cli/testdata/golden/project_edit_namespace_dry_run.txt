@@ -1,7 +1,7 @@
 Would update project Checkout.
 Would write 17 files:
   update  contexts/ordering/context.yaml                   +2 -2
-  update  contexts/ordering/flows/place-order.yaml         +11 -11
+  update  contexts/ordering/flows/place-order.yaml         +12 -12
   update  contexts/ordering/objects/customer.yaml          +4 -4
   update  contexts/ordering/objects/money.yaml             +3 -3
   update  contexts/ordering/objects/order-cancelled.yaml   +1 -1
@@ -32,7 +32,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/flows/place-order.yaml
 +++ b/contexts/ordering/flows/place-order.yaml
-@@ -29,16 +29,16 @@
+@@ -29,17 +29,17 @@
          event: OrderCancelled
          compensation: Cancel the order
  meta: # written by DomainForge; do not edit
@@ -50,6 +50,7 @@ Would write 17 files:
 -    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
 -    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 -    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-    Payments.PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 -    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
 -    REQ-001: df://com.example.checkout/requirements/REQ-001
 -    REQ-002: df://com.example.checkout/requirements/REQ-002
@@ -57,6 +58,7 @@ Would write 17 files:
 +    OrderPlaced: df://org.acme.shop/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
 +    Payments.Payment: df://org.acme.shop/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 +    PaymentReceived: df://org.acme.shop/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
++    Payments.PaymentDeclined: df://org.acme.shop/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 +    OrderCancelled: df://org.acme.shop/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
 +    REQ-001: df://org.acme.shop/requirements/REQ-001
 +    REQ-002: df://org.acme.shop/requirements/REQ-002

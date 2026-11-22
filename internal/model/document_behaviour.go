@@ -447,6 +447,13 @@ func (a *applier) renameMachines(o *Object, do *DocObject) []rename {
 		switch {
 		case m != nil:
 			if dm.Name != "" && dm.Name != m.Name {
+				alias := a.machAlias[o]
+				if alias == nil {
+					alias = map[string]*Machine{}
+					a.machAlias[o] = alias
+				}
+				alias[m.Name] = m
+				alias[strings.TrimPrefix(lastSegment(dm.Meta.URI), "machine:")] = m
 				plan = append(plan, rename{dm.Name, dm.line, func(n string) error { return RenameMachine(a.p, o, m, n) }})
 			}
 		case dm.Name != "":
@@ -842,15 +849,19 @@ func (a *applier) resolveInstance(c *Context, in *Instance) {
 		return
 	}
 	m, st := StartState(o, in.Start)
+	mn, _, qualified := strings.Cut(in.Start, "/")
+	if m == nil && qualified {
+		m = a.machAlias[o][mn] // a machine the document renamed
+	}
 	if m == nil {
 		return
 	}
-	if now := a.stateRef(m, st); now != st {
-		if strings.Contains(in.Start, "/") {
-			in.Start = m.Name + "/" + now
-		} else {
-			in.Start = now
-		}
+	now := a.stateRef(m, st)
+	switch {
+	case qualified && (now != st || mn != m.Name):
+		in.Start = m.Name + "/" + now
+	case !qualified && now != st:
+		in.Start = now
 	}
 }
 

@@ -259,6 +259,32 @@ func rewriteStarts(p *Project, o *Object, m *Machine, oldState, newMachine, newS
 	}
 }
 
+// QualifyStarts rewrites the bare starts of o's flow instances (which name
+// o's only machine) as Machine/State, before o gains a second machine, so
+// each keeps naming the state it named. It returns the instances it
+// rewrote.
+func QualifyStarts(p *Project, o *Object) []Reference {
+	out := []Reference{}
+	if len(o.Machines) != 1 {
+		return out
+	}
+	m := o.Machines[0]
+	r := Resolve(p)
+	for _, c := range p.Contexts {
+		for _, f := range c.Flows {
+			for _, in := range f.Instances {
+				if in.Start == "" || strings.Contains(in.Start, "/") || in.Aggregate == "" || r.FlowObject(f, in.Aggregate) != o {
+					continue
+				}
+				in.Start = m.Name + "/" + in.Start
+				out = append(out, Reference{From: "instance " + c.Name + "." + f.Name + "/" + in.Name, To: "state " + MachineRef(o, m) + "/" + strings.TrimPrefix(in.Start, m.Name+"/"),
+					Text: "start: " + in.Start, URI: FlowURI(p, c, f)})
+			}
+		}
+	}
+	return out
+}
+
 // RenameMachine renames a machine of o. Flow instances that start in one
 // of its states as Machine/State follow.
 func RenameMachine(p *Project, o *Object, m *Machine, name string) error {

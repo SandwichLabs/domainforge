@@ -323,3 +323,25 @@ func TestCaseAndFailureCommands(t *testing.T) {
 	assert.Empty(t, flow.Steps[0].Policy)
 	assert.Empty(t, flow.Steps[1].Failures)
 }
+
+// A second machine on an object makes a bare start ambiguous: machine add
+// names the first machine in each bare start first, and lists them.
+func TestMachineAdd_SecondMachineQualifiesBareStarts(t *testing.T) {
+	p := example(t)
+	p.ok(t, "flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed")
+	p.ok(t, "flow", "instance", "add", "Ordering.PlaceOrder", "third", "--aggregate", "Order", "--start", "lifecycle/Paid")
+	r := p.run("machine", "add", "Ordering.Order#payment", "--field", "status", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	out := editOut(t, r)
+	require.Len(t, out.AlsoRefs, 1, "only the bare start")
+	assert.Equal(t, core.RelRewritten, out.AlsoRefs[0].Relation)
+	assert.Equal(t, "instance Ordering.PlaceOrder/second", out.AlsoRefs[0].Label)
+	var flow core.FlowShowOut
+	require.NoError(t, json.Unmarshal(p.ok(t, "flow", "show", "PlaceOrder").Data, &flow))
+	assert.Equal(t, "lifecycle/Placed", flow.Instances[0].Start)
+	assert.Equal(t, "lifecycle/Paid", flow.Instances[1].Start)
+	// A third machine changes nothing more.
+	r = p.run("machine", "add", "Ordering.Order#extra", "--field", "status", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Empty(t, editOut(t, r).AlsoRefs)
+}
