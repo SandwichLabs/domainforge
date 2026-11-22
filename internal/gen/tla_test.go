@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -26,18 +27,19 @@ contexts:
         kind: aggregate
         fields:
           - {name: id, type: uuid, identity: true}
-          - {name: n, type: integer, min: 0, max: 5}
-          - {name: d, type: decimal}
-          - {name: s, type: string}
-          - {name: e, type: string, enum: [a, b]}
-          - {name: b, type: boolean}
-          - {name: at, type: datetime}
-          - {name: xs, type: list integer}
-          - {name: items, type: list Item}
-          - {name: item, type: Item}
-          - {name: tag, type: Tag}
-          - {name: other, type: ref Other}
-          - {name: status, type: string}
+          - {name: n, type: integer, min: 0, max: 5, required: true}
+          - {name: d, type: decimal, required: true}
+          - {name: s, type: string, required: true}
+          - {name: e, type: string, enum: [a, b], required: true}
+          - {name: b, type: boolean, required: true}
+          - {name: at, type: datetime, required: true}
+          - {name: xs, type: list integer, required: true}
+          - {name: items, type: list Item, required: true}
+          - {name: item, type: Item, required: true}
+          - {name: tag, type: Tag, required: true}
+          - {name: other, type: ref Other, required: true}
+          - {name: status, type: string, required: true}
+          - {name: opt, type: integer}
         machines:
           - name: lifecycle
             field: status
@@ -47,22 +49,22 @@ contexts:
       - name: Item
         kind: value_object
         fields:
-          - {name: q, type: integer}
-          - {name: price, type: decimal}
+          - {name: q, type: integer, required: true}
+          - {name: price, type: decimal, required: true}
       - name: Tag
         kind: value_object
         fields:
-          - {name: label, type: string}
-          - {name: on, type: boolean}
+          - {name: label, type: string, required: true}
+          - {name: on, type: boolean, required: true}
       - name: Node
         kind: value_object
         fields:
-          - {name: next, type: Node}
-          - {name: v, type: integer}
+          - {name: next, type: Node, required: true}
+          - {name: v, type: integer, required: true}
       - {name: Other, kind: aggregate, fields: [{name: id, type: uuid, identity: true}]}
       - name: Closed
         kind: event
-        fields: [{name: k, type: integer}]
+        fields: [{name: k, type: integer, required: true}]
 `
 
 // translator returns a function translating a rule of Shop.Thing, with
@@ -109,7 +111,6 @@ func TestTLA_TranslatesTheCleanSubset(t *testing.T) {
 		{"item.q == 1", "(o.item.q = 1)"},
 		{"tag == tag", "(o.tag = o.tag)"},
 		{"n > 1 ? b : false", "(IF (o.n > 1) THEN o.b ELSE FALSE)"},
-		{"has(item.q)", "TRUE"},
 		{"self.n == 1", "(o.n = 1)"},
 		{"xs + [1] == [1]", "((o.xs \\o <<1>>) = <<1>>)"},
 		{"other == id", "(o.other = o.id)"},
@@ -125,27 +126,82 @@ func TestTLA_TranslatesTheCleanSubset(t *testing.T) {
 }
 
 // Decimals and doubles translate as scaled integers when decimal_scale is
-// set, with a rounding note where the result can be rounded.
+// set, exactly: a result that could be finer than the scale is an
+// unknown, decided on the literal's decimal text.
 func TestTLA_ScaledDecimals(t *testing.T) {
 	tr, _ := translator(t, 2)
-	for _, tc := range []struct {
-		cel, tla string
-		rounds   bool
-	}{
-		{"d > 1.5", "(o.d > 150)", false},
-		{"n > 1.5", "((o.n * Scale) > 150)", false},
-		{"d * 2.0 == 3.0", "(((o.d * 200) \\div Scale) = 300)", true},
-		{"double(n) == d", "((o.n * Scale) = o.d)", false},
-		{"int(d) == 1", "(TDiv(o.d, Scale) = 1)", false},
-		{"d > 0.001", "(o.d > 0)", true},
-		{"item == item", "(o.item = o.item)", false},
-		{"items.map(i, i.price).sum() == d", "(SumSeq((LET rs == o.items IN [i_2 \\in DOMAIN rs |-> LET i_3 == rs[i_2] IN i_3.price])) = o.d)", false},
+	for _, tc := range []struct{ cel, tla, why string }{
+		{"d > 1.5", "(o.d > 150)", ""},
+		{"n > 1.5", "((o.n * Scale) > 150)", ""},
+		{"d * 2.0 == 3.0", "u_1", whyRounding},
+		{"double(n) * 2.0 == d", "(((o.n * 2) * Scale) = o.d)", ""},
+		{"double(n) == d", "((o.n * Scale) = o.d)", ""},
+		{"int(d) == 1", "(TDiv(o.d, Scale) = 1)", ""},
+		{"d > 0.001", "u_2", whyRounding},
+		{"d * d > 1.0", "u_3", whyRounding},
+		{"d > 0.1 + 0.2", "u_4", whyRounding}, // 0.30000000000000004 in CEL
+		{"-d < 0.5", "((-o.d) < 50)", ""},
+		{"item == item", "(o.item = o.item)", ""},
+		{"items.map(i, i.price).sum() == d", "u_5", whyRounding},
 	} {
 		res := tr(tc.cel)
 		assert.Equal(t, tc.tla, res.text, tc.cel)
-		assert.Empty(t, res.reasons, tc.cel)
-		assert.Equal(t, tc.rounds, res.rounding, tc.cel)
+		if tc.why == "" {
+			assert.Empty(t, res.reasons, tc.cel)
+		} else {
+			assert.Equal(t, []string{tc.why}, res.reasons, tc.cel)
+		}
 	}
+}
+
+// An unknown inside a comprehension would be one boolean for every
+// element (under-approximating): the whole comprehension is the unknown,
+// at the nearest boolean outside it. The reviewer's repros.
+func TestTLA_UnknownsNeverInsideBinders(t *testing.T) {
+	tr, _ := translator(t, -1)
+	for _, tc := range []struct{ cel, tla string }{
+		{`xs.filter(v, string(v).startsWith("1")).size() == 1`, "u_1"},
+		{`xs.exists_one(v, string(v).startsWith("1"))`, "u_2"},
+		{`xs.all(v, string(v) != "")`, "u_3"},
+		{`n > 0 && xs.exists(v, string(v) == "2")`, "((o.n > 0) /\\ u_4)"},
+		{`xs.all(v, xs.exists(w, string(w) == string(v)))`, "u_5"},
+		{`xs.map(v, v > 0 ? 1 : 0).sum() > 0`, "(SumSeq((LET rs_2 == o.xs IN [i_3 \\in DOMAIN rs_2 |-> LET v_6 == rs_2[i_3] IN (IF (v_6 > 0) THEN 1 ELSE 0)])) > 0)"},
+		{`(s.startsWith("a") ? n : 0) > 1`, "u_6"}, // an erring condition errs, whatever the branches
+		{`s.startsWith("a") ? b : n > 1`, "u_7"},
+		{`n > 1 ? s.startsWith("a") : b`, "(IF (o.n > 1) THEN u_8 ELSE o.b)"}, // a branch may be one
+	} {
+		res := tr(tc.cel)
+		assert.Equal(t, tc.tla, res.text, tc.cel)
+		for _, u := range res.unknowns {
+			assert.NotContains(t, strings.SplitN(res.text, u, 2)[0], "\\A", "no unknown under a quantifier: %s", tc.cel)
+		}
+	}
+}
+
+// A field that is not required may be left out: reading it is an error
+// in CEL (a guard blocks, a rule fails), so the read, and has() of it,
+// is an unknown with gen.tla_optional_field; has() of a required field is
+// TRUE.
+func TestTLA_OptionalFields(t *testing.T) {
+	tr, _ := translator(t, -1)
+	for _, tc := range []struct{ cel, tla string }{
+		{"opt > 1", "u_1"},
+		{"has(self.opt)", "u_2"},
+		{"has(self.n)", "TRUE"},
+		{"has(item.q)", "TRUE"},
+		{"n > 1 || opt > 1", "((o.n > 1) \\/ u_3)"},
+	} {
+		res := tr(tc.cel)
+		assert.Equal(t, tc.tla, res.text, tc.cel)
+		if tc.tla != "TRUE" {
+			assert.Equal(t, []string{whyOptional}, res.reasons, tc.cel)
+		}
+	}
+	p := projectFrom(t, tlaDoc)
+	p.Contexts[0].Objects[0].Rules = []*model.Rule{{ID: "R-001", Expression: "opt > 1"}}
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
+	out := generate(t, p, nil)
+	assert.True(t, slices.ContainsFunc(out.Findings, func(f contract.Problem) bool { return f.Code == CodeTLAOptional }))
 }
 
 // What does not map becomes an unknown at the nearest boolean, with the
@@ -185,7 +241,7 @@ func TestTLA_UntranslatedBecomesUnknown(t *testing.T) {
 
 // A recursive type has no finite domain: reading into one is unknown.
 func TestTLA_RecursiveTypes(t *testing.T) {
-	doc := strings.Replace(tlaDoc, "          - {name: other, type: ref Other}", "          - {name: other, type: ref Other}\n          - {name: node, type: Node}", 1)
+	doc := strings.Replace(tlaDoc, "          - {name: other, type: ref Other, required: true}", "          - {name: other, type: ref Other, required: true}\n          - {name: node, type: Node, required: true}", 1)
 	p := projectFrom(t, doc)
 	g := newGenerator(p)
 	g.tla()
@@ -345,7 +401,12 @@ func TestTLA_CheckoutGolden(t *testing.T) {
 			codes = append(codes, f.Code+" "+f.Location)
 		}
 	}
-	assert.Equal(t, []string{"gen.tla_rounding contexts/ordering/objects/order.yaml:80 (R-001)"}, codes)
+	// Order.total is not required: every read of it is an unknown.
+	assert.Equal(t, []string{
+		"gen.tla_optional_field contexts/ordering/objects/order.yaml:52 (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid)",
+		"gen.tla_optional_field contexts/ordering/objects/order.yaml:80 (R-001)",
+		"gen.tla_optional_field contexts/ordering/objects/order.yaml:101 (R-002)",
+	}, codes)
 }
 
 func TestTLA_Checkout(t *testing.T) {
@@ -378,10 +439,9 @@ func TestTLA_Checkout(t *testing.T) {
 	mach := "gen/tla/Ordering_Order_lifecycle.tla"
 	assert.Equal(t, "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", at(mach, "Placed_PaymentReceived_Paid ==").Label)
 	assert.Equal(t, "state Ordering.Order#lifecycle/Paid", at(mach, "Reachable_Paid ==").Label)
-	assert.Equal(t, "object Ordering.Money", at(mach, "D_Ordering_Money ==").Label)
 	assert.Equal(t, "project Checkout", at(mach, `\* Generated by DomainForge`).Label)
 	assert.Equal(t, "machine Ordering.Order#lifecycle", at(mach, "---- MODULE Ordering_Order_lifecycle ----").Label)
-	assert.Equal(t, "rule R-001", at("gen/tla/Ordering_Order_rules.tla", "R001(o) ==").Label)
+	assert.Equal(t, "rule R-001", at("gen/tla/Ordering_Order_rules.tla", "R001(o, u_1) ==").Label)
 	assert.Equal(t, "step Ordering.PlaceOrder/CapturePayment", at("gen/tla/Ordering_PlaceOrder.tla", "Step_CapturePayment ==").Label)
 	assert.Equal(t, "state Ordering.Order#lifecycle/Draft", at("gen/tla/Ordering_Order_lifecycle.witness.cfg", "INVARIANT Reachable_Draft").Label)
 	// Every action and operator is introduced by its element.
@@ -399,7 +459,7 @@ func TestTLA_Checkout(t *testing.T) {
 		}
 	}
 	guard := strings.Split(string(byPath[mach].Data), "\n")
-	assert.Contains(t, guard, `  (\E ev \in D_Ordering_PaymentReceived : ((ev.amount = self.total))) /\`)
+	assert.Contains(t, guard, `  (\E u_1 \in BOOLEAN : u_1) /\`, "total is not required: the guard is an unknown")
 }
 
 // Total: a model with errors still generates, every line traced.
@@ -474,7 +534,39 @@ func TestTLA_ManifestEntries(t *testing.T) {
 	}
 	js := TargetNamed(TargetJSONSchema)
 	assert.True(t, entryPathOK(js, "gen/schemas/Order.json"))
-	assert.False(t, entryPathOK(js, "gen/schemas/Order.tla"))
+	assert.True(t, entryPathOK(js, "gen/schemas/Order.yaml"), "the rule from before tla: any path an output file could be")
+	assert.False(t, entryPathOK(js, "gen/.schemas/Order.json"))
+}
+
+// Whatever output gen set accepts, every file a run writes there reads
+// back from the manifest, for a directory target old (jsonschema) and new
+// (tla).
+func TestManifest_EntriesRoundTripGenSet(t *testing.T) {
+	p := loadExample(t)
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
+	outputs := append(hostileOutputs(), "gen/c:x", "a/b c", "x/\u00e9", "tla", strings.Repeat("d/", 100)+"t", "gen/tla.d", "gen/ a")
+	tried := 0
+	for _, target := range []string{TargetTLA, TargetJSONSchema} {
+		tt := TargetNamed(target)
+		for _, v := range outputs {
+			if tt.Check(OutputKey, v) != "" {
+				continue
+			}
+			cfgs, err := Resolve(p, map[string]Override{target: {Output: v}})
+			if err != nil {
+				continue // overlaps another target's output
+			}
+			out, err := Generate(p, cfgs)
+			require.NoError(t, err)
+			for _, f := range out.Files {
+				if f.Target == target {
+					tried++
+					assert.True(t, entryPathOK(tt, f.Path), "%s output %q: %s", target, v, f.Path)
+				}
+			}
+		}
+	}
+	assert.Positive(t, tried)
 }
 
 // The hostile fixture tla:check runs through TLC generates in Go too:
@@ -505,7 +597,38 @@ func TestTLA_HostileFixture(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 12, n, "TLC.IF#Next, TLC.Init, TLC.IF's and TLC.Bag's rules: .tla, .cfg, .witness.cfg each")
+	assert.Equal(t, 15, n, "TLC.IF#Next, TLC.Many#lifecycle, TLC.Init, TLC.IF's and TLC.Bag's rules: .tla, .cfg, .witness.cfg each")
+	// Thirteen unknowns in one delivery: the whole delivery is one.
+	assert.True(t, slices.ContainsFunc(out.Findings, func(f contract.Problem) bool {
+		return f.Code == CodeTLAUntranslated && strings.Contains(f.Message, "delivering ELSE to Many takes more than 12 unknown booleans")
+	}))
+	for _, f := range out.Files {
+		if f.Path == "gen/tla/TLC_Init.tla" {
+			text := string(f.Data)
+			i := strings.Index(text, "Take_Many_ELSE_lifecycle(")
+			require.Positive(t, i)
+			head := text[i : i+strings.Index(text[i:], "\n")]
+			assert.Equal(t, "Take_Many_ELSE_lifecycle(u_15) ==", head, "one unknown for the whole delivery")
+		}
+	}
+}
+
+// A module over the cap is not written, and says so.
+func TestTLA_TooLargeIsNotWritten(t *testing.T) {
+	p := loadExample(t)
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
+	cfgs, err := Resolve(p, nil)
+	require.NoError(t, err)
+	g := newGenerator(p)
+	g.tlaCap = 100
+	var cfg *Config
+	for _, c := range cfgs {
+		if c.Target.Name == TargetTLA {
+			cfg = c
+		}
+	}
+	assert.Empty(t, genTLA(g, cfg))
+	assert.True(t, slices.ContainsFunc(g.findings, func(f contract.Problem) bool { return f.Code == CodeTLATooLarge }))
 }
 
 // Output stays linear in the model: many rules, and a guard nested as
@@ -554,4 +677,105 @@ contexts:
 	for _, f := range out.Findings {
 		assert.NotEqual(t, CodeTLAUntranslated, f.Code, f.Message)
 	}
+}
+
+// A flow of 200 steps delivering one event that 200 transitions take:
+// Take and Fire are defined once per object and event, so the module
+// grows with steps plus transitions, not their product.
+func TestTLA_FlowBombStaysLinear(t *testing.T) {
+	const n = 200
+	var states, trans, steps strings.Builder
+	for i := range n + 1 {
+		fmt.Fprintf(&states, "              - {name: S%d%s}\n", i, map[bool]string{true: ", initial: true", false: ""}[i == 0])
+	}
+	for i := range n {
+		fmt.Fprintf(&trans, "              - {from: S%d, to: S%d, event: E, guard: \"k > %d\"}\n", i, i+1, i%7)
+		fmt.Fprintf(&steps, "          - {command: C%d, aggregate: Thing, event: E, failures: [{when: no, event: E}]}\n", i)
+	}
+	doc := fmt.Sprintf(`
+project: {name: Bomb, namespace: com.example.bomb}
+contexts:
+  - name: B
+    objects:
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: k, type: integer, required: true}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+%s            transitions:
+%s      - {name: E, kind: event}
+    flows:
+      - name: Long
+        steps:
+%s`, states.String(), trans.String(), steps.String())
+	p := projectFrom(t, doc)
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
+	out := generate(t, p, nil)
+	var flow *File
+	for _, f := range out.Files {
+		if f.Path == "gen/tla/B_Long.tla" {
+			flow = f
+		}
+	}
+	require.NotNil(t, flow)
+	assert.Less(t, flow.Lines(), 20*n, "lines grow with steps plus transitions")
+	assert.Equal(t, 1, strings.Count(string(flow.Data), "\nTake_Thing_E_lifecycle =="), "one Take per object and event")
+}
+
+// Empty sets are said at generation and refused by an ASSUME (TLC would
+// explore nothing and every invariant would hold); bounds come from the
+// decimal text, exactly; and the expressions' numeric literals (and their
+// neighbours) join Ints.
+func TestTLA_DomainsBoundsAndLiterals(t *testing.T) {
+	doc := `
+project: {name: Dom, namespace: com.example.dom}
+contexts:
+  - name: D
+    objects:
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: big, type: integer, min: 10, max: 20, required: true}
+          - {name: tenth, type: decimal, min: 0.1, max: 0.3, required: true}
+          - {name: n, type: integer, required: true}
+          - {name: xs, type: list integer, min_length: 3, required: true}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: A}, {name: B, terminal: true}]
+            transitions: [{from: A, to: B, event: E, guard: "n > 5 && big > 0 && tenth > 0.1 && size(xs) > 0"}]
+        rules:
+          - {id: R-001, expression: "n > 5"}
+      - {name: E, kind: event}
+`
+	p := projectFrom(t, doc)
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true), Settings: map[string]string{"decimal_scale": "1"}}}
+	out := generate(t, p, nil)
+	var empties []string
+	for _, f := range out.Findings {
+		if f.Code == CodeTLAEmptyDomain {
+			empties = append(empties, f.Message)
+		}
+	}
+	require.Len(t, empties, 3, "%v", empties)
+	assert.Contains(t, empties[0]+empties[1]+empties[2], "no initial state")
+	assert.Contains(t, empties[0]+empties[1]+empties[2], "field Thing.big")
+	assert.Contains(t, empties[0]+empties[1]+empties[2], "field Thing.xs")
+	var mach string
+	for _, f := range out.Files {
+		if f.Path == "gen/tla/D_Thing_lifecycle.tla" {
+			mach = string(f.Data)
+		}
+	}
+	assert.Contains(t, mach, "ASSUME Initial /= {}")
+	assert.Contains(t, mach, "ASSUME D_D_Thing /= {}")
+	assert.Contains(t, mach, "tenth : Within(1, 3)", "0.1 at scale 1 is 1, not ceil(1.0000000000000002)")
+	assert.Contains(t, mach, "Lits == {4, 5, 6}", "5 and its neighbours past int_max")
+	assert.Contains(t, mach, "Ints == (IntMin..IntMax) \\cup Lits")
+	assert.Contains(t, mach, "(-0.2 to 0.3)", "the header states the decimal range")
 }

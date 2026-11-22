@@ -321,3 +321,36 @@ func TestGenTLA_OffUnlessEnabled(t *testing.T) {
 	require.NotNil(t, man, "the manifest still reads with .tla and .cfg entries")
 	assert.False(t, slices.ContainsFunc(man.Files, func(e gen.ManifestEntry) bool { return strings.Contains(e.Path, "witness") }))
 }
+
+// With tla off, gen targets and gen trace do no tla work: gen targets
+// leaves the off target out of its generation, and gen trace generates
+// only the target that writes the file.
+func TestGenTLA_OffCostsNothing(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	var runs [][]string
+	d.generated = func(names []string) { runs = append(runs, names) }
+	tg, err := GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	require.Len(t, runs, 1)
+	assert.Equal(t, []string{"openapi", "jsonschema"}, runs[0])
+	for _, ti := range tg.Data.Targets {
+		if ti.Name == "tla" {
+			assert.Equal(t, StateNever, ti.State)
+			assert.Zero(t, ti.Files)
+		}
+	}
+	runs = nil
+	_, err = GenTrace().Run(ctx, d, TraceIn{Location: "gen/openapi.yaml:1"})
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"openapi"}}, runs)
+	runs = nil
+	_, err = GenTrace().Run(ctx, d, TraceIn{Location: "gen/schemas/Order.json"})
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"jsonschema"}}, runs)
+	runs = nil
+	_, err = GenLocate().Run(ctx, d, GenLocateIn{Element: "Ordering.Order"})
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"openapi", "jsonschema"}}, runs)
+}

@@ -49,7 +49,6 @@ type tlaResult struct {
 	text     string   // a TLA+ boolean, fully parenthesised
 	unknowns []string // the free booleans it uses
 	reasons  []string // why parts were not translated
-	rounding bool     // it rounds scaled decimals
 	event    bool     // it reads the event (so its payload is bound)
 }
 
@@ -60,6 +59,13 @@ type tlaTr struct {
 	env   tlaEnv
 	bound map[string]string
 	res   tlaResult
+	// binders counts the comprehensions being translated around the
+	// current node (boolOf).
+	binders int
+	// whole maps a decimal expression known to hold a whole number to
+	// that number as an integer (double(n), 2.0), so a product with it
+	// stays exact.
+	whole map[int64]string
 }
 
 // translate type-checks src over vars and translates it in env.
@@ -75,9 +81,12 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 	if len(iss) > 0 {
 		return m.unknownResult("it does not type-check")
 	}
-	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}}
+	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}}
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
-	t.res.text = t.boolOf(a.Expr())
+	t.res.text, _ = t.boolOf(a.Expr())
+	if t.res.event && !strings.Contains(t.res.text, env.eventText) {
+		t.res.event = false // read only in a part that became an unknown
+	}
 	if len(t.res.unknowns) > tlaMaxUnknowns {
 		// Names it took and literals it pooled stay unused: harmless.
 		return m.unknownResult(t.res.reasons...)
@@ -97,16 +106,21 @@ func (t *tlaTr) reason(r string) {
 	}
 }
 
-// boolOf translates a boolean, or makes it an unknown.
-func (t *tlaTr) boolOf(e ast.Expr) string {
+// boolOf translates a boolean, or makes it an unknown. Inside a
+// comprehension's body (binders > 0) it never does: one boolean would
+// stand for every element's value at once, which under-approximates
+// (xs.filter(v, f(v)) with f unknown is not "all or none of xs"). There
+// the failure goes up, and the whole comprehension becomes the unknown at
+// the nearest boolean outside every binder.
+func (t *tlaTr) boolOf(e ast.Expr) (string, string) {
 	s, why := t.tr(e)
-	if why == "" {
-		return s
+	if why == "" || t.binders > 0 {
+		return s, why
 	}
 	t.reason(why)
 	u := t.m.unknown()
 	t.res.unknowns = append(t.res.unknowns, u)
-	return u
+	return u, ""
 }
 
 func (t *tlaTr) typeOf(e ast.Expr) *types.Type {
@@ -128,7 +142,13 @@ const (
 	whyRecursive = "a value of a recursive object type"
 	whyWhole     = "the whole object (self) where its fields are separate variables"
 	whyMacro     = "a comprehension other than all, exists, exists_one, map or filter over a list"
+	whyOptional  = "a field that is not required, which a value may leave out (reading it then is an error, which blocks a guard and fails a rule)"
+	whyRounding  = "decimal arithmetic CEL's binary doubles may round (a sum, difference or product that is not of whole numbers, a sum() of doubles), or a literal finer than decimal_scale"
 )
+
+// required reports whether every value of f's object has f: a required
+// or identity field. Any other may be left out.
+func required(f *model.Field) bool { return f != nil && (f.Required || f.Identity) }
 
 func whyType(ty *types.Type) string {
 	switch ty.Kind() {
@@ -182,8 +202,9 @@ func (t *tlaTr) tr(e ast.Expr) (string, string) {
 	return "", whyDyn
 }
 
-// value translates a non-boolean, or a boolean value inside one (a list
-// item): a boolean part may not become an unknown there.
+// value translates a value that is not itself a boolean condition: an
+// operand, a list item, a map's body. A failure goes up (a boolean
+// inside it never becomes an unknown on its own).
 func (t *tlaTr) value(e ast.Expr) (string, string) {
 	return t.tr(e)
 }
@@ -196,21 +217,24 @@ func (t *tlaTr) literal(e ast.Expr) (string, string) {
 		}
 		return "FALSE", ""
 	case types.Int:
+		t.m.number(int64(v))
 		return intLit(int64(v)), ""
 	case types.Uint:
 		if uint64(v) > math.MaxInt64 {
 			return "", whyDyn
 		}
+		t.m.number(int64(v))
 		return intLit(int64(v)), ""
 	case types.Double:
-		s, exact, ok := t.m.scaleLiteral(float64(v))
-		if !ok {
-			return "", whyDecimal
+		n, whole, why := t.m.scaleLiteral(float64(v))
+		if why != "" {
+			return "", why
 		}
-		if !exact {
-			t.res.rounding = true
+		t.m.number(n)
+		if whole != "" {
+			t.whole[e.ID()] = whole
 		}
-		return s, ""
+		return intLit(n), ""
 	case types.String:
 		lit, ok := t.m.stringLiteral(string(v))
 		if !ok {
@@ -219,6 +243,13 @@ func (t *tlaTr) literal(e ast.Expr) (string, string) {
 		return lit, ""
 	}
 	return "", whyDyn
+}
+
+func fieldOf(o *model.Object, name string) *model.Field {
+	if o == nil {
+		return nil
+	}
+	return model.FieldNamed(o, name)
 }
 
 func intLit(v int64) string {
@@ -265,6 +296,9 @@ func (t *tlaTr) field(o *model.Object, name string) (string, string) {
 	if t.m.g.recursive[o] {
 		return "", whyRecursive
 	}
+	if !required(model.FieldNamed(o, name)) {
+		return "", whyOptional
+	}
 	return t.env.selfVar + "." + t.m.recField(o, name), ""
 }
 
@@ -282,11 +316,21 @@ func (t *tlaTr) sel(e ast.Expr) (string, string) {
 	s := e.AsSelect()
 	op := s.Operand()
 	if s.IsTestOnly() {
-		// has(x.f): every field of a modelled value has a value.
-		if o := t.m.objectOf(t.typeOf(op)); o != nil && model.FieldNamed(o, s.FieldName()) != nil {
+		// has(x.f): a required field is always there; whether another is
+		// is not modelled.
+		o := t.m.objectOf(t.typeOf(op))
+		if t.env.self != nil && t.isVar(op, model.VarSelf) {
+			o = t.env.self
+		} else if t.env.event != nil && t.isVar(op, model.VarEvent) {
+			o = t.env.event
+		}
+		switch f := fieldOf(o, s.FieldName()); {
+		case f == nil:
+			return "", whyDyn
+		case required(f):
 			return "TRUE", ""
 		}
-		return "", whyDyn
+		return "", whyOptional
 	}
 	switch {
 	case t.env.self != nil && t.isVar(op, model.VarSelf):
@@ -298,6 +342,9 @@ func (t *tlaTr) sel(e ast.Expr) (string, string) {
 		if model.FieldNamed(t.env.event, s.FieldName()) == nil || t.m.g.recursive[t.env.event] {
 			return "", whyDyn
 		}
+		if !required(model.FieldNamed(t.env.event, s.FieldName())) {
+			return "", whyOptional
+		}
 		t.res.event = true
 		return t.env.eventText + "." + t.m.recField(t.env.event, s.FieldName()), ""
 	}
@@ -307,6 +354,9 @@ func (t *tlaTr) sel(e ast.Expr) (string, string) {
 	}
 	if t.m.g.recursive[o] {
 		return "", whyRecursive
+	}
+	if !required(model.FieldNamed(o, s.FieldName())) {
+		return "", whyOptional
 	}
 	x, why := t.value(op)
 	if why != "" {
@@ -345,25 +395,25 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 		if fn == operators.LogicalOr {
 			op = " \\/ "
 		}
-		return "(" + t.boolOf(args[0]) + op + t.boolOf(args[1]) + ")", ""
+		x, why := t.boolOf(args[0])
+		if why != "" {
+			return "", why
+		}
+		y, why := t.boolOf(args[1])
+		if why != "" {
+			return "", why
+		}
+		return "(" + x + op + y + ")", ""
 	case operators.LogicalNot:
-		return "(~" + paren(t.boolOf(args[0])) + ")", ""
+		x, why := t.boolOf(args[0])
+		if why != "" {
+			return "", why
+		}
+		return "(~" + paren(x) + ")", ""
 	case operators.NotStrictlyFalse:
 		return t.tr(args[0])
 	case operators.Conditional:
-		cond := t.boolOf(args[0])
-		var a, b, why string
-		if t.typeOf(e).Kind() == types.BoolKind {
-			a, b = t.boolOf(args[1]), t.boolOf(args[2])
-		} else {
-			if a, why = t.value(args[1]); why != "" {
-				return "", why
-			}
-			if b, why = t.value(args[2]); why != "" {
-				return "", why
-			}
-		}
-		return "(IF " + cond + " THEN " + a + " ELSE " + b + ")", ""
+		return t.conditional(e, args)
 	case operators.Equals, operators.NotEquals:
 		return t.equality(args[0], args[1], fn == operators.NotEquals)
 	case operators.Less, operators.LessEquals, operators.Greater, operators.GreaterEquals:
@@ -400,15 +450,44 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 		if why != "" {
 			return "", why
 		}
+		if w, ok := t.whole[args[0].ID()]; ok {
+			t.whole[e.ID()] = "(-" + paren(w) + ")"
+		}
 		return "(-" + paren(x) + ")", ""
 	case operators.In:
 		return t.in(args[0], args[1])
 	case operators.Index, operators.OptIndex, operators.OptSelect:
 		return "", whyIndex
 	case "size", "int", "double", "sum":
-		return t.builtin(fn, args)
+		return t.builtin(e, fn, args)
 	}
 	return t.unsupported(e, fn, args)
+}
+
+// conditional is c ? a : b; a boolean branch may become an unknown (when
+// outside any binder), a value branch may not.
+func (t *tlaTr) conditional(e ast.Expr, args []ast.Expr) (string, string) {
+	// The condition may not become an unknown on its own: c ? a : b is an
+	// error when c is, whatever a and b are (a free c would make
+	// c ? true : true true), so a condition that fails makes the whole
+	// conditional fail, lifted above it.
+	cond, why := t.tr(args[0])
+	if why != "" {
+		return "", why
+	}
+	branch := t.value
+	if t.typeOf(e).Kind() == types.BoolKind {
+		branch = t.boolOf
+	}
+	a, why := branch(args[1])
+	if why != "" {
+		return "", why
+	}
+	b, why := branch(args[2])
+	if why != "" {
+		return "", why
+	}
+	return "(IF " + cond + " THEN " + a + " ELSE " + b + ")", ""
 }
 
 // unsupported says why a call is not translated.
@@ -428,7 +507,7 @@ func (t *tlaTr) unsupported(e ast.Expr, fn string, args []ast.Expr) (string, str
 }
 
 // builtin translates size, int, double and sum.
-func (t *tlaTr) builtin(fn string, args []ast.Expr) (string, string) {
+func (t *tlaTr) builtin(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 	switch fn {
 	case "size":
 		if len(args) != 1 || t.typeOf(args[0]).Kind() != types.ListKind {
@@ -467,6 +546,7 @@ func (t *tlaTr) builtin(fn string, args []ast.Expr) (string, string) {
 		}
 		switch numKind(t.typeOf(args[0])) {
 		case numInt:
+			t.whole[e.ID()] = x
 			return "(" + paren(x) + " * Scale)", ""
 		case numDec:
 			return x, ""
@@ -493,6 +573,7 @@ func (t *tlaTr) sum(args []ast.Expr) (string, string) {
 		if t.m.scale < 0 {
 			return "", whyDecimal
 		}
+		return "", whyRounding // a sum of doubles rounds at each step
 	default:
 		return "", whyDyn
 	}
@@ -555,15 +636,21 @@ func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 		}
 		return "(" + x + " " + op + " " + y + ")", ""
 	case numKind(ty) == numDec:
-		x, y, why := t.numbers(args[0], args[1])
-		if why != "" {
+		// CEL's doubles are binary floating point: 0.1 + 0.2 is not 0.3,
+		// nor is 3.0 * 0.1. A sum, difference or product is exact only
+		// when both sides are whole numbers (double(n), 2.0), and is then
+		// one too; any other is an unknown.
+		if _, _, why := t.numbers(args[0], args[1]); why != "" {
 			return "", why
 		}
-		if fn == operators.Multiply {
-			t.res.rounding = true
-			return "((" + x + " * " + y + ") \\div Scale)", ""
+		wx, okx := t.whole[args[0].ID()]
+		wy, oky := t.whole[args[1].ID()]
+		if !okx || !oky {
+			return "", whyRounding
 		}
-		return "(" + x + " " + op + " " + y + ")", ""
+		w := "(" + wx + " " + op + " " + wy + ")"
+		t.whole[e.ID()] = w
+		return "(" + w + " * Scale)", ""
 	}
 	return "", whyType(ty)
 }
@@ -698,17 +785,23 @@ func (t *tlaTr) comprehension(e ast.Expr) (string, string) {
 		}
 		return args[i]
 	}
-	name := call.FunctionName()
-	v := comp.IterVar()
 	r, why := t.value(rng)
 	if why != "" {
 		return "", why
 	}
+	return t.macro(call.FunctionName(), comp.IterVar(), r, len(args), expanded)
+}
+
+// macro translates a comprehension macro over the list r (translated),
+// binding v; expanded(i) is its i-th argument as CEL expanded it.
+func (t *tlaTr) macro(name, v, r string, nargs int, expanded func(int) ast.Expr) (string, string) {
 	with := func(f func(b string) (string, string)) (string, string) {
 		b := t.m.names.take(v)
 		old, had := t.bound[v]
 		t.bound[v] = b
+		t.binders++
 		defer func() {
+			t.binders--
 			if had {
 				t.bound[v] = old
 			} else {
@@ -717,42 +810,43 @@ func (t *tlaTr) comprehension(e ast.Expr) (string, string) {
 		}()
 		return f(b)
 	}
-	pred := func(x ast.Expr) func(b string) (string, string) {
-		return func(string) (string, string) { return t.boolOf(x), "" }
+	// pred is the body as a boolean: a failure in it fails the whole
+	// comprehension (boolOf never lifts inside a binder).
+	pred := func(x ast.Expr, wrap func(b, p string) string) (string, string) {
+		return with(func(b string) (string, string) {
+			p, why := t.boolOf(x)
+			if why != "" {
+				return "", why
+			}
+			return wrap(b, p), ""
+		})
 	}
 	switch {
-	case (name == operators.All || name == operators.Exists) && len(args) == 2:
+	case (name == operators.All || name == operators.Exists) && nargs == 2:
 		q := "\\A"
 		if name == operators.Exists {
 			q = "\\E"
 		}
-		return with(func(b string) (string, string) {
-			p, _ := pred(expanded(1))(b)
-			return "(" + q + " " + b + " \\in Range(" + r + ") : " + p + ")", ""
-		})
-	case name == operators.ExistsOne && len(args) == 2:
+		return pred(expanded(1), func(b, p string) string { return "(" + q + " " + b + " \\in Range(" + r + ") : " + p + ")" })
+	case name == operators.ExistsOne && nargs == 2:
 		rs, i := t.m.names.take("rs"), t.m.names.take("i")
-		return with(func(b string) (string, string) {
-			p, _ := pred(expanded(1))(b)
-			return "(LET " + rs + " == " + r + " IN (Cardinality({" + i + " \\in DOMAIN " + rs + " : LET " + b + " == " + rs + "[" + i + "] IN " + p + "}) = 1))", ""
+		return pred(expanded(1), func(b, p string) string {
+			return "(LET " + rs + " == " + r + " IN (Cardinality({" + i + " \\in DOMAIN " + rs + " : LET " + b + " == " + rs + "[" + i + "] IN " + p + "}) = 1))"
 		})
-	case name == operators.Filter && len(args) == 2:
-		return with(func(b string) (string, string) {
-			p, _ := pred(expanded(1))(b)
-			return "SelectSeq(" + r + ", LAMBDA " + b + " : " + p + ")", ""
-		})
-	case name == operators.Map && (len(args) == 2 || len(args) == 3):
+	case name == operators.Filter && nargs == 2:
+		return pred(expanded(1), func(b, p string) string { return "SelectSeq(" + r + ", LAMBDA " + b + " : " + p + ")" })
+	case name == operators.Map && (nargs == 2 || nargs == 3):
 		src := r
-		if len(args) == 3 {
-			s, _ := with(func(b string) (string, string) {
-				p, _ := pred(expanded(1))(b)
-				return "SelectSeq(" + r + ", LAMBDA " + b + " : " + p + ")", ""
-			})
+		if nargs == 3 {
+			s, why := pred(expanded(1), func(b, p string) string { return "SelectSeq(" + r + ", LAMBDA " + b + " : " + p + ")" })
+			if why != "" {
+				return "", why
+			}
 			src = s
 		}
 		rs, i := t.m.names.take("rs"), t.m.names.take("i")
 		return with(func(b string) (string, string) {
-			body, why := t.value(expanded(len(args) - 1))
+			body, why := t.value(expanded(nargs - 1))
 			if why != "" {
 				return "", why
 			}
@@ -762,22 +856,37 @@ func (t *tlaTr) comprehension(e ast.Expr) (string, string) {
 	return "", whyMacro
 }
 
-// scaleLiteral writes v as a scaled integer: exact is false when it was
-// rounded (to the nearest unit of 10^-scale).
-func (m *tlaModule) scaleLiteral(v float64) (string, bool, bool) {
-	if m.scale < 0 || math.IsNaN(v) || math.IsInf(v, 0) {
-		return "", false, false
+// scaleLiteral writes v as an integer in units of 10^-scale, decided on
+// its decimal text (the shortest that reads back as v, as written in
+// the expression): a literal finer than the scale is not translated.
+// whole is v as an integer when v is a whole number.
+func (m *tlaModule) scaleLiteral(v float64) (n int64, whole, why string) {
+	if m.scale < 0 {
+		return 0, "", whyDecimal
 	}
-	f := new(big.Float).SetFloat64(v)
-	f.Mul(f, new(big.Float).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(m.scale)), nil)))
-	if f.Abs(new(big.Float).Set(f)).Cmp(big.NewFloat(1e15)) > 0 {
-		return "", false, false
+	r, ok := decimalRat(v)
+	if !ok {
+		return 0, "", whyDecimal
 	}
-	exact := f.IsInt()
-	// Round half away from zero.
-	g, _ := f.Float64()
-	n := int64(math.Round(g))
-	return intLit(n), exact, true
+	if r.IsInt() && r.Num().IsInt64() && r.Num().CmpAbs(big.NewInt(1e12)) <= 0 {
+		whole = intLit(r.Num().Int64())
+	}
+	sr := new(big.Rat).Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(m.scale)), nil)))
+	if !sr.IsInt() {
+		return 0, "", whyRounding
+	}
+	if !sr.Num().IsInt64() || sr.Num().CmpAbs(big.NewInt(1e15)) > 0 {
+		return 0, "", whyDecimal
+	}
+	return sr.Num().Int64(), whole, ""
+}
+
+// decimalRat is v's shortest decimal text as an exact rational.
+func decimalRat(v float64) (*big.Rat, bool) {
+	if math.IsNaN(v) || math.IsInf(v, 0) {
+		return nil, false
+	}
+	return new(big.Rat).SetString(strconv.FormatFloat(v, 'g', -1, 64))
 }
 
 // stringLiteral writes s and adds it to the module's Strings pool.

@@ -19,6 +19,6 @@
 │    Paid → Ref…  1 action ││            ╰─────────────╯                       │
 ╰──────────────────────────╯│ columns 22-70 of 148 · ←→ scroll                 │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      2 steps ││                                                  │
+│▸ PlaceOrder      3 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   INSERT   enter commit  tab next  esc cancel                            ? help 

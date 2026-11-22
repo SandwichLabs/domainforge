@@ -19,6 +19,6 @@
 │    Shipped → Delivered…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…╭────────────────────────────────────────────────────────╮│
-│▸ PlaceOrder      2 │ The object's payload is set: x or enter picks an event ││
+│▸ PlaceOrder      3 │ The object's payload is set: x or enter picks an event ││
 ╰────────────────────╰────────────────────────────────────────────────────────╯╯
   NORMAL   enter next event  backspace undo event  E object payload      ? help 

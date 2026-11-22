@@ -334,7 +334,7 @@ func TestFindings(t *testing.T) {
 		"gen.rule_extension rule:R-001", "gen.rule_extension rule:R-002",
 		"gen.rule_extension Placed:PaymentReceived:Paid",
 		// The tla target (generated though disabled), decimal_scale off.
-		"gen.tla_untranslated rule:R-001", "gen.tla_untranslated Placed:PaymentReceived:Paid",
+		"gen.tla_untranslated rule:R-001", "gen.tla_untranslated Placed:PaymentReceived:Paid", "gen.tla_optional_field rule:R-002",
 	}, got)
 }
 

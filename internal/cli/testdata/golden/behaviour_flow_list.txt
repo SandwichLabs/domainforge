@@ -1,2 +1,2 @@
 FLOW                 STEPS  DESCRIPTION
-Ordering.PlaceOrder  2      A customer checks out and pays for the order.
+Ordering.PlaceOrder  3      A customer checks out and pays for the order.

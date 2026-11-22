@@ -282,6 +282,17 @@ type Config struct {
 // Get returns a setting's value.
 func (c *Config) Get(key string) string { return c.values[key] }
 
+// Writes reports whether the target writes path where it is configured
+// to: its output file, or a file with one of its extensions directly in
+// its output directory.
+func (c *Config) Writes(path string) bool {
+	return writesTo([]*Config{c}, ManifestEntry{Path: path, Target: c.Target.Name})
+}
+
+// Idle reports whether the target is off unless enabled (tla) and is not
+// enabled: nothing generates it but a run that names it.
+func (c *Config) Idle() bool { return !c.Enabled && !c.Target.EnabledByDefault() }
+
 // Override is what one run sets for a target, over domainforge.yaml.
 type Override struct {
 	Output string

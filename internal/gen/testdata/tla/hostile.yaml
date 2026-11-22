@@ -9,9 +9,9 @@ contexts:
         kind: aggregate
         fields:
           - {name: id, type: uuid, identity: true}
-          - {name: DOMAIN, type: integer, min: 0, max: 3}
-          - {name: label, type: string, enum: ['a"b', 'c\d', café, Init]}
-          - {name: vars, type: boolean}
+          - {name: DOMAIN, type: integer, min: 0, max: 3, required: true}
+          - {name: label, type: string, enum: ['a"b', 'c\d', café, Init], required: true}
+          - {name: vars, type: boolean, required: true}
           - {name: status, type: string}
         machines:
           - name: Next
@@ -34,9 +34,9 @@ contexts:
         kind: aggregate
         fields:
           - {name: id, type: uuid, identity: true}
-          - {name: xs, type: list integer, min_length: 1, max_length: 2}
-          - {name: k, type: integer, enum: ['1', '2']}
-          - {name: d, type: decimal, min: 0}
+          - {name: xs, type: list integer, min_length: 1, max_length: 2, required: true}
+          - {name: k, type: integer, enum: ['1', '2'], required: true}
+          - {name: d, type: decimal, min: 0, required: true}
           - {name: name, type: string}
         rules:
           - {id: R-020, expression: "xs.exists(v, v == 1) || xs.exists_one(v, v > 2)"}
@@ -45,12 +45,49 @@ contexts:
           - {id: R-023, expression: "k in xs && (xs + [k]).size() > 1 && [1, 2] == [1, 2]"}
           - {id: R-024, expression: "(k > 1 ? k / 2 : -k % 2) <= 1 && int(d) >= 0 && d * 2.0 >= 0.05"}
           - {id: R-025, expression: "size(name) > 0 || k == 1"}
+      - name: Many
+        kind: aggregate
+        fields:
+          - {name: name, type: string, required: true}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: A, initial: true}
+              - {name: B0, terminal: true}
+              - {name: B1, terminal: true}
+              - {name: B2, terminal: true}
+              - {name: B3, terminal: true}
+              - {name: B4, terminal: true}
+              - {name: B5, terminal: true}
+              - {name: B6, terminal: true}
+              - {name: B7, terminal: true}
+              - {name: B8, terminal: true}
+              - {name: B9, terminal: true}
+              - {name: B10, terminal: true}
+              - {name: B11, terminal: true}
+              - {name: B12, terminal: true}
+            transitions:
+              - {from: A, to: B0, event: ELSE, guard: "name.startsWith('a')"}
+              - {from: A, to: B1, event: ELSE, guard: "name.startsWith('b')"}
+              - {from: A, to: B2, event: ELSE, guard: "name.startsWith('c')"}
+              - {from: A, to: B3, event: ELSE, guard: "name.startsWith('d')"}
+              - {from: A, to: B4, event: ELSE, guard: "name.startsWith('e')"}
+              - {from: A, to: B5, event: ELSE, guard: "name.startsWith('f')"}
+              - {from: A, to: B6, event: ELSE, guard: "name.startsWith('g')"}
+              - {from: A, to: B7, event: ELSE, guard: "name.startsWith('h')"}
+              - {from: A, to: B8, event: ELSE, guard: "name.startsWith('i')"}
+              - {from: A, to: B9, event: ELSE, guard: "name.startsWith('j')"}
+              - {from: A, to: B10, event: ELSE, guard: "name.startsWith('k')"}
+              - {from: A, to: B11, event: ELSE, guard: "name.startsWith('l')"}
+              - {from: A, to: B12, event: ELSE, guard: "name.startsWith('m')"}
       - name: UNCHANGED
         kind: event
         fields: [{name: x, type: integer}]
       - name: ELSE
         kind: event
-        fields: [{name: THEN, type: integer, min: 0, max: 2}]
+        fields: [{name: THEN, type: integer, min: 0, max: 2, required: true}]
     flows:
       - name: Init
         steps:
@@ -59,4 +96,11 @@ contexts:
             event: UNCHANGED
             failures: [{when: it does not take it, event: ELSE}]
           - {command: failed, aggregate: IF, event: UNCHANGED}
-          - {command: stuck, aggregate: IF, event: ELSE}
+          - command: many
+            aggregate: Many
+            event: ELSE
+            failures: [{when: none of thirteen, compensation: nothing}]
+          - command: stuck
+            aggregate: IF
+            event: ELSE
+            failures: [{when: it is refused, event: ELSE}]

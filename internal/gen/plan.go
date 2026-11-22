@@ -311,16 +311,18 @@ func readManifest(fsys fs.FS) (*Manifest, []byte, error) {
 // (checkOutput), or for a target that writes a directory, a file with one
 // of its extensions directly in a directory that could be its output.
 func entryPathOK(t *Target, p string) bool {
-	if !t.Dir {
+	if t.Name != TargetTLA {
+		// As before the tla target: an entry is any path an output file
+		// could be (manifests written then must still read).
 		return checkOutput(p, false) == ""
 	}
+	// A file the tla target writes in a directory gen set accepts as its
+	// output (checkOutput for a directory): whatever gen set takes
+	// round-trips through the manifest.
 	dir, base := path.Dir(p), path.Base(p)
-	if t.Name == TargetJSONSchema && checkOutput(p, false) != "" {
-		return false // as before: a .json file anywhere an output file could be
-	}
 	return dir != "." && checkOutput(dir, true) == "" && slices.Contains(t.Extensions(), path.Ext(base)) &&
-		len(p) <= MaxPath && len(base) <= MaxSegment && !strings.HasPrefix(base, ".") && strings.TrimSpace(base) == base &&
-		model.CleanRelPath(p, false).OK()
+		len(base) <= MaxSegment && !strings.HasPrefix(base, ".") && strings.TrimSpace(base) == base &&
+		!strings.ContainsAny(base, "\\:") && model.CleanRelPath(base, false).OK()
 }
 
 // ReadManifest reads the manifest for a summary: nil when there is none or

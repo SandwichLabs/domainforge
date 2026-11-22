@@ -33,6 +33,9 @@ type Deps struct {
 	// generations counts targetPlans' generations, when set (tests: the
 	// cost of gen set and gen unset, without timing them).
 	generations *atomic.Int64
+	// generated, when set (tests), is told the targets of every
+	// generation an operation runs: what work it did.
+	generated func(targets []string)
 
 	Build buildinfo.Info
 	// Schema is the schema.org database. It opens lazily, so commands that

@@ -107,6 +107,7 @@ type generator struct {
 	// tlaInfo and recursive are the tla target's, built on first use.
 	tlaInfo   *tlaInfo
 	recursive map[*model.Object]bool
+	tlaCap    int // a module's byte cap (tests); 0 is tlaMaxModule
 }
 
 type objRef struct {

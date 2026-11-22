@@ -68,7 +68,7 @@ func TestExport_ApplyIntoAnEmptyProjectKeepsIdentities(t *testing.T) {
 	res := applyDoc(t, fresh, string(y))
 	// terms, requirements, contexts, objects, fields, a machine with its
 	// states and transitions, rules, a flow and its steps
-	assert.Len(t, res.Created, 3+2+2+11+23+1+7+7+2+1+2)
+	assert.Len(t, res.Created, 3+2+2+11+23+1+7+7+2+1+3)
 	fs := modeltest.NewMemFS(nil)
 	_, err = Save(fresh, fs, nil) // nil: nothing may need a new identity
 	require.NoError(t, err)

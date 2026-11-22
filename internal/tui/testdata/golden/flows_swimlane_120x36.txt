@@ -1,7 +1,7 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Machines ──────────────────── 1/1 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ ◆ Ordering.Order           status · 7 ││ PlaceOrder  flow of Ordering · 2 steps · REQ-001 REQ-002                   │
+│▸ ◆ Ordering.Order           status · 7 ││ PlaceOrder  flow of Ordering · 3 steps · REQ-001 REQ-002                   │
 ╰────────────────────────────────────────╯│ A customer checks out and pays for the order.                              │
 ╭─ [2] States · Order ────────────── 1/7 ╮│────────────────────────────────────────────────────────────────────────────│
 │▸ ▸ Draft                       initial ││     Actor     Command         Aggregate       Event           Policy       │
@@ -9,11 +9,11 @@
 │    Paid                                ││ ▸             └ The order has no lines  → Keep the order in Draft          │
 │    Shipped                             ││     Payments  CapturePayment  Payments.Payme… ↯ PaymentRecei… When the pa… │
 │  ◉ Delivered                  terminal ││               └ The card is declined  raises ↯ OrderCancelled  → Cancel t… │
-│  ◉ Cancelled                  terminal ││    + add a step (n)                                                        │
-│  ◉ Refunded                   terminal ││                                                                            │
-╰────────────────────────────────────────╯│ n add step · e edit · F add failure · r rename · d delete · y copy         │
+│  ◉ Cancelled                  terminal ││     Ordering  MarkPaid        Order           ↯ PaymentRecei… When the am… │
+│  ◉ Refunded                   terminal ││               └ The amount does not match the order total  raises ↯ Order… │
+╰────────────────────────────────────────╯│    + add a step (n)                                                        │
 ╭─ [3] Transitions · Order ───────── 1/7 ╮│                                                                            │
-│▸   Draft → Placed ↯ OrderPl…  1 action ││                                                                            │
+│▸   Draft → Placed ↯ OrderPl…  1 action ││ n add step · e edit · F add failure · r rename · d delete · y copy         │
 │    Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
 │    Paid → Shipped ↯ OrderShipped       ││                                                                            │
 │    Shipped → Delivered ↯ OrderDelive…  ││                                                                            │
@@ -22,7 +22,7 @@
 │    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                                                                            │
-│▸ PlaceOrder                    2 steps ││                                                                            │
+│▸ PlaceOrder                    3 steps ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

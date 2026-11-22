@@ -6,12 +6,15 @@
 # temporary projects, then run TLC (SANY parses each module first) on every
 # .cfg the target wrote, and compare what each run reports violated with
 # scripts/tla-expect.txt, both ways:
-#   - a parse error, a run that does not finish its state space, or any
-#     TLC error other than a violated invariant or property fails;
-#   - an invariant or property violated that the file does not list fails
-#     (a genuine finding: fix the model, or list it with its reason);
-#   - one listed that no run violates fails too (a Reachable_ witness that
-#     holds means a state cannot be reached).
+#   - a parse error, a false ASSUME (an empty domain, or the differential
+#     module disagreeing with CEL), a run that does not finish its state
+#     space or explores no state, or any TLC error other than a violated
+#     invariant or property fails;
+#   - every INVARIANT and PROPERTY of every .cfg is listed as "violated" or
+#     "holds", and must be exactly that: a new violation is a finding (fix
+#     the model, or list it with its reason), and a check that holds is
+#     listed too, so a vacuous pass shows (a Reachable_ witness that holds
+#     means a state cannot be reached).
 #
 # Usage: scripts/tla-check.sh [path/to/domainforge]   (default dist/domainforge)
 # `task tla:check` builds the binary and runs this. Needs Java 11 or later;
@@ -93,35 +96,71 @@ step "$WORK/hostile" gen tla
 
 : >"$WORK/actual"
 fail=0
-for project in checkout hostile; do
+# The differential module (internal/gen/testdata/tla/differential): CEL's
+# own results as ASSUMEs; written by a Go test, so it is not regenerated.
+mkdir -p "$WORK/differential/gen/tla"
+cp "$ROOT"/internal/gen/testdata/tla/differential/* "$WORK/differential/gen/tla/"
+# tlc runs one configuration and checks it finished over a state; its
+# output is in $out.
+tlc() {
+	(cd "$1" && timeout 600 java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -config "$2" -continue -workers 1 \
+		-metadir "$WORK/meta-$3" -cleanup "$4.tla") >"$out" 2>&1 || true
+	# Finished, and over at least one state: a run with no initial state
+	# (an empty domain) checks nothing and must not pass.
+	states=$(sed -n 's/^[0-9][0-9]* states generated, \([0-9][0-9]*\) distinct states found, 0 states left on queue\.$/\1/p' "$out" | tail -1)
+	if [ -z "$states" ] || [ "$states" -lt 1 ]; then
+		echo "tla:check: $3 did not finish over a state (a parse error, a false ASSUME, an empty domain, a TLC error or a timeout):" >&2
+		grep -v '^\(/\\\| \|State [0-9]\)' "$out" | tail -40 >&2
+		return 1
+	fi
+	odd=$(grep '^Error:' "$out" | grep -Ev '^Error: (Invariant [A-Za-z0-9_]+ is violated( by the initial state:|\.)|Temporal property [A-Za-z0-9_]+ was violated\.|The behavior up to this point is:|The following behavior constitutes a counter-example:)$' || true)
+	if [ -n "$odd" ]; then
+		echo "tla:check: $3: TLC reported an error:" >&2
+		echo "$odd" | sort -u >&2
+		return 1
+	fi
+}
+
+runs=0
+for project in checkout hostile differential; do
 	for cfg in "$WORK/$project"/gen/tla/*.cfg; do
+		dir=$(dirname "$cfg")
 		name=$(basename "$cfg")
 		module=${name%%.*}
-		out="$WORK/$project-$name.out"
-		(cd "$(dirname "$cfg")" && timeout 600 java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -config "$name" -continue -workers 1 \
-			-metadir "$WORK/meta-$project-$name" -cleanup "$module.tla") >"$out" 2>&1 || true
-		if ! grep -Eq '^[0-9]+ states generated, [0-9]+ distinct states found, 0 states left on queue\.' "$out"; then
-			echo "tla:check: $project/$name did not finish (a parse error, a TLC error or a timeout):" >&2
-			grep -v '^\(/\\\| \|State [0-9]\)' "$out" | tail -40 >&2
-			fail=1
+		checks=$(sed -n 's/^\(INVARIANT\|PROPERTY\) \([A-Za-z0-9_]*\)$/\1 \2/p' "$cfg")
+		if [ -z "$checks" ]; then
+			out="$WORK/$project-$name.out"
+			runs=$((runs + 1))
+			tlc "$dir" "$name" "$project/$name" "$module" || fail=1
 			continue
 		fi
-		odd=$(grep '^Error:' "$out" | grep -Ev '^Error: (Invariant [A-Za-z0-9_]+ is violated( by the initial state:|\.)|Temporal (property [A-Za-z0-9_]+ was|properties were) violated\.|The behavior up to this point is:|The following behavior constitutes a counter-example:)$' || true)
-		if [ -n "$odd" ]; then
-			echo "tla:check: $project/$name: TLC reported an error:" >&2
-			echo "$odd" | sort -u >&2
-			fail=1
-		fi
-		sed -n 's/^Error: Invariant \([A-Za-z0-9_]*\) is violated.*/\1/p; s/^Error: Temporal property \([A-Za-z0-9_]*\) was violated\./\1/p; s/^Error: Temporal properties were violated\./(a temporal property)/p' "$out" |
-			sort -u | sed "s|^|$project/$name |" >>"$WORK/actual"
+		# One run per check: TLC reports one violated invariant per state,
+		# so checked together, one can hide another.
+		echo "$checks" | while read -r kind c; do
+			one="$name.$c.cfg"
+			grep -v '^\(INVARIANT\|PROPERTY\) ' "$cfg" | sed "s/^SPECIFICATION Spec\$/SPECIFICATION Spec\\
+$kind $c/" >"$dir/$one"
+			out="$WORK/$project-$one.out"
+			if ! tlc "$dir" "$one" "$project/$name $c" "$module"; then
+				echo fail >>"$WORK/failed"
+				continue
+			fi
+			if grep -Eq "^Error: (Invariant $c is violated|Temporal property $c was violated)" "$out"; then
+				echo "$project/$name violated $c" >>"$WORK/actual"
+			else
+				echo "$project/$name holds $c" >>"$WORK/actual"
+			fi
+		done
+		runs=$((runs + $(echo "$checks" | grep -c .)))
 	done
 done
+[ ! -s "$WORK/failed" ] || fail=1
 sort -u "$WORK/actual" -o "$WORK/actual"
 grep -v '^\s*\(#\|$\)' "$EXPECT" | sed 's/[[:space:]]*#.*$//' | sort -u >"$WORK/expected"
 if ! diff -u "$WORK/expected" "$WORK/actual" >"$WORK/diff"; then
-	echo "tla:check: what TLC reports violated is not scripts/tla-expect.txt (- listed but not violated, + violated but not listed):" >&2
+	echo "tla:check: what TLC reports is not scripts/tla-expect.txt (- listed, + found):" >&2
 	cat "$WORK/diff" >&2
 	fail=1
 fi
 [ "$fail" = 0 ] || exit 1
-echo "tla:check: $(grep -c . "$WORK/actual") expected violations over $(ls "$WORK"/checkout/gen/tla/*.cfg "$WORK"/hostile/gen/tla/*.cfg | wc -l | tr -d ' ') TLC runs; every module parses"
+echo "tla:check: $(grep -c ' violated ' "$WORK/actual") checks violated and $(grep -c ' holds ' "$WORK/actual") holding as listed, over $runs TLC runs; every module parses and every run explores a state"

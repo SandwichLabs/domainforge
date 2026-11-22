@@ -227,6 +227,7 @@ func TestBehaviour_RemovalLeavesReferences(t *testing.T) {
 		"transition Ordering.Order#lifecycle/Draft:OrderCancelled:Cancelled",
 		"transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled",
 		"step Ordering.PlaceOrder/CapturePayment",
+		"step Ordering.PlaceOrder/MarkPaid",
 	}, from)
 	require.NoError(t, RemoveObject(p, ev))
 	order := findObject(p, "Ordering", "Order")

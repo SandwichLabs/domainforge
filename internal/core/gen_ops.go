@@ -224,6 +224,18 @@ func (req genRequest) selectTargets(p *model.Project, cfgs []*gen.Config) ([]*ge
 	return run, probs
 }
 
+// generate is gen.Generate, told to the test hook.
+func (d Deps) generate(p *model.Project, cfgs []*gen.Config) (*gen.Output, error) {
+	if d.generated != nil {
+		var names []string
+		for _, c := range cfgs {
+			names = append(names, c.Target.Name)
+		}
+		d.generated(names)
+	}
+	return gen.Generate(p, cfgs)
+}
+
 // runGen is every generation: load and validate the model (errors refuse a
 // write), resolve the targets' settings, generate in memory, compare with
 // the files (gen/.manifest says which are the generators'), refuse to
@@ -256,7 +268,7 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 	for _, c := range run {
 		names = append(names, c.Target.Name)
 	}
-	out, err := gen.Generate(p, run)
+	out, err := d.generate(p, run)
 	if err != nil {
 		return Result[GenOut]{}, err
 	}
@@ -514,7 +526,12 @@ func runTrace(_ context.Context, d Deps, in TraceIn) (Result[TraceOut], error) {
 	if err != nil {
 		return Result[TraceOut]{}, err
 	}
-	out, err := gen.Generate(p, cfgs)
+	// Only the target that writes the file generates (every target when
+	// none does, and the file is then not found).
+	if owner := slices.IndexFunc(cfgs, func(c *gen.Config) bool { return c.Writes(file) }); owner >= 0 {
+		cfgs = cfgs[owner : owner+1]
+	}
+	out, err := d.generate(p, cfgs)
 	if err != nil {
 		return Result[TraceOut]{}, err
 	}

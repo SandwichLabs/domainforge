@@ -15,7 +15,8 @@
     },
     "also": [
       "step Ordering.PlaceOrder/PlaceOrder",
-      "step Ordering.PlaceOrder/CapturePayment"
+      "step Ordering.PlaceOrder/CapturePayment",
+      "step Ordering.PlaceOrder/MarkPaid"
     ],
     "also_refs": [
       {
@@ -35,6 +36,15 @@
           "contexts/ordering/flows/place-order.yaml"
         ],
         "relation": "removed"
+      },
+      {
+        "kind": "step",
+        "label": "step Ordering.PlaceOrder/MarkPaid",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
+        ],
+        "relation": "removed"
       }
     ],
     "files": [
@@ -42,7 +52,7 @@
         "op": "delete",
         "path": "contexts/ordering/flows/place-order.yaml",
         "added": 0,
-        "removed": 34
+        "removed": 44
       }
     ],
     "totals": {

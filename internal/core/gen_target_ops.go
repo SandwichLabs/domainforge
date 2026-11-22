@@ -379,12 +379,18 @@ func targetPlans(d Deps, p *model.Project, files Files) ([]*gen.Config, []*gen.P
 	if d.generations != nil {
 		d.generations.Add(1)
 	}
-	out, err := gen.Generate(p, cfgs)
+	// A target that is off unless enabled, and is not, is not generated:
+	// gen targets reports it with no files.
+	out, err := d.generate(p, slices.DeleteFunc(slices.Clone(cfgs), (*gen.Config).Idle))
 	if err != nil {
 		return nil, nil, err
 	}
 	var pls []*gen.Plan
 	for _, c := range cfgs {
+		if c.Idle() {
+			pls = append(pls, &gen.Plan{})
+			continue
+		}
 		pl, err := gen.PlanRun(files, p, out, []string{c.Target.Name})
 		if err != nil {
 			return nil, nil, err
@@ -524,8 +530,8 @@ func GenLocate() Op[GenLocateIn, GenLocateOut] {
 			// A target that is off unless enabled (tla) counts only when
 			// domainforge.yaml enables it: a project that never asked for
 			// it would otherwise see lines of files it never generates.
-			cfgs = slices.DeleteFunc(cfgs, func(c *gen.Config) bool { return !c.Enabled && !c.Target.EnabledByDefault() })
-			out, err := gen.Generate(p, cfgs)
+			cfgs = slices.DeleteFunc(cfgs, (*gen.Config).Idle)
+			out, err := d.generate(p, cfgs)
 			if err != nil {
 				return Result[GenLocateOut]{}, err
 			}

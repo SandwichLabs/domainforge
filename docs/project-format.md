@@ -580,23 +580,29 @@ does not check flows against machines.
   event ignores it. When none of its machines has a transition on the
   event at all, the step is blocked.
 - **Otherwise the step is blocked.** With failure paths, the flow takes one
-  of them (any: each is explored) and ends `failed`; a failure path that
-  names an `event` delivers it, as compensation, to the same machines,
-  under the same rule (a machine that cannot take it stays where it is).
-  With no failure path, the flow is `stuck`: a dead end that can be
-  reached.
+  of them (any: each is explored) and ends `failed`. A failure path that
+  names an `event` delivers it, as compensation, to the same machines:
+  each machine moves on its own, by the rule above, and a machine that
+  cannot take it stays where it is. With no failure path, the flow is
+  `stuck`: a dead end that can be reached.
 - **The flow ends `done` after its last step succeeds.** A flow without
   steps is `done` at once.
 - **Payloads are unconstrained**: an event's fields, and the aggregate's
   own fields that guards read, may hold any value of their type (within
   the bounds a check is run with); transitions change only the machine's
   state, never a field.
+- **A field that is not `required` (nor an identity) may be absent** from
+  an event's payload or an object. Reading an absent field is an error in
+  CEL: a guard that errors blocks its transition, and a rule that errors
+  fails, as in `machine simulate` and `rule test`. A check that cannot
+  know whether the field is there treats the read as either outcome.
 
-The checkout example's `PlaceOrder` flow, read this way: `CapturePayment`
-names `Payments.Payment` as its aggregate, which has no machine, so it
-completes without reaching the order, and the flow ends `done` with the
-order still `Placed` (the `PaymentReceived` event reaches `Order`'s
-machine only from a step whose aggregate is `Order`).
+The checkout example's `PlaceOrder` flow, read this way: `PlaceOrder`
+places the order; `CapturePayment` names `Payments.Payment` as its
+aggregate, which has no machine, so it completes without reaching the
+order; and `MarkPaid`, on `Order`, delivers `PaymentReceived` to the
+order's machine, which moves it to `Paid` when the guard holds, and
+otherwise the flow cancels the order and ends `failed`.
 
 ### Identity, URIs and references
 

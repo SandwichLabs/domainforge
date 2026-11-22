@@ -348,7 +348,7 @@ func (sc *deleteScan) regenerated() map[string][]byte {
 	if err != nil {
 		return nil
 	}
-	out, err := gen.Generate(sc.p, cfgs)
+	out, err := gen.Generate(sc.p, slices.DeleteFunc(cfgs, (*gen.Config).Idle))
 	if err != nil {
 		return nil
 	}

@@ -27,7 +27,7 @@
 │    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                  ╭────────────────────────────────────────────────────────╮│
-│▸ PlaceOrder                    2 steps ││                  │ The object's payload is set: x or enter picks an event ││
+│▸ PlaceOrder                    3 steps ││                  │ The object's payload is set: x or enter picks an event ││
 ╰────────────────────────────────────────╯╰──────────────────╰────────────────────────────────────────────────────────╯╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ $ domainforge machine simulate 'Ordering.Order#lifecycle' --from Placed --event 'PaymentReceived={"amount":          │

@@ -1,7 +1,7 @@
 Would delete the project Checkout: 30 files and 8 empty directories.
 Would write 30 files:
   delete  contexts/ordering/context.yaml                   +0 -11
-  delete  contexts/ordering/flows/place-order.yaml         +0 -34
+  delete  contexts/ordering/flows/place-order.yaml         +0 -44
   delete  contexts/ordering/objects/customer.yaml          +0 -21
   delete  contexts/ordering/objects/money.yaml             +0 -17
   delete  contexts/ordering/objects/order-cancelled.yaml   +0 -4
@@ -48,7 +48,7 @@ Would write 30 files:
 
 --- a/contexts/ordering/flows/place-order.yaml
 +++ /dev/null
-@@ -1,34 +0,0 @@
+@@ -1,44 +0,0 @@
 -name: PlaceOrder
 -description: A customer checks out and pays for the order.
 -requirements: [REQ-001, REQ-002]
@@ -70,11 +70,21 @@ Would write 30 files:
 -      - when: The card is declined
 -        event: OrderCancelled
 -        compensation: Cancel the order
+-  - command: MarkPaid
+-    actor: Ordering
+-    aggregate: Order
+-    event: PaymentReceived
+-    policy: When the amount received is the order's total, the order is paid.
+-    failures:
+-      - when: The amount does not match the order total
+-        event: OrderCancelled
+-        compensation: Cancel the order
 -meta: # written by DomainForge; do not edit
 -  uri: df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
 -  steps:
 -    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
 -    CapturePayment: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
+-    MarkPaid: df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y
 -  refs:
 -    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 -    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW

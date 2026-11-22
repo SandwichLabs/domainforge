@@ -3,6 +3,7 @@ package gen
 import (
 	"fmt"
 	"math"
+	"math/big"
 	"slices"
 	"strconv"
 	"strings"
@@ -24,8 +25,12 @@ import (
 
 // Codes of the tla target's findings.
 const (
-	CodeTLAUntranslated = "gen.tla_untranslated" // part of a guard or rule is not TLA+: it is an unknown boolean
-	CodeTLARounding     = "gen.tla_rounding"     // info: decimals are scaled integers, rounded
+	CodeTLAUntranslated = "gen.tla_untranslated"   // part of a guard or rule is not TLA+: it is an unknown boolean
+	CodeTLARounding     = "gen.tla_rounding"       // a decimal result finer than decimal_scale is an unknown boolean
+	CodeTLAOptional     = "gen.tla_optional_field" // a read of (or has() on) a field that is not required is an unknown boolean
+	CodeTLAEmptyDomain  = "gen.tla_empty_domain"   // a field's or machine's set is empty within the bounds: TLC would explore nothing
+	CodeTLATooLarge     = "gen.tla_too_large"      // a module over the size cap is not written
+	CodeTLALiterals     = "gen.tla_literals"       // info: numeric literals past the cap are not added to Ints
 )
 
 // Bounds on the tla settings.
@@ -37,6 +42,8 @@ const (
 	tlaMaxScale  = 6
 	tlaScaleOff  = "off"
 	tlaUnknownAt = "u"
+	tlaMaxModule = 4 << 20 // bytes of one module: past it the module is not written
+	tlaMaxNums   = 16      // numeric literals a module adds (with ±1) to Ints
 )
 
 func tlaTarget() *Target {
@@ -52,7 +59,7 @@ func tlaTarget() *Target {
 			{Key: "decimal_scale", Doc: "decimals and doubles as integers in units of 10^-N (0 to 6), or off: expressions on them are then unknown booleans", def: fixed(tlaScaleOff), check: checkScale},
 			{Key: "flows", Doc: "a module per flow", Values: []string{"false", "true"}, def: fixed("true")},
 			{Key: "witnesses", Doc: "a .witness.cfg per module: one invariant per state (and flow end, and rule) that a check should violate, showing it reachable (satisfiable)", Values: []string{"false", "true"}, def: fixed("true")},
-			{Key: "liveness", Doc: "TerminalReachable: under weak fairness every run of a machine with terminal states reaches one", Values: []string{"false", "true"}, def: fixed("true")},
+			{Key: "liveness", Doc: "AlwaysTerminates: under weak fairness every run of a machine with terminal states reaches one (any cycle violates it)", Values: []string{"false", "true"}, def: fixed("true")},
 		},
 		relate:   tlaRelate,
 		generate: genTLA,
@@ -119,13 +126,16 @@ func boundsOf(cfg *Config) tlaBounds {
 func (b tlaBounds) describe() []string {
 	dec := "decimals and doubles are not modelled"
 	if b.scale >= 0 {
-		dec = fmt.Sprintf("decimals and doubles are integers in units of 10^-%d", b.scale)
+		dec = fmt.Sprintf("decimals and doubles are integers in units of 10^-%d (%s to %s)", b.scale,
+			scaledText(int64(b.intMin), b.scale), scaledText(int64(b.intMax), b.scale))
 	}
 	return []string{
-		fmt.Sprintf("Bounded check, not a proof: integers %d..%d, strings from %d symbolic values and the literals the", b.intMin, b.intMax, b.strs),
-		fmt.Sprintf("expressions use, lists of at most %d items; %s. The .cfg sets these bounds.", b.listMax, dec),
-		"Unknown booleans (u_1, ...) stand for what is not translated (gen.tla_untranslated): any value, so NoDeadEnd and",
-		"liveness hold optimistically. Transitions change only the state; fields keep their first value.",
+		fmt.Sprintf("Bounded check, not a proof: integers %d..%d and the literals the expressions use (with +-1), strings", b.intMin, b.intMax),
+		fmt.Sprintf("from %d symbolic values and the expressions' literals,", b.strs),
+		fmt.Sprintf("lists of at most %d items; %s. The .cfg sets these bounds.", b.listMax, dec),
+		"Unknown booleans (u_1, ...) stand for what is not translated: any value. A property that holds is",
+		"trustworthy only in a module with no unknowns; witnesses and liveness in one with unknowns are optimistic.",
+		"Transitions change only the state; fields keep their first value.",
 	}
 }
 
@@ -138,19 +148,23 @@ type tlaLine struct {
 // tlaModule is one module being written: its names, the record types it
 // models and which of their fields it reads, and its Strings pool.
 type tlaModule struct {
-	g       *generator
-	b       tlaBounds
-	scale   int
-	names   *tlaNames
-	strs    []string
-	used    map[*model.Object][]string // the fields read, in first-read order
-	recs    map[*model.Object]map[string]string
-	recSets map[*model.Object]*tlaNames
-	doms    map[*model.Object]string
-	domOrd  []*model.Object
-	unknown func() string
-	body    []tlaLine
-	vals    *tlaValues // enum values: those TLA+ strings cannot hold made writable, and distinct
+	g         *generator
+	b         tlaBounds
+	scale     int
+	names     *tlaNames
+	strs      []string
+	used      map[*model.Object][]string // the fields read, in first-read order
+	recs      map[*model.Object]map[string]string
+	recSets   map[*model.Object]*tlaNames
+	doms      map[*model.Object]string
+	domOrd    []*model.Object
+	unknown   func() string
+	unknowns  int // how many unknowns the module has used
+	body      []tlaLine
+	vals      *tlaValues // enum values: those TLA+ strings cannot hold made writable, and distinct
+	nums      []int64    // numeric literals of its expressions (in their units), at most tlaMaxNums
+	numsOver  bool
+	witnesses map[int]bool // body lines that are a witness's comment: marked optimistic when it has unknowns
 }
 
 // tlaPreludeParams are the bound names the prelude uses: model names do
@@ -161,12 +175,62 @@ func (g *generator) newTLAModule(b tlaBounds) *tlaModule {
 	m := &tlaModule{g: g, b: b, scale: b.scale, names: newTLANames(false, append(slices.Clone(tlaFixed), tlaPreludeParams...)...),
 		used: map[*model.Object][]string{}, recs: map[*model.Object]map[string]string{}, recSets: map[*model.Object]*tlaNames{},
 		doms: map[*model.Object]string{}, vals: newTLAValues()}
-	n := 0
 	m.unknown = func() string {
-		n++
-		return m.names.take(tlaUnknownAt + "_" + strconv.Itoa(n))
+		m.unknowns++
+		return m.names.take(tlaUnknownAt + "_" + strconv.Itoa(m.unknowns))
 	}
 	return m
+}
+
+// number records a numeric literal of an expression: Ints holds it and
+// its neighbours, so a comparison with it is explored on both sides.
+func (m *tlaModule) number(n int64) {
+	if slices.Contains(m.nums, n) {
+		return
+	}
+	if len(m.nums) >= tlaMaxNums {
+		m.numsOver = true
+		return
+	}
+	m.nums = append(m.nums, n)
+}
+
+// lits are the values the literals add to Ints, sorted.
+func (m *tlaModule) lits() []int64 {
+	var out []int64
+	for _, n := range m.nums {
+		for _, v := range []int64{n - 1, n, n + 1} {
+			if (v < int64(m.b.intMin) || v > int64(m.b.intMax)) && !slices.Contains(out, v) {
+				out = append(out, v)
+			}
+		}
+	}
+	slices.Sort(out)
+	return out
+}
+
+// within reports whether Ints has a value in lo..hi (nil: unbounded).
+func (m *tlaModule) within(lo, hi *big.Int) bool {
+	in := func(v int64) bool {
+		x := big.NewInt(v)
+		return (lo == nil || x.Cmp(lo) >= 0) && (hi == nil || x.Cmp(hi) <= 0)
+	}
+	l, h := int64(m.b.intMin), int64(m.b.intMax)
+	if lo != nil && lo.IsInt64() && lo.Int64() > l {
+		l = lo.Int64()
+	}
+	if hi != nil && hi.IsInt64() && hi.Int64() < h {
+		h = hi.Int64()
+	}
+	if l <= h && in(l) {
+		return true
+	}
+	return slices.ContainsFunc(m.lits(), in)
+}
+
+// scaledText writes n units of 10^-scale as a decimal.
+func scaledText(n int64, scale int) string {
+	return new(big.Rat).SetFrac(big.NewInt(n), new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil)).FloatString(scale)
 }
 
 func (m *tlaModule) line(src *Source, text string) { m.body = append(m.body, tlaLine{src, text}) }
@@ -247,6 +311,9 @@ func (m *tlaModule) comparableObject(o *model.Object, seen map[*model.Object]boo
 	}
 	seen[o] = true
 	for _, f := range o.Fields {
+		if !required(f) {
+			return whyOptional // a value without it is another value
+		}
 		var et model.ExprType = model.FieldExprType(m.g.r, o, f.Type)
 		for et.Kind == model.ExprList && et.Elem != nil {
 			et = *et.Elem
@@ -308,6 +375,9 @@ func (m *tlaModule) fieldDom(o *model.Object, f *model.Field) string {
 		if f.MaxLength != nil {
 			hi = min(*f.MaxLength, tlaMaxList)
 		}
+		if lo > min(hi, m.b.listMax) {
+			m.empty(o, f, "its min_length is above list_max or its max_length")
+		}
 		return fmt.Sprintf("SeqsIn(%s, %d, %d)", elem, min(lo, tlaMaxList+1), hi)
 	}
 	return "Seqs(" + elem + ")"
@@ -326,12 +396,12 @@ func (m *tlaModule) elemDom(o *model.Object, f *model.Field, ft model.FieldType)
 			}); s != "" {
 				return s
 			}
-			return m.rangeDom(f, 0)
+			return m.rangeDom(o, f, 0)
 		case "number", "decimal":
 			if m.scale < 0 {
 				return "Opaque"
 			}
-			return m.rangeDom(f, m.scale)
+			return m.rangeDom(o, f, m.scale)
 		case "boolean":
 			return "BOOLEAN"
 		case "date", "datetime", "duration":
@@ -368,24 +438,58 @@ func (m *tlaModule) enumSet(f *model.Field, conv func(string) (string, bool)) st
 	return "{" + strings.Join(vs, ", ") + "}"
 }
 
-// rangeDom is Ints within f's min and max, scaled by 10^scale.
-func (m *tlaModule) rangeDom(f *model.Field, scale int) string {
+// rangeDom is Ints within f's min and max, scaled by 10^scale (from
+// the bound's decimal text, exactly: no float arithmetic), with a finding
+// when no value is left.
+func (m *tlaModule) rangeDom(o *model.Object, f *model.Field, scale int) string {
 	if f.Min == nil && f.Max == nil {
 		return "Ints"
 	}
-	mul := math.Pow10(scale)
-	lo, hi := "IntMin", "IntMax"
-	if f.Min != nil {
-		if v := math.Ceil(*f.Min * mul); v > -1e15 && v < 1e15 {
-			lo = "Max2(IntMin, " + intLit(int64(v)) + ")"
+	unit := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil))
+	bound := func(v *float64, up bool) *big.Int {
+		r, ok := decimalRat(*v)
+		if !ok {
+			return nil
 		}
+		r.Mul(r, unit)
+		q := new(big.Int).Quo(r.Num(), r.Denom()) // toward zero
+		if !r.IsInt() && (r.Sign() > 0) == up {
+			q.Add(q, big.NewInt(int64(r.Sign())))
+		}
+		if q.CmpAbs(big.NewInt(1e15)) > 0 {
+			return nil
+		}
+		return q
+	}
+	var lo, hi *big.Int
+	if f.Min != nil {
+		lo = bound(f.Min, true)
 	}
 	if f.Max != nil {
-		if v := math.Floor(*f.Max * mul); v > -1e15 && v < 1e15 {
-			hi = "Min2(IntMax, " + intLit(int64(v)) + ")"
-		}
+		hi = bound(f.Max, false)
 	}
-	return "(" + lo + ")..(" + hi + ")"
+	if !m.within(lo, hi) {
+		m.empty(o, f, "no integer within the bounds lies within its min and max")
+	}
+	switch {
+	case lo != nil && hi != nil:
+		return "Within(" + intLit(lo.Int64()) + ", " + intLit(hi.Int64()) + ")"
+	case lo != nil:
+		return "AtLeast(" + intLit(lo.Int64()) + ")"
+	case hi != nil:
+		return "AtMost(" + intLit(hi.Int64()) + ")"
+	}
+	return "Ints"
+}
+
+// empty records that a field's set is empty within the bounds.
+func (m *tlaModule) empty(o *model.Object, f *model.Field, why string) {
+	src := m.g.src.project
+	if c := m.g.r.ContextOf(o); c != nil {
+		src = m.g.src.field(c, o, f)
+	}
+	m.g.find(CodeTLAEmptyDomain, contract.SeverityWarning, src,
+		fmt.Sprintf("field %s.%s has no value within the tla bounds (%s): the module's ASSUME fails and TLC explores nothing; widen int_min, int_max or list_max", o.Name, f.Name, why))
 }
 
 // domains writes the record domains the module uses, each after those it
@@ -419,7 +523,8 @@ func (m *tlaModule) domains() []tlaLine {
 		if len(parts) > 0 {
 			body = "[" + strings.Join(parts, ", ") + "]"
 		}
-		out = append(out, tlaLine{src, "\\* @df " + tlaComment(src.Label)}, tlaLine{src, m.dom(o) + " == " + body})
+		out = append(out, tlaLine{src, "\\* @df " + tlaComment(src.Label)}, tlaLine{src, m.dom(o) + " == " + body},
+			tlaLine{src, "ASSUME " + m.dom(o) + " /= {}"})
 	}
 	// Domains named while defining others are added to domOrd as they go.
 	for i := 0; i < len(m.domOrd); i++ {
@@ -436,6 +541,9 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	e.line(proj, "", "\\* "+tlaComment(header(m.g.p, TargetTLA)))
 	for _, l := range m.b.describe() {
 		e.line(proj, "", "\\* "+l)
+	}
+	if m.unknowns > 0 {
+		e.line(src, "", "\\* This module has unknowns: what holds here may not hold for the model, and its witnesses are optimistic.")
 	}
 	e.line(src, "", "---- MODULE "+name+" ----")
 	e.line(src, "", "\\* @df "+tlaComment(src.Label))
@@ -462,7 +570,11 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 		"Default_Strings == {" + strings.Join(strs, ", ") + "}",
 		"Default_ListMax == " + strconv.Itoa(m.b.listMax),
 		"",
-		"Ints == IntMin..IntMax",
+		"Lits == {" + joinInts(m.lits()) + "}",
+		"Ints == (IntMin..IntMax) \\cup Lits",
+		"Within(lo, hi) == {n \\in Ints : lo <= n /\\ n <= hi}",
+		"AtLeast(lo) == {n \\in Ints : lo <= n}",
+		"AtMost(hi) == {n \\in Ints : n <= hi}",
 		`Opaque == {"?"}`,
 		"Scale == " + strconv.Itoa(scale),
 		"Max2(a, b) == IF a > b THEN a ELSE b",
@@ -485,22 +597,51 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 			e.line(l.src, "", l.text)
 		}
 	}
-	for _, l := range m.body {
-		e.line(l.src, "", l.text)
+	for i, l := range m.body {
+		text := l.text
+		if m.witnesses[i] && m.unknowns > 0 {
+			text += " (optimistic: this module has unknowns)"
+		}
+		e.line(l.src, "", text)
 	}
 	e.line(src, "", "")
 	e.line(src, "", "====")
+	if m.numsOver {
+		m.g.find(CodeTLALiterals, contract.SeverityInfo, src, fmt.Sprintf(
+			"%s's expressions have more than %d numeric literals: only the first %d (and their neighbours) are added to Ints", tlaComment(src.Label), tlaMaxNums, tlaMaxNums))
+	}
 	return e.done()
+}
+
+func joinInts(vs []int64) string {
+	var out []string
+	for _, v := range vs {
+		out = append(out, intLit(v))
+	}
+	return strings.Join(out, ", ")
+}
+
+// witness is a witness's comment line: marked optimistic when the module
+// has unknowns.
+func (m *tlaModule) witness(src *Source, text string) {
+	if m.witnesses == nil {
+		m.witnesses = map[int]bool{}
+	}
+	m.witnesses[len(m.body)] = true
+	m.body = append(m.body, tlaLine{src, text})
 }
 
 // tlaCfg writes a TLC model configuration: the bounds, the specification
 // and what to check.
-func (g *generator) tlaCfg(b tlaBounds, src *Source, checks []tlaLine) rendered {
+func (g *generator) tlaCfg(b tlaBounds, src *Source, checks []tlaLine, unknowns bool) rendered {
 	e := newEmitter()
 	proj := g.src.project
 	e.line(proj, "", "\\* "+tlaComment(header(g.p, TargetTLA)))
 	for _, l := range b.describe() {
 		e.line(proj, "", "\\* "+l)
+	}
+	if unknowns {
+		e.line(src, "", "\\* The module has unknowns: a check that holds may not hold for the model, and witnesses are optimistic.")
 	}
 	e.line(src, "", "CONSTANTS")
 	for _, k := range []string{"IntMin", "IntMax", "Strings", "ListMax"} {
@@ -580,6 +721,13 @@ func recursiveObjects(p *model.Project, r *model.Resolution) map[*model.Object]b
 	return out
 }
 
+// tlaMod is one module with its .cfg checks and witnesses.
+type tlaMod struct {
+	mod         rendered
+	checks, wit []tlaLine
+	unknowns    bool
+}
+
 // genTLA writes a module per machine, per flow (with flows: true) and per
 // object with expression rules, each with its .cfg (and .witness.cfg).
 func genTLA(g *generator, cfg *Config) []*File {
@@ -588,19 +736,27 @@ func genTLA(g *generator, cfg *Config) []*File {
 	files := newTLANames(true, "Integers", "Naturals", "Sequences", "FiniteSets", "TLC", "Reals", "Bags", "TLCExt",
 		"Json", "Randomization", "Functions", "Toolbox", "RealTime")
 	var out []*File
-	emit := func(name string, src *Source, mod rendered, checks, witnesses []tlaLine) {
+	emit := func(name string, src *Source, tm tlaMod) {
 		base := cfg.Output + "/" + name
-		out = append(out, g.file(base+".tla", TargetTLA, mod), g.file(base+".cfg", TargetTLA, g.tlaCfg(b, src, checks)))
-		if b.witnesses && len(witnesses) > 0 {
-			out = append(out, g.file(base+".witness.cfg", TargetTLA, g.tlaCfg(b, src, witnesses)))
+		limit := tlaMaxModule
+		if g.tlaCap > 0 {
+			limit = g.tlaCap
+		}
+		if n := len(tm.mod.data); n > limit {
+			g.find(CodeTLATooLarge, contract.SeverityWarning, src, fmt.Sprintf(
+				"the tla module of %s would be %d bytes, over the %d MiB cap, so it is not written", tlaComment(src.Label), n, tlaMaxModule>>20))
+			return
+		}
+		out = append(out, g.file(base+".tla", TargetTLA, tm.mod), g.file(base+".cfg", TargetTLA, g.tlaCfg(b, src, tm.checks, tm.unknowns)))
+		if b.witnesses && len(tm.wit) > 0 {
+			out = append(out, g.file(base+".witness.cfg", TargetTLA, g.tlaCfg(b, src, tm.wit, tm.unknowns)))
 		}
 	}
 	for _, c := range g.p.Contexts {
 		for _, o := range c.Objects {
 			for _, mc := range o.Machines {
 				name := files.take(c.Name + "_" + o.Name + "_" + mc.Name)
-				mod, checks, wit := g.tlaMachine(b, c, o, mc, name)
-				emit(name, g.src.machine(c, o, mc), mod, checks, wit)
+				emit(name, g.src.machine(c, o, mc), g.tlaMachine(b, c, o, mc, name))
 			}
 		}
 	}
@@ -608,8 +764,7 @@ func genTLA(g *generator, cfg *Config) []*File {
 		for _, c := range g.p.Contexts {
 			for _, f := range c.Flows {
 				name := files.take(c.Name + "_" + f.Name)
-				mod, checks, wit := g.tlaFlow(b, c, f, name)
-				emit(name, g.src.flow(c, f), mod, checks, wit)
+				emit(name, g.src.flow(c, f), g.tlaFlow(b, c, f, name))
 			}
 		}
 	}
@@ -619,22 +774,31 @@ func genTLA(g *generator, cfg *Config) []*File {
 				continue
 			}
 			name := files.take(c.Name + "_" + o.Name + "_rules")
-			mod, checks, wit := g.tlaRules(b, c, o, name)
-			emit(name, g.src.object(c, o), mod, checks, wit)
+			emit(name, g.src.object(c, o), g.tlaRules(b, c, o, name))
 		}
 	}
 	return out
 }
 
-// report records a translation's findings.
+// report records a translation's findings: one per cause of its
+// unknowns (an optional field, rounding, anything else).
 func (g *generator) report(src *Source, what string, res tlaResult, scale int) {
-	if len(res.reasons) > 0 {
-		g.find(CodeTLAUntranslated, contract.SeverityWarning, src,
-			fmt.Sprintf("%s is not all TLA+ (%s): the tla target checks it as an unknown boolean, true or false at will", what, strings.Join(res.reasons, "; ")))
+	var other []string
+	for _, r := range res.reasons {
+		switch r {
+		case whyOptional:
+			g.find(CodeTLAOptional, contract.SeverityWarning, src, fmt.Sprintf(
+				"%s reads a field that is not required (or asks has() of one): a value may leave it out, and reading it then is an error, so the tla target checks that part as an unknown boolean", what))
+		case whyRounding:
+			g.find(CodeTLARounding, contract.SeverityWarning, src, fmt.Sprintf(
+				"%s computes with decimals where CEL's binary doubles may round (or has a literal finer than 10^-%d): the tla target checks that part as an unknown boolean", what, scale))
+		default:
+			other = append(other, r)
+		}
 	}
-	if res.rounding {
-		g.find(CodeTLARounding, contract.SeverityInfo, src,
-			fmt.Sprintf("%s computes with decimals as integers in units of 10^-%d in the tla target: finer literals are rounded and products round down", what, scale))
+	if len(other) > 0 {
+		g.find(CodeTLAUntranslated, contract.SeverityWarning, src,
+			fmt.Sprintf("%s is not all TLA+ (%s): the tla target checks it as an unknown boolean, true or false at will", what, strings.Join(other, "; ")))
 	}
 }
 
@@ -716,7 +880,7 @@ func statusVars(o *model.Object, vars map[*model.Machine]string) map[string]stri
 }
 
 // tlaMachine writes a machine's module.
-func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, mc *model.Machine, name string) (rendered, []tlaLine, []tlaLine) {
+func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, mc *model.Machine, name string) tlaMod {
 	m := g.newTLAModule(b)
 	msrc := g.src.machine(c, o, mc)
 	vals := newTLAValues()
@@ -780,6 +944,11 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 	m.line(msrc, "States == "+set(states))
 	m.line(msrc, "Terminal == "+set(terminal))
 	m.line(msrc, "Initial == "+set(initial))
+	m.line(msrc, "ASSUME Initial /= {}")
+	if len(initial) == 0 {
+		g.find(CodeTLAEmptyDomain, contract.SeverityWarning, msrc, fmt.Sprintf(
+			"%s has no initial state: its tla module's ASSUME fails and TLC explores nothing", c.Name+"."+model.MachineRef(o, mc)))
+	}
 	m.line(msrc, "")
 	m.line(msrc, "VARIABLES "+strings.Join(vars, ", "))
 	m.line(msrc, "vars == "+tlaTuple(vars)+"")
@@ -818,14 +987,15 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 	m.line(msrc, "NoDeadEnd == ("+status+" \\in Terminal) \\/ (ENABLED Next)")
 	checks := []tlaLine{{msrc, "INVARIANT TypeOK"}, {msrc, "INVARIANT NoDeadEnd"}}
 	if b.liveness && len(terminal) > 0 {
-		m.line(msrc, "TerminalReachable == <>("+status+" \\in Terminal)")
-		checks = append(checks, tlaLine{msrc, "PROPERTY TerminalReachable"})
+		m.line(msrc, "\\* Every run ends in a terminal state: any cycle through two or more states violates it (a self loop is a stutter).")
+		m.line(msrc, "AlwaysTerminates == <>("+status+" \\in Terminal)")
+		checks = append(checks, tlaLine{msrc, "PROPERTY AlwaysTerminates"})
 	}
 	var wit []tlaLine
 	if b.witnesses {
 		wit = g.reachable(m, c, o, mc, status, stateVal)
 	}
-	return m.render(name, msrc), checks, wit
+	return tlaMod{m.render(name, msrc), checks, wit, m.unknowns > 0}
 }
 
 // reachable writes a machine's Reachable_<State> witnesses, one per
@@ -841,7 +1011,7 @@ func (g *generator) reachable(m *tlaModule, c *model.Context, o *model.Object, m
 		}
 		seen[v] = true
 		wn := m.names.take("Reachable_" + s.Name)
-		m.line(ssrc, "\\* @df "+tlaComment(ssrc.Label)+": violated when reachable")
+		m.witness(ssrc, "\\* @df "+tlaComment(ssrc.Label)+": violated when reachable")
 		m.line(ssrc, wn+" == ~("+status+" = "+v+")")
 		wit = append(wit, tlaLine{ssrc, "INVARIANT " + wn})
 	}
@@ -868,7 +1038,7 @@ func (m *tlaModule) disjunction(name string, src *Source, items []string) {
 // as an operator over a record of the object's fields (and its unknowns),
 // and a specification whose states are every such record within the
 // bounds, so a witness shows each rule, and all together, satisfiable.
-func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, name string) (rendered, []tlaLine, []tlaLine) {
+func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, name string) tlaMod {
 	m := g.newTLAModule(b)
 	osrc := g.src.object(c, o)
 	self := m.names.take("self")
@@ -919,16 +1089,16 @@ func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, nam
 		allUnknowns = append(allUnknowns, op.unknowns...)
 		if b.witnesses {
 			wn := m.names.take("Satisfiable_" + op.name)
-			m.line(rsrc, "\\* @df "+tlaComment(rsrc.Label)+": violated when some value satisfies it")
+			m.witness(rsrc, "\\* @df "+tlaComment(rsrc.Label)+": violated when some value satisfies it")
 			m.line(rsrc, wn+" == ~"+quant(unknownBinds(op.unknowns), call))
 			wit = append(wit, tlaLine{rsrc, "INVARIANT " + wn})
 		}
 	}
 	if b.witnesses && len(ops) > 1 {
 		m.line(osrc, "")
-		m.line(osrc, "\\* @df "+tlaComment(osrc.Label)+": violated when some value satisfies every rule")
+		m.witness(osrc, "\\* @df "+tlaComment(osrc.Label)+": violated when some value satisfies every rule")
 		m.line(osrc, "Satisfiable_All == ~"+quant(unknownBinds(allUnknowns), "("+strings.Join(all, " /\\ ")+")"))
 		wit = append(wit, tlaLine{osrc, "INVARIANT Satisfiable_All"})
 	}
-	return m.render(name, osrc), []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit
+	return tlaMod{m.render(name, osrc), []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit, m.unknowns > 0}
 }

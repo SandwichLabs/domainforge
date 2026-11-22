@@ -1,7 +1,7 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
-│▸ ◆ Ordering.… status · 7 ││ PlaceOrder  flow of Ordering · 2 steps · REQ-001…│
+│▸ ◆ Ordering.… status · 7 ││ PlaceOrder  flow of Ordering · 3 steps · REQ-001…│
 ╰──────────────────────────╯│ A customer checks out and pays for the order.    │
 ╭─ [2] States · Orde…─ 1/7 ╮│──────────────────────────────────────────────────│
 │▸ ▸ Draft         initial ││     Actor     Command         Aggregate       E… │
@@ -9,16 +9,16 @@
 │    Paid                  ││ ▸             └ The order has no lines  → Keep … │
 │    Shipped               ││     Payments  CapturePayment  Payments.Payme… ↯… │
 │  ◉ Delivered    terminal ││               └ The card is declined  raises ↯ … │
-╰──────────────────────────╯│    + add a step (n)                              │
-╭─ [3] Transitions ·…─ 1/7 ╮│                                                  │
-│▸   Draft → Pl…  1 action ││ n add step · e edit · F add failure · r rename … │
+╰──────────────────────────╯│     Ordering  MarkPaid        Order           ↯… │
+╭─ [3] Transitions ·…─ 1/7 ╮│               └ The amount does not match the o… │
+│▸   Draft → Pl…  1 action ││    + add a step (n)                              │
 │    Placed → Paid ↯ Pa… λ ││                                                  │
-│    Paid → Shipped ↯ Or…  ││                                                  │
+│    Paid → Shipped ↯ Or…  ││ n add step · e edit · F add failure · r rename … │
 │    Shipped → Delivered…  ││                                                  │
 │    Draft → Cancelled ↯…  ││                                                  │
 │    Placed → Cancelled …  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      2 steps ││                                                  │
+│▸ PlaceOrder      3 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   n add step  e edit  F add failure  d delete  r rename         ? help 

@@ -1,49 +1,80 @@
-# What TLC reports violated on the tla target's output (scripts/tla-check.sh):
-# PROJECT/FILE.cfg NAME, one per line, with why. Anything violated that is
-# not listed fails the check, and so does anything listed that no run
-# violates. Witnesses (Reachable_*, Satisfiable_*) are invariants a check
-# should violate: a violation is the trace that reaches the state, ends the
-# flow or satisfies the rule.
+# What TLC reports on the tla target's output (scripts/tla-check.sh), one
+# line per check every .cfg names, each run alone: PROJECT/FILE.cfg
+# violated NAME, or PROJECT/FILE.cfg holds NAME, with why after a #. The
+# run's result must be exactly this file: a new violation is a finding (fix
+# the model, or list it with its reason), and a check that holds is listed
+# too, so a vacuous pass shows. Witnesses (Reachable_*, StepDelivers_*,
+# Satisfiable_*) are invariants a check should violate: a violation is the
+# trace that reaches the state, takes the step's event, ends the flow or
+# satisfies the rule. In a module with unknowns, "holds" and witnesses are
+# optimistic (docs/generation.md, TLA+).
 
-# The checkout example.
-checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Cancelled
-checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Delivered
-checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Draft
-checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Paid
-checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Placed
-checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Refunded
-checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Shipped
-checkout/Ordering_Order_rules.witness.cfg Satisfiable_All
-checkout/Ordering_Order_rules.witness.cfg Satisfiable_R001
-checkout/Ordering_Order_rules.witness.cfg Satisfiable_R002
-checkout/Ordering_PlaceOrder.witness.cfg Reachable_done
-# A finding: PlaceOrder ends done with the order Placed. CapturePayment's
-# aggregate is Payments.Payment, which has no machine, so its
-# PaymentReceived never reaches Order's (docs/project-format.md, What a flow
-# means). Not listed, so also a finding: Reachable_failed holds, so neither
-# failure path can be taken (PlaceOrder's Draft -> Placed has no guard, and
-# CapturePayment cannot block).
-checkout/Ordering_PlaceOrder.cfg DoneMeansTerminal
 
-# The hostile fixture (internal/gen/testdata/tla/hostile.yaml): its model is
-# made to break each property, so every one is violated somewhere.
-# TLC.Bag's rules exercise each translated construct: every one can hold.
-hostile/TLC_Bag_rules.witness.cfg Satisfiable_All
-hostile/TLC_Bag_rules.witness.cfg Satisfiable_R020
-hostile/TLC_Bag_rules.witness.cfg Satisfiable_R021
-hostile/TLC_Bag_rules.witness.cfg Satisfiable_R022
-hostile/TLC_Bag_rules.witness.cfg Satisfiable_R023
-hostile/TLC_Bag_rules.witness.cfg Satisfiable_R024
-hostile/TLC_Bag_rules.witness.cfg Satisfiable_R025
-hostile/TLC_IF_Next.cfg NoDeadEnd                   # CASE with DOMAIN 3 and no matching label: no guard holds
-hostile/TLC_IF_Next.cfg TerminalReachable           # the same run, and Init looping on its unknown guard
-hostile/TLC_IF_Next.witness.cfg Reachable_CASE
-hostile/TLC_IF_Next.witness.cfg Reachable_Init
-hostile/TLC_IF_Next.witness.cfg Reachable_WF_x
-hostile/TLC_IF_Next.witness.cfg Reachable_done_2    # the state done: Reachable_done is a generated name
-hostile/TLC_IF_rules.witness.cfg Satisfiable_All
-hostile/TLC_IF_rules.witness.cfg Satisfiable_R010
-hostile/TLC_IF_rules.witness.cfg Satisfiable_R011
-hostile/TLC_Init.cfg NeverStuck                     # step failed has no failure path (DoneMeansTerminal holds)
-hostile/TLC_Init.witness.cfg Reachable_done
-hostile/TLC_Init.witness.cfg Reachable_failed
+# The checkout example (tla enabled, decimal_scale 2).
+checkout/Ordering_Order_lifecycle.cfg holds AlwaysTerminates  # optimistic, as NoDeadEnd; the machine has no cycle
+checkout/Ordering_Order_lifecycle.cfg holds NoDeadEnd  # optimistic: the PaymentReceived guard reads Order.total, not required, so it is an unknown
+checkout/Ordering_Order_lifecycle.cfg holds TypeOK
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Cancelled
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Delivered
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Draft
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Paid
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Placed
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Refunded
+checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Shipped
+checkout/Ordering_Order_rules.cfg holds TypeOK
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_All
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002
+checkout/Ordering_PlaceOrder.cfg holds NeverStuck  # MarkPaid takes PaymentReceived, or cancels the order when it does not
+checkout/Ordering_PlaceOrder.cfg holds TypeOK
+checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_done
+checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_failed
+checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_MarkPaid  # optimistic: the guard is an unknown
+checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_PlaceOrder
+
+# The hostile fixture (internal/gen/testdata/tla/hostile.yaml): made to
+# break each property somewhere.
+hostile/TLC_Bag_rules.cfg holds TypeOK
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_All
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R020
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R021
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R022
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R023
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R024
+hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R025
+hostile/TLC_IF_Next.cfg holds TypeOK
+hostile/TLC_IF_Next.cfg violated AlwaysTerminates  # the same run stops short of WF_x
+hostile/TLC_IF_Next.cfg violated NoDeadEnd  # CASE with DOMAIN 3 and no matching label: no guard holds
+hostile/TLC_IF_Next.witness.cfg violated Reachable_CASE
+hostile/TLC_IF_Next.witness.cfg violated Reachable_Init
+hostile/TLC_IF_Next.witness.cfg violated Reachable_WF_x
+hostile/TLC_IF_Next.witness.cfg violated Reachable_done_2  # the state done: Reachable_done is a generated name
+hostile/TLC_IF_rules.cfg holds TypeOK
+hostile/TLC_IF_rules.witness.cfg violated Satisfiable_All
+hostile/TLC_IF_rules.witness.cfg violated Satisfiable_R010
+hostile/TLC_IF_rules.witness.cfg violated Satisfiable_R011
+hostile/TLC_Init.cfg holds TypeOK
+hostile/TLC_Init.cfg violated NeverStuck  # step failed has no failure path
+hostile/TLC_Init.witness.cfg violated Reachable_done
+hostile/TLC_Init.witness.cfg violated Reachable_failed
+hostile/TLC_Init.witness.cfg violated StepDelivers_done
+hostile/TLC_Init.witness.cfg violated StepDelivers_failed
+hostile/TLC_Init.witness.cfg violated StepDelivers_stuck
+hostile/TLC_Init.witness.cfg violated StepDelivers_many
+hostile/TLC_Many_lifecycle.cfg holds AlwaysTerminates
+hostile/TLC_Many_lifecycle.cfg holds NoDeadEnd  # optimistic: thirteen unknown guards, one delivery in the flow
+hostile/TLC_Many_lifecycle.cfg holds TypeOK
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_A
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B0
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B1
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B10
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B11
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B12
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B2
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B3
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B4
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B5
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B6
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B7
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B8
+hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B9
