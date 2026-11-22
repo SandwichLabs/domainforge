@@ -259,3 +259,13 @@ requirements:
       - A flow module can interleave several runs of the flow (two tabs), each with its own instances, bounded by a setting.
       - validate warns of a failure path no guard of its step can take (flow.failure_unreachable), at the step's URI.
       - The checkout example and spec/ regenerate with the expectations in scripts/tla-expect.txt updated on purpose.
+  - id: REQ-040
+    title: 'Issue #47: simulate repeats and the no-trap check'
+    status: done
+    body: 'Two findings of issue #47 (B1). machine simulate bound each event''s payload once per event name, so the same event given twice used the first payload both times (a short PaymentReceived then the full one reported both blocked); each delivery now binds its own payload, in order, in the CLI, MCP machine_simulate, the TUI''s and the browser''s simulators (one --event NAME=PAYLOAD per step) and an interruption''s event. The tla target''s NoDeadEnd (ENABLED Next) counts a self loop as a way on, so a state whose only enabled transition is a self loop passed it; every machine module now also checks NoTrap ((status \in Terminal) \/ ENABLED (Next /\ status'' /= status)), optimistic like NoDeadEnd in a module with unknowns.'
+    acceptance:
+      - 'machine simulate with the same event twice and different payloads evaluates each step''s guard on its own payload: a blocked payment then an accepted one ends in Paid (core table test, CLI/MCP parity case).'
+      - The TUI's and the browser's simulators send one --event NAME=PAYLOAD per step, each with its own payload, and show blocked then fired.
+      - Every machine module's .cfg checks NoTrap beside NoDeadEnd; its comment is marked optimistic in a module with unknowns; flow modules keep NeverStuck.
+      - 'The hostile fixture has a state whose only enabled transition is a self loop: NoDeadEnd holds and NoTrap is violated (scripts/tla-expect.txt).'
+      - docs/generation.md says what NoDeadEnd and NoTrap each catch; the checkout example's and spec/'s results are in scripts/tla-expect.txt, updated on purpose.

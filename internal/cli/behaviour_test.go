@@ -157,6 +157,13 @@ func TestParity_BehaviourTools(t *testing.T) {
 			"machine_simulate", map[string]any{"machine": "Ordering.Order", "event": []string{"OrderPlaced", `PaymentReceived={"amount": {"amount": 25, "currency": "EUR"}}`},
 				"object": `{"total": {"amount": 25, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 25, "currency": "EUR"}}]}`}},
 		{"simulate unknown machine", []string{"machine", "simulate", "Ordering.Customer"}, "machine_simulate", map[string]any{"machine": "Ordering.Customer"}},
+		// The same event twice, each with its own payload (issue #47): blocked, then fired.
+		{"simulate a repeated event", []string{"machine", "simulate", "Ordering.Order", "--from", "Placed",
+			"--event", `PaymentReceived={"amount": {"amount": 5, "currency": "EUR"}}`, "--event", `PaymentReceived={"amount": {"amount": 10, "currency": "EUR"}}`,
+			"--object", `{"total": {"amount": 10, "currency": "EUR"}}`},
+			"machine_simulate", map[string]any{"machine": "Ordering.Order", "from": "Placed",
+				"event":  []string{`PaymentReceived={"amount": {"amount": 5, "currency": "EUR"}}`, `PaymentReceived={"amount": {"amount": 10, "currency": "EUR"}}`},
+				"object": `{"total": {"amount": 10, "currency": "EUR"}}`}},
 		{"rule cases", []string{"rule", "test", "R-002"}, "rule_test", map[string]any{"rule": "R-002"}},
 		{"rule ad hoc", []string{"rule", "test", "Ordering.Order", "--expression", "status == 'draft'", "--payload", `{"status": "draft"}`, "--expect", "pass"},
 			"rule_test", map[string]any{"rule": "Ordering.Order", "expression": "status == 'draft'", "payload": `{"status": "draft"}`, "expect": "pass"}},

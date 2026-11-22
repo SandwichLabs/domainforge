@@ -105,7 +105,9 @@ Next ==
   Paid_OrderRefunded_Refunded
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
+\* A state that is not terminal can always fire a transition (NoDeadEnd), and one to another state (NoTrap: a self loop is no way out).
 NoDeadEnd == (status \in Terminal) \/ (ENABLED Next)
+NoTrap == (status \in Terminal) \/ ENABLED (Next /\ status' /= status)
 \* Every run ends in a terminal state: any cycle through two or more states violates it (a self loop is a stutter).
 AlwaysTerminates == <>(status \in Terminal)
 \* @df state Ordering.Order#lifecycle/Draft: violated when reachable

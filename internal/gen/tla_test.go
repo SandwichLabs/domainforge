@@ -600,7 +600,7 @@ func TestTLA_HostileFixture(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 33, n, "TLC.IF#Next, Many, Two and Mix lifecycles, TLC.Init, TLC.Erring, TLC.Twins, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
+	assert.Equal(t, 36, n, "TLC.IF#Next, Many, Two, Trap and Mix lifecycles, TLC.Init, TLC.Erring, TLC.Twins, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
 	var refused []string
 	for _, f := range out.Findings {
 		if f.Code == CodeTLAStateCollision || f.Code == CodeTLAOutOfRange {
@@ -620,6 +620,20 @@ func TestTLA_HostileFixture(t *testing.T) {
 	assert.True(t, slices.ContainsFunc(out.Findings, func(f contract.Problem) bool {
 		return f.Code == CodeTLAUntranslated && strings.Contains(f.Message, "delivering ELSE to Many takes more than 12 unknown booleans")
 	}))
+	// Every machine module checks NoTrap beside NoDeadEnd; their comment is
+	// optimistic where the module has unknowns (Many's thirteen guards),
+	// not where it has none (Trap: n > 3 translates).
+	files := map[string]string{}
+	for _, f := range out.Files {
+		files[f.Path] = string(f.Data)
+	}
+	const noTrap = "NoTrap == (status \\in Terminal) \\/ ENABLED (Next /\\ status' /= status)"
+	for _, mod := range []string{"TLC_Trap_lifecycle", "TLC_Many_lifecycle", "TLC_IF_Next"} {
+		assert.Contains(t, files["gen/tla/"+mod+".cfg"], "INVARIANT NoDeadEnd\nINVARIANT NoTrap\n", mod)
+	}
+	assert.Contains(t, files["gen/tla/TLC_Trap_lifecycle.tla"], noTrap)
+	assert.Contains(t, files["gen/tla/TLC_Many_lifecycle.tla"], "a self loop is no way out). (optimistic: this module has unknowns)")
+	assert.NotContains(t, files["gen/tla/TLC_Trap_lifecycle.tla"], "(optimistic: this module has unknowns)")
 	for _, f := range out.Files {
 		if f.Path == "gen/tla/TLC_Init.tla" {
 			text := string(f.Data)

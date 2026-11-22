@@ -386,7 +386,11 @@ type simulator struct {
 	m      *Machine
 	guards map[*Transition]*Check
 	issues map[*Transition]string
-	events map[string]map[string]any // bound event payloads, by event and type
+	// events are the bound payloads of the event being delivered, by
+	// type: its candidates share them. They are the current delivery's
+	// only (step resets them): the same event given twice carries its
+	// own payload each time.
+	events map[string]map[string]any
 }
 
 // bindObject bounds and converts the object's payload once: its fields to
@@ -428,7 +432,8 @@ func (s *simulator) compile(t *Transition) (*Check, string) {
 }
 
 // guard evaluates t's guard on the bound object and the event's payload,
-// converted to the type t's event declares (cached per type).
+// converted to the type t's event declares (cached per type, for this
+// delivery only).
 func (s *simulator) guard(t *Transition, obj map[string]any, ev SimEvent) (string, string) {
 	e, why := s.compile(t)
 	if e == nil {
@@ -437,7 +442,7 @@ func (s *simulator) guard(t *Transition, obj map[string]any, ev SimEvent) (strin
 	vars := ObjectVars(obj)
 	if FieldNamed(s.o, VarEvent) == nil {
 		evType := e.types[VarEvent]
-		key := ev.Name + "\x00" + evType.Kind + evType.Object
+		key := evType.Kind + "\x00" + evType.Object
 		if s.events == nil {
 			s.events = map[string]map[string]any{}
 		}
@@ -466,6 +471,7 @@ func (s *simulator) guard(t *Transition, obj map[string]any, ev SimEvent) (strin
 // is a candidate, in order; the first whose guard passes fires, and one
 // whose guard cannot be evaluated stops the search.
 func (s *simulator) step(state string, ev SimEvent, obj map[string]any) SimStep {
+	s.events = nil // a new delivery: its payload is bound afresh
 	step := SimStep{Event: ev.Name, From: state, To: state, Candidates: []SimCandidate{}}
 	target := s.r.Object(s.o, ev.Name)
 	named := false // some transition of the machine is fired by this event

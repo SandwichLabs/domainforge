@@ -13,6 +13,7 @@
 # The checkout example (tla enabled, decimal_scale 2).
 checkout/Ordering_Order_lifecycle.cfg holds AlwaysTerminates  # no unknowns: trustworthy; the machine has no cycle
 checkout/Ordering_Order_lifecycle.cfg holds NoDeadEnd  # no unknowns: Order.total is required, so the PaymentReceived guard translates; an order with no lines can still be cancelled in Draft
+checkout/Ordering_Order_lifecycle.cfg holds NoTrap  # no self loops: every enabled transition leaves its state
 checkout/Ordering_Order_lifecycle.cfg holds TypeOK
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Cancelled
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Delivered
@@ -34,6 +35,7 @@ checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_MarkPaid  # no un
 checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_PlaceOrder  # an order with a line is placed
 checkout/Payments_Payment_lifecycle.cfg holds AlwaysTerminates  # no unknowns: Payment.amount is required, so the capture guard translates
 checkout/Payments_Payment_lifecycle.cfg holds NoDeadEnd  # Pending can always be declined
+checkout/Payments_Payment_lifecycle.cfg holds NoTrap  # as NoDeadEnd: Pending can always be declined
 checkout/Payments_Payment_lifecycle.cfg holds TypeOK
 checkout/Payments_Payment_lifecycle.witness.cfg violated Reachable_Captured
 checkout/Payments_Payment_lifecycle.witness.cfg violated Reachable_Declined
@@ -60,6 +62,7 @@ hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R025
 hostile/TLC_IF_Next.cfg holds TypeOK
 hostile/TLC_IF_Next.cfg violated AlwaysTerminates  # the same run stops short of WF_x
 hostile/TLC_IF_Next.cfg violated NoDeadEnd  # CASE with DOMAIN 3 and no matching label: no guard holds
+hostile/TLC_IF_Next.cfg violated NoTrap  # as NoDeadEnd (a state with no transition enabled violates both)
 hostile/TLC_IF_Next.witness.cfg violated Reachable_CASE
 hostile/TLC_IF_Next.witness.cfg violated Reachable_Init
 hostile/TLC_IF_Next.witness.cfg violated Reachable_WF_x
@@ -78,6 +81,7 @@ hostile/TLC_Init.witness.cfg violated StepDelivers_stuck
 hostile/TLC_Init.witness.cfg violated StepDelivers_many
 hostile/TLC_Many_lifecycle.cfg holds AlwaysTerminates
 hostile/TLC_Many_lifecycle.cfg holds NoDeadEnd  # optimistic: thirteen unknown guards, one delivery in the flow
+hostile/TLC_Many_lifecycle.cfg holds NoTrap  # optimistic, as NoDeadEnd
 hostile/TLC_Many_lifecycle.cfg holds TypeOK
 hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_A
 hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B0
@@ -100,13 +104,22 @@ hostile/TLC_Erring.witness.cfg violated Reachable_failed  # Two's guard opt > 1 
 hostile/TLC_Erring.witness.cfg violated StepDelivers_poke
 hostile/TLC_Two_lifecycle.cfg holds AlwaysTerminates
 hostile/TLC_Two_lifecycle.cfg holds NoDeadEnd
+hostile/TLC_Two_lifecycle.cfg holds NoTrap
 hostile/TLC_Two_lifecycle.cfg holds TypeOK
 hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_A
 hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_B
 hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_Z
+hostile/TLC_Trap_lifecycle.cfg violated AlwaysTerminates  # B's only enabled transition is its self loop (a stutter), so a run stays in B
+hostile/TLC_Trap_lifecycle.cfg holds NoDeadEnd  # no unknowns: B:Poke:B (n <= 3) is always enabled in B, and NoDeadEnd counts a self loop
+hostile/TLC_Trap_lifecycle.cfg violated NoTrap  # the guard-induced trap: B's way out needs n > 3, which n's bounds (0..3) never allow; machine.dead_end sees the edge to Z
+hostile/TLC_Trap_lifecycle.cfg holds TypeOK
+hostile/TLC_Trap_lifecycle.witness.cfg violated Reachable_A
+hostile/TLC_Trap_lifecycle.witness.cfg violated Reachable_B
+hostile/TLC_Trap_lifecycle.witness.cfg holds Reachable_Z  # no unknowns: Z cannot be reached, the trap NoTrap reports
 # TLC.Clash (two states, one status value) and TLC.Counted (an integer status field) are refused: gen.tla_state_collision.
 hostile/TLC_Mix_lifecycle.cfg holds AlwaysTerminates
 hostile/TLC_Mix_lifecycle.cfg holds NoDeadEnd
+hostile/TLC_Mix_lifecycle.cfg holds NoTrap
 hostile/TLC_Mix_lifecycle.cfg holds TypeOK
 hostile/TLC_Mix_lifecycle.witness.cfg violated Reachable_A
 hostile/TLC_Mix_lifecycle.witness.cfg violated Reachable_B  # event.tag can equal the status: Strings holds the state values
@@ -141,6 +154,7 @@ spec/Generation_GenerateOutputs.witness.cfg holds Reachable_failed  # a gap: the
 spec/Generation_GenerateOutputs.witness.cfg violated Reachable_done
 spec/Generation_GenerateOutputs.witness.cfg violated StepDelivers_Generate
 spec/Generation_Target_lifecycle.cfg holds NoDeadEnd
+spec/Generation_Target_lifecycle.cfg holds NoTrap
 spec/Generation_Target_lifecycle.cfg holds TypeOK
 spec/Generation_Target_lifecycle.witness.cfg violated Reachable_Edited
 spec/Generation_Target_lifecycle.witness.cfg violated Reachable_Never
@@ -154,6 +168,7 @@ spec/Modelling_Field_rules.cfg holds TypeOK
 spec/Modelling_Field_rules.witness.cfg violated Satisfiable_R001  # optimistic: R-001 reads a field that is not required
 spec/Modelling_Requirement_lifecycle.cfg holds AlwaysTerminates
 spec/Modelling_Requirement_lifecycle.cfg holds NoDeadEnd
+spec/Modelling_Requirement_lifecycle.cfg holds NoTrap
 spec/Modelling_Requirement_lifecycle.cfg holds TypeOK
 spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Accepted
 spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Done
@@ -183,6 +198,7 @@ spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Claim
 spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Commit
 spec/Tooling_ImportProject.witness.cfg violated StepDelivers_WriteMarker
 spec/Tooling_ProjectDirectory_lifecycle.cfg holds NoDeadEnd  # no AlwaysTerminates: Removed returns to None (names are reused), so the machine has no terminal state
+spec/Tooling_ProjectDirectory_lifecycle.cfg holds NoTrap
 spec/Tooling_ProjectDirectory_lifecycle.cfg holds TypeOK
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Claimed
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Complete
@@ -194,6 +210,7 @@ spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Removing
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_RenamedAway
 spec/Tooling_ProjectRename_lifecycle.cfg holds AlwaysTerminates
 spec/Tooling_ProjectRename_lifecycle.cfg holds NoDeadEnd
+spec/Tooling_ProjectRename_lifecycle.cfg holds NoTrap
 spec/Tooling_ProjectRename_lifecycle.cfg holds TypeOK
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_BothComplete  # the accepted window: the tab closed between the commit and the old marker
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Committed

@@ -242,6 +242,33 @@ func TestFlows_SimulateAGuardFailureThenAPath(t *testing.T) {
 	assert.Equal(t, "Placed", h.m.fw.sim.now())
 }
 
+// The same event twice sends one payload per step (issue #47): a short
+// payment is blocked, then the full one fires.
+func TestFlows_SimulateRepeatedEventPayloads(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toFlows(h, fStates, "Placed")
+	h.press("x")
+	require.NotNil(t, h.m.form, "x opens the picker")
+	h.press("esc")
+	h.text = `{"total": {"amount": 10, "currency": "EUR"}}`
+	h.press("E")
+	for _, amount := range []string{"5", "10"} {
+		h.press("enter")
+		require.NotNil(t, h.m.form)
+		require.Equal(t, "PaymentReceived", h.m.form.fields[0].value())
+		h.press("tab", "ctrl+u")
+		h.typ(`{"amount": {"amount": ` + amount + `, "currency": "EUR"}}`)
+		h.press("enter")
+	}
+	sim := h.m.fw.sim
+	require.NotNil(t, sim.out)
+	require.Len(t, sim.out.Steps, 2)
+	assert.Equal(t, model.SimBlocked, sim.out.Steps[0].Outcome)
+	assert.Equal(t, model.SimFired, sim.out.Steps[1].Outcome)
+	assert.Equal(t, "Paid", sim.out.Final)
+	assert.Equal(t, `domainforge machine simulate 'Ordering.Order#lifecycle' --from Placed --event 'PaymentReceived={"amount": {"amount": 5, "currency": "EUR"}}' --event 'PaymentReceived={"amount": {"amount": 10, "currency": "EUR"}}' --object '{"total": {"amount": 10, "currency": "EUR"}}'`, h.lastLog())
+}
+
 // While a step is in flight the keys that pick the next event wait: the
 // events allowed depend on the state it reaches.
 func TestFlows_SimulateKeysWaitForTheStep(t *testing.T) {

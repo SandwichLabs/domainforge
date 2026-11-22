@@ -487,9 +487,19 @@ checks:
 | Property | Kind | Says |
 |---|---|---|
 | `TypeOK` | invariant | the variables stay in their domains |
-| `NoDeadEnd` | invariant | a state that is not terminal always has a transition that can fire (`ENABLED Next`), for every value of the fields: guard-aware, where `machine.dead_end` only looks at the graph |
+| `NoDeadEnd` | invariant | a state that is not terminal always has a transition that can fire (`ENABLED Next`), for every value of the fields: guard-aware, where `machine.dead_end` only looks at the graph. A transition back to the same state counts |
+| `NoTrap` | invariant | a state that is not terminal always has a transition to another state that can fire (`ENABLED (Next /\ status' /= status)`), for every value of the fields: a self loop is not progress. A state whose only transition enabled is a self loop (`Overridden -> Overridden`, its way out guarded by a condition the fields never meet) passes `NoDeadEnd` and violates `NoTrap`; a state with no transition enabled violates both |
 | `AlwaysTerminates` | property (`liveness: true`, machines with terminal states) | under weak fairness every run reaches a terminal state: any cycle through two or more states violates it (a transition back to the same state is a stutter, not a step); optimistic, and marked so, in a module with unknowns |
 | `Reachable_<State>` | witness | `~(status = "<value>")`: violated exactly when the state can be reached with the guards as written |
+
+`NoDeadEnd` and `NoTrap` that hold are optimistic in a module with
+unknowns, like every property that holds there (an unknown may let a
+transition fire that the model never fires); the comment above them says
+so ("optimistic: this module has unknowns"). A violation of either is a
+trace to the stuck state (read like any violation above). `NoTrap` is a
+machine module's check only: a flow module's analogue is `NeverStuck`,
+since a flow often ends with its machines part way through their
+lifecycles, so a machine that stays put is no fault there.
 
 **A flow module** has `pc` (the step about to run, as its command, then
 `"done"`, `"failed"` or `"stuck"`, and `"interrupted"` when the flow has
@@ -680,7 +690,7 @@ the generators did not write). `-continue` goes on past a violation, but
 TLC reports one violated invariant per state, so one can hide another:
 check a witness alone (a `.cfg` with only its `INVARIANT`) to know it.
 `CHECK_DEADLOCK FALSE` is in every `.cfg`: a terminal state has no action,
-and `NoDeadEnd` is the check that means something.
+and `NoDeadEnd` and `NoTrap` are the checks that mean something.
 
 **Reading a counterexample.** TLC names each step of a trace by its action
 and where it is written (`<Placed_PaymentReceived_Paid line 57, col 3 to

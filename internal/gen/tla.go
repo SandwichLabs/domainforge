@@ -1233,8 +1233,13 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 	m.disjunction("Next", msrc, names)
 	m.line(msrc, "Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)")
 	m.line(msrc, "")
+	// NoDeadEnd counts a transition back to the same state as a way on;
+	// NoTrap does not, so a state whose only way on is a self loop (for
+	// every value of the fields) violates it alone.
+	m.witness(msrc, "\\* A state that is not terminal can always fire a transition (NoDeadEnd), and one to another state (NoTrap: a self loop is no way out).")
 	m.line(msrc, "NoDeadEnd == ("+status+" \\in Terminal) \\/ (ENABLED Next)")
-	checks := []tlaLine{{msrc, "INVARIANT TypeOK"}, {msrc, "INVARIANT NoDeadEnd"}}
+	m.line(msrc, "NoTrap == ("+status+" \\in Terminal) \\/ ENABLED (Next /\\ "+status+"' /= "+status+")")
+	checks := []tlaLine{{msrc, "INVARIANT TypeOK"}, {msrc, "INVARIANT NoDeadEnd"}, {msrc, "INVARIANT NoTrap"}}
 	if b.liveness && len(terminal) > 0 {
 		m.witness(msrc, "\\* Every run ends in a terminal state: any cycle through two or more states violates it (a self loop is a stutter).")
 		m.line(msrc, "AlwaysTerminates == <>("+status+" \\in Terminal)")

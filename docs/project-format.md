@@ -801,7 +801,9 @@ built up a state at a time; the errors are what a generator could not emit.
 `machine simulate` steps a machine through events: from `--from` (default
 the initial state), with the object's payload (`--object`, whose status
 field is set to each state as it goes) and each event's payload
-(`--event Name=PAYLOAD`). For each event every transition from the current
+(`--event Name=PAYLOAD`): each `--event` carries its own, so the same
+event given twice is evaluated on each payload in turn (a short payment
+blocked, then the full one taken). For each event every transition from the current
 state on it is a candidate, in order, with its guard's result (`pass`,
 `fail`, or `error` when it cannot be evaluated); the first that passes
 fires. A guard that cannot be evaluated stops the event there (`blocked`:
