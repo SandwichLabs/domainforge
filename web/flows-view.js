@@ -77,7 +77,33 @@ export function drawCells(L, focusState, focusTr, y0 = 0, y1 = L.rows.length) {
   return rows;
 }
 
-// rowEl draws one canvas row as spans, one per run of a role.
+// cellRect is the drawn rect of the cell at column x of a row (rowEl's):
+// the code point at that column, a wide rune's tail cells left out.
+function cellRect(row, x) {
+  const tails = row.dataset.tails ? row.dataset.tails.split(",").map(Number) : [];
+  let i = x - tails.filter((t) => t < x).length;
+  const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+  let node;
+  while ((node = w.nextNode())) {
+    const cps = Array.from(node.data);
+    if (i < cps.length) {
+      const off = cps.slice(0, i).join("").length;
+      const r = document.createRange();
+      r.setStart(node, off);
+      r.setEnd(node, off + cps[i].length);
+      return r.getBoundingClientRect();
+    }
+    i -= cps.length;
+  }
+  return null;
+}
+
+// rowEl draws one canvas row as spans, one per run of a role. A glyph the
+// mono face may lack (▸ ◉ λ ▶ ◀, a wide rune: anything but ASCII and box
+// drawing) gets a span of its own exactly one cell wide (two for a wide
+// rune), so a fallback font never shifts the columns after it and the
+// state options over the boxes stay aligned.
+const plain = (c) => c.codePointAt(0) < 0x80 || (c.codePointAt(0) >= 0x2500 && c.codePointAt(0) <= 0x257f);
 function rowEl(cells) {
   const div = h("div", { class: "d-row" });
   let run = "";
@@ -86,15 +112,27 @@ function rowEl(cells) {
     if (run) div.append(h("span", { class: ROLE_CLASS[role] || null }, run));
     run = "";
   };
-  for (const [s, r] of cells) {
-    if (s === TAIL) continue;
+  const tails = [];
+  cells.forEach(([s, r], x) => {
+    if (s === TAIL) {
+      tails.push(x);
+      return;
+    }
+    if (!plain(s)) {
+      flush();
+      const wide = cells[x + 1] && cells[x + 1][0] === TAIL;
+      div.append(h("span", { class: "d-g" + (wide ? " w2" : "") + (ROLE_CLASS[r] ? " " + ROLE_CLASS[r] : "") }, s));
+      role = -1;
+      return;
+    }
     if (r !== role) {
       flush();
       role = r;
     }
     run += s;
-  }
+  });
   flush();
+  if (tails.length) div.dataset.tails = tails.join(",");
   if (!div.childNodes.length) div.append(" ");
   return div;
 }
@@ -143,7 +181,7 @@ export function viewsOf(host) {
     const cells = drawCells(L, fs ? fs.name : "", ftr, y0, y1);
     const pre = h("div", { class: "diagram", "aria-hidden": "true" });
     for (const row of cells) pre.append(rowEl(row));
-    pre.style.width = L.width + "ch";
+    pre.style.width = "max-content";
     pre.style.height = (y1 - y0) * LINE + "px";
     const outs = new Map();
     for (const t of e.m.transitions || []) {
@@ -157,9 +195,12 @@ export function viewsOf(host) {
       const on = fs && fs.name === b.name;
       const ts = outs.get(b.name) || [];
       const li = h("li", { role: "option", id: "fd-" + i, "data-state": b.name, "aria-selected": on ? "true" : "false", class: "d-opt" + (on ? " on" : "") });
-      li.style.left = b.x + "ch";
+      // Placed in px from the measured cell width once drawn (place).
+      li.dataset.x = String(b.x);
+      li.dataset.w = String(b.w);
+      li.dataset.row = String(b.y - y0);
+      li.dataset.h = String(b.h);
       li.style.top = (b.y - y0) * LINE + "px";
-      li.style.width = b.w + "ch";
       li.style.height = b.h * LINE + "px";
       li.setAttribute("aria-label", "state " + oneLine(b.name) + (st && st.initial ? ", initial" : "") + (st && st.terminal ? ", terminal" : "") + "; " +
         (ts.length ? ts.slice(0, 8).map((t) => "on " + oneLine(t.event || "") + " to " + oneLine(t.to) + (t.guard ? " if guarded" : "")).join("; ") + (ts.length > 8 ? "; and " + (ts.length - 8) + " more" : "") : "no way out"));
@@ -169,6 +210,10 @@ export function viewsOf(host) {
     });
     const stage = h("div", { class: "d-stage" }, pre, ul);
     const out = [];
+    // A highlighted transition (entered from [2]'s transition row) is said,
+    // not only drawn: the listbox's options are states.
+    const ht = ftr ? host.focusedTr() : null;
+    out.push(h("p", { class: "mono small", id: "fw-highlight", role: "status" }, ht ? ["Highlighted: ", cell(ht.from, "strong"), " —", cell(ht.event || "", "ev"), "→ ", cell(ht.to, "strong"), ht.guard ? " (guarded)" : "", h("span", { class: "dim" }, "  · j/k move the state, c edits its guard")] : ""));
     if (y0 > 0) out.push(h("p", { class: "dim small" }, "↑ " + y0 + " rows earlier (the window follows the focus)"));
     out.push(h("div", { class: "hscroll d-scroll" }, stage));
     if (y1 < height) out.push(h("p", { class: "dim small" }, "↓ " + (height - y1) + " rows more"));
@@ -336,9 +381,34 @@ export function viewsOf(host) {
     return (id && document.getElementById(id)) || null;
   }
 
-  // after a render: the focused box (or row) is scrolled into view.
+  // place positions each diagram option over its box exactly: from the
+  // drawn rects of the box's corner cells (a Range over the row's text),
+  // so no font's advance or a fallback glyph can shift it. The glyphs that
+  // get a cell of their own take the cell width measured on a row.
+  function place() {
+    const pre = document.querySelector("#f-body .diagram");
+    if (!pre) return;
+    const stage = pre.closest(".d-stage");
+    const rows = pre.querySelectorAll(".d-row");
+    const base = stage.getBoundingClientRect();
+    for (const li of stage.querySelectorAll(".d-opt")) {
+      const x = Number(li.dataset.x);
+      const w = Number(li.dataset.w);
+      const y = Number(li.dataset.row);
+      const h = Number(li.dataset.h);
+      const a = rows[Math.max(y, 0)] && cellRect(rows[Math.max(y, 0)], x);
+      const b = rows[Math.min(y + h - 1, rows.length - 1)] && cellRect(rows[Math.min(y + h - 1, rows.length - 1)], x + w - 1);
+      if (!a || !b) continue;
+      li.style.left = a.left - base.left + "px";
+      li.style.width = b.right - a.left + "px";
+    }
+  }
+
+  // after a render: the diagram's options placed, the focused box (or
+  // row) scrolled into view.
   function after() {
     if (host.shows() === "Diagram") {
+      place();
       const el = document.querySelector("#fw-diagram [aria-selected=true]");
       if (el) el.scrollIntoView({ block: "nearest", inline: "nearest" });
     }

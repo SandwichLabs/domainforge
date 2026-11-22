@@ -73,12 +73,15 @@ func layoutOf(mach *model.DocMachine) (layoutWire, error) {
 	if len(mach.States) > MaxDiagramStates || len(mach.Transitions) > MaxDiagramTransitions {
 		return layoutWire{}, fmt.Errorf("too_large")
 	}
-	d := diagram.Layout(mach, DiagramGlyphs, textsafe.OneLine, "", "")
-	w := layoutWire{Rows: []string{}, Roles: []string{}, Boxes: []boxWire{}, Edges: []edgeWire{}, Other: []otherWire{}, Heavy: [][2]string{}}
-	w.Width, w.Height = d.Canvas.Width(), len(d.Canvas.Rows)
-	if w.Width*w.Height > MaxDiagramCells {
+	// The caps are checked as the layout goes: the canvas's size from the
+	// placement before anything is drawn, the recorded cells while edges
+	// are drawn; either stops it at once.
+	d := diagram.LayoutWith(mach, DiagramGlyphs, textsafe.OneLine, diagram.Options{EdgeCells: true, MaxCells: MaxDiagramCells, MaxEdgeCells: MaxDiagramEdgeCells})
+	if d.TooLarge {
 		return layoutWire{}, fmt.Errorf("too_large")
 	}
+	w := layoutWire{Rows: []string{}, Roles: []string{}, Boxes: []boxWire{}, Edges: []edgeWire{}, Other: []otherWire{}, Heavy: [][2]string{}}
+	w.Width, w.Height = d.Canvas.Width(), len(d.Canvas.Rows)
 	for _, row := range d.Canvas.Rows {
 		var s, r strings.Builder
 		for _, c := range row {
@@ -99,13 +102,7 @@ func layoutOf(mach *model.DocMachine) (layoutWire, error) {
 	}
 	keys := append([]string(nil), d.Drawn...)
 	sort.Strings(keys)
-	total := 0
-	for _, k := range keys {
-		total += len(d.EdgeCells[k])
-	}
-	if total > MaxDiagramEdgeCells {
-		return layoutWire{}, fmt.Errorf("too_large")
-	}
+
 	for _, k := range keys {
 		cells := make([][3]any, 0, len(d.EdgeCells[k]))
 		for _, c := range d.EdgeCells[k] {

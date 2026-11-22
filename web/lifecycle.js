@@ -46,6 +46,9 @@ export function resolveMachine(P, t) {
     return { r: st ? { ...base, s: st, ref: mref + "/" + st.name } : null, missed };
   }
   const tr = at(m.transitions || [], t.el, byFrag, trKey);
+  // Two transitions with one From:Event:To: the CLI's reference cannot
+  // tell them apart (a hand-written duplicate), so neither is acted on.
+  if (tr && (m.transitions || []).filter((x) => trKey(x) === trKey(tr)).length > 1) return { r: null, missed: "ambiguous" };
   return { r: tr ? { ...base, tr, ref: mref + "/" + trKey(tr) } : null, missed };
 }
 

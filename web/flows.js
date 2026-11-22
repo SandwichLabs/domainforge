@@ -27,6 +27,9 @@ import { simOf } from "./flows-sim.js";
 
 export const TABS = ["Diagram", "Table", "Swimlane", "Simulate", "Analysis", "Source"];
 const NONE = "(none)";
+// SPACED: text with white space at either end as Go's unicode.IsSpace has
+// it (JS's \s, which adds U+FEFF, plus U+0085).
+const SPACED = /^[\s\u0085]|[\s\u0085]$/u;
 
 export function createFlows(ctx, P) {
   const { bridge, page } = ctx;
@@ -103,6 +106,18 @@ export function createFlows(ctx, P) {
   }
   const machine = () => machines()[W.mCur] || null;
 
+  // keyer makes row keys unique: a second row with one key (a hand-written
+  // duplicate) gets #2, a third #3, so the cursor moves past it; what such
+  // a row names stays ambiguous (resolve refuses it).
+  function keyer() {
+    const seen = new Map();
+    return (key) => {
+      const n = (seen.get(key) || 0) + 1;
+      seen.set(key, n);
+      return n === 1 ? key : key + "#" + n;
+    };
+  }
+
   // stateRows are [2]'s rows: the machine's states, an add row, its
   // transitions, an add row (Domain's Lifecycle tab without the machine row).
   function stateRows(e = machine()) {
@@ -110,7 +125,8 @@ export function createFlows(ctx, P) {
     const out = [];
     for (const s of e.m.states || []) out.push({ kind: "state", key: "s:" + s.name, s });
     out.push({ kind: "+s", key: "+s" });
-    for (const t of e.m.transitions || []) out.push({ kind: "transition", key: "t:" + trKey(t), tr: t });
+    const tk = keyer();
+    for (const t of e.m.transitions || []) out.push({ kind: "transition", key: tk("t:" + trKey(t)), tr: t });
     out.push({ kind: "+t", key: "+t" });
     return out;
   }
@@ -146,9 +162,10 @@ export function createFlows(ctx, P) {
   function stepRows(fe = flow()) {
     if (!fe) return [];
     const out = [];
+    const k = keyer();
     for (const s of fe.f.steps || []) {
-      out.push({ kind: "step", key: "s:" + s.command, s });
-      (s.failures || []).forEach((fl, i) => out.push({ kind: "failure", key: "f:" + s.command + "\u0000" + fl.when, s, fl, i }));
+      out.push({ kind: "step", key: k("s:" + s.command), s });
+      (s.failures || []).forEach((fl, i) => out.push({ kind: "failure", key: k("f:" + s.command + "\u0000" + fl.when), s, fl, i }));
     }
     out.push({ kind: "+step", key: "+s" });
     return out;
@@ -304,16 +321,23 @@ export function createFlows(ctx, P) {
     if (i === AMBIG) missed = "ambiguous";
     if (i < 0) return null;
     const s = steps[i];
+    // Two steps with one command: the CLI's reference cannot tell them.
+    if (steps.filter((x) => x.command === s.command).length > 1) {
+      missed = "ambiguous";
+      return null;
+    }
     const base = { ...fe, s, flowRef: fe.ref, ref: fe.ref + "/" + s.command };
     if (t.kind === "step") return base;
-    // A failure: its when text, exactly once, with no space around it
-    // (core trims what it is given and reads a number as an index).
+    // A failure: its when text, exactly once, with no white space around
+    // it as Go sees it (unicode.IsSpace: U+0085 too; JS's trim keeps it),
+    // so core's lookup (exact, then trimmed, then a number as an index)
+    // provably lands on this failure.
     const hits = (s.failures || []).filter((x) => x.when === t.when);
     if (hits.length > 1) {
       missed = "ambiguous";
       return null;
     }
-    if (!hits.length || t.when !== t.when.trim() || !t.when) return null;
+    if (!hits.length || !t.when || SPACED.test(t.when)) return null;
     return { ...base, fl: hits[0] };
   }
 
@@ -334,8 +358,8 @@ export function createFlows(ctx, P) {
       text = t.kind === "failure"
         ? oneLine(label(t)) + ": the step has several failures with that text, so it cannot be told which: nothing was changed (remove it from the command bar by its number)"
         : oneLine(label(t)) + " shares its identity with a copy (meta.duplicate_id: see ! problems; fmt gives the copy its own): nothing was changed";
-    } else if (t.kind === "failure" && t.when !== t.when.trim()) {
-      text = oneLine(label(t)) + " has space around its text, which core would not match: nothing was changed (edit the flow's file)";
+    } else if (t.kind === "failure" && SPACED.test(t.when)) {
+      text = oneLine(label(t)) + " has white space around its text (flow.failure_space), so it cannot be named safely: nothing was changed (edit the flow's file)";
     } else text = oneLine(label(t)) + " is gone (removed or changed since you chose it): nothing was changed";
     toast(text);
     render();
@@ -421,9 +445,9 @@ export function createFlows(ctx, P) {
   function remove() {
     const t = target();
     if (!t) return toast("Select a state, transition, machine, flow, step or failure to delete it");
-    if (t.kind === "flow") return removeVia(t, (ref) => cmd(["rm"], [ref], [["--kind", "flow"]]), (r) => [["failure path", (r.f.steps || []).reduce((a, s) => a + (s.failures || []).length, 0)]]);
-    if (t.kind === "step") return removeVia(t, (ref) => cmd(["rm"], [ref], [["--kind", "step"]]), (r) => [["failure path", (r.s.failures || []).length]]);
-    if (t.kind === "failure") return removeVia(t, (ref, r) => cmd(["flow", "failure", "rm"], [r.ref, r.fl.when]), () => []);
+    if (t.kind === "flow") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "flow"], ...f]), (r) => [["failure path", (r.f.steps || []).reduce((a, s) => a + (s.failures || []).length, 0)]]);
+    if (t.kind === "step") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "step"], ...f]), (r) => [["failure path", (r.s.failures || []).length]]);
+    if (t.kind === "failure") return removeVia(t, (ref, r, f) => cmd(["flow", "failure", "rm"], [r.ref, r.fl.when], f), () => []);
     if ((t.kind === "state" || t.kind === "transition") && t.row === t.kind) return LC.remove(t);
     if (t.kind === "machine" && W.focus === "machines") return LC.remove(t);
     return toast("Select a state, transition, machine ([1]), flow ([3]), step or failure to delete it");
@@ -436,7 +460,9 @@ export function createFlows(ctx, P) {
     const r = resolve(t);
     if (!r) return gone(t);
     const what = label(t);
-    const dry = await write([...argvOf(r.ref, r), "--dry-run"], { dryRun: true });
+    // The flags go through cmd, before a "--" (a when that starts with -),
+    // so what runs is the palette's CLI form.
+    const dry = await write(argvOf(r.ref, r, [["--dry-run"]]), { dryRun: true });
     if (dry.refused) return null;
     if (!dry.ok) return toast("Can't delete " + oneLine(what) + ": " + oneLine(problemText(dry.problems)));
     const { lines, list, after } = removalLines(dry.data, dry.problems, extra(r));
@@ -444,7 +470,7 @@ export function createFlows(ctx, P) {
     if (!yes) return toast("Kept " + oneLine(what));
     const n = resolve(t);
     if (!n) return gone(t);
-    const res = await write([...argvOf(n.ref, n), "--yes"]);
+    const res = await write(argvOf(n.ref, n, [["--yes"]]));
     if (res.ok) toast(done("Deleted " + oneLine(what), res.problems));
     else if (!res.refused) toast("Can't delete " + oneLine(what) + ": " + oneLine(problemText(res.problems)));
     render();
@@ -661,8 +687,10 @@ export function createFlows(ctx, P) {
       else {
         try { v = { layout: JSON.parse(res.layout) }; } catch { v = { error: "the layout does not read" }; }
       }
-      if (W.diag.size > 64) W.diag.clear();
+      // At most 8 layouts kept, the oldest dropped first.
+      W.diag.delete(json);
       W.diag.set(json, v);
+      while (W.diag.size > 8) W.diag.delete(W.diag.keys().next().value);
     }).finally(() => {
       page.busy--;
       render();
@@ -919,7 +947,7 @@ export function createFlows(ctx, P) {
       case "3": return { run: () => focusPanel("flows") };
       case "[": return { run: () => switchTab(-1) };
       case "]": return { run: () => switchTab(1) };
-      case "Enter": case "l": case "ArrowRight": return W.focus === "main" ? (k === "Enter" ? null : { run: () => {} }) : { run: drill };
+      case "Enter": case "l": case "ArrowRight": return W.focus === "main" ? (k === "Enter" ? null : { run: () => {} }) : { write: W.focus === "flows" && !flow(), run: drill };
       case "Escape": case "h": case "ArrowLeft":
         if (W.focus === "main") return { run: () => focusPanel(W.last) };
         return null; // esc in a panel: app.js goes back after a jump
@@ -949,7 +977,11 @@ export function createFlows(ctx, P) {
   // [3]'s add row, the new-flow form).
   function drill() {
     if (W.focus === "flows") {
-      if (!flow()) return newItem();
+      if (!flow()) {
+        // The add row: n's form, so gated like n (read-only, busy).
+        const why = P.blocked();
+        return why ? toast(why) : newItem();
+      }
       W.tab = TABS.indexOf("Swimlane");
     } else if (W.tab === TABS.indexOf("Swimlane")) W.tab = 0;
     W.onTr = W.focus === "states" && !!focusedTr();
@@ -1130,6 +1162,14 @@ export function createFlows(ctx, P) {
       F.chrome();
     } else render();
   };
+  // The diagram's options are placed from drawn glyphs: a web font that
+  // lands later, or a resize, moves the glyphs, so they are placed again.
+  const replace = () => { if (visible() && shows() === "Diagram") V.after(); };
+  if (document.fonts) {
+    document.fonts.addEventListener("loadingdone", replace);
+    document.fonts.ready.then(replace);
+  }
+  window.addEventListener("resize", replace);
   $("l-fmachines").addEventListener("focus", () => focusList("machines"));
   $("l-fstates").addEventListener("focus", () => focusList("states"));
   $("l-fflows").addEventListener("focus", () => focusList("flows"));
@@ -1199,6 +1239,7 @@ export function createFlows(ctx, P) {
     const f = uriFrag(p.uri);
     const m = /\(([^()]*)\)$/.exec(p.location || "");
     const elem = m ? m[1] : "";
+    const dir = flowsFile(p);
     const hits = [];
     const byName = [];
     for (const c of doc().contexts) {
@@ -1211,15 +1252,30 @@ export function createFlows(ctx, P) {
         }
       }
       for (const fl of c.flows || []) {
-        const ref = c.name + "." + fl.name;
         if (f && frag(fl.meta) === f) hits.push({ c, f: fl });
         for (const s of fl.steps || []) if (f && frag(s.meta) === f) hits.push({ c, f: fl, step: s.command });
-        if (elem && (elem === ref || elem.startsWith(ref + "/"))) byName.push({ c, f: fl, step: elem.startsWith(ref + "/") ? elem.slice(ref.length + 1) : "" });
+        // validate names a flow bare (flowLoc: Name, stepLoc: Name/Command)
+        // in its context's flows file: matched only within that context.
+        if (elem && dir && ctxDir(c) === dir && (elem === fl.name || elem.startsWith(fl.name + "/"))) byName.push({ c, f: fl, step: elem.startsWith(fl.name + "/") ? elem.slice(fl.name.length + 1) : "" });
       }
     }
     if (hits.length === 1) return hits[0];
-    if (hits.length > 1 || f) return hits.length ? null : byName.length === 1 && !P.has(f) ? byName[0] : null;
+    if (hits.length > 1 || (f && P.has(f))) return null;
     return byName.length === 1 ? byName[0] : null;
+  }
+  // flowsFile is the context directory of a problem located in a flows
+  // file ("" otherwise): such a problem is a flow's, never an object's.
+  function flowsFile(p) {
+    const m = /^contexts\/([^/]+)\/flows\//.exec(String(p.location || ""));
+    return m ? m[1] : "";
+  }
+  // ctxDir is a context's directory, the path of its meta URI.
+  function ctxDir(c) {
+    const u = String((c.meta && c.meta.uri) || "");
+    const i = u.indexOf("://");
+    const path = (i < 0 ? u : u.slice(i + 3)).split("#")[0];
+    const parts = path.split("/");
+    return parts.length > 1 ? parts[1] : "";
   }
   // openProblem goes to a located problem's element.
   function openProblem(at) {
@@ -1242,6 +1298,7 @@ export function createFlows(ctx, P) {
     openAt,
     locateProblem,
     openProblem,
+    flowsFile,
     shown() { render(); },
     left() { /* reads stay cached; the simulator keeps its run */ },
     focus() { focusPanel(W.focus === "main" ? "main" : W.last, true); },

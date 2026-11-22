@@ -415,7 +415,7 @@ const domain = createDomain({
     switchTo("flows", page.workspace === "flows" ? "" : page.workspace);
     flowsWS.openProblem(at);
     return true;
-  }, { peek: (p) => !!flowsWS.locateProblem(p) }),
+  }, { peek: (p) => !!flowsWS.locateProblem(p), flowsFile: (p) => !!flowsWS.flowsFile(p) }),
   // s: Schema for this object; esc there comes back.
   openSchema: (co) => {
     schema.openFor(co); // first, so showing Schema runs its one search

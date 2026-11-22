@@ -133,6 +133,10 @@ type Diagram struct {
 	EdgeX     map[string]int
 	EdgeCells map[string][]EdgeCell
 	Drawn     []string // the drawn transitions' keys, in drawing order
+	// TooLarge: a cap of Options stopped the layout (Width and Height are
+	// the canvas it would have needed when MaxCells did).
+	TooLarge      bool
+	Width, Height int
 }
 
 // EdgeCell is one cell of a focused transition: where, and its rune.
@@ -204,13 +208,32 @@ func deref[T any](p *T) T {
 // drawn heavy; either may be empty. clean makes model text safe for a
 // cell (the TUI's oneLine, textsafe.OneLine).
 func Layout(mach *model.DocMachine, g Glyphs, clean func(string) string, focusState, focusTr string) Diagram {
+	return LayoutWith(mach, g, clean, Options{FocusState: focusState, FocusTr: focusTr})
+}
+
+// Options are a layout's: the focus, whether to record each drawn
+// transition's focused cells (EdgeCells: the playground draws the focus
+// itself; the TUI does not pay for it), and caps checked as it goes: the
+// canvas's width × height before anything is drawn (MaxCells), and the
+// recorded cells while edges are drawn (MaxEdgeCells), each stopping the
+// layout with TooLarge set. Zero is no cap.
+type Options struct {
+	FocusState, FocusTr string
+	EdgeCells           bool
+	MaxCells            int
+	MaxEdgeCells        int
+}
+
+// LayoutWith lays out mach with o.
+func LayoutWith(mach *model.DocMachine, g Glyphs, clean func(string) string, o Options) Diagram {
+	focusState, focusTr := o.FocusState, o.FocusTr
 	d := Diagram{Boxes: map[string]Rect{}, EdgeRow: map[string]int{}, EdgeX: map[string]int{}, EdgeCells: map[string][]EdgeCell{}}
 	if mach == nil || len(mach.States) == 0 {
 		return d
 	}
 	l := &layout{mach: mach, g: g, clean: clean, dg: newLines(g.ASCII), focusState: focusState, focusTr: focusTr, d: &d,
 		decl: map[string]int{}, layer: map[string]int{}, pos: map[string]int{}, boxY: map[string]int{},
-		right: map[string][]*dEdge{}, left: map[string][]*dEdge{}, trackX: map[*dEdge]int{}}
+		right: map[string][]*dEdge{}, left: map[string][]*dEdge{}, trackX: map[*dEdge]int{}, opts: o}
 	for i, s := range mach.States {
 		if _, dup := l.decl[s.Name]; !dup {
 			l.decl[s.Name] = i
@@ -221,6 +244,13 @@ func Layout(mach *model.DocMachine, g Glyphs, clean func(string) string, focusSt
 	l.classify()
 	l.ports()
 	l.place()
+	// The canvas's size is known from the placement: over the cap, nothing
+	// is drawn (no canvas is allocated).
+	if w, h := l.extent(); o.MaxCells > 0 && w*h > o.MaxCells {
+		d.TooLarge = true
+		d.Width, d.Height = w, h
+		return d
+	}
 	l.drawBoxes()
 	// The focused edge last, so its heavy path shows over the others.
 	slices.SortStableFunc(l.edges, func(a, b *dEdge) int {
@@ -235,8 +265,27 @@ func Layout(mach *model.DocMachine, g Glyphs, clean func(string) string, focusSt
 	})
 	for _, e := range l.edges {
 		l.drawEdge(e)
+		if l.d.TooLarge {
+			return d // the recorded cells passed their cap: stopped at once
+		}
 	}
 	return d
+}
+
+// extent is the canvas's width and height the placement gives: the
+// columns and their channels' tracks, the tallest column.
+func (l *layout) extent() (int, int) {
+	w, h := 0, 0
+	for i, col := range l.cols {
+		w = max(w, l.colX[i]+l.colW[i])
+		for _, n := range col {
+			h = max(h, l.boxY[n]+l.inner(n)+2)
+		}
+	}
+	for _, x := range l.trackX {
+		w = max(w, x+1)
+	}
+	return w, h
 }
 
 // layout is one diagram being laid out.
@@ -259,6 +308,8 @@ type layout struct {
 	boxY        map[string]int
 	colX, colW  []int
 	trackX      map[*dEdge]int
+	opts        Options
+	edgeCells   int // the cells recorded so far
 }
 
 // dEdge is a transition the graph draws.
@@ -605,6 +656,12 @@ func (l *layout) drawEdge(e *dEdge) {
 	key := TrKey(e.tr)
 	cv := &l.d.Canvas
 	l.edge(e, key == l.focusTr, cv.Put)
+	srcX := l.colX[e.col] + l.colW[e.col] - 1
+	l.d.EdgeRow[key], l.d.EdgeX[key] = e.srcY, srcX+2
+	l.d.Drawn = append(l.d.Drawn, key)
+	if !l.opts.EdgeCells {
+		return
+	}
 	var cells []EdgeCell
 	l.edge(e, true, func(x, y int, s string, _ uint8) int {
 		for _, r := range s {
@@ -612,15 +669,17 @@ func (l *layout) drawEdge(e *dEdge) {
 			if w <= 0 {
 				continue
 			}
+			if l.opts.MaxEdgeCells > 0 && l.edgeCells >= l.opts.MaxEdgeCells {
+				l.d.TooLarge = true
+				return x
+			}
+			l.edgeCells++
 			cells = append(cells, EdgeCell{x, y, string(r)})
 			x += w
 		}
 		return x
 	})
-	srcX := l.colX[e.col] + l.colW[e.col] - 1
-	l.d.EdgeRow[key], l.d.EdgeX[key] = e.srcY, srcX+2
 	l.d.EdgeCells[key] = cells
-	l.d.Drawn = append(l.d.Drawn, key)
 }
 
 // edge draws e through put, heavy when focus.

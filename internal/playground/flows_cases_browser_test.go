@@ -428,7 +428,7 @@ func TestBrowser_FlowsHostileText(t *testing.T) {
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("fw-hostile")
-	one.behind("flow", "failure", "add", "Ordering.PlaceOrder/PlaceOrder", "--when", "<img src=x onerror=window.__pwned=1>‮evil", "--compensation", "<script>window.__pwned=1</script>")
+	one.behind("flow", "failure", "add", "Ordering.PlaceOrder/PlaceOrder", "--when", "<img src=x onerror=window.__pwned=1>\u202eevil", "--compensation", "<script>window.__pwned=1</script>")
 	one.behind("flow", "add", "Ordering.Proto", "--description", "__proto__ <b>bold</b>")
 	one.ping()
 	one.flows()
@@ -445,13 +445,13 @@ func TestBrowser_FlowsHostileText(t *testing.T) {
 	one.fkeys("3")
 	one.fTo2Flow("Ordering.PlaceOrder")
 	one.fkeys(kb.Enter)
-	one.fTo("f:PlaceOrder\x00<img src=x onerror=window.__pwned=1>‮evil", true)
+	one.fTo("f:PlaceOrder\x00<img src=x onerror=window.__pwned=1>\u202eevil", true)
 	one.keys("d")
 	one.dialog("Delete failure")
 	one.click(`dialog[open] [data-action=confirm]`)
 	one.closed()
 	one.fsettled()
-	assert.NotContains(t, one.fw().Steps, "f:PlaceOrder\x00<img src=x onerror=window.__pwned=1>‮evil")
+	assert.NotContains(t, one.fw().Steps, "f:PlaceOrder\x00<img src=x onerror=window.__pwned=1>\u202eevil")
 	assert.False(t, eval[bool](one, `!!window.__pwned`))
 }
 
@@ -598,4 +598,49 @@ func TestBrowser_FlowsBusyLaneAndSim(t *testing.T) {
 			assert.Equal(t, []string{"OrderPlaced"}, one.fw().Sim.Events, "the simulation did not move")
 		})
 	}
+}
+
+// Each state's option lies over its box: the rect of the box's corner
+// glyphs (top left, bottom right) as drawn is inside the option's rect.
+func TestBrowser_FlowsDiagramOptionsOverBoxes(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("fw-overlay")
+	one.flows()
+	require.True(t, eval[bool](one, `document.fonts.ready.then(() => new Promise((r) => requestAnimationFrame(() => r(true))))`), "fonts settled")
+	bad := eval[[]string](one, `(() => {
+		const rows = [...document.querySelectorAll("#f-body .diagram .d-row")];
+		// glyph is the client rect of the cell at column x of row y.
+		const glyph = (x, y) => {
+			const row = rows[y];
+			const w = document.createTreeWalker(row, NodeFilter.SHOW_TEXT);
+			let n = 0, node;
+			while ((node = w.nextNode())) {
+				const cps = Array.from(node.data);
+				if (x < n + cps.length) {
+					const off = cps.slice(0, x - n).join("").length;
+					const r = document.createRange();
+					r.setStart(node, off);
+					r.setEnd(node, off + cps[x - n].length);
+					return r.getBoundingClientRect();
+				}
+				n += cps.length;
+			}
+			return null;
+		};
+		const out = [];
+		for (const li of document.querySelectorAll("#fw-diagram [role=option]")) {
+			const o = li.getBoundingClientRect();
+			const x = Number(li.dataset.x), y = Number(li.dataset.row);
+			const w = Number(li.dataset.w), h = Number(li.dataset.h);
+			for (const [cx, cy] of [[x, y], [x + w - 1, y + h - 1]]) {
+				const g = glyph(cx, cy);
+				const in1 = g && g.left >= o.left - 1 && g.right <= o.right + 1 && g.top >= o.top - 1 && g.bottom <= o.bottom + 1;
+				if (!in1) out.push(li.dataset.state + " at " + cx + "," + cy + ": glyph " + (g ? [g.left, g.top, g.right, g.bottom].map(Math.round) : "none") + " option " + [o.left, o.top, o.right, o.bottom].map(Math.round));
+			}
+		}
+		return out;
+	})()`)
+	assert.Empty(t, bad)
 }

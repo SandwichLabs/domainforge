@@ -4,6 +4,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"os"
+	"runtime"
 	"strings"
 	"testing"
 
@@ -42,7 +43,7 @@ func TestDiagram_IsTheTUILayout(t *testing.T) {
 	raw, isString := res["layout"].(string)
 	require.True(t, isString)
 	require.NoError(t, json.Unmarshal([]byte(raw), &w))
-	d := diagram.Layout(m, diagram.Glyphs{Guard: "λ", Initial: "▸", Terminal: "◉", Ellipsis: "…"}, textsafe.OneLine, "", "")
+	d := diagram.LayoutWith(m, diagram.Glyphs{Guard: "λ", Initial: "▸", Terminal: "◉", Ellipsis: "…"}, textsafe.OneLine, diagram.Options{EdgeCells: true})
 	require.Len(t, w.Rows, len(d.Canvas.Rows))
 	for y, row := range d.Canvas.Rows {
 		var s strings.Builder
@@ -92,7 +93,7 @@ func TestDiagram_Refusals(t *testing.T) {
 	res := Diagram(args(`{"name":"m"}`))
 	require.Contains(t, res, "layout")
 	// Hostile names: drawn escaped (textsafe), never raw controls.
-	res = Diagram(args(`{"name":"m","states":[{"name":"A\u001b[31m‮","initial":true},{"name":"__proto__"}],"transitions":[{"from":"A\u001b[31m‮","to":"__proto__","event":"constructor"}]}`))
+	res = Diagram(args(`{"name":"m","states":[{"name":"A\u001b[31m\u202e","initial":true},{"name":"__proto__"}],"transitions":[{"from":"A\u001b[31m\u202e","to":"__proto__","event":"constructor"}]}`))
 	require.Contains(t, res, "layout")
 	var w layoutWire
 	raw, isString := res["layout"].(string)
@@ -134,4 +135,28 @@ func TestDiagram_StarAtTheCapsIsBounded(t *testing.T) {
 	raw, isString := res["layout"].(string)
 	require.True(t, isString)
 	assert.Less(t, len(raw), 8<<20, "the reply stays a few MB")
+}
+
+// A 150-state chain beside a 150-state column (wide and tall: a canvas far
+// over the cap) is refused from its placement, before a canvas is drawn:
+// the allocation stays bounded.
+func TestDiagram_WideAndTallRefusedBeforeDrawing(t *testing.T) {
+	tr := true
+	m := &model.DocMachine{Name: "m", States: []*model.DocState{{Name: "S", Initial: &tr}}}
+	prev := "S"
+	for i := range 150 {
+		c, k := fmt.Sprint("C", i), fmt.Sprint("K", i)
+		m.States = append(m.States, &model.DocState{Name: c}, &model.DocState{Name: k})
+		m.Transitions = append(m.Transitions, &model.DocTransition{From: prev, To: c, Event: "Next"}, &model.DocTransition{From: "S", To: k, Event: fmt.Sprint("E", i%3)})
+		prev = c
+	}
+	b, err := json.Marshal(m)
+	require.NoError(t, err)
+	var before, after runtime.MemStats
+	runtime.GC()
+	runtime.ReadMemStats(&before)
+	res := Diagram(args(string(b)))
+	runtime.ReadMemStats(&after)
+	assert.Equal(t, "too_large", res["error"])
+	assert.Less(t, after.TotalAlloc-before.TotalAlloc, uint64(16<<20), "refused before the canvas is drawn")
 }

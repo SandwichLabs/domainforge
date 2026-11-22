@@ -1289,6 +1289,7 @@ fragment whatever its line is now. The checks:
 | `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before |
 | `flow.unknown_object` | error | semantic | a step's aggregate or event, or a failure's event, is not an object |
 | `flow.wrong_kind` | warning | | a step's aggregate is not an aggregate or entity, or an event not an `event` |
+| `flow.failure_space` | warning | | a failure's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` names a failure by that text |
 | `apply.not_in_document` | warning | | `apply`: an element the document leaves out (see [apply and export](#apply-and-export)) |
 | `apply.id_in_use` | warning | | `apply`: a document element's fragment is another element's identity; it is matched by name instead |
 

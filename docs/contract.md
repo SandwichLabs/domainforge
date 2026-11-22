@@ -50,7 +50,7 @@ problems on stderr; `--quiet` hides warnings but never errors.
 | `location` | Optional: a project file path, with `:line` when known, then the element in parentheses: `contexts/ordering/objects/order.yaml:10 (Order.customer)` |
 | `hint` | Optional: the exact command that fixes the problem |
 | `uri` | Optional: the meta URI of the model element the problem is about (`df://com.example.checkout/ordering/Order#01JD…`); its fragment finds the element whatever its file and line are now |
-| `field` | Optional: which part of the element the problem is about, as a `/`-separated path within it, where one element can have the problem in more than one place. Today only a flow step's object references set it: `aggregate`, `event`, or `failures/<i>/event` (the failure's 0-based position in the step) on `flow.unknown_object` and `flow.wrong_kind` |
+| `field` | Optional: which part of the element the problem is about, as a `/`-separated path within it, where one element can have the problem in more than one place. Today only a flow step's object references set it: `aggregate`, `event`, or `failures/<i>/event` (the failure's 0-based position in the step) on `flow.unknown_object` and `flow.wrong_kind`, and `failures/<i>/when` on `flow.failure_space` |
 
 Codes in use:
 

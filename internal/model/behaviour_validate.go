@@ -12,6 +12,7 @@ import (
 	"strconv"
 	"strings"
 	"time"
+	"unicode"
 	"unicode/utf8"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -43,6 +44,7 @@ const (
 	CodeBadConstraint      = "rule.bad_constraint"
 	CodeFlowUnknownObject  = "flow.unknown_object"
 	CodeFlowWrongKind      = "flow.wrong_kind"
+	CodeFlowFailureSpace   = "flow.failure_space"
 )
 
 // Locations of behaviour elements: file:line (Object#machine/State).
@@ -735,6 +737,15 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 	}
 	for _, s := range f.Steps {
 		sloc := stepLoc(c, f, s)
+		// A failure is named by its when text (flow failure rm): white space
+		// around it does not survive the command line's trimming.
+		for i, fl := range s.Failures {
+			if fl.When != strings.TrimFunc(fl.When, unicode.IsSpace) {
+				v.add(CodeFlowFailureSpace, contract.SeverityWarning, sloc, "",
+					"step %s of %s: failure %d's when %q has white space around it; remove it (in the flow's file) so the failure can be named", s.Command, f.Name, i+1, fl.When)
+				v.probs[len(v.probs)-1].Field = "failures/" + strconv.Itoa(i) + "/when"
+			}
+		}
 		check := func(field, what, name string, kinds ...string) {
 			if name == "" {
 				return

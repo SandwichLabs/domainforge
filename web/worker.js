@@ -652,6 +652,10 @@ const handlers = {
         await self.dfOPFS.write(oldDir, self.dfProjects.marker, new TextEncoder().encode("renamed to " + to + "\n"));
         await self.dfProjects.remove(from);
         await self.dfOPFS.dropLeftovers(oldDir);
+        // Again once the old directory is gone: a list another tab took
+        // between the commit and the remove saw both (or a walk the remove
+        // broke), and must not be its last.
+        announce();
       } catch (e) {
         warning = "renamed, but the old directory " + from + " could not be removed (" + String((e && e.message) || e) + "): Projects lists it as incomplete; delete it there";
       }

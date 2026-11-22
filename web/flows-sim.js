@@ -15,6 +15,10 @@ import { picker } from "./picker.js";
 // The page's bounds before anything is sent: core's payload cap (and the
 // bridge's per-argument cap is the same 64 KiB), core's event cap.
 const MAX_PAYLOAD = 64 << 10;
+// MAX_ARGV: the bridge's MaxArgBytes (cliform.MaxLine), checked on the
+// whole command line of the simulation: past it the page says so plainly
+// rather than send what the bridge refuses.
+const MAX_ARGV = 64 << 10;
 const MAX_EVENTS = 1000;
 const bytes = (s) => new TextEncoder().encode(s).length;
 
@@ -113,7 +117,7 @@ export function simOf(host) {
   // back takes the last event back and runs the rest again.
   function back() {
     if (!active() || !sim.events.length) return host.toast(active() ? "No event to take back" : "x starts a simulation first");
-    sim.events.pop();
+    const popped = sim.events.pop();
     sim.row = Math.max(sim.events.length - 1, 0);
     if (!sim.events.length) {
       sim.out = null;
@@ -124,7 +128,10 @@ export function simOf(host) {
       host.render();
       return null;
     }
-    return run(null, "");
+    // A rerun that fails puts the event back, so now() still reads the
+    // last good result.
+    const mine = sim;
+    return run(() => { mine.events.push(popped); mine.row = mine.events.length - 1; }, "");
   }
 
   // objectPayload is E: the object's payload (its fields; the status field
@@ -173,6 +180,13 @@ export function simOf(host) {
     const my = seq;
     const gen = P.S.gen;
     const words = argv(mine);
+    if (bytes(words.join(" ")) > MAX_ARGV) {
+      mine.busy = false;
+      mine.err = [{ severity: "error", message: "The simulation is too long to run here: its command line is over 64 KiB (the events and payloads). Take events back (backspace) or start again (x)." }];
+      if (undo) undo();
+      host.render();
+      return null;
+    }
     const { id, done } = bridge.start("run", { argv: ["--json", ...words], files: {} });
     mine.id = id;
     mine.again = null;
@@ -197,7 +211,7 @@ export function simOf(host) {
       mine.busy = false;
       const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
       const ok = !!env && env.ok === true && res.exit === 0;
-      ctx.logRead(mine.log, { shown, exit: res.exit, summary: ok ? simSummary(env.data) : (env && env.problems && env.problems[0] ? env.problems[0].message : res.error || res.stderr || "it failed") });
+      if (res.ok !== false) ctx.logRead(mine.log, { shown, exit: res.exit, summary: ok ? simSummary(env.data) : (env && env.problems && env.problems[0] ? env.problems[0].message : res.error || res.stderr || "it failed") });
       if (!ok) {
         mine.err = (env && env.problems && env.problems.length) ? env.problems : [{ severity: "error", message: res.error || res.stderr || "the simulation failed" }];
         if (undo) undo();

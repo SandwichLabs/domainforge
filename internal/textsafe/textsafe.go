@@ -14,7 +14,7 @@ import (
 // OneLine makes s safe for a single-line cell: newlines become a visible
 // \n, tabs a space, every other control character (C0, DEL, C1, escape)
 // is dropped, and a format character (Cf: bidirectional controls,
-// zero-width characters, a byte order mark) is shown escaped (‮).
+// zero-width characters, a byte order mark) is shown escaped (\u202e).
 func OneLine(s string) string {
 	if !needsCleaning(s) {
 		return s

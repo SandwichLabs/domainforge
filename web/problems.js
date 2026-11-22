@@ -160,7 +160,9 @@ export function problemsOf(D) {
           ctx.flowsProblem(p);
           return null;
         }
-        const at = locate(p);
+        // A problem located in a flows file is a flow's: never an object
+        // that happens to share the flow's name.
+        const at = ctx.flowsProblem && ctx.flowsProblem.flowsFile(p) ? null : locate(p);
         if (!at) {
           const text = "This problem names no element to go to";
           probNote.textContent = text;

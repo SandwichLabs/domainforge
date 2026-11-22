@@ -101,7 +101,7 @@ func overlay(base Diagram, state, tr string) Canvas {
 // machine and snapshot, and j/k never ask again.
 func TestLayout_FocusOverlayIsTheFocusedLayout(t *testing.T) {
 	for i, mc := range machines(t) {
-		base := Layout(mc, uni, textsafe.OneLine, "", "")
+		base := LayoutWith(mc, uni, textsafe.OneLine, Options{EdgeCells: true})
 		for _, s := range mc.States {
 			want := Layout(mc, uni, textsafe.OneLine, s.Name, "")
 			require.Equal(t, want.Canvas.Rows, overlay(base, s.Name, "").Rows, "machine %d, state %s", i, s.Name)
@@ -156,4 +156,27 @@ func TestLayout_CheckoutOrder(t *testing.T) {
 	assert.Equal(t, 0, d.Boxes["Placed"].Y)
 	assert.Greater(t, d.Boxes["Placed"].X, d.Boxes["Draft"].X, "Placed is in the next layer")
 	assert.Contains(t, d.Drawn, "Draft:OrderPlaced:Placed")
+}
+
+// The TUI does not pay for the playground's focus cells.
+func TestLayout_EdgeCellsAreOptIn(t *testing.T) {
+	for _, mc := range checkoutMachines(t) {
+		assert.Empty(t, Layout(mc, uni, textsafe.OneLine, "", "").EdgeCells)
+		assert.NotEmpty(t, LayoutWith(mc, uni, textsafe.OneLine, Options{EdgeCells: true}).EdgeCells)
+	}
+}
+
+// The extent the placement gives is the canvas drawn.
+func TestLayout_ExtentIsTheCanvas(t *testing.T) {
+	for _, mc := range machines(t) {
+		d := Layout(mc, uni, textsafe.OneLine, "", "")
+		over := LayoutWith(mc, uni, textsafe.OneLine, Options{MaxCells: 1})
+		if len(mc.States) == 0 {
+			continue
+		}
+		require.True(t, over.TooLarge)
+		assert.Equal(t, d.Canvas.Width(), over.Width)
+		assert.Equal(t, len(d.Canvas.Rows), over.Height)
+		assert.Empty(t, over.Canvas.Rows, "nothing drawn")
+	}
 }

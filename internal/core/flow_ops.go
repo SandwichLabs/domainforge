@@ -354,10 +354,7 @@ func FlowFailureRm() Op[FlowFailureRmIn, EditOut] {
 				if el, err = resolve(p, in.Step, KindStep); err != nil {
 					return err
 				}
-				i := slices.IndexFunc(el.step.Failures, func(f *model.Failure) bool { return f.When == strings.TrimSpace(in.Failure) })
-				if n, err := strconv.Atoi(strings.TrimSpace(in.Failure)); i < 0 && err == nil && n >= 1 && n <= len(el.step.Failures) {
-					i = n - 1
-				}
+				i := failureIndex(el.step.Failures, in.Failure)
 				if i < 0 {
 					return notFound(fmt.Sprintf("failure %s of %s", quote(in.Failure), el.label()), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
 				}
@@ -371,6 +368,31 @@ func FlowFailureRm() Op[FlowFailureRmIn, EditOut] {
 			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
 		},
 	}
+}
+
+// failureIndex finds the failure ref names: a failure whose when is ref
+// exactly; else one whose when equals ref with the white space around
+// either trimmed; only when no when matches either way, and ref is a plain
+// ASCII number (no space, no sign), the failure at that position (1 is the
+// first). So a when with space around it (U+0085 included: TrimSpace
+// strips it) is never read as an index, and a failure that is named is
+// the one removed. -1 when none.
+func failureIndex(fs []*model.Failure, ref string) int {
+	if i := slices.IndexFunc(fs, func(f *model.Failure) bool { return f.When == ref }); i >= 0 {
+		return i
+	}
+	t := strings.TrimSpace(ref)
+	if i := slices.IndexFunc(fs, func(f *model.Failure) bool { return f.When == t || strings.TrimSpace(f.When) == t }); i >= 0 {
+		return i
+	}
+	if ref == "" || len(ref) > 9 || strings.Trim(ref, "0123456789") != "" {
+		return -1
+	}
+	n, err := strconv.Atoi(ref)
+	if err != nil || n < 1 || n > len(fs) {
+		return -1
+	}
+	return n - 1
 }
 
 // flowEvent settles the event a flow step or failure names (eventIn: an
