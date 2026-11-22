@@ -230,3 +230,19 @@ requirements:
       - 'Every edit is one core op through the write gate, undoable, its Last: line replayed natively to the same export.'
       - Test runs and proposals are stored per rule with the snapshot's stamp and shown only while current; accepting a proposal is one rule case add --case … write, all or none.
       - A case named by its number is removed or edited only while the project is as shown (page.changed_since_shown); case names are never all digits; the busy, identity and windowing rules, the read-only tab and the keys that wait for a read are covered by the browser tests.
+  - id: REQ-037
+    title: TLA+ generation target
+    status: done
+    body: 'T1: a third generation target, tla (gen tla; off unless enabled with gen enable tla), writes TLA+ for TLC: a module and .cfg per machine (status and the fields guards read as variables, one action per transition, TypeOK, NoDeadEnd, TerminalReachable under weak fairness, Reachable_<State> witnesses in a .witness.cfg), per flow (the semantics of docs/project-format.md, What a flow means: pc over the steps then done, failed or stuck, the driven machines inlined; NeverStuck, DoneMeansTerminal) and per object with rules (each rule an operator over a record of its fields; Satisfiable_ witnesses). Guards and rules are translated from CEL''s checked AST; what does not map is an unknown boolean with a gen.tla_untranslated finding. Bounds are target settings (int_min, int_max, string_values, list_max, decimal_scale, flows, witnesses, liveness) stated in every file''s header.'
+    acceptance:
+      - Flow semantics are written in docs/project-format.md before the target reads them; tla is off by default, so existing outputs do not change; the checkout example's TLA+ (tla enabled, decimal_scale 2) is a byte-for-byte golden in internal/gen/testdata/tla/checkout.
+      - Every generated line traces to its element (gen trace, gen locate) and every action and operator carries a \* @df <element> comment; output is deterministic and holds no ULID or timestamp.
+      - Hostile names become safe identifiers (escaped, reserved words prefixed, collisions numbered through one used-set); values TLA+ strings cannot hold are escaped and kept distinct; bounds settings are checked one by one and together (gen set tla int_max foo is refused).
+      - 'task tla:check (CI job tla) runs pinned TLC (tla2tools.jar by SHA-256) on every module of the checkout example and a hostile fixture: every module parses, and the violations are exactly scripts/tla-expect.txt.'
+  - id: REQ-038
+    title: Verify DomainForge's own protocols with TLA+
+    status: draft
+    body: 'Next step after T1: hand-written TLA+ specifications of DomainForge''s own concurrency protocols, checked by TLC in CI like the tla target''s output: the browser''s OPFS project lock handover (rename, duplicate, delete, a tab closing, a tab queued on the old lock) and the TUI and browser session switch (reads cancelled, epochs, held input).'
+    acceptance:
+      - Each protocol has a spec in the repository with its invariants (always one complete project; a tab never writes a directory it does not hold the lock of; no result of an old session is applied) and a .cfg, run by task tla:check.
+      - A violation found is either fixed in the code with a test that reproduces it, or recorded as accepted with its reason.

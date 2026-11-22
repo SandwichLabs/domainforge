@@ -333,6 +333,8 @@ func TestFindings(t *testing.T) {
 	assert.ElementsMatch(t, []string{
 		"gen.rule_extension rule:R-001", "gen.rule_extension rule:R-002",
 		"gen.rule_extension Placed:PaymentReceived:Paid",
+		// The tla target (generated though disabled), decimal_scale off.
+		"gen.tla_untranslated rule:R-001", "gen.tla_untranslated Placed:PaymentReceived:Paid",
 	}, got)
 }
 
@@ -442,7 +444,7 @@ contexts:
 	for _, f := range out.Files {
 		if f.Target == TargetOpenAPI {
 			api = f
-		} else {
+		} else if f.Target == TargetJSONSchema {
 			assert.NoError(t, meta.Validate(jsonDoc(t, f.Data)), f.Path)
 		}
 	}

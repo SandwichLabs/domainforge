@@ -254,14 +254,15 @@ func oneOffRun(cfgs []*Config, target string) bool {
 }
 
 // writesTo reports whether e's path is one its target writes now: its
-// output file, or a .json file directly in its output directory.
+// output file, or a file with one of its extensions directly in its
+// output directory.
 func writesTo(cfgs []*Config, e ManifestEntry) bool {
 	for _, c := range cfgs {
 		if c.Target.Name != e.Target {
 			continue
 		}
 		if c.Target.Dir {
-			return path.Dir(e.Path) == c.Output && path.Ext(e.Path) == ".json"
+			return path.Dir(e.Path) == c.Output && slices.Contains(c.Target.Extensions(), path.Ext(e.Path))
 		}
 		return e.Path == c.Output
 	}
@@ -299,11 +300,27 @@ func readManifest(fsys fs.FS) (*Manifest, []byte, error) {
 	// must be one a target could write (inside the project, never a model
 	// file), so a hostile one cannot make a run remove anything else.
 	for _, e := range m.Files {
-		if TargetNamed(e.Target) == nil || len(e.SHA256) != 64 || checkOutput(e.Path, false) != "" {
+		if t := TargetNamed(e.Target); t == nil || len(e.SHA256) != 64 || !entryPathOK(t, e.Path) {
 			return nil, data, nil
 		}
 	}
 	return &m, data, nil
+}
+
+// entryPathOK reports whether p is a path t could write: an output file
+// (checkOutput), or for a target that writes a directory, a file with one
+// of its extensions directly in a directory that could be its output.
+func entryPathOK(t *Target, p string) bool {
+	if !t.Dir {
+		return checkOutput(p, false) == ""
+	}
+	dir, base := path.Dir(p), path.Base(p)
+	if t.Name == TargetJSONSchema && checkOutput(p, false) != "" {
+		return false // as before: a .json file anywhere an output file could be
+	}
+	return dir != "." && checkOutput(dir, true) == "" && slices.Contains(t.Extensions(), path.Ext(base)) &&
+		len(p) <= MaxPath && len(base) <= MaxSegment && !strings.HasPrefix(base, ".") && strings.TrimSpace(base) == base &&
+		model.CleanRelPath(p, false).OK()
 }
 
 // ReadManifest reads the manifest for a summary: nil when there is none or

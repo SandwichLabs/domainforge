@@ -2,8 +2,8 @@
 
 DomainForge models a domain in domain-driven design terms: bounded contexts,
 aggregates, entities, value objects and events. It grounds each object in a
-schema.org type through local hybrid search, and generates OpenAPI 3.1 and
-JSON Schema from the model.
+schema.org type through local hybrid search, and generates OpenAPI 3.1,
+JSON Schema and (when enabled) TLA+ for the TLC model checker from the model.
 
 It is one Go core behind four front ends:
 
@@ -31,7 +31,11 @@ It is one Go core behind four front ends:
 - **Generation**: `gen all` writes OpenAPI 3.1 and one JSON Schema 2020-12
   file per object into `gen/`, deterministically, and `gen trace` maps any
   generated line back to the model element it came from
-  ([docs/generation.md](docs/generation.md)). `examples/checkout/gen/` is the
+  ([docs/generation.md](docs/generation.md)). A third target, `tla` (off
+  unless `gen enable tla`), writes a TLA+ module and TLC configuration per
+  machine, flow and object with rules, for bounded model checking: reachable
+  states, dead ends, flows that get stuck, rules that cannot hold
+  (`task tla:check` runs TLC on the example). `examples/checkout/gen/` is the
   example's output.
 - **The TUI**: the Projects, Domain, Schema, Flows, Rules and Generate
   workspaces, the command palette, the problems panel, undo, responsive

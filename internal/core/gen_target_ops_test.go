@@ -5,8 +5,10 @@ import (
 	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 
@@ -14,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
@@ -204,4 +207,117 @@ func TestGenTargets_ListsTheGeneratedFiles(t *testing.T) {
 	assert.Contains(t, res.Data.Generated, "gen/openapi.yaml")
 	assert.Contains(t, res.Data.Generated, "gen/schemas/Order.json")
 	assert.Contains(t, res.Data.Generated, "gen/.manifest")
+}
+
+// tla is off unless enabled: disabling it with no entry changes nothing,
+// enabling writes enabled: true, gen all runs it only then (and gen tla
+// either way), and its output overlaps another's only while it would
+// write.
+func TestGenTLA_OffUnlessEnabled(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	path := filepath.Join(dir, model.ProjectFile)
+	orig, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	res, err := GenDisable().Run(ctx, d, GenToggleIn{Target: "tla"})
+	require.NoError(t, err)
+	assert.Equal(t, ActionUnchanged, res.Data.Action, "disabled by default")
+
+	all, err := GenAll().Run(ctx, d, GenAllIn{DryRun: true})
+	require.NoError(t, err)
+	assert.False(t, slices.ContainsFunc(all.Data.Files, func(f GenFile) bool { return f.Target == "tla" }))
+	assert.False(t, slices.ContainsFunc(all.Problems, func(p contract.Problem) bool { return p.Code == CodeGenDisabled }),
+		"off by default with no entry is not news")
+
+	one, err := GenTla().Run(ctx, d, GenTargetIn{DryRun: true})
+	require.NoError(t, err)
+	assert.True(t, slices.ContainsFunc(one.Data.Files, func(f GenFile) bool { return f.Path == "gen/tla/Ordering_Order_lifecycle.tla" }))
+
+	// jsonschema into gen/ is fine while tla is off…
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "openapi", Key: "output", Value: "api/openapi.yaml"})
+	require.NoError(t, err)
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "jsonschema", Key: "output", Value: "gen"})
+	require.NoError(t, err)
+	_, err = GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	// …but not for a run of tla, nor once it is on.
+	_, err = GenTla().Run(ctx, d, GenTargetIn{DryRun: true})
+	require.Error(t, err)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "overlap")
+	_, err = GenDiff().Run(ctx, d, GenerateIn{Targets: []string{"tla"}})
+	require.Error(t, err, "gen diff --target tla names it too")
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "overlap")
+	_, err = GenEnable().Run(ctx, d, GenToggleIn{Target: "tla"})
+	require.Error(t, err, "gen enable refuses a change after which gen: does not resolve")
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "jsonschema", Key: "output"})
+	require.NoError(t, err)
+	_, err = GenUnset().Run(ctx, d, GenUnsetIn{Target: "openapi", Key: "output"})
+	require.NoError(t, err)
+
+	res, err = GenEnable().Run(ctx, d, GenToggleIn{Target: "tla"})
+	require.NoError(t, err)
+	assert.Equal(t, ActionUpdated, res.Data.Action)
+	got, _ := os.ReadFile(path)
+	assert.Equal(t, string(orig)+"gen:\n  tla:\n    enabled: true\n", string(got))
+	all, err = GenAll().Run(ctx, d, GenAllIn{DryRun: true})
+	require.NoError(t, err)
+	assert.True(t, slices.ContainsFunc(all.Data.Files, func(f GenFile) bool { return f.Target == "tla" }))
+
+	// Its settings: refused one by one and together.
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "tla", Key: "int_max", Value: "foo"})
+	assert.Equal(t, gen.CodeBadConfig, contract.ProblemsOf(err)[0].Code)
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "tla", Key: "int_min", Value: "5"})
+	require.Error(t, err)
+	assert.Contains(t, contract.ProblemsOf(err)[0].Message, "above int_max")
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "tla", Key: "decimal_scale", Value: "2"})
+	require.NoError(t, err)
+
+	// Written, traced and located like any target's output.
+	_, err = GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	data, err := os.ReadFile(filepath.Join(dir, "gen", "tla", "Ordering_Order_lifecycle.tla"))
+	require.NoError(t, err)
+	line := slices.Index(strings.Split(string(data), "\n"), "Placed_PaymentReceived_Paid ==") + 1
+	require.Positive(t, line)
+	tr, err := GenTrace().Run(ctx, d, TraceIn{Location: fmt.Sprintf("gen/tla/Ordering_Order_lifecycle.tla:%d", line)})
+	require.NoError(t, err)
+	assert.False(t, tr.Data.Stale)
+	assert.Equal(t, "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", tr.Data.Sources[0].Label)
+	loc, err := GenLocate().Run(ctx, d, GenLocateIn{Element: "Ordering.PlaceOrder/CapturePayment"})
+	require.NoError(t, err)
+	assert.True(t, slices.ContainsFunc(loc.Data.Locations, func(l GenLocation) bool {
+		return l.File == "gen/tla/Ordering_PlaceOrder.tla" && l.Direct && l.Kind == "step"
+	}))
+	again, err := GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	assert.Zero(t, again.Data.Totals.New+again.Data.Totals.Changed+again.Data.Totals.Removed, "a second run changes nothing")
+	tg, err := GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	for _, ti := range tg.Data.Targets {
+		assert.Equal(t, StateUpToDate, ti.State, ti.Name)
+	}
+
+	// A renamed machine's old module and configurations are removed, and
+	// so are the witnesses once they are off.
+	_, err = Rename().Run(ctx, d, RenameIn{Ref: "Ordering.Order#lifecycle", NewName: "life"})
+	require.NoError(t, err)
+	_, err = GenSet().Run(ctx, d, GenSetIn{Target: "tla", Key: "witnesses", Value: "false"})
+	require.NoError(t, err)
+	run, err := GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	st := map[string]string{}
+	for _, f := range run.Data.Files {
+		st[f.Path] = f.Status
+	}
+	for _, p := range []string{"gen/tla/Ordering_Order_lifecycle.tla", "gen/tla/Ordering_Order_lifecycle.cfg",
+		"gen/tla/Ordering_Order_lifecycle.witness.cfg", "gen/tla/Ordering_PlaceOrder.witness.cfg"} {
+		assert.Equal(t, gen.StatusRemoved, st[p], p)
+		assert.NoFileExists(t, filepath.Join(dir, filepath.FromSlash(p)))
+	}
+	assert.Equal(t, gen.StatusNew, st["gen/tla/Ordering_Order_life.tla"])
+	man := gen.ReadManifest(os.DirFS(dir))
+	require.NotNil(t, man, "the manifest still reads with .tla and .cfg entries")
+	assert.False(t, slices.ContainsFunc(man.Files, func(e gen.ManifestEntry) bool { return strings.Contains(e.Path, "witness") }))
 }

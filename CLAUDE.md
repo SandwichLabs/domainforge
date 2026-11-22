@@ -31,6 +31,7 @@ task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
 task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
 task check        # blobs, fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
+task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output, against scripts/tla-expect.txt (java; CI job tla)
 task hooks        # use .githooks (pre-commit runs the blob check)
 ```
 
@@ -74,7 +75,7 @@ internal/
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
   textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
-  gen/                OpenAPI 3.1 and JSON Schema 2020-12 generators, their trace, gen/.manifest; plain Go
+  gen/                OpenAPI 3.1, JSON Schema 2020-12 and TLA+ (tla, off unless enabled) generators, their trace, gen/.manifest; plain Go
   store/              native core.Files: os.Root, WriteFile makes parent dirs, Rename replaces (!js); Browser:
                       the playground's core.Files over a Backend (OPFS in opfs_js.go, MemBackend in tests); plain Go
   projects/           native core.Projects: the list of projects, projects.json in the data directory (!js)
@@ -181,6 +182,8 @@ These follow Slaw (`../vibe`) and deli:
 - MCP output schemas cannot be recursive, so tree output is a flat list with `parent` and `depth`.
 - Schema checks go through `SchemaDB.Lookup`, one batch per validation, which never pulls a database. Never
   use `Show` or `Search` for a check: on the lazy native DB they may auto-pull.
+
+- The `tla` target is off unless enabled (`Target.Off`) and `Generate` runs it anyway for `gen trace` and `gen targets`, so it must stay total and cheap on any model. Guards and rules are translated from CEL's checked AST (`expr.Checker`), never from text; what does not map is an unknown boolean plus `gen.tla_untranslated`. Every TLA+ name goes through the module's used-set (`tlaNames`). Flow semantics are the ones in project-format.md (What a flow means); change them there first. `task tla:check` compares TLC's violations with `scripts/tla-expect.txt` both ways: a new violation is a finding to fix or list with its reason.
 
 ## The spec
 

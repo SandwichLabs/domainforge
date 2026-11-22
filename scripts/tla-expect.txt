@@ -1,0 +1,49 @@
+# What TLC reports violated on the tla target's output (scripts/tla-check.sh):
+# PROJECT/FILE.cfg NAME, one per line, with why. Anything violated that is
+# not listed fails the check, and so does anything listed that no run
+# violates. Witnesses (Reachable_*, Satisfiable_*) are invariants a check
+# should violate: a violation is the trace that reaches the state, ends the
+# flow or satisfies the rule.
+
+# The checkout example.
+checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Cancelled
+checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Delivered
+checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Draft
+checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Paid
+checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Placed
+checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Refunded
+checkout/Ordering_Order_lifecycle.witness.cfg Reachable_Shipped
+checkout/Ordering_Order_rules.witness.cfg Satisfiable_All
+checkout/Ordering_Order_rules.witness.cfg Satisfiable_R001
+checkout/Ordering_Order_rules.witness.cfg Satisfiable_R002
+checkout/Ordering_PlaceOrder.witness.cfg Reachable_done
+# A finding: PlaceOrder ends done with the order Placed. CapturePayment's
+# aggregate is Payments.Payment, which has no machine, so its
+# PaymentReceived never reaches Order's (docs/project-format.md, What a flow
+# means). Not listed, so also a finding: Reachable_failed holds, so neither
+# failure path can be taken (PlaceOrder's Draft -> Placed has no guard, and
+# CapturePayment cannot block).
+checkout/Ordering_PlaceOrder.cfg DoneMeansTerminal
+
+# The hostile fixture (internal/gen/testdata/tla/hostile.yaml): its model is
+# made to break each property, so every one is violated somewhere.
+# TLC.Bag's rules exercise each translated construct: every one can hold.
+hostile/TLC_Bag_rules.witness.cfg Satisfiable_All
+hostile/TLC_Bag_rules.witness.cfg Satisfiable_R020
+hostile/TLC_Bag_rules.witness.cfg Satisfiable_R021
+hostile/TLC_Bag_rules.witness.cfg Satisfiable_R022
+hostile/TLC_Bag_rules.witness.cfg Satisfiable_R023
+hostile/TLC_Bag_rules.witness.cfg Satisfiable_R024
+hostile/TLC_Bag_rules.witness.cfg Satisfiable_R025
+hostile/TLC_IF_Next.cfg NoDeadEnd                   # CASE with DOMAIN 3 and no matching label: no guard holds
+hostile/TLC_IF_Next.cfg TerminalReachable           # the same run, and Init looping on its unknown guard
+hostile/TLC_IF_Next.witness.cfg Reachable_CASE
+hostile/TLC_IF_Next.witness.cfg Reachable_Init
+hostile/TLC_IF_Next.witness.cfg Reachable_WF_x
+hostile/TLC_IF_Next.witness.cfg Reachable_done_2    # the state done: Reachable_done is a generated name
+hostile/TLC_IF_rules.witness.cfg Satisfiable_All
+hostile/TLC_IF_rules.witness.cfg Satisfiable_R010
+hostile/TLC_IF_rules.witness.cfg Satisfiable_R011
+hostile/TLC_Init.cfg NeverStuck                     # step failed has no failure path (DoneMeansTerminal holds)
+hostile/TLC_Init.witness.cfg Reachable_done
+hostile/TLC_Init.witness.cfg Reachable_failed

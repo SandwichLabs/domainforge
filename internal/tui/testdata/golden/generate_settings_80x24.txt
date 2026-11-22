@@ -1,21 +1,21 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Targets ─ 2 of 2 on ╮╭──────────────────────────────────────────────────╮
+╭─ [1] Targets ─ 2 of 3 on ╮╭──────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 ·… stale ││ Settings of openapi                              │
 │ [x] JSON Schema 2… stale ││  Diff   Preview   Trace   Lint   Settings        │
-╰──────────────────────────╯│──────────────────────────────────────────────────│
-╭─ [2] Outputs · dr…─ 1/13 ╮│ openapi  OpenAPI 3.1: schemas, and paths for ev… │
-│▸~ gen/openapi.yaml    +8 ││                                                  │
-│ = gen/schemas/Customer.… ││ ▸ enabled           [✓] true                     │
-│ = gen/schemas/Money.json ││   output            gen/openapi.yaml     default │
-│ ~ gen/schemas/Order.… +3 ││   version           3.1.0                default │
-│ = gen/schemas/OrderCanc… ││   api_version       0.1.0                default │
-│ = gen/schemas/OrderDeli… ││   server            https://checkout.ex… default │
-│ = gen/schemas/OrderLine… ││   path_style        kebab                default │
-│ = gen/schemas/OrderPlac… ││   errors            problem              default │
-│ = gen/schemas/OrderRefu… ││   pagination        cursor               default │
-│ = gen/schemas/OrderShip… ││   transitions       actions              default │
-│ = gen/schemas/Payment.j… ││   strict_responses  [ ] false            default │
+│ [ ] TLA+ · gen/tla never ││──────────────────────────────────────────────────│
+╰──────────────────────────╯│ openapi  OpenAPI 3.1: schemas, and paths for ev… │
+╭─ [2] Outputs · dr…─ 1/13 ╮│                                                  │
+│▸~ gen/openapi.yaml    +8 ││ ▸ enabled           [✓] true                     │
+│ = gen/schemas/Customer.… ││   output            gen/openapi.yaml     default │
+│ = gen/schemas/Money.json ││   version           3.1.0                default │
+│ ~ gen/schemas/Order.… +3 ││   api_version       0.1.0                default │
+│ = gen/schemas/OrderCanc… ││   server            https://checkout.ex… default │
+│ = gen/schemas/OrderDeli… ││   path_style        kebab                default │
+│ = gen/schemas/OrderLine… ││   errors            problem              default │
+│ = gen/schemas/OrderPlac… ││   pagination        cursor               default │
+│ = gen/schemas/OrderRefu… ││   transitions       actions              default │
+│ = gen/schemas/OrderShip… ││   strict_responses  [ ] false            default │
 │ ~ changed + new = unchan…││   ids               model                default │
 ╰──────────────────────────╯│   decimal           string               default │
 ╭─ [3] History ────────────╮│                                                  │

@@ -153,7 +153,7 @@ func TestProjectShow_CountsAndGeneration(t *testing.T) {
 	require.NotNil(t, out.Generation)
 	assert.Positive(t, out.Generation.Files)
 	assert.False(t, out.Registered)
-	assert.Len(t, out.Generators, 2)
+	assert.Len(t, out.Generators, 3) // tla too, off
 
 	_, err = ProjectShow().Run(context.Background(), d, ProjectShowIn{Dir: filepath.Join(dir, "missing")})
 	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
@@ -300,7 +300,7 @@ func TestProjectDuplicate_GenSettingsAndNamespace(t *testing.T) {
 	dd := regDeps(t, dest, nil)
 	show, err := ProjectShow().Run(ctx, dd, ProjectShowIn{})
 	require.NoError(t, err)
-	assert.Equal(t, []ProjectGenerator{{Name: "openapi", Enabled: false}, {Name: "jsonschema", Enabled: true}}, show.Data.Generators)
+	assert.Equal(t, []ProjectGenerator{{Name: "openapi", Enabled: false}, {Name: "jsonschema", Enabled: true}, {Name: "tla", Enabled: false}}, show.Data.Generators)
 
 	_, err = ProjectDuplicate().Run(ctx, d, ProjectDuplicateIn{Source: src, Dest: filepath.Join(t.TempDir(), "x"), Namespace: "not a namespace"})
 	assert.Equal(t, "project.bad_namespace", codeOf(err))

@@ -1,3 +1,4 @@
 TARGET      ENABLED  OUTPUT            FILES  STATE
 openapi     true     gen/openapi.yaml  1      up to date
 jsonschema  true     gen/schemas       11     up to date
+tla         false    gen/tla           9      never

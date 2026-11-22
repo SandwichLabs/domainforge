@@ -23,7 +23,7 @@ import (
 // Codes the gen commands add (docs/contract.md).
 const (
 	CodeGenBlocked    = "gen.blocked"      // the model has errors: nothing is generated (exit 1); a warning on a dry run
-	CodeGenDisabled   = "gen.disabled"     // info: gen all skipped a target its gen: entry disables
+	CodeGenDisabled   = "gen.disabled"     // info: gen all skipped a target its gen: entry disables (not one off by default with no entry)
 	CodeGenNotFound   = "gen.not_found"    // trace: no target generates that file (exit 3)
 	CodeGenBadPlace   = "gen.bad_location" // trace: not file[:line] or file#pointer, or past the end (exit 2)
 	CodeGenTraceStale = "gen.trace_stale"  // trace: the file on disk is not what the model generates now
@@ -60,7 +60,7 @@ const MaxGenDiff = 8 << 10
 
 // GenRun is one target as it ran.
 type GenRun struct {
-	Name     string      `json:"name" jsonschema:"the target: openapi or jsonschema"`
+	Name     string      `json:"name" jsonschema:"the target: openapi, jsonschema or tla"`
 	Output   string      `json:"output" jsonschema:"where it writes: a file (openapi) or a directory (jsonschema)"`
 	Settings []gen.Value `json:"settings" jsonschema:"its settings for this run, each with where it came from"`
 }
@@ -84,7 +84,7 @@ type GenOut struct {
 
 // GenTargetIn is the input to gen openapi and gen jsonschema.
 type GenTargetIn struct {
-	Output string   `json:"output,omitempty" flag:"output" jsonschema:"write here instead (a path in the project; a directory for jsonschema)"`
+	Output string   `json:"output,omitempty" flag:"output" jsonschema:"write here instead (a path in the project; a directory for jsonschema and tla)"`
 	Set    []string `json:"set,omitempty" flag:"set" jsonschema:"a setting for this run, KEY=VALUE (repeat; see gen targets)"`
 	DryRun bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show each file's diff without writing"`
 	Yes    bool     `json:"yes,omitempty" flag:"yes" jsonschema:"replace or remove generated files edited by hand since"`
@@ -98,7 +98,7 @@ type GenAllIn struct {
 
 // GenerateIn is the input to gen diff, the MCP tool generate.
 type GenerateIn struct {
-	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema"`
+	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema, tla"`
 	DryRun  *bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report each file's diff without writing (the default); false writes"`
 	Yes     bool     `json:"yes,omitempty" flag:"yes" jsonschema:"when writing, replace or remove generated files edited by hand since"`
 }
@@ -110,6 +110,9 @@ func GenOpenapi() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetOpenAPI
 
 // GenJsonschema generates one JSON Schema per object.
 func GenJsonschema() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetJSONSchema) }
+
+// GenTla generates TLA+ modules for the machines, flows and rules.
+func GenTla() Op[GenTargetIn, GenOut] { return genTargetOp(gen.TargetTLA) }
 
 func genTargetOp(name string) Op[GenTargetIn, GenOut] {
 	t := gen.TargetNamed(name)
@@ -136,7 +139,7 @@ func genTargetOp(name string) Op[GenTargetIn, GenOut] {
 func GenAll() Op[GenAllIn, GenOut] {
 	return Op[GenAllIn, GenOut]{
 		Meta: Meta{Name: "gen.all", Path: []string{"gen", "all"}, Destructive: genDestructive,
-			Summary: "Generate every enabled target (openapi, jsonschema) into gen/"},
+			Summary: "Generate every enabled target (openapi, jsonschema; tla when enabled) into gen/"},
 		Run: func(ctx context.Context, d Deps, in GenAllIn) (Result[GenOut], error) {
 			return runGen(ctx, d, genRequest{dryRun: in.DryRun, yes: in.Yes, again: "domainforge gen all"})
 		},
@@ -148,7 +151,7 @@ func GenAll() Op[GenAllIn, GenOut] {
 func GenDiff() Op[GenerateIn, GenOut] {
 	return Op[GenerateIn, GenOut]{
 		Meta: Meta{Name: "gen.diff", Path: []string{"gen", "diff"}, Tool: "generate", Destructive: genDestructive,
-			Summary: "Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false"},
+			Summary: "Generate OpenAPI, JSON Schema and TLA+ from the model: a dry run with each file's diff unless dry_run is false"},
 		Run: func(ctx context.Context, d Deps, in GenerateIn) (Result[GenOut], error) {
 			dry := in.DryRun == nil || *in.DryRun
 			var names []string
@@ -180,6 +183,47 @@ type genRequest struct {
 	again     string // the command that runs it for real
 }
 
+// named is the run's overrides, with an empty one for each target it
+// names: a target the run names counts as writing (one off unless enabled
+// is checked for overlaps only then), and gen diff --target names it
+// without settings.
+func (req genRequest) named() map[string]gen.Override {
+	overrides := map[string]gen.Override{}
+	for k, v := range req.overrides {
+		overrides[k] = v
+	}
+	for _, t := range req.targets {
+		if _, ok := overrides[t]; !ok {
+			overrides[t] = gen.Override{}
+		}
+	}
+	return overrides
+}
+
+// selectTargets picks the targets the run runs, and says which gen all
+// skipped because domainforge.yaml disables them.
+func (req genRequest) selectTargets(p *model.Project, cfgs []*gen.Config) ([]*gen.Config, []contract.Problem) {
+	var run []*gen.Config
+	var probs []contract.Problem
+	for _, c := range cfgs {
+		switch {
+		case req.targets != nil && slices.Contains(req.targets, c.Target.Name):
+			run = append(run, c)
+		case req.targets == nil && c.Enabled:
+			run = append(run, c)
+		case req.targets == nil && slices.ContainsFunc(p.Gen, func(t *model.GenTarget) bool {
+			return t.Name == c.Target.Name && t.Enabled != nil && !*t.Enabled
+		}):
+			// Only a target domainforge.yaml disables: one that is off
+			// unless enabled (tla) and never was is not news.
+			probs = append(probs, contract.Problem{Code: CodeGenDisabled, Severity: contract.SeverityInfo,
+				Message:  c.Target.Name + " is disabled in " + model.ProjectFile + " (gen." + c.Target.Name + ".enabled), so it was not run",
+				Location: model.ProjectFile, Hint: "domainforge gen " + c.Target.Name})
+		}
+	}
+	return run, probs
+}
+
 // runGen is every generation: load and validate the model (errors refuse a
 // write), resolve the targets' settings, generate in memory, compare with
 // the files (gen/.manifest says which are the generators'), refuse to
@@ -190,24 +234,11 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 	if err != nil {
 		return Result[GenOut]{}, err
 	}
-	cfgs, err := gen.Resolve(p, req.overrides)
+	cfgs, err := gen.Resolve(p, req.named())
 	if err != nil {
 		return Result[GenOut]{}, err
 	}
-	var run []*gen.Config
-	var probs []contract.Problem
-	for _, c := range cfgs {
-		switch {
-		case req.targets != nil && slices.Contains(req.targets, c.Target.Name):
-			run = append(run, c)
-		case req.targets == nil && c.Enabled:
-			run = append(run, c)
-		case req.targets == nil:
-			probs = append(probs, contract.Problem{Code: CodeGenDisabled, Severity: contract.SeverityInfo,
-				Message:  c.Target.Name + " is disabled in " + model.ProjectFile + " (gen." + c.Target.Name + ".enabled), so it was not run",
-				Location: model.ProjectFile, Hint: "domainforge gen " + c.Target.Name})
-		}
-	}
+	run, probs := req.selectTargets(p, cfgs)
 	var blocked *contract.Problem
 	valid := validateProject(ctx, d, p)
 	if n, _, _ := countSeverities(valid); n > 0 {
@@ -418,7 +449,7 @@ type TraceIn struct {
 
 // TraceSource is a model element a generated line comes from.
 type TraceSource struct {
-	Kind  string `json:"kind" jsonschema:"project, context, object, field, machine, state, transition or rule"`
+	Kind  string `json:"kind" jsonschema:"project, context, object, field, machine, state, transition, rule, flow or step"`
 	Label string `json:"label" jsonschema:"how the commands name it: object Ordering.Order"`
 	URI   string `json:"uri" jsonschema:"its meta URI; its fragment finds it whatever its name"`
 	File  string `json:"file" jsonschema:"the project file that holds it"`
@@ -552,6 +583,9 @@ func showCommand(s TraceSource) string {
 		return "machine show " + quote(m)
 	case "rule":
 		return "rule show " + quote(name)
+	case "flow", "step":
+		f, _, _ := strings.Cut(name, "/")
+		return "flow show " + quote(f)
 	}
 	return "export"
 }

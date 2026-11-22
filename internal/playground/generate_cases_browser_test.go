@@ -104,7 +104,7 @@ func TestBrowser_GenerateSettingsAndUndo(t *testing.T) {
 	// space in Targets disables the target under the cursor.
 	one.gkeys("1", "<")
 	require.Equal(t, "openapi", one.gen().Target, "targets in gen all's order")
-	one.gkeys(">")
+	one.gkeys("j")
 	require.Equal(t, "jsonschema", one.gen().Target)
 	one.gkeys(" ")
 	assert.Equal(t, "domainforge gen disable jsonschema", one.lastLine())
@@ -259,7 +259,7 @@ func TestBrowser_GenerateBusyMatrix(t *testing.T) {
 		for _, tr := range genTriggers() {
 			t.Run(c.name+"-"+tr.name, func(t *testing.T) {
 				one := tab{t: t, ctx: one.ctx}
-				one.gkeys("1", ">") // jsonschema: toggling it keeps gen/openapi.yaml
+				one.gkeys("1", "<", "j") // jsonschema: toggling it keeps gen/openapi.yaml
 				one.click(`#l-outputs [data-path="gen/openapi.yaml"]`)
 				one.gkeys("1")
 				c.prep(one)
@@ -289,7 +289,7 @@ func TestBrowser_GenerateBusyMatrix(t *testing.T) {
 				assert.Equal(t, "openapi", one.gen().Target)
 				// Leave jsonschema enabled for the next case.
 				if !st.Targets[1].Enabled {
-					one.gkeys(">", " ")
+					one.gkeys("<", "j", " ")
 				}
 			})
 		}
@@ -309,7 +309,7 @@ func TestBrowser_GenerateReadOnlyTab(t *testing.T) {
 	two.generateWS()
 	st := two.gen()
 	assert.Equal(t, 0, st.Runs, "no dry run in a read-only tab")
-	assert.Len(t, st.Targets, 2)
+	assert.Len(t, st.Targets, 3) // openapi, jsonschema, tla (off)
 	assert.Contains(t, eval[string](two, `document.getElementById("g-runmsg").textContent`), "Read-only")
 	files := two.files()
 	two.do(chromedp.KeyEvent("1"))

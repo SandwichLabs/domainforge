@@ -104,6 +104,9 @@ type generator struct {
 	names    map[*model.Object]string
 	findings []contract.Problem
 	seen     map[string]bool
+	// tlaInfo and recursive are the tla target's, built on first use.
+	tlaInfo   *tlaInfo
+	recursive map[*model.Object]bool
 }
 
 type objRef struct {

@@ -87,7 +87,7 @@ type Project struct {
 // model reads its shape strictly; internal/gen checks the name, the output
 // path and the settings.
 type GenTarget struct {
-	Name     string            // openapi, jsonschema
+	Name     string            // openapi, jsonschema, tla
 	Enabled  *bool             // nil: enabled
 	Output   string            // a path relative to the project root; empty: the target's default
 	Settings map[string]string // the target's settings, as written

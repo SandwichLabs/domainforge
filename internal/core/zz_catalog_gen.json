@@ -5251,7 +5251,7 @@
           "name": "output",
           "property": "output",
           "type": "string",
-          "usage": "write here instead (a path in the project; a directory for jsonschema)"
+          "usage": "write here instead (a path in the project; a directory for jsonschema and tla)"
         },
         {
           "name": "set",
@@ -5278,7 +5278,7 @@
         "properties": {
           "output": {
             "type": "string",
-            "description": "write here instead (a path in the project; a directory for jsonschema)"
+            "description": "write here instead (a path in the project; a directory for jsonschema and tla)"
           },
           "set": {
             "type": [
@@ -5317,7 +5317,7 @@
           "name": "output",
           "property": "output",
           "type": "string",
-          "usage": "write here instead (a path in the project; a directory for jsonschema)"
+          "usage": "write here instead (a path in the project; a directory for jsonschema and tla)"
         },
         {
           "name": "set",
@@ -5344,7 +5344,73 @@
         "properties": {
           "output": {
             "type": "string",
-            "description": "write here instead (a path in the project; a directory for jsonschema)"
+            "description": "write here instead (a path in the project; a directory for jsonschema and tla)"
+          },
+          "set": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a setting for this run, KEY=VALUE (repeat; see gen targets)"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show each file's diff without writing"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "replace or remove generated files edited by hand since"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "GenOut"
+    },
+    {
+      "name": "gen.tla",
+      "command": "gen tla",
+      "usage": "domainforge gen tla [flags]",
+      "tool": null,
+      "summary": "Generate TLA+: a module and TLC config per machine and flow, and per object with rules (bounded model checking; off unless enabled) (default gen/tla)",
+      "read_only": false,
+      "destructive": true,
+      "args": [],
+      "flags": [
+        {
+          "name": "output",
+          "property": "output",
+          "type": "string",
+          "usage": "write here instead (a path in the project; a directory for jsonschema and tla)"
+        },
+        {
+          "name": "set",
+          "property": "set",
+          "type": "strings",
+          "usage": "a setting for this run, KEY=VALUE (repeat; see gen targets)",
+          "repeatable": true
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show each file's diff without writing"
+        },
+        {
+          "name": "yes",
+          "property": "yes",
+          "type": "bool",
+          "usage": "replace or remove generated files edited by hand since"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "output": {
+            "type": "string",
+            "description": "write here instead (a path in the project; a directory for jsonschema and tla)"
           },
           "set": {
             "type": [
@@ -5374,7 +5440,7 @@
       "command": "gen all",
       "usage": "domainforge gen all [flags]",
       "tool": null,
-      "summary": "Generate every enabled target (openapi, jsonschema) into gen/",
+      "summary": "Generate every enabled target (openapi, jsonschema; tla when enabled) into gen/",
       "read_only": false,
       "destructive": true,
       "args": [],
@@ -5413,7 +5479,7 @@
       "command": "gen diff",
       "usage": "domainforge gen diff [flags]",
       "tool": "generate",
-      "summary": "Generate OpenAPI and JSON Schema from the model: a dry run with each file's diff unless dry_run is false",
+      "summary": "Generate OpenAPI, JSON Schema and TLA+ from the model: a dry run with each file's diff unless dry_run is false",
       "read_only": false,
       "destructive": true,
       "args": [],
@@ -5422,7 +5488,7 @@
           "name": "target",
           "property": "targets",
           "type": "strings",
-          "usage": "the targets to run (default: every enabled one): openapi, jsonschema",
+          "usage": "the targets to run (default: every enabled one): openapi, jsonschema, tla",
           "comma_separated": true
         },
         {
@@ -5449,7 +5515,7 @@
             "items": {
               "type": "string"
             },
-            "description": "the targets to run (default: every enabled one): openapi, jsonschema"
+            "description": "the targets to run (default: every enabled one): openapi, jsonschema, tla"
           },
           "dry_run": {
             "type": [
@@ -5556,7 +5622,7 @@
         "properties": {
           "target": {
             "type": "string",
-            "description": "the target: openapi or jsonschema"
+            "description": "the target: openapi, jsonschema or tla"
           },
           "dry_run": {
             "type": "boolean",
@@ -5597,7 +5663,7 @@
         "properties": {
           "target": {
             "type": "string",
-            "description": "the target: openapi or jsonschema"
+            "description": "the target: openapi, jsonschema or tla"
           },
           "dry_run": {
             "type": "boolean",
@@ -5646,7 +5712,7 @@
         "properties": {
           "target": {
             "type": "string",
-            "description": "the target: openapi or jsonschema"
+            "description": "the target: openapi, jsonschema or tla"
           },
           "key": {
             "type": "string",
@@ -5701,7 +5767,7 @@
         "properties": {
           "target": {
             "type": "string",
-            "description": "the target: openapi or jsonschema"
+            "description": "the target: openapi, jsonschema or tla"
           },
           "key": {
             "type": "string",
@@ -8296,7 +8362,7 @@
             "properties": {
               "name": {
                 "type": "string",
-                "description": "the target: openapi or jsonschema"
+                "description": "the target: openapi, jsonschema or tla"
               },
               "output": {
                 "type": "string",
@@ -9835,7 +9901,7 @@
             "properties": {
               "name": {
                 "type": "string",
-                "description": "the target: openapi or jsonschema"
+                "description": "the target: openapi, jsonschema or tla"
               },
               "enabled": {
                 "type": "boolean",
@@ -11621,7 +11687,7 @@
             "properties": {
               "kind": {
                 "type": "string",
-                "description": "project, context, object, field, machine, state, transition or rule"
+                "description": "project, context, object, field, machine, state, transition, rule, flow or step"
               },
               "label": {
                 "type": "string",

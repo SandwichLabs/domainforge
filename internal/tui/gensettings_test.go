@@ -347,7 +347,7 @@ func toTargetSettings(h *harness, name string) {
 // header names it, never another target's file.
 func TestGenSettings_FollowsTargetsCursor(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
-	h.press("g", "o", "1", ">", "space") // disable jsonschema
+	h.press("g", "o", "1", "<", "j", "space") // disable jsonschema
 	require.Equal(t, "domainforge gen disable jsonschema", h.lastLog())
 	h.press("2", ">", "<") // moves in [2]: the output's target (openapi)
 	assert.Equal(t, "openapi", h.m.gw.setTarget)
@@ -379,7 +379,7 @@ func TestGenSettings_FollowsTargetsCursor(t *testing.T) {
 // [1]'s target.
 func TestGenSettings_FollowsTargetsCursorWhileBusy(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
-	h.press("g", "o", "1", ">")
+	h.press("g", "o", "1", "<", "j")
 	h.hold()
 	h.press("space")                                         // disable jsonschema: in flight
 	h.press("2", ">", "<", "1", "enter", "]", "]", "]", "]") // [2], then [1] on JSON Schema, Settings

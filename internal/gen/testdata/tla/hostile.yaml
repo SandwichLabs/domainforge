@@ -1,0 +1,62 @@
+# Names TLA+ reserves or the generated modules define, values TLA+ strings
+# cannot hold, every way a flow ends, and each CEL construct the target
+# translates: scripts/tla-check.sh generates this with the tla target and
+# runs SANY and TLC on it; TestTLA_HostileFixture generates it in Go.
+contexts:
+  - name: TLC
+    objects:
+      - name: IF
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: DOMAIN, type: integer, min: 0, max: 3}
+          - {name: label, type: string, enum: ['a"b', 'c\d', café, Init]}
+          - {name: vars, type: boolean}
+          - {name: status, type: string}
+        machines:
+          - name: Next
+            field: status
+            states:
+              - {name: Init, initial: true}
+              - {name: CASE}
+              - {name: done}
+              - {name: WF_x, terminal: true}
+            transitions:
+              - {from: Init, to: CASE, event: UNCHANGED, guard: "DOMAIN > 1 && label == 'a\"b'"}
+              - {from: CASE, to: done, event: UNCHANGED, guard: "label in ['c\\\\d', 'Init'] || vars"}
+              - {from: CASE, to: WF_x, event: ELSE, guard: "self.DOMAIN == event.THEN"}
+              - {from: done, to: WF_x, event: ELSE}
+              - {from: Init, to: Init, event: ELSE, guard: "size(label) > 100"}
+        rules:
+          - {id: R-010, expression: "DOMAIN >= 0 && label != 'x\"y'", message: "A (* comment *) and \\* a line one"}
+          - {id: R-011, expression: "!vars || DOMAIN == 3"}
+      - name: Bag
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: xs, type: list integer, min_length: 1, max_length: 2}
+          - {name: k, type: integer, enum: ['1', '2']}
+          - {name: d, type: decimal, min: 0}
+          - {name: name, type: string}
+        rules:
+          - {id: R-020, expression: "xs.exists(v, v == 1) || xs.exists_one(v, v > 2)"}
+          - {id: R-021, expression: "xs.filter(v, v > 0).size() == size(xs)"}
+          - {id: R-022, expression: "xs.map(v, v > 0, v * 2).sum() >= 0 && xs.map(v, -v).sum() <= 0"}
+          - {id: R-023, expression: "k in xs && (xs + [k]).size() > 1 && [1, 2] == [1, 2]"}
+          - {id: R-024, expression: "(k > 1 ? k / 2 : -k % 2) <= 1 && int(d) >= 0 && d * 2.0 >= 0.05"}
+          - {id: R-025, expression: "size(name) > 0 || k == 1"}
+      - name: UNCHANGED
+        kind: event
+        fields: [{name: x, type: integer}]
+      - name: ELSE
+        kind: event
+        fields: [{name: THEN, type: integer, min: 0, max: 2}]
+    flows:
+      - name: Init
+        steps:
+          - command: done
+            aggregate: IF
+            event: UNCHANGED
+            failures: [{when: it does not take it, event: ELSE}]
+          - {command: failed, aggregate: IF, event: UNCHANGED}
+          - {command: stuck, aggregate: IF, event: ELSE}

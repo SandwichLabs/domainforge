@@ -7,7 +7,7 @@ import (
 // Source is the model element a part of a generated file comes from: what
 // trace reports, most specific first, following Parent outwards.
 type Source struct {
-	Kind   string // project, context, object, field, machine, state, transition or rule
+	Kind   string // project, context, object, field, machine, state, transition, rule, flow or step
 	Label  string // as the edit commands name it: object Ordering.Order
 	URI    string // its meta URI
 	File   string // the project file that holds it
@@ -106,5 +106,20 @@ func (s *sources) rule(c *model.Context, o *model.Object, r *model.Rule) *Source
 	return s.memo(r, func() *Source {
 		f, l := posOr(r.Pos, model.ObjectFile(c, o))
 		return &Source{Kind: "rule", Label: "rule " + r.ID, URI: model.RuleURI(s.p, c, o, r), File: f, Line: l, Parent: s.object(c, o)}
+	})
+}
+
+func (s *sources) flow(c *model.Context, f *model.Flow) *Source {
+	return s.memo(f, func() *Source {
+		fl, l := posOr(f.Pos, model.FlowFile(c, f))
+		return &Source{Kind: "flow", Label: "flow " + c.Name + "." + f.Name, URI: model.FlowURI(s.p, c, f), File: fl, Line: l, Parent: s.context(c)}
+	})
+}
+
+func (s *sources) step(c *model.Context, f *model.Flow, st *model.Step) *Source {
+	return s.memo(st, func() *Source {
+		fl, l := posOr(st.Pos, model.FlowFile(c, f))
+		return &Source{Kind: "step", Label: "step " + c.Name + "." + f.Name + "/" + st.Command, URI: model.StepURI(s.p, c, f, st),
+			File: fl, Line: l, Parent: s.flow(c, f)}
 	})
 }

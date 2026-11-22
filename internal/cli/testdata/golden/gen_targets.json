@@ -94,6 +94,60 @@
         "files": 11,
         "changes": 0,
         "hash": "694b013d00ea"
+      },
+      {
+        "name": "tla",
+        "summary": "TLA+: a module and TLC config per machine and flow, and per object with rules (bounded model checking; off unless enabled)",
+        "enabled": false,
+        "output": "gen/tla",
+        "output_source": "default",
+        "dir": true,
+        "settings": [
+          {
+            "key": "int_min",
+            "value": "-2",
+            "source": "default"
+          },
+          {
+            "key": "int_max",
+            "value": "3",
+            "source": "default"
+          },
+          {
+            "key": "string_values",
+            "value": "2",
+            "source": "default"
+          },
+          {
+            "key": "list_max",
+            "value": "2",
+            "source": "default"
+          },
+          {
+            "key": "decimal_scale",
+            "value": "off",
+            "source": "default"
+          },
+          {
+            "key": "flows",
+            "value": "true",
+            "source": "default"
+          },
+          {
+            "key": "witnesses",
+            "value": "true",
+            "source": "default"
+          },
+          {
+            "key": "liveness",
+            "value": "true",
+            "source": "default"
+          }
+        ],
+        "state": "never",
+        "files": 9,
+        "changes": 9,
+        "hash": ""
       }
     ],
     "generated": [

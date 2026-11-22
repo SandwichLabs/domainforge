@@ -251,8 +251,11 @@ func (m *Model) loadSettings() tea.Cmd {
 
 // genOp is gen <target>.
 func genOp(target string) core.Op[core.GenTargetIn, core.GenOut] {
-	if target == gen.TargetJSONSchema {
+	switch target {
+	case gen.TargetJSONSchema:
 		return core.GenJsonschema()
+	case gen.TargetTLA:
+		return core.GenTla()
 	}
 	return core.GenOpenapi()
 }
