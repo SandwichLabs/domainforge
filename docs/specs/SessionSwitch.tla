@@ -9,19 +9,21 @@
 (* - keys: "w" starts a write (runOp, data.go:271-331: busy++, the         *)
 (*   executor's write lock), "r" a read of the project (readOp, data.go:   *)
 (*   345-371: the read lock, the context checked once the lock is held,    *)
-(*   cancelled by the switch), "e" $EDITOR (runEditor, model.go:1026-1035: *)
+(*   cancelled by the switch), "e" $EDITOR (runEditor, model.go:1050-1060: *)
 (*   the terminal handed over, editorMsg back, whose callback starts a     *)
-(*   write), "o" an open in Projects (switchTo at once), "c" a new project *)
+(*   write), "f" $EDITOR on a file (EditFile: no callback, a reload of    *)
+(*   what it wrote), "o" an open in Projects (switchTo at once), "c" a new *)
+(*   project                                                               *)
 (*   (createProject: init, then switchTo from its then, projects.go:753,   *)
 (*   inside onOpDone), "n" any other key;                                  *)
 (* - the poll timer (pollTickMsg, a session timer that survives a switch)  *)
 (*   starting pollCmd (data.go:516-526), and the snapshot load after a     *)
 (*   write or a switch (loadCmd, data.go:529-538): reads with no context;  *)
-(* - held input (input.go: onInput 16-21, mustHold 132, gated 147, hold    *)
-(*   169, replay 199-208): a key is held while gated or while keys are     *)
+(* - held input (input.go: onInput 16-21, mustHold 132, gated 148, hold    *)
+(*   170, replay 200-209): a key is held while gated or while keys are     *)
 (*   held before it, and a replay dispatches held keys until one gates;    *)
 (* - results tagged with their session's epoch, dropped when stale         *)
-(*   (model.go:435-457); editorMsg carries none;                           *)
+(*   (model.go:442-464); editorMsg carries its own (onEditor, 631-657).    *)
 (* - switchTo: reads cancelled (rctx), epoch + 1, the keys held so far     *)
 (*   kept, input held until the new snapshot (reloadW), the old files      *)
 (*   released under the old executor's write lock (release,                *)
@@ -41,8 +43,8 @@ CONSTANTS
     FixEditor,   \* the editor gates input until its result (V1: Model.editing)
     FixClosed    \* a closed session's executor runs no read (V1: executor.closed)
 
-Keys == {"w", "r", "e", "o", "c", "n"}
-Kinds == {"write", "create", "read", "load", "poll", "release", "editor"}
+Keys == {"w", "r", "e", "f", "o", "c", "n"}
+Kinds == {"write", "create", "read", "load", "poll", "release", "editor", "editfile"}
 SwitchKeys == {"o", "c"}
 
 VARIABLES
@@ -64,7 +66,7 @@ vars == <<inbox, epoch, busy, reloadW, editing, keybuf, inUpdate, cmds, exec, ca
 Epochs == 0..MaxSwitches
 NewExec == [readers |-> 0, writer |-> FALSE, closed |-> FALSE]
 
-Gated == busy > 0 \/ reloadW \/ (FixEditor /\ editing)
+Gated == busy > 0 \/ reloadW \/ (FixEditor /\ (editing \/ g.editLoad))
 
 TypeOK ==
     /\ epoch \in Epochs /\ busy \in Nat /\ reloadW \in BOOLEAN /\ editing \in BOOLEAN
@@ -82,10 +84,13 @@ Init ==
     /\ g = [id |-> 0, typed |-> 0, switches |-> 0, ticks |-> 0,
             crossApply |-> FALSE, writeSpan |-> FALSE, misplaced |-> FALSE,
             readAfterClose |-> FALSE, writeAfterClose |-> FALSE,
-            dropped |-> FALSE, heldAcross |-> FALSE]
+            dropped |-> FALSE, heldAcross |-> FALSE,
+            lgen |-> 0, editLoad |-> FALSE, pendingReload |-> FALSE, staleKey |-> FALSE]
 
 \* A new command of kind k on session e (it runs once Update returns).
-Cmd(k, e, id) == [id |-> id, kind |-> k, ep |-> e, st |-> "new"]
+Cmd(k, e, id) == [id |-> id, kind |-> k, ep |-> e, st |-> "new", gen |-> 0]
+\* A snapshot load, numbered (Model.gen): onSnapshot takes only the latest.
+LoadCmd(e, id, n) == [Cmd("load", e, id) EXCEPT !.gen = n]
 
 -----------------------------------------------------------------------------
 (* The user types a key (while the terminal is the TUI's). Each key       *)
@@ -100,7 +105,7 @@ Type(k) ==
     /\ g' = [g EXCEPT !.typed = @ + 1, !.switches = IF k \in SwitchKeys THEN @ + 1 ELSE @]
     /\ UNCHANGED <<epoch, busy, reloadW, editing, keybuf, inUpdate, cmds, exec, cancelled, term>>
 
-\* The poll timer fires (model.go:589-590): a session timer, never stale.
+\* The poll timer fires (model.go:596-597): a session timer, never stale.
 Tick ==
     /\ g.ticks < MaxTicks
     /\ inbox' = Append(inbox, [type |-> "tick", k |-> "n", sw |-> 0, ep |-> 0])
@@ -116,20 +121,20 @@ Tick ==
 \* C the commands so far and Q the messages still to come: a write of this
 \* session in flight would span it.
 DoSwitch(g1, b, C, Q) ==
-    /\ g' = [g1 EXCEPT !.id = @ + 2,
+    /\ g' = [g1 EXCEPT !.id = @ + 2, !.lgen = @ + 1,
              !.writeSpan = @ \/ b > 0 \/ (\E c \in C : c.kind \in {"write", "create"} /\ c.ep = epoch)
                              \/ (\E i \in DOMAIN Q : Q[i].type = "done" /\ Q[i].ep = epoch)]
     /\ cancelled' = cancelled \cup {epoch}
     /\ epoch' = epoch + 1
     /\ busy' = 0 /\ editing' = FALSE   \* fresh := New(o): the model starts again
     /\ reloadW' = TRUE
-    /\ cmds' = C \cup {Cmd("release", epoch, g1.id + 1), Cmd("load", epoch + 1, g1.id + 2)}
+    /\ cmds' = C \cup {Cmd("release", epoch, g1.id + 1), LoadCmd(epoch + 1, g1.id + 2, g1.lgen + 1)}
     /\ UNCHANGED exec
 
 Dispatch(key) ==
     LET k == key.k
         id == g.id + 1
-        g1 == [g EXCEPT !.id = id, !.misplaced = @ \/ key.sw # epoch,
+        g1 == [g EXCEPT !.id = id, !.misplaced = @ \/ key.sw # epoch, !.staleKey = @ \/ g.pendingReload,
                         !.heldAcross = @ \/ (key.held /\ key.sw > 0)] IN
     CASE k = "w" ->
             /\ busy' = busy + 1 /\ cmds' = cmds \cup {Cmd("write", epoch, id)}
@@ -137,6 +142,9 @@ Dispatch(key) ==
       [] k = "r" ->
             /\ cmds' = cmds \cup {Cmd("read", epoch, id)}
             /\ g' = g1 /\ UNCHANGED <<epoch, busy, reloadW, editing, cancelled, exec>>
+      [] k = "f" ->   \* $EDITOR on a file (EditFile: the Source tab's E): it writes the file itself
+            /\ editing' = TRUE /\ cmds' = cmds \cup {Cmd("editfile", epoch, id)}
+            /\ g' = g1 /\ UNCHANGED <<epoch, busy, reloadW, cancelled, exec>>
       [] k = "e" ->
             /\ editing' = TRUE /\ cmds' = cmds \cup {Cmd("editor", epoch, id)}
             /\ g' = g1 /\ UNCHANGED <<epoch, busy, reloadW, cancelled, exec>>
@@ -149,7 +157,7 @@ Dispatch(key) ==
             /\ g' = g1 /\ UNCHANGED <<epoch, busy, reloadW, editing, cancelled, exec, cmds>>
 
 -----------------------------------------------------------------------------
-(* Update takes the next message (model.go:544-634).                       *)
+(* Update takes the next message (model.go:551-626).                       *)
 
 Stale(m) == m.type \in {"done", "snapshot", "read", "stamp"} /\ m.ep # epoch
 
@@ -171,23 +179,35 @@ Take ==
                       /\ cmds' = cmds \cup {Cmd("poll", epoch, g.id + 1)}
                       /\ g' = [g EXCEPT !.id = @ + 1]
                       /\ UNCHANGED <<epoch, busy, reloadW, editing, keybuf, inUpdate, exec, cancelled>>
-                 [] m.type = "done" /\ m.k = "c" -> \* onOpDone (model.go:690-738): busy - 1, then its then: switchTo
+                 [] m.type = "done" /\ m.k = "c" -> \* onOpDone (model.go:714-762): busy - 1, then its then: switchTo
                       /\ DoSwitch(g, busy - 1, cmds, Tail(inbox))
                       /\ UNCHANGED <<keybuf, inUpdate>>
                  [] m.type = "done" ->   \* onOpDone: a reload follows; no replay
                       /\ busy' = busy - 1 /\ reloadW' = TRUE
-                      /\ cmds' = cmds \cup {Cmd("load", epoch, g.id + 1)}
-                      /\ g' = [g EXCEPT !.id = @ + 1]
+                      /\ cmds' = cmds \cup {LoadCmd(epoch, g.id + 1, g.lgen + 1)}
+                      /\ g' = [g EXCEPT !.id = @ + 1, !.lgen = @ + 1]
                       /\ UNCHANGED <<epoch, editing, keybuf, inUpdate, exec, cancelled>>
-                 [] m.type = "snapshot" -> \* onSnapshot (model.go:637-672): reloadW off, replay
+                 [] m.type = "snapshot" /\ m.sw # g.lgen -> \* a newer load is on its way: dropped
+                      UNCHANGED <<epoch, busy, reloadW, editing, keybuf, inUpdate, cmds, exec, cancelled, g>>
+                 [] m.type = "snapshot" -> \* onSnapshot (model.go:660-696): reloadW and editLoad off, replay
                       /\ reloadW' = FALSE /\ inUpdate' = TRUE
-                      /\ UNCHANGED <<epoch, busy, editing, keybuf, cmds, exec, cancelled, g>>
+                      /\ g' = [g EXCEPT !.editLoad = FALSE, !.pendingReload = FALSE]
+                      /\ UNCHANGED <<epoch, busy, editing, keybuf, cmds, exec, cancelled>>
                  [] m.type = "read" ->   \* the readMsg case (data.go:582-589): replay
                       /\ inUpdate' = TRUE
                       /\ UNCHANGED <<epoch, busy, reloadW, editing, keybuf, cmds, exec, cancelled, g>>
                  [] m.type = "stamp" ->
                       UNCHANGED <<epoch, busy, reloadW, editing, keybuf, inUpdate, cmds, exec, cancelled, g>>
-                 [] m.type = "editor" -> \* the editorMsg case (model.go:613-629): no epoch; its callback starts a write
+                 [] m.type = "editor" /\ FixEditor /\ m.ep # epoch -> \* V1: a stale editorMsg only cleans up
+                      UNCHANGED <<epoch, busy, reloadW, editing, keybuf, inUpdate, cmds, exec, cancelled, g>>
+                 [] m.type = "editor" /\ m.k = "f" -> \* EditFile's: a reload of what it wrote; V1 holds input until it lands
+                      /\ editing' = FALSE
+                      /\ cmds' = cmds \cup {LoadCmd(epoch, g.id + 1, g.lgen + 1)}
+                      /\ g' = [g EXCEPT !.id = @ + 1, !.lgen = @ + 1, !.editLoad = FixEditor, !.pendingReload = TRUE,
+                                       !.crossApply = @ \/ m.ep # epoch]
+                      /\ inUpdate' = ~FixEditor  \* before V1: replayed at once
+                      /\ UNCHANGED <<epoch, busy, reloadW, keybuf, exec, cancelled>>
+                 [] m.type = "editor" -> \* the editorMsg case (onEditor, model.go:631-657): its callback starts a write
                       /\ editing' = FALSE
                       /\ busy' = busy + 1
                       /\ cmds' = cmds \cup {Cmd("write", epoch, g.id + 1)}
@@ -196,7 +216,7 @@ Take ==
                       /\ UNCHANGED <<epoch, reloadW, keybuf, exec, cancelled>>
     /\ UNCHANGED term
 
-\* One step of a replay (input.go:199-208), inside the same Update.
+\* One step of a replay (input.go:200-209), inside the same Update.
 Replay ==
     /\ inUpdate
     /\ IF ~Gated /\ keybuf # <<>>
@@ -243,7 +263,7 @@ Run(c) ==
        /\ inbox' = Append(inbox, [type |-> CASE c.kind = "read" -> "read"
                                              [] c.kind = "load" -> "snapshot"
                                              [] OTHER -> "stamp",
-                                  k |-> "n", sw |-> 0, ep |-> e])
+                                  k |-> "n", sw |-> c.gen, ep |-> e])
        /\ UNCHANGED g
     \/ \* release: the old files closed under the write lock
        /\ c.kind = "release" /\ Ready(c) /\ CanWrite(e)
@@ -251,20 +271,20 @@ Run(c) ==
        /\ cmds' = cmds \ {c}
        /\ UNCHANGED <<inbox, g>>
     \/ \* $EDITOR: Bubble Tea hands the terminal over; Update waits
-       /\ c.kind = "editor" /\ Ready(c) /\ term = "tui"
+       /\ c.kind \in {"editor", "editfile"} /\ Ready(c) /\ term = "tui"
        /\ term' = "editor"
        /\ Upd(c, "running")
        /\ UNCHANGED <<exec, inbox, g>>
-    \/ /\ c.kind = "editor" /\ c.st = "running"
+    \/ /\ c.kind \in {"editor", "editfile"} /\ c.st = "running"
        /\ term' = "tui"
        /\ cmds' = cmds \ {c}
-       /\ inbox' = Append(inbox, [type |-> "editor", k |-> "n", sw |-> 0, ep |-> e])
+       /\ inbox' = Append(inbox, [type |-> "editor", k |-> IF c.kind = "editfile" THEN "f" ELSE "n", sw |-> 0, ep |-> e])
        /\ UNCHANGED <<exec, g>>
 
 Step(c) ==
     /\ Run(c)
     /\ UNCHANGED <<epoch, busy, reloadW, editing, keybuf, inUpdate, cancelled>>
-    /\ (c.kind = "editor" \/ UNCHANGED term)
+    /\ (c.kind \in {"editor", "editfile"} \/ UNCHANGED term)
 
 Next ==
     \/ \E k \in Keys : Type(k)
@@ -294,6 +314,10 @@ KeysLandWhereTyped == ~g.misplaced
 \* No read of a session's project runs once its files are closed; no write
 \* either.
 NoReadAfterClose == ~g.readAfterClose
+
+\* A key held behind $EDITOR on a file is dispatched only after the reload
+\* of what the editor wrote: it acts on the edited model.
+KeysSeeTheEditorsFile == ~g.staleKey
 NoWriteAfterClose == ~g.writeAfterClose
 
 \* Witnesses: violated when the run reaches what they name.

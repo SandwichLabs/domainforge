@@ -125,6 +125,36 @@ func TestBrowser_ProjectsStaleRenameRecord(t *testing.T) {
 	assert.NotContains(t, text, "renamed")
 }
 
+// A rename record that arrives late, after the waiting tab opened a later
+// project of the same name (a channel gives no time bound: here the page
+// posts it then), is not this project's: when p is removed, the tab says
+// removed, not "renamed to q" (the record names the hash of the renamed
+// project's domainforge.yaml; docs/specs/OpfsProjects.tla, NoWrongNotice).
+func TestBrowser_ProjectsLateRenameRecord(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("other")
+	two := s.tab(t, one.ctx) // other, read-only
+	poll[bool](two, `dfPage.project === "other" && dfPage.busy === 0`, wait)
+	one.create("p")
+	require.Equal(t, "", eval[string](one, `dfPage.send("rename", {project: "p", to: "q"}).then(r => r.ok ? "" : r.error)`))
+	one.create("p")
+	poll[bool](two, `dfPage.projects.includes("p")`, wait)
+	require.Equal(t, "", eval[string](two, `dfPage.send("open", {project: "p"}).then(r => r.ok && !r.writable ? "" : (r.error || "writable"))`))
+	eval[bool](two, `(() => { dfPage.bridge.onstatus({type: "status", project: "p", writable: false}); return true })()`)
+	// The first rename's message, late: the old p's hash is q's (a copy).
+	require.True(t, opfs[bool](one, `const y = await (await (await (await root.getDirectoryHandle("projects")).getDirectoryHandle("q")).getFileHandle("domainforge.yaml")).getFile();
+		const hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", await y.arrayBuffer()))].map((x) => x.toString(16).padStart(2, "0")).join("");
+		const c = new BroadcastChannel("domainforge:projects"); c.postMessage({changed: false, renamed: ["p", "q"], names: ["q"], hash}); c.close();
+		await new Promise((r) => setTimeout(r, 200)); return true;`))
+	require.Equal(t, "", eval[string](one, `dfPage.send("remove", {project: "p"}).then(r => r.ok ? "" : r.error)`))
+	poll[bool](two, `dfPage.project === "" && dfPage.busy === 0`, wait)
+	text := eval[string](two, `document.getElementById("notice-text").textContent`)
+	assert.Contains(t, text, "p was removed in another tab")
+	assert.NotContains(t, text, "renamed")
+}
+
 // plantDir makes an OPFS project directory with these files behind the
 // worker's back (a crash left it so).
 func (b tab) plantDir(name string, files map[string]string) {
@@ -387,12 +417,19 @@ func TestBrowser_ProjectsRemoveMarkerLast(t *testing.T) {
 		try { await self.dfProjects.remove("cut"); } finally { proto.removeEntry = orig; }
 		return calls;`)
 	require.NotEmpty(t, calls)
-	for _, c := range calls {
-		if strings.HasPrefix(c, "projects/cut:") {
-			assert.Equal(t, "projects/cut:.domainforge-import", c, "the directory goes with the marker alone in it: %v", calls)
+	// Every other entry first, then the marker alone, then the directory,
+	// empty by then: the call that takes the marker takes nothing else.
+	marker := -1
+	for i, c := range calls {
+		switch {
+		case c == "cut/.domainforge-import:":
+			marker = i
+		case strings.HasPrefix(c, "cut/"):
+			assert.Equal(t, -1, marker, "%s after the marker: %v", c, calls)
 		}
-		assert.NotEqual(t, "cut/.domainforge-import:", c, "the marker is never removed on its own: %v", calls)
 	}
+	require.GreaterOrEqual(t, marker, 0, "the marker is removed on its own: %v", calls)
+	assert.Equal(t, "projects/cut:", calls[len(calls)-1], "the directory goes last, empty: %v", calls)
 	assert.Equal(t, []string{"main"}, b.opfsList())
 }
 

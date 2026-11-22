@@ -253,5 +253,9 @@ requirements:
     body: 'What dogfooding the tla target on spec/ (REQ-038) showed it cannot express: a flow whose aggregate starts part way through its lifecycle (a delete starts at Complete; today every flow starts in the initial state, so DeleteProject never starts), two instances of one aggregate in a flow (a rename''s old and new directory), an interruption at any step (a tab closing: today encoded as a guard on each event), transitions that change fields, and several flow runs interleaved (two tabs). Also a check that a failure path can be taken at all: GenerateOutputs'' and ApplyDocument''s failures are prose that no guard can block, so they are never explored.'
     acceptance:
       - A flow can name the state each aggregate starts in, and the generated module starts there; validate checks it is a state of the machine.
+      - A flow can name two instances of one aggregate (a rename's old and new directory), each with its own machine state in the module.
+      - A flow can declare an interruption that may happen at any step (a tab closing), with its event delivered as compensation, without a guard written on every event.
+      - A transition can set fields of its aggregate (effects), which later guards in the flow and the machine module read.
+      - A flow module can interleave several runs of the flow (two tabs), each with its own instances, bounded by a setting.
       - validate warns of a failure path no guard of its step can take (flow.failure_unreachable), at the step's URI.
       - The checkout example and spec/ regenerate with the expectations in scripts/tla-expect.txt updated on purpose.

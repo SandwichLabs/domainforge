@@ -2,11 +2,11 @@
 (***************************************************************************)
 (* The browser's session switch, between the page (web/session.js,         *)
 (* web/app.js, web/projects.js) and its worker (web/worker.js). The worker *)
-(* handles requests one at a time in arrival order (worker.js:796-815) and *)
+(* handles requests one at a time in arrival order (worker.js:907-926) and *)
 (* refuses a run or export sent for another project than the one open     *)
-(* when its turn comes (expect, worker.js:58-59, 385, 410); replies and    *)
+(* when its turn comes (expect, worker.js:85-86, 430, 468); replies and    *)
 (* statuses reach the page in the order they are posted. Two things are    *)
-(* not requests: the wait() callback (worker.js:168-217), which closes a   *)
+(* not requests: the wait() callback (worker.js:200-251), which closes a   *)
 (* read-only tab's project another tab removed and posts the status while  *)
 (* a request is part way (a run awaits its OPFS reads), and the page's own *)
 (* switch (open), which the page sends only when no switch or write is in  *)
@@ -14,7 +14,8 @@
 (*                                                                         *)
 (* A snapshot load (loadOnce, session.js:240) sends export with expect,   *)
 (* then applies its reply. Guard: loadOnce drops a reply when the open     *)
-(* project changed while it waited (V1, session.js:262).                   *)
+(* project changed or the session reset while it waited (V1, session.js:  *)
+(* 264; reset bumps S.gen, 549).                                           *)
 (***************************************************************************)
 EXTENDS Naturals, Sequences
 
@@ -82,7 +83,7 @@ Finish ==
     /\ UNCHANGED <<pproj, loading, snap, wq, wproj, switching, g>>
 
 \* The wait() callback closes the read-only tab's project another tab
-\* removed (worker.js:197-205), whatever request is part way.
+\* removed (worker.js:231-239), whatever request is part way.
 Callback ==
     /\ wproj # None /\ ~g.closed
     /\ wproj' = None
@@ -90,7 +91,7 @@ Callback ==
     /\ g' = [g EXCEPT !.closed = TRUE]
     /\ UNCHANGED <<pproj, loading, snap, wq, run, switching>>
 
-\* The page takes the next message (app.js status handling, 107-139;
+\* The page takes the next message (app.js status handling, 108-140;
 \* session.js loadOnce).
 Receive ==
     /\ toPage # <<>>

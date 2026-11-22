@@ -157,9 +157,8 @@ spec/Tooling_ImportProject.witness.cfg violated Reachable_failed
 spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Claim
 spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Commit
 spec/Tooling_ImportProject.witness.cfg violated StepDelivers_WriteMarker
-spec/Tooling_ProjectDirectory_lifecycle.cfg holds NoDeadEnd
+spec/Tooling_ProjectDirectory_lifecycle.cfg holds NoDeadEnd  # no AlwaysTerminates: Removed returns to None (names are reused), so the machine has no terminal state
 spec/Tooling_ProjectDirectory_lifecycle.cfg holds TypeOK
-spec/Tooling_ProjectDirectory_lifecycle.cfg violated AlwaysTerminates  # a name can cycle Incomplete -> Claimed -> Importing -> Incomplete as tabs keep closing: true of the browser
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Claimed
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Complete
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Importing
@@ -192,39 +191,57 @@ spec/Tooling_RenameProject.witness.cfg violated StepDelivers_RemoveOld
 spec/Tooling_RenameProject.witness.cfg violated StepDelivers_TakeLocks
 
 # docs/specs/: the hand-written specifications (docs/specs/README.md).
-# The browser's OPFS projects, as the code is after V1.
+# The browser's OPFS projects, as the code is after V1 and its review.
 specs/OpfsProjects.cfg holds NeverWritableUnfinished
 specs/OpfsProjects.cfg holds NoProjectLost
+specs/OpfsProjects.cfg holds NoRenameOfMarked
 specs/OpfsProjects.cfg holds NoTornProject
 specs/OpfsProjects.cfg holds NoWriteWithoutLock
 specs/OpfsProjects.cfg holds NoWrongNotice
 specs/OpfsProjects.cfg holds TypeOK
 specs/OpfsProjects.cfg holds WritableHoldsLock
-specs/OpfsProjects.cfg violated OneCompletePerIdentity  # accepted: a tab closing between a rename's commit and its old marker, or that marker's write failing, leaves two finished projects with one identity (meta.duplicate_id until a write; delete either)
+specs/OpfsProjects.cfg holds WritableOnlyOnProjects
+specs/OpfsProjects.cfg violated OneCompletePerIdentity  # accepted: a tab closing between a rename's commit and its old marker, or that marker's write failing, leaves two finished projects with one identity (two projects: nothing reports it; duplicate or delete either)
 specs/OpfsProjects.cfg violated RenameNoticed  # accepted, cosmetic: the rename's broadcast later than 100 ms (or lost with its tab) makes a waiting tab say "removed" instead of "renamed to N"
 specs/OpfsProjects.cfg violated Witness_RenameDone
 specs/OpfsProjects.cfg violated Witness_TwoTabsOneName
 specs/OpfsProjects.cfg violated Witness_WaiterWritable
+specs/OpfsProjects.notice.cfg holds NoWrongNotice
+specs/OpfsProjects.read.cfg holds NoMidWriteRead  # the write sentinel (V1 review)
 specs/OpfsProjects.read.cfg holds NoTornRead
 specs/OpfsProjects.read.cfg holds NoUnfinishedRead
 specs/OpfsProjects.read.cfg holds NoWriteWithoutLock
 specs/OpfsProjects.read.cfg holds TypeOK
-specs/OpfsProjects.read.cfg violated NoMidWriteRead  # accepted: a writer paused between two OPFS calls of one write for the whole read (both signatures, every file) leaves nothing to tell; see the README
 specs/OpfsProjects.read.cfg violated Witness_Export
+specs/OpfsProjects.removefail.cfg holds NeverWritableUnfinished
+specs/OpfsProjects.removefail.cfg holds NoProjectLost
+specs/OpfsProjects.removefail.cfg holds NoTornProject
+specs/OpfsProjects.removefail.cfg holds NoWriteWithoutLock
+specs/OpfsProjects.removefail.cfg holds TypeOK
+specs/OpfsProjects.removefail.cfg holds WritableHoldsLock
+specs/OpfsProjects.removefail.cfg holds WritableOnlyOnProjects
 specs/OpfsProjects.three.cfg holds NeverWritableUnfinished
 specs/OpfsProjects.three.cfg holds NoProjectLost
 specs/OpfsProjects.three.cfg holds NoTornProject
 specs/OpfsProjects.three.cfg holds NoWriteWithoutLock
 specs/OpfsProjects.three.cfg holds TypeOK
 specs/OpfsProjects.three.cfg holds WritableHoldsLock
+specs/OpfsProjects.three.cfg holds WritableOnlyOnProjects
 specs/OpfsProjects.three.cfg violated Witness_TwoWaiters
 specs/OpfsProjects.three.cfg violated Witness_WaiterWritable
-# ... and before V1: found, fixed (web/opfs.js remove, web/worker.js rename and consistent).
+# ... and before V1 or its review: found, fixed (web/opfs.js remove and the
+# sentinel; web/worker.js rename, consistent, remove and the rename record).
 specs/OpfsProjects.before.cfg violated NoTornProject  # one recursive removeEntry took the marker before domainforge.yaml
 specs/OpfsProjects.before.cfg violated NoUnfinishedRead  # an export or duplicate read a directory marked after the handler's check
-specs/OpfsProjects.rename.cfg violated NoTornProject  # a rename copied, as a finished project, what a remove cut short left
-# The TUI's session switch, after V1, and before it.
+specs/OpfsProjects.before.cfg violated WritableOnlyOnProjects  # a failed remove of the open project left the tab writable on a marked directory
+specs/OpfsProjects.noticebefore.cfg violated NoWrongNotice  # no names defence: a stale record named an old rename
+specs/OpfsProjects.noticeid.cfg violated NoWrongNotice  # names alone: a late broadcast reached a tab that had opened a later p
+specs/OpfsProjects.readbefore.cfg violated NoMidWriteRead  # no sentinel: a writer paused between two calls for a whole read was invisible
+specs/OpfsProjects.rename.cfg holds NoTornProject  # the form's identity catches a cut that removed files
+specs/OpfsProjects.rename.cfg violated NoRenameOfMarked  # a marker-only cut: the rename copied a directory being removed
+# The TUI's session switch, after V1 and its review, and before.
 specs/SessionSwitch.cfg holds KeysLandWhereTyped
+specs/SessionSwitch.cfg holds KeysSeeTheEditorsFile
 specs/SessionSwitch.cfg holds NoOldResultApplied
 specs/SessionSwitch.cfg holds NoReadAfterClose
 specs/SessionSwitch.cfg holds NoWriteAfterClose
@@ -233,6 +250,7 @@ specs/SessionSwitch.cfg holds TypeOK
 specs/SessionSwitch.cfg violated Witness_HeldAcrossSwitch
 specs/SessionSwitch.cfg violated Witness_StaleDropped
 specs/SessionSwitch.cfg violated Witness_Switched
+specs/SessionSwitch.before.cfg violated KeysSeeTheEditorsFile  # fixed: keys behind EditFile replayed before the reload of what it wrote
 specs/SessionSwitch.before.cfg violated NoOldResultApplied  # fixed: a held burst replayed E then a switch before the editor ran; its editorMsg (no epoch) wrote in the new project
 specs/SessionSwitch.before.cfg violated NoReadAfterClose  # fixed: a poll, load or detail made before the switch ran on the closed files
 # The browser's session switch, after V1, and before it.

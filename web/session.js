@@ -251,15 +251,17 @@ export function createSession(ctx) {
     // stamp (a write aimed at what was shown, a case named by its number,
     // carries it as a guard; test runs and proposals are kept per stamp).
     const project = page.project;
+    const gen = S.gen;
     const runs = [["export", "--json"], ["validate", "--json"], ["term", "list", "--usage", "--json"]]
       .map((argv, i) => bridge.send("run", { argv, files: {}, stamp: i === 0 }));
     const [ex, va, tl] = await Promise.all(runs);
     // The project closed or changed under the load (the worker's wait()
     // callback closes a read-only tab's project another tab removed, and
     // its status can land before the export's reply): this snapshot is of
-    // a project no longer open, never shown; the reset, and the reload the
-    // new project asks for, follow (docs/specs/README.md).
-    if (page.project !== project) return;
+    // a project no longer open, never shown, even when the same name is
+    // open again (reset bumped gen); the reset, and the reload the new
+    // project asks for, follow (docs/specs/README.md).
+    if (page.project !== project || S.gen !== gen) return;
     const { env: e1, lossy } = envExact(ex);
     const e2 = envOf(va);
     const e3 = envOf(tl);
@@ -545,6 +547,7 @@ export function createSession(ctx) {
   // reset forgets everything about the project: another one opened, or
   // none. The undo stack is the project's.
   function reset() {
+    S.gen++; // a load started before is of what was open then (loadOnce): p, q, then p again too
     stack.clear();
     S.snap = null;
     S.lastFailed = [];

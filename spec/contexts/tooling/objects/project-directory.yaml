@@ -20,7 +20,7 @@ machines:
         initial: true
         description: No directory of this name; its name can be claimed.
       - name: Claimed
-        description: Under the name's lock, an empty directory made (claim, create).
+        description: Under the name's lock, an empty directory made (claim, create); a tab closing now leaves it empty, which is Incomplete.
       - name: Importing
         description: The import marker written; files are being written by an import or a duplicate.
       - name: Complete
@@ -30,22 +30,21 @@ machines:
       - name: RenamedAway
         description: The old directory of a committed rename, marked "renamed to N", being removed.
       - name: Incomplete
-        description: 'A tab closed part way: an empty or marked directory, listed as incomplete, removed by the next list or by delete.'
+        description: 'A tab closed part way: an empty or marked directory, listed as incomplete, removed by the next list or by delete, or claimed again.'
       - name: Removed
-        terminal: true
-        description: The directory is gone.
+        description: The directory is gone; its name can be claimed again.
     transitions:
       - from: None
         to: Claimed
         event: DirectoryClaimed
         command: claim
-        guard: event.kind == "none" || event.kind == "empty"
+        guard: event.kind == "none"
       - from: Incomplete
         to: Claimed
         event: DirectoryClaimed
         command: claim
-        guard: event.kind == "importing"
-        description: A marked leftover no tab holds is removed and its name reused.
+        guard: event.kind == "importing" || event.kind == "empty"
+        description: 'An empty or marked leftover no tab holds: the marked one is removed, the empty one reused, and its name claimed.'
       - from: Claimed
         to: Importing
         event: MarkerWritten
@@ -98,6 +97,16 @@ machines:
         command: list
         guard: event.tabOpen
         description: The next list that can take its lock removes a marked directory; d deletes any.
+      - from: Claimed
+        to: Complete
+        event: InitWritten
+        command: init
+        guard: event.tabOpen
+        description: 'A plain create: the init run writes domainforge.yaml under the lock create took.'
+      - from: Removed
+        to: None
+        event: NameReused
+        description: 'Names are reused: a removed directory is no directory.'
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory#01M816ZS0039HQVPPDA6A4ZHDT
   fields:
@@ -130,6 +139,8 @@ meta: # written by DomainForge; do not edit
         RenamedAway:DirectoryRemoved:Removed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/RenamedAway:DirectoryRemoved:Removed#01M816ZS00YAZ1PFVQ88S5NA72
         RenamedAway:TabClosed:Incomplete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/RenamedAway:TabClosed:Incomplete#01M816ZS00AFY6XWA09GFG8EVP
         Incomplete:DirectoryRemoved:Removed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Incomplete:DirectoryRemoved:Removed#01M816ZS00BJRGPG0G4MW4WK5P
+        Claimed:InitWritten:Complete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Claimed:InitWritten:Complete#01M81K4EFB1BNS281WJGJY43PW
+        Removed:NameReused:None: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Removed:NameReused:None#01M81K4ERK4R5FMQBJ4H7ZVZKT
   refs:
     DirectoryClaimed: df://dev.sandwichlabs.domainforge/tooling/DirectoryClaimed#01M816ZS00YMQNGWMMENKGWV77
     MarkerWritten: df://dev.sandwichlabs.domainforge/tooling/MarkerWritten#01M816ZS00WZF96SH3GXB2FYKB
@@ -139,5 +150,7 @@ meta: # written by DomainForge; do not edit
     RemovalStarted: df://dev.sandwichlabs.domainforge/tooling/RemovalStarted#01M816ZS00Y78X5XAP9XK7465S
     OldDirectoryMarked: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked#01M816ZS004KQB33AA2KX5JS97
     DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
+    InitWritten: df://dev.sandwichlabs.domainforge/tooling/InitWritten#01M81K3R0CYKB3PCH3JCFKQS5C
+    NameReused: df://dev.sandwichlabs.domainforge/tooling/NameReused#01M81K4EDHT52QDGGVBVY5D81A
     REQ-034: df://dev.sandwichlabs.domainforge/requirements/REQ-034
     REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

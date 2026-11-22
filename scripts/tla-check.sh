@@ -115,24 +115,31 @@ fail=0
 mkdir -p "$WORK/differential/gen/tla"
 cp "$ROOT"/internal/gen/testdata/tla/differential/* "$WORK/differential/gen/tla/"
 # tlc runs one configuration and checks it finished over a state; its
-# output is in $out. Each run checks one invariant or property, so TLC
-# stops at its first violation (no -continue: the trace of every violating
-# state of a large hand-written spec would take hours); a run that reports
-# none must have explored its whole state space.
+# output is in $out. Each run checks one invariant or property ($5, the
+# check's name; "" for a .cfg with none), so TLC stops at its first
+# violation (no -continue: the trace of every violating state of a large
+# hand-written spec would take hours). A run passes when it reports that
+# check violated, or no violation and its whole state space explored; one
+# that stops on any other name (a check line the split below left in) is
+# never a "holds".
 tlc() {
-	(cd "$1" && timeout 600 java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -config "$2" -workers 1 \
+	(cd "$1" && timeout 600 java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -config "$2" -workers "${workers:-1}" \
 		-metadir "$WORK/meta-$3" -cleanup "$4.tla") >"$out" 2>&1 || true
-	# Finished (or stopped at a violation), and over at least one state: a
-	# run with no initial state (an empty domain) checks nothing and must
-	# not pass.
+	# Over at least one state: a run with no initial state (an empty
+	# domain) checks nothing and must not pass.
 	stats=$(sed -n 's/^[0-9][0-9]* states generated, \([0-9][0-9]*\) distinct states found, \([0-9][0-9]*\) states left on queue\.$/\1 \2/p' "$out" | tail -1)
 	# An invariant violated by an initial state stops before any count: that
 	# state is the one explored.
 	if [ -z "$stats" ] && grep -Eq '^Error: Invariant [A-Za-z0-9_]+ is violated by the initial state:$' "$out"; then stats="1 1"; fi
 	states=${stats%% *}
 	left=${stats##* }
-	if [ -z "$stats" ] || [ "$states" -lt 1 ] ||
-		{ [ "$left" != 0 ] && ! grep -Eq '^Error: (Invariant [A-Za-z0-9_]+ is violated|Temporal property [A-Za-z0-9_]+ was violated)' "$out"; }; then
+	violated=$(sed -n 's/^Error: Invariant \([A-Za-z0-9_]*\) is violated.*$/\1/p; s/^Error: Temporal property \([A-Za-z0-9_]*\) was violated\.$/\1/p' "$out" | sort -u)
+	other=$(echo "$violated" | grep -vx -- "$5" | grep . || true)
+	if [ -n "$other" ]; then
+		echo "tla:check: $3 stopped on another check than ${5:-none}: $(echo "$other" | tr '\n' ' ')" >&2
+		return 1
+	fi
+	if [ -z "$stats" ] || [ "$states" -lt 1 ] || { [ "$left" != 0 ] && [ -z "$violated" ]; }; then
 		echo "tla:check: $3 did not finish over a state (a parse error, a false ASSUME, an empty domain, a TLC error or a timeout):" >&2
 		grep -v '^\(/\\\| \|State [0-9]\)' "$out" | tail -40 >&2
 		return 1
@@ -145,17 +152,56 @@ tlc() {
 	fi
 }
 
+# checks_of prints a .cfg's checks, one "KIND NAME" a line, and fails on a
+# check line it does not read (INVARIANTS, several names on a line, a
+# keyword alone with its names below): left in a one-check copy, TLC would
+# check it too, and a run could stop on it.
+checks_of() {
+	bad=$(grep -E '^[[:space:]]*(INVARIANTS?|PROPERTY|PROPERTIES)([[:space:]]|$)' "$1" | grep -Ev '^(INVARIANT|PROPERTY) [A-Za-z0-9_]+$' || true)
+	if [ -n "$bad" ]; then
+		echo "tla:check: $1: a check line this script does not read (one INVARIANT or PROPERTY and one name a line): $bad" >&2
+		return 1
+	fi
+	sed -n 's/^\(INVARIANT\|PROPERTY\) \([A-Za-z0-9_]*\)$/\1 \2/p' "$1"
+}
+
+# Self-test (scripts/testdata/tla/Vac*): a check line the parser does not
+# read is refused, and a run that stops on another invariant than its own
+# fails rather than reading as "holds".
+mkdir "$WORK/vac"
+cp "$ROOT"/scripts/testdata/tla/Vac* "$WORK/vac/"
+if checks_of "$WORK/vac/Vac.cfg" >/dev/null 2>&1; then
+	echo "tla:check: self-test: Vac.cfg's INVARIANTS line was read as checks" >&2
+	exit 1
+fi
+out="$WORK/vac.out"
+if tlc "$WORK/vac" Vac.other.cfg vac/Vac.other Vac Holds 2>/dev/null; then
+	echo "tla:check: self-test: a run of Holds that stopped on Breaks passed" >&2
+	exit 1
+fi
+if ! tlc "$WORK/vac" Vac.holds.cfg vac/Vac.holds Vac Holds; then
+	echo "tla:check: self-test: Vac's Holds alone did not pass" >&2
+	exit 1
+fi
+
 runs=0
 for project in checkout hostile differential spec specs; do
+	# The hand-written specs' state spaces are millions of states: every
+	# core (TLC's result does not depend on how many workers explore it).
+	workers=1
+	[ "$project" = specs ] && workers=auto
 	for cfg in "$WORK/$project"/gen/tla/*.cfg; do
 		dir=$(dirname "$cfg")
 		name=$(basename "$cfg")
 		module=${name%%.*}
-		checks=$(sed -n 's/^\(INVARIANT\|PROPERTY\) \([A-Za-z0-9_]*\)$/\1 \2/p' "$cfg")
+		if ! checks=$(checks_of "$cfg"); then
+			fail=1
+			continue
+		fi
 		if [ -z "$checks" ]; then
 			out="$WORK/$project-$name.out"
 			runs=$((runs + 1))
-			tlc "$dir" "$name" "$project/$name" "$module" || fail=1
+			tlc "$dir" "$name" "$project/$name" "$module" "" || fail=1
 			continue
 		fi
 		# One run per check: TLC reports one violated invariant per state,
@@ -165,7 +211,7 @@ for project in checkout hostile differential spec specs; do
 			grep -v '^\(INVARIANT\|PROPERTY\) ' "$cfg" | sed "s/^SPECIFICATION Spec\$/SPECIFICATION Spec\\
 $kind $c/" >"$dir/$one"
 			out="$WORK/$project-$one.out"
-			if ! tlc "$dir" "$one" "$project/$name $c" "$module"; then
+			if ! tlc "$dir" "$one" "$project/$name $c" "$module" "$c"; then
 				echo fail >>"$WORK/failed"
 				continue
 			fi
