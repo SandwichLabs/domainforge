@@ -379,15 +379,19 @@ func targetPlans(d Deps, p *model.Project, files Files) ([]*gen.Config, []*gen.P
 	if d.generations != nil {
 		d.generations.Add(1)
 	}
-	// A target that is off unless enabled, and is not, is not generated:
-	// gen targets reports it with no files.
-	out, err := d.generate(p, slices.DeleteFunc(slices.Clone(cfgs), (*gen.Config).Idle))
+	// A target that is off unless enabled, and is not, is not generated
+	// unless it has files on disk (the manifest lists them): then gen
+	// targets reports it as it is, disabled, with its files and whether
+	// they are stale; otherwise with none.
+	man := gen.ReadManifest(files)
+	skip := func(c *gen.Config) bool { return c.Idle() && man.Hash(c.Target.Name) == "" }
+	out, err := d.generate(p, slices.DeleteFunc(slices.Clone(cfgs), skip))
 	if err != nil {
 		return nil, nil, err
 	}
 	var pls []*gen.Plan
 	for _, c := range cfgs {
-		if c.Idle() {
+		if skip(c) {
 			pls = append(pls, &gen.Plan{})
 			continue
 		}

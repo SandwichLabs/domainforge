@@ -99,7 +99,7 @@ func runProjectDelete(ctx context.Context, d Deps, in ProjectDeleteIn) (Result[P
 	if err != nil {
 		return Result[ProjectDeleteOut]{}, err
 	}
-	pl, err := planDelete(files, p)
+	pl, err := planDeleteWith(at, files, p)
 	if err != nil {
 		return Result[ProjectDeleteOut]{}, err
 	}
@@ -174,6 +174,11 @@ const (
 )
 
 func planDelete(files Files, p *model.Project) (*deletePlan, error) {
+	return planDeleteWith(Deps{}, files, p)
+}
+
+// planDeleteWith is planDelete with d's generation (counted in tests).
+func planDeleteWith(d Deps, files Files, p *model.Project) (*deletePlan, error) {
 	top, err := fs.ReadDir(files, ".")
 	if err != nil {
 		return nil, contract.Fail(contract.ExitUnavailable, model.CodeUnreadable, "cannot list the project directory: "+err.Error(), "")
@@ -183,7 +188,7 @@ func planDelete(files Files, p *model.Project) (*deletePlan, error) {
 		kinds[e.Name()] = e.Type()
 	}
 	pl := &deletePlan{stage: map[string]int{}}
-	sc := &deleteScan{files: files, kinds: kinds, present: map[string]bool{}, listed: map[string]bool{}, outDirs: map[string]bool{}}
+	sc := &deleteScan{d: d, files: files, kinds: kinds, present: map[string]bool{}, listed: map[string]bool{}, outDirs: map[string]bool{}}
 	owned := map[string]bool{}
 	for _, f := range p.Files() {
 		owned[f] = true
@@ -235,6 +240,7 @@ func planDelete(files Files, p *model.Project) (*deletePlan, error) {
 
 // deleteScan collects what project delete finds.
 type deleteScan struct {
+	d                       Deps
 	files                   Files
 	kinds                   map[string]fs.FileMode // the project directory's entries
 	present                 map[string]bool        // files to remove
@@ -348,7 +354,9 @@ func (sc *deleteScan) regenerated() map[string][]byte {
 	if err != nil {
 		return nil
 	}
-	out, err := gen.Generate(sc.p, slices.DeleteFunc(cfgs, (*gen.Config).Idle))
+	// An idle target counts only when the manifest lists files of it.
+	man := gen.ReadManifest(sc.files)
+	out, err := sc.d.generate(sc.p, slices.DeleteFunc(cfgs, func(c *gen.Config) bool { return c.Idle() && man.Hash(c.Target.Name) == "" }))
 	if err != nil {
 		return nil
 	}

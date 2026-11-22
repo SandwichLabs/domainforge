@@ -78,3 +78,14 @@ hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B6
 hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B7
 hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B8
 hostile/TLC_Many_lifecycle.witness.cfg violated Reachable_B9
+hostile/TLC_Erring.cfg holds NeverStuck
+hostile/TLC_Erring.cfg holds TypeOK
+hostile/TLC_Erring.witness.cfg violated Reachable_done
+hostile/TLC_Erring.witness.cfg violated Reachable_failed  # Two's guard opt > 1 may err (opt is optional), which stops the event before A -> Z: blocked, so failed
+hostile/TLC_Erring.witness.cfg violated StepDelivers_poke
+hostile/TLC_Two_lifecycle.cfg holds AlwaysTerminates
+hostile/TLC_Two_lifecycle.cfg holds NoDeadEnd
+hostile/TLC_Two_lifecycle.cfg holds TypeOK
+hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_A
+hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_B
+hostile/TLC_Two_lifecycle.witness.cfg violated Reachable_Z

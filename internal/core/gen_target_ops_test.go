@@ -353,4 +353,38 @@ func TestGenTLA_OffCostsNothing(t *testing.T) {
 	_, err = GenLocate().Run(ctx, d, GenLocateIn{Element: "Ordering.Order"})
 	require.NoError(t, err)
 	assert.Equal(t, [][]string{{"openapi", "jsonschema"}}, runs)
+
+	// project delete regenerates to tell its files outside gen/ apart:
+	// not tla either.
+	rd := regDeps(t, dir, nil)
+	rd.generated = d.generated
+	_, err = GenSet().Run(ctx, storeDeps(t, dir), GenSetIn{Target: "openapi", Key: "output", Value: "api/openapi.yaml"})
+	require.NoError(t, err)
+	_, err = GenAll().Run(ctx, storeDeps(t, dir), GenAllIn{})
+	require.NoError(t, err)
+	runs = nil
+	_, err = ProjectDelete().Run(ctx, rd, ProjectDeleteIn{Dir: dir, DryRun: true})
+	require.NoError(t, err)
+	assert.Equal(t, [][]string{{"openapi", "jsonschema"}}, runs)
+
+	// Disabled with files on disk, gen targets says so: generated, its
+	// files counted, stale against the model.
+	_, err = GenEnable().Run(ctx, storeDeps(t, dir), GenToggleIn{Target: "tla"})
+	require.NoError(t, err)
+	_, err = GenAll().Run(ctx, storeDeps(t, dir), GenAllIn{})
+	require.NoError(t, err)
+	_, err = GenDisable().Run(ctx, storeDeps(t, dir), GenToggleIn{Target: "tla"})
+	require.NoError(t, err)
+	_, err = Rename().Run(ctx, storeDeps(t, dir), RenameIn{Ref: "Ordering.Order#lifecycle", NewName: "life"})
+	require.NoError(t, err)
+	tg, err = GenTargets().Run(ctx, d, EmptyIn{})
+	require.NoError(t, err)
+	for _, ti := range tg.Data.Targets {
+		if ti.Name == "tla" {
+			assert.False(t, ti.Enabled)
+			assert.Equal(t, StateStale, ti.State, "its files on disk are not what the model generates")
+			assert.Positive(t, ti.Files)
+			assert.Positive(t, ti.Changes)
+		}
+	}
 }

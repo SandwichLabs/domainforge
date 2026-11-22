@@ -454,7 +454,14 @@ simulate` fires the first listed, and `validate` warns of two that can
 fire together, `machine.overlapping_guards`). A field that is not
 `required` (nor an identity) may be absent from a value: reading it is a
 CEL error, which blocks a guard and fails a rule (as `machine simulate`
-does), so such a read is an unknown.
+does), so such a read is an unknown. A guard that errs stops the whole
+event (no transition after it in declaration order fires): in a flow
+module each guard with unknowns has a third outcome, an error boolean
+(`u_N` in its step's `\E`), and `Take`/`Fire` of a transition require
+that it, and no earlier candidate from the same state, errs, so an event
+can be blocked by an error and the step take its failure path. A machine
+module leaves that out, which over-approximates (a transition may fire
+whenever its guard can hold).
 
 **A machine module** has `VARIABLES status` (the state, as the status
 field's value: `"placed"`) and `self` (a record of the fields its guards
@@ -510,9 +517,15 @@ holds is a finding: the rule (or the rules together, with the field
 constraints) cannot be satisfied within the bounds.
 
 **Domains.** `Ints` is `IntMin..IntMax` and `Lits`: every numeric literal
-the module's expressions use, in its units, with its neighbours (±1), so a
-comparison with a literal outside the bounds is explored on both sides (at
-most 16 literals; past that `gen.tla_literals`, info). A field ranges over
+the module's expressions use, with a minus folded in (`-5`), in the units
+of what it meets (a decimal compared with an integer as the integers on
+either side, an integer compared with a decimal at the scale, through
+`int(d)`, `double(i)` and a literal factor in the units inside: `i * 2 ==
+100` adds 50), with its neighbours (±1), so a comparison with a literal
+outside the bounds is explored on both sides. At most 16 literals: past
+that `gen.tla_literals` (warning), and the module's header and `.cfg`s
+list the ones left out. A literal of a part that became an unknown does
+not count. A field ranges over
 its type within the bounds and its constraints: text, `uuid`, `uri`,
 `email` and `ref X` over `Strings` (the `string_values` symbolic strings
 and every string literal the module's expressions use), or its `enum`;
@@ -521,15 +534,18 @@ and every string literal the module's expressions use), or its `enum`;
 (the header states the range: `-0.02 to 0.03` at scale 2), the bounds
 taken from their decimal text exactly (`min: 0.1` is 1 at scale 1, never
 `ceil(1.0000000000000002)`), or not modelled (`Opaque`, one value) when it
-is `off`; `boolean` over `BOOLEAN`; `date`, `datetime` and `duration` not
+is `off` (decimals are explored on that grid only: `0.005` is never tried
+at scale 2, a bound like the others); `boolean` over `BOOLEAN`; `date`, `datetime` and `duration` not
 modelled; `list T` over the sequences of at most `list_max` items (cut by
 `min_length`, `max_length`); an embedded object over the record of its
 fields that are read (`D_Ordering_Money == [amount : Ints, currency :
 Strings]`), all of them when it is compared whole. An object that embeds
 itself (through any chain) has no finite domain: it is not modelled, and
-reading into it is not translated. **No set may be empty**: every record
-domain and `Initial` has an `ASSUME … /= {}`, so TLC refuses to run
-rather than check nothing and report every invariant as holding, and the
+reading into it is not translated. **No set may be empty**: each field's
+set (`ASSUME Within(1, 99) /= {}`, list lengths as `ASSUME Max2(0, lo) <=
+Min2(ListMax, hi)`; never the record product, which TLC would build) and
+`Initial` are asserted, so TLC refuses to run rather than check nothing
+and report every invariant as holding, and the
 generator says so first (`gen.tla_empty_domain`, warning: a field whose
 constraints leave no value within the bounds, a machine with no initial
 state).
@@ -543,7 +559,7 @@ Everything is fully parenthesised.
 |---|---|
 | `true`, `false`, `!a`, `a && b`, `a \|\| b`, `c ? a : b` | `TRUE`, `FALSE`, `(~a)`, `(a /\ b)`, `(a \/ b)`, `(IF c THEN a ELSE b)` |
 | integer literals, `+`, `-`, `*`, unary `-` | the same (`(-3)`) |
-| `a / n`, `a % n` (n a non-zero integer literal) | `TDiv(a, n)`, `TMod(a, n)`: CEL's truncating division, not TLA+'s floor `\div` |
+| `a / n`, `a % n` (n a non-zero integer literal, `-2` too) | `TDiv(a, n)`, `TMod(a, n)`: CEL's truncating division, not TLA+'s floor `\div` |
 | `==`, `!=`, `<`, `<=`, `>`, `>=` on numbers | `=`, `/=`, `<`, `<=`, `>`, `>=`; an integer beside a double is scaled |
 | `==`, `!=` on booleans, strings, enums, lists and objects of those | `=`, `/=` (an object compared whole reads all its fields, which must all be required) |
 | string literals | TLA+ strings (`"EUR"`), added to the module's `Strings` |
@@ -556,7 +572,7 @@ Everything is fully parenthesised.
 | `l.exists_one(v, p)` | `Cardinality({i \in DOMAIN l : LET v == l[i] IN p}) = 1` |
 | `l.map(v, e)`, `l.map(v, p, e)`, `l.filter(v, p)` | `[i \in DOMAIN l \|-> LET v == l[i] IN e]`, the same over `SelectSeq(l, LAMBDA v : p)`, `SelectSeq(l, LAMBDA v : p)` |
 | `l.sum()` (integers) | `SumSeq(l)` |
-| `has(x.f)` of a required field | `TRUE` |
+| `has(x.f)` of a required field, through required links only | `TRUE` (`has(a.b.f)` through an optional `b` is an unknown) |
 | with `decimal_scale: N`: double literals exact at the scale, comparisons, `-d`, `int(d)`, `double(i)` | integers in units of 10^-N (`1.5` is `150` at N = 2), the same, `(-d)`, `TDiv(d, Scale)`, `(i * Scale)` |
 | with `decimal_scale: N`: `+`, `-`, `*` of two whole numbers (`double(i)`, `2.0`) | exact: `((i * 2) * Scale)` |
 
@@ -570,12 +586,18 @@ field that is not required, `gen.tla_optional_field` (warning); string
 functions and string ordering (`size(s)`, `startsWith`, `matches`, `+` on
 strings, `<` on strings), timestamps and durations, `dyn`, maps, `null`,
 list indexing (`l[0]`: an index out of range is an error TLC would stop
-on), division by anything but a non-zero integer literal, string literals
+on), unsigned subtraction (an error below zero; uint sums and products
+cannot overflow within the bounds), division by anything but a non-zero integer literal, string literals
 that are not printable ASCII (or over 64 bytes, or past 32 in a module), a
 value of a recursive type, the whole object where its fields are separate
 variables (machines and flows), and other macros, `gen.tla_untranslated`
 (warning). Each such part is lifted to the nearest boolean around it that
-is **outside every comprehension**, which becomes the unknown: a fresh
+is **outside every comprehension and on the boolean spine** (the root,
+an operand of `&&`, `||` or `!`, a branch of a boolean `?:`), which
+becomes the unknown: under those, a CEL error is absorbed or passed on as
+a free boolean is; anywhere else (a condition, a comparison's or `in`'s
+operand, a list item) it is not, so the failure goes up to the nearest
+spine position: a fresh
 boolean `u_1`, `u_2`… bound by the action (`\E u_1 \in BOOLEAN`) or a
 parameter of the rule's operator. One boolean inside a comprehension's
 body would stand for every element at once (`xs.filter(v,
@@ -624,7 +646,9 @@ is enabled).
 
 **Cost while off.** `Generate` runs only what is asked: `gen targets`
 reports a target that is off unless enabled, and is not, without
-generating it (no files, state `never` until it has run), `gen trace
+generating it (no files, state `never`) unless the manifest lists files
+of it: then it is generated and reported as it is (disabled, its files,
+and `stale` when they are not what the model generates), `gen trace
 FILE` generates only the target that writes `FILE`, and `gen locate`
 leaves such a target out.
 

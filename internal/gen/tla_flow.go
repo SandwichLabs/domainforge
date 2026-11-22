@@ -112,7 +112,8 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 		names = append(names, st.name)
 	}
 	cw := fg.checks(names)
-	return tlaMod{fg.m.render(name, g.src.flow(c, f)), cw[0], cw[1], fg.m.unknowns > 0}
+	mod := fg.m.render(name, g.src.flow(c, f))
+	return tlaMod{mod, cw[0], cw[1], fg.m.notes()}
 }
 
 // collect finds the objects the steps drive, in order, with their
@@ -164,10 +165,14 @@ func (fg *flowGen) others(changed ...string) []string {
 	return out
 }
 
-// alt is one transition that takes a delivered event, with its guard.
+// alt is one transition that takes a delivered event, with its guard
+// and, for a guard that may err (one with unknowns: an optional field, an
+// untranslated part), the boolean that says it does: an erring guard
+// stops the event, so neither it nor any transition after it fires.
 type alt struct {
 	t     *model.Transition
 	guard string
+	err   string
 }
 
 // deliver delivers ev to o's machines: for each that has a transition on
@@ -214,30 +219,23 @@ func (fg *flowGen) deliverOnce(src *Source, o, ev *model.Object, prefix string) 
 			if ev == nil || g.eventOf(o, t) != ev {
 				continue
 			}
-			guard := ""
+			guard, errs := "", ""
 			if strings.TrimSpace(t.Guard) != "" {
 				res := m.translate(model.GuardVars(g.r, fm.c, o, t), t.Guard, env)
 				g.report(g.src.transition(fm.c, o, fm.mc, t), "the guard of transition "+fm.c.Name+"."+model.MachineRef(o, fm.mc)+"/"+t.Key(), res, fg.b.scale)
 				unknowns = append(unknowns, res.unknowns...)
 				readsEvent = readsEvent || res.event
 				guard = paren(res.text)
+				if len(res.unknowns) > 0 {
+					errs = m.unknown()
+					unknowns = append(unknowns, errs)
+				}
 			}
-			byMachine[fm] = append(byMachine[fm], alt{t, guard})
+			byMachine[fm] = append(byMachine[fm], alt{t, guard, errs})
 		}
 	}
 	if len(unknowns) > tlaMaxUnknowns {
-		// Every guard bound in one step's \E: past the cap the whole
-		// delivery is one unknown (each doubles the states explored).
-		u := m.unknown()
-		unknowns, readsEvent = []string{u}, false
-		for fm, alts := range byMachine {
-			for i := range alts {
-				alts[i].guard = u
-			}
-			byMachine[fm] = alts
-		}
-		g.find(CodeTLAUntranslated, contract.SeverityWarning, src, fmt.Sprintf(
-			"delivering %s to %s takes more than %d unknown booleans: the tla target checks the whole delivery as one", ev.Name, o.Name, tlaMaxUnknowns))
+		unknowns, readsEvent = fg.collapse(src, o, ev, byMachine), false
 	}
 	var params []string
 	if readsEvent {
@@ -260,6 +258,25 @@ func (fg *flowGen) deliverOnce(src *Source, o, ev *model.Object, prefix string) 
 	return d
 }
 
+// collapse makes a delivery past the cap on unknowns (every guard bound
+// in one step's \E: each doubles the states explored) one unknown, with
+// one error boolean, and returns them.
+func (fg *flowGen) collapse(src *Source, o, ev *model.Object, byMachine map[*flowMachine][]alt) []string {
+	u, e := fg.m.unknown(), fg.m.unknown()
+	for fm, alts := range byMachine {
+		for i := range alts {
+			alts[i].guard = u
+			if alts[i].err != "" {
+				alts[i].err = e
+			}
+		}
+		byMachine[fm] = alts
+	}
+	fg.g.find(CodeTLAUntranslated, contract.SeverityWarning, src, fmt.Sprintf(
+		"delivering %s to %s takes more than %d unknown booleans: the tla target checks the whole delivery as one", ev.Name, o.Name, tlaMaxUnknowns))
+	return []string{u, e}
+}
+
 // operators writes one machine's Take and Fire for a delivery.
 func (fg *flowGen) operators(d *delivery, src *Source, prefix string, fm *flowMachine, alts []alt) taker {
 	m, g := fg.m, fg.g
@@ -272,6 +289,15 @@ func (fg *flowGen) operators(d *delivery, src *Source, prefix string, fm *flowMa
 				sep = ""
 			}
 			parts := []string{"(" + fm.v + " = " + fg.val(fm, a.t.From) + ")", a.guard}
+			if a.err != "" {
+				parts = append(parts, "(~"+a.err+")")
+			}
+			// An earlier candidate's erring guard stops the event.
+			for _, b := range alts[:i] {
+				if b.err != "" {
+					parts = append(parts, "(~(("+fm.v+" = "+fg.val(fm, b.t.From)+") /\\ "+b.err+"))")
+				}
+			}
 			if op == tk.fire {
 				parts = append(parts, "("+fm.v+"' = "+fg.val(fm, a.t.To)+")")
 			}

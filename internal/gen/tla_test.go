@@ -597,7 +597,7 @@ func TestTLA_HostileFixture(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 15, n, "TLC.IF#Next, TLC.Many#lifecycle, TLC.Init, TLC.IF's and TLC.Bag's rules: .tla, .cfg, .witness.cfg each")
+	assert.Equal(t, 21, n, "TLC.IF#Next, TLC.Many#lifecycle, TLC.Two#lifecycle, TLC.Init, TLC.Erring, TLC.IF's and TLC.Bag's rules: .tla, .cfg, .witness.cfg each")
 	// Thirteen unknowns in one delivery: the whole delivery is one.
 	assert.True(t, slices.ContainsFunc(out.Findings, func(f contract.Problem) bool {
 		return f.Code == CodeTLAUntranslated && strings.Contains(f.Message, "delivering ELSE to Many takes more than 12 unknown booleans")
@@ -608,7 +608,7 @@ func TestTLA_HostileFixture(t *testing.T) {
 			i := strings.Index(text, "Take_Many_ELSE_lifecycle(")
 			require.Positive(t, i)
 			head := text[i : i+strings.Index(text[i:], "\n")]
-			assert.Equal(t, "Take_Many_ELSE_lifecycle(u_15) ==", head, "one unknown for the whole delivery")
+			assert.Equal(t, "Take_Many_ELSE_lifecycle(u_29, u_30) ==", head, "one unknown for the whole delivery, and whether it errs")
 		}
 	}
 }
@@ -773,9 +773,49 @@ contexts:
 		}
 	}
 	assert.Contains(t, mach, "ASSUME Initial /= {}")
-	assert.Contains(t, mach, "ASSUME D_D_Thing /= {}")
+	assert.Contains(t, mach, "ASSUME Within(10, 20) /= {}", "each field's set, never the record product")
+	assert.Contains(t, mach, "ASSUME Max2(0, 3) <= Min2(ListMax, 4)")
+	assert.NotContains(t, mach, "ASSUME D_D_Thing")
 	assert.Contains(t, mach, "tenth : Within(1, 3)", "0.1 at scale 1 is 1, not ceil(1.0000000000000002)")
 	assert.Contains(t, mach, "Lits == {4, 5, 6}", "5 and its neighbours past int_max")
 	assert.Contains(t, mach, "Ints == (IntMin..IntMax) \\cup Lits")
-	assert.Contains(t, mach, "(-0.2 to 0.3)", "the header states the decimal range")
+	assert.Contains(t, mach, "(-0.2 to 0.3), explored only on that grid: a finer value (0.05) is never tried", "the header states the decimal range and grid")
+}
+
+// Literals join Ints in the units of what they meet, after folding a
+// minus; past the cap they are said (a warning, and the header); a part
+// that became an unknown adds none.
+func TestTLA_LiteralUnits(t *testing.T) {
+	tr, m := translator(t, 1)
+	for _, x := range []string{"int(d) == 2", "n > 1.5", "n * 2 == 100", "-5 < n", `s.startsWith("a") && n == 77`, `size(s) == 88`} {
+		tr(x)
+	}
+	for _, n := range []int64{2, 20, 1, 15, 50, 100, -5, 77} {
+		assert.Contains(t, m.nums, n, "%d", n)
+	}
+	assert.NotContains(t, m.nums, int64(5), "-5 is the literal")
+	assert.NotContains(t, m.nums, int64(88), "an expression that became one unknown adds none")
+	for i := range 20 {
+		tr(fmt.Sprintf("n == %d", 200+i))
+	}
+	assert.NotEmpty(t, m.dropped)
+	assert.Contains(t, strings.Join(m.notes(), "\n"), "not in Ints")
+}
+
+// has() through a chain: TRUE only when every link is required.
+func TestTLA_HasThroughChains(t *testing.T) {
+	doc := strings.Replace(tlaDoc, "          - {name: opt, type: integer}", "          - {name: opt, type: integer}\n          - {name: oi, type: Item}", 1)
+	p := projectFrom(t, doc)
+	g := newGenerator(p)
+	g.tla()
+	m := g.newTLAModule(tlaBounds{intMin: -2, intMax: 3, strs: 2, listMax: 2, scale: 1})
+	c := p.Contexts[0]
+	o := c.Objects[0]
+	for x, want := range map[string]string{
+		"has(item.q)": "TRUE", "has(oi.q)": "u", "has(self.oi)": "u", "items.all(i, has(i.q))": "(\\A",
+		"xs.all(v, has(oi.q))": "u",
+	} {
+		res := m.translate(model.RuleVars(g.r, c, o), x, tlaEnv{self: o, selfVar: "o", selfText: "o"})
+		assert.True(t, strings.HasPrefix(res.text, want), "%s: %s", x, res.text)
+	}
 }

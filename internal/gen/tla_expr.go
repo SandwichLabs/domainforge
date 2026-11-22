@@ -66,6 +66,17 @@ type tlaTr struct {
 	// that number as an integer (double(n), 2.0), so a product with it
 	// stays exact.
 	whole map[int64]string
+	// spine is set while the node being translated sits on the boolean
+	// spine: the root, an operand of &&, || or !, a branch of a boolean
+	// conditional. Only there may a failing boolean become an unknown
+	// (boolOf); anywhere else (a condition, a comparison's or in's
+	// operand, a list item) the failure goes up to the nearest spine
+	// position. A CEL error under &&, || and ! is absorbed or passed on
+	// like a free boolean; under any other operator it is not.
+	spine bool
+	// nums are the numeric literals translated so far, in the units of
+	// the domains they meet; committed to the module with the result.
+	nums []int64
 }
 
 // translate type-checks src over vars and translates it in env.
@@ -81,7 +92,7 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 	if len(iss) > 0 {
 		return m.unknownResult("it does not type-check")
 	}
-	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}}
+	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}, spine: true}
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
 	t.res.text, _ = t.boolOf(a.Expr())
 	if t.res.event && !strings.Contains(t.res.text, env.eventText) {
@@ -90,6 +101,9 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 	if len(t.res.unknowns) > tlaMaxUnknowns {
 		// Names it took and literals it pooled stay unused: harmless.
 		return m.unknownResult(t.res.reasons...)
+	}
+	for _, n := range t.nums {
+		m.number(n)
 	}
 	return t.res
 }
@@ -113,10 +127,12 @@ func (t *tlaTr) reason(r string) {
 // the failure goes up, and the whole comprehension becomes the unknown at
 // the nearest boolean outside every binder.
 func (t *tlaTr) boolOf(e ast.Expr) (string, string) {
+	mark := len(t.nums)
 	s, why := t.tr(e)
-	if why == "" || t.binders > 0 {
+	if why == "" || t.binders > 0 || !t.spine {
 		return s, why
 	}
+	t.nums = t.nums[:mark] // literals of a part that is not translated do not count
 	t.reason(why)
 	u := t.m.unknown()
 	t.res.unknowns = append(t.res.unknowns, u)
@@ -142,6 +158,7 @@ const (
 	whyRecursive = "a value of a recursive object type"
 	whyWhole     = "the whole object (self) where its fields are separate variables"
 	whyMacro     = "a comprehension other than all, exists, exists_one, map or filter over a list"
+	whyUint      = "unsigned subtraction, which is an error in CEL below zero"
 	whyOptional  = "a field that is not required, which a value may leave out (reading it then is an error, which blocks a guard and fails a rule)"
 	whyRounding  = "decimal arithmetic CEL's binary doubles may round (a sum, difference or product that is not of whole numbers, a sum() of doubles), or a literal finer than decimal_scale"
 )
@@ -174,6 +191,10 @@ func paren(s string) string {
 }
 
 func (t *tlaTr) tr(e ast.Expr) (string, string) {
+	if t.spine && !t.spineOp(e) {
+		t.spine = false
+		defer func() { t.spine = true }()
+	}
 	switch e.Kind() {
 	case ast.LiteralKind:
 		return t.literal(e)
@@ -202,6 +223,21 @@ func (t *tlaTr) tr(e ast.Expr) (string, string) {
 	return "", whyDyn
 }
 
+// spineOp reports whether e passes the spine on to its operands: &&,
+// ||, ! and a boolean conditional (to its branches, not its condition).
+func (t *tlaTr) spineOp(e ast.Expr) bool {
+	if e.Kind() != ast.CallKind {
+		return false
+	}
+	switch e.AsCall().FunctionName() {
+	case operators.LogicalAnd, operators.LogicalOr, operators.LogicalNot:
+		return true
+	case operators.Conditional:
+		return t.typeOf(e).Kind() == types.BoolKind
+	}
+	return false
+}
+
 // value translates a value that is not itself a boolean condition: an
 // operand, a list item, a map's body. A failure goes up (a boolean
 // inside it never becomes an unknown on its own).
@@ -217,20 +253,20 @@ func (t *tlaTr) literal(e ast.Expr) (string, string) {
 		}
 		return "FALSE", ""
 	case types.Int:
-		t.m.number(int64(v))
+		t.nums = append(t.nums, int64(v))
 		return intLit(int64(v)), ""
 	case types.Uint:
 		if uint64(v) > math.MaxInt64 {
 			return "", whyDyn
 		}
-		t.m.number(int64(v))
+		t.nums = append(t.nums, int64(v))
 		return intLit(int64(v)), ""
 	case types.Double:
 		n, whole, why := t.m.scaleLiteral(float64(v))
 		if why != "" {
 			return "", why
 		}
-		t.m.number(n)
+		t.nums = append(t.nums, n)
 		if whole != "" {
 			t.whole[e.ID()] = whole
 		}
@@ -316,21 +352,30 @@ func (t *tlaTr) sel(e ast.Expr) (string, string) {
 	s := e.AsSelect()
 	op := s.Operand()
 	if s.IsTestOnly() {
-		// has(x.f): a required field is always there; whether another is
-		// is not modelled.
+		// has(x.f): a required field is always there, and so is x when
+		// every link of its chain is (translating x refuses an optional
+		// one); whether another field is there is not modelled.
 		o := t.m.objectOf(t.typeOf(op))
-		if t.env.self != nil && t.isVar(op, model.VarSelf) {
+		self := t.env.self != nil && t.isVar(op, model.VarSelf)
+		event := t.env.event != nil && t.isVar(op, model.VarEvent)
+		switch {
+		case self:
 			o = t.env.self
-		} else if t.env.event != nil && t.isVar(op, model.VarEvent) {
+		case event:
 			o = t.env.event
 		}
 		switch f := fieldOf(o, s.FieldName()); {
 		case f == nil:
 			return "", whyDyn
-		case required(f):
-			return "TRUE", ""
+		case !required(f):
+			return "", whyOptional
 		}
-		return "", whyOptional
+		if !self && !event {
+			if _, why := t.value(op); why != "" {
+				return "", why
+			}
+		}
+		return "TRUE", ""
 	}
 	switch {
 	case t.env.self != nil && t.isVar(op, model.VarSelf):
@@ -426,13 +471,11 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 	case operators.Add, operators.Subtract, operators.Multiply:
 		return t.arith(e, fn, args)
 	case operators.Divide, operators.Modulo:
-		if numKind(t.typeOf(e)) != numInt || args[1].Kind() != ast.LiteralKind {
+		k, ok := t.litRat(args[1]) // a minus folded in: n / -2
+		if numKind(t.typeOf(e)) != numInt || !ok || !k.IsInt() || k.Sign() == 0 || !k.Num().IsInt64() {
 			return "", whyDivision
 		}
-		d, why := t.literal(args[1])
-		if why != "" || d == "0" {
-			return "", whyDivision
-		}
+		d := intLit(k.Num().Int64())
 		x, why := t.value(args[0])
 		if why != "" {
 			return "", why
@@ -453,6 +496,9 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 		if w, ok := t.whole[args[0].ID()]; ok {
 			t.whole[e.ID()] = "(-" + paren(w) + ")"
 		}
+		if args[0].Kind() == ast.LiteralKind && len(t.nums) > 0 {
+			t.nums[len(t.nums)-1] = -t.nums[len(t.nums)-1] // -5 is the literal, not 5
+		}
 		return "(-" + paren(x) + ")", ""
 	case operators.In:
 		return t.in(args[0], args[1])
@@ -471,7 +517,10 @@ func (t *tlaTr) conditional(e ast.Expr, args []ast.Expr) (string, string) {
 	// error when c is, whatever a and b are (a free c would make
 	// c ? true : true true), so a condition that fails makes the whole
 	// conditional fail, lifted above it.
+	old := t.spine
+	t.spine = false
 	cond, why := t.tr(args[0])
+	t.spine = old
 	if why != "" {
 		return "", why
 	}
@@ -612,7 +661,102 @@ func (t *tlaTr) numbers(a, b ast.Expr) (string, string, string) {
 	if ka == numDec && kb == numInt {
 		y = "(" + paren(y) + " * Scale)"
 	}
+	t.meet(a, b)
+	t.meet(b, a)
 	return x, y, ""
+}
+
+// meet records a literal (lit, after folding a minus) in the units of
+// the domain it is compared or combined with (other): a decimal beside an
+// integer in integer units (the integers around it), an integer beside a
+// decimal in units of the scale; through int(d), double(i) and a product
+// with a literal factor, in the units of the operand inside.
+func (t *tlaTr) meet(lit, other ast.Expr) {
+	r, ok := t.litRat(lit)
+	if !ok {
+		return
+	}
+	for depth := 0; depth < 4; depth++ {
+		switch numKind(t.typeOf(other)) {
+		case numInt:
+			t.recordRat(r, 0)
+		case numDec:
+			t.recordRat(r, t.m.scale)
+		}
+		if other.Kind() != ast.CallKind {
+			return
+		}
+		c := other.AsCall()
+		args := c.Args()
+		if c.IsMemberFunction() {
+			args = append([]ast.Expr{c.Target()}, args...)
+		}
+		switch fn := c.FunctionName(); {
+		case (fn == "int" || fn == "double") && len(args) == 1:
+			other = args[0]
+		case fn == operators.Multiply && len(args) == 2:
+			if k, ok := t.litRat(args[1]); ok && k.Sign() != 0 {
+				r, other = new(big.Rat).Quo(r, k), args[0]
+			} else if k, ok := t.litRat(args[0]); ok && k.Sign() != 0 {
+				r, other = new(big.Rat).Quo(r, k), args[1]
+			} else {
+				return
+			}
+		default:
+			return
+		}
+	}
+}
+
+// litRat is a numeric literal's value, with a minus folded in.
+func (t *tlaTr) litRat(e ast.Expr) (*big.Rat, bool) {
+	neg := false
+	if e.Kind() == ast.CallKind && e.AsCall().FunctionName() == operators.Negate && len(e.AsCall().Args()) == 1 {
+		neg, e = true, e.AsCall().Args()[0]
+	}
+	if e.Kind() != ast.LiteralKind {
+		return nil, false
+	}
+	var r *big.Rat
+	switch v := e.AsLiteral().(type) {
+	case types.Int:
+		r = big.NewRat(int64(v), 1)
+	case types.Uint:
+		if uint64(v) > math.MaxInt64 {
+			return nil, false
+		}
+		r = big.NewRat(int64(v), 1)
+	case types.Double:
+		var ok bool
+		if r, ok = decimalRat(float64(v)); !ok {
+			return nil, false
+		}
+	default:
+		return nil, false
+	}
+	if neg {
+		r.Neg(r)
+	}
+	return r, true
+}
+
+// recordRat records r in units of 10^-scale: itself when whole there,
+// else the whole numbers on either side.
+func (t *tlaTr) recordRat(r *big.Rat, scale int) {
+	if scale < 0 {
+		return
+	}
+	x := new(big.Rat).Mul(r, new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil)))
+	q := new(big.Int).Quo(x.Num(), x.Denom())
+	if q.CmpAbs(big.NewInt(1e15)) > 0 {
+		return
+	}
+	n := q.Int64()
+	if x.IsInt() {
+		t.nums = append(t.nums, n)
+		return
+	}
+	t.nums = append(t.nums, n, n+int64(x.Sign()))
 }
 
 func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
@@ -629,6 +773,8 @@ func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 			return "", why
 		}
 		return "(" + x + " \\o " + y + ")", ""
+	case ty.Kind() == types.UintKind && fn == operators.Subtract:
+		return "", whyUint // CEL errors below zero
 	case numKind(ty) == numInt:
 		x, y, why := t.numbers(args[0], args[1])
 		if why != "" {

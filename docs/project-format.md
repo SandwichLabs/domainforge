@@ -574,7 +574,10 @@ does not check flows against machines.
   guard holds; the machine moves to that transition's `to`. Any such
   transition may fire (generated specifications explore each one; `machine
   simulate` fires the first, and `validate` warns when two can fire
-  together, `machine.overlapping_guards`). An aggregate with several
+  together, `machine.overlapping_guards`). **A guard that errs** (it reads
+  a field the value leaves out, say) stops the whole event, as in `machine
+  simulate`: neither its transition nor any after it in declaration order
+  fires, so when no earlier one fired the step is blocked. An aggregate with several
   machines: each machine that has a transition on the event anywhere must
   take it now, and they move together; a machine with no transition on the
   event ignores it. When none of its machines has a transition on the
@@ -593,9 +596,10 @@ does not check flows against machines.
   state, never a field.
 - **A field that is not `required` (nor an identity) may be absent** from
   an event's payload or an object. Reading an absent field is an error in
-  CEL: a guard that errors blocks its transition, and a rule that errors
+  CEL: a guard that errs stops the event (above), and a rule that errs
   fails, as in `machine simulate` and `rule test`. A check that cannot
-  know whether the field is there treats the read as either outcome.
+  know whether the field is there treats the read as every outcome: true,
+  false or an error.
 
 The checkout example's `PlaceOrder` flow, read this way: `PlaceOrder`
 places the order; `CapturePayment` names `Payments.Payment` as its

@@ -82,6 +82,19 @@ contexts:
               - {from: A, to: B10, event: ELSE, guard: "name.startsWith('k')"}
               - {from: A, to: B11, event: ELSE, guard: "name.startsWith('l')"}
               - {from: A, to: B12, event: ELSE, guard: "name.startsWith('m')"}
+      - name: Two
+        kind: aggregate
+        fields:
+          - {name: opt, type: integer}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: A, initial: true}, {name: B, terminal: true}, {name: Z, terminal: true}]
+            transitions:
+              - {from: A, to: B, event: Poke, guard: "opt > 1"}
+              - {from: A, to: Z, event: Poke}
+      - {name: Poke, kind: event}
       - name: UNCHANGED
         kind: event
         fields: [{name: x, type: integer}]
@@ -104,3 +117,9 @@ contexts:
             aggregate: IF
             event: ELSE
             failures: [{when: it is refused, event: ELSE}]
+      - name: Erring
+        steps:
+          - command: poke
+            aggregate: Two
+            event: Poke
+            failures: [{when: the guard errs}]
