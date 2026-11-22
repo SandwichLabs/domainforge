@@ -25,6 +25,10 @@ func (b tab) setText(name, text string) {
 	require.True(b.t, eval[bool](b, fmt.Sprintf(`(() => { const el = document.querySelector("dialog[open] [name=%s]"); el.value = %s; el.dispatchEvent(new Event("input", {bubbles: true})); return true })()`, name, raw)))
 }
 
+// simObject is an order with one line and its total: both guards on the
+// way to Paid read it.
+const simObject = `{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`
+
 func TestBrowser_FlowsSimulator(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
@@ -44,6 +48,19 @@ func TestBrowser_FlowsSimulator(t *testing.T) {
 	sim := one.fw().Sim
 	require.NotNil(t, sim)
 	assert.Equal(t, "Simulate", one.fw().Tab)
+	// Draft:OrderPlaced:Placed's guard reads lines, which an empty object
+	// does not set: blocked, the guard's error shown.
+	assert.Equal(t, []string{"blocked"}, sim.Outcomes)
+	assert.Equal(t, "Draft", sim.Now)
+	assert.Contains(t, eval[string](one, `document.getElementById("f-body").textContent`), "no such attribute(s): lines")
+
+	// E with a line: the history runs again and the order is placed.
+	one.keys("E")
+	one.dialog("Object payload of Ordering.Order#lifecycle")
+	one.setText("object", `{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`)
+	one.submitted()
+	one.fsettled()
+	sim = one.fw().Sim
 	assert.Equal(t, []string{"fired"}, sim.Outcomes)
 	assert.Equal(t, "Placed", sim.Now)
 
@@ -62,7 +79,7 @@ func TestBrowser_FlowsSimulator(t *testing.T) {
 	// E: the object's payload; the history runs again on it and fires.
 	one.keys("E")
 	one.dialog("Object payload of Ordering.Order#lifecycle")
-	one.setText("object", `{"total": {"amount": 10, "currency": "EUR"}}`)
+	one.setText("object", simObject)
 	one.submitted()
 	one.fsettled()
 	sim = one.fw().Sim
@@ -92,7 +109,7 @@ func TestBrowser_FlowsSimulator(t *testing.T) {
 	one.submitted()
 	one.fsettled()
 	sim = one.fw().Sim
-	assert.Equal(t, `{"total": {"amount": 10, "currency": "EUR"}}`, sim.Object, "the payload stays")
+	assert.Equal(t, simObject, sim.Object, "the payload stays")
 	assert.Equal(t, "{", sim.Draft)
 	assert.NotEmpty(t, sim.Err)
 	assert.Equal(t, []string{"fired", "fired"}, sim.Outcomes, "the last good result stays")
@@ -148,7 +165,7 @@ func TestBrowser_FlowsSimulator(t *testing.T) {
 	one.keys("x")
 	one.dialog("Next event in Placed")
 	one.escForm()
-	assert.Equal(t, `{"total": {"amount": 10, "currency": "EUR"}}`, one.fw().Sim.Object)
+	assert.Equal(t, simObject, one.fw().Sim.Object)
 	assert.Empty(t, one.fw().Sim.Events)
 }
 
@@ -417,7 +434,7 @@ func TestBrowser_FlowsReadOnly(t *testing.T) {
 	two.dialog("Next event in Draft")
 	two.submitted()
 	two.fsettled()
-	assert.Equal(t, []string{"fired"}, two.fw().Sim.Outcomes, "the simulator runs read-only")
+	assert.Equal(t, []string{"blocked"}, two.fw().Sim.Outcomes, "the simulator runs read-only (blocked: the guard reads lines, which no object payload sets)")
 	assert.Equal(t, files, two.files())
 }
 

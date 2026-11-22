@@ -27,14 +27,14 @@ func TestBrowser_RulesJourney(t *testing.T) {
 	// [1] each context then its objects with rules; [2] the set's entries
 	// in rule list's order; the main pane on the first.
 	st := one.rw()
-	assert.Equal(t, []string{"Ordering", "Ordering.OrderLine", "Ordering.Order", "Payments"}, st.Sets, "objects in directory order")
+	assert.Equal(t, []string{"Ordering", "Ordering.OrderLine", "Ordering.Order", "Payments", "Payments.Payment"}, st.Sets, "objects in directory order")
 	assert.Equal(t, "Ordering", st.Set)
-	assert.Equal(t, []string{"Ordering.OrderLine.quantity", "R-001", "R-002", "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"}, st.Rules)
-	assert.Equal(t, []string{"✓", "~", "~", "~"}, eval[[]string](one, `[...document.querySelectorAll("#l-rrules .row .glyph")].map(e => e.textContent)`), "the enforcement glyph leads each row")
+	assert.Equal(t, []string{"Ordering.OrderLine.quantity", "R-001", "R-002", "Ordering.Order#lifecycle/Draft:OrderPlaced:Placed", "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"}, st.Rules)
+	assert.Equal(t, []string{"✓", "~", "~", "~", "~"}, eval[[]string](one, `[...document.querySelectorAll("#l-rrules .row .glyph")].map(e => e.textContent)`), "the enforcement glyph leads each row")
 	assert.Contains(t, one.rBody(), "Constraints of Ordering.OrderLine.quantity (read-only here)")
 	one.toSet("Ordering.Order")
 	st = one.rw()
-	assert.Equal(t, []string{"R-001", "R-002", "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"}, st.Rules)
+	assert.Equal(t, []string{"R-001", "R-002", "Ordering.Order#lifecycle/Draft:OrderPlaced:Placed", "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid"}, st.Rules)
 	assert.Equal(t, "R-001", st.Rule)
 	assert.Contains(t, eval[string](one, `document.getElementById("r-enf").textContent`), "extension: only x-domainforge aware generators enforce it")
 	assert.Contains(t, one.rBody(), "total.amount == lines.map")

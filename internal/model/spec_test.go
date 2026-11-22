@@ -18,11 +18,22 @@ func TestSpec_IsValidAndCanonical(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, "dev.sandwichlabs.domainforge", p.Namespace)
 
+	var unreachable []string
 	for _, pr := range validateNoCEL(p) {
+		// Two failure paths are prose no guard can take (REQ-039): a
+		// generation blocked by validation errors or a hand edit, and an
+		// apply refused for a structural problem; the model has no field
+		// for either (Project has no machine at all).
+		if pr.Code == CodeFlowFailureUnreach {
+			unreachable = append(unreachable, pr.Location)
+			continue
+		}
 		// Without a schema database the mappings cannot be checked; CI
 		// has none. Anything else is a finding to fix in spec/.
 		assert.Equal(t, CodeSchemaUnchecked, pr.Code, "%+v", pr)
 	}
+	assert.Equal(t, []string{"contexts/generation/flows/generate-outputs.yaml:5 (GenerateOutputs/Generate)",
+		"contexts/modelling/flows/apply-document.yaml:5 (ApplyDocument/Apply)"}, unreachable)
 
 	ch, err := Plan(p, modeltest.NewMemFS(tree))
 	require.NoError(t, err)

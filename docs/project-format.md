@@ -555,20 +555,79 @@ meta:
 - **A step is named by its command**; two steps with one command are
   `model.duplicate_name`. A step's `failures` are values, not elements.
 
-**What a flow means.** A flow is one run of a use case over one instance of
-each object its steps name (every step that names `Order` names the same
-order). The rules below are what generated specifications (the `tla`
-target, [generation.md](generation.md#tla)) and future checks read; `validate`
-does not check flows against machines.
+**Instances and interruptions.** A flow may name the instances its steps
+drive, and what may cut it short at any step:
 
-- **Steps run in declared order, one at a time.** Each object a step
-  names as its `aggregate` starts in its machines' initial state (each one
-  of them, when a machine has several: every start is explored).
+```yaml
+# contexts/tooling/flows/rename-project.yaml
+name: RenameProject
+instances:
+  - name: old                          # an identifier, unique in the flow
+    aggregate: ProjectDirectory        # an object, like a step's aggregate
+    start: Complete                    # optional: a state of its machine
+  - name: new
+    aggregate: ProjectDirectory        # start left out: the initial state
+steps:
+  - command: MarkOld
+    instance: old                      # instead of aggregate:
+    event: OldDirectoryMarked
+interruptions:
+  - when: The tab closes               # what happens; it names the interruption
+    event: TabClosed                   # optional: delivered as compensation
+    compensation: What is left is listed as incomplete
+```
+
+- **`instances`** is a list of `{name, aggregate, start}`. `name` is an
+  identifier unique in the flow (`model.invalid_name`,
+  `model.duplicate_name`: structural); `aggregate` is an object reference
+  resolved like a step's (bare in the flow's context, else
+  `Context.Name`, through `meta.refs`, following renames and moves:
+  `flow.unknown_object`, `flow.wrong_kind` as for a step); `start`, when
+  given, is a state of the aggregate's machine (`flow.unknown_state`,
+  error, when it names none). When the aggregate has several machines,
+  `start` is `Machine/State` (a bare state name is then
+  `flow.unknown_state`); with one machine either form works, and a
+  renamed state or machine rewrites it. The other machines of that
+  aggregate start in their initial states.
+- **A step names its target by `aggregate:` or by `instance:`**, not both:
+  both is `flow.bad_step` (error); neither is `flow.bad_step` (warning: the
+  step just completes, as before). An `instance:` that names no instance
+  of the flow is `flow.unknown_instance` (error). A step with
+  `aggregate:` only drives the **implicit instance** of that object: one
+  per object (two steps naming the same aggregate, in any spelling that
+  resolves to it, share it), starting in its machines' initial states.
+  An implicit instance is never one of the declared ones, even one with
+  the same name: a step that writes `aggregate: X` in a flow that declares
+  instances of `X` drives a third `X` of its own, which is
+  `flow.bad_step` (warning).
+- **`interruptions`** is a list of `{when, event, compensation}`, the
+  shape of a failure path, named by `when` (`flow.failure_space` warns of
+  white space around it, as for a failure; `flow interruption add`
+  refuses an empty or repeated one). Its `event` resolves like a
+  failure's (`flow.unknown_object`, `flow.wrong_kind`).
+- **Instances and interruptions are values of the flow**, like a step's
+  failures: they have no meta identity, are matched by `name` and `when`,
+  and a present list in an apply document replaces the whole list.
+  A flow that declares neither is written exactly as before.
+
+**What a flow means.** A flow is one run of a use case over its
+instances: each declared instance, and one implicit instance of each
+object its steps name as `aggregate` (every step that names `Order` names
+the same order). The rules below are what generated specifications (the
+`tla` target, [generation.md](generation.md#tla)), `machine simulate
+--flow` and validate's `flow.failure_unreachable` read; validate checks
+nothing else of a flow against machines.
+
+- **Steps run in declared order, one at a time.** Each instance starts
+  in its `start` state, or, without one (and always for an implicit
+  instance), in its machines' initial state (each one of them, when a
+  machine has several: every start is explored).
 - **A step's `event` is delivered to the machines of the step's
-  `aggregate`, and only to those**: no other object's machine reacts,
-  even one with a transition on that event. When the aggregate has no
-  machine or does not resolve, or the step has no event or one that does
-  not resolve, the step just completes.
+  instance, and only to those**: no other instance's machine reacts, even
+  one of the same object, nor any other object's, even one with a
+  transition on that event. When the instance's aggregate has no machine
+  or does not resolve, the instance is unknown, or the step has no event
+  or one that does not resolve, the step just completes.
 - **The step succeeds when the aggregate's machine takes the event**: some
   transition of that machine from its current state on that event whose
   guard holds; the machine moves to that transition's `to`. Any such
@@ -588,6 +647,15 @@ does not check flows against machines.
   each machine moves on its own, by the rule above, and a machine that
   cannot take it stays where it is. With no failure path, the flow is
   `stuck`: a dead end that can be reached.
+- **An interruption may happen at any point before the flow ends**
+  (before any step, between two, or instead of the next): while the flow
+  has not ended `done`, `failed`, `stuck` or `interrupted`, any of its
+  interruptions may happen in place of the next step. Its `event`, if
+  any, is delivered as compensation to every instance's machines: each
+  machine that can take it moves on its own (by the rules above), one
+  that cannot stays where it is. The flow then ends `interrupted`. So a
+  tab closing at any step is one interruption, not a guard on every
+  event and a failure path on every step.
 - **The flow ends `done` after its last step succeeds.** A flow without
   steps is `done` at once.
 - **Payloads are unconstrained**: an event's fields, and the aggregate's
@@ -601,12 +669,51 @@ does not check flows against machines.
   know whether the field is there treats the read as every outcome: true,
   false or an error.
 
+**A failure path no guard can take** (`flow.failure_unreachable`,
+warning, at the step's URI). A step's failure paths are taken only when
+its delivery is blocked; validate warns when it provably never is, so a
+failure path that is prose, which no generated check ever explores,
+shows. It warns only when every part of this holds, and stays silent
+whenever any part cannot be settled exactly:
+
+1. the step has failure paths, and its instance (declared or implicit)
+   and its aggregate resolve, as does its event when it has one;
+2. the step just completes (the aggregate has no machine, or the step no
+   event), or:
+3. no transition that takes the step's event (from any state of the
+   instance's machines) has a guard, and at least one of its machines
+   has a transition on the event; and
+4. every combination of states the instance's machines can be in when
+   the step runs has, for each machine with a transition on the event, a
+   transition from its state on the event. The combinations are worked
+   out from the instance's start (its `start`, else its machines'
+   initial states; a machine with no initial state settles nothing)
+   through each earlier step on the same instance, firing only the
+   transitions that take that step's event (each one that can, when
+   several can: all of them are explored): if any of those has a guard,
+   or the combinations pass 4096, nothing is settled. A combination an earlier
+   step cannot take from is dropped (the flow ends there and never
+   reaches this step); when none is left, the step is never reached and
+   nothing is said.
+
+Interruptions and other instances' steps never change an instance's
+state before a step (an interruption ends the flow), so they play no
+part. The warning is about the model as written: a failure that names a
+real condition no guard expresses (a declined card the model has no
+field for) warns, and the fix is a guard that says when the step is
+blocked, or a field the guard can read.
+
 The checkout example's `PlaceOrder` flow, read this way: `PlaceOrder`
-places the order; `CapturePayment` names `Payments.Payment` as its
-aggregate, which has no machine, so it completes without reaching the
-order; and `MarkPaid`, on `Order`, delivers `PaymentReceived` to the
-order's machine, which moves it to `Paid` when the guard holds, and
-otherwise the flow cancels the order and ends `failed`.
+delivers `OrderPlaced`, which takes the order from `Draft` to `Placed`
+only when `size(lines) > 0`, so its failure path ("The order has no
+lines") is taken when the guard fails; `CapturePayment`, on
+`Payments.Payment`, delivers `PaymentReceived` to the payment's machine,
+which captures it (`Pending` to `Captured`) only when `event.amount ==
+amount`, so "The card is declined" is taken when it does not; and
+`MarkPaid`, on `Order`, delivers `PaymentReceived` to the order's
+machine, which moves it to `Paid` when its guard holds, and otherwise
+the flow cancels the order and ends `failed`. Every failure path can be
+taken, so the example validates with no `flow.failure_unreachable`.
 
 ### Identity, URIs and references
 
@@ -638,9 +745,12 @@ On the command line and over MCP (`rm`, `rename` and the commands below):
 `#` needs no quoting mid-word in a POSIX shell; `:` none at all.
 
 **Removal and renames** follow the general rules: removing a state leaves
-the transitions that name it (`machine.unknown_state`), removing an event
-object leaves the transitions and steps that name it
-(`machine.unknown_event`, `flow.unknown_object`), and `also` lists them.
+the transitions that name it (`machine.unknown_state`) and the instances
+that start in it (`flow.unknown_state`), removing an event or aggregate
+object leaves the transitions, steps, instances and interruptions that
+name it (`machine.unknown_event`, `flow.unknown_object`), and `also`
+lists them. Renaming a state or a machine rewrites the `start` of every
+instance of its object that names it.
 Renaming or removing a field does not rewrite rule or guard expressions
 (CEL text is kept as written): they are reported (`rule.type_error`) and
 listed in `also`, wherever they are: the field's own object, objects that
@@ -693,6 +803,19 @@ fail is `blocked`. None of these change the state; each is an info problem
 `machine.event_blocked`). A simulation takes at most 1000 events and ten
 seconds in all (`model.too_large`, exit 2); the object's payload is
 converted once, and only its status field changes from step to step.
+
+**In a flow** (`--flow FLOW`): the machine starts where that flow starts
+it, unless `--from` says otherwise: in the `start` of the instance
+`--instance NAME` names (it must be an instance of the machine's object;
+a `start` naming another machine of it leaves this one in its initial
+state), or, without `--instance`, in the initial state (the implicit
+instance). `--interrupt WHEN` (it needs `--flow`) then names one of the
+flow's interruptions (by its `when`: exact first, then trimmed, then its
+number): after the events, its event, if any, is delivered as
+compensation by the same rules (output `interruption`: its `when`, its
+event and that step; a machine that cannot take it stays), and the run
+ends interrupted (`interrupted: true`). An interruption without an event
+changes no state. Without `--flow` the output is as before.
 
 ## glossary.yaml
 
@@ -883,15 +1006,17 @@ contexts:
   (with the document's state names read after its renames, so an old state
   name still works), a rule by `id` and a step by `command`. A fragment
   match under another name renames (states rewrite their transitions; a
-  rule takes the new ID). A rule's `tests`, a step's `failures` and a
-  transition's `actions` are values: a present list replaces the whole
-  list (`tests: []` clears it). They are flagged `apply.not_in_document`
+  rule takes the new ID). A rule's `tests`, a step's `failures`, a
+  flow's `instances` and `interruptions` and a transition's `actions` are
+  values: a present list replaces the whole list (`tests: []` clears
+  it); an instance's `start` is read after the document's state renames,
+  like a transition's states. They are flagged `apply.not_in_document`
   when their parent lists that kind (`machines:`, `states:`,
   `transitions:`, `rules:`, `flows:`, `steps:`) or the document is a whole
   model.
 - **Event names.** Each event name the document writes or changes (a new
   transition or one whose event changed, a step's `event:`, a new
-  failure's `event:`) must be one a command can write: an identifier or
+  failure's or interruption's `event:`) must be one a command can write: an identifier or
   `Context.Event`. Anything else is `machine.bad_event` and refuses the
   whole apply (exit 2, nothing written, each at its `document:line`);
   `init --template` and `project duplicate` refuse it the same way. An
@@ -1051,11 +1176,13 @@ problems that are the ones the change introduces).
 | `term` | `add NAME [--definition] [--synonym …] [--forbidden …]`, `list`, `show NAME`, `edit NAME …`, `rename OLD NEW`, `rm NAME` |
 | `req` | `add --title T [--body] [--status] [--acceptance …]`, `list [--status]`, `show ID`, `edit ID …`, `link ID OBJ`, `unlink ID OBJ`, `rm ID` |
 | `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]` |
-| `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD]` |
+| `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD] [--flow FLOW [--instance NAME] [--interrupt WHEN]]` |
 | `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]` |
 | `machine transition` | `add M FROM TO --event E [--command VERB] [--guard CEL] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--command] [--guard] [--action …] [--description]` |
 | `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW` |
-| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--event] [--policy]`, `failure add FLOW/COMMAND --when T [--event] [--compensation]`, `failure rm FLOW/COMMAND WHEN` (its text or number) |
+| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate \| --instance] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--instance] [--event] [--policy]` (setting one of `--aggregate` and `--instance` to a value clears the other), `failure add FLOW/COMMAND --when T [--event] [--compensation]`, `failure rm FLOW/COMMAND WHEN` (its text or number) |
+| `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE]`, `edit FLOW NAME [--aggregate] [--start]` (`--start ''` clears), `rm FLOW NAME` (lists the steps that name it, which become `flow.unknown_instance`) |
+| `flow interruption` | `add FLOW --when T [--event] [--compensation]`, `rm FLOW WHEN` (its text or number) |
 | `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `test R [--payload] [--expect] [--expression]` |
 | `rule case` | `add R [--payload P] --expect pass\|fail [--name]` (no payload: `{}`), `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
 | `object field` (constraints) | `add`/`edit … [--min N] [--max N] [--min-length N] [--max-length N] [--pattern RE] [--format F]` (on edit, `''` clears) |
@@ -1302,9 +1429,9 @@ fragment whatever its line is now. The checks:
 
 | Code | Severity | Kind | Check |
 |---|---|---|---|
-| `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms, requirement IDs, machines of one object, states of one machine, transitions of one machine (`From:Event:To`), rules of one object, flows of one context or steps of one flow share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
+| `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms, requirement IDs, machines of one object, states of one machine, transitions of one machine (`From:Event:To`), rules of one object, flows of one context, steps of one flow or instances of one flow share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
-| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow or step (command) name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes. A warning (not structural) for a rule test case named by a number |
+| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow, step (command) or flow instance name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes. A warning (not structural) for a rule test case named by a number |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
 | `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes |
 | `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
@@ -1346,10 +1473,14 @@ fragment whatever its line is now. The checks:
 | `rule.duplicate_id` | error | semantic | two objects have a rule with one ID (a copied file) |
 | `rule.bad_constraint` | error (warning for an unknown format, or an enum value not of the field's type) | semantic | a field constraint does not suit the field's type, or min > max, or a pattern does not compile |
 | `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before |
-| `flow.unknown_object` | error | semantic | a step's aggregate or event, or a failure's event, is not an object |
-| `flow.wrong_kind` | warning | | a step's aggregate is not an aggregate or entity, or an event not an `event` |
+| `flow.unknown_object` | error | semantic | a step's or an instance's aggregate, a step's event, or a failure's or interruption's event, is not an object |
+| `flow.wrong_kind` | warning | | a step's or instance's aggregate is not an aggregate or entity, or an event not an `event` |
+| `flow.unknown_instance` | error | semantic | a step's `instance:` names no instance of its flow |
+| `flow.unknown_state` | error | semantic | an instance's `start` is not a state of its aggregate's machine (or, with several machines, not `Machine/State`) |
+| `flow.bad_step` | error (warning when it names neither, or names by `aggregate:` an object the flow declares instances of) | semantic | a step names both an `aggregate` and an `instance` |
+| `flow.failure_unreachable` | warning | | a step has failure paths but its delivery can never be blocked ([the definition](#flows)) |
 | `rule.case_space` | warning | | a rule case's name has white space around it (`unicode.IsSpace`): `rule case edit` and `rm` name a case by its name (exact first, then trimmed, then its number) |
-| `flow.failure_space` | warning | | a failure's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` names a failure by that text |
+| `flow.failure_space` | warning | | a failure's or interruption's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` and `flow interruption rm` name one by that text |
 | `apply.not_in_document` | warning | | `apply`: an element the document leaves out (see [apply and export](#apply-and-export)) |
 | `apply.id_in_use` | warning | | `apply`: a document element's fragment is another element's identity; it is matched by name instead |
 

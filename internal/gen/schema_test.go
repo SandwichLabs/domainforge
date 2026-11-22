@@ -93,7 +93,7 @@ func TestSchemas_AreValidJSONSchema(t *testing.T) {
 			meta := metaschema(t)
 			out := generate(t, loadExample(t), tc.ov)
 			c, ids := schemaFiles(t, out)
-			require.Len(t, ids, 11)
+			require.Len(t, ids, 12)
 			for name, id := range ids {
 				_, err := c.Compile(id)
 				assert.NoError(t, err, name)
@@ -104,7 +104,7 @@ func TestSchemas_AreValidJSONSchema(t *testing.T) {
 					assert.NoError(t, meta.Validate(jsonDoc(t, f.Data)), f.Path)
 				case TargetOpenAPI:
 					schemas := object(t, object(t, object(t, yamlDoc(t, f.Data))["components"])["schemas"])
-					assert.Greater(t, len(schemas), 11)
+					assert.Greater(t, len(schemas), 12)
 					for name, s := range schemas {
 						assert.NoError(t, meta.Validate(s), name)
 					}
@@ -332,9 +332,11 @@ func TestFindings(t *testing.T) {
 	}
 	assert.ElementsMatch(t, []string{
 		"gen.rule_extension rule:R-001", "gen.rule_extension rule:R-002",
-		"gen.rule_extension Placed:PaymentReceived:Paid",
+		"gen.rule_extension Draft:OrderPlaced:Placed", "gen.rule_extension Placed:PaymentReceived:Paid",
+		"gen.rule_extension Pending:Ordering.PaymentReceived:Captured",
 		// The tla target (generated though disabled), decimal_scale off.
 		"gen.tla_untranslated rule:R-001", "gen.tla_untranslated Placed:PaymentReceived:Paid",
+		"gen.tla_untranslated Pending:Ordering.PaymentReceived:Captured",
 	}, got)
 }
 
@@ -636,7 +638,7 @@ func TestOpenAPI_PatchModeWarns(t *testing.T) {
 			n++
 		}
 	}
-	assert.Equal(t, 3, n, "the guard of Placed:PaymentReceived:Paid, and the payloads of OrderPlaced and PaymentReceived")
+	assert.Equal(t, 5, n, "the guards of Draft:OrderPlaced:Placed, Placed:PaymentReceived:Paid and Pending:Ordering.PaymentReceived:Captured, and the payloads of OrderPlaced and PaymentReceived")
 }
 
 // Output paths are compared with the model's files ignoring case.

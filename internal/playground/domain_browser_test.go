@@ -38,7 +38,7 @@ func TestBrowser_DomainJourney(t *testing.T) {
 	one.do(chromedp.Focus(chromedp.ID("l-contexts")))
 	one.keys("j")
 	assert.Equal(t, "Payments", one.state().Ref)
-	assert.Equal(t, []string{"Payment"}, one.rows("objects"), "the objects are the context's")
+	assert.Equal(t, []string{"PaymentDeclined", "Payment"}, one.rows("objects"), "the objects are the context's")
 	one.keys("k", "2")
 	assert.Equal(t, "Ordering.Customer", one.state().Ref)
 	// A click selects; the main pane shows the object with its tabs.

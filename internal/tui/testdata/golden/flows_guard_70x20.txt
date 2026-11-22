@@ -10,7 +10,7 @@
 │  a CEL condition over the fields, self and event (the PaymentRecei…│
 │────────────────────────────────────────────────────────────────────│
 │ ━━━━━━━┓                     ╭─────────────╮                       │
-│  Draft ┃─OrderPlaced────────▶│ Placed      ┣━λ PaymentReceived━━━━━│
+│  Draft ┃─λ OrderPlaced──────▶│ Placed      ┣━λ PaymentReceived━━━━━│
 │        ┃─OrderCancelled───┐  │             ├─OrderCancelled──────┐ │
 │ ━━━━━━━┛                  │  ╰─────────────╯                     │ │
 │                           │                                      │ │

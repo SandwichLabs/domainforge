@@ -88,6 +88,8 @@ df object field add Payments.Payment orderId "ref Ordering.Order" --required
 df object field add Payments.Payment amount Ordering.Money --required
 df object field add Payments.Payment method string --enum card,bank_transfer
 df schema unmap Payments.Payment.method --custom
+df object field add Payments.Payment status string --enum pending,captured,declined --required
+df schema unmap Payments.Payment.status --custom
 # Phase 4: the order's lifecycle, its rules and the place-an-order flow.
 df object field edit Ordering.Order.status --enum draft,placed,paid,shipped,delivered,cancelled,refunded
 df object field edit Ordering.OrderLine.quantity --min 1 --max 99
@@ -99,7 +101,7 @@ df machine state add Ordering.Order#lifecycle Shipped
 df machine state add Ordering.Order#lifecycle Delivered --terminal
 df machine state add Ordering.Order#lifecycle Cancelled --terminal
 df machine state add Ordering.Order#lifecycle Refunded --terminal
-df machine transition add Ordering.Order#lifecycle Draft Placed --event OrderPlaced --command place --action "Request payment"
+df machine transition add Ordering.Order#lifecycle Draft Placed --event OrderPlaced --command place --action "Request payment" --guard "size(lines) > 0"
 df machine transition add Ordering.Order#lifecycle Placed Paid --event PaymentReceived --command pay --guard "event.amount == total"
 df object field add Ordering.PaymentReceived orderId "ref Order" --required
 df object field add Ordering.PaymentReceived amount Money --required
@@ -108,6 +110,12 @@ df machine transition add Ordering.Order#lifecycle Shipped Delivered --event Ord
 df machine transition add Ordering.Order#lifecycle Draft Cancelled --event OrderCancelled --command cancel
 df machine transition add Ordering.Order#lifecycle Placed Cancelled --event OrderCancelled --command cancel
 df machine transition add Ordering.Order#lifecycle Paid Refunded --event OrderRefunded --command refund --action "Refund the payment"
+df machine add Payments.Payment#lifecycle --field status --description "A payment from request to capture."
+df machine state add Payments.Payment#lifecycle Pending --initial --description "Requested; not yet captured."
+df machine state add Payments.Payment#lifecycle Captured --terminal
+df machine state add Payments.Payment#lifecycle Declined --terminal
+df machine transition add Payments.Payment#lifecycle Pending Captured --event Ordering.PaymentReceived --command capture --guard "event.amount == amount"
+df machine transition add Payments.Payment#lifecycle Pending Declined --event PaymentDeclined --command decline
 df rule add Ordering.Order --expression "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()" --message "The order total equals the sum of its lines." --requirement REQ-001
 df rule case add R-001 --name "lines add up" --expect pass --payload '{"total": {"amount": 25.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.0, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 5.0, "currency": "EUR"}}]}'
 df rule case add R-001 --name "total too low" --expect fail --payload '{"total": {"amount": 20.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.5, "currency": "EUR"}}]}'

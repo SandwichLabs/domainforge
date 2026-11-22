@@ -114,6 +114,8 @@ func cloneFlow(f *Flow) *Flow {
 	ff := *f
 	ff.Refs = maps.Clone(f.Refs)
 	ff.Requirements = slices.Clone(f.Requirements)
+	ff.Instances = cloneValues(f.Instances)
+	ff.Interruptions = cloneValues(f.Interruptions)
 	ff.Steps = make([]*Step, len(f.Steps))
 	for i, s := range f.Steps {
 		ss := *s
@@ -125,6 +127,20 @@ func cloneFlow(f *Flow) *Flow {
 		ff.Steps[i] = &ss
 	}
 	return &ff
+}
+
+// cloneValues copies a list of flat values (no pointers inside); nil
+// stays nil.
+func cloneValues[T any](xs []*T) []*T {
+	if xs == nil {
+		return nil
+	}
+	out := make([]*T, len(xs))
+	for i, x := range xs {
+		y := *x
+		out[i] = &y
+	}
+	return out
 }
 
 // adopt copies what a write settled (identities, URIs, refs, positions) from

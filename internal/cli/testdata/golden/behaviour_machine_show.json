@@ -70,7 +70,7 @@
         "to": "Placed",
         "event": "OrderPlaced",
         "command": "place",
-        "guard": "",
+        "guard": "size(lines) > 0",
         "actions": [
           "Request payment"
         ],

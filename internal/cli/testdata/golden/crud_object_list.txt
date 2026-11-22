@@ -9,4 +9,5 @@ Ordering.OrderRefunded    event         0
 Ordering.OrderShipped     event         0       
 Ordering.Order            aggregate     6       schema:Order
 Ordering.PaymentReceived  event         2       
-Payments.Payment          aggregate     4       schema:PayAction
+Payments.PaymentDeclined  event         0       
+Payments.Payment          aggregate     5       schema:PayAction

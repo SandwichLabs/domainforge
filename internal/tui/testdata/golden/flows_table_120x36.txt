@@ -1,24 +1,24 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Machines ──────────────────── 1/1 ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions        │
-╰────────────────────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source                            │
-╭─ [2] States · Order ────────────── 2/7 ╮│────────────────────────────────────────────────────────────────────────────│
-│  ▸ Draft                       initial ││ State        OrderPlaced  PaymentReceived  OrderShipped  OrderDelivered  Or│
-│▸   Placed                              ││ ───────────────────────────────────────────────────────────────────────────│
-│    Paid                                ││ ▸ Draft      → Placed                                                    → │
-│    Shipped                             ││ ▸ Placed                  λ→ Paid                                        → │
-│  ◉ Delivered                  terminal ││   Paid                                     → Shipped                       │
-│  ◉ Cancelled                  terminal ││   Shipped                                                → Delivered       │
-│  ◉ Refunded                   terminal ││ ◉ Delivered                                                                │
-│                                        ││ ◉ Cancelled                                                                │
+│  ◆ Payments.Payment         status · 3 ││  Diagram   Table   Simulate   Analysis   Source                            │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] States · Order ────────────── 2/7 ╮│ State        OrderPlaced  PaymentReceived  OrderShipped  OrderDelivered  Or│
+│  ▸ Draft                       initial ││ ───────────────────────────────────────────────────────────────────────────│
+│▸   Placed                              ││ ▸ Draft      λ→ Placed                                                   → │
+│    Paid                                ││ ▸ Placed                  λ→ Paid                                        → │
+│    Shipped                             ││   Paid                                     → Shipped                       │
+│  ◉ Delivered                  terminal ││   Shipped                                                → Delivered       │
+│  ◉ Cancelled                  terminal ││ ◉ Delivered                                                                │
+│  ◉ Refunded                   terminal ││ ◉ Cancelled                                                                │
 │                                        ││ ◉ Refunded                                                                 │
 │                                        ││                                                                            │
 │                                        ││ blank: not allowed (no transition takes the event there) · → To: fires ·   │
 │                                        ││ λ→ To: fires when its guard holds · ←→ scroll                              │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [3] Transitions · Order ───────── 2/7 ╮│                                                                            │
-│    Draft → Placed ↯ OrderPl…  1 action ││                                                                            │
+│    Draft → Placed ↯ OrderP… λ 1 action ││                                                                            │
 │▸   Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
 │    Paid → Shipped ↯ OrderShipped       ││                                                                            │
 │    Shipped → Delivered ↯ OrderDelive…  ││                                                                            │

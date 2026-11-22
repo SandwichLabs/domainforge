@@ -47,10 +47,17 @@
       },
       {
         "op": "move",
+        "path": "contexts/billing/objects/payment-declined.yaml",
+        "from": "contexts/payments/objects/payment-declined.yaml",
+        "added": 1,
+        "removed": 1
+      },
+      {
+        "op": "move",
         "path": "contexts/billing/objects/payment.yaml",
         "from": "contexts/payments/objects/payment.yaml",
-        "added": 5,
-        "removed": 5
+        "added": 13,
+        "removed": 13
       },
       {
         "op": "update",

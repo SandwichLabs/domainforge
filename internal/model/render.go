@@ -546,6 +546,17 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 	putStr(root, "name", f.Name)
 	putStr(root, "description", f.Description)
 	putStrs(root, "requirements", f.Requirements, true)
+	if len(f.Instances) > 0 {
+		ins := seqNode(false)
+		for _, in := range f.Instances {
+			n := mapNode()
+			putStr(n, "name", in.Name)
+			putStr(n, "aggregate", in.Aggregate)
+			putStr(n, "start", in.Start)
+			ins.Content = append(ins.Content, n)
+		}
+		put(root, "instances", ins)
+	}
 	stepURIs := &orderedMap{}
 	if len(f.Steps) > 0 {
 		steps := seqNode(false)
@@ -554,6 +565,7 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 			putStr(sn, "command", s.Command)
 			putStr(sn, "actor", s.Actor)
 			putStr(sn, "aggregate", s.Aggregate)
+			putStr(sn, "instance", s.Instance)
 			putStr(sn, "event", s.Event)
 			putStr(sn, "policy", s.Policy)
 			if len(s.Failures) > 0 {
@@ -573,6 +585,17 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 			stepURIs.set(s.Command, s.URI)
 		}
 		put(root, "steps", steps)
+	}
+	if len(f.Interruptions) > 0 {
+		ints := seqNode(false)
+		for _, it := range f.Interruptions {
+			n := mapNode()
+			putStr(n, "when", it.When)
+			putStr(n, "event", it.Event)
+			putStr(n, "compensation", it.Compensation)
+			ints.Content = append(ints.Content, n)
+		}
+		put(root, "interruptions", ints)
 	}
 	refs := &orderedMap{}
 	for _, n := range flowNames(f) {

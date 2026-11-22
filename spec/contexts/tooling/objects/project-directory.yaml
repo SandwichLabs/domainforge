@@ -49,7 +49,6 @@ machines:
         to: Importing
         event: MarkerWritten
         command: import
-        guard: event.tabOpen
       - from: Claimed
         to: Incomplete
         event: TabClosed
@@ -57,7 +56,7 @@ machines:
         to: Complete
         event: ImportCommitted
         command: commit
-        guard: event.tabOpen
+        guard: event.written
         description: Removing the marker is the commit point.
       - from: Importing
         to: Removed
@@ -71,23 +70,20 @@ machines:
         to: Removing
         event: RemovalStarted
         command: remove
-        guard: event.tabOpen && event.lockHeld
+        guard: event.lockHeld
       - from: Complete
         to: RenamedAway
         event: OldDirectoryMarked
         command: rename
-        guard: event.tabOpen
       - from: Removing
         to: Removed
         event: DirectoryRemoved
-        guard: event.tabOpen
       - from: Removing
         to: Incomplete
         event: TabClosed
       - from: RenamedAway
         to: Removed
         event: DirectoryRemoved
-        guard: event.tabOpen
       - from: RenamedAway
         to: Incomplete
         event: TabClosed
@@ -95,13 +91,11 @@ machines:
         to: Removed
         event: DirectoryRemoved
         command: list
-        guard: event.tabOpen
         description: The next list that can take its lock removes a marked directory; d deletes any.
       - from: Claimed
         to: Complete
         event: InitWritten
         command: init
-        guard: event.tabOpen
         description: 'A plain create: the init run writes domainforge.yaml under the lock create took.'
       - from: Removed
         to: None

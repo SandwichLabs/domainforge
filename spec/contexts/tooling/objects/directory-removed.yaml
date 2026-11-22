@@ -1,12 +1,5 @@
 name: DirectoryRemoved
 kind: event
 description: 'A marked directory''s recursive remove finished: the directory is gone.'
-fields:
-  - name: tabOpen
-    type: boolean
-    required: true
-    description: 'the tab was still open: false is a tab that closed first'
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
-  fields:
-    tabOpen: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved/tabOpen#01M816ZS001ADKCZ09QV4AMJM5

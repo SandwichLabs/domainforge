@@ -115,7 +115,9 @@ func TestRules_KindsAndEnforcement(t *testing.T) {
 		"Ordering.OrderLine.quantity": {model.RuleKindField, model.EnforceNative},
 		"R-001":                       {model.RuleKindInvariant, model.EnforceExtension},
 		"R-002":                       {model.RuleKindInvariant, model.EnforceExtension},
-		"Ordering.Order#lifecycle/Placed:PaymentReceived:Paid": {model.RuleKindGuard, model.EnforceExtension},
+		"Ordering.Order#lifecycle/Draft:OrderPlaced:Placed":                    {model.RuleKindGuard, model.EnforceExtension},
+		"Ordering.Order#lifecycle/Placed:PaymentReceived:Paid":                 {model.RuleKindGuard, model.EnforceExtension},
+		"Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured": {model.RuleKindGuard, model.EnforceExtension},
 		"R-010": {model.RuleKindCrossField, model.EnforceExtension},
 		"R-011": {model.RuleKindField, model.EnforceExtension},
 		"R-012": {model.RuleKindCrossField, model.EnforceDocs},
@@ -166,7 +168,9 @@ func TestSimulate(t *testing.T) {
 	}
 	run := func(in model.SimInput) model.SimOutput {
 		t.Helper()
-		in.Object = map[string]any{"total": eur(25)}
+		if in.Object == nil {
+			in.Object = map[string]any{"total": eur(25), "lines": []any{map[string]any{"quantity": int64(1), "price": eur(25)}}}
+		}
 		out, err := model.Simulate(context.Background(), p, sc, c, order, m, in)
 		require.NoError(t, err)
 		return out
@@ -187,6 +191,12 @@ func TestSimulate(t *testing.T) {
 	assert.Equal(t, model.SimBlocked, out.Steps[1].Outcome)
 	assert.Equal(t, model.ResultFail, out.Steps[1].Candidates[0].Result)
 	assert.Equal(t, "Placed", out.Final)
+
+	// An order with no lines is not placed: PlaceOrder's failure path.
+	out = run(model.SimInput{Object: map[string]any{"total": eur(0), "lines": []any{}}, Events: []model.SimEvent{{Name: "OrderPlaced"}}})
+	assert.Equal(t, model.SimBlocked, out.Steps[0].Outcome)
+	assert.Equal(t, model.ResultFail, out.Steps[0].Candidates[0].Result)
+	assert.Equal(t, "Draft", out.Final)
 
 	// An event with no transition from the state is rejected.
 	out = run(model.SimInput{Events: []model.SimEvent{{Name: "OrderShipped"}}})
@@ -236,7 +246,9 @@ func TestFieldExprType(t *testing.T) {
 func TestSpec_ValidatesCleanWithCEL(t *testing.T) {
 	p, err := model.Load(os.DirFS("../../spec"))
 	require.NoError(t, err)
-	assert.Equal(t, []string{model.CodeSchemaUnchecked}, codes(validate(p)))
+	// GenerateOutputs' and ApplyDocument's failures are prose no guard can
+	// take (REQ-039).
+	assert.Equal(t, []string{model.CodeFlowFailureUnreach, model.CodeFlowFailureUnreach, model.CodeSchemaUnchecked}, codes(validate(p)))
 }
 
 // The review's scenarios: a rule that multiplies a stored 50 KB value with

@@ -41,6 +41,7 @@ type StepView struct {
 	Command   string        `json:"command" jsonschema:"the command, which names the step"`
 	Actor     string        `json:"actor" jsonschema:"who or what sends it"`
 	Aggregate string        `json:"aggregate" jsonschema:"the object that handles it"`
+	Instance  string        `json:"instance" jsonschema:"or the flow's instance that does"`
 	Event     string        `json:"event" jsonschema:"the event that results"`
 	Policy    string        `json:"policy" jsonschema:"what happens next"`
 	Failures  []FailureView `json:"failures" jsonschema:"what can go wrong, and the compensation"`
@@ -49,12 +50,14 @@ type StepView struct {
 
 // FlowShowOut describes a flow.
 type FlowShowOut struct {
-	Flow         string     `json:"flow" jsonschema:"the flow: Ordering.PlaceOrder"`
-	Description  string     `json:"description" jsonschema:"what it is for"`
-	Requirements []string   `json:"requirements" jsonschema:"requirements it links"`
-	Steps        []StepView `json:"steps" jsonschema:"its steps, in order"`
-	URI          string     `json:"uri" jsonschema:"its meta URI"`
-	File         string     `json:"file" jsonschema:"its file"`
+	Flow          string             `json:"flow" jsonschema:"the flow: Ordering.PlaceOrder"`
+	Description   string             `json:"description" jsonschema:"what it is for"`
+	Requirements  []string           `json:"requirements" jsonschema:"requirements it links"`
+	Instances     []InstanceView     `json:"instances" jsonschema:"the instances it declares"`
+	Steps         []StepView         `json:"steps" jsonschema:"its steps, in order"`
+	Interruptions []InterruptionView `json:"interruptions" jsonschema:"what may cut it short at any step"`
+	URI           string             `json:"uri" jsonschema:"its meta URI"`
+	File          string             `json:"file" jsonschema:"its file"`
 }
 
 // FlowAddIn adds a flow.
@@ -170,9 +173,15 @@ func FlowShow() Op[FlowShowIn, FlowShowOut] {
 			}
 			f := el.flow
 			out := FlowShowOut{Flow: el.name(), Description: f.Description, Requirements: nonNilStrings(f.Requirements),
-				Steps: []StepView{}, URI: model.FlowURI(p, el.ctx, f), File: model.FlowFile(el.ctx, f)}
+				Instances: []InstanceView{}, Steps: []StepView{}, Interruptions: []InterruptionView{}, URI: model.FlowURI(p, el.ctx, f), File: model.FlowFile(el.ctx, f)}
+			for _, in := range f.Instances {
+				out.Instances = append(out.Instances, InstanceView{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start})
+			}
+			for _, it := range f.Interruptions {
+				out.Interruptions = append(out.Interruptions, InterruptionView{When: it.When, Event: it.Event, Compensation: it.Compensation})
+			}
 			for _, s := range f.Steps {
-				sv := StepView{Command: s.Command, Actor: s.Actor, Aggregate: s.Aggregate, Event: s.Event, Policy: s.Policy,
+				sv := StepView{Command: s.Command, Actor: s.Actor, Aggregate: s.Aggregate, Instance: s.Instance, Event: s.Event, Policy: s.Policy,
 					Failures: []FailureView{}, URI: model.StepURI(p, el.ctx, f, s)}
 				for _, fl := range s.Failures {
 					sv.Failures = append(sv.Failures, FailureView{When: fl.When, Event: fl.Event, Compensation: fl.Compensation})
@@ -192,6 +201,7 @@ type FlowStepAddIn struct {
 	Command     string `json:"command" arg:"command" jsonschema:"the command, an identifier that names the step: PlaceOrder"`
 	Actor       string `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command: Customer"`
 	Aggregate   string `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it: an aggregate of the flow's context, or Context.Name"`
+	Instance    string `json:"instance,omitempty" flag:"instance" jsonschema:"or the flow's instance that handles it (flow instance add), instead of aggregate"`
 	Event       string `json:"event,omitempty" flag:"event" jsonschema:"the event that results: an event object, or Context.Name"`
 	Policy      string `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next, as prose: when an order is placed, request payment"`
 	IfNotExists bool   `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has a step with this command"`
@@ -204,6 +214,9 @@ func FlowStepAdd() Op[FlowStepAddIn, EditOut] {
 		Meta: Meta{Name: "flow.step.add", Path: []string{"flow", "step", "add"}, Summary: "Add a step to a flow: actor, command, aggregate, resulting event and policy"},
 		Run: func(ctx context.Context, d Deps, in FlowStepAddIn) (Result[EditOut], error) {
 			cmd := strings.TrimSpace(in.Command)
+			if strings.TrimSpace(in.Aggregate) != "" && strings.TrimSpace(in.Instance) != "" {
+				return Result[EditOut]{}, usage(model.CodeFlowBadStep, "a step names its aggregate or its instance, not both", "")
+			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				var err error
@@ -222,7 +235,7 @@ func FlowStepAdd() Op[FlowStepAddIn, EditOut] {
 					return err
 				}
 				el.step = &model.Step{Command: cmd, Actor: strings.TrimSpace(in.Actor), Aggregate: strings.TrimSpace(in.Aggregate),
-					Event: ev, Policy: strings.TrimSpace(in.Policy)}
+					Instance: strings.TrimSpace(in.Instance), Event: ev, Policy: strings.TrimSpace(in.Policy)}
 				el.flow.Steps = append(el.flow.Steps, el.step)
 				return nil
 			})
@@ -289,7 +302,8 @@ func FlowFailureAdd() Op[FlowFailureAddIn, EditOut] {
 type FlowStepEditIn struct {
 	Step      string  `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/PlaceOrder"`
 	Actor     *string `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command; empty clears"`
-	Aggregate *string `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it; empty clears"`
+	Aggregate *string `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it (clears instance); empty clears"`
+	Instance  *string `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance that handles it (clears aggregate); empty clears"`
 	Event     *string `json:"event,omitempty" flag:"event" jsonschema:"the event that results; empty clears"`
 	Policy    *string `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next; empty clears"`
 	DryRun    bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
@@ -298,10 +312,13 @@ type FlowStepEditIn struct {
 // FlowStepEdit changes a step's actor, aggregate, event or policy.
 func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
 	return Op[FlowStepEditIn, EditOut]{
-		Meta: Meta{Name: "flow.step.edit", Path: []string{"flow", "step", "edit"}, Summary: "Change a flow step's actor, aggregate, event or policy"},
+		Meta: Meta{Name: "flow.step.edit", Path: []string{"flow", "step", "edit"}, Summary: "Change a flow step's actor, aggregate or instance, event or policy"},
 		Run: func(ctx context.Context, d Deps, in FlowStepEditIn) (Result[EditOut], error) {
-			if in.Actor == nil && in.Aggregate == nil && in.Event == nil && in.Policy == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of actor, aggregate, event, policy", "")
+			if in.Actor == nil && in.Aggregate == nil && in.Instance == nil && in.Event == nil && in.Policy == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of actor, aggregate, instance, event, policy", "")
+			}
+			if in.Aggregate != nil && in.Instance != nil && strings.TrimSpace(*in.Aggregate) != "" && strings.TrimSpace(*in.Instance) != "" {
+				return Result[EditOut]{}, usage(model.CodeFlowBadStep, "a step names its aggregate or its instance, not both", "")
 			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -311,6 +328,14 @@ func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
 				}
 				setPtr(&el.step.Actor, in.Actor)
 				setPtr(&el.step.Aggregate, in.Aggregate)
+				setPtr(&el.step.Instance, in.Instance)
+				// Naming one clears the other, so no command writes both.
+				if in.Aggregate != nil && el.step.Aggregate != "" {
+					el.step.Instance = ""
+				}
+				if in.Instance != nil && el.step.Instance != "" {
+					el.step.Aggregate = ""
+				}
 				if in.Event != nil {
 					ev, err := flowEvent(p, el, *in.Event)
 					if err != nil {

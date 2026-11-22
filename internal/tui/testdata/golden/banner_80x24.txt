@@ -3,7 +3,7 @@
  ⚠ Changed on disk · ctrl+l reloads (drops the form) · or keep editing          
 ╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
 │▸ Ordering             10 ││ New term                                         │
-│  Payments              1 ││                                                  │
+│  Payments              2 ││                                                  │
 ╰──────────────────────────╯│ Term                                             │
 ╭─ [2] Objects · Or…─ 1/10 ╮│ Definition                                       │
 │▸ ◆ Customer        ⇄  AR ││                                                  │

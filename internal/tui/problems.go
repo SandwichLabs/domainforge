@@ -116,7 +116,7 @@ func (m *Model) problemRowsOf(items []problemItem, cursor, iw int, sections bool
 		if i == cursor {
 			mark = st.on(st.accent, cur).Render(g.cursor) + st.on(st.text, cur).Render(" ")
 		}
-		left := mark + st.on(s, cur).Render(fit(gl+" "+oneLine(p.Code), codeW, g.ellipsis)) +
+		left := mark + st.on(s, cur).Render(fit(gl+" "+oneLine(p.Code), codeW-1, g.ellipsis)+" ") +
 			st.on(st.muted, cur).Render(fit(truncPath(oneLine(loc), locW-1, g.ellipsis), locW, "")) +
 			st.on(st.text, cur).Render(oneLine(p.Message))
 		rows = append(rows, problemRow{text: m.row(left, "", iw, cur), item: i})

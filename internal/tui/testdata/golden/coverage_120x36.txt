@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                           10 ││ REQ-001 Place an order  ~ accepted                                         │
-│  Payments                            1 ││  Body   Links   Coverage                                                   │
+│  Payments                            2 ││  Body   Links   Coverage                                                   │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] Objects · Ordering ───────── 1/10 ╮│ Objects  1                                                                 │
 │▸ ◆ Customer                      ⇄  AR ││   Ordering.Order                                                           │

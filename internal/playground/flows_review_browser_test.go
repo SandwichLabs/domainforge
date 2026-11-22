@@ -157,10 +157,12 @@ func TestBrowser_FlowsSimulationTooLong(t *testing.T) {
 	one.setText("payload", big)
 	one.submitted()
 	one.fsettled()
-	require.Equal(t, []string{"fired"}, one.fw().Sim.Outcomes)
+	// Draft:OrderPlaced:Placed's guard reads lines, which no object
+	// payload sets: blocked, still in Draft.
+	require.Equal(t, []string{"blocked"}, one.fw().Sim.Outcomes)
 	reads := eval[int](one, `document.querySelectorAll("#output .entry.read").length`)
 	one.keys("n")
-	one.dialog("Next event in Placed")
+	one.dialog("Next event in Draft")
 	one.pickIn("event", "OrderCanc", "OrderCancelled")
 	one.setText("payload", big)
 	one.submitted()

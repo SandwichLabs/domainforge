@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 2  ✖ 3 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ ◆ Ordering.Order           status · 7 ││ Refund  flow of Ordering · 4 steps                                         │
+│  ◆ Payments.Payment         status · 3 ││ Two orders, the old one cancelled, the new one placed.                     │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] States · Order ────────────── 1/7 ╮│ Instances                                                                  │
+│▸ ▸ Draft                       initial ││   ◇ old: Order (starts Placed)                                             │
+│    Placed                              ││   ◇ new: Order (starts initial)                                            │
+│    Paid                                ││   ◇ lost: ✖ Missing (starts Nowhere)                                       │
+│    Shipped                             ││     Actor     Command    Aggregate  Event           Policy                 │
+│  ◉ Delivered                  terminal ││ ▸   Support   CancelOld  ◇ old      ↯ OrderCancell…                        │
+│  ◉ Cancelled                  terminal ││     Customer  PlaceNew   ◇ new      ↯ OrderPlaced                          │
+│  ◉ Refunded                   terminal ││               └ The new order has no lines  → Keep it in Draft             │
+╰────────────────────────────────────────╯│     —         Ghost      ✖ ◇ ghost  —                                      │
+╭─ [3] Transitions · Order ───────── 1/7 ╮│     —         Plain      ⚠ Order    —                                      │
+│▸   Draft → Placed ↯ OrderP… λ 1 action ││    + add a step (n)                                                        │
+│    Placed → Paid ↯ PaymentReceived   λ ││   ⌁ interruption: The tab closes  raises ↯ OrderCancelled  → What is left… │
+│    Paid → Shipped ↯ OrderShipped       ││   ⌁ interruption: ⚠  The card expires                                      │
+│    Shipped → Delivered ↯ OrderDelive…  ││   ⌁ interruption: The shop closes  raises ✖ ↯ Nope                         │
+│    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
+│    Placed → Cancelled ↯ OrderCancell…  ││ n add step · e edit · F add failure · r rename · d delete · y copy         │
+│    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Flows · Ordering ──────────── 2/2 ╮│                                                                            │
+│  PlaceOrder                    3 steps ││                                                                            │
+│▸ Refund                      4 steps ✖ ││                                                                            │
+│                                        ││────────────────────────────────────────────────────────────────────────────│
+│                                        ││ ✖ flow Refund: the instance lost's a…   domainforge object add Ordering.Mi…│
+│                                        ││ ✖ flow Refund: interruption 3's even…   domainforge object add Ordering.No…│
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add step  e edit  F add failure  d delete  r rename  y copy ref  : palette                          ? help 

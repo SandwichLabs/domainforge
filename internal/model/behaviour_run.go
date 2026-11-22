@@ -235,6 +235,22 @@ type SimInput struct {
 	From   string
 	Object map[string]any
 	Events []SimEvent
+	// Interrupt, when set, is a flow's interruption, delivered after the
+	// events as compensation (Event.Name empty: it delivers nothing).
+	Interrupt *SimInterrupt
+}
+
+// SimInterrupt is an interruption to deliver after a simulation's events.
+type SimInterrupt struct {
+	When  string
+	Event SimEvent
+}
+
+// SimInterruption is what an interruption did at the end of a simulation.
+type SimInterruption struct {
+	When  string   `json:"when" jsonschema:"the interruption: what happened"`
+	Event string   `json:"event" jsonschema:"the event it delivered as compensation; empty when it has none"`
+	Step  *SimStep `json:"step,omitempty" jsonschema:"what its event did to the machine (one that cannot take it stays); absent when it has no event"`
 }
 
 // Simulation outcomes of one event.
@@ -279,6 +295,10 @@ type SimOutput struct {
 	Final     string    `json:"final" jsonschema:"the state it ended in"`
 	Terminal  bool      `json:"terminal" jsonschema:"the final state is terminal"`
 	Completed bool      `json:"completed" jsonschema:"every event fired a transition"`
+	// Interruption and Interrupted are set only by a run with an
+	// interruption (machine simulate --flow --interrupt).
+	Interruption *SimInterruption `json:"interruption,omitempty" jsonschema:"the flow's interruption delivered after the events, when one was asked for"`
+	Interrupted  bool             `json:"interrupted,omitempty" jsonschema:"the run ended interrupted"`
 }
 
 // Simulate steps m through the events: from the start state, each event
@@ -329,11 +349,25 @@ func Simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object,
 		state = step.To
 		out.Steps = append(out.Steps, step)
 	}
+	out.Completed = !slices.ContainsFunc(out.Steps, func(s SimStep) bool { return s.Outcome != SimFired })
+	if it := in.Interrupt; it != nil {
+		out.Interruption, out.Interrupted = &SimInterruption{When: it.When, Event: it.Event.Name}, true
+		if it.Event.Name != "" {
+			if err := CheckPayload(it.Event.Payload, "the payload of the interruption's event"); err != nil {
+				return out, &LimitError{err.Error()}
+			}
+			if m.Field != "" {
+				obj[m.Field] = StateValue(o, m, state)
+			}
+			step := sim.step(state, it.Event, obj)
+			state = step.To
+			out.Interruption.Step = &step
+		}
+	}
 	out.Final = state
 	if s := StateNamed(m, state); s != nil {
 		out.Terminal = s.Terminal
 	}
-	out.Completed = !slices.ContainsFunc(out.Steps, func(s SimStep) bool { return s.Outcome != SimFired })
 	return out, nil
 }
 

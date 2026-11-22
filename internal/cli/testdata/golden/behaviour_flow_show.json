@@ -7,11 +7,13 @@
       "REQ-001",
       "REQ-002"
     ],
+    "instances": [],
     "steps": [
       {
         "command": "PlaceOrder",
         "actor": "Customer",
         "aggregate": "Order",
+        "instance": "",
         "event": "OrderPlaced",
         "policy": "When an order is placed, request payment for its total.",
         "failures": [
@@ -27,6 +29,7 @@
         "command": "CapturePayment",
         "actor": "Payments",
         "aggregate": "Payments.Payment",
+        "instance": "",
         "event": "PaymentReceived",
         "policy": "When the payment is received, the order is paid.",
         "failures": [
@@ -42,6 +45,7 @@
         "command": "MarkPaid",
         "actor": "Ordering",
         "aggregate": "Order",
+        "instance": "",
         "event": "PaymentReceived",
         "policy": "When the amount received is the order's total, the order is paid.",
         "failures": [
@@ -54,6 +58,7 @@
         "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y"
       }
     ],
+    "interruptions": [],
     "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
     "file": "contexts/ordering/flows/place-order.yaml"
   },

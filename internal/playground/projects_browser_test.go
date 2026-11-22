@@ -74,7 +74,7 @@ func TestBrowser_ProjectsJourney(t *testing.T) {
 	b.pick("shop")
 	body := b.pBody()
 	assert.Contains(t, body, "Contexts2")
-	assert.Contains(t, body, "Objects11")
+	assert.Contains(t, body, "Objects12")
 	assert.Contains(t, body, "openapi on")
 	// Of another project: its directory only.
 	b.pick("blank")

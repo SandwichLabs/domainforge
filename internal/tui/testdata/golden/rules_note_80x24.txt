@@ -1,20 +1,20 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 2 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Rule sets ───── 1/5 ╮╭──────────────────────────────────────────────────╮
-│▸ Ordering            5 ✖ ││ ~ R-002  rule of Ordering.Order · warning  ✖ 1   │
+╭─ [1] Rule sets ───── 1/6 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering            6 ✖ ││ ~ R-002  rule of Ordering.Order · warning  ✖ 1   │
 │    ○ Money           1 ✖ ││ ~ extension: only x-domainforge aware generators…│
 │    ● OrderLine         1 ││  Editor   Tests   Output   Links                 │
-│    ◆ Order           3 ✖ ││──────────────────────────────────────────────────│
-│  Payments              0 ││ Expression                                       │
-╰──────────────────────────╯│   lines.all(l, l.price.currency ==               │
-╭─ [2] Rules · Order…─ 4/5 ╮│   total.currency)                                │
-│  ~ R-003 Money … error ✖ ││   ✓ type-checks                                  │
-│  ✓ OrderLine.qua…  error ││                                                  │
-│  ~ R-001 Order to… error ││ Message    Every line is priced in the order's … │
-│▸ ~ R-002 line… warning ✖ ││ Severity   warning                               │
-│  ~ Placed:Paymen…  error ││ Satisfies  (none: L links one)                   │
-│                          ││ Cases      2 cases                               │
-│                          ││                                                  │
+│    ◆ Order           4 ✖ ││──────────────────────────────────────────────────│
+│  Payments              1 ││ Expression                                       │
+│    ◆ Payment           1 ││   lines.all(l, l.price.currency ==               │
+╰──────────────────────────╯│   total.currency)                                │
+╭─ [2] Rules · Order…─ 4/6 ╮│   ✓ type-checks                                  │
+│  ~ R-003 Money … error ✖ ││                                                  │
+│  ✓ OrderLine.qua…  error ││ Message    Every line is priced in the order's … │
+│  ~ R-001 Order to… error ││ Severity   warning                               │
+│▸ ~ R-002 line… warning ✖ ││ Satisfies  (none: L links one)                   │
+│  ~ Draft:OrderPl…  error ││ Cases      2 cases                               │
+│  ~ Placed:Paymen…  error ││                                                  │
 │                          ││ e edits (the expression is checked as you type; …│
 ╰──────────────────────────╯│                                                  │
 ╭─ [3] Problems ────── 1/2 ╮│                                                  │

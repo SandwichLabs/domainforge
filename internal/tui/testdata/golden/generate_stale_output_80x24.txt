@@ -5,8 +5,8 @@
 │ [x] JSON Sch… up to date ││  Diff   Preview   Trace   Lint   Settings        │
 │ [ ] TLA+ · gen/tla never ││──────────────────────────────────────────────────│
 ╰──────────────────────────╯│ Stale: openapi wrote this file, but writes       │
-╭─ [2] Outputs · dr…─ 2/14 ╮│ elsewhere now (its output moved). A run leaves   │
-│ + api/openapi.yaml +1150 ││ it alone: remove it by hand when nothing needs   │
+╭─ [2] Outputs · dr…─ 2/15 ╮│ elsewhere now (its output moved). A run leaves   │
+│ + api/openapi.yaml +1292 ││ it alone: remove it by hand when nothing needs   │
 │ ! gen/openapi.yaml stale ││ it.                                              │
 │ = gen/schemas/Customer.… ││                                                  │
 │ = gen/schemas/Money.json ││                                                  │

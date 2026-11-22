@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
-│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
+│  Payments                            2 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] Objects · Ordering ───────── 9/10 ╮│ lifecycle  field status  · An order from checkout to delivery.             │
 │  ◆ Customer                      ⇄  AR ││ States                                                                     │
@@ -15,7 +15,7 @@
 │  ↯ OrderShipped                     EV ││   ◉ Refunded  terminal                                                     │
 │▸ ◆ Order                         ⇄  AR ││   + add a state (n)                                                        │
 │  ↯ PaymentReceived                  EV ││ Transitions                                                                │
-│                                        ││   Draft → Placed  on OrderPlaced  (place)                                  │
+│                                        ││   Draft → Placed  on OrderPlaced  (place)  λ size(lines) > 0               │
 │                                        ││   Placed → Paid  on PaymentReceived  (pay)  λ event.amount == total        │
 │                                        ││   Paid → Shipped  on OrderShipped  (ship)                                  │
 │                                        ││   Shipped → Delivered  on OrderDelivered  (deliver)                        │

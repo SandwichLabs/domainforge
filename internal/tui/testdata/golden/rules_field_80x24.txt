@@ -1,18 +1,18 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Rule sets ───── 1/4 ╮╭──────────────────────────────────────────────────╮
-│▸ Ordering              4 ││ ✓ OrderLine.quantity  field of Ordering.OrderLin…│
+╭─ [1] Rule sets ───── 1/5 ╮╭──────────────────────────────────────────────────╮
+│▸ Ordering              5 ││ ✓ OrderLine.quantity  field of Ordering.OrderLin…│
 │    ● OrderLine         1 ││ ✓ native: the generated schemas enforce it       │
-│    ◆ Order             3 ││  Editor   Tests   Output   Links                 │
-│  Payments              0 ││──────────────────────────────────────────────────│
-╰──────────────────────────╯│ Constraints of Ordering.OrderLine.quantity (read…│
-╭─ [2] Rules · Order…─ 1/4 ╮│   min 1                                          │
-│▸ ✓ OrderLine.qua…  error ││   max 99                                         │
-│  ~ R-001 Order to… error ││                                                  │
-│  ~ R-002 Order … warning ││ Type       integer                               │
+│    ◆ Order             4 ││  Editor   Tests   Output   Links                 │
+│  Payments              1 ││──────────────────────────────────────────────────│
+│    ◆ Payment           1 ││ Constraints of Ordering.OrderLine.quantity (read…│
+╰──────────────────────────╯│   min 1                                          │
+╭─ [2] Rules · Order…─ 1/5 ╮│   max 99                                         │
+│▸ ✓ OrderLine.qua…  error ││                                                  │
+│  ~ R-001 Order to… error ││ Type       integer                               │
+│  ~ R-002 Order … warning ││                                                  │
+│  ~ Draft:OrderPl…  error ││ Edit them in Domain › Fields: o opens the field …│
 │  ~ Placed:Paymen…  error ││                                                  │
-│                          ││ Edit them in Domain › Fields: o opens the field …│
-│                          ││                                                  │
 │                          ││                                                  │
 │                          ││                                                  │
 │                          ││                                                  │

@@ -98,6 +98,7 @@ func TestRename_ContextMovesItsDirectory(t *testing.T) {
 	require.NoError(t, err)
 	assert.Equal(t, []string{
 		"move contexts/billing/context.yaml <- contexts/payments/context.yaml",
+		"move contexts/billing/objects/payment-declined.yaml <- contexts/payments/objects/payment-declined.yaml",
 		"move contexts/billing/objects/payment.yaml <- contexts/payments/objects/payment.yaml",
 		"update contexts/ordering/context.yaml",
 		"update contexts/ordering/flows/place-order.yaml",

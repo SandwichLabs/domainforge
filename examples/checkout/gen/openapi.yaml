@@ -299,7 +299,7 @@ paths:
     post:
       operationId: placeOrder
       summary: Place an order (OrderPlaced)
-      description: "Records the event OrderPlaced on an order, which fires its lifecycle: Draft → Placed. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+      description: "Records the event OrderPlaced on an order, which fires its lifecycle: Draft → Placed when size(lines) > 0. From any other state, or when no guard holds, it is a 409. The path's id names the order."
       tags:
         - Ordering
       requestBody:
@@ -330,6 +330,7 @@ paths:
           to: placed
           event: OrderPlaced
           command: place
+          guard: "size(lines) > 0"
   /orders/{id}/pay:
     parameters:
       - name: id
@@ -632,6 +633,7 @@ paths:
       summary: Replace a payment
       tags:
         - Payments
+      description: "The lifecycle field is not in the body: it changes only through its operations (POST /payments/{id}/…)."
       requestBody:
         required: true
         content:
@@ -656,6 +658,7 @@ paths:
       summary: Change some fields of a payment
       tags:
         - Payments
+      description: "The lifecycle field is not in the body: it changes only through its operations (POST /payments/{id}/…)."
       requestBody:
         required: true
         content:
@@ -680,13 +683,103 @@ paths:
       summary: Delete a payment
       tags:
         - Payments
+      description: A 409 when its lifecycle state does not allow it to go.
       responses:
         "204":
           description: Deleted.
         "404":
           $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
         default:
           $ref: "#/components/responses/Error"
+  /payments/{id}/capture:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The payment's identity.
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: capturePayment
+      summary: Capture a payment (Ordering.PaymentReceived)
+      description: "Records the event Ordering.PaymentReceived on a payment, which fires its lifecycle: Pending → Captured when event.amount == amount. From any other state, or when no guard holds, it is a 409. The path's id names the payment."
+      tags:
+        - Payments
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentReceived"
+      responses:
+        "200":
+          description: The payment, in its new state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+      x-domainforge-transitions:
+        - machine: lifecycle
+          field: status
+          from: pending
+          to: captured
+          event: Ordering.PaymentReceived
+          command: capture
+          guard: "event.amount == amount"
+  /payments/{id}/decline:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The payment's identity.
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: declinePayment
+      summary: Decline a payment (PaymentDeclined)
+      description: "Records the event PaymentDeclined on a payment, which fires its lifecycle: Pending → Declined. From any other state, or when no guard holds, it is a 409. The path's id names the payment."
+      tags:
+        - Payments
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentDeclined"
+      responses:
+        "200":
+          description: The payment, in its new state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Payment"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+      x-domainforge-transitions:
+        - machine: lifecycle
+          field: status
+          from: pending
+          to: declined
+          event: PaymentDeclined
+          command: decline
 components:
   schemas:
     Customer:
@@ -845,6 +938,7 @@ components:
             - from: draft
               to: placed
               event: OrderPlaced
+              guard: "size(lines) > 0"
             - from: placed
               to: paid
               event: PaymentReceived
@@ -864,6 +958,25 @@ components:
             - from: paid
               to: refunded
               event: OrderRefunded
+    PaymentReceived:
+      title: PaymentReceived
+      type: object
+      properties:
+        orderId:
+          type: string
+          format: uuid
+          x-domainforge-ref: Ordering.Order
+        amount:
+          $ref: "#/components/schemas/Money"
+      required:
+        - orderId
+        - amount
+      additionalProperties: false
+    PaymentDeclined:
+      title: PaymentDeclined
+      type: object
+      properties: {}
+      additionalProperties: false
     Payment:
       title: Payment
       type: object
@@ -883,10 +996,39 @@ components:
           enum:
             - card
             - bank_transfer
+        status:
+          type: string
+          enum:
+            - pending
+            - captured
+            - declined
       required:
         - id
         - orderId
         - amount
+        - status
+      x-domainforge-lifecycle:
+        - name: lifecycle
+          field: status
+          description: A payment from request to capture.
+          states:
+            - name: Pending
+              value: pending
+              initial: true
+            - name: Captured
+              value: captured
+              terminal: true
+            - name: Declined
+              value: declined
+              terminal: true
+          transitions:
+            - from: pending
+              to: captured
+              event: Ordering.PaymentReceived
+              guard: "event.amount == amount"
+            - from: pending
+              to: declined
+              event: PaymentDeclined
     CustomerPage:
       title: CustomerPage
       description: A page of customers.
@@ -1010,7 +1152,7 @@ components:
         - items
     PaymentInput:
       title: PaymentInput
-      description: "The fields of a payment a client sends: no identity (the server assigns it)."
+      description: "The fields of a payment a client sends: no identity (the server assigns it) and no lifecycle field (its operations change it)."
       type: object
       properties:
         orderId:

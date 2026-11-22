@@ -40,8 +40,10 @@ TMod(a, b) == a - b * TDiv(a, b)
 D_Ordering_Money == [amount : Ints, currency : Strings]
 \* @df object Ordering.PaymentReceived
 D_Ordering_PaymentReceived == [amount : D_Ordering_Money]
+\* @df object Ordering.OrderLine
+D_Ordering_OrderLine == Opaque
 \* @df object Ordering.Order
-D_Ordering_Order == [total : D_Ordering_Money]
+D_Ordering_Order == [lines : Seqs(D_Ordering_OrderLine), total : D_Ordering_Money]
 
 \* @df machine Ordering.Order#lifecycle
 States == {"draft", "placed", "paid", "shipped", "delivered", "cancelled", "refunded"}
@@ -58,12 +60,13 @@ Init == (status \in Initial) /\ (self \in D_Ordering_Order)
 \* @df transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed
 Draft_OrderPlaced_Placed ==
   (status = "draft") /\
+  ((Len(self.lines) > 0)) /\
   (status' = "placed") /\ UNCHANGED self
 
 \* @df transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid
 Placed_PaymentReceived_Paid ==
   (status = "placed") /\
-  (\E ev \in D_Ordering_PaymentReceived : ((ev.amount = self.total))) /\
+  (\E ev_2 \in D_Ordering_PaymentReceived : ((ev_2.amount = self.total))) /\
   (status' = "paid") /\ UNCHANGED self
 
 \* @df transition Ordering.Order#lifecycle/Paid:OrderShipped:Shipped

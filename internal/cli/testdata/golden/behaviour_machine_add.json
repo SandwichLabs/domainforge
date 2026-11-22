@@ -19,7 +19,7 @@
       {
         "op": "update",
         "path": "contexts/payments/objects/payment.yaml",
-        "added": 6,
+        "added": 4,
         "removed": 0
       }
     ],

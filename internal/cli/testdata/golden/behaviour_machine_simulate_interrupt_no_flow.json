@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "an instance or an interruption is a flow's: name the flow too",
+      "hint": "domainforge flow list"
+    }
+  ],
+  "next": []
+}

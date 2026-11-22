@@ -375,20 +375,49 @@ func flowReferences(p *Project, r *Resolution, target func(*Object) bool, skip f
 	out := []Reference{}
 	for _, c := range p.Contexts {
 		for _, f := range c.Flows {
-			if skip(f) {
-				continue
+			if !skip(f) {
+				out = append(out, flowRefs(p, r, c, f, target)...)
 			}
-			for _, s := range f.Steps {
-				names := []struct{ what, name string }{{"aggregate: ", s.Aggregate}, {"event: ", s.Event}}
-				for _, fl := range s.Failures {
-					names = append(names, struct{ what, name string }{"failure event: ", fl.Event})
-				}
-				for _, n := range names {
-					if t := r.FlowObject(f, n.name); n.name != "" && t != nil && target(t) {
-						out = append(out, Reference{From: "step " + c.Name + "." + f.Name + "/" + s.Command, To: objectLabel(r, t),
-							Text: n.what + n.name, URI: StepURI(p, c, f, s)})
-					}
-				}
+		}
+	}
+	return out
+}
+
+// flowRefs lists what of one flow names a matching object: its instances'
+// aggregates, its interruptions' events, then its steps'.
+func flowRefs(p *Project, r *Resolution, c *Context, f *Flow, target func(*Object) bool) []Reference {
+	var out []Reference
+	hit := func(name string) *Object {
+		if name == "" {
+			return nil
+		}
+		if t := r.FlowObject(f, name); t != nil && target(t) {
+			return t
+		}
+		return nil
+	}
+	fref := c.Name + "." + f.Name
+	for _, in := range f.Instances {
+		if t := hit(in.Aggregate); t != nil {
+			out = append(out, Reference{From: "instance " + fref + "/" + in.Name, To: objectLabel(r, t),
+				Text: "aggregate: " + in.Aggregate, URI: FlowURI(p, c, f)})
+		}
+	}
+	for i, it := range f.Interruptions {
+		if t := hit(it.Event); t != nil {
+			out = append(out, Reference{From: fmt.Sprintf("interruption %d (%s) of flow %s", i+1, Clip(it.When), fref), To: objectLabel(r, t),
+				Text: "interruption event: " + it.Event, URI: FlowURI(p, c, f)})
+		}
+	}
+	for _, s := range f.Steps {
+		names := []struct{ what, name string }{{"aggregate: ", s.Aggregate}, {"event: ", s.Event}}
+		for _, fl := range s.Failures {
+			names = append(names, struct{ what, name string }{"failure event: ", fl.Event})
+		}
+		for _, n := range names {
+			if t := hit(n.name); t != nil {
+				out = append(out, Reference{From: "step " + fref + "/" + s.Command, To: objectLabel(r, t),
+					Text: n.what + n.name, URI: StepURI(p, c, f, s)})
 			}
 		}
 	}

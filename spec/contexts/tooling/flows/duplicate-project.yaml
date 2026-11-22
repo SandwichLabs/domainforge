@@ -15,22 +15,19 @@ steps:
     aggregate: ProjectDirectory
     event: MarkerWritten
     policy: When the destination is claimed, the marker goes in before project duplicate writes.
-    failures:
-      - when: The tab closes before the marker is written
-        event: TabClosed
-        compensation: An empty directory is left, listed as incomplete
   - command: Commit
     actor: Worker
     aggregate: ProjectDirectory
     event: ImportCommitted
     policy: When project duplicate succeeded on a consistent read of the source, the marker is removed.
     failures:
-      - when: The tab closes before the marker is removed
-        event: TabClosed
-        compensation: The marked copy is removed by the next list
       - when: The source keeps changing or the duplicate fails
         event: ImportAbandoned
         compensation: The copy is removed
+interruptions:
+  - when: The tab closes
+    event: TabClosed
+    compensation: An empty or marked directory is left, listed as incomplete and removed by the next list
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/tooling/flow:DuplicateProject#01M816ZS000XQ3GAD6CEWAYD1F
   steps:
@@ -41,8 +38,8 @@ meta: # written by DomainForge; do not edit
     ProjectDirectory: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory#01M816ZS0039HQVPPDA6A4ZHDT
     DirectoryClaimed: df://dev.sandwichlabs.domainforge/tooling/DirectoryClaimed#01M816ZS00YMQNGWMMENKGWV77
     MarkerWritten: df://dev.sandwichlabs.domainforge/tooling/MarkerWritten#01M816ZS00WZF96SH3GXB2FYKB
-    TabClosed: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA
     ImportCommitted: df://dev.sandwichlabs.domainforge/tooling/ImportCommitted#01M816ZS00QPA3R48QNCRVD7DK
     ImportAbandoned: df://dev.sandwichlabs.domainforge/tooling/ImportAbandoned#01M816ZS00TADRET9D5JS1CYVQ
+    TabClosed: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA
     REQ-034: df://dev.sandwichlabs.domainforge/requirements/REQ-034
     REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

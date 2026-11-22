@@ -1,22 +1,22 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
-╭─ [1] Machines ────── 1/1 ╮╭──────────────────────────────────────────────────╮
+╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
 │▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
-╰──────────────────────────╯│  Diagram   Table   Simulate   Analysis   Source  │
-╭─ [2] States · Orde…─ 2/7 ╮│──────────────────────────────────────────────────│
-│  ▸ Draft         initial ││ State        OrderPlaced  PaymentReceived  OrderS│
-│▸   Placed                ││ ─────────────────────────────────────────────────│
-│    Paid                  ││ ▸ Draft      → Placed                            │
-│    Shipped               ││ ▸ Placed                  λ→ Paid                │
-│  ◉ Delivered    terminal ││   Paid                                     → Ship│
-│  ◉ Cancelled    terminal ││   Shipped                                        │
-│  ◉ Refunded     terminal ││ ◉ Delivered                                      │
-╰──────────────────────────╯│ ◉ Cancelled                                      │
-╭─ [3] Transitions ·…─ 2/7 ╮│ ◉ Refunded                                       │
-│    Draft → Pl…  1 action ││                                                  │
-│▸   Placed → Paid ↯ Pa… λ ││ blank: not allowed (no transition takes the      │
-│    Paid → Shipped ↯ Or…  ││ event there) · → To: fires · λ→ To: fires when   │
-│    Shipped → Delivered…  ││                                                  │
+│  ◆ Payments.… status · 3 ││  Diagram   Table   Simulate   Analysis   Source  │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] States · Orde…─ 2/7 ╮│ State        OrderPlaced  PaymentReceived  OrderS│
+│  ▸ Draft         initial ││ ─────────────────────────────────────────────────│
+│▸   Placed                ││ ▸ Draft      λ→ Placed                           │
+│    Paid                  ││ ▸ Placed                  λ→ Paid                │
+│    Shipped               ││   Paid                                     → Ship│
+│  ◉ Delivered    terminal ││   Shipped                                        │
+│  ◉ Cancelled    terminal ││ ◉ Delivered                                      │
+│  ◉ Refunded     terminal ││ ◉ Cancelled                                      │
+╰──────────────────────────╯│ ◉ Refunded                                       │
+╭─ [3] Transitions ·…─ 2/7 ╮│                                                  │
+│    Draft → P… λ 1 action ││ blank: not allowed (no transition takes the      │
+│▸   Placed → Paid ↯ Pa… λ ││ event there) · → To: fires · λ→ To: fires when   │
+│    Paid → Shipped ↯ Or…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
 │▸ PlaceOrder      3 steps ││                                                  │

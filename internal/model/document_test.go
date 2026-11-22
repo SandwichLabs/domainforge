@@ -66,9 +66,9 @@ func TestExport_ApplyIntoAnEmptyProjectKeepsIdentities(t *testing.T) {
 
 	fresh := &Project{Name: "Checkout", Namespace: "com.example.checkout", SchemaorgVersion: "30.1"}
 	res := applyDoc(t, fresh, string(y))
-	// terms, requirements, contexts, objects, fields, a machine with its
-	// states and transitions, rules, a flow and its steps
-	assert.Len(t, res.Created, 3+2+2+11+23+1+7+7+2+1+3)
+	// terms, requirements, contexts, objects, fields, two machines with
+	// their states and transitions, rules, a flow and its steps
+	assert.Len(t, res.Created, 3+2+2+12+24+2+10+9+2+1+3)
 	fs := modeltest.NewMemFS(nil)
 	_, err = Save(fresh, fs, nil) // nil: nothing may need a new identity
 	require.NoError(t, err)
@@ -158,6 +158,8 @@ contexts:
 			"apply.not_in_document contexts/payments/objects/payment.yaml:9 (Payment.orderId)",
 			"apply.not_in_document contexts/payments/objects/payment.yaml:12 (Payment.amount)",
 			"apply.not_in_document contexts/payments/objects/payment.yaml:15 (Payment.method)",
+			"apply.not_in_document contexts/payments/objects/payment.yaml:19 (Payment.status)",
+			"apply.not_in_document contexts/payments/objects/payment-declined.yaml:1 (PaymentDeclined)", // the context's objects are listed too
 		}},
 		{"relations of a listed context", `
 contexts:
@@ -252,7 +254,7 @@ contexts:
 
 func TestApply_FragmentOfAnotherElement(t *testing.T) {
 	p, _ := loadExample(t)
-	paymentID := p.Contexts[1].Objects[0].ID
+	paymentID := findObject(p, "Payments", "Payment").ID
 	res := applyDoc(t, p, `
 contexts:
   - name: Ordering
@@ -443,7 +445,7 @@ func TestApply_RenamesAreConsistentAndIdempotent(t *testing.T) {
 			assert.Equal(t, "Billing", ordering.Relations[0].To)
 			assert.Equal(t, "Ordering", billing.Relations[0].To)
 			assert.Equal(t, "ref Client", objectNamed(ordering, "Order").Fields[1].Type)
-			assert.Equal(t, "ref Ordering.Order", billing.Objects[0].Fields[1].Type)
+			assert.Equal(t, "ref Ordering.Order", objectNamed(billing, "Payment").Fields[1].Type)
 			probs := validateNoCEL(p)
 			assert.False(t, HasErrors(probs), "%v", codesAt(probs))
 			assert.NotContains(t, codesAt(probs), "meta.stale_name contexts/payments/context.yaml:1 (Billing)", "the apply's own renames are not stale (S6)")

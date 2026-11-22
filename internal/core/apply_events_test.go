@@ -190,6 +190,25 @@ func TestApply_StatesTheCommandsWriteRoundTrip(t *testing.T) {
 			_, err := ObjectEdit().Run(ctx, d, ObjectEditIn{Object: "Payments.PaymentReceived", Kind: str("value_object")})
 			require.NoError(t, err)
 		}},
+		// Flow instances and interruptions (REQ-039, G1): a start state
+		// removed, an instance removed under its steps, an interruption
+		// whose event is gone.
+		{"instances and interruptions left dangling", func(t *testing.T, d Deps) {
+			_, err := FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "second", Aggregate: "Order", Start: "Placed"})
+			require.NoError(t, err)
+			_, err = FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "third", Aggregate: "Order"})
+			require.NoError(t, err)
+			_, err = FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/MarkPaid", Instance: str("third")})
+			require.NoError(t, err)
+			_, err = FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "The customer leaves", Event: "OrderShipped"})
+			require.NoError(t, err)
+			_, err = Rm().Run(ctx, d, RmIn{Ref: "Ordering.Order#lifecycle/Placed", Yes: true})
+			require.NoError(t, err)
+			_, err = FlowInstanceRm().Run(ctx, d, FlowInstanceRmIn{Flow: "Ordering.PlaceOrder", Name: "third", Yes: true})
+			require.NoError(t, err)
+			_, err = Rm().Run(ctx, d, RmIn{Ref: "Ordering.OrderShipped", Yes: true})
+			require.NoError(t, err)
+		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			dir, d := checkoutDeps(t, nil)

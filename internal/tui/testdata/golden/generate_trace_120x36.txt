@@ -4,8 +4,8 @@
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
 │ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ gen/openapi.yaml:803  x-schema-org: "https://schema.org/orderDate"         │
-╭─ [2] Outputs · dry run ────────── 1/13 ╮│ #/components/schemas/Order/properties/placedAt/x-schema-org                │
+╰────────────────────────────────────────╯│ gen/openapi.yaml:896  x-schema-org: "https://schema.org/orderDate"         │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│ #/components/schemas/Order/properties/placedAt/x-schema-org                │
 │▸~ gen/openapi.yaml                  +8 ││ ⚠ not written yet: this is the line as the model generates it now          │
 │ = gen/schemas/Customer.json            ││                                                                            │
 │ = gen/schemas/Money.json               ││ comes from (enter goes to it in Domain):                                   │
@@ -17,9 +17,9 @@
 │ = gen/schemas/OrderRefunded.json       ││                                                                            │
 │ = gen/schemas/OrderShipped.json        ││                                                                            │
 │ = gen/schemas/Payment.json             ││                                                                            │
+│ = gen/schemas/PaymentDeclined.json     ││                                                                            │
 │ = gen/schemas/PaymentReceived.json     ││                                                                            │
 │ ~ gen/.manifest                  +2 −2 ││                                                                            │
-│                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
@@ -31,6 +31,6 @@
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ $ domainforge gen all --dry-run                                                                                      │
-│ $ domainforge gen trace gen/openapi.yaml:803                                                                         │
+│ $ domainforge gen trace gen/openapi.yaml:896                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NORMAL   x dry run  w write files  c off: git is not available here  t trace  enter go to source               ? help 

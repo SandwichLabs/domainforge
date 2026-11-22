@@ -48,6 +48,7 @@ machines:
         to: Placed
         event: OrderPlaced
         command: place
+        guard: size(lines) > 0
         actions:
           - Request payment
       - from: Placed

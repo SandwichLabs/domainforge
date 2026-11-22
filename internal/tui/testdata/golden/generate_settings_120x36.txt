@@ -5,7 +5,7 @@
 │ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
 ╰────────────────────────────────────────╯│ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
-╭─ [2] Outputs · dry run ────────── 1/13 ╮│                                                                            │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│                                                                            │
 │▸= gen/openapi.yaml                     ││   enabled           [✓] true                                               │
 │ = gen/schemas/Customer.json            ││   output            gen/openapi.yaml                               default │
 │ = gen/schemas/Money.json               ││   version           3.1.0                                          default │
@@ -17,9 +17,9 @@
 │ = gen/schemas/OrderRefunded.json       ││   transitions       actions                                        default │
 │ = gen/schemas/OrderShipped.json        ││   strict_responses  [ ] false                                      default │
 │ = gen/schemas/Payment.json             ││   ids               model                                          default │
-│ = gen/schemas/PaymentReceived.json     ││   decimal           string                                         default │
-│ = gen/.manifest                        ││                                                                            │
-│                                        ││ pagination: how list operations page: cursor (cursor, limit; next_cursor)  │
+│ = gen/schemas/PaymentDeclined.json     ││   decimal           string                                         default │
+│ = gen/schemas/PaymentReceived.json     ││                                                                            │
+│ = gen/.manifest                        ││ pagination: how list operations page: cursor (cursor, limit; next_cursor)  │
 │                                        ││ or offset (offset, limit; total)                                           │
 │                                        ││ enter or e edits · space flips yes/no · x unsets (back to the default)     │
 │                                        ││                                                                            │

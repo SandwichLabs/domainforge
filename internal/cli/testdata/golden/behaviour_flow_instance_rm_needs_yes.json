@@ -1,0 +1,22 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "confirm.required",
+      "severity": "error",
+      "message": "removing instance Ordering.PlaceOrder/second needs confirmation: confirm the removal to go ahead; it would leave 1 problem, listed after this one",
+      "hint": "domainforge flow instance rm Ordering.PlaceOrder second --yes"
+    },
+    {
+      "code": "flow.unknown_instance",
+      "severity": "error",
+      "message": "step MarkPaid of PlaceOrder names the instance second, which the flow does not declare",
+      "location": "contexts/ordering/flows/place-order.yaml:26 (PlaceOrder/MarkPaid)",
+      "hint": "domainforge flow instance add Ordering.PlaceOrder second --aggregate <Object>",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "field": "instance"
+    }
+  ],
+  "next": []
+}

@@ -6,7 +6,7 @@
 │────────────────────────────────────────────────────────────────────│
 │ State        OrderPlaced  PaymentReceived  OrderShipped  OrderDeliv│
 │ ───────────────────────────────────────────────────────────────────│
-│ ▸ Draft      → Placed                                              │
+│ ▸ Draft      λ→ Placed                                             │
 │ ▸ Placed                  λ→ Paid                                  │
 │   Paid                                     → Shipped               │
 │   Shipped                                                → Delivere│

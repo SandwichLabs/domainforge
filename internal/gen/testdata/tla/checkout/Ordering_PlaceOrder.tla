@@ -13,7 +13,7 @@ CONSTANTS IntMin, IntMax, Strings, ListMax
 
 Default_IntMin == -2
 Default_IntMax == 3
-Default_Strings == {"s1", "s2", "draft", "placed", "paid", "cancelled", "shipped", "delivered", "refunded"}
+Default_Strings == {"s1", "s2", "draft", "placed", "pending", "captured", "paid", "cancelled", "shipped", "delivered", "refunded", "declined"}
 Default_ListMax == 2
 
 Lits == {}
@@ -40,8 +40,12 @@ TMod(a, b) == a - b * TDiv(a, b)
 D_Ordering_Money == [amount : Ints, currency : Strings]
 \* @df object Ordering.PaymentReceived
 D_Ordering_PaymentReceived == [amount : D_Ordering_Money]
+\* @df object Ordering.OrderLine
+D_Ordering_OrderLine == Opaque
 \* @df object Ordering.Order
-D_Ordering_Order == [total : D_Ordering_Money]
+D_Ordering_Order == [lines : Seqs(D_Ordering_OrderLine), total : D_Ordering_Money]
+\* @df object Payments.Payment
+D_Payments_Payment == [amount : D_Ordering_Money]
 
 \* @df flow Ordering.PlaceOrder
 Labels == {"PlaceOrder", "CapturePayment", "MarkPaid", "done", "failed", "stuck"}
@@ -50,35 +54,49 @@ States_Order_lifecycle == {"draft", "placed", "paid", "shipped", "delivered", "c
 Terminal_Order_lifecycle == {"delivered", "cancelled", "refunded"}
 Initial_Order_lifecycle == {"draft"}
 ASSUME Initial_Order_lifecycle /= {}
+\* @df machine Payments.Payment#lifecycle
+States_Payment_lifecycle == {"pending", "captured", "declined"}
+Terminal_Payment_lifecycle == {"captured", "declined"}
+Initial_Payment_lifecycle == {"pending"}
+ASSUME Initial_Payment_lifecycle /= {}
 
-VARIABLES pc, Order_lifecycle, Order
-vars == <<pc, Order_lifecycle, Order>>
+VARIABLES pc, Order_lifecycle, Payment_lifecycle, Order, Payment
+vars == <<pc, Order_lifecycle, Payment_lifecycle, Order, Payment>>
 
-TypeOK == (pc \in Labels) /\ (Order_lifecycle \in States_Order_lifecycle) /\ (Order \in D_Ordering_Order)
-Init == (pc = "PlaceOrder") /\ (Order_lifecycle \in Initial_Order_lifecycle) /\ (Order \in D_Ordering_Order)
+TypeOK == (pc \in Labels) /\ (Order_lifecycle \in States_Order_lifecycle) /\ (Order \in D_Ordering_Order) /\ (Payment_lifecycle \in States_Payment_lifecycle) /\ (Payment \in D_Payments_Payment)
+Init == (pc = "PlaceOrder") /\ (Order_lifecycle \in Initial_Order_lifecycle) /\ (Order \in D_Ordering_Order) /\ (Payment_lifecycle \in Initial_Payment_lifecycle) /\ (Payment \in D_Payments_Payment)
 
 \* @df step Ordering.PlaceOrder/PlaceOrder: whether the machines take its event, and their moves
 Take_Order_OrderPlaced_lifecycle ==
-  ((Order_lifecycle = "draft"))
+  ((Order_lifecycle = "draft") /\ ((Len(Order.lines) > 0)))
 Fire_Order_OrderPlaced_lifecycle ==
-  ((Order_lifecycle = "draft") /\ (Order_lifecycle' = "placed"))
+  ((Order_lifecycle = "draft") /\ ((Len(Order.lines) > 0)) /\ (Order_lifecycle' = "placed"))
 \* @df step Ordering.PlaceOrder/PlaceOrder
 Step_PlaceOrder ==
   (pc = "PlaceOrder") /\
   (
-    (Fire_Order_OrderPlaced_lifecycle /\ (pc' = "CapturePayment") /\ UNCHANGED Order) \/
+    (Fire_Order_OrderPlaced_lifecycle /\ (pc' = "CapturePayment") /\ UNCHANGED <<Payment_lifecycle, Order, Payment>>) \/
     ((~(Take_Order_OrderPlaced_lifecycle)) /\ (
-      ((pc' = "failed") /\ UNCHANGED <<Order_lifecycle, Order>>))))
+      ((pc' = "failed") /\ UNCHANGED <<Order_lifecycle, Payment_lifecycle, Order, Payment>>))))
 
+\* @df step Ordering.PlaceOrder/CapturePayment: whether the machines take its event, and their moves
+Take_Payment_PaymentReceived_lifecycle(ev_2) ==
+  ((Payment_lifecycle = "pending") /\ ((ev_2.amount = Payment.amount)))
+Fire_Payment_PaymentReceived_lifecycle(ev_2) ==
+  ((Payment_lifecycle = "pending") /\ ((ev_2.amount = Payment.amount)) /\ (Payment_lifecycle' = "captured"))
 \* @df step Ordering.PlaceOrder/CapturePayment
 Step_CapturePayment ==
-  (pc = "CapturePayment") /\ (pc' = "MarkPaid") /\ UNCHANGED <<Order_lifecycle, Order>>
+  (pc = "CapturePayment") /\
+  (\E ev_2_2 \in D_Ordering_PaymentReceived :
+    (Fire_Payment_PaymentReceived_lifecycle(ev_2_2) /\ (pc' = "MarkPaid") /\ UNCHANGED <<Order_lifecycle, Order, Payment>>) \/
+    ((~(Take_Payment_PaymentReceived_lifecycle(ev_2_2))) /\ (
+      ((pc' = "failed") /\ UNCHANGED <<Order_lifecycle, Payment_lifecycle, Order, Payment>>))))
 
 \* @df step Ordering.PlaceOrder/MarkPaid: whether the machines take its event, and their moves
-Take_Order_PaymentReceived_lifecycle(ev_2) ==
-  ((Order_lifecycle = "placed") /\ ((ev_2.amount = Order.total)))
-Fire_Order_PaymentReceived_lifecycle(ev_2) ==
-  ((Order_lifecycle = "placed") /\ ((ev_2.amount = Order.total)) /\ (Order_lifecycle' = "paid"))
+Take_Order_PaymentReceived_lifecycle(ev_4) ==
+  ((Order_lifecycle = "placed") /\ ((ev_4.amount = Order.total)))
+Fire_Order_PaymentReceived_lifecycle(ev_4) ==
+  ((Order_lifecycle = "placed") /\ ((ev_4.amount = Order.total)) /\ (Order_lifecycle' = "paid"))
 Take_Order_OrderCancelled_lifecycle ==
   ((Order_lifecycle = "draft")) \/
   ((Order_lifecycle = "placed"))
@@ -88,10 +106,10 @@ Fire_Order_OrderCancelled_lifecycle ==
 \* @df step Ordering.PlaceOrder/MarkPaid
 Step_MarkPaid ==
   (pc = "MarkPaid") /\
-  (\E ev_2_2 \in D_Ordering_PaymentReceived :
-    (Fire_Order_PaymentReceived_lifecycle(ev_2_2) /\ (pc' = "done") /\ UNCHANGED Order) \/
-    ((~(Take_Order_PaymentReceived_lifecycle(ev_2_2))) /\ (
-      ((IF Take_Order_OrderCancelled_lifecycle THEN Fire_Order_OrderCancelled_lifecycle ELSE UNCHANGED Order_lifecycle) /\ (pc' = "failed") /\ UNCHANGED Order))))
+  (\E ev_4_2 \in D_Ordering_PaymentReceived :
+    (Fire_Order_PaymentReceived_lifecycle(ev_4_2) /\ (pc' = "done") /\ UNCHANGED <<Payment_lifecycle, Order, Payment>>) \/
+    ((~(Take_Order_PaymentReceived_lifecycle(ev_4_2))) /\ (
+      ((IF Take_Order_OrderCancelled_lifecycle THEN Fire_Order_OrderCancelled_lifecycle ELSE UNCHANGED Order_lifecycle) /\ (pc' = "failed") /\ UNCHANGED <<Payment_lifecycle, Order, Payment>>))))
 
 \* @df flow Ordering.PlaceOrder
 Next ==
@@ -102,9 +120,11 @@ Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
 NeverStuck == pc /= "stuck"
 \* Not checked by default: add INVARIANT DoneMeansTerminal to the .cfg when the flow should finish its objects.
-DoneMeansTerminal == (pc = "done") => ((Order_lifecycle \in Terminal_Order_lifecycle))
+DoneMeansTerminal == (pc = "done") => ((Order_lifecycle \in Terminal_Order_lifecycle) /\ (Payment_lifecycle \in Terminal_Payment_lifecycle))
 \* @df step Ordering.PlaceOrder/PlaceOrder: violated when a machine takes the step's event
 StepDelivers_PlaceOrder == ~(pc = "CapturePayment")
+\* @df step Ordering.PlaceOrder/CapturePayment: violated when a machine takes the step's event
+StepDelivers_CapturePayment == ~(pc = "MarkPaid")
 \* @df step Ordering.PlaceOrder/MarkPaid: violated when a machine takes the step's event
 StepDelivers_MarkPaid == ~(pc = "done")
 \* @df flow Ordering.PlaceOrder: violated when the flow can end done

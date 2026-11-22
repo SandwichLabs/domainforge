@@ -139,7 +139,7 @@ func TestEdit_AlsoAndTotals(t *testing.T) {
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	out = editOut(t, r)
 	assert.Equal(t, []string{"field Ordering.Order.customer"}, out.Also)
-	assert.Equal(t, core.Totals{Errors: 1, Warnings: 1, Info: 0}, out.Totals, "unknown type, and the unchecked mappings")
+	assert.Equal(t, core.Totals{Errors: 1, Warnings: 1, Info: 0}, out.Totals, "unknown type and the unchecked mappings")
 
 	// With nothing pending for fmt, totals are what validate reports.
 	var got core.Totals
@@ -309,8 +309,8 @@ func TestEdit_PendingHandRenames(t *testing.T) {
 		assert.Equal(t, "Charging customers and recording the result.", billing.Description)
 		assert.Equal(t, "df://com.example.checkout/billing#01M7N59SS6FH7BVE5QFTJFVX4N", billing.URI)
 		require.Len(t, billing.Relations, 1)
-		require.Len(t, billing.Objects, 1)
-		assert.Equal(t, "Payment", billing.Objects[0].Name)
+		require.Len(t, billing.Objects, 2)
+		assert.Equal(t, []string{"PaymentDeclined", "Payment"}, []string{billing.Objects[0].Name, billing.Objects[1].Name})
 		cleanAfter(t, p)
 	})
 	t.Run("chain", func(t *testing.T) {

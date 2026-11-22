@@ -5,7 +5,7 @@
     {
       "code": "confirm.required",
       "severity": "error",
-      "message": "removing context Ordering needs confirmation: confirm the removal to go ahead; it would leave 3 problems, listed after this one",
+      "message": "removing context Ordering needs confirmation: confirm the removal to go ahead; it would leave 4 problems, listed after this one",
       "hint": "domainforge context rm Ordering --yes"
     },
     {
@@ -31,6 +31,14 @@
       "location": "contexts/payments/objects/payment.yaml:12 (Payment.amount)",
       "hint": "domainforge context add Ordering, then domainforge object add Ordering.Money --kind <kind>; the type resolves once both exist",
       "uri": "df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG"
+    },
+    {
+      "code": "machine.unknown_event",
+      "severity": "error",
+      "message": "the transition Pending:Ordering.PaymentReceived:Captured of Payment#lifecycle is fired by Ordering.PaymentReceived, which is not an object in Ordering",
+      "location": "contexts/payments/objects/payment.yaml:37 (Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)",
+      "hint": "domainforge object add Ordering.PaymentReceived --kind event",
+      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G"
     }
   ],
   "next": []

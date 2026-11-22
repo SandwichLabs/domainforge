@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
-│  Payments                            1 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
+│  Payments                            2 ││  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] Objects · Ordering ───────── 9/10 ╮│   ~ R-001 total.amount == lines.map(l, l.price.amount * d… error  2 cases  │
 │  ◆ Customer                      ⇄  AR ││        The order total equals the sum of its lines.                        │

@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "step Ordering.PlaceOrder/MarkPaid",
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+    "element_ref": {
+      "kind": "step",
+      "label": "step Ordering.PlaceOrder/MarkPaid",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "paths": [
+        "contexts/ordering/flows/place-order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/flows/place-order.yaml",
+        "added": 1,
+        "removed": 1
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 3,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "flow.bad_step",
+      "severity": "warning",
+      "message": "step MarkPaid of PlaceOrder names the aggregate Order while the flow declares instances of it (second): the step drives another Order, the flow's implicit one; name the instance instead",
+      "location": "contexts/ordering/flows/place-order.yaml:26 (PlaceOrder/MarkPaid)",
+      "hint": "domainforge flow step edit 'Ordering.PlaceOrder/MarkPaid' --instance second",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "field": "aggregate"
+    }
+  ],
+  "next": [
+    "domainforge flow show Ordering.PlaceOrder"
+  ]
+}

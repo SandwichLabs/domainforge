@@ -64,7 +64,7 @@
         "state": "up_to_date",
         "files": 1,
         "changes": 0,
-        "hash": "65cf3bbd77a2"
+        "hash": "b4a49b74f4c4"
       },
       {
         "name": "jsonschema",
@@ -91,9 +91,9 @@
           }
         ],
         "state": "up_to_date",
-        "files": 11,
+        "files": 12,
         "changes": 0,
-        "hash": "61d83ac3a0d7"
+        "hash": "1acb4ed3b035"
       },
       {
         "name": "tla",
@@ -163,6 +163,7 @@
       "gen/schemas/OrderRefunded.json",
       "gen/schemas/OrderShipped.json",
       "gen/schemas/Payment.json",
+      "gen/schemas/PaymentDeclined.json",
       "gen/schemas/PaymentReceived.json"
     ]
   },

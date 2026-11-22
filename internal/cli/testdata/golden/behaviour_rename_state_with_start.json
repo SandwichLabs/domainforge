@@ -1,0 +1,93 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "renamed",
+    "element": "state Ordering.Order#lifecycle/Ordered",
+    "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Ordered#01M7NQ08M7NSGH6A9DYJ96V5KV",
+    "element_ref": {
+      "kind": "state",
+      "label": "state Ordering.Order#lifecycle/Ordered",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Ordered#01M7NQ08M7NSGH6A9DYJ96V5KV",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [
+      "instance Ordering.PlaceOrder/second",
+      "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Ordered",
+      "transition Ordering.Order#lifecycle/Ordered:PaymentReceived:Paid",
+      "transition Ordering.Order#lifecycle/Ordered:OrderCancelled:Cancelled"
+    ],
+    "also_refs": [
+      {
+        "kind": "instance",
+        "label": "instance Ordering.PlaceOrder/second",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
+        ],
+        "relation": "rewritten"
+      },
+      {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Ordered",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Ordered#01M7NQ08NW4VPH54XDJG7EXAB0",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ],
+        "relation": "rewritten"
+      },
+      {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Ordered:PaymentReceived:Paid",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Ordered:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ],
+        "relation": "rewritten"
+      },
+      {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Ordered:OrderCancelled:Cancelled",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Ordered:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ],
+        "relation": "rewritten"
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/flows/place-order.yaml",
+        "added": 1,
+        "removed": 1
+      },
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 8,
+        "removed": 8
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 3,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "machine.state_mismatch",
+      "severity": "warning",
+      "message": "Order.status holds the state of Order#lifecycle, but they differ (states not in its enum: Ordered; enum values that are not states: placed)",
+      "location": "contexts/ordering/objects/order.yaml:30 (Order#lifecycle)",
+      "hint": "domainforge object field edit Ordering.Order.status --enum 'draft,ordered,paid,shipped,delivered,cancelled,refunded'",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0"
+    }
+  ],
+  "next": [
+    "domainforge validate"
+  ]
+}

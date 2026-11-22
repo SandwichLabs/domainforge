@@ -1,6 +1,7 @@
 package model
 
 import (
+	"context"
 	"encoding/json"
 	"io/fs"
 	"math/rand/v2"
@@ -63,8 +64,15 @@ func loadExample(t *testing.T) (*Project, map[string]string) {
 
 func TestExample_ValidatesWithoutErrors(t *testing.T) {
 	p, _ := loadExample(t)
+	all := Validate(context.Background(), p, Options{})
+	assert.False(t, HasErrors(all), "%+v", all)
+	// Every failure path can be taken (docs/project-format.md, Flows):
+	// Draft:OrderPlaced:Placed is guarded, and CapturePayment, on Payment
+	// (no machine), has none.
+	for _, pr := range all {
+		assert.NotEqual(t, CodeFlowFailureUnreach, pr.Code, "%+v", pr)
+	}
 	probs := validateNoCEL(p)
-	assert.False(t, HasErrors(probs), "%+v", probs)
 	// The only finding is that there was no schema database to check with.
 	require.Len(t, probs, 1, "%+v", probs)
 	assert.Equal(t, CodeSchemaUnchecked, probs[0].Code)

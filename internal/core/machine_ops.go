@@ -707,6 +707,11 @@ type MachineSimulateIn struct {
 	From    string   `json:"from,omitempty" flag:"from" jsonschema:"the state to start in (default: the initial state)"`
 	Event   []string `json:"event,omitempty" flag:"event" jsonschema:"an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}"`
 	Object  string   `json:"object,omitempty" flag:"object" jsonschema:"the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)"`
+	Flow    string   `json:"flow,omitempty" flag:"flow" jsonschema:"simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption"`
+	// Instance and Interrupt need Flow.
+	Instance         string `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)"`
+	Interrupt        string `json:"interrupt,omitempty" flag:"interrupt" jsonschema:"after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted"`
+	InterruptPayload string `json:"interrupt_payload,omitempty" flag:"interrupt-payload" jsonschema:"the payload of the interruption's event, as JSON or YAML"`
 }
 
 // MachineSimulate steps a machine through a sequence of events.
@@ -745,6 +750,9 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			if err != nil {
 				return Result[model.SimOutput]{}, err
 			}
+			if err := simInFlow(p, el, in, &sim); err != nil {
+				return Result[model.SimOutput]{}, err
+			}
 			sc, err := newScope(d, p)
 			if err != nil {
 				return Result[model.SimOutput]{}, err
@@ -771,6 +779,59 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			return Result[model.SimOutput]{Data: out, Problems: probs, Next: next}, nil
 		},
 	}
+}
+
+// simInFlow sets where a simulation in a flow starts (the instance's start
+// state, unless the input gives one) and the interruption it ends with.
+func simInFlow(p *model.Project, el element, in MachineSimulateIn, sim *model.SimInput) error {
+	flow := strings.TrimSpace(in.Flow)
+	if flow == "" {
+		if strings.TrimSpace(in.Instance) != "" || strings.TrimSpace(in.Interrupt) != "" || strings.TrimSpace(in.InterruptPayload) != "" {
+			return usage(CodeBadValue, "an instance or an interruption is a flow's: name the flow too", "domainforge flow list")
+		}
+		return nil
+	}
+	fl, err := findFlow(p, flow)
+	if err != nil {
+		return err
+	}
+	f := fl.flow
+	if name := strings.TrimSpace(in.Instance); name != "" {
+		inst := model.InstanceNamed(f, name)
+		if inst == nil {
+			return notFound(instanceLabel(fl, name), "domainforge flow show "+quote(flowRef(fl.ctx, f)))
+		}
+		r := model.Resolve(p)
+		if inst.Aggregate == "" || r.FlowObject(f, inst.Aggregate) != el.obj {
+			return usage(CodeBadValue, fmt.Sprintf("%s is an instance of %s, not of %s", instanceLabel(fl, name), inst.Aggregate, objLabel(el.ctx, el.obj)), "domainforge flow show "+quote(flowRef(fl.ctx, f)))
+		}
+		if st := model.InstanceStart(el.obj, el.mach, inst); st != "" && sim.From == "" {
+			sim.From = st
+		}
+	}
+	if ref := in.Interrupt; strings.TrimSpace(ref) != "" {
+		i := model.InterruptionIndex(f.Interruptions, ref)
+		if i < 0 {
+			return notFound(fmt.Sprintf("interruption %s of flow %s", quote(ref), flowRef(fl.ctx, f)), "domainforge flow show "+quote(flowRef(fl.ctx, f)))
+		}
+		it := f.Interruptions[i]
+		sim.Interrupt = &model.SimInterrupt{When: it.When}
+		if it.Event != "" {
+			payload, err := payloadMap(in.InterruptPayload, "the interruption's event")
+			if err != nil {
+				return err
+			}
+			// The flow's spelling, as the machine's object reads it.
+			name := it.Event
+			if r := model.Resolve(p); r.FlowObject(f, it.Event) != nil {
+				name = r.QualifiedName(el.ctx, r.FlowObject(f, it.Event))
+			}
+			sim.Interrupt.Event = model.SimEvent{Name: name, Payload: payload}
+		}
+	} else if strings.TrimSpace(in.InterruptPayload) != "" {
+		return usage(CodeBadValue, "an interruption's payload needs the interruption", "")
+	}
+	return nil
 }
 
 // unknownKeyWarnings warns about the keys of payload t does not declare.

@@ -1,12 +1,5 @@
 name: InitWritten
 kind: event
 description: 'The page''s init run wrote domainforge.yaml into a directory create claimed: a finished project.'
-fields:
-  - name: tabOpen
-    type: boolean
-    required: true
-    description: 'the tab was still open: false is a tab that closed first'
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/tooling/InitWritten#01M81K3R0CYKB3PCH3JCFKQS5C
-  fields:
-    tabOpen: df://dev.sandwichlabs.domainforge/tooling/InitWritten/tabOpen#01M81K44G5HK6AZWQFQ00CWKBT

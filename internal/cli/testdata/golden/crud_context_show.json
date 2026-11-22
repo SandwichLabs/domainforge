@@ -26,17 +26,26 @@
     "objects": [
       {
         "context": "Payments",
+        "name": "PaymentDeclined",
+        "kind": "event",
+        "aggregate": "",
+        "schema": "",
+        "fields": 0,
+        "uri": "df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5"
+      },
+      {
+        "context": "Payments",
         "name": "Payment",
         "kind": "aggregate",
         "aggregate": "",
         "schema": "schema:PayAction",
-        "fields": 4,
+        "fields": 5,
         "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
       }
     ]
   },
   "problems": [],
   "next": [
-    "domainforge object show Payments.Payment"
+    "domainforge object show Payments.PaymentDeclined"
   ]
 }

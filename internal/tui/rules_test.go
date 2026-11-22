@@ -86,7 +86,7 @@ func TestRules_RowsAgreeWithRuleList(t *testing.T) {
 	for _, s := range h.m.rwSets() {
 		sets = append(sets, s.ref())
 	}
-	assert.Equal(t, []string{"Ordering", "Ordering.OrderLine", "Ordering.Order", "Payments"}, sets)
+	assert.Equal(t, []string{"Ordering", "Ordering.OrderLine", "Ordering.Order", "Payments", "Payments.Payment"}, sets)
 }
 
 // n adds a rule: the object is picked, the expression is checked once per
@@ -1006,10 +1006,10 @@ func TestRules_Filter(t *testing.T) {
 	assert.False(t, h.m.filtering)
 	assert.Equal(t, "R-002", h.m.rwRule().ref(), "the filter is kept")
 	h.press("/", "esc")
-	assert.Len(t, h.m.rwRules(), 4)
+	assert.Len(t, h.m.rwRules(), 5)
 	h.press("1", "/")
 	h.typ("pay")
-	require.Len(t, h.m.rwSets(), 1)
+	require.Len(t, h.m.rwSets(), 2, "the context and its object with a guard")
 	assert.Equal(t, "Payments", h.m.rwSet().ref())
 	h.press("esc", "3", "/")
 	assert.False(t, h.m.filtering, "[3] has no filter")

@@ -234,7 +234,33 @@ func (s *refSnapshot) renames(written map[string]*Object, affected func(*Object)
 	return out
 }
 
-// RenameMachine renames a machine of o. Nothing refers to machines by name.
+// rewriteStarts rewrites the start of every flow instance whose aggregate
+// is o and whose start names machine m (a bare start names o's only
+// machine): with names the machine's and state's names after the change.
+func rewriteStarts(p *Project, o *Object, m *Machine, oldState, newMachine, newState string) {
+	r := Resolve(p)
+	for _, c := range p.Contexts {
+		for _, f := range c.Flows {
+			for _, in := range f.Instances {
+				if in.Start == "" || in.Aggregate == "" || r.FlowObject(f, in.Aggregate) != o {
+					continue
+				}
+				mn, st, qualified := strings.Cut(in.Start, "/")
+				switch {
+				case qualified && mn == m.Name && oldState == "":
+					in.Start = newMachine + "/" + st
+				case qualified && mn == m.Name && st == oldState:
+					in.Start = newMachine + "/" + newState
+				case !qualified && len(o.Machines) == 1 && o.Machines[0] == m && oldState != "" && in.Start == oldState:
+					in.Start = newState
+				}
+			}
+		}
+	}
+}
+
+// RenameMachine renames a machine of o. Flow instances that start in one
+// of its states as Machine/State follow.
 func RenameMachine(p *Project, o *Object, m *Machine, name string) error {
 	c := contextOf(p, o)
 	if c == nil || !containsPtr(o.Machines, m) {
@@ -246,6 +272,7 @@ func RenameMachine(p *Project, o *Object, m *Machine, name string) error {
 	if other := MachineNamed(o, name); other != nil && other != m {
 		return renameRefused(CodeDuplicateName, machineLoc(c, o, m), fmt.Sprintf("%s already has a machine %s", o.Name, name))
 	}
+	rewriteStarts(p, o, m, "", name, "")
 	m.Name = name
 	return nil
 }
@@ -270,6 +297,7 @@ func RenameState(p *Project, o *Object, m *Machine, s *State, name string) error
 			t.To = name
 		}
 	}
+	rewriteStarts(p, o, m, s.Name, m.Name, name)
 	s.Name = name
 	return nil
 }

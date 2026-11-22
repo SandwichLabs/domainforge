@@ -63,7 +63,7 @@ contexts:
               - {name: Cancelled, terminal: true}
               - {name: Refunded, terminal: true}
             transitions:
-              - {from: Draft, to: Placed, event: OrderPlaced, command: place, actions: [Request payment]}
+              - {from: Draft, to: Placed, event: OrderPlaced, command: place, guard: size(lines) > 0, actions: [Request payment]}
               - {from: Placed, to: Paid, event: PaymentReceived, command: pay, guard: event.amount == total}
               - {from: Paid, to: Shipped, event: OrderShipped, command: ship}
               - {from: Shipped, to: Delivered, event: OrderDelivered, command: deliver}
@@ -184,3 +184,16 @@ contexts:
           - {name: orderId, type: ref Ordering.Order, required: true}
           - {name: amount, type: Ordering.Money, required: true}
           - {name: method, type: string, enum: [card, bank_transfer], custom: true}
+          - {name: status, type: string, required: true, enum: [pending, captured, declined], custom: true}
+        machines:
+          - name: lifecycle
+            field: status
+            description: A payment from request to capture.
+            states:
+              - {name: Pending, initial: true, description: Requested; not yet captured.}
+              - {name: Captured, terminal: true}
+              - {name: Declined, terminal: true}
+            transitions:
+              - {from: Pending, to: Captured, event: Ordering.PaymentReceived, command: capture, guard: event.amount == amount}
+              - {from: Pending, to: Declined, event: PaymentDeclined, command: decline}
+      - {name: PaymentDeclined, kind: event}

@@ -63,11 +63,13 @@ func remove(ctx context.Context, d Deps, in RmIn, verb string) (Result[EditOut],
 			return model.RemoveContext(p, el.ctx)
 		case KindMachine:
 			also = contained(p, el)
+			also = append(also, relate(RelBroken, referenceRefs(p, model.StartsIn(p, el.obj, el.mach, ""))...)...)
 			return model.RemoveMachine(el.obj, el.mach)
 		case KindState:
 			for _, t := range model.TransitionsWith(el.mach, el.state) {
 				also = append(also, relate(RelBroken, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))...)
 			}
+			also = append(also, relate(RelBroken, referenceRefs(p, model.StartsIn(p, el.obj, el.mach, el.state.Name))...)...)
 			return model.RemoveState(el.mach, el.state)
 		case KindTransition:
 			return model.RemoveTransition(el.mach, el.tr)
@@ -174,6 +176,37 @@ func rename(ctx context.Context, d Deps, in RenameIn) (Result[EditOut], error) {
 	return renameAs(ctx, d, in, "rename")
 }
 
+// renameMachine renames a machine and returns the instances whose start
+// names it (Machine/State), rewritten.
+func renameMachine(p *model.Project, el element, newName string) ([]ElementRef, error) {
+	starts := model.StartsIn(p, el.obj, el.mach, "")
+	if err := model.RenameMachine(p, el.obj, el.mach, newName); err != nil {
+		return nil, err
+	}
+	var also []ElementRef
+	for _, r := range starts {
+		if strings.Contains(strings.TrimPrefix(r.Text, "start: "), "/") {
+			also = append(also, relate(RelRewritten, referenceRefs(p, []model.Reference{r})...)...)
+		}
+	}
+	return also, nil
+}
+
+// renameState renames a state and returns what it rewrote: the instances
+// that start there, then its transitions under their new names.
+func renameState(p *model.Project, el element, newName string) ([]ElementRef, error) {
+	ts := model.TransitionsWith(el.mach, el.state)
+	starts := model.StartsIn(p, el.obj, el.mach, el.state.Name)
+	if err := model.RenameState(p, el.obj, el.mach, el.state, newName); err != nil {
+		return nil, err
+	}
+	also := relate(RelRewritten, referenceRefs(p, starts)...)
+	for _, t := range ts {
+		also = append(also, relate(RelRewritten, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))...)
+	}
+	return also, nil
+}
+
 // renameAs is rename with the CLI command its hints name.
 func renameAs(ctx context.Context, d Deps, in RenameIn, verb string) (Result[EditOut], error) {
 	newName := strings.TrimSpace(in.NewName)
@@ -218,16 +251,11 @@ func renameAs(ctx context.Context, d Deps, in RenameIn, verb string) (Result[Edi
 			also = relate(RelRewritten, readersOf(p, el)...)
 			return model.RenameField(p, el.obj, el.fld, newName)
 		case KindMachine:
-			return model.RenameMachine(p, el.obj, el.mach, newName)
+			also, err = renameMachine(p, el, newName)
+			return err
 		case KindState:
-			ts := model.TransitionsWith(el.mach, el.state)
-			if err := model.RenameState(p, el.obj, el.mach, el.state, newName); err != nil {
-				return err
-			}
-			for _, t := range ts { // under their new names
-				also = append(also, relate(RelRewritten, element{kind: KindTransition, ctx: el.ctx, obj: el.obj, mach: el.mach, tr: t}.ref(p))...)
-			}
-			return nil
+			also, err = renameState(p, el, newName)
+			return err
 		case KindRule:
 			return model.RenameRule(p, el.rule, newName)
 		case KindFlow:

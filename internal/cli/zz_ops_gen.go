@@ -1310,6 +1310,10 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.From, "from", "", "the state to start in (default: the initial state)")
 		cmd.Flags().StringArrayVar(&in.Event, "event", nil, "an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}")
 		cmd.Flags().StringVar(&in.Object, "object", "", "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)")
+		cmd.Flags().StringVar(&in.Flow, "flow", "", "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption")
+		cmd.Flags().StringVar(&in.Instance, "instance", "", "the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)")
+		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted")
+		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
 		group(root, "machine").AddCommand(cmd)
 	}
 	{ // flow.add
@@ -1373,6 +1377,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&in.Actor, "actor", "", "who or what sends the command: Customer")
 		cmd.Flags().StringVar(&in.Aggregate, "aggregate", "", "the object that handles it: an aggregate of the flow's context, or Context.Name")
+		cmd.Flags().StringVar(&in.Instance, "instance", "", "or the flow's instance that handles it (flow instance add), instead of aggregate")
 		cmd.Flags().StringVar(&in.Event, "event", "", "the event that results: an event object, or Context.Name")
 		cmd.Flags().StringVar(&in.Policy, "policy", "", "what happens next, as prose: when an order is placed, request payment")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has a step with this command")
@@ -1383,11 +1388,12 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.FlowStepEditIn
 		var flagActor string
 		var flagAggregate string
+		var flagInstance string
 		var flagEvent string
 		var flagPolicy string
 		cmd := &cobra.Command{
 			Use:         "edit <step>",
-			Short:       "Change a flow step's actor, aggregate, event or policy",
+			Short:       "Change a flow step's actor, aggregate or instance, event or policy",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "flow.step.edit", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1397,6 +1403,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				}
 				if cmd.Flags().Changed("aggregate") {
 					in.Aggregate = &flagAggregate
+				}
+				if cmd.Flags().Changed("instance") {
+					in.Instance = &flagInstance
 				}
 				if cmd.Flags().Changed("event") {
 					in.Event = &flagEvent
@@ -1408,7 +1417,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&flagActor, "actor", "", "who or what sends the command; empty clears")
-		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object that handles it; empty clears")
+		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object that handles it (clears instance); empty clears")
+		cmd.Flags().StringVar(&flagInstance, "instance", "", "the flow's instance that handles it (clears aggregate); empty clears")
 		cmd.Flags().StringVar(&flagEvent, "event", "", "the event that results; empty clears")
 		cmd.Flags().StringVar(&flagPolicy, "policy", "", "what happens next; empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
@@ -1449,6 +1459,104 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing (needs no yes)")
 		group(root, "flow", "failure").AddCommand(cmd)
+	}
+	{ // flow.instance.add
+		var in core.FlowInstanceAddIn
+		cmd := &cobra.Command{
+			Use:         "add <flow> <name>",
+			Short:       "Declare an instance a flow drives: an object and the state it starts in (two instances of one object are two)",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "flow.instance.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				in.Name = args[1]
+				return runOp(cmd, a, core.FlowInstanceAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Aggregate, "aggregate", "", "the object it is an instance of: an aggregate of the flow's context, or Context.Name")
+		cmd.Flags().StringVar(&in.Start, "start", "", "the state its machine starts in (Machine/State when the object has several machines); default: the initial state")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has an instance with this name")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "instance").AddCommand(cmd)
+	}
+	{ // flow.instance.edit
+		var in core.FlowInstanceEditIn
+		var flagAggregate string
+		var flagStart string
+		cmd := &cobra.Command{
+			Use:         "edit <flow> <name>",
+			Short:       "Change a flow instance's object or the state it starts in",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "flow.instance.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				in.Name = args[1]
+				if cmd.Flags().Changed("aggregate") {
+					in.Aggregate = &flagAggregate
+				}
+				if cmd.Flags().Changed("start") {
+					in.Start = &flagStart
+				}
+				return runOp(cmd, a, core.FlowInstanceEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object it is an instance of")
+		cmd.Flags().StringVar(&flagStart, "start", "", "the state its machine starts in; empty: the initial state")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "instance").AddCommand(cmd)
+	}
+	{ // flow.instance.rm
+		var in core.FlowInstanceRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <flow> <name>",
+			Short:       "Remove an instance from a flow (the steps that name it are left and reported)",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "flow.instance.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				in.Name = args[1]
+				return runOp(cmd, a, core.FlowInstanceRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing (needs no yes)")
+		group(root, "flow", "instance").AddCommand(cmd)
+	}
+	{ // flow.interruption.add
+		var in core.FlowInterruptionAddIn
+		cmd := &cobra.Command{
+			Use:         "add <flow>",
+			Short:       "Add an interruption to a flow: what may happen at any step, and the event delivered to every instance",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "flow.interruption.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				return runOp(cmd, a, core.FlowInterruptionAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.When, "when", "", "what happens, at any step: The tab closes")
+		cmd.Flags().StringVar(&in.Event, "event", "", "the event delivered to every instance as compensation, if any: an event object, or Context.Name")
+		cmd.Flags().StringVar(&in.Compensation, "compensation", "", "what is left, and how it is put right")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has an interruption with this when")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "interruption").AddCommand(cmd)
+	}
+	{ // flow.interruption.rm
+		var in core.FlowInterruptionRmIn
+		cmd := &cobra.Command{
+			Use:         "rm <flow> <interruption>",
+			Short:       "Remove an interruption from a flow",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "flow.interruption.rm", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				in.Interruption = args[1]
+				return runOp(cmd, a, core.FlowInterruptionRm(), in)
+			},
+		}
+		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing (needs no yes)")
+		group(root, "flow", "interruption").AddCommand(cmd)
 	}
 	{ // rule.add
 		var in core.RuleAddIn
@@ -2048,6 +2156,10 @@ func groupSummary(name string) string {
 		return "Add and show flows (use cases) and their steps"
 	case "gen":
 		return "Generate OpenAPI, JSON Schema and TLA+ from the model, and trace them back to it"
+	case "instance":
+		return "Declare, change and remove the instances a flow drives"
+	case "interruption":
+		return "Add and remove what may cut a flow short at any step"
 	case "machine":
 		return "Add, show, change, analyse and simulate state machines (lifecycles)"
 	case "object":

@@ -1,0 +1,266 @@
+package core
+
+import (
+	"context"
+	"fmt"
+	"slices"
+	"strings"
+
+	"github.com/SandwichLabs/domainforge/internal/model"
+)
+
+// A flow's instances and interruptions (docs/project-format.md, Instances
+// and interruptions): values of the flow, named by name and by when. The
+// commands are CLI only; agents write them through model_apply.
+
+// InstanceView is one instance a flow declares.
+type InstanceView struct {
+	Name      string `json:"name" jsonschema:"its name, which steps name with instance:"`
+	Aggregate string `json:"aggregate" jsonschema:"the object it is an instance of"`
+	Start     string `json:"start" jsonschema:"the state its machine starts in (Machine/State with several machines); empty: the initial state"`
+}
+
+// InterruptionView is what may cut a flow short at any step.
+type InterruptionView struct {
+	When         string `json:"when" jsonschema:"what happens; it names the interruption"`
+	Event        string `json:"event" jsonschema:"the event delivered as compensation to every instance, if any"`
+	Compensation string `json:"compensation" jsonschema:"what is left, and how it is put right"`
+}
+
+// instanceEl is a flow and one of its instances, for labels and refs.
+func instanceLabel(el element, name string) string {
+	return "instance " + flowRef(el.ctx, el.flow) + "/" + name
+}
+
+// FlowInstanceAddIn adds an instance to a flow.
+type FlowInstanceAddIn struct {
+	Flow        string `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
+	Name        string `json:"name" arg:"name" jsonschema:"the instance's name, an identifier unique in the flow: old"`
+	Aggregate   string `json:"aggregate" flag:"aggregate" jsonschema:"the object it is an instance of: an aggregate of the flow's context, or Context.Name"`
+	Start       string `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in (Machine/State when the object has several machines); default: the initial state"`
+	IfNotExists bool   `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has an instance with this name"`
+	DryRun      bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// FlowInstanceAdd declares an instance of an object in a flow.
+func FlowInstanceAdd() Op[FlowInstanceAddIn, EditOut] {
+	return Op[FlowInstanceAddIn, EditOut]{
+		Meta: Meta{Name: "flow.instance.add", Path: []string{"flow", "instance", "add"},
+			Summary: "Declare an instance a flow drives: an object and the state it starts in (two instances of one object are two)"},
+		Run: func(ctx context.Context, d Deps, in FlowInstanceAddIn) (Result[EditOut], error) {
+			name := strings.TrimSpace(in.Name)
+			agg := strings.TrimSpace(in.Aggregate)
+			if agg == "" {
+				return Result[EditOut]{}, usage(CodeBadValue, "an instance needs the object it is an instance of", "domainforge flow instance add "+quote(in.Flow)+" "+quote(name)+" --aggregate <Object>")
+			}
+			var el element
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				var err error
+				if el, err = findFlow(p, in.Flow); err != nil {
+					return err
+				}
+				if model.InstanceNamed(el.flow, name) != nil {
+					if in.IfNotExists {
+						return nil
+					}
+					return exists(instanceLabel(el, name), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+				}
+				el.flow.Instances = append(el.flow.Instances, &model.Instance{Name: name, Aggregate: agg, Start: strings.TrimSpace(in.Start)})
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			ref := el.ref(e.p)
+			return e.result(in.DryRun, ActionUpdated, ref, nil,
+				[]string{"domainforge flow step add " + quote(flowRef(el.ctx, el.flow)) + " <Command> --instance " + quote(name) + " --event <Event>"}), nil
+		},
+	}
+}
+
+// FlowInstanceEditIn changes an instance.
+type FlowInstanceEditIn struct {
+	Flow      string  `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
+	Name      string  `json:"name" arg:"name" jsonschema:"the instance: its name"`
+	Aggregate *string `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object it is an instance of"`
+	Start     *string `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in; empty: the initial state"`
+	DryRun    bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// FlowInstanceEdit changes an instance's aggregate or start state.
+func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
+	return Op[FlowInstanceEditIn, EditOut]{
+		Meta: Meta{Name: "flow.instance.edit", Path: []string{"flow", "instance", "edit"}, Summary: "Change a flow instance's object or the state it starts in"},
+		Run: func(ctx context.Context, d Deps, in FlowInstanceEditIn) (Result[EditOut], error) {
+			if in.Aggregate == nil && in.Start == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of aggregate, start", "")
+			}
+			if in.Aggregate != nil && strings.TrimSpace(*in.Aggregate) == "" {
+				return Result[EditOut]{}, usage(CodeBadValue, "an instance needs the object it is an instance of", "")
+			}
+			var el element
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				var err error
+				if el, err = findFlow(p, in.Flow); err != nil {
+					return err
+				}
+				inst := model.InstanceNamed(el.flow, in.Name)
+				if inst == nil {
+					inst = model.InstanceNamed(el.flow, strings.TrimSpace(in.Name))
+				}
+				if inst == nil {
+					return notFound(instanceLabel(el, in.Name), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+				}
+				setPtr(&inst.Aggregate, in.Aggregate)
+				setPtr(&inst.Start, in.Start)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+		},
+	}
+}
+
+// FlowInstanceRmIn removes an instance.
+type FlowInstanceRmIn struct {
+	Flow   string `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
+	Name   string `json:"name" arg:"name" jsonschema:"the instance: its name"`
+	Yes    bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	DryRun bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no yes)"`
+}
+
+// FlowInstanceRm removes an instance from a flow; the steps that name it
+// are left (flow.unknown_instance) and listed.
+func FlowInstanceRm() Op[FlowInstanceRmIn, EditOut] {
+	return Op[FlowInstanceRmIn, EditOut]{
+		Meta: Meta{Name: "flow.instance.rm", Path: []string{"flow", "instance", "rm"}, Destructive: true,
+			Summary: "Remove an instance from a flow (the steps that name it are left and reported)"},
+		Run: func(ctx context.Context, d Deps, in FlowInstanceRmIn) (Result[EditOut], error) {
+			var el element
+			var also []ElementRef
+			label := ""
+			opts := editOpts{dryRun: in.DryRun, destructive: true, yes: in.Yes,
+				what: func() string { return "removing " + label },
+				confirm: func() string {
+					return "domainforge flow instance rm " + quote(in.Flow) + " " + quote(in.Name) + " --yes"
+				}}
+			e, err := edit(ctx, d, opts, func(p *model.Project) error {
+				var err error
+				if el, err = findFlow(p, in.Flow); err != nil {
+					return err
+				}
+				name := in.Name
+				i := slices.IndexFunc(el.flow.Instances, func(x *model.Instance) bool { return x.Name == name })
+				if i < 0 {
+					name = strings.TrimSpace(name)
+					i = slices.IndexFunc(el.flow.Instances, func(x *model.Instance) bool { return x.Name == name })
+				}
+				if i < 0 {
+					return notFound(instanceLabel(el, in.Name), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+				}
+				label = instanceLabel(el, name)
+				for _, s := range model.StepsOn(el.flow, name) {
+					also = append(also, relate(RelBroken, element{kind: KindStep, ctx: el.ctx, flow: el.flow, step: s}.ref(p))...)
+				}
+				el.flow.Instances = slices.Delete(el.flow.Instances, i, i+1)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), also, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+		},
+	}
+}
+
+// FlowInterruptionAddIn adds an interruption to a flow.
+type FlowInterruptionAddIn struct {
+	Flow         string `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
+	When         string `json:"when" flag:"when" jsonschema:"what happens, at any step: The tab closes"`
+	Event        string `json:"event,omitempty" flag:"event" jsonschema:"the event delivered to every instance as compensation, if any: an event object, or Context.Name"`
+	Compensation string `json:"compensation,omitempty" flag:"compensation" jsonschema:"what is left, and how it is put right"`
+	IfNotExists  bool   `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has an interruption with this when"`
+	DryRun       bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// FlowInterruptionAdd adds what may cut a flow short at any step.
+func FlowInterruptionAdd() Op[FlowInterruptionAddIn, EditOut] {
+	return Op[FlowInterruptionAddIn, EditOut]{
+		Meta: Meta{Name: "flow.interruption.add", Path: []string{"flow", "interruption", "add"},
+			Summary: "Add an interruption to a flow: what may happen at any step, and the event delivered to every instance"},
+		Run: func(ctx context.Context, d Deps, in FlowInterruptionAddIn) (Result[EditOut], error) {
+			when := strings.TrimSpace(in.When)
+			if when == "" {
+				return Result[EditOut]{}, usage(CodeBadValue, "an interruption needs to say what happens", "domainforge flow interruption add "+quote(in.Flow)+" --when '…'")
+			}
+			var el element
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				var err error
+				if el, err = findFlow(p, in.Flow); err != nil {
+					return err
+				}
+				for _, it := range el.flow.Interruptions {
+					if it.When == when {
+						if in.IfNotExists {
+							return nil
+						}
+						return exists("the interruption "+quote(when)+" of flow "+flowRef(el.ctx, el.flow), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+					}
+				}
+				ev, err := flowEvent(p, el, in.Event)
+				if err != nil {
+					return err
+				}
+				el.flow.Interruptions = append(el.flow.Interruptions, &model.Interruption{When: when, Event: ev, Compensation: strings.TrimSpace(in.Compensation)})
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+		},
+	}
+}
+
+// FlowInterruptionRmIn removes an interruption.
+type FlowInterruptionRmIn struct {
+	Flow         string `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
+	Interruption string `json:"interruption" arg:"interruption" jsonschema:"the interruption: its when text, or its number (1 is the first)"`
+	Yes          bool   `json:"yes,omitempty" flag:"yes" short:"y" jsonschema:"confirm the removal"`
+	DryRun       bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing (needs no yes)"`
+}
+
+// FlowInterruptionRm removes one interruption from a flow.
+func FlowInterruptionRm() Op[FlowInterruptionRmIn, EditOut] {
+	return Op[FlowInterruptionRmIn, EditOut]{
+		Meta: Meta{Name: "flow.interruption.rm", Path: []string{"flow", "interruption", "rm"}, Destructive: true, Summary: "Remove an interruption from a flow"},
+		Run: func(ctx context.Context, d Deps, in FlowInterruptionRmIn) (Result[EditOut], error) {
+			var el element
+			label := ""
+			opts := editOpts{dryRun: in.DryRun, destructive: true, yes: in.Yes,
+				what: func() string { return "removing " + label },
+				confirm: func() string {
+					return "domainforge flow interruption rm " + quote(in.Flow) + " " + quote(in.Interruption) + " --yes"
+				}}
+			e, err := edit(ctx, d, opts, func(p *model.Project) error {
+				var err error
+				if el, err = findFlow(p, in.Flow); err != nil {
+					return err
+				}
+				i := model.InterruptionIndex(el.flow.Interruptions, in.Interruption)
+				if i < 0 {
+					return notFound(fmt.Sprintf("interruption %s of flow %s", quote(in.Interruption), flowRef(el.ctx, el.flow)), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+				}
+				label = fmt.Sprintf("interruption %d (%s) of flow %s", i+1, el.flow.Interruptions[i].When, flowRef(el.ctx, el.flow))
+				el.flow.Interruptions = slices.Delete(el.flow.Interruptions, i, i+1)
+				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+		},
+	}
+}

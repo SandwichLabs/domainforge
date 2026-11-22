@@ -1,18 +1,18 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Rule sets ─────────────────── 1/4 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ Ordering                            4 ││ ~ R-001  rule of Ordering.Order · error                                    │
+╭─ [1] Rule sets ─────────────────── 1/5 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                            5 ││ ~ R-001  rule of Ordering.Order · error                                    │
 │    ● OrderLine                       1 ││ ~ extension: only x-domainforge aware generators enforce it                │
-│    ◆ Order                           3 ││  Editor   Tests   Output   Links                                           │
-│  Payments                            0 ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ Where R-001 appears in the generated files · enter opens one in Generate   │
-╭─ [2] Rules · Ordering ──────────── 2/4 ╮│ gen/openapi.yaml  openapi                                                  │
-│  ✓ OrderLine.quantity qua… error field ││   811-816   x-domainforge-rules entry  - id: R-001                         │
-│▸ ~ R-001 Order total.am… error 2 cases ││ gen/schemas/Order.json  jsonschema                                         │
-│  ~ R-002 Order lines.… warning 2 cases ││ ▸ 58-66     x-domainforge-rules entry  {                                   │
+│    ◆ Order                           4 ││  Editor   Tests   Output   Links                                           │
+│  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
+│    ◆ Payment                         1 ││ Where R-001 appears in the generated files · enter opens one in Generate   │
+╰────────────────────────────────────────╯│ gen/openapi.yaml  openapi                                                  │
+╭─ [2] Rules · Ordering ──────────── 2/5 ╮│   904-909   x-domainforge-rules entry  - id: R-001                         │
+│  ✓ OrderLine.quantity qua… error field ││ gen/schemas/Order.json  jsonschema                                         │
+│▸ ~ R-001 Order total.am… error 2 cases ││ ▸ 58-66     x-domainforge-rules entry  {                                   │
+│  ~ R-002 Order lines.… warning 2 cases ││                                                                            │
+│  ~ Draft:OrderPlaced:Placed siz… error ││                                                                            │
 │  ~ Placed:PaymentReceived:Paid … error ││                                                                            │
-│                                        ││                                                                            │
-│                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "machine.unknown_event",
+      "severity": "error",
+      "message": "Nope is not an object in Ordering",
+      "hint": "domainforge object add Ordering.Nope --kind event"
+    }
+  ],
+  "next": []
+}

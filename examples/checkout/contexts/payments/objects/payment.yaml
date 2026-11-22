@@ -16,6 +16,33 @@ fields:
     type: string
     custom: true
     enum: [card, bank_transfer]
+  - name: status
+    type: string
+    required: true
+    custom: true
+    enum: [pending, captured, declined]
+machines:
+  - name: lifecycle
+    field: status
+    description: A payment from request to capture.
+    states:
+      - name: Pending
+        initial: true
+        description: Requested; not yet captured.
+      - name: Captured
+        terminal: true
+      - name: Declined
+        terminal: true
+    transitions:
+      - from: Pending
+        to: Captured
+        event: Ordering.PaymentReceived
+        command: capture
+        guard: event.amount == amount
+      - from: Pending
+        to: Declined
+        event: PaymentDeclined
+        command: decline
 meta: # written by DomainForge; do not edit
   uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
   fields:
@@ -23,7 +50,20 @@ meta: # written by DomainForge; do not edit
     orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
     amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
     method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+    status: df://com.example.checkout/payments/Payment/status#01M823KSAM5HYQNMWNHYJW4Y43
+  machines:
+    lifecycle:
+      uri: df://com.example.checkout/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK
+      states:
+        Pending: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending#01M823KSC9X1ZPWM6MKCEC8E7V
+        Captured: df://com.example.checkout/payments/Payment/machine:lifecycle/Captured#01M823KSCVA6C8KESFKDNVQMNW
+        Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Declined#01M823KSDDBAX6BK42RSKHJCS4
+      transitions:
+        Pending:Ordering.PaymentReceived:Captured: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G
+        Pending:PaymentDeclined:Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA
   refs:
     Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
     Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+    Ordering.PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+    PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
     REQ-002: df://com.example.checkout/requirements/REQ-002

@@ -1,5 +1,5 @@
 Would update project Checkout.
-Would write 16 files:
+Would write 17 files:
   update  contexts/ordering/context.yaml                   +2 -2
   update  contexts/ordering/flows/place-order.yaml         +11 -11
   update  contexts/ordering/objects/customer.yaml          +4 -4
@@ -13,7 +13,8 @@ Would write 16 files:
   update  contexts/ordering/objects/order.yaml             +34 -34
   update  contexts/ordering/objects/payment-received.yaml  +5 -5
   update  contexts/payments/context.yaml                   +2 -2
-  update  contexts/payments/objects/payment.yaml           +8 -8
+  update  contexts/payments/objects/payment-declined.yaml  +1 -1
+  update  contexts/payments/objects/payment.yaml           +17 -17
   update  domainforge.yaml                                 +2 -2
   update  glossary.yaml                                    +3 -3
 
@@ -172,7 +173,7 @@ Would write 16 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ b/contexts/ordering/objects/order.yaml
-@@ -119,44 +119,44 @@
+@@ -120,44 +120,44 @@
                quantity: 1
            total: {amount: 10, currency: EUR}
  meta: # written by DomainForge; do not edit
@@ -283,11 +284,20 @@ Would write 16 files:
 -    Ordering: df://com.example.checkout/ordering#01M7N59SS6BS155DDJBH91P6MT
 +    Ordering: df://org.acme.shop/ordering#01M7N59SS6BS155DDJBH91P6MT
 
+--- a/contexts/payments/objects/payment-declined.yaml
++++ b/contexts/payments/objects/payment-declined.yaml
+@@ -1,4 +1,4 @@
+ name: PaymentDeclined
+ kind: event
+ meta: # written by DomainForge; do not edit
+-  uri: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
++  uri: df://org.acme.shop/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
+
 --- a/contexts/payments/objects/payment.yaml
 +++ b/contexts/payments/objects/payment.yaml
-@@ -17,13 +17,13 @@
-     custom: true
-     enum: [card, bank_transfer]
+@@ -44,26 +44,26 @@
+         event: PaymentDeclined
+         command: decline
  meta: # written by DomainForge; do not edit
 -  uri: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 +  uri: df://org.acme.shop/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
@@ -296,16 +306,38 @@ Would write 16 files:
 -    orderId: df://com.example.checkout/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
 -    amount: df://com.example.checkout/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
 -    method: df://com.example.checkout/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
+-    status: df://com.example.checkout/payments/Payment/status#01M823KSAM5HYQNMWNHYJW4Y43
 +    id: df://org.acme.shop/payments/Payment/id#01M7N59SS6NDD2EHMWJ7NMX1VR
 +    orderId: df://org.acme.shop/payments/Payment/orderId#01M7N59SS6CRQ2VZRKS1H39SXA
 +    amount: df://org.acme.shop/payments/Payment/amount#01M7N59SS62239E1A4H25PQQTG
 +    method: df://org.acme.shop/payments/Payment/method#01M7N59SS6Y1HHCF9H3KSHT2R6
++    status: df://org.acme.shop/payments/Payment/status#01M823KSAM5HYQNMWNHYJW4Y43
+   machines:
+     lifecycle:
+-      uri: df://com.example.checkout/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK
++      uri: df://org.acme.shop/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK
+       states:
+-        Pending: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending#01M823KSC9X1ZPWM6MKCEC8E7V
+-        Captured: df://com.example.checkout/payments/Payment/machine:lifecycle/Captured#01M823KSCVA6C8KESFKDNVQMNW
+-        Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Declined#01M823KSDDBAX6BK42RSKHJCS4
++        Pending: df://org.acme.shop/payments/Payment/machine:lifecycle/Pending#01M823KSC9X1ZPWM6MKCEC8E7V
++        Captured: df://org.acme.shop/payments/Payment/machine:lifecycle/Captured#01M823KSCVA6C8KESFKDNVQMNW
++        Declined: df://org.acme.shop/payments/Payment/machine:lifecycle/Declined#01M823KSDDBAX6BK42RSKHJCS4
+       transitions:
+-        Pending:Ordering.PaymentReceived:Captured: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G
+-        Pending:PaymentDeclined:Declined: df://com.example.checkout/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA
++        Pending:Ordering.PaymentReceived:Captured: df://org.acme.shop/payments/Payment/machine:lifecycle/Pending:Ordering.PaymentReceived:Captured#01M823KSDZ7W25VXCRVFD3PN1G
++        Pending:PaymentDeclined:Declined: df://org.acme.shop/payments/Payment/machine:lifecycle/Pending:PaymentDeclined:Declined#01M823KSEHJXF1XB909Q6M6BFA
    refs:
 -    Ordering.Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 -    Ordering.Money: df://com.example.checkout/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
+-    Ordering.PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
+-    PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 -    REQ-002: df://com.example.checkout/requirements/REQ-002
 +    Ordering.Order: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 +    Ordering.Money: df://org.acme.shop/ordering/Money#01M7N59SS620QHFB5GH7HC54W6
++    Ordering.PaymentReceived: df://org.acme.shop/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
++    PaymentDeclined: df://org.acme.shop/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 +    REQ-002: df://org.acme.shop/requirements/REQ-002
 
 --- a/domainforge.yaml

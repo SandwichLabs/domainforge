@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                           10 ││ New object in Ordering                                                     │
-│  Payments                            1 ││                                                                            │
+│  Payments                            2 ││                                                                            │
 ╰────────────────────────────────────────╯│ Name         Basket                                                        │
 ╭─ [2] Objects · Ordering ───────── 1/10 ╮│ Kind         ‹ entity ›                                                    │
 │▸ ◆ Customer                      ⇄  AR ││              aggregate · entity · value_object · event · service           │

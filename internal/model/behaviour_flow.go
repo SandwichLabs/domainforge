@@ -1,0 +1,427 @@
+package model
+
+import (
+	"slices"
+	"strconv"
+	"strings"
+	"unicode"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+)
+
+// Flow instances and interruptions (docs/project-format.md, Instances and
+// interruptions, and What a flow means): which instance a step drives,
+// where an instance starts, and the checks validate makes of them.
+
+// StepInstance is the instance step s of f drives: its declared instance
+// (nil for the implicit instance of its aggregate) and the object, nil
+// when the step names neither, its instance is unknown, or the object does
+// not resolve. A step that names both (flow.bad_step) drives its instance.
+func StepInstance(r *Resolution, f *Flow, s *Step) (*Instance, *Object) {
+	if s.Instance != "" {
+		in := InstanceNamed(f, s.Instance)
+		if in == nil || in.Aggregate == "" {
+			return in, nil
+		}
+		return in, r.FlowObject(f, in.Aggregate)
+	}
+	if s.Aggregate == "" {
+		return nil, nil
+	}
+	return nil, r.FlowObject(f, s.Aggregate)
+}
+
+// InstanceStart is the state m starts in for instance in (nil: the
+// implicit instance) of object o: the state its start names when the start
+// names m, else "" (m's initial states).
+func InstanceStart(o *Object, m *Machine, in *Instance) string {
+	if in == nil || in.Start == "" {
+		return ""
+	}
+	if sm, st := StartState(o, in.Start); sm == m {
+		return st
+	}
+	return ""
+}
+
+// InterruptionIndex finds the interruption ref names, like a failure: its
+// when exactly, else trimmed on either side, else (a plain ASCII number)
+// its position, 1 the first. -1 when none.
+func InterruptionIndex(its []*Interruption, ref string) int {
+	if i := slices.IndexFunc(its, func(x *Interruption) bool { return x.When == ref }); i >= 0 {
+		return i
+	}
+	t := strings.TrimSpace(ref)
+	if i := slices.IndexFunc(its, func(x *Interruption) bool { return x.When == t || strings.TrimSpace(x.When) == t }); i >= 0 {
+		return i
+	}
+	if ref == "" || len(ref) > 9 || strings.Trim(ref, "0123456789") != "" {
+		return -1
+	}
+	n, err := strconv.Atoi(ref)
+	if err != nil || n < 1 || n > len(its) {
+		return -1
+	}
+	return n - 1
+}
+
+// checkStepTarget checks what a step names as its target: an aggregate
+// or an instance, exactly one.
+func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
+	field := func(name string) { v.probs[len(v.probs)-1].Field = name }
+	switch {
+	case s.Aggregate != "" && s.Instance != "":
+		v.add(CodeFlowBadStep, contract.SeverityError, sloc, "domainforge flow step edit "+shellQuote(c.Name+"."+f.Name+"/"+s.Command)+" --aggregate ''",
+			"step %s of %s names both the aggregate %s and the instance %s; name one", s.Command, f.Name, s.Aggregate, s.Instance)
+		field("instance")
+	case s.Aggregate == "" && s.Instance == "":
+		v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+shellQuote(c.Name+"."+f.Name+"/"+s.Command)+" --aggregate <Object>",
+			"step %s of %s names no aggregate or instance, so it drives nothing and just completes", s.Command, f.Name)
+		field("aggregate")
+	case s.Instance != "":
+		if InstanceNamed(f, s.Instance) == nil {
+			v.add(CodeFlowUnknownInst, contract.SeverityError, sloc, "domainforge flow instance add "+shellQuote(c.Name+"."+f.Name)+" "+shellQuote(s.Instance)+" --aggregate <Object>",
+				"step %s of %s names the instance %s, which the flow does not declare", s.Command, f.Name, s.Instance)
+			field("instance")
+		}
+	default:
+		o := v.r.FlowObject(f, s.Aggregate)
+		if o == nil {
+			return
+		}
+		var names []string
+		for _, in := range f.Instances {
+			if in.Aggregate != "" && v.r.FlowObject(f, in.Aggregate) == o {
+				names = append(names, in.Name)
+			}
+		}
+		if len(names) > 0 {
+			v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+shellQuote(c.Name+"."+f.Name+"/"+s.Command)+" --instance "+shellQuote(names[0]),
+				"step %s of %s names the aggregate %s while the flow declares instances of it (%s): the step drives another %s, the flow's implicit one; name the instance instead",
+				s.Command, f.Name, s.Aggregate, strings.Join(names, ", "), o.Name)
+			field("aggregate")
+		}
+	}
+}
+
+// checkInstances checks a flow's instances (their aggregates and start
+// states) and its interruptions (their events and when texts).
+func (v *validator) checkInstances(c *Context, f *Flow) {
+	floc := flowLoc(c, f)
+	fref := c.Name + "." + f.Name
+	for i, in := range f.Instances {
+		at := "instances/" + strconv.Itoa(i)
+		if in.Aggregate == "" {
+			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge flow instance edit "+shellQuote(fref)+" "+shellQuote(in.Name)+" --aggregate <Object>",
+				"flow %s: the instance %s names no aggregate", f.Name, in.Name)
+			v.probs[len(v.probs)-1].Field = at + "/aggregate"
+			continue
+		}
+		o := v.r.FlowObject(f, in.Aggregate)
+		if o == nil {
+			home, obj, qualified := cutQualified(in.Aggregate)
+			if !qualified {
+				home = c.Name
+			}
+			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge object add "+shellQuote(home+"."+obj)+" --kind aggregate",
+				"flow %s: the instance %s's aggregate %s is not an object in %s", f.Name, in.Name, in.Aggregate, home)
+			v.probs[len(v.probs)-1].Field = at + "/aggregate"
+			continue
+		}
+		if o.Kind != KindAggregate && o.Kind != KindEntity {
+			v.add(CodeFlowWrongKind, contract.SeverityWarning, floc, "",
+				"flow %s: the instance %s's aggregate %s is %s, not aggregate or entity", f.Name, in.Name, in.Aggregate, aType(o.Kind))
+			v.probs[len(v.probs)-1].Field = at + "/aggregate"
+		}
+		if in.Start == "" {
+			continue
+		}
+		m, st := StartState(o, in.Start)
+		switch {
+		case len(o.Machines) == 0:
+			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge flow instance edit "+shellQuote(fref)+" "+shellQuote(in.Name)+" --start ''",
+				"flow %s: the instance %s starts in %s, but %s has no machine", f.Name, in.Name, in.Start, o.Name)
+		case m == nil && !strings.Contains(in.Start, "/"):
+			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge flow instance edit "+shellQuote(fref)+" "+shellQuote(in.Name)+" --start "+shellQuote(o.Machines[0].Name+"/"+in.Start),
+				"flow %s: the instance %s starts in %s, but %s has %d machines: write Machine/State", f.Name, in.Name, in.Start, o.Name, len(o.Machines))
+		case m == nil:
+			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge machine list --object "+shellQuote(v.r.QualifiedName(c, o)),
+				"flow %s: the instance %s starts in %s, but %s has no machine %s", f.Name, in.Name, in.Start, o.Name, strings.SplitN(in.Start, "/", 2)[0])
+		case StateNamed(m, st) == nil:
+			v.add(CodeFlowUnknownState, contract.SeverityError, floc, "domainforge machine show "+shellQuote(v.r.QualifiedName(c, o)+"#"+m.Name),
+				"flow %s: the instance %s starts in %s, which is not a state of %s", f.Name, in.Name, in.Start, MachineRef(o, m))
+		default:
+			continue
+		}
+		v.probs[len(v.probs)-1].Field = at + "/start"
+	}
+	for i, it := range f.Interruptions {
+		at := "interruptions/" + strconv.Itoa(i)
+		if it.When != strings.TrimFunc(it.When, unicode.IsSpace) {
+			v.add(CodeFlowFailureSpace, contract.SeverityWarning, floc, "",
+				"flow %s: interruption %d's when %q has white space around it; remove it (in the flow's file) so the interruption can be named", f.Name, i+1, it.When)
+			v.probs[len(v.probs)-1].Field = at + "/when"
+		}
+		if it.Event == "" {
+			continue
+		}
+		t := v.r.FlowObject(f, it.Event)
+		if t == nil {
+			home, obj, qualified := cutQualified(it.Event)
+			if !qualified {
+				home = c.Name
+			}
+			v.add(CodeFlowUnknownObject, contract.SeverityError, floc, "domainforge object add "+shellQuote(home+"."+obj)+" --kind event",
+				"flow %s: interruption %d's event %s is not an object in %s", f.Name, i+1, it.Event, home)
+		} else if t.Kind != KindEvent {
+			v.add(CodeFlowWrongKind, contract.SeverityWarning, floc, "",
+				"flow %s: interruption %d's event %s is %s, not event", f.Name, i+1, it.Event, aType(t.Kind))
+		} else {
+			continue
+		}
+		v.probs[len(v.probs)-1].Field = at + "/event"
+	}
+}
+
+// maxCombos caps the combinations of machine states the failure check
+// follows for one instance: past it, it settles nothing.
+const maxCombos = 4096
+
+// instKey names an instance: a declared one, or the implicit instance of
+// an object (in nil).
+type instKey struct {
+	in *Instance
+	o  *Object
+}
+
+// combos are the combinations of states (one per machine of the
+// instance's object) an instance can be in before the next step that
+// drives it; unsettled once anything cannot be followed exactly.
+type combos struct {
+	sets    [][]string
+	settled bool
+}
+
+// checkUnreachableFailures warns of a step whose failure paths can never
+// be taken: its delivery can never be blocked (docs/project-format.md, A
+// failure path no guard can take). Anything it cannot settle exactly is
+// left alone. One pass over the steps: each instance's combinations
+// follow the steps that drive it.
+func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
+	at := map[instKey]*combos{}
+	unsettled := false // an earlier step whose target does not resolve
+	for _, s := range f.Steps {
+		in, o := StepInstance(v.r, f, s)
+		bad := (s.Aggregate != "" && s.Instance != "") || (s.Instance != "" && in == nil)
+		if o == nil || bad {
+			if s.Aggregate != "" || s.Instance != "" {
+				unsettled = true // it might be any instance's
+			}
+			continue
+		}
+		key := instKey{in, o}
+		cb := at[key]
+		if cb == nil {
+			cb = v.startCombos(o, in)
+			at[key] = cb
+		}
+		var ev *Object
+		if s.Event != "" {
+			if ev = v.r.FlowObject(f, s.Event); ev == nil {
+				continue // it just completes, but nothing is settled about it
+			}
+		}
+		if len(s.Failures) > 0 && !unsettled && v.neverBlocked(o, ev, s.Event == "", cb) {
+			why := "it delivers no event"
+			switch {
+			case len(o.Machines) == 0:
+				why = o.Name + " has no machine"
+			case ev != nil:
+				why = "no guard can stop its event, and every state the instance can be in then takes it"
+			}
+			v.add(CodeFlowFailureUnreach, contract.SeverityWarning, stepLoc(c, f, s), "",
+				"step %s of %s has failure paths that are never taken: %s, so the step always succeeds; give a transition a guard that says when it is blocked",
+				s.Command, f.Name, why)
+			v.probs[len(v.probs)-1].Field = "failures"
+		}
+		if ev != nil {
+			v.advance(o, ev, cb)
+		}
+	}
+}
+
+// startCombos are an instance's combinations before its first step: its
+// start, else its machines' initial states.
+func (v *validator) startCombos(o *Object, in *Instance) *combos {
+	out := &combos{sets: [][]string{{}}, settled: true}
+	for _, m := range o.Machines {
+		var states []string
+		if st := InstanceStart(o, m, in); st != "" {
+			if StateNamed(m, st) != nil {
+				states = []string{st}
+			}
+		} else {
+			for _, s := range m.States {
+				if s.Initial {
+					states = append(states, s.Name)
+				}
+			}
+		}
+		if len(states) == 0 || len(out.sets)*len(states) > maxCombos {
+			return &combos{}
+		}
+		var next [][]string
+		for _, cb := range out.sets {
+			for _, st := range states {
+				next = append(next, append(slices.Clone(cb), st))
+			}
+		}
+		out.sets = next
+	}
+	return out
+}
+
+// neverBlocked reports whether delivering ev (none: noEvent) to o's
+// machines, in any of the combinations, provably always succeeds.
+func (v *validator) neverBlocked(o, ev *Object, noEvent bool, cb *combos) bool {
+	if noEvent || len(o.Machines) == 0 {
+		return true // the step just completes
+	}
+	if ev == nil || !cb.settled || len(cb.sets) == 0 {
+		return false // unsettled, or the step is never reached
+	}
+	takes := func(t *Transition) bool { return v.r.Object(o, t.Event) == ev }
+	// The machines with a transition on the event: each must take it.
+	var listening []int
+	for k, m := range o.Machines {
+		for _, t := range m.Transitions {
+			if takes(t) {
+				if strings.TrimSpace(t.Guard) != "" {
+					return false
+				}
+				if !slices.Contains(listening, k) {
+					listening = append(listening, k)
+				}
+			}
+		}
+	}
+	if len(listening) == 0 {
+		return false // blocked from every state
+	}
+	for _, set := range cb.sets {
+		for _, k := range listening {
+			m := o.Machines[k]
+			if !slices.ContainsFunc(m.Transitions, func(t *Transition) bool { return t.From == set[k] && takes(t) }) {
+				return false
+			}
+		}
+	}
+	return true
+}
+
+// advance moves an instance's combinations through a step that delivers
+// ev: each machine with a transition on it fires every unguarded one from
+// its state (a guarded one unsettles it); a combination no machine can
+// take it from is dropped (the flow ends there).
+func (v *validator) advance(o, ev *Object, cb *combos) {
+	if !cb.settled {
+		return
+	}
+	var next [][]string
+	seen := map[string]bool{}
+	listens := false
+	for _, set := range cb.sets {
+		outs := [][]string{slices.Clone(set)}
+		for k, m := range o.Machines {
+			tos, has, guarded := v.targets(o, ev, m, set[k])
+			if guarded {
+				*cb = combos{}
+				return
+			}
+			if !has {
+				continue // this machine ignores the event
+			}
+			listens = true
+			outs = grow(outs, k, tos) // none: blocked here
+		}
+		for _, out := range outs {
+			if key := strings.Join(out, "\x00"); !seen[key] {
+				seen[key] = true
+				next = append(next, out)
+			}
+		}
+		if len(next) > maxCombos {
+			*cb = combos{}
+			return
+		}
+	}
+	if !listens && len(o.Machines) > 0 {
+		next = nil // blocked from every state: later steps are never reached
+	}
+	cb.sets = next
+}
+
+// targets are the states m's transitions on ev lead to from the state
+// from; has says whether m has any transition on ev, guarded whether one
+// from there has a guard (which unsettles the instance).
+func (v *validator) targets(o, ev *Object, m *Machine, from string) (tos []string, has, guarded bool) {
+	for _, t := range m.Transitions {
+		if v.r.Object(o, t.Event) != ev {
+			continue
+		}
+		has = true
+		if t.From != from {
+			continue
+		}
+		if strings.TrimSpace(t.Guard) != "" {
+			return nil, true, true
+		}
+		tos = append(tos, t.To)
+	}
+	return tos, has, false
+}
+
+// grow is every combination of outs with machine k moved to one of tos.
+func grow(outs [][]string, k int, tos []string) [][]string {
+	var grown [][]string
+	for _, out := range outs {
+		for _, to := range tos {
+			g := slices.Clone(out)
+			g[k] = to
+			grown = append(grown, g)
+		}
+	}
+	return grown
+}
+
+// StartsIn lists the flow instances of o that start in a state of m:
+// the state called state, or any of m's when state is empty.
+func StartsIn(p *Project, o *Object, m *Machine, state string) []Reference {
+	r := Resolve(p)
+	out := []Reference{}
+	for _, c := range p.Contexts {
+		for _, f := range c.Flows {
+			for _, in := range f.Instances {
+				if in.Start == "" || in.Aggregate == "" || r.FlowObject(f, in.Aggregate) != o {
+					continue
+				}
+				if sm, st := StartState(o, in.Start); sm == m && (state == "" || st == state) {
+					out = append(out, Reference{From: "instance " + c.Name + "." + f.Name + "/" + in.Name, To: "state " + MachineRef(o, m) + "/" + st,
+						Text: "start: " + in.Start, URI: FlowURI(p, c, f)})
+				}
+			}
+		}
+	}
+	return out
+}
+
+// StepsOn lists the steps of f that name the instance called name.
+func StepsOn(f *Flow, name string) []*Step {
+	var out []*Step
+	for _, s := range f.Steps {
+		if s.Instance == name {
+			out = append(out, s)
+		}
+	}
+	return out
+}

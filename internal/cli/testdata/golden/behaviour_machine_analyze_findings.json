@@ -106,7 +106,7 @@
       "code": "machine.overlapping_guards",
       "severity": "warning",
       "message": "Order#lifecycle: Placed:PaymentReceived:Paid and Placed:PaymentReceived:Cancelled both leave Placed on PaymentReceived and can fire together (one has no guard, so it fires whenever the other could); the first listed wins",
-      "location": "contexts/ordering/objects/order.yaml:81 (Order#lifecycle/Placed:PaymentReceived:Cancelled)",
+      "location": "contexts/ordering/objects/order.yaml:82 (Order#lifecycle/Placed:PaymentReceived:Cancelled)",
       "hint": "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Cancelled' --guard '<a condition the other excludes>'",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Cancelled#01M3250V00RX90WDGAMG244Z4G"
     }

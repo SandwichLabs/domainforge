@@ -3,6 +3,7 @@
 package tui
 
 import (
+	"fmt"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -186,7 +187,8 @@ func TestLifecycle_GuardEditorIsShared(t *testing.T) {
 	assert.Contains(t, h.frame(), "✓ type-checks")
 	h.press("ctrl+u", "enter")
 	assert.Equal(t, "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid' --guard ''", h.lastLog())
-	assert.NotContains(t, h.read(orderFile), "guard:")
+	assert.NotContains(t, h.read(orderFile), "guard: event.amount == total")
+	assert.Contains(t, h.read(orderFile), "guard: size(lines) > 0", "Draft:OrderPlaced:Placed keeps its own")
 	assert.Equal(t, "t:lifecycle/Placed:PaymentReceived:Paid", h.m.lcCur.key)
 }
 
@@ -293,7 +295,7 @@ func TestFlows_StepAddEditFailureDelete(t *testing.T) {
 	require.True(t, h.m.fw.flowShown)
 	require.Equal(t, focusMain, h.m.fw.focus)
 	f := h.frame()
-	assert.Contains(t, f, "└ The card is declined  raises ↯ OrderCancelled")
+	assert.Contains(t, f, "└ The order has no lines  → Keep the order in Draft")
 	h.press(">", "n")
 	require.NotNil(t, h.m.form)
 	h.typ("ShipOrder")
@@ -861,7 +863,7 @@ func TestFlows_SwimlaneMarksByCodeAndField(t *testing.T) {
 	h.press("enter")
 	f := h.frame()
 	assert.Contains(t, f, "⚠ ↯ Order ")
-	assert.Contains(t, f, "raises ✖ ↯ Gone")
+	assert.Contains(t, f, "raises ✖ ↯ Gon") // MarkPaid's long when cuts the name
 	assert.Contains(t, f, "↯ PaymentReceived", "the step's own event is fine")
 	assert.NotContains(t, f, "✖ ↯ PaymentReceived")
 }
@@ -971,4 +973,224 @@ func TestFlows_ConfirmDuringAReload(t *testing.T) {
 	require.NotNil(t, h.m.confirm)
 	assert.Equal(t, "Delete state Ordering.Order#lifecycle/Paid?", h.m.confirm.title)
 	h.press("esc")
+}
+
+// refundFlow is a flow with declared instances and interruptions: a step
+// on each instance, one naming an instance the flow lacks, one naming
+// the aggregate the instances are of (flow.bad_step), and interruptions
+// with a fine event, a missing one and white space around the when.
+const refundFlow = `name: Refund
+description: Two orders, the old one cancelled, the new one placed.
+instances:
+  - name: old
+    aggregate: Order
+    start: Placed
+  - name: new
+    aggregate: Order
+  - name: lost
+    aggregate: Missing
+    start: Nowhere
+steps:
+  - command: CancelOld
+    actor: Support
+    instance: old
+    event: OrderCancelled
+  - command: PlaceNew
+    actor: Customer
+    instance: new
+    event: OrderPlaced
+    failures:
+      - when: The new order has no lines
+        compensation: Keep it in Draft
+  - command: Ghost
+    instance: ghost
+  - command: Plain
+    aggregate: Order
+interruptions:
+  - when: The tab closes
+    event: OrderCancelled
+    compensation: What is left is listed as incomplete
+  - when: ' The card expires '
+  - when: The shop closes
+    event: Nope
+`
+
+// manyInterruptions is refundFlow with one more instance and 60 more
+// interruptions, names with newlines and escapes among them.
+func manyInterruptions() string {
+	var b strings.Builder
+	b.WriteString(strings.Replace(refundFlow, "instances:\n", "instances:\n  - name: \"x\\ny\\u001b[2J\"\n    aggregate: Order\n", 1))
+	for i := range 60 {
+		fmt.Fprintf(&b, "  - when: \"Stop %d\\nnow\\u0007\"\n    event: OrderCancelled\n", i)
+	}
+	return b.String()
+}
+
+const refundPath = "contexts/ordering/flows/refund.yaml"
+
+// toRefund writes refundFlow and opens its swimlane.
+func toRefund(h *harness, flow string) {
+	h.write(refundPath, flow)
+	h.press("R")
+	toFlows(h, fFlows, "Ordering.Refund")
+	h.press("enter")
+}
+
+// The swimlane shows a flow's instances (name, aggregate, start) above
+// the steps, a step's instance in place of an aggregate, and the
+// interruptions below; each problem is marked on its field, never by
+// message text.
+func TestFlows_SwimlaneShowsInstancesAndInterruptions(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toRefund(h, refundFlow)
+	fields := map[string]bool{}
+	for _, p := range h.m.snap.problems {
+		if strings.Contains(p.Location, "refund.yaml") {
+			fields[p.Code+" "+p.Field] = true
+		}
+	}
+	for _, want := range []string{"flow.unknown_object instances/2/aggregate", "flow.unknown_instance instance",
+		"flow.bad_step aggregate", "flow.failure_space interruptions/1/when", "flow.unknown_object interruptions/2/event"} {
+		assert.True(t, fields[want], "validate reports %s (got %v)", want, fields)
+	}
+	f := h.frame()
+	assert.Contains(t, f, "Instances")
+	assert.Contains(t, f, "◇ old: Order (starts Placed)")
+	assert.Contains(t, f, "◇ new: Order (starts initial)")
+	assert.Contains(t, f, "◇ lost: ✖ Missing (starts Nowhere)", "an aggregate that names nothing is marked; its start is the aggregate's problem")
+	assert.Contains(t, f, "◇ old ")
+	assert.Contains(t, f, "✖ ◇ ghost", "an unknown instance is marked in its cell")
+	assert.Contains(t, f, "⚠ Order ", "a step naming the instances' aggregate drives its own (flow.bad_step)")
+	assert.Contains(t, f, "⌁ interruption: The tab closes  raises ↯ OrderCancelled  → What is left")
+	assert.Contains(t, f, "⌁ interruption: ⚠  The card expires")
+	assert.Contains(t, f, "⌁ interruption: The shop closes  raises ✖ ↯ Nope")
+	// The flow's own problems reach the strip.
+	assert.Contains(t, f, "Missing")
+
+	// ASCII stays ASCII.
+	h2 := newHarness(t, "checkout", 120, 36, withTheme(ThemeMono, GlyphsASCII))
+	toRefund(h2, refundFlow)
+	f2 := h2.frame()
+	assert.Contains(t, f2, "o old: Order (starts Placed)")
+	assert.Contains(t, f2, "% interruption: The tab closes  raises ! OrderCancelled  -> What is l")
+	for _, r := range f2 {
+		require.Less(t, r, rune(128), "ASCII mode drew %q", r)
+	}
+}
+
+// Editing a step that names an instance never sends an aggregate it was
+// not given, and changing the instance sends only the instance.
+func TestFlows_InstanceStepEditSendsOnlyWhatChanged(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toRefund(h, refundFlow)
+	// The cursor starts on the first step: CancelOld, on old.
+	require.Equal(t, "s:CancelOld", h.m.fw.stepCur.key)
+	h.press("e")
+	require.NotNil(t, h.m.form)
+	labels := []string{}
+	for _, fl := range h.m.form.fields {
+		labels = append(labels, fl.label)
+	}
+	assert.Equal(t, []string{"Actor", "Aggregate", "Instance", "Event", "Policy"}, labels)
+	assert.Equal(t, "", h.m.form.fields[1].value(), "the aggregate stays empty")
+	assert.Equal(t, "old", h.m.form.fields[2].value())
+	h.press("tab", "tab", "tab", "tab") // to Policy
+	h.typ("Refund it")
+	h.press("enter")
+	require.Nil(t, h.m.form)
+	assert.Equal(t, "domainforge flow step edit Ordering.Refund/CancelOld --policy 'Refund it'", h.lastLog())
+	y := h.read(refundPath)
+	assert.Contains(t, y, "instance: old")
+	// The write gave the flow and its steps identities: the marks now come
+	// by URI fragment, still on their fields.
+	require.Contains(t, y, "meta:")
+	f := h.frame()
+	assert.Contains(t, f, "✖ ◇ ghost")
+	assert.Contains(t, f, "◇ lost: ✖ Missing")
+	assert.Contains(t, f, "raises ✖ ↯ Nope")
+	assert.Contains(t, f, "⚠ Order ")
+	assert.Contains(t, f, "Refund                      4 steps ✖")
+
+	// Pick the other instance: only --instance is sent.
+	h.press("e", "tab", "tab") // to Instance
+	h.typ("new")
+	h.press("enter", "enter", "enter") // Instance, Event, Policy: submits
+	require.Nil(t, h.m.form)
+	assert.Equal(t, "domainforge flow step edit Ordering.Refund/CancelOld --instance new", h.lastLog())
+	y = h.read(refundPath)
+	assert.Contains(t, y, "  - command: CancelOld\n    actor: Support\n    instance: new\n", "no aggregate written")
+
+	// A step naming an instance the flow lacks keeps it unless changed.
+	toFlows(h, fFlows, "Ordering.Refund")
+	h.press("enter")
+	for h.m.fw.stepCur.key != "s:Ghost" {
+		h.press("j")
+	}
+	h.press("e")
+	require.NotNil(t, h.m.form)
+	assert.Equal(t, "ghost", h.m.form.fields[2].value())
+	h.press("tab", "tab", "tab", "tab")
+	h.typ("x")
+	h.press("enter")
+	assert.Equal(t, "domainforge flow step edit Ordering.Refund/Ghost --policy x", h.lastLog())
+}
+
+// A new step of a flow with instances can name one; checkout's flows
+// (no instances) keep the form they had.
+func TestFlows_NewStepOnAnInstance(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toRefund(h, refundFlow)
+	h.press("n")
+	require.NotNil(t, h.m.form)
+	require.Len(t, h.m.form.fields, 6)
+	assert.Equal(t, "Instance", h.m.form.fields[3].label)
+	h.typ("Finish")
+	h.press("tab", "tab", "tab")
+	h.typ("new")
+	h.press("enter", "enter", "enter") // Instance, Event, Policy: submits
+	require.Nil(t, h.m.form, "%v", h.m.form)
+	assert.Equal(t, "domainforge flow step add Ordering.Refund Finish --instance new", h.lastLog())
+	assert.Contains(t, h.read(refundPath), "  - command: Finish\n    instance: new\n")
+}
+
+// Names with newlines and escapes are drawn on one line, and many
+// interruptions and instances are cut with a "+N more" row so the steps
+// keep their rows.
+func TestFlows_HostileInstancesAndInterruptions(t *testing.T) {
+	var b strings.Builder
+	b.WriteString("name: Hostile\ninstances:\n  - name: \"bad\\nname\\u001b[2J\"\n    aggregate: \"Order\\u0007\"\n    start: \"Pla\\nced\"\n")
+	for i := range 40 {
+		fmt.Fprintf(&b, "  - name: i%d\n    aggregate: Order\n", i)
+	}
+	b.WriteString("steps:\n  - command: One\n    instance: i0\n  - command: Two\n    instance: \"bad\\nname\\u001b[2J\"\ninterruptions:\n")
+	for i := range 200 {
+		fmt.Fprintf(&b, "  - when: \"Stop %d\\r\\nnow\\u001b]0;x\\u0007\"\n    event: OrderCancelled\n", i)
+	}
+	h := newHarness(t, "checkout", 120, 36)
+	h.write("contexts/ordering/flows/hostile.yaml", b.String())
+	h.press("R")
+	toFlows(h, fFlows, "Ordering.Hostile")
+	h.press("enter")
+	for _, sz := range [][2]int{{40, 10}, {60, 18}, {80, 24}, {120, 36}, {200, 60}} {
+		h.send(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		f := h.frame() // checks w×h
+		assert.NotContains(t, f, "\x1b", "%v", sz)
+		assert.NotContains(t, f, "\a", "%v", sz)
+	}
+	h.send(tea.WindowSizeMsg{Width: 120, Height: 36})
+	f := h.frame()
+	assert.Contains(t, f, `bad\nname`)
+	assert.Contains(t, f, "more")
+	assert.Contains(t, f, "One", "the steps keep their rows")
+	assert.Contains(t, f, "Two")
+}
+
+// Deleting a flow counts its instances and interruptions with it.
+func TestFlows_DeleteFlowCountsInstancesAndInterruptions(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toRefund(h, refundFlow)
+	toFlows(h, fFlows, "Ordering.Refund")
+	h.press("d")
+	require.NotNil(t, h.m.confirm)
+	assert.Contains(t, strings.Join(h.m.confirm.lines, "\n"), "1 failure path, 3 instances and 3 interruptions")
 }

@@ -45,6 +45,10 @@ const (
 	CodeFlowUnknownObject  = "flow.unknown_object"
 	CodeFlowWrongKind      = "flow.wrong_kind"
 	CodeFlowFailureSpace   = "flow.failure_space"
+	CodeFlowUnknownInst    = "flow.unknown_instance"
+	CodeFlowUnknownState   = "flow.unknown_state"
+	CodeFlowBadStep        = "flow.bad_step"
+	CodeFlowFailureUnreach = "flow.failure_unreachable"
 	CodeCaseNameSpace      = "rule.case_space"
 )
 
@@ -139,6 +143,26 @@ func (b *blocker) flows(c *Context) {
 			files[k] = f.Name
 		}
 		b.text(floc, "flow "+f.Name, append([]string{f.Name, f.Description}, f.Requirements...)...)
+		insts := map[string]bool{}
+		for i, in := range f.Instances {
+			what := fmt.Sprintf("instance %d of %s", i+1, f.Name)
+			switch {
+			case b.name(floc, what, in.Name):
+			case insts[in.Name]:
+				b.dup(floc, "%s has two instances named %s; an instance is named by its name", f.Name, in.Name)
+			}
+			insts[in.Name] = true
+			b.long(floc, what, in.Aggregate)
+			if startTooLong(in.Start) {
+				b.add(CodeInvalidName, floc, "%s starts in %s, %d bytes long; a name has at most %d", what, Clip(in.Start), len(in.Start), MaxNameLen)
+			}
+			b.text(floc, what, in.Name, in.Aggregate, in.Start)
+		}
+		for i, it := range f.Interruptions {
+			what := fmt.Sprintf("interruption %d of %s", i+1, f.Name)
+			b.long(floc, what, it.Event)
+			b.text(floc, what, it.When, it.Event, it.Compensation)
+		}
 		cmds := map[string]bool{}
 		for _, s := range f.Steps {
 			sloc := stepLoc(c, f, s)
@@ -148,8 +172,11 @@ func (b *blocker) flows(c *Context) {
 				b.dup(sloc, "%s has two steps with the command %s; a step is named by its command", f.Name, s.Command)
 			}
 			cmds[s.Command] = true
-			vals := []string{s.Command, s.Actor, s.Aggregate, s.Event, s.Policy}
+			vals := []string{s.Command, s.Actor, s.Aggregate, s.Instance, s.Event, s.Policy}
 			refs := []string{s.Aggregate, s.Event}
+			if len(s.Instance) > MaxNameLen {
+				b.add(CodeInvalidName, sloc, "step %s names the instance %s, %d bytes long; a name has at most %d", Clip(s.Command), Clip(s.Instance), len(s.Instance), MaxNameLen)
+			}
 			for _, fl := range s.Failures {
 				vals = append(vals, fl.When, fl.Event, fl.Compensation)
 				refs = append(refs, fl.Event)
@@ -784,7 +811,10 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 		for i, fl := range s.Failures {
 			check("failures/"+strconv.Itoa(i)+"/event", "failure event", fl.Event, KindEvent)
 		}
+		v.checkStepTarget(c, f, s, sloc)
 	}
+	v.checkInstances(c, f)
+	v.checkUnreachableFailures(c, f)
 }
 
 // checkRuleLinks checks the requirements an object's rules link.

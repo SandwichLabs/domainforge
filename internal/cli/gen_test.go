@@ -88,10 +88,10 @@ func TestGen_FromScratchMatchesTheExample(t *testing.T) {
 	r := p.run("gen", "all", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 	out := genOut(t, r)
-	assert.Equal(t, core.GenTotals{New: 13}, out.Totals)
+	assert.Equal(t, core.GenTotals{New: 14}, out.Totals)
 	assert.Equal(t, want, readDir(t, filepath.Join(p.dir, "gen")))
 	r = p.run("gen", "all", "--json")
-	assert.Equal(t, core.GenTotals{Unchanged: 13}, genOut(t, r).Totals)
+	assert.Equal(t, core.GenTotals{Unchanged: 14}, genOut(t, r).Totals)
 }
 
 // A rename removes the old object's schema (it is the generators' own) and

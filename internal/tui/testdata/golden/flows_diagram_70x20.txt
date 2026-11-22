@@ -5,7 +5,7 @@
 │  Diagram   Table   Simulate   Analysis   Source                    │
 │────────────────────────────────────────────────────────────────────│
 │ ━━━━━━━┓                     ╭─────────────╮                       │
-│  Draft ┃─OrderPlaced────────▶│ Placed      ┣━λ PaymentReceived━━━━━│
+│  Draft ┃─λ OrderPlaced──────▶│ Placed      ┣━λ PaymentReceived━━━━━│
 │        ┃─OrderCancelled───┐  │             ├─OrderCancelled──────┐ │
 │ ━━━━━━━┛                  │  ╰─────────────╯                     │ │
 │                           │                                      │ │

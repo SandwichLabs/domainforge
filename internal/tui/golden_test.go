@@ -221,6 +221,9 @@ func goldenCases() []goldenCase {
 		{"flows_table_scrolled_70x20", "checkout", 70, 20, nil, func(h *harness) { toFlows(h, fStates, "Placed"); h.press("]", "l", "right", "right") }},
 		// Deleting a machine says what goes with it.
 		{"flows_delete_machine_80x24", "checkout", 80, 24, nil, func(h *harness) { h.press("g", "f", "1", "d") }},
+		{"flows_instances_120x36", "checkout", 120, 36, nil, func(h *harness) { toRefund(h, refundFlow) }},
+		{"flows_instances_80x24", "checkout", 80, 24, nil, func(h *harness) { toRefund(h, refundFlow) }},
+		{"flows_mono_ascii_instances_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toRefund(h, refundFlow) }},
 		{"flows_mono_ascii_swimlane_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
 		{"projects_120x36", "checkout", 120, 36, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},
 		{"projects_80x24", "checkout", 80, 24, []opt{withShownDir("/work/checkout")}, func(h *harness) { h.press("g", "p") }},

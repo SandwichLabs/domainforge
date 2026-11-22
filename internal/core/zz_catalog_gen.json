@@ -3884,6 +3884,30 @@
           "property": "object",
           "type": "string",
           "usage": "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)"
+        },
+        {
+          "name": "flow",
+          "property": "flow",
+          "type": "string",
+          "usage": "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption"
+        },
+        {
+          "name": "instance",
+          "property": "instance",
+          "type": "string",
+          "usage": "the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)"
+        },
+        {
+          "name": "interrupt",
+          "property": "interrupt",
+          "type": "string",
+          "usage": "after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted"
+        },
+        {
+          "name": "interrupt-payload",
+          "property": "interrupt_payload",
+          "type": "string",
+          "usage": "the payload of the interruption's event, as JSON or YAML"
         }
       ],
       "input_schema": {
@@ -3910,6 +3934,22 @@
           "object": {
             "type": "string",
             "description": "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)"
+          },
+          "flow": {
+            "type": "string",
+            "description": "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption"
+          },
+          "instance": {
+            "type": "string",
+            "description": "the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)"
+          },
+          "interrupt": {
+            "type": "string",
+            "description": "after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted"
+          },
+          "interrupt_payload": {
+            "type": "string",
+            "description": "the payload of the interruption's event, as JSON or YAML"
           }
         },
         "required": [
@@ -4088,6 +4128,12 @@
           "usage": "the object that handles it: an aggregate of the flow's context, or Context.Name"
         },
         {
+          "name": "instance",
+          "property": "instance",
+          "type": "string",
+          "usage": "or the flow's instance that handles it (flow instance add), instead of aggregate"
+        },
+        {
           "name": "event",
           "property": "event",
           "type": "string",
@@ -4131,6 +4177,10 @@
             "type": "string",
             "description": "the object that handles it: an aggregate of the flow's context, or Context.Name"
           },
+          "instance": {
+            "type": "string",
+            "description": "or the flow's instance that handles it (flow instance add), instead of aggregate"
+          },
           "event": {
             "type": "string",
             "description": "the event that results: an event object, or Context.Name"
@@ -4161,7 +4211,7 @@
       "command": "flow step edit",
       "usage": "domainforge flow step edit <step> [flags]",
       "tool": null,
-      "summary": "Change a flow step's actor, aggregate, event or policy",
+      "summary": "Change a flow step's actor, aggregate or instance, event or policy",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -4181,7 +4231,13 @@
           "name": "aggregate",
           "property": "aggregate",
           "type": "string",
-          "usage": "the object that handles it; empty clears"
+          "usage": "the object that handles it (clears instance); empty clears"
+        },
+        {
+          "name": "instance",
+          "property": "instance",
+          "type": "string",
+          "usage": "the flow's instance that handles it (clears aggregate); empty clears"
         },
         {
           "name": "event",
@@ -4221,7 +4277,14 @@
               "null",
               "string"
             ],
-            "description": "the object that handles it; empty clears"
+            "description": "the object that handles it (clears instance); empty clears"
+          },
+          "instance": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the flow's instance that handles it (clears aggregate); empty clears"
           },
           "event": {
             "type": [
@@ -4387,6 +4450,367 @@
         "required": [
           "step",
           "failure"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "flow.instance.add",
+      "command": "flow instance add",
+      "usage": "domainforge flow instance add <flow> <name> [flags]",
+      "tool": null,
+      "summary": "Declare an instance a flow drives: an object and the state it starts in (two instances of one object are two)",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        },
+        {
+          "name": "name",
+          "property": "name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "aggregate",
+          "property": "aggregate",
+          "type": "string",
+          "usage": "the object it is an instance of: an aggregate of the flow's context, or Context.Name"
+        },
+        {
+          "name": "start",
+          "property": "start",
+          "type": "string",
+          "usage": "the state its machine starts in (Machine/State when the object has several machines); default: the initial state"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the flow already has an instance with this name"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the flow: Tooling.RenameProject"
+          },
+          "name": {
+            "type": "string",
+            "description": "the instance's name, an identifier unique in the flow: old"
+          },
+          "aggregate": {
+            "type": "string",
+            "description": "the object it is an instance of: an aggregate of the flow's context, or Context.Name"
+          },
+          "start": {
+            "type": "string",
+            "description": "the state its machine starts in (Machine/State when the object has several machines); default: the initial state"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the flow already has an instance with this name"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "flow",
+          "name",
+          "aggregate"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "flow.instance.edit",
+      "command": "flow instance edit",
+      "usage": "domainforge flow instance edit <flow> <name> [flags]",
+      "tool": null,
+      "summary": "Change a flow instance's object or the state it starts in",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        },
+        {
+          "name": "name",
+          "property": "name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "aggregate",
+          "property": "aggregate",
+          "type": "string",
+          "usage": "the object it is an instance of"
+        },
+        {
+          "name": "start",
+          "property": "start",
+          "type": "string",
+          "usage": "the state its machine starts in; empty: the initial state"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the flow: Tooling.RenameProject"
+          },
+          "name": {
+            "type": "string",
+            "description": "the instance: its name"
+          },
+          "aggregate": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the object it is an instance of"
+          },
+          "start": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "the state its machine starts in; empty: the initial state"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "flow",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "flow.instance.rm",
+      "command": "flow instance rm",
+      "usage": "domainforge flow instance rm <flow> <name> [flags]",
+      "tool": null,
+      "summary": "Remove an instance from a flow (the steps that name it are left and reported)",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        },
+        {
+          "name": "name",
+          "property": "name"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing (needs no yes)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the flow: Tooling.RenameProject"
+          },
+          "name": {
+            "type": "string",
+            "description": "the instance: its name"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing (needs no yes)"
+          }
+        },
+        "required": [
+          "flow",
+          "name"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "flow.interruption.add",
+      "command": "flow interruption add",
+      "usage": "domainforge flow interruption add <flow> [flags]",
+      "tool": null,
+      "summary": "Add an interruption to a flow: what may happen at any step, and the event delivered to every instance",
+      "read_only": false,
+      "destructive": false,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        }
+      ],
+      "flags": [
+        {
+          "name": "when",
+          "property": "when",
+          "type": "string",
+          "usage": "what happens, at any step: The tab closes"
+        },
+        {
+          "name": "event",
+          "property": "event",
+          "type": "string",
+          "usage": "the event delivered to every instance as compensation, if any: an event object, or Context.Name"
+        },
+        {
+          "name": "compensation",
+          "property": "compensation",
+          "type": "string",
+          "usage": "what is left, and how it is put right"
+        },
+        {
+          "name": "if-not-exists",
+          "property": "if_not_exists",
+          "type": "bool",
+          "usage": "succeed without changes when the flow already has an interruption with this when"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the flow: Tooling.RenameProject"
+          },
+          "when": {
+            "type": "string",
+            "description": "what happens, at any step: The tab closes"
+          },
+          "event": {
+            "type": "string",
+            "description": "the event delivered to every instance as compensation, if any: an event object, or Context.Name"
+          },
+          "compensation": {
+            "type": "string",
+            "description": "what is left, and how it is put right"
+          },
+          "if_not_exists": {
+            "type": "boolean",
+            "description": "succeed without changes when the flow already has an interruption with this when"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing"
+          }
+        },
+        "required": [
+          "flow",
+          "when"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "EditOut"
+    },
+    {
+      "name": "flow.interruption.rm",
+      "command": "flow interruption rm",
+      "usage": "domainforge flow interruption rm <flow> <interruption> [flags]",
+      "tool": null,
+      "summary": "Remove an interruption from a flow",
+      "read_only": false,
+      "destructive": true,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        },
+        {
+          "name": "interruption",
+          "property": "interruption"
+        }
+      ],
+      "flags": [
+        {
+          "name": "yes",
+          "short": "y",
+          "property": "yes",
+          "type": "bool",
+          "usage": "confirm the removal"
+        },
+        {
+          "name": "dry-run",
+          "property": "dry_run",
+          "type": "bool",
+          "usage": "show the changes without writing (needs no yes)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the flow: Tooling.RenameProject"
+          },
+          "interruption": {
+            "type": "string",
+            "description": "the interruption: its when text, or its number (1 is the first)"
+          },
+          "yes": {
+            "type": "boolean",
+            "description": "confirm the removal"
+          },
+          "dry_run": {
+            "type": "boolean",
+            "description": "show the changes without writing (needs no yes)"
+          }
+        },
+        "required": [
+          "flow",
+          "interruption"
         ],
         "additionalProperties": false
       },
@@ -7676,6 +8100,33 @@
                         "type": "string"
                       }
                     },
+                    "instances": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": [
+                          "null",
+                          "object"
+                        ],
+                        "properties": {
+                          "name": {
+                            "type": "string"
+                          },
+                          "aggregate": {
+                            "type": "string"
+                          },
+                          "start": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "name"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
                     "steps": {
                       "type": [
                         "null",
@@ -7697,6 +8148,12 @@
                             ]
                           },
                           "aggregate": {
+                            "type": [
+                              "null",
+                              "string"
+                            ]
+                          },
+                          "instance": {
                             "type": [
                               "null",
                               "string"
@@ -7758,6 +8215,33 @@
                             "additionalProperties": false
                           }
                         },
+                        "additionalProperties": false
+                      }
+                    },
+                    "interruptions": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": [
+                          "null",
+                          "object"
+                        ],
+                        "properties": {
+                          "when": {
+                            "type": "string"
+                          },
+                          "event": {
+                            "type": "string"
+                          },
+                          "compensation": {
+                            "type": "string"
+                          }
+                        },
+                        "required": [
+                          "when"
+                        ],
                         "additionalProperties": false
                       }
                     },
@@ -8079,6 +8563,36 @@
           },
           "description": "requirements it links"
         },
+        "instances": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "name": {
+                "type": "string",
+                "description": "its name, which steps name with instance:"
+              },
+              "aggregate": {
+                "type": "string",
+                "description": "the object it is an instance of"
+              },
+              "start": {
+                "type": "string",
+                "description": "the state its machine starts in (Machine/State with several machines); empty: the initial state"
+              }
+            },
+            "required": [
+              "name",
+              "aggregate",
+              "start"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the instances it declares"
+        },
         "steps": {
           "type": [
             "null",
@@ -8098,6 +8612,10 @@
               "aggregate": {
                 "type": "string",
                 "description": "the object that handles it"
+              },
+              "instance": {
+                "type": "string",
+                "description": "or the flow's instance that does"
               },
               "event": {
                 "type": "string",
@@ -8146,6 +8664,7 @@
               "command",
               "actor",
               "aggregate",
+              "instance",
               "event",
               "policy",
               "failures",
@@ -8154,6 +8673,36 @@
             "additionalProperties": false
           },
           "description": "its steps, in order"
+        },
+        "interruptions": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "when": {
+                "type": "string",
+                "description": "what happens; it names the interruption"
+              },
+              "event": {
+                "type": "string",
+                "description": "the event delivered as compensation to every instance, if any"
+              },
+              "compensation": {
+                "type": "string",
+                "description": "what is left, and how it is put right"
+              }
+            },
+            "required": [
+              "when",
+              "event",
+              "compensation"
+            ],
+            "additionalProperties": false
+          },
+          "description": "what may cut it short at any step"
         },
         "uri": {
           "type": "string",
@@ -8168,7 +8717,9 @@
         "flow",
         "description",
         "requirements",
+        "instances",
         "steps",
+        "interruptions",
         "uri",
         "file"
       ],
@@ -11472,6 +12023,112 @@
         "completed": {
           "type": "boolean",
           "description": "every event fired a transition"
+        },
+        "interruption": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "when": {
+              "type": "string",
+              "description": "the interruption: what happened"
+            },
+            "event": {
+              "type": "string",
+              "description": "the event it delivered as compensation; empty when it has none"
+            },
+            "step": {
+              "type": [
+                "null",
+                "object"
+              ],
+              "properties": {
+                "event": {
+                  "type": "string",
+                  "description": "the event"
+                },
+                "from": {
+                  "type": "string",
+                  "description": "the state before it"
+                },
+                "to": {
+                  "type": "string",
+                  "description": "the state after it (from, unless a transition fired)"
+                },
+                "outcome": {
+                  "type": "string",
+                  "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed)"
+                },
+                "fired": {
+                  "type": "string",
+                  "description": "the transition that fired: From:Event:To"
+                },
+                "candidates": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "transition": {
+                        "type": "string",
+                        "description": "the transition: From:Event:To"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "the state it leads to"
+                      },
+                      "guard": {
+                        "type": "string",
+                        "description": "its guard, empty when it has none"
+                      },
+                      "result": {
+                        "type": "string",
+                        "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated)"
+                      },
+                      "error": {
+                        "type": "string",
+                        "description": "why the guard could not be evaluated"
+                      }
+                    },
+                    "required": [
+                      "transition",
+                      "to",
+                      "guard",
+                      "result"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "every transition from the state on the event, in order, with its guard's result; the first that passes fires"
+                },
+                "note": {
+                  "type": "string",
+                  "description": "anything worth knowing: several transitions could fire, the state reached is terminal"
+                }
+              },
+              "description": "what its event did to the machine (one that cannot take it stays); absent when it has no event",
+              "required": [
+                "event",
+                "from",
+                "to",
+                "outcome",
+                "candidates"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "description": "the flow's interruption delivered after the events, when one was asked for",
+          "required": [
+            "when",
+            "event"
+          ],
+          "additionalProperties": false
+        },
+        "interrupted": {
+          "type": "boolean",
+          "description": "the run ended interrupted"
         }
       },
       "required": [

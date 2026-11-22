@@ -1,0 +1,64 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "flow Ordering.PlaceOrder",
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+    "element_ref": {
+      "kind": "flow",
+      "label": "flow Ordering.PlaceOrder",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+      "paths": [
+        "contexts/ordering/flows/place-order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/flows/place-order.yaml",
+        "added": 4,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 1,
+      "warnings": 3,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "flow.bad_step",
+      "severity": "warning",
+      "message": "step PlaceOrder of PlaceOrder names the aggregate Order while the flow declares instances of it (second): the step drives another Order, the flow's implicit one; name the instance instead",
+      "location": "contexts/ordering/flows/place-order.yaml:5 (PlaceOrder/PlaceOrder)",
+      "hint": "domainforge flow step edit 'Ordering.PlaceOrder/PlaceOrder' --instance second",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
+      "field": "aggregate"
+    },
+    {
+      "code": "flow.bad_step",
+      "severity": "warning",
+      "message": "step MarkPaid of PlaceOrder names the aggregate Order while the flow declares instances of it (second): the step drives another Order, the flow's implicit one; name the instance instead",
+      "location": "contexts/ordering/flows/place-order.yaml:22 (PlaceOrder/MarkPaid)",
+      "hint": "domainforge flow step edit 'Ordering.PlaceOrder/MarkPaid' --instance second",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "field": "aggregate"
+    },
+    {
+      "code": "flow.unknown_state",
+      "severity": "error",
+      "message": "flow PlaceOrder: the instance second starts in Nowhere, which is not a state of Order#lifecycle",
+      "location": "contexts/ordering/flows/place-order.yaml:1 (PlaceOrder)",
+      "hint": "domainforge machine show 'Order#lifecycle'",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+      "field": "instances/0/start"
+    }
+  ],
+  "next": [
+    "domainforge flow step add Ordering.PlaceOrder <Command> --instance second --event <Event>"
+  ]
+}

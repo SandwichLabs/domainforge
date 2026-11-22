@@ -72,9 +72,14 @@ flow add                 -                 Add a flow (a use case of ordered ste
 flow list                -                 List flows, optionally of one context
 flow show                -                 Show a flow: its steps and the objects they name
 flow step add            -                 Add a step to a flow: actor, command, aggregate, resulting event and policy
-flow step edit           -                 Change a flow step's actor, aggregate, event or policy
+flow step edit           -                 Change a flow step's actor, aggregate or instance, event or policy
 flow failure add         -                 Add a failure path to a flow step: what goes wrong, the event raised and the compensation
 flow failure rm          -                 Remove a failure path from a flow step
+flow instance add        -                 Declare an instance a flow drives: an object and the state it starts in (two instances of one object are two)
+flow instance edit       -                 Change a flow instance's object or the state it starts in
+flow instance rm         -                 Remove an instance from a flow (the steps that name it are left and reported)
+flow interruption add    -                 Add an interruption to a flow: what may happen at any step, and the event delivered to every instance
+flow interruption rm     -                 Remove an interruption from a flow
 rule add                 -                 Add a rule to an object: a CEL expression every valid instance satisfies, or prose; it takes the next R-nnn ID
 rule list                -                 List rules (object rules, field constraints and guards) with their kind and enforcement: native, extension or docs
 rule show                -                 Show a rule: its expression, kind, enforcement, sample payloads and problems
