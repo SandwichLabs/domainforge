@@ -158,7 +158,8 @@ export function problemsOf(D) {
         // failing case).
         if (ctx.rulesProblem && ctx.rulesProblem.peek(p)) {
           close();
-          ctx.rulesProblem(p);
+          const b = behaviourOf(p);
+          if (!ctx.rulesProblem(p, "", b && b.rule)) P.toast("The rule of this problem is gone, or a copy shares its identity (meta.duplicate_id): nothing was opened");
           return null;
         }
         // A machine, state, transition, flow or step: Flows, on its row.
@@ -370,7 +371,7 @@ export function problemsOf(D) {
         if (why) return say(why);
       }
       close();
-      if (!ctx.rulesProblem(p, fx.mode)) return say("The rule of this problem is gone: nothing was changed");
+      if (!ctx.rulesProblem(p, fx.mode, fx.rule)) return say("The rule of this problem is gone, or a copy shares its identity (meta.duplicate_id): nothing was changed");
       return null;
     }
     // The rest write, or open what writes: refused up front while read-only

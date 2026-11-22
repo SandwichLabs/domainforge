@@ -394,10 +394,10 @@ const domain = createDomain({
   // The problems list's jump and the quick fixes of a rule finding: Rules
   // on the rule (esc comes back where the list was opened); mode "edit"
   // opens its editor, "test" runs its tests. false: no rule of it here.
-  rulesProblem: Object.assign((p, mode = "") => {
+  rulesProblem: Object.assign((p, mode = "", want = null) => {
     if (!rulesWS.isRuleOf(p)) return false;
     if (page.workspace !== "rules") switchTo("rules", page.workspace);
-    return rulesWS.openProblem(p, mode);
+    return rulesWS.openProblem(p, mode, want);
   }, { peek: (p) => rulesWS.isRuleOf(p) }),
   // swallow: a key a dialog acted on; its keypress must not type.
   swallow: (k) => { swallow = k; },

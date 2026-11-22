@@ -18,11 +18,10 @@ import { h, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { openForm as openFormRaw, confirm, anyOpen, problemText } from "./forms.js";
 import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, cancelled } from "./session.js";
 import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey } from "./lifecycle.js";
-import { ruleEditor, ruleCap, caseRef, MAX_PAYLOAD } from "./rules-edit.js";
-import { picker } from "./picker.js";
+import { ruleEditor, ruleCap, caseRef } from "./rules-edit.js";
 import { cancelChecks } from "./expr.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
-import { viewsOf, enfGlyph, ENF, offer } from "./rules-view.js";
+import { viewsOf, enfGlyph, ENF } from "./rules-view.js";
 
 export const TABS = ["Expression", "Tests", "Output", "Links"];
 const PANELS = ["sets", "rules", "probs"];
@@ -110,6 +109,7 @@ export function createRules(ctx, P) {
     scafRead: null, // {id}
     out: new Map(), // entry ref -> {stamp, data, problems, error}: gen locate
     outRead: null, // {key, id}
+    outAsked: "", // the entry and stamp Output last asked for
     lex: new Map(), // expression text -> roles (the Go lexer's)
     lexing: 0,
     reads: 0,
@@ -149,51 +149,66 @@ export function createRules(ctx, P) {
   let X = null;
   function index() {
     if (X && X.gen === P.S.gen && X.snap === P.S.snap) return X;
-    const x = { gen: P.S.gen, snap: P.S.snap, sets: [], problems: [], byFrag: new Map(), byLoc: new Map(), entryFrag: new Map(), entryLoc: new Map() };
+    const x = { gen: P.S.gen, snap: P.S.snap, sets: [], problems: [], entryFrag: new Map(), entryLoc: new Map() };
+    const push = (m, k, v) => { if (!m.has(k)) m.set(k, []); m.get(k).push(v); };
+    // Every entry by fragment and by the element a location names (a guard
+    // with or without its context), each a list: a copied file shares its
+    // original's fragments, and a name may be shared too.
+    const objs = [];
+    for (const c of doc().contexts) {
+      for (const o of c.objects || []) {
+        const rs = objectRules(c, o);
+        if (!rs.length) continue;
+        for (const e of rs) {
+          const f = frag(e.meta);
+          if (f) push(x.entryFrag, f, e);
+          push(x.entryLoc, e.loc, e);
+          if (e.kind === "guard") push(x.entryLoc, c.name + "." + e.loc, e);
+        }
+        objs.push([c, o, rs]);
+      }
+    }
+    const one = (es) => (es && es.length === 1 ? es[0] : null);
+    // ofProblem is the entry a problem is about, as the problems list's
+    // behaviourOf: by its URI's fragment when exactly one entry has it,
+    // else (a fragment a copy shares) by its location's element when
+    // exactly one entry is that and has the fragment; a fragment nothing
+    // has is gone, never a namesake. Without a fragment, by the location.
+    const ofProblem = (p) => {
+      const f = uriFrag(p.uri);
+      const el = locElement(p.location);
+      if (f) {
+        const es = x.entryFrag.get(f) || [];
+        if (es.length <= 1) return es[0] || null;
+        const l = (x.entryLoc.get(el) || []).filter((e) => es.includes(e));
+        return l.length === 1 ? l[0] : null;
+      }
+      return p.uri ? null : one(x.entryLoc.get(el));
+    };
+    x.ofProblem = ofProblem;
     const problems = (P.S.snap && P.S.snap.problems) || [];
     const errs = [];
     const rest = [];
-    const warnFrag = new Map();
-    const warnLoc = new Map();
-    const push = (m, k, p) => { if (!m.has(k)) m.set(k, []); m.get(k).push(p); };
+    const mine = new Map(); // entry -> its problems, errors first
+    const warns = new Map();
     for (const p of problems) {
       if (isRuleProblem(p)) (p.severity === "error" ? errs : rest).push(p);
       if (p.severity !== "error" && p.severity !== "warning") continue;
-      let key = uriFrag(p.uri);
-      let into = p.severity === "error" ? x.byFrag : warnFrag;
-      if (!key) {
-        if (p.uri) continue;
-        key = locElement(p.location);
-        if (!key) continue;
-        into = p.severity === "error" ? x.byLoc : warnLoc;
-      }
-      push(into, key, p);
+      const e = ofProblem(p);
+      if (e) push(p.severity === "error" ? mine : warns, e, p);
     }
-    for (const [k, ws] of warnFrag) for (const p of ws) push(x.byFrag, k, p);
-    for (const [k, ws] of warnLoc) for (const p of ws) push(x.byLoc, k, p);
+    for (const [e, ws] of warns) for (const p of ws) push(mine, e, p);
     x.problems = [...errs, ...rest];
-    const probsOf = (e) => (frag(e.meta) ? x.byFrag.get(frag(e.meta)) : x.byLoc.get(e.loc)) || [];
+    const probsOf = (e) => mine.get(e) || [];
     x.probsOf = probsOf;
     const add = (c, o, rules) => {
       const bad = rules.some((e) => probsOf(e).some((p) => p.severity === "error"));
       x.sets.push({ c, o, rules, bad, ref: o ? c.name + "." + o.name : c.name, id: frag(o ? o.meta : c.meta) });
     };
     for (const c of doc().contexts) {
-      const all = [];
-      const objs = [];
-      for (const o of c.objects || []) {
-        const rs = objectRules(c, o);
-        if (!rs.length) continue;
-        for (const e of rs) {
-          const f = frag(e.meta);
-          if (f && !x.entryFrag.has(f)) x.entryFrag.set(f, e);
-          if (!x.entryLoc.has(e.loc)) x.entryLoc.set(e.loc, e);
-        }
-        all.push(...rs);
-        objs.push([o, rs]);
-      }
-      add(c, null, all);
-      for (const [o, rs] of objs) add(c, o, rs);
+      const mineC = objs.filter(([cc]) => cc === c);
+      add(c, null, mineC.flatMap(([, , rs]) => rs));
+      for (const [, o, rs] of mineC) add(c, o, rs);
     }
     X = x;
     return x;
@@ -215,15 +230,8 @@ export function createRules(ctx, P) {
   const entry = () => entries()[W.ruleCur] || null;
   const probs = () => index().problems;
 
-  // ruleOfProblem finds the entry a problem is about: by its URI's
-  // fragment, else by the element its location names.
-  function ruleOfProblem(p) {
-    const x = index();
-    const f = uriFrag(p.uri);
-    if (f) return x.entryFrag.get(f) || null;
-    const el = locElement(p.location);
-    return el ? x.entryLoc.get(el) || null : null;
-  }
+  // ruleOfProblem finds the entry a problem is about (index's ofProblem).
+  const ruleOfProblem = (p) => index().ofProblem(p);
 
   const shows = () => TABS[W.tab];
 
@@ -497,7 +505,9 @@ export function createRules(ctx, P) {
     cancelScaffold();
     const st = stamp();
     W.scaf = { id, stamp: st, busy: true, out: null, err: null };
-    const { id: rid, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "scaffold"], [id])], files: {} });
+    // stamp: the proposal is kept with the stamp of the files the read
+    // loaded, not the snapshot's at the time it was asked.
+    const { id: rid, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "scaffold"], [id])], files: {}, stamp: true });
     W.scafRead = { id: rid };
     W.reads++;
     page.busy++;
@@ -513,6 +523,7 @@ export function createRules(ctx, P) {
       const sc = W.scaf;
       if (!sc || sc.id !== id || sc.stamp !== st) return;
       sc.busy = false;
+      if (typeof res.stamp === "string" && res.stamp) sc.stamp = res.stamp;
       const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
       if (!env || !env.ok) {
         sc.err = (env && env.problems && env.problems.length ? env.problems : [{ severity: "error", message: res.error || res.stderr || "rule scaffold failed" }]);
@@ -541,9 +552,9 @@ export function createRules(ctx, P) {
     return sc;
   }
 
-  // accept is a: the scaffolded samples as new cases, through a form (a
-  // box and an expectation per sample); one rule case add --case … --case
-  // … (one write, one undo step, all or none).
+  // accept is a: the scaffolded samples as new cases, through the shared
+  // editor's form (one rule case add --case … --case …: one write, one
+  // undo step, all or none).
   function accept() {
     const sc = scaffoldShown();
     if (!sc) return toast("S proposes test cases first; a accepts them");
@@ -553,88 +564,30 @@ export function createRules(ctx, P) {
       return toast("Nothing to accept: " + why + "; S again");
     }
     const t = target();
-    const id = sc.id;
-    const st = sc.stamp;
-    const cands = [{ s: sc.out.valid, invalid: false }];
-    if (sc.out.invalid) cands.push({ s: sc.out.invalid, invalid: true });
-    const fields = [];
-    cands.forEach((c, i) => {
-      const { tick, why } = offer(c.s, c.invalid);
-      fields.push({ name: "add" + i, label: "Add " + oneLine(c.s.name, 80) + (why ? " (" + why + ")" : ""), type: "checkbox", value: tick },
-        { name: "expect" + i, label: "it expects", type: "select", value: c.s.result === "error" ? "fail" : c.s.result, options: ["pass", "fail"] });
+    return RE.acceptForm(t, sc, (sel) => {
+      W.scaf = null;
+      selectRule(sel);
     });
-    return openForm({ title: "Scaffolded cases of " + oneLine(id), submitLabel: "Add the ticked ones", cls: "wide",
-      note: "Each sample is offered with what the rule makes of it now; a sample is ticked only when the rule does what it is for. The ticked ones are added in one write: all or none.",
-      fields,
-      onSubmit: (v) => {
-        if (st !== stamp()) return { error: "The project changed since the proposal: Cancel, then S again" };
-        const n = resolve(t);
-        if (!n) return gone(t);
-        const adds = [];
-        cands.forEach((c, i) => {
-          if (v["add" + i]) adds.push(JSON.stringify({ name: c.s.name, expect: v["expect" + i], payload: c.s.payload || {} }));
-        });
-        if (!adds.length) {
-          toast("Nothing ticked: no case added");
-          return true;
-        }
-        if (adds.some((a) => new TextEncoder().encode(a).length > MAX_PAYLOAD)) return { error: "a sample is over 64 KiB: add it from the command bar" };
-        const at = (n.r.tests || []).length;
-        return edit(cmd(["rule", "case", "add"], [n.ref], adds.map((a) => ["--case", a])), () => {
-          W.scaf = null;
-          selectRule({ id: n.r.id, objRef: n.objRef, caseName: cands.find((c, i) => v["add" + i]).s.name, caseAt: at });
-        });
-      } });
   }
 
-  // link is L: a requirement the rule does not link yet.
+  // link is L: a requirement the rule does not link yet (rule link).
   function link() {
     const t = ruleOnly("Only object rules (R-nnn) link requirements");
     if (!t) return null;
-    const r = resolve(t);
-    if (!r) return gone(t);
-    const have = new Set(r.r.requirements || []);
-    const reqs = doc().requirements.filter((q) => !have.has(q.id));
-    if (!reqs.length) return toast("No requirement left to link: Domain's [4] adds one");
-    W.tab = TABS.indexOf("Links");
-    const choices = reqs.map((q) => q.id + "  " + oneLine(q.title || "", 120));
-    const pk = picker({ what: "requirement", choices, create: false, value: choices[0], lead: "satisfies" });
-    return openForm({ title: "Link " + oneLine(r.ref) + " to a requirement", submitLabel: "Link",
-      note: "Type to filter; ↑↓ picks. One link is added (rule link); the others stay.",
-      fields: [{ name: "req", label: "Satisfies", type: "custom", widget: pk }],
-      onSubmit: (v) => {
-        const n = resolve(t);
-        if (!n) return gone(t);
-        const req = String(v.req || "").split(" ")[0];
-        if (!req) return { error: pk.missing() };
-        if (!doc().requirements.some((q) => q.id === req)) return { error: "requirement " + oneLine(req) + " is gone (removed since the form opened): nothing was changed" };
-        return edit(cmd(["rule", "link"], [n.ref, req]), () => { W.linkKey = req; });
-      } });
+    if (resolve(t)) W.tab = TABS.indexOf("Links");
+    return RE.linkForm(t, (req) => { W.linkKey = req; });
   }
 
   // unlink is d in the Links tab: the link under the cursor, after a
   // confirm naming it (Cancel first); captured now.
-  async function unlink() {
+  function unlink() {
     const t = ruleOnly("Select a rule's link: d unlinks it");
     if (!t) return null;
     const r = resolve(t);
     if (!r) return gone(t);
-    const reqs = r.r.requirements || [];
-    const req = reqs[W.linkCur];
+    const req = (r.r.requirements || [])[W.linkCur];
     if (!req) return toast("Select a link: d unlinks it");
-    const q = doc().requirements.find((x) => x.id === req);
-    const what = q ? oneLine(q.title || "") : "a requirement that is not in the project (the link dangles)";
-    const yes = await confirm({ title: "Unlink " + oneLine(r.ref) + " from " + oneLine(req) + "?", action: "Unlink",
-      lines: [oneLine(r.ref) + " will no longer say it satisfies " + oneLine(req) + ": " + what + ".", "The rule and the requirement stay."] });
-    if (!yes) return toast("Kept the link");
-    const n = resolve(t);
-    if (!n) return gone(t);
-    if (!(n.r.requirements || []).includes(req)) return toast(oneLine(n.ref) + " no longer links " + oneLine(req) + ": nothing was changed");
-    const res = await write(cmd(["rule", "unlink"], [n.ref, req]));
-    if (res.ok) toast(done("Unlinked " + oneLine(n.ref) + " from " + oneLine(req), res.problems));
-    else if (!res.refused) toast("Can't unlink: " + oneLine(problemText(res.problems)));
-    render();
-    return null;
+    return RE.unlink(t, req);
   }
 
   // toDomain is o: the entry's object in Domain, on the tab that edits it.
@@ -701,12 +654,17 @@ export function createRules(ctx, P) {
     const e = entry();
     if (!e || shows() !== "Output") return;
     if (outputShown(e) || (W.outRead && W.outRead.key === e.ref + "\u0000" + stamp())) return;
+    // Asked once per entry and snapshot: a read that loaded other files
+    // (its stamp is not the snapshot's) is not asked again until the
+    // snapshot moves.
+    if (W.outAsked === e.ref + "\u0000" + stamp()) return;
     if (W.outRead) bridge.send("cancel", { target: W.outRead.id });
     const st = stamp();
     const key = e.ref + "\u0000" + st;
     const ref = e.ref;
-    const { id, done: reply } = bridge.start("run", { argv: ["--json", "gen", "locate", ref], files: {} });
+    const { id, done: reply } = bridge.start("run", { argv: ["--json", "gen", "locate", ref], files: {}, stamp: true });
     W.outRead = { key, id };
+    W.outAsked = key;
     W.reads++;
     page.busy++;
     reply.then((res) => {
@@ -714,7 +672,7 @@ export function createRules(ctx, P) {
       W.outRead = null;
       const env = envOf(res);
       if (cancelled(env)) return;
-      W.out.set(ref, { stamp: st, data: env && env.ok ? env.data : null, problems: (env && env.problems) || [], error: env ? "" : res.error || res.stderr || "it failed" });
+      W.out.set(ref, { stamp: (typeof res.stamp === "string" && res.stamp) || st, data: env && env.ok ? env.data : null, problems: (env && env.problems) || [], error: env ? "" : res.error || res.stderr || "it failed" });
       while (W.out.size > 64) W.out.delete(W.out.keys().next().value);
     }).finally(() => {
       page.busy--;
@@ -725,6 +683,7 @@ export function createRules(ctx, P) {
   // writing: a write or reload is about to queue; reads in flight are
   // cancelled (Output asked again after; a test run or a proposal is not).
   function writing() {
+    W.outAsked = "";
     if (W.outRead) {
       bridge.send("cancel", { target: W.outRead.id });
       W.outRead = null;
@@ -737,7 +696,7 @@ export function createRules(ctx, P) {
   // ---- views --------------------------------------------------------------------
 
   const V = viewsOf({
-    W, doc, shows, entryProblems, severity, constraintParts, rolesOf, outputShown, scaffoldShown,
+    W, doc, shows, entryProblems, severity, constraintParts, rolesOf, outputShown, scaffoldShown, lossy: () => (P.S.snap && P.S.snap.lossy) || null,
     runShown: (id) => RE.runShown(id),
     clickCase: (i) => { W.caseCur = i; W.caseKey = ((entry() || {}).r?.tests || [])[i]?.name || ""; W.focus = "main"; render(); V.focusEl()?.focus({ preventScroll: true }); },
     clickOut: (i) => { W.outRow = i; W.focus = "main"; render(); V.focusEl()?.focus({ preventScroll: true }); },
@@ -1155,13 +1114,25 @@ export function createRules(ctx, P) {
   for (const p of ["sets", "rules"]) {
     const fl = $(FILTER[p]);
     fl.addEventListener("input", () => {
-      if (P.busy()) return; // the list stays as it was; the filter's text is the field's
+      // While busy, typing is ignored and counted like any key: the text
+      // goes back to the filter's, so nothing typed acts afterwards.
+      if (P.busy()) {
+        fl.value = W.filter[p];
+        P.ignoreOne();
+        return;
+      }
       W.filter[p] = fl.value;
       if (p === "sets") { W.setCur = 0; W.setWin = 0; selSet(); } else { W.ruleCur = 0; W.ruleWin = 0; selRule(); }
       render();
     });
     fl.addEventListener("keydown", (ev) => {
       if (ev.isComposing || ev.keyCode === 229) return;
+      if ((ev.key === "Escape" || ev.key === "Enter" || ev.key === "ArrowDown") && P.busy()) {
+        ev.preventDefault();
+        ev.stopPropagation();
+        P.ignoreOne();
+        return;
+      }
       if (ev.key === "Escape") {
         W.filter[p] = "";
         fl.value = "";
@@ -1200,6 +1171,7 @@ export function createRules(ctx, P) {
     W.runs.clear();
     W.scaf = null;
     W.out.clear();
+    W.outAsked = "";
     W.recent = [];
     W.setSel = { id: "", name: "" };
     W.setCur = 0;
@@ -1220,10 +1192,15 @@ export function createRules(ctx, P) {
   // quick fixes): on Tests for a failing case or an unknown payload key,
   // else on Expression; mode "edit" opens its editor, "test" runs its
   // tests. False when no rule here is the problem's.
-  function openProblem(p, mode = "") {
+  function openProblem(p, mode = "", want = null) {
     const e = ruleOfProblem(p);
     if (!e || e.kind !== "rule") return false;
+    // The fix's rule, captured when . was pressed: this must be it, and
+    // the cursor must land on it (a copy sharing its identity is told
+    // apart by its R-nnn), or nothing opens.
+    if (want && want.r !== e.r) return false;
     selectEntry(e);
+    if (entry() !== e) return false;
     W.tab = p.code === "rule.test_failed" || p.code === "model.unknown_payload_key" ? TABS.indexOf("Tests") : 0;
     focusPanel("main");
     if (mode === "edit") editEntry();

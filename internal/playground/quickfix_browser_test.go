@@ -589,17 +589,27 @@ func TestBrowser_QuickFixExpressionNewlines(t *testing.T) {
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.applied("qf-newlines", fixDoc)
-	for _, c := range [][2]string{{"R-004", "self.zz == 1"}, {"R-005", "self.zz  == 1"}} {
-		one.domain()
-		one.problems()
-		one.fix("rule.type_error", "rule "+c[0])
-		one.dialog("Edit rule " + c[0])
-		assert.Equal(t, c[1], eval[string](one, `document.querySelector("dialog[open] input[name=expression]").value`), c[0])
-		n := one.actions()
-		one.submitted()
-		assert.Equal(t, n, one.actions(), "unchanged: nothing sent")
-		assert.Contains(t, one.rw().Toast, c[0]+" is unchanged")
-	}
+	// A trailing newline (a block scalar's) is not the expression's: the
+	// editor opens on one line, and unchanged sends nothing.
+	one.domain()
+	one.problems()
+	one.fix("rule.type_error", "rule R-004")
+	one.dialog("Edit rule R-004")
+	assert.Equal(t, "self.zz == 1", eval[string](one, `document.querySelector("dialog[open] input[name=expression]").value`))
+	n := one.actions()
+	one.submitted()
+	assert.Equal(t, n, one.actions(), "unchanged: nothing sent")
+	assert.Contains(t, one.rw().Toast, "R-004 is unchanged")
+	// Several lines would be joined: the editor refuses, pointing at the
+	// command bar, and nothing is sent.
+	one.domain()
+	one.problems()
+	one.fix("rule.type_error", "rule R-005")
+	one.rsettled()
+	assert.False(t, one.dialogOpen(), "no editor for a multi-line expression")
+	assert.Contains(t, one.rw().Toast, "more than one line")
+	assert.Contains(t, one.rw().Toast, "domainforge rule edit R-005 --expression")
+	assert.Equal(t, n, one.actions())
 }
 
 var metaBlock = regexp.MustCompile(`(?m)^meta:.*\n(?:[ \t].*\n?)*`)

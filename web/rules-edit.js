@@ -16,9 +16,10 @@
 // edit(argv, select, opts), write, toast, render(), logRead(key, entry),
 // runs: Map, removalLines}.
 import { oneLine } from "./dom.js";
-import { cmd, done, frag, pick, plural, AMBIG, envOf, cancelled } from "./session.js";
+import { cmd, done, frag, pick, plural, quote, AMBIG, envOf, cancelled } from "./session.js";
 import { problemText } from "./forms.js";
 import { exprField } from "./expr.js";
+import { picker } from "./picker.js";
 
 export const SEVERITIES = ["error", "warning", "info"]; // model.RuleSeverities
 export const EXPECTS = ["pass", "fail"]; // model.RuleExpectations
@@ -41,30 +42,78 @@ export function caseNameIsNumber(name) {
 // else its number (1 is the first).
 export const caseRef = (t, i) => (t.name ? t.name : String(i + 1));
 
-// caseRefOf is caseRef and whether it names case i: an unnamed case's
-// number names another case when a sibling is called that number (written
-// by hand: the commands refuse such names), since a name is matched first;
-// a name two cases share names only the first.
+// trimAll trims what Go's strings.TrimSpace could trim: JavaScript's white
+// space and U+0085 (a superset of unicode.IsSpace), so a name that might
+// trim to a reference is never taken for one that cannot.
+const trimAll = (t) => String(t ?? "").replace(/^[\s\u0085]+|[\s\u0085]+$/gu, "");
+
+// caseRefOf is caseRef and whether it provably names case i as core's
+// findCase resolves it: a name exactly first, then trimmed, then a number.
+// A named case is named by its exact name, which works unless an earlier
+// case has that name too (two with one name). An unnamed case's number
+// works only when no other case is called that number, with or without
+// white space around it (a name is matched first).
 export function caseRefOf(tests, i) {
   const ref = caseRef(tests[i], i);
   if (tests[i].name) {
-    // Two cases with one name (written by hand): the name names the first,
-    // so neither can be told apart.
     const twins = tests.filter((t) => t.name === ref).length;
-    if (twins > 1) return { ref, ok: false, why: plural(twins, "case") + " are named \"" + oneLine(ref, 40) + "\": rule case edit and rm would act on the first of them; rename one in the file first" };
+    if (twins > 1) return { ref, ok: false, why: plural(twins, "case") + " are named \"" + oneLine(ref, 40) + "\": rule case edit and rm would act on the first of them; undo, or remove one from the command bar" };
     return { ref, ok: true };
   }
   for (let j = 0; j < tests.length; j++) {
-    if (j !== i && tests[j].name === ref) {
-      return { ref, ok: false, why: "case " + (i + 1) + " has no name, and case " + (j + 1) + " is named \"" + oneLine(ref, 40) + "\", which is what rule case edit and rm would act on: give case " + (j + 1) + " a name first" };
+    if (j !== i && tests[j].name && (tests[j].name === ref || trimAll(tests[j].name) === ref)) {
+      return { ref, ok: false, why: "case " + (i + 1) + " has no name, and case " + (j + 1) + " is named \"" + oneLine(tests[j].name, 40) + "\", which is what rule case edit and rm would act on: give case " + (j + 1) + " another name first" };
     }
   }
   return { ref, ok: true };
 }
 
-// payloadText is a case's payload as one line of JSON.
-export function payloadText(p) {
-  try { return JSON.stringify(p || {}); } catch { return "{}"; }
+// siblingNamed is the other case (not i) whose name is name, or is once
+// trimmed: core refuses such a name (rule case add and edit), so the form
+// does too. -1 when none.
+export function siblingNamed(tests, name, i) {
+  if (!name) return -1;
+  return tests.findIndex((t, j) => j !== i && t.name && (t.name === name || trimAll(t.name) === name));
+}
+
+// lossyIn says whether a payload holds a number the page cannot hold
+// exactly: one the export's parse recorded (lossy, envExact), or an
+// integer past 2^53 found by value. Such a payload is never sent back from
+// the page (its edit would write the rounded number).
+export function lossyIn(v, lossy, depth = 0) {
+  if (typeof v === "number") return Number.isInteger(v) && !Number.isSafeInteger(v);
+  if (!v || typeof v !== "object" || depth > 64) return false;
+  const m = lossy && lossy.get(v);
+  if (m && m.size) return true;
+  for (const x of Array.isArray(v) ? v : Object.values(v)) if (lossyIn(x, lossy, depth + 1)) return true;
+  return false;
+}
+
+// payloadText is a case's payload as one line of JSON. A number the page
+// cannot hold exactly is shown as written when the export's parse kept its
+// text (lossy), else marked ≈ (its value is rounded).
+const APPROX = "\u0000\u2248";
+export function payloadText(p, lossy) {
+  try {
+    const out = JSON.stringify(p || {}, function (k, v) {
+      if (typeof v !== "number") return v;
+      const m = lossy && lossy.get(this);
+      if (m && m.has(k) && typeof JSON.rawJSON === "function") return JSON.rawJSON(m.get(k));
+      if ((m && m.has(k)) || (Number.isInteger(v) && !Number.isSafeInteger(v))) return APPROX + String(v);
+      return v;
+    });
+    return out.replace(/"\\u0000\u2248([^"]*)"/g, "\u2248$1");
+  } catch { return "{}"; }
+}
+
+// offer is how a scaffolded sample is offered as a case (the TUI's
+// offer): ticked only when the rule does what the sample is for (passes
+// the valid one, fails the invalid one), and why not otherwise.
+export function offer(s, invalid) {
+  if (s.result === "error") return { tick: false, why: "the rule cannot evaluate it" };
+  if (invalid && s.result === "pass") return { tick: false, why: "the rule does not catch this" };
+  if (!invalid && s.result === "fail") return { tick: true, why: "the rule fails a sample its types allow" };
+  return { tick: true, why: "" };
 }
 
 // allRules lists every object rule of the snapshot with its place.
@@ -125,6 +174,7 @@ export function ruleEditor(host) {
     return out;
   };
   const stamp = () => (P.S.snap && P.S.snap.stamp) || "";
+  const lossyOf = () => (P.S.snap && P.S.snap.lossy) || null;
   const ruleScope = (co) => (co ? { doc: host.doc(), c: co.c, o: co.o } : null);
 
   // ruleForm adds a rule to an object: objCap's (the default, or the only
@@ -182,11 +232,17 @@ export function ruleEditor(host) {
   function ruleEditForm(t, sel) {
     const r = resolve(t);
     if (!r) return gone(t);
+    // The editor is one line: an expression of several lines (a YAML
+    // block) would be joined silently; such a rule is edited from the
+    // command bar. Trailing newlines (a block scalar's) are not its own.
+    if (/[\r\n]/.test((r.r.expression || "").replace(/[\r\n]+$/, ""))) {
+      return host.toast(oneLine(r.ref) + "'s expression has more than one line, which this editor would join: edit it from the command bar, domainforge rule edit " + oneLine(r.ref) + " --expression '…'");
+    }
     const was = { expression: r.r.expression || "", message: r.r.message || "", severity: r.r.severity || "error" };
     const ex = exprField({ bridge, page, value: was.expression, checkNow: true,
       scope: () => ruleScope(resolve(t)), check: { object: () => (resolve(t) || {}).objRef || "" } });
     host.openForm({ title: "Edit rule " + oneLine(r.ref) + " of " + oneLine(r.objRef), submitLabel: "Save", cls: "wide",
-      note: "The expression is checked as you type (↑↓ picks a completion); empty makes it a rule in prose only." + (/[\r\n]/.test(was.expression) ? " Its lines are shown on one line; unchanged, it is not sent." : ""),
+      note: "The expression is checked as you type (↑↓ picks a completion); empty makes it a rule in prose only.",
       fields: [{ name: "expression", label: "Expression", type: "custom", widget: ex },
         { name: "message", label: "Message", value: was.message },
         { name: "severity", label: "Severity", type: "select", value: was.severity, options: SEVERITIES }],
@@ -223,6 +279,11 @@ export function ruleEditor(host) {
       const c = caseRefOf(tests, i);
       if (!c.ok) return host.toast(c.why);
       ref = c.ref;
+      // A number the page cannot hold exactly would be written back
+      // rounded: such a payload is edited from the command bar.
+      if (lossyIn(tc.payload, lossyOf())) {
+        return host.toast("Case " + oneLine(ref, 40) + " of " + oneLine(r.ref) + " holds a number the page cannot hold exactly (an integer past 2^53, or a decimal no double is): edit it from the command bar, domainforge rule case edit " + oneLine(r.ref) + " " + quote(ref) + " --payload '…'");
+      }
     }
     const shown = stamp();
     const payload = tc ? JSON.stringify(tc.payload || {}, null, 2) : "{}";
@@ -231,11 +292,18 @@ export function ruleEditor(host) {
       fields: [{ name: "payload", label: "Payload", type: "textarea", value: payload },
         { name: "expect", label: "Expect", type: "select", value: tc ? tc.expect : "pass", options: EXPECTS },
         { name: "name", label: "Name", value: tc ? tc.name || "" : "", hint: "optional; not a number (numbers name cases by position)" }],
-      onSubmit: (v, { initial }) => {
+      onSubmit: async (v, { initial }) => {
         const n = resolve(t);
         if (!n) return gone(t);
         const name = v.name.trim();
         if (caseNameIsNumber(name)) return { error: "a case's name may not be a number (" + oneLine(name, 40) + "): numbers name cases by their position; give it a word" };
+        // Another case's name (or one with white space around it): core
+        // refuses it, so does the form. The case itself is skipped: by its
+        // name now, an unnamed one by its row (the stamp guards that).
+        const now0 = n.r.tests || [];
+        const self = !tc ? -1 : tc.name ? now0.findIndex((x) => x.name === tc.name) : i;
+        const twin = name && (!tc || name !== (tc.name || "")) ? siblingNamed(now0, name, self) : -1;
+        if (twin >= 0) return { error: "case " + (twin + 1) + " of " + oneLine(n.ref) + " is named \"" + oneLine(n.r.tests[twin].name, 40) + "\" already: give this one another name" };
         if (bytes(v.payload) > MAX_PAYLOAD) return { error: "the payload is " + bytes(v.payload) + " bytes: at most " + MAX_PAYLOAD + " (64 KiB)" };
         if (!tc) {
           const flags = [];
@@ -259,7 +327,11 @@ export function ruleEditor(host) {
           return true;
         }
         const opts = tc.name ? {} : { guard: shown, guardShown: true };
-        return host.edit(cmd(["rule", "case", "edit"], [n.ref, ref], flags), () => sel({ id: n.r.id, objRef: n.objRef, caseName: name || "", caseAt: i }), opts);
+        const res = await host.edit(cmd(["rule", "case", "edit"], [n.ref, ref], flags), () => sel({ id: n.r.id, objRef: n.objRef, caseName: name || "", caseAt: i }), opts);
+        // Renumbered since it was shown: the list reloads (as removeCase
+        // does), so what is shown is what a retry names.
+        if (res && res.problems && res.problems.some((p) => p.code === CHANGED_SINCE_SHOWN)) P.reload();
+        return res;
       } });
     return null;
   }
@@ -301,7 +373,7 @@ export function ruleEditor(host) {
     if (!c.ok) return host.toast(c.why);
     const shown = stamp();
     if (!shown) return host.toast("The snapshot has no stamp, so the case cannot be named safely: remove it from the command bar");
-    const what = tc.name ? "case " + c.ref + " of " + r.ref : "case " + (i + 1) + " of " + r.ref + " (" + oneLine(payloadText(tc.payload), 80) + ")";
+    const what = tc.name ? "case " + c.ref + " of " + r.ref : "case " + (i + 1) + " of " + r.ref + " (" + oneLine(payloadText(tc.payload, lossyOf()), 80) + ")";
     const guard = { guard: shown, guardShown: true };
     const changed = (ps) => ps.some((p) => p.code === CHANGED_SINCE_SHOWN);
     const dry = await host.write(cmd(["rule", "case", "rm"], [r.ref, c.ref], [["--dry-run"]]), { dryRun: true, ...guard });
@@ -312,7 +384,7 @@ export function ruleEditor(host) {
       return null;
     }
     const { lines, list, after } = host.removalLines(dry.data, dry.problems);
-    const yes = await host.confirm({ title: "Delete " + oneLine(what) + "?", lines: [...lines.filter((l) => l !== "Nothing else refers to it."), "Its payload: " + oneLine(payloadText(tc.payload), 200)], list, after, action: "Delete" });
+    const yes = await host.confirm({ title: "Delete " + oneLine(what) + "?", lines: [...lines.filter((l) => l !== "Nothing else refers to it."), "Its payload: " + oneLine(payloadText(tc.payload, lossyOf()), 200)], list, after, action: "Delete" });
     if (!yes) return host.toast("Kept " + oneLine(what));
     const n = resolve(t);
     if (!n) return gone(t);
@@ -322,6 +394,85 @@ export function ruleEditor(host) {
       host.toast(changed(res.problems) ? "Can't delete " + oneLine(what) + ": the project changed since it was shown; nothing was written: look again, then retry" : "Can't delete " + oneLine(what) + ": " + oneLine(problemText(res.problems)));
       if (changed(res.problems)) P.reload();
     }
+    host.render();
+    return null;
+  }
+
+  // acceptForm accepts a proposal (sc: rule scaffold's data for the rule,
+  // with the stamp it ran on) through a form: a box and an expectation per
+  // sample, ticked only when the rule does what the sample is for (offer);
+  // one rule case add --case … --case … (one write, one undo step, all or
+  // none). sel({id, objRef, caseName, caseAt}) after the write.
+  function acceptForm(t, sc, sel) {
+    const id = sc.id;
+    const st = sc.stamp;
+    const cands = [{ s: sc.out.valid, invalid: false }];
+    if (sc.out.invalid) cands.push({ s: sc.out.invalid, invalid: true });
+    const fields = [];
+    cands.forEach((c, i) => {
+      const { tick, why } = offer(c.s, c.invalid);
+      fields.push({ name: "add" + i, label: "Add " + oneLine(c.s.name, 80) + (why ? " (" + why + ")" : ""), type: "checkbox", value: tick },
+        { name: "expect" + i, label: "it expects", type: "select", value: c.s.result === "error" ? "fail" : c.s.result, options: EXPECTS });
+    });
+    return host.openForm({ title: "Scaffolded cases of " + oneLine(id), submitLabel: "Add the ticked ones", cls: "wide",
+      note: "Each sample is offered with what the rule makes of it now; a sample is ticked only when the rule does what it is for. The ticked ones are added in one write: all or none.",
+      fields,
+      onSubmit: (v) => {
+        if (st !== stamp()) return { error: "The project changed since the proposal: Cancel, then S again" };
+        const n = resolve(t);
+        if (!n) return gone(t);
+        const picked = cands.filter((c, i) => v["add" + i]);
+        if (!picked.length) {
+          host.toast("Nothing ticked: no case added");
+          return true;
+        }
+        if (picked.some((c) => lossyIn(c.s.payload, null))) return { error: "a sample holds a number the page cannot hold exactly: add it from the command bar" };
+        const adds = picked.map((c) => JSON.stringify({ name: c.s.name, expect: v["expect" + cands.indexOf(c)], payload: c.s.payload || {} }));
+        if (adds.some((a) => bytes(a) > MAX_PAYLOAD)) return { error: "a sample is over 64 KiB: add it from the command bar" };
+        const at = (n.r.tests || []).length;
+        return host.edit(cmd(["rule", "case", "add"], [n.ref], adds.map((a) => ["--case", a])), () => sel({ id: n.r.id, objRef: n.objRef, caseName: picked[0].s.name, caseAt: at }));
+      } });
+  }
+
+  // linkForm links the rule to a requirement it does not link yet (a
+  // picker; rule link: a delta, the others stay). sel(req) after.
+  function linkForm(t, sel) {
+    const r = resolve(t);
+    if (!r) return gone(t);
+    const have = new Set(r.r.requirements || []);
+    const reqs = host.doc().requirements.filter((q) => !have.has(q.id));
+    if (!reqs.length) return host.toast("No requirement left to link: Domain's [4] adds one");
+    const choices = reqs.map((q) => q.id + "  " + oneLine(q.title || "", 120));
+    const pk = picker({ what: "requirement", choices, create: false, value: choices[0], lead: "satisfies" });
+    return host.openForm({ title: "Link " + oneLine(r.ref) + " to a requirement", submitLabel: "Link",
+      note: "Type to filter; ↑↓ picks. One link is added (rule link); the others stay.",
+      fields: [{ name: "req", label: "Satisfies", type: "custom", widget: pk }],
+      onSubmit: (v) => {
+        const n = resolve(t);
+        if (!n) return gone(t);
+        const req = String(v.req || "").split(" ")[0];
+        if (!req) return { error: pk.missing() };
+        if (!host.doc().requirements.some((q) => q.id === req)) return { error: "requirement " + oneLine(req) + " is gone (removed since the form opened): nothing was changed" };
+        return host.edit(cmd(["rule", "link"], [n.ref, req]), () => sel(req));
+      } });
+  }
+
+  // unlink removes the rule's link to req after a confirm naming it
+  // (Cancel first; rule unlink: a delta).
+  async function unlink(t, req) {
+    const r = resolve(t);
+    if (!r) return gone(t);
+    const q = host.doc().requirements.find((x) => x.id === req);
+    const what = q ? oneLine(q.title || "") : "a requirement that is not in the project (the link dangles)";
+    const yes = await host.confirm({ title: "Unlink " + oneLine(r.ref) + " from " + oneLine(req) + "?", action: "Unlink",
+      lines: [oneLine(r.ref) + " will no longer say it satisfies " + oneLine(req) + ": " + what + ".", "The rule and the requirement stay."] });
+    if (!yes) return host.toast("Kept the link");
+    const n = resolve(t);
+    if (!n) return gone(t);
+    if (!(n.r.requirements || []).includes(req)) return host.toast(oneLine(n.ref) + " no longer links " + oneLine(req) + ": nothing was changed");
+    const res = await host.write(cmd(["rule", "unlink"], [n.ref, req]));
+    if (res.ok) host.toast(done("Unlinked " + oneLine(n.ref) + " from " + oneLine(req), res.problems));
+    else if (!res.refused) host.toast("Can't unlink: " + oneLine(problemText(res.problems)));
     host.render();
     return null;
   }
@@ -346,7 +497,8 @@ export function ruleEditor(host) {
     const st = stamp();
     const tk = ++token;
     for (const id of ids) host.runs.set(id, { stamp: st, running: true, token: tk });
-    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "report"], [], flags)], files: {} });
+    // stamp: results are kept with the stamp of the files the run loaded.
+    const { id, done: reply } = bridge.start("run", { argv: ["--json", ...cmd(["rule", "report"], [], flags)], files: {}, stamp: true });
     testRead = { id, token: tk };
     page.busy++;
     host.render();
@@ -364,7 +516,8 @@ export function ruleEditor(host) {
         host.toast("Can't run the tests: " + oneLine(msg));
         return;
       }
-      for (const rr of env.data.rules || []) host.runs.set(rr.rule, runOf(st, rr));
+      const ran = (typeof res.stamp === "string" && res.stamp) || st;
+      for (const rr of env.data.rules || []) host.runs.set(rr.rule, runOf(ran, rr));
       const d = env.data;
       host.logRead("rules:report", { shown, exit: 0, summary: plural((d.rules || []).length, "rule") + ": " + d.passed + " passed, " + d.failed + " failed" + (d.broken ? ", " + d.broken + " do not type-check" : "") + (d.unchecked ? ", " + d.unchecked + " not run" : "") });
       host.toast(summarise(d));
@@ -418,5 +571,5 @@ export function ruleEditor(host) {
     return run && run.stamp === stamp() ? run : null;
   }
 
-  return { resolve, gone, get missed() { return missed; }, ruleForm, ruleEditForm, caseForm, removeRule, removeCase, testRule, testAll, runShown, cancelTest, get testing() { return !!testRead; } };
+  return { resolve, gone, get missed() { return missed; }, ruleForm, ruleEditForm, caseForm, removeRule, removeCase, acceptForm, linkForm, unlink, testRule, testAll, runShown, cancelTest, get testing() { return !!testRead; } };
 }

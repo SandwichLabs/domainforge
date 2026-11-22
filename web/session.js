@@ -64,6 +64,45 @@ export function envOf(res) {
   try { return JSON.parse(res.stdout); } catch { return null; }
 }
 
+// decimalOf is a JSON number's text as sign, digits and exponent with no
+// leading or trailing zeros ("0" for zero, either sign), so two texts of
+// one value compare equal: 1.50 and 15e-1 are both "15e-1".
+function decimalOf(t) {
+  const m = /^(-?)(\d+)(?:\.(\d+))?(?:[eE]([+-]?\d+))?$/.exec(t);
+  if (!m) return null;
+  let digits = (m[2] + (m[3] || "")).replace(/^0+/, "");
+  let exp = Number(m[4] || 0) - (m[3] || "").length;
+  if (!digits) return "0";
+  const z = digits.length - digits.replace(/0+$/, "").length;
+  digits = digits.slice(0, digits.length - z);
+  exp += z;
+  return m[1] + digits + "e" + exp;
+}
+
+// envExact is envOf for a run whose numbers must be shown as written
+// (the export: rule cases' payloads): it parses with the source text of
+// each number (JSON.parse's context.source) and records every number the
+// page cannot hold exactly (an integer past 2^53, a decimal no double
+// is) in lossy, a WeakMap from the object or array holding it to its
+// keys' source texts. Without context.source nothing is recorded (unsafe
+// integers are still caught by value: lossyIn).
+export function envExact(res) {
+  const lossy = new WeakMap();
+  try {
+    const env = JSON.parse(res.stdout, function (k, v, c) {
+      if (typeof v === "number" && c && typeof c.source === "string" && decimalOf(c.source) !== decimalOf(String(v))) {
+        let m = lossy.get(this);
+        if (!m) lossy.set(this, (m = new Map()));
+        m.set(k, c.source);
+      }
+      return v;
+    });
+    return { env, lossy };
+  } catch {
+    return { env: null, lossy };
+  }
+}
+
 // cancelled: the envelope is a run cancelled before it finished
 // (run.cancelled), which shows nothing rather than a guess.
 export const cancelled = (env) => !!env && (env.problems || []).some((p) => p.code === "run.cancelled");
@@ -214,7 +253,7 @@ export function createSession(ctx) {
     const runs = [["export", "--json"], ["validate", "--json"], ["term", "list", "--usage", "--json"]]
       .map((argv, i) => bridge.send("run", { argv, files: {}, stamp: i === 0 }));
     const [ex, va, tl] = await Promise.all(runs);
-    const e1 = envOf(ex);
+    const { env: e1, lossy } = envExact(ex);
     const e2 = envOf(va);
     const e3 = envOf(tl);
     const problems = (e2 && e2.problems) || (e1 && e1.problems) || [];
@@ -231,6 +270,7 @@ export function createSession(ctx) {
       failed: doc ? null : (e1 && e1.problems) || [{ code: "engine", severity: "error", message: ex.error || ex.stderr || "export failed" }],
       problems,
       stamp: (doc && typeof ex.stamp === "string" && ex.stamp) || "",
+      lossy, // numbers the page cannot hold exactly (envExact)
       usage: new Map(((e3 && e3.data && e3.data.usage) || []).map((u) => [u.term, u])),
     };
     for (const k of ["contexts", "glossary", "requirements"]) S.snap.doc[k] = S.snap.doc[k] || [];

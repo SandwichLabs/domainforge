@@ -169,7 +169,16 @@ function wait(name) {
   const ac = new AbortController();
   navigator.locks.request(LOCK(name), { signal: ac.signal }, async (lock) => {
     if (!lock || state.project !== name || state.writable) return undefined;
-    const kind = await self.dfProjects.kind(name);
+    // A directory that cannot be read counts as no finished project:
+    // never left silently read-only, never opened writable.
+    let kind;
+    let unreadable = "";
+    try {
+      kind = await self.dfProjects.kind(name);
+    } catch (e) {
+      kind = "incomplete";
+      unreadable = String((e && e.message) || e);
+    }
     // The tab may have switched project while we looked.
     if (state.project !== name || state.writable) return undefined;
     if (kind !== "complete") {
@@ -181,16 +190,17 @@ function wait(name) {
       // A record is used once, and only while its target is a project; a
       // marked old directory names its target in the marker (a rename
       // whose tab closed before the remove).
-      let to = renamed.get(name) || (kind === "importing" ? await markedTarget(name) : "");
+      let to = renamed.get(name) || (kind === "importing" ? await markedTarget(name).catch(() => "") : "");
       renamed.delete(name);
-      if (to && (await self.dfProjects.kind(to)) !== "complete") to = "";
+      if (to && (await self.dfProjects.kind(to).catch(() => "")) !== "complete") to = "";
       if (state.project !== name || state.writable) return undefined;
       state.waiting = null;
       close();
       const what = to ? " was renamed to " + to + " in another tab"
         : kind === "none" ? " was removed in another tab"
           : kind === "importing" ? " was removed in another tab (its directory is marked as an unfinished import, duplicate or rename)"
-            : " is no finished project any more (no domainforge.yaml): Projects lists it as incomplete";
+            : unreadable ? " could not be read (" + unreadable.slice(0, 200) + "): it was closed; Projects lists it"
+              : " is no finished project any more (no domainforge.yaml): Projects lists it as incomplete";
       postMessage(status({ removed: name, notice: "project " + name + what }));
       return undefined; // lets go of the lock at once
     }
@@ -231,14 +241,18 @@ async function open(name) {
   // between the handler's kind check and take leaves no finished project,
   // never one to open writable; the refused open leaves the open project
   // as it was.
-  if (release) {
-    const kind = await self.dfProjects.kind(name);
-    if (kind !== "complete") {
-      release();
-      throw new Error(kind === "none" ? "no project " + name + " in this browser" : "project " + name + " is no finished project (" + kind + "): Projects lists it");
+  let adopted = false;
+  try {
+    if (release) {
+      const kind = await self.dfProjects.kind(name);
+      if (kind !== "complete") throw new Error(kind === "none" ? "no project " + name + " in this browser" : "project " + name + " is no finished project (" + kind + "): Projects lists it");
     }
+    adopt(name, release);
+    adopted = true;
+  } finally {
+    // Any throw before the project is adopted lets go of its lock.
+    if (!adopted && release) release();
   }
-  adopt(name, release);
   announce({ names: [name] }, false);
   if (release) await sweep(name);
   return status();

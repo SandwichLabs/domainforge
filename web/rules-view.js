@@ -7,7 +7,8 @@
 // (h, cell, oneLine, clean); lists windowed.
 import { h, put, oneLine, clean, cell, windowed } from "./dom.js";
 import { plural } from "./session.js";
-import { payloadText } from "./rules-edit.js";
+import { payloadText, offer } from "./rules-edit.js";
+export { offer };
 
 // ENF is each enforcement's glyph and sentence (the TUI's glyphs:
 // native ✓, extension ~, docs ✎).
@@ -18,15 +19,6 @@ export const ENF = new Map([
 ]);
 export const enfGlyph = (enf) => (ENF.get(enf) || ENF.get("docs"))[0];
 
-// offer is how a scaffolded sample is offered as a case (the TUI's
-// offer): ticked only when the rule does what the sample is for (passes
-// the valid one, fails the invalid one), and why not otherwise.
-export function offer(s, invalid) {
-  if (s.result === "error") return { tick: false, why: "the rule cannot evaluate it" };
-  if (invalid && s.result === "pass") return { tick: false, why: "the rule does not catch this" };
-  if (!invalid && s.result === "fail") return { tick: true, why: "the rule fails a sample its types allow" };
-  return { tick: true, why: "" };
-}
 
 // locWhat says how a generated line carries the rule, from its pointer.
 export function locWhat(l) {
@@ -47,7 +39,7 @@ export function viewsOf(host) {
   // lex of exactly this text colours it; until it lands, plain).
   function highlighted(text) {
     const roles = host.rolesOf(text);
-    const pre = h("pre", { class: "expr-view mono", "aria-label": "expression" });
+    const pre = h("pre", { class: "expr-view mono", role: "code", "aria-label": "expression" });
     if (!roles) return put(pre, clean(text));
     let i = 0;
     while (i < text.length) {
@@ -130,9 +122,9 @@ export function viewsOf(host) {
         const name = t.name ? t.name : "case " + (i + 1);
         const li = h("li", { role: "option", id: "rc-" + i, "data-index": i, "data-key": t.name ? "n:" + t.name : "#" + (i + 1), "aria-selected": sel ? "true" : "false", class: cls },
           h("div", { class: "case-line" }, glyph, cell(name, "strong grow", 120), h("span", { class: "dim" }, "expects " + oneLine(t.expect, 20) + (res ? " · got " + oneLine(res.result, 20) : ""))),
-          cell(payloadText(t.payload), "dim mono payload", 300),
+          cell(payloadText(t.payload, host.lossy()), "dim mono payload", 300),
           res && res.error ? h("div", { class: "err-t mono" }, cell(res.error, "", 400)) : null);
-        li.setAttribute("aria-label", name + ", expects " + oneLine(t.expect, 20) + (res ? ", got " + oneLine(res.result, 20) + (res.ok ? ", passed" : ", failed") : ""));
+        li.setAttribute("aria-label", oneLine(name, 120) + ", expects " + oneLine(t.expect, 20) + (res ? ", got " + oneLine(res.result, 20) + (res.ok ? ", passed" : ", failed") : ""));
         li.onclick = () => host.clickCase(i);
         return li;
       },

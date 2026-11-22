@@ -410,6 +410,12 @@ rules:
   so the project still loads) with the rename as its hint. `rule case add
   --case '{"name": …, "expect": …, "payload": {…}}'` (repeatable, at most
   64) adds several cases in one write: all or none.
+  A reference is matched as a name exactly first, then trimmed of white
+  space, then against the names trimmed, and only then as a number, so a
+  name with space around it (written by hand: `validate` warns,
+  `rule.case_space`) is the case it names, never a sibling. `rule case
+  add` and `rule case edit --name` refuse a name another case of the rule
+  has, or has once trimmed (`core.exists`, exit 5).
 - **Payloads are plain YAML values.** Mapping keys are written sorted, small
   mappings of plain values inline, and a whole number is an integer however
   it was written (`25.0` is `25`), so YAML and JSON documents read the same.
@@ -1289,6 +1295,7 @@ fragment whatever its line is now. The checks:
 | `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before |
 | `flow.unknown_object` | error | semantic | a step's aggregate or event, or a failure's event, is not an object |
 | `flow.wrong_kind` | warning | | a step's aggregate is not an aggregate or entity, or an event not an `event` |
+| `rule.case_space` | warning | | a rule case's name has white space around it (`unicode.IsSpace`): `rule case edit` and `rm` name a case by its name (exact first, then trimmed, then its number) |
 | `flow.failure_space` | warning | | a failure's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` names a failure by that text |
 | `apply.not_in_document` | warning | | `apply`: an element the document leaves out (see [apply and export](#apply-and-export)) |
 | `apply.id_in_use` | warning | | `apply`: a document element's fragment is another element's identity; it is matched by name instead |
