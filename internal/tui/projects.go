@@ -522,9 +522,7 @@ func (m *Model) switchTo(s Session, ws int) tea.Cmd {
 		m.pj.hereArchived = e.Archived
 	}
 	release := func() tea.Msg {
-		if oldClose != nil {
-			oldEx.do(oldClose)
-		}
+		oldEx.close(oldClose)
 		return nil
 	}
 	cmds := []tea.Cmd{release, m.loadCmd(), m.gitCmd()}

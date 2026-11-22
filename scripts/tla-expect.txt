@@ -111,3 +111,152 @@ hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R044  # the symbolic str
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R045  # Ints holds 70 and 90: the integer enum at the scale
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R046  # the enum is pooled before d2 (declared first) is checked: no empty domain
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R047  # e33 is an enum value, not a literal past the 32 cap
+
+# spec/: DomainForge modelled in DomainForge (V1, docs/specs/README.md, Part A).
+spec/Generation_GenerateOutputs.cfg holds NeverStuck
+spec/Generation_GenerateOutputs.cfg holds TypeOK
+spec/Generation_GenerateOutputs.witness.cfg holds Reachable_failed  # a gap: the failures (validation errors, a hand edit) are prose; no guard can block Generated
+spec/Generation_GenerateOutputs.witness.cfg violated Reachable_done
+spec/Generation_GenerateOutputs.witness.cfg violated StepDelivers_Generate
+spec/Generation_Target_lifecycle.cfg holds NoDeadEnd
+spec/Generation_Target_lifecycle.cfg holds TypeOK
+spec/Generation_Target_lifecycle.witness.cfg violated Reachable_Edited
+spec/Generation_Target_lifecycle.witness.cfg violated Reachable_Never
+spec/Generation_Target_lifecycle.witness.cfg violated Reachable_Stale
+spec/Generation_Target_lifecycle.witness.cfg violated Reachable_UpToDate
+spec/Modelling_ApplyDocument.cfg holds NeverStuck
+spec/Modelling_ApplyDocument.cfg holds TypeOK
+spec/Modelling_ApplyDocument.witness.cfg holds Reachable_failed  # a gap, as GenerateOutputs': the step's aggregate has no machine, so it always completes
+spec/Modelling_ApplyDocument.witness.cfg violated Reachable_done
+spec/Modelling_Field_rules.cfg holds TypeOK
+spec/Modelling_Field_rules.witness.cfg violated Satisfiable_R001  # optimistic: R-001 reads a field that is not required
+spec/Modelling_Requirement_lifecycle.cfg holds AlwaysTerminates
+spec/Modelling_Requirement_lifecycle.cfg holds NoDeadEnd
+spec/Modelling_Requirement_lifecycle.cfg holds TypeOK
+spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Accepted
+spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Done
+spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Draft
+spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Dropped
+spec/Tooling_DeleteProject.cfg holds NeverStuck
+spec/Tooling_DeleteProject.cfg holds TypeOK
+spec/Tooling_DeleteProject.witness.cfg holds Reachable_done  # a gap: a flow starts its aggregate in the initial state (None), so a delete never starts from Complete (REQ-039)
+spec/Tooling_DeleteProject.witness.cfg holds StepDelivers_Remove  # never reached, as above
+spec/Tooling_DeleteProject.witness.cfg holds StepDelivers_StartRemoval  # None takes no RemovalStarted
+spec/Tooling_DeleteProject.witness.cfg violated Reachable_failed
+spec/Tooling_DuplicateProject.cfg holds NeverStuck
+spec/Tooling_DuplicateProject.cfg holds TypeOK
+spec/Tooling_DuplicateProject.witness.cfg violated Reachable_done
+spec/Tooling_DuplicateProject.witness.cfg violated Reachable_failed
+spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_Claim
+spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_Commit
+spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_WriteMarker
+spec/Tooling_ImportProject.cfg holds NeverStuck
+spec/Tooling_ImportProject.cfg holds TypeOK
+spec/Tooling_ImportProject.witness.cfg violated Reachable_done
+spec/Tooling_ImportProject.witness.cfg violated Reachable_failed
+spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Claim
+spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Commit
+spec/Tooling_ImportProject.witness.cfg violated StepDelivers_WriteMarker
+spec/Tooling_ProjectDirectory_lifecycle.cfg holds NoDeadEnd  # no AlwaysTerminates: Removed returns to None (names are reused), so the machine has no terminal state
+spec/Tooling_ProjectDirectory_lifecycle.cfg holds TypeOK
+spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Claimed
+spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Complete
+spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Importing
+spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Incomplete
+spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_None
+spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Removed
+spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Removing
+spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_RenamedAway
+spec/Tooling_ProjectRename_lifecycle.cfg holds AlwaysTerminates
+spec/Tooling_ProjectRename_lifecycle.cfg holds NoDeadEnd
+spec/Tooling_ProjectRename_lifecycle.cfg holds TypeOK
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_BothComplete  # the accepted window: the tab closed between the commit and the old marker
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Committed
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_CopyLeft
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Copying
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Done
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_OldLeft
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_OldMarked
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Refused
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Requested
+spec/Tooling_ProjectRename_rules.cfg holds TypeOK
+spec/Tooling_ProjectRename_rules.witness.cfg violated Satisfiable_R090
+spec/Tooling_RenameProject.cfg holds NeverStuck
+spec/Tooling_RenameProject.cfg holds TypeOK
+spec/Tooling_RenameProject.witness.cfg violated Reachable_done
+spec/Tooling_RenameProject.witness.cfg violated Reachable_failed
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_Commit
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkOld
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_RemoveOld
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_TakeLocks
+
+# docs/specs/: the hand-written specifications (docs/specs/README.md).
+# The browser's OPFS projects, as the code is after V1 and its review.
+specs/OpfsProjects.cfg holds NeverWritableUnfinished
+specs/OpfsProjects.cfg holds NoProjectLost
+specs/OpfsProjects.cfg holds NoRenameOfMarked
+specs/OpfsProjects.cfg holds NoTornProject
+specs/OpfsProjects.cfg holds NoWriteWithoutLock
+specs/OpfsProjects.cfg holds NoWrongNotice
+specs/OpfsProjects.cfg holds TypeOK
+specs/OpfsProjects.cfg holds WritableHoldsLock
+specs/OpfsProjects.cfg holds WritableOnlyOnProjects
+specs/OpfsProjects.cfg violated OneCompletePerIdentity  # accepted: a tab closing between a rename's commit and its old marker, or that marker's write failing, leaves two finished projects with one identity (two projects: nothing reports it; duplicate or delete either)
+specs/OpfsProjects.cfg violated RenameNoticed  # accepted, cosmetic: the rename's broadcast later than 100 ms (or lost with its tab) makes a waiting tab say "removed" instead of "renamed to N"
+specs/OpfsProjects.cfg violated Witness_RenameDone
+specs/OpfsProjects.cfg violated Witness_TwoTabsOneName
+specs/OpfsProjects.cfg violated Witness_WaiterWritable
+specs/OpfsProjects.notice.cfg holds NoWrongNotice
+specs/OpfsProjects.read.cfg holds NoMidWriteRead  # the write sentinel (V1 review)
+specs/OpfsProjects.read.cfg holds NoTornRead
+specs/OpfsProjects.read.cfg holds NoUnfinishedRead
+specs/OpfsProjects.read.cfg holds NoWriteWithoutLock
+specs/OpfsProjects.read.cfg holds TypeOK
+specs/OpfsProjects.read.cfg violated Witness_Export
+specs/OpfsProjects.removefail.cfg holds NeverWritableUnfinished
+specs/OpfsProjects.removefail.cfg holds NoProjectLost
+specs/OpfsProjects.removefail.cfg holds NoTornProject
+specs/OpfsProjects.removefail.cfg holds NoWriteWithoutLock
+specs/OpfsProjects.removefail.cfg holds TypeOK
+specs/OpfsProjects.removefail.cfg holds WritableHoldsLock
+specs/OpfsProjects.removefail.cfg holds WritableOnlyOnProjects
+specs/OpfsProjects.three.cfg holds NeverWritableUnfinished
+specs/OpfsProjects.three.cfg holds NoProjectLost
+specs/OpfsProjects.three.cfg holds NoTornProject
+specs/OpfsProjects.three.cfg holds NoWriteWithoutLock
+specs/OpfsProjects.three.cfg holds TypeOK
+specs/OpfsProjects.three.cfg holds WritableHoldsLock
+specs/OpfsProjects.three.cfg holds WritableOnlyOnProjects
+specs/OpfsProjects.three.cfg violated Witness_TwoWaiters
+specs/OpfsProjects.three.cfg violated Witness_WaiterWritable
+# ... and before V1 or its review: found, fixed (web/opfs.js remove and the
+# sentinel; web/worker.js rename, consistent, remove and the rename record).
+specs/OpfsProjects.before.cfg violated NoTornProject  # one recursive removeEntry took the marker before domainforge.yaml
+specs/OpfsProjects.before.cfg violated NoUnfinishedRead  # an export or duplicate read a directory marked after the handler's check
+specs/OpfsProjects.before.cfg violated WritableOnlyOnProjects  # a failed remove of the open project left the tab writable on a marked directory
+specs/OpfsProjects.noticebefore.cfg violated NoWrongNotice  # no names defence: a stale record named an old rename
+specs/OpfsProjects.noticeid.cfg violated NoWrongNotice  # names alone: a late broadcast reached a tab that had opened a later p
+specs/OpfsProjects.readbefore.cfg violated NoMidWriteRead  # no sentinel: a writer paused between two calls for a whole read was invisible
+specs/OpfsProjects.rename.cfg holds NoTornProject  # the form's identity catches a cut that removed files
+specs/OpfsProjects.rename.cfg violated NoRenameOfMarked  # a marker-only cut: the rename copied a directory being removed
+# The TUI's session switch, after V1 and its review, and before.
+specs/SessionSwitch.cfg holds KeysLandWhereTyped
+specs/SessionSwitch.cfg holds KeysSeeTheEditorsFile
+specs/SessionSwitch.cfg holds NoOldResultApplied
+specs/SessionSwitch.cfg holds NoReadAfterClose
+specs/SessionSwitch.cfg holds NoWriteAfterClose
+specs/SessionSwitch.cfg holds NoWriteSpansSwitch
+specs/SessionSwitch.cfg holds TypeOK
+specs/SessionSwitch.cfg violated Witness_HeldAcrossSwitch
+specs/SessionSwitch.cfg violated Witness_StaleDropped
+specs/SessionSwitch.cfg violated Witness_Switched
+specs/SessionSwitch.before.cfg violated KeysSeeTheEditorsFile  # fixed: keys behind EditFile replayed before the reload of what it wrote
+specs/SessionSwitch.before.cfg violated NoOldResultApplied  # fixed: a held burst replayed E then a switch before the editor ran; its editorMsg (no epoch) wrote in the new project
+specs/SessionSwitch.before.cfg violated NoReadAfterClose  # fixed: a poll, load or detail made before the switch ran on the closed files
+# The browser's session switch, after V1, and before it.
+specs/PageSwitch.cfg holds Agree
+specs/PageSwitch.cfg holds NoOtherProjectSnapshot
+specs/PageSwitch.cfg holds TypeOK
+specs/PageSwitch.cfg violated Witness_Closed
+specs/PageSwitch.cfg violated Witness_Dropped
+specs/PageSwitch.before.cfg violated NoOtherProjectSnapshot  # fixed: a load's export reply after the status that closed its project set the snapshot

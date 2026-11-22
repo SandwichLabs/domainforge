@@ -20,7 +20,8 @@ import { anyOpen } from "./forms.js";
 import { openPalette, BAR_KEY } from "./palette.js";
 import { h, $ } from "./dom.js";
 
-const bridge = new Bridge("worker.js");
+// ?dftest (the browser tests) turns on the worker's test pauses (worker.js).
+const bridge = new Bridge("worker.js" + (new URLSearchParams(location.search).has("dftest") ? "?dftest" : ""));
 
 // What the page knows; window.dfPage exposes it read-only for the browser
 // exit test (internal/playground/browser_test.go).

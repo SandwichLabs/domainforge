@@ -141,9 +141,11 @@ const (
 )
 
 // gated reports whether all input waits: a write or dry run is in flight,
-// or the reload after a write has not arrived (keys must see its result).
-// What waits for a workspace's own results is waitResults.
-func (m *Model) gated() bool { return m.busy > 0 || m.reloadW }
+// the reload after a write has not arrived (keys must see its result), or
+// $EDITOR's result, or the reload of files it wrote, has not come back
+// (editing, editLoad). What waits for a
+// workspace's own results is waitResults.
+func (m *Model) gated() bool { return m.busy > 0 || m.reloadW || m.editing || m.editLoad }
 
 // immediate are the events never held: quitting (which itself waits for
 // the writes). q only when it cannot be text: no form, dialog, palette or

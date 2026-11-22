@@ -702,6 +702,12 @@ enable tla` and `gen set tla decimal_scale 2` is the reference output,
 - a hostile fixture (`internal/gen/testdata/tla/hostile.yaml`: names TLA+
   reserves, values its strings cannot hold, every way a flow ends, each
   translated construct);
+- `spec/` (DomainForge modelled in DomainForge), generated with `gen tla`
+  in a copy: `tla` stays off there as in the example (`gen:` is no part of
+  the export an apply round trip compares), and spec/ commits no generated
+  output;
+- the hand-written specifications of DomainForge's own protocols,
+  `docs/specs/*.tla` ([docs/specs/README.md](specs/README.md));
 - the **differential module** (`internal/gen/testdata/tla/differential/`,
   written by `TestTLA_DifferentialGolden`, so Go tests need no Java): each
   translated construct and the reviewed repros, evaluated by real CEL on
@@ -710,7 +716,9 @@ enable tla` and `gen set tla decimal_scale 2` is the reference output,
   over-approximate).
 
 Each `INVARIANT` and `PROPERTY` of each `.cfg` runs alone (so none hides
-another), and every run must finish over at least one state (a false
+another; a run stops at its first violation, and one that reports none
+must have explored its whole state space), and every run must finish
+over at least one state (a false
 `ASSUME`, a parse error or any TLC error but a violation fails). The
 result is compared with `scripts/tla-expect.txt`, which lists every check
 as `violated` or `holds`: a new violation is a finding to fix or list with

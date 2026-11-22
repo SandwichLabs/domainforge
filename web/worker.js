@@ -21,7 +21,34 @@ const state = {
   running: 0, // the id of the run in flight
   stop: 0, // the id of the run in flight a cancel asked to stop
   cancelled: new Set(), // ids of queued runs already answered run.cancelled
+  openedHash: "", // read-only: the hash of the opened project's domainforge.yaml (rename records)
 };
+
+// Test pauses, only in a worker started with ?dftest (the browser tests'
+// pages, app.js; never otherwise): a test arms a point (testArm), waits
+// until the worker reaches it (testWait), changes OPFS or takes a lock
+// behind the worker's back, then lets it go on (testResume). The points
+// sit between two awaits a real interleaving can split: rename.taken
+// (rename's old lock taken, before its look at the kind), consistent.taken
+// and consistent.signed (a consistent read's lock taken, or its first
+// signature taken, before the look), write.first (a write run's first OPFS
+// write landed, opfs.js wroteOnce). None of these messages is queued.
+const TESTING = new URLSearchParams(self.location.search).has("dftest");
+const pauses = new Map(); // point -> {hit, go}: deferreds
+function deferred() {
+  let resolve;
+  const p = new Promise((r) => { resolve = r; });
+  return { p, resolve };
+}
+async function testPause(point) {
+  const e = TESTING ? pauses.get(point) : undefined;
+  if (!e || e.used) return;
+  e.used = true;
+  e.hit.resolve();
+  await e.go.p;
+  pauses.delete(point);
+}
+self.dfPause = testPause;
 
 // cancelledReply is what a run cancelled before it started gets.
 function cancelledReply(argv) {
@@ -107,8 +134,13 @@ const PROJECTS = "domainforge:projects";
 // renamed: old name -> new, as other tabs said, for the notice of a tab
 // waiting on the old name's lock. A record goes when it is used, and when
 // any tab says the name is a project again (names: created, imported,
-// duplicated or opened), so it never names a later project's removal.
-const renamed = new Map();
+// duplicated or opened), so it never names a later project's removal. A
+// record carries the hash of the renamed project's domainforge.yaml (the
+// copy's bytes are the original's), and the waiting tab uses it only for
+// the project it opened (state.openedHash): a late message about an
+// earlier project of the same name is never this one's rename
+// (docs/specs/OpfsProjects.tla, NoWrongNotice).
+const renamed = new Map(); // old name -> {to, hash}
 const projectsChannel = typeof BroadcastChannel === "function" ? new BroadcastChannel(PROJECTS) : null;
 if (projectsChannel) {
   projectsChannel.onmessage = (e) => {
@@ -116,7 +148,7 @@ if (projectsChannel) {
     for (const n of Array.isArray(d.names) ? d.names : []) renamed.delete(String(n));
     if (Array.isArray(d.renamed) && d.renamed.length === 2) {
       renamed.delete(String(d.renamed[1]));
-      renamed.set(String(d.renamed[0]), String(d.renamed[1]));
+      renamed.set(String(d.renamed[0]), { to: String(d.renamed[1]), hash: String(d.hash ?? "") });
     }
     if (d.changed) postMessage(status({ projects: "changed" }));
   };
@@ -190,7 +222,9 @@ function wait(name) {
       // A record is used once, and only while its target is a project; a
       // marked old directory names its target in the marker (a rename
       // whose tab closed before the remove).
-      let to = renamed.get(name) || (kind === "importing" ? await markedTarget(name).catch(() => "") : "");
+      const rec = renamed.get(name);
+      let to = (rec && rec.hash !== "" && rec.hash === state.openedHash ? rec.to : "") ||
+        (kind === "importing" ? await markedTarget(name).catch(() => "") : "");
       renamed.delete(name);
       if (to && (await self.dfProjects.kind(to).catch(() => "")) !== "complete") to = "";
       if (state.project !== name || state.writable) return undefined;
@@ -228,7 +262,7 @@ function close() {
   if (state.release) state.release();
   if (state.waiting) state.waiting.abort();
   listen("");
-  Object.assign(state, { project: "", writable: false, release: null, waiting: null });
+  Object.assign(state, { project: "", writable: false, release: null, waiting: null, openedHash: "" });
 }
 
 async function open(name) {
@@ -255,6 +289,9 @@ async function open(name) {
   }
   announce({ names: [name] }, false);
   if (release) await sweep(name);
+  // Read-only, the tab waits for the lock: what it opened, to know a
+  // rename record is this project's (wait()).
+  else state.openedHash = await yamlHash(name).catch(() => "");
   return status();
 }
 
@@ -287,6 +324,11 @@ async function consistent(name, read) {
   const release = await take(name);
   if (release) {
     try {
+      await testPause("consistent.taken");
+      // Looked at again under the lock: a tab that marked it (a remove or
+      // a rename cut short) after the caller's check leaves no finished
+      // project to read (docs/specs/OpfsProjects.tla, NoUnfinishedRead).
+      await finished(name);
       return await read();
     } finally {
       release();
@@ -296,11 +338,21 @@ async function consistent(name, read) {
     if (i > 0) await new Promise((r) => setTimeout(r, 25 << i));
     let before;
     try { before = await self.dfProjects.signature(name); } catch (e) { if (vanished(e)) continue; throw e; }
+    // A write run of the holder in flight (its sentinel, opfs.js WRITING):
+    // even paused between two calls, it is a write in flight: tried again.
+    if (self.dfProjects.writingIn(before)) continue;
+    await testPause("consistent.signed");
+    // A finished project still, looked at between the two signatures
+    // (they cover the marker), so the read is of one. A walk an entry
+    // vanished under ("none") is a write in flight: tried again.
+    const k = await self.dfProjects.kind(name);
+    if (k === "none") continue;
+    if (k !== "complete") throw new Error(name + " is not a finished project (a remove or rename in another tab did not finish?): Projects lists it");
     const r = await read();
     let after = null;
     try { after = await self.dfProjects.signature(name); } catch (e) { if (!vanished(e)) throw e; }
     const lost = !r.ok && /not_found|unreadable/.test(String(r.code || ""));
-    if (after === before && !lost) return r;
+    if (after === before && !lost && !self.dfProjects.writingIn(after)) return r;
     if (r.undo) await r.undo();
   }
   throw new Error(WRITING(name));
@@ -348,10 +400,13 @@ async function claim(name) {
 // worker refuses the verb when it changed since.
 async function ident(name) {
   const st = await self.dfProjects.stat(name);
+  return (await yamlHash(name)) + ":" + st.files;
+}
+// yamlHash is the SHA-256 of a project's domainforge.yaml ("" without one).
+async function yamlHash(name) {
   const yaml = await self.dfProjects.read(name, "domainforge.yaml");
-  let hash = "";
-  if (yaml) hash = [...new Uint8Array(await crypto.subtle.digest("SHA-256", yaml))].map((x) => x.toString(16).padStart(2, "0")).join("");
-  return hash + ":" + st.files;
+  if (!yaml) return "";
+  return [...new Uint8Array(await crypto.subtle.digest("SHA-256", yaml))].map((x) => x.toString(16).padStart(2, "0")).join("");
 }
 async function sameIdent(name, msg) {
   if (msg.ident === undefined) return;
@@ -374,18 +429,31 @@ const handlers = {
     if (state.stop === msg.id) return cancelledReply(argv);
     if (stale(msg)) return switchedReply(argv, msg.expect);
     const project = state.project;
-    const res = await Promise.race([df.run(argv, {
-      id: msg.id,
-      project: project ? self.dfProjects.dir(project) : "",
-      writable: state.writable,
-      api: API,
-      files: msg.files ?? state.attached,
-      stdin: typeof msg.stdin === "string" ? msg.stdin : "",
-      inproc: !!msg.inproc,
-      stamp: !!msg.stamp,
-      guard: msg.guard, // as sent: the bridge refuses one that is not a stamp, never drops it
-      guardShown: !!msg.guardShown, // the guard is the stamp of what the page showed (page.changed_since_shown)
-    }), dead]);
+    // A write run of the open project marks it before its first OPFS write
+    // (opfs.js writingMark) and unmarks it after: a tab reading it without
+    // the lock (consistent) waits for the whole write, however it pauses.
+    const writing = state.writable && project ? { dir: self.dfProjects.dir(project), made: false } : null;
+    self.dfWriting = writing;
+    let res;
+    try {
+      res = await Promise.race([df.run(argv, {
+        id: msg.id,
+        project: project ? self.dfProjects.dir(project) : "",
+        writable: state.writable,
+        api: API,
+        files: msg.files ?? state.attached,
+        stdin: typeof msg.stdin === "string" ? msg.stdin : "",
+        inproc: !!msg.inproc,
+        stamp: !!msg.stamp,
+        guard: msg.guard, // as sent: the bridge refuses one that is not a stamp, never drops it
+        guardShown: !!msg.guardShown, // the guard is the stamp of what the page showed (page.changed_since_shown)
+      }), dead]);
+    } finally {
+      self.dfWriting = null;
+      if (writing && writing.made) {
+        try { await self.dfOPFS.clearWriting(writing.dir); } catch { /* the next lock holder's sweep, or list */ }
+      }
+    }
     if (res.wrote && state.channel && state.project === project) state.channel.postMessage({ wrote: true });
     // init made a project the other tabs' lists can show now.
     if (res.wrote && argv.find((a) => !a.startsWith("-")) === "init") announce();
@@ -509,6 +577,18 @@ const handlers = {
         release();
       }
     }
+    // A write sentinel a crashed run left (no tab holds the lock): cleared
+    // under the lock, so reads of the project stop waiting for it.
+    for (const name of await self.dfProjects.all()) {
+      if (name === state.project || held.has(LOCK(name)) || !(await self.dfProjects.hasWriting(name))) continue;
+      const release = await take(name);
+      if (!release) continue;
+      try {
+        await self.dfOPFS.clearWriting(self.dfProjects.dir(name));
+      } catch { /* tried again next time */ } finally {
+        release();
+      }
+    }
     // Incomplete directories no tab is working on (none holds their lock):
     // the Projects workspace lists them with delete.
     const incomplete = [];
@@ -562,7 +642,22 @@ const handlers = {
     if (state.project === name) {
       if (!state.writable) throw new Error("project " + name + " is open in another tab; close it there first");
       await sameIdent(name, msg);
-      await self.dfProjects.remove(name);
+      try {
+        await self.dfProjects.remove(name);
+      } catch (e) {
+        // A remove cut short leaves the directory marked: no finished
+        // project, so this tab does not stay writable on it (it closes, as
+        // a tab whose project was removed does; Projects lists it as
+        // incomplete). docs/specs/OpfsProjects.tla, WritableOnlyOnProjects.
+        let kind = "incomplete";
+        try { kind = await self.dfProjects.kind(name); } catch { /* unreadable: closed */ }
+        if (kind !== "complete") {
+          close();
+          announce();
+          throw new Error("project " + name + " could not be removed (" + String((e && e.message) || e) + "): it is closed and Projects lists it as incomplete; delete it there");
+        }
+        throw e;
+      }
       close();
       announce();
       return { ok: true, ...status() };
@@ -677,6 +772,13 @@ const handlers = {
     let newRelease = null;
     let committed = false;
     try {
+      // Looked at again under the old lock, as open does: a tab that marked
+      // it (a remove or a rename cut short) and closed after finished above
+      // leaves no finished project to copy (docs/specs/OpfsProjects.tla).
+      if (!open) {
+        await testPause("rename.taken");
+        await finished(from);
+      }
       await sameIdent(from, msg);
       newRelease = await claim(to);
       const oldDir = self.dfProjects.dir(from);
@@ -688,13 +790,17 @@ const handlers = {
       await self.dfProjects.copy(from, to, skip);
       await self.dfOPFS.remove(newDir, self.dfProjects.marker); // the commit point
       committed = true;
-      announce({ renamed: [from, to], names: [to] }); // before the old directory goes: a tab waiting on its lock names the new one
+      // Before the old directory goes: a tab waiting on its lock names the
+      // new one (and knows it by the hash of what it opened).
+      announce({ renamed: [from, to], names: [to], hash: await yamlHash(to).catch(() => "") });
       // After the commit the rename has happened: the old directory gets
       // the marker first (a tab closed now leaves it for list to remove),
       // then goes. A failure here is a warning, never a failed rename.
       let warning = "";
+      let marked = false;
       try {
         await self.dfOPFS.write(oldDir, self.dfProjects.marker, new TextEncoder().encode("renamed to " + to + "\n"));
+        marked = true;
         await self.dfProjects.remove(from);
         await self.dfOPFS.dropLeftovers(oldDir);
         // Again once the old directory is gone: a list another tab took
@@ -702,7 +808,11 @@ const handlers = {
         // broke), and must not be its last.
         announce();
       } catch (e) {
-        warning = "renamed, but the old directory " + from + " could not be removed (" + String((e && e.message) || e) + "): Projects lists it as incomplete; delete it there";
+        // Unmarked, the old directory is still a finished project, sharing
+        // the copy's identities (accepted: docs/specs/README.md).
+        warning = marked
+          ? "renamed, but the old directory " + from + " could not be removed (" + String((e && e.message) || e) + "): Projects lists it as incomplete; delete it there"
+          : "renamed, but the old directory " + from + " could not be marked as renamed (" + String((e && e.message) || e) + "): it is still listed as a project, a copy of " + to + " with the same identities; delete it there";
       }
       if (open) {
         adopt(to, newRelease); // lets go of the old lock: a waiting tab finds it gone
@@ -744,6 +854,27 @@ self.onmessage = (e) => {
       cancelled = true;
     }
     postMessage({ id: msg.id, ok: true, cancelled });
+    return;
+  }
+  // The test pauses (above): not queued, and only with ?dftest.
+  if (msg.type === "testArm" || msg.type === "testWait" || msg.type === "testResume") {
+    const point = String(msg.point ?? "");
+    if (!TESTING) {
+      postMessage({ id: msg.id, ok: false, error: "test pauses are off (no ?dftest)" });
+      return;
+    }
+    if (msg.type === "testArm") {
+      pauses.set(point, { hit: deferred(), go: deferred(), used: false });
+      postMessage({ id: msg.id, ok: true });
+    } else if (msg.type === "testWait") {
+      const e = pauses.get(point);
+      if (!e) postMessage({ id: msg.id, ok: false, error: "not armed: " + point });
+      else e.hit.p.then(() => postMessage({ id: msg.id, ok: true }));
+    } else {
+      const e = pauses.get(point);
+      if (e) e.go.resolve();
+      postMessage({ id: msg.id, ok: !!e });
+    }
     return;
   }
   // exprLex is not queued either: the expression editor's lexer (pure Go,

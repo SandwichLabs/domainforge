@@ -12,6 +12,33 @@ const MAX_BYTES = 256 * 1024 * 1024; // store.MaxBrowserBytes
 const NAME = /^[a-z0-9][a-z0-9._-]{0,63}$/;
 // model.WriteTemp's names: .<base>.<16 hex>.tmp next to the file.
 const TEMP = /^\..+\.[0-9a-f]{16}\.tmp$/;
+// WRITING_MARK is the sentinel a write run of the lock holder's project puts at
+// the project's root before its first OPFS write and removes after the run
+// (writingMark below; the worker's run sets self.dfWriting): a tab reading
+// the project without its lock (worker.js consistent) sees a write in
+// flight even while the writer pauses between two of its calls. It is no
+// project content: walks leave it out, and a crash's is swept by the next
+// lock holder or list. docs/specs/OpfsProjects.tla, NoMidWriteRead.
+const WRITING_MARK = ".domainforge-writing";
+
+// writingMark makes the sentinel before the first write of a run into dir
+// (once per run).
+async function writingMark(dir) {
+  const w = self.dfWriting;
+  if (!w || w.made || w.dir !== dir) return;
+  w.made = true;
+  const d = await dirAt(dir, false);
+  const s = await (await d.getFileHandle(WRITING_MARK, { create: true })).createWritable();
+  await s.close();
+}
+// wroteOnce pauses after a run's first write for the browser tests
+// (worker.js pause: only in a worker started with ?dftest).
+async function wroteOnce(dir) {
+  const w = self.dfWriting;
+  if (!w || w.paused || w.dir !== dir) return;
+  w.paused = true;
+  if (self.dfPause) await self.dfPause("write.first");
+}
 
 // LoadError is a load failure with the code the Go side maps to a problem
 // (store.NotFound, store.TooLarge, store.Unreadable).
@@ -87,6 +114,7 @@ async function readTree(dir, { asText = false, skipTemp = false } = {}) {
       return;
     }
     if (skipTemp && TEMP.test(h.name)) return;
+    if (p === WRITING_MARK) return; // no project content
     const f = await h.getFile();
     bytes += f.size;
     if (bytes > MAX_BYTES) throw new LoadError("too_large", "over 256 MiB");
@@ -210,6 +238,7 @@ self.dfOPFS = {
   // created, so no empty or partial file is left behind (or, when it will
   // not go, records it for the next sweep and says so in the error).
   async write(dir, name, bytes) {
+    await writingMark(dir);
     const [d, base] = await parentOf(dir, name, true);
     let existed = true;
     try {
@@ -247,9 +276,11 @@ self.dfOPFS = {
     if (set && set.delete(name)) {
       try { await saveLeftovers(dir, set); } catch { /* a stale record: the sweep keeps a file with content */ }
     }
+    await wroteOnce(dir);
   },
 
   async rename(dir, from, to) {
+    await writingMark(dir);
     const [fd, fb] = await parentOf(dir, from, false);
     const [td, tb] = await parentOf(dir, to, true);
     const h = await fd.getFileHandle(fb);
@@ -258,14 +289,26 @@ self.dfOPFS = {
   },
 
   async remove(dir, name) {
+    await writingMark(dir);
     const [d, base] = await parentOf(dir, name, false);
     await d.removeEntry(base);
+  },
+
+  // clearWriting removes the write sentinel at dir's root (the run that
+  // made it is over, or a lock holder sweeps a crash's); none is fine.
+  async clearWriting(dir) {
+    try {
+      await (await dirAt(dir, false)).removeEntry(WRITING_MARK);
+    } catch (e) {
+      if (!e || e.name !== "NotFoundError") throw e;
+    }
   },
 
   // sweep removes the temp files an interrupted write left (model.WriteTemp's
   // names). Only the tab holding the project's lock calls it: another
   // tab's would be a write in flight. It returns how many went.
   async sweep(dir) {
+    await this.clearWriting(dir); // a crashed run's: this tab holds the lock now
     let n = await sweepLeftovers(dir, true);
     const temps = [];
     await walkTree(dir, async (p, h) => {
@@ -309,6 +352,21 @@ self.dfProjects = {
   valid: (name) => NAME.test(String(name)),
   dir: (name) => "/projects/" + name,
   marker: MARKER,
+  writing: WRITING_MARK,
+
+  // writingIn says whether a signature (below) holds the write sentinel.
+  writingIn: (sig) => sig.split("\n").some((l) => l.startsWith(WRITING_MARK + "\u0000")),
+
+  // hasWriting: a project's root holds the write sentinel (a run in flight,
+  // or a crash's).
+  async hasWriting(name) {
+    try {
+      await (await dirAt("/projects/" + name, false)).getFileHandle(WRITING_MARK);
+      return true;
+    } catch {
+      return false;
+    }
+  },
 
   // all lists every project directory, finished or not.
   async all() {
@@ -382,9 +440,13 @@ self.dfProjects = {
 
   // remove removes a project's directory, recursively. The import marker
   // goes in first (unless one is there: a rename's "renamed to N" keeps
-  // its target), so a remove cut short (the tab closed, an error part way)
-  // leaves a directory that reads as unfinished, never as a project with
-  // files missing.
+  // its target) and out last: every other entry is removed before the
+  // directory goes with the marker alone in it, so a remove cut short (the
+  // tab or the browser closed, an error part way) leaves a directory that
+  // reads as unfinished, never as a project with files missing. One
+  // recursive removeEntry of the whole directory would take its entries in
+  // whatever order the browser does, the marker possibly before
+  // domainforge.yaml (docs/specs/OpfsProjects.tla, NoTornProject).
   async remove(name) {
     const root = await dirAt("/projects", false);
     const d = await root.getDirectoryHandle(name);
@@ -396,7 +458,21 @@ self.dfProjects = {
       marked = false;
     }
     if (!marked) await self.dfOPFS.write("/projects/" + name, MARKER, new TextEncoder().encode("removing\n"));
-    await root.removeEntry(name, { recursive: true });
+    const rest = [];
+    for await (const [entry] of d.entries()) {
+      if (entry !== MARKER) rest.push(entry);
+    }
+    for (const entry of rest) {
+      try {
+        await d.removeEntry(entry, { recursive: true });
+      } catch (e) {
+        if (!e || e.name !== "NotFoundError") throw e;
+      }
+    }
+    // Then the marker alone, then the empty directory (neither recursive:
+    // anything put back in since stops the remove here, marked).
+    await d.removeEntry(MARKER);
+    await root.removeEntry(name);
   },
 
   // stat is what a walk of a project's directory says, with no lock and
@@ -407,7 +483,7 @@ self.dfProjects = {
     let bytes = 0;
     let yaml = false;
     await walkTree("/projects/" + name, async (p, h) => {
-      if (h.kind !== "file" || TEMP.test(h.name) || p === MARKER) return;
+      if (h.kind !== "file" || TEMP.test(h.name) || p === MARKER || p === WRITING_MARK) return;
       files++;
       bytes += (await h.getFile()).size;
       if (p === "domainforge.yaml") yaml = true;
@@ -455,7 +531,7 @@ self.dfProjects = {
   async sizes(name) {
     const out = [];
     await walkTree("/projects/" + name, async (p, h) => {
-      if (h.kind !== "file" || TEMP.test(h.name) || p === MARKER) return;
+      if (h.kind !== "file" || TEMP.test(h.name) || p === MARKER || p === WRITING_MARK) return;
       out.push({ path: p, size: (await h.getFile()).size });
     });
     return out.sort((a, b) => (a.path < b.path ? -1 : a.path > b.path ? 1 : 0));

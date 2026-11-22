@@ -1,0 +1,13 @@
+name: DirectoryClaimed
+kind: event
+description: 'A tab took a name''s lock (claim) and looked at the directory under it: kind is what dfProjects.kind said.'
+fields:
+  - name: kind
+    type: string
+    required: true
+    description: dfProjects.kind of the directory, read under the lock
+    enum: [none, empty, importing, complete, incomplete]
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/DirectoryClaimed#01M816ZS00YMQNGWMMENKGWV77
+  fields:
+    kind: df://dev.sandwichlabs.domainforge/tooling/DirectoryClaimed/kind#01M816ZS002WPD2GY52F21GQXN

@@ -1,0 +1,22 @@
+name: LocksTaken
+kind: event
+description: A rename took the old name's lock (its own, or one no tab holds) and claimed the new name, and checked the form's identity.
+fields:
+  - name: oldLockFree
+    type: boolean
+    required: true
+    description: the old lock is this tab's or free; another tab holding it refuses
+  - name: nameFree
+    type: boolean
+    required: true
+    description: 'the new name claims: no directory, an empty one, or a leftover import'
+  - name: sameIdent
+    type: boolean
+    required: true
+    description: the project is as the form saw it (the hash of domainforge.yaml and its file count)
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/LocksTaken#01M816ZS00PDMGQCC3V6W44S4G
+  fields:
+    oldLockFree: df://dev.sandwichlabs.domainforge/tooling/LocksTaken/oldLockFree#01M816ZS00WH08RJ9BTRJXGVWN
+    nameFree: df://dev.sandwichlabs.domainforge/tooling/LocksTaken/nameFree#01M816ZS00XGF6D0S2DSVE7SCJ
+    sameIdent: df://dev.sandwichlabs.domainforge/tooling/LocksTaken/sameIdent#01M816ZS005F19CS0CNGJ77XS4

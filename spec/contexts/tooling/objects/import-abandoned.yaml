@@ -1,0 +1,5 @@
+name: ImportAbandoned
+kind: event
+description: An import or duplicate failed; the worker removes the directory it made, under the name's lock.
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/ImportAbandoned#01M816ZS00TADRET9D5JS1CYVQ

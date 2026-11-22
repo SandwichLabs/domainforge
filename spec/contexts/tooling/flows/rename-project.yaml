@@ -1,0 +1,57 @@
+name: RenameProject
+description: 'A user renames a browser project: a copy then a remove under both names'' locks, the copy''s marker removal the commit point.'
+requirements: [REQ-034, REQ-038]
+steps:
+  - command: TakeLocks
+    actor: Worker
+    aggregate: ProjectRename
+    event: LocksTaken
+    policy: When the old lock and the new name's are held and the identity matches, the copy starts.
+    failures:
+      - when: Another tab holds the old lock, the name is taken or the project changed
+        event: RenameRefused
+        compensation: 'Refused: nothing is written'
+  - command: Commit
+    actor: Worker
+    aggregate: ProjectRename
+    event: CopyCommitted
+    policy: When every file is copied, the copy's marker is removed.
+    failures:
+      - when: The tab closes during the copy
+        event: TabClosed
+        compensation: The marked copy is removed by the next list; the original is intact
+  - command: MarkOld
+    actor: Worker
+    aggregate: ProjectRename
+    event: OldDirectoryMarked
+    policy: When the rename is committed, the old directory is marked renamed to the new name.
+    failures:
+      - when: The tab closes between the commit and the old marker
+        event: TabClosed
+        compensation: 'Both directories are complete projects sharing identities (accepted): delete either'
+  - command: RemoveOld
+    actor: Worker
+    aggregate: ProjectRename
+    event: DirectoryRemoved
+    policy: When the old directory is marked, it is removed and the new name adopted.
+    failures:
+      - when: The tab closes during the remove
+        event: TabClosed
+        compensation: The marked old directory is removed by the next list
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject#01M816ZS01BB1G8K346GAHYRYV
+  steps:
+    TakeLocks: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/TakeLocks#01M816ZS016R54WRTZ73J32H7B
+    Commit: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/Commit#01M816ZS01R7BSRZX3HA5ZQ393
+    MarkOld: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/MarkOld#01M816ZS017MSPFCYE0N4X4JT6
+    RemoveOld: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/RemoveOld#01M816ZS011NXNKZYS2XZNQH57
+  refs:
+    ProjectRename: df://dev.sandwichlabs.domainforge/tooling/ProjectRename#01M816ZS00A21FD0SXP6DE12G8
+    LocksTaken: df://dev.sandwichlabs.domainforge/tooling/LocksTaken#01M816ZS00PDMGQCC3V6W44S4G
+    RenameRefused: df://dev.sandwichlabs.domainforge/tooling/RenameRefused#01M816ZS00SJT9AS3CDDCK9B6P
+    CopyCommitted: df://dev.sandwichlabs.domainforge/tooling/CopyCommitted#01M816ZS002VX0AEPPYZ073VR8
+    TabClosed: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA
+    OldDirectoryMarked: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked#01M816ZS004KQB33AA2KX5JS97
+    DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
+    REQ-034: df://dev.sandwichlabs.domainforge/requirements/REQ-034
+    REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

@@ -1,0 +1,12 @@
+name: ImportCommitted
+kind: event
+description: 'The import marker was removed from a directory whose files are all written: the commit point, one OPFS operation.'
+fields:
+  - name: tabOpen
+    type: boolean
+    required: true
+    description: 'the tab was still open: false is a tab that closed first'
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/ImportCommitted#01M816ZS00QPA3R48QNCRVD7DK
+  fields:
+    tabOpen: df://dev.sandwichlabs.domainforge/tooling/ImportCommitted/tabOpen#01M816ZS00CPNR5A47P5M8QQAB

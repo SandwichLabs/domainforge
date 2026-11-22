@@ -180,7 +180,7 @@ tasks:
       - scripts/lint-openapi.sh dist/domainforge
 
   tla:check:
-    desc: "Run TLC on the tla target's output for the checkout example and a hostile fixture, against scripts/tla-expect.txt (needs java; downloads the pinned tla2tools.jar once; not in check)"
+    desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt (needs java; downloads the pinned tla2tools.jar once; not in check)"
     deps: [build]
     cmds:
       - scripts/tla-check.sh dist/domainforge

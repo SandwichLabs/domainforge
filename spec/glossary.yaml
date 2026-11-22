@@ -90,6 +90,12 @@ terms:
     definition: Stepping a lifecycle through a sequence of events with sample payloads to see which transitions fire and which guards pass.
   - name: CEL
     definition: The Common Expression Language, in which rules and guards are written and type-checked against the model's types.
+  - name: ProjectDirectory
+    definition: A project's directory in the browser's OPFS projects/, named like the project; the import marker says it is unfinished.
+  - name: Import marker
+    definition: The file .domainforge-import, written first into a directory an import, duplicate, rename or remove is working on and removed last; a directory holding it is no finished project.
+  - name: ProjectRename
+    definition: 'Moving a browser project to a new name: a copy under both names'' locks, the copy''s marker removed (the commit point), then the old directory marked and removed.'
 meta: # written by DomainForge; do not edit
   terms:
     DomainForge: df://dev.sandwichlabs.domainforge/glossary/DomainForge#01M7NJCZBBDTVJ88XEZZS04VM3
@@ -133,3 +139,6 @@ meta: # written by DomainForge; do not edit
     Step: df://dev.sandwichlabs.domainforge/glossary/Step#01M7NQNYGV2J0XRM0XYSFFCSRJ
     Simulation: df://dev.sandwichlabs.domainforge/glossary/Simulation#01M7NQNYHFM8ASSGKQQTT03E91
     CEL: df://dev.sandwichlabs.domainforge/glossary/CEL#01M7NQNYJ41R54FEMA6R3HCRT4
+    ProjectDirectory: df://dev.sandwichlabs.domainforge/glossary/ProjectDirectory#01M816ZS01FM8930922RMG0Z50
+    Import marker: df://dev.sandwichlabs.domainforge/glossary/Import%20marker#01M816ZS013BDDKEYQA5FCSCH8
+    ProjectRename: df://dev.sandwichlabs.domainforge/glossary/ProjectRename#01M816ZS01FF8XZCH362Q6E4EF

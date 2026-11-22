@@ -1,0 +1,35 @@
+name: DeleteProject
+description: 'A user deletes a browser project under its lock, the name typed: the marker first, then the recursive remove.'
+requirements: [REQ-034, REQ-038]
+steps:
+  - command: StartRemoval
+    actor: Worker
+    aggregate: ProjectDirectory
+    event: RemovalStarted
+    policy: When the lock is held and the identity matches, the marker goes in.
+    failures:
+      - when: Another tab holds the project's lock
+        compensation: 'Refused: close it there first'
+      - when: The tab closes before the marker is written
+        compensation: The project is unchanged
+  - command: Remove
+    actor: Worker
+    aggregate: ProjectDirectory
+    event: DirectoryRemoved
+    policy: When the marker is in, the directory is removed recursively.
+    failures:
+      - when: The tab closes during the remove
+        event: TabClosed
+        compensation: A marked directory is left, listed as incomplete
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/flow:DeleteProject#01M816ZS00RRTYQPBTMJWZW1C6
+  steps:
+    StartRemoval: df://dev.sandwichlabs.domainforge/tooling/flow:DeleteProject/StartRemoval#01M816ZS00BMJS64JG4Y6B3Y5D
+    Remove: df://dev.sandwichlabs.domainforge/tooling/flow:DeleteProject/Remove#01M816ZS00GG6F263K9M22G9WV
+  refs:
+    ProjectDirectory: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory#01M816ZS0039HQVPPDA6A4ZHDT
+    RemovalStarted: df://dev.sandwichlabs.domainforge/tooling/RemovalStarted#01M816ZS00Y78X5XAP9XK7465S
+    DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
+    TabClosed: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA
+    REQ-034: df://dev.sandwichlabs.domainforge/requirements/REQ-034
+    REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

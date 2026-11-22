@@ -241,8 +241,19 @@ type Model struct {
 	toast    string
 	toastSeq int
 
-	busy      int       // writes and dry runs in flight
-	reloadW   bool      // the reload after a write is still on its way
+	busy    int  // writes and dry runs in flight
+	reloadW bool // the reload after a write is still on its way
+	// editing: $EDITOR has the terminal (runEditor) and its result has not
+	// come back; input waits behind it as behind a write, so no key held
+	// with it replays before it (a switch would take its result to another
+	// project; editorMsg carries its epoch too, and a stale one only cleans
+	// up).
+	editing bool
+	// editLoad: the editor changed files itself (EditFile, or an error) and
+	// the reload after it has not landed; input waits for it as behind a
+	// write's reload, but it is not reloadW: that reload is not of our own
+	// write, so the undo stack's outside-change check runs on it.
+	editLoad  bool
 	keybuf    []tea.Msg // input held while busy, replayed in order after
 	quitting  bool      // q was pressed while busy: quit when they finish
 	nextID    int       // ids for forms and dialogs
@@ -410,6 +421,7 @@ type (
 	toastMsg    struct{ seq int }
 	whichMsg    struct{ seq int }
 	editorMsg   struct {
+		epoch   int // the session the editor was started in
 		err     error
 		then    func(m *Model) tea.Cmd
 		cleanup func()
@@ -606,21 +618,42 @@ func (m *Model) update(msg tea.Msg) (tea.Model, tea.Cmd) {
 		}
 		return m, nil
 	case editorMsg:
-		if msg.err != nil && msg.cleanup != nil {
-			msg.cleanup()
-		}
-		if msg.err != nil {
-			m.fail([]contract.Problem{{Code: "editor.failed", Severity: contract.SeverityError, Message: "the editor failed: " + msg.err.Error()}})
-			return m, m.loadCmd()
-		}
-		if msg.then != nil {
-			return m, msg.then(m)
-		}
-		return m, m.loadCmd()
+		return m, m.onEditor(msg)
 	case tea.PasteMsg, tea.MouseClickMsg, tea.MouseWheelMsg, tea.KeyPressMsg:
 		return m, m.onInput(msg)
 	}
 	return m, nil
+}
+
+// onEditor handles $EDITOR's result. One from a session since closed
+// (input waits behind the editor, so no switch should come first) only
+// runs its cleanup.
+func (m *Model) onEditor(msg editorMsg) tea.Cmd {
+	if msg.epoch != m.epoch {
+		if msg.cleanup != nil {
+			msg.cleanup()
+		}
+		return nil
+	}
+	// The editor is done: the input held behind it replays after what
+	// it returns has started (a write holds it again), or, when the
+	// editor wrote files itself, after the reload of them (editLoad).
+	m.editing = false
+	if msg.err != nil && msg.cleanup != nil {
+		msg.cleanup()
+	}
+	if msg.err != nil {
+		m.fail([]contract.Problem{{Code: "editor.failed", Severity: contract.SeverityError, Message: "the editor failed: " + msg.err.Error()}})
+		m.editLoad = true
+		return m.loadCmd()
+	}
+	if msg.then != nil {
+		cmd := msg.then(m)
+		m.adopt()
+		return tea.Batch(cmd, m.replay())
+	}
+	m.editLoad = true
+	return m.loadCmd()
 }
 
 // onSnapshot installs a fresh read of the project.
@@ -639,6 +672,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 		}
 	}
 	m.reloadW = false
+	m.editLoad = false
 	m.snap = s
 	m.disk, m.diskStamp = s.files, s.stamp
 	m.details = map[string]detail{}
@@ -1020,5 +1054,7 @@ func (m *Model) runEditor(c *exec.Cmd, then func(m *Model) tea.Cmd, cleanup func
 		}
 		return m.say(readOnlyMsg)
 	}
-	return m.o.Exec(c, func(err error) tea.Msg { return editorMsg{err: err, then: then, cleanup: cleanup} })
+	m.editing = true
+	epoch := m.epoch
+	return m.o.Exec(c, func(err error) tea.Msg { return editorMsg{epoch: epoch, err: err, then: then, cleanup: cleanup} })
 }

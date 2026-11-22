@@ -477,3 +477,60 @@ func TestPickerNeedsAChoice(t *testing.T) {
 	assert.Contains(t, h.m.form.err, "pick one")
 	assert.Empty(t, h.m.log)
 }
+
+// Keys typed while $EDITOR has a file open (the Source tab's E) wait for
+// the reload of what the editor wrote, not only for the editor: replayed
+// before it, they would act on the snapshot from before the edit
+// (docs/specs/SessionSwitch.tla's editor, V1 review).
+func TestEditorFileHoldsInputUntilItsReload(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	orderFields(h)
+	h.press("[", "[") // Fields -> Overview -> Source
+	require.Equal(t, "Source", h.m.curTabName())
+	h.hold()
+	h.press("E") // the editor runs once its command does: held
+	h.press("j")
+	require.Len(t, h.m.keybuf, 1, "held behind the editor")
+	// The editor returns; what follows it (the reload) stays held.
+	queue, held, later := h.held, []tea.Cmd(nil), []tea.Msg(nil)
+	h.held = nil
+	for len(queue) > 0 {
+		c := queue[0]
+		queue = queue[1:]
+		if c == nil {
+			continue
+		}
+		switch msg := c().(type) {
+		case nil:
+		case tea.BatchMsg:
+			queue = append(queue, msg...)
+		case editorMsg:
+			_, next := h.m.Update(msg)
+			held = append(held, next)
+		default:
+			later = append(later, msg)
+		}
+	}
+	assert.Len(t, h.m.keybuf, 1, "still held: the reload of the file has not landed")
+	assert.True(t, h.m.gated())
+	h.held = held
+	h.release()
+	for _, msg := range later {
+		h.send(msg)
+	}
+	assert.Empty(t, h.m.keybuf, "replayed once the snapshot landed")
+	assert.False(t, h.m.gated())
+}
+
+// An editor's result from a session since closed only cleans up (its
+// temporary file); its callback never runs on the new one.
+func TestEditorResultOfAnOldSessionOnlyCleansUp(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	cleaned := false
+	h.send(editorMsg{epoch: h.m.epoch + 1, cleanup: func() { cleaned = true }, then: func(*Model) tea.Cmd {
+		t.Fatal("the old session's callback ran")
+		return nil
+	}})
+	assert.True(t, cleaned)
+	assert.False(t, h.m.editLoad)
+}

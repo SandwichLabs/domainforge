@@ -1,0 +1,48 @@
+name: ImportProject
+description: 'A user imports a zip or an apply document as a new browser project: the name claimed, the marker first, removed last.'
+requirements: [REQ-030, REQ-038]
+steps:
+  - command: Claim
+    actor: Worker
+    aggregate: ProjectDirectory
+    event: DirectoryClaimed
+    policy: When the name's lock is taken, the directory is looked at under it.
+    failures:
+      - when: The name is a project or an incomplete directory
+        compensation: 'Refused: nothing is written and the lock is let go'
+  - command: WriteMarker
+    actor: Worker
+    aggregate: ProjectDirectory
+    event: MarkerWritten
+    policy: When the directory is claimed, the marker goes in before any file.
+    failures:
+      - when: The tab closes before the marker is written
+        event: TabClosed
+        compensation: An empty directory is left, listed as incomplete
+  - command: Commit
+    actor: Worker
+    aggregate: ProjectDirectory
+    event: ImportCommitted
+    policy: When every file is written, the marker is removed and the project adopted.
+    failures:
+      - when: The tab closes before the marker is removed
+        event: TabClosed
+        compensation: The marked directory is removed by the next list that can lock it
+      - when: The archive or document does not import
+        event: ImportAbandoned
+        compensation: The directory the import made is removed; the open project stays open
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/flow:ImportProject#01M816ZS00AGR0REFSEJSMTDDA
+  steps:
+    Claim: df://dev.sandwichlabs.domainforge/tooling/flow:ImportProject/Claim#01M816ZS00SRMSCGF5J85J14F6
+    WriteMarker: df://dev.sandwichlabs.domainforge/tooling/flow:ImportProject/WriteMarker#01M816ZS00T5WDN1V8W74ZGBC5
+    Commit: df://dev.sandwichlabs.domainforge/tooling/flow:ImportProject/Commit#01M816ZS00RGYD21TZ1MMTX4E3
+  refs:
+    ProjectDirectory: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory#01M816ZS0039HQVPPDA6A4ZHDT
+    DirectoryClaimed: df://dev.sandwichlabs.domainforge/tooling/DirectoryClaimed#01M816ZS00YMQNGWMMENKGWV77
+    MarkerWritten: df://dev.sandwichlabs.domainforge/tooling/MarkerWritten#01M816ZS00WZF96SH3GXB2FYKB
+    TabClosed: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA
+    ImportCommitted: df://dev.sandwichlabs.domainforge/tooling/ImportCommitted#01M816ZS00QPA3R48QNCRVD7DK
+    ImportAbandoned: df://dev.sandwichlabs.domainforge/tooling/ImportAbandoned#01M816ZS00TADRET9D5JS1CYVQ
+    REQ-030: df://dev.sandwichlabs.domainforge/requirements/REQ-030
+    REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

@@ -1,0 +1,156 @@
+name: ProjectDirectory
+kind: aggregate
+description: A project's directory in the browser's OPFS projects/, from the claim of its name to its removal; the playground's worker (web/worker.js) moves it through this lifecycle.
+requirements: [REQ-034, REQ-038]
+fields:
+  - name: name
+    type: string
+    identity: true
+    description: the directory's name, also the Web Lock's (domainforge:project:NAME)
+  - name: status
+    type: string
+    description: what dfProjects.kind and the marker say of the directory, as this lifecycle names it
+    enum: [none, claimed, importing, complete, removing, renamed_away, incomplete, removed]
+machines:
+  - name: lifecycle
+    field: status
+    description: A project directory from the claim of its name to its removal, with a tab closing at each step.
+    states:
+      - name: None
+        initial: true
+        description: No directory of this name; its name can be claimed.
+      - name: Claimed
+        description: Under the name's lock, an empty directory made (claim, create); a tab closing now leaves it empty, which is Incomplete.
+      - name: Importing
+        description: The import marker written; files are being written by an import or a duplicate.
+      - name: Complete
+        description: A finished project (domainforge.yaml and no marker); the only kind a tab opens writable.
+      - name: Removing
+        description: 'A remove under the lock: the marker written, the recursive remove running.'
+      - name: RenamedAway
+        description: The old directory of a committed rename, marked "renamed to N", being removed.
+      - name: Incomplete
+        description: 'A tab closed part way: an empty or marked directory, listed as incomplete, removed by the next list or by delete, or claimed again.'
+      - name: Removed
+        description: The directory is gone; its name can be claimed again.
+    transitions:
+      - from: None
+        to: Claimed
+        event: DirectoryClaimed
+        command: claim
+        guard: event.kind == "none"
+      - from: Incomplete
+        to: Claimed
+        event: DirectoryClaimed
+        command: claim
+        guard: event.kind == "importing" || event.kind == "empty"
+        description: 'An empty or marked leftover no tab holds: the marked one is removed, the empty one reused, and its name claimed.'
+      - from: Claimed
+        to: Importing
+        event: MarkerWritten
+        command: import
+        guard: event.tabOpen
+      - from: Claimed
+        to: Incomplete
+        event: TabClosed
+      - from: Importing
+        to: Complete
+        event: ImportCommitted
+        command: commit
+        guard: event.tabOpen
+        description: Removing the marker is the commit point.
+      - from: Importing
+        to: Removed
+        event: ImportAbandoned
+        command: rollback
+        description: An import or duplicate that failed removes what it made, under its lock.
+      - from: Importing
+        to: Incomplete
+        event: TabClosed
+      - from: Complete
+        to: Removing
+        event: RemovalStarted
+        command: remove
+        guard: event.tabOpen && event.lockHeld
+      - from: Complete
+        to: RenamedAway
+        event: OldDirectoryMarked
+        command: rename
+        guard: event.tabOpen
+      - from: Removing
+        to: Removed
+        event: DirectoryRemoved
+        guard: event.tabOpen
+      - from: Removing
+        to: Incomplete
+        event: TabClosed
+      - from: RenamedAway
+        to: Removed
+        event: DirectoryRemoved
+        guard: event.tabOpen
+      - from: RenamedAway
+        to: Incomplete
+        event: TabClosed
+      - from: Incomplete
+        to: Removed
+        event: DirectoryRemoved
+        command: list
+        guard: event.tabOpen
+        description: The next list that can take its lock removes a marked directory; d deletes any.
+      - from: Claimed
+        to: Complete
+        event: InitWritten
+        command: init
+        guard: event.tabOpen
+        description: 'A plain create: the init run writes domainforge.yaml under the lock create took.'
+      - from: Removed
+        to: None
+        event: NameReused
+        description: 'Names are reused: a removed directory is no directory.'
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory#01M816ZS0039HQVPPDA6A4ZHDT
+  fields:
+    name: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/name#01M816ZS00BJC531RVQCJ509WW
+    status: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/status#01M816ZS009E9FZ1SR3RFAZ054
+  machines:
+    lifecycle:
+      uri: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle#01M816ZS00HVQRFZMZBB926ZCQ
+      states:
+        None: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/None#01M816ZS00EG26J599CEZVC101
+        Claimed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Claimed#01M816ZS00823ENDJNP70ZQQCT
+        Importing: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Importing#01M816ZS00GV1CDWXW57FE6HCR
+        Complete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Complete#01M816ZS00FRTCKG7EZTET5N7C
+        Removing: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Removing#01M816ZS00FWZ5P6594MCS87WP
+        RenamedAway: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/RenamedAway#01M816ZS00ZD5ZTDG8WDWHYQX2
+        Incomplete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Incomplete#01M816ZS00VWPCB6AF9521QTA8
+        Removed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Removed#01M816ZS000AK2X4Z14CECPSEH
+      transitions:
+        None:DirectoryClaimed:Claimed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/None:DirectoryClaimed:Claimed#01M816ZS00SA2KJ2572EXV1SQ4
+        Incomplete:DirectoryClaimed:Claimed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Incomplete:DirectoryClaimed:Claimed#01M816ZS00KGEAH16H9RQ3SW2Z
+        Claimed:MarkerWritten:Importing: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Claimed:MarkerWritten:Importing#01M816ZS00T9NSEYZ8FR5X4YXZ
+        Claimed:TabClosed:Incomplete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Claimed:TabClosed:Incomplete#01M816ZS00Q5RX3AQD1C6H52Y5
+        Importing:ImportCommitted:Complete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Importing:ImportCommitted:Complete#01M816ZS006X19M0K7SJKQV4V2
+        Importing:ImportAbandoned:Removed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Importing:ImportAbandoned:Removed#01M816ZS00W3NRVXQ2DF71TPSS
+        Importing:TabClosed:Incomplete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Importing:TabClosed:Incomplete#01M816ZS00YMEE2BMG6YA68BB4
+        Complete:RemovalStarted:Removing: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Complete:RemovalStarted:Removing#01M816ZS008XRSS4HQDYVTTRDA
+        Complete:OldDirectoryMarked:RenamedAway: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Complete:OldDirectoryMarked:RenamedAway#01M816ZS00QNCHE51Y7R0RCKZ2
+        Removing:DirectoryRemoved:Removed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Removing:DirectoryRemoved:Removed#01M816ZS00VEJ1ZXDAK99YBGCK
+        Removing:TabClosed:Incomplete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Removing:TabClosed:Incomplete#01M816ZS00KCETP4D8B6Y42M00
+        RenamedAway:DirectoryRemoved:Removed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/RenamedAway:DirectoryRemoved:Removed#01M816ZS00YAZ1PFVQ88S5NA72
+        RenamedAway:TabClosed:Incomplete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/RenamedAway:TabClosed:Incomplete#01M816ZS00AFY6XWA09GFG8EVP
+        Incomplete:DirectoryRemoved:Removed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Incomplete:DirectoryRemoved:Removed#01M816ZS00BJRGPG0G4MW4WK5P
+        Claimed:InitWritten:Complete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Claimed:InitWritten:Complete#01M81K4EFB1BNS281WJGJY43PW
+        Removed:NameReused:None: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Removed:NameReused:None#01M81K4ERK4R5FMQBJ4H7ZVZKT
+  refs:
+    DirectoryClaimed: df://dev.sandwichlabs.domainforge/tooling/DirectoryClaimed#01M816ZS00YMQNGWMMENKGWV77
+    MarkerWritten: df://dev.sandwichlabs.domainforge/tooling/MarkerWritten#01M816ZS00WZF96SH3GXB2FYKB
+    TabClosed: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA
+    ImportCommitted: df://dev.sandwichlabs.domainforge/tooling/ImportCommitted#01M816ZS00QPA3R48QNCRVD7DK
+    ImportAbandoned: df://dev.sandwichlabs.domainforge/tooling/ImportAbandoned#01M816ZS00TADRET9D5JS1CYVQ
+    RemovalStarted: df://dev.sandwichlabs.domainforge/tooling/RemovalStarted#01M816ZS00Y78X5XAP9XK7465S
+    OldDirectoryMarked: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked#01M816ZS004KQB33AA2KX5JS97
+    DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
+    InitWritten: df://dev.sandwichlabs.domainforge/tooling/InitWritten#01M81K3R0CYKB3PCH3JCFKQS5C
+    NameReused: df://dev.sandwichlabs.domainforge/tooling/NameReused#01M81K4EDHT52QDGGVBVY5D81A
+    REQ-034: df://dev.sandwichlabs.domainforge/requirements/REQ-034
+    REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

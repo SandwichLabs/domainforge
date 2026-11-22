@@ -15,6 +15,7 @@ Read the area's doc before changing it: it holds the rules that area's reviews k
 | `internal/model`, `internal/expr`, `internal/core/edit.go`, `load.go`, `internal/core/templates`, `examples/checkout`, `internal/projects`, any op that writes | [docs/model-internals.md](docs/model-internals.md), [docs/project-format.md](docs/project-format.md) (the spec) |
 | `internal/gen`, `internal/core/gen_*.go` | [docs/generation.md](docs/generation.md) |
 | `internal/contract`, problem codes, MCP, config, the worker protocol, the schema API | [docs/contract.md](docs/contract.md) |
+| `docs/specs/` (TLA+), and any change to the OPFS project protocol (`web/worker.js`, `web/opfs.js`, `web/session.js`'s load) or the TUI's session switch (`switchTo`, epochs, held input, the executor) | [docs/specs/README.md](docs/specs/README.md): change the protocol's spec with it |
 
 ## Build commands
 
@@ -31,7 +32,7 @@ task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
 task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
 task check        # blobs, fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
-task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output, against scripts/tla-expect.txt (java; CI job tla)
+task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt (java; CI job tla)
 task hooks        # use .githooks (pre-commit runs the blob check)
 ```
 
@@ -82,7 +83,8 @@ internal/
 tools/opgen/          generator: core.Operations to Cobra commands, MCP tools, the agent describe catalog and cliform
 tools/dbbuild/        builds dist/db/v1/{schemaorg-<v>-<sha12>.db.zst, manifest.json}
 deploy/data/          Worker serving the R2 bucket at domainforge.sandwichlabs.dev/data/
-spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid
+spec/                 DomainForge modelled as a DomainForge project (dogfood); must stay valid; its TLA+ (tla off, as in the example) is generated and checked from a copy by tla:check
+docs/specs/           hand-written TLA+ of DomainForge's own protocols (OPFS projects, the TUI's and the page's session switch)
 scripts/              wasm-smoke.mjs, checkout.sh (the checkout example built from the edit commands)
 ```
 
