@@ -40,6 +40,9 @@ func IsModelPath(name string) bool {
 	case ProjectFile, GlossaryFile, RequirementsFile:
 		return true
 	}
+	if isShardPath(name) {
+		return true
+	}
 	parts := strings.Split(name, "/")
 	if parts[0] != ContextsDir {
 		return false
@@ -126,6 +129,14 @@ func modelFilesOn(fsys fs.FS) map[string]string {
 	}
 	for _, name := range []string{ProjectFile, GlossaryFile, RequirementsFile} {
 		add(name)
+	}
+	for _, dir := range []string{GlossaryDir, RequirementsDir} {
+		entries, _ := fs.ReadDir(fsys, dir)
+		for _, e := range entries {
+			if name := dir + "/" + e.Name(); !e.IsDir() && isShardPath(name) {
+				add(name)
+			}
+		}
 	}
 	_ = fs.WalkDir(fsys, ContextsDir, func(name string, e fs.DirEntry, err error) error {
 		if err == nil && !e.IsDir() && IsModelPath(name) {

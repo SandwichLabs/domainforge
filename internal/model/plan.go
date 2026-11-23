@@ -250,6 +250,10 @@ func (pl *planner) newcomers(ch *Changes) error {
 				dirs[ContextsDir+"/"+parts[1]] = true
 				dirs[ContextsDir+"/"+parts[1]+"/objects"] = true
 				dirs[ContextsDir+"/"+parts[1]+"/flows"] = true
+			} else if isShardPath(p) {
+				// A shard written means its directory: a shard that
+				// appeared since load is someone else's.
+				dirs[path.Dir(p)] = true
 			}
 		}
 	}
@@ -277,6 +281,9 @@ func (pl *planner) newcomers(ch *Changes) error {
 func isModelFile(name string, e fs.DirEntry) bool {
 	if e.IsDir() {
 		return false
+	}
+	if isShardPath(name) {
+		return true
 	}
 	parts := strings.Split(name, "/")
 	switch {

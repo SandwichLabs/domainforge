@@ -44,7 +44,10 @@ spec/                          the project root (any directory)
 - **One object per file**, so a change to one object is a change to one file.
   An object's state machines and rules are part of it and live in its file;
   a context's flows live one per file under `flows/`. Terms and
-  requirements are short, so each kind lives in one file.
+  requirements are short, so each kind lives in one file by default
+  (`glossary.yaml`, `requirements.yaml`); a large project may declare
+  either kind a directory of files instead (`glossary/`, `requirements/`:
+  [Sharded glossary and requirements](#sharded-glossary-and-requirements)).
 - **Directory and file names come from names**, in kebab-case (`OrderLine`
   becomes `order-line.yaml`). Renaming an object renames its file.
 - **Contexts and objects are read in directory order** (sorted file names),
@@ -53,6 +56,8 @@ spec/                          the project root (any directory)
 - **`glossary` and `requirements` are reserved.** They are URI path
   segments, so no context may be named either (in any case, after
   kebab-casing): reading or creating one is a `model.reserved_name` error.
+  At the project root, `glossary/` and `requirements/` are reserved too,
+  for the directory layout: no `gen:` output may lie in them.
 - **Context, object and field names are identifiers**: an ASCII letter,
   then ASCII letters, digits or underscores. They appear in field types,
   become JSON property names and give file names (kebab-case is ASCII-only).
@@ -79,7 +84,8 @@ spec/                          the project root (any directory)
 files its own change touches and leaves the rest to `fmt`
 (`model.pending_fmt`; see [Edit commands](#edit-commands)).
 
-Every file except `requirements.yaml` ends with a `meta:` section that
+Every file except the requirements file (`requirements.yaml`, or each
+file of `requirements/`) ends with a `meta:` section that
 DomainForge writes and people leave alone. It holds a URI for each element in the file and for each element
 the file refers to.
 
@@ -110,8 +116,9 @@ df://com.example.checkout/requirements/REQ-001
   renamed by hand in an editor therefore gets a new ULID; a context or
   object keeps its ULID, because its own `meta.uri` is in its own file.
   Rename fields with `object field rename` to keep their identity.
-- **`requirements.yaml` has no `meta:`.** A requirement's `REQ-nnn` ID is
-  already its identity, and its URI is derived from it.
+- **The requirements file has no `meta:`** (nor does any file of
+  `requirements/`). A requirement's `REQ-nnn` ID is already its identity,
+  and its URI is derived from it.
 - **A copied file keeps its source's fragments** until the next write:
   `validate` warns `meta.duplicate_id` on the copy (naming the element
   that keeps the identity, and both files), and the next write gives it
@@ -259,10 +266,11 @@ meta:
 ```
 
 - **Keys, in the order they are written:** `name`, `kind`, `aggregate`,
-  `description`, `schema`, `requirements`, `fields`, `machines`, `rules`,
-  `meta`. Each field: `name`, `type`, `required`, `identity`, `description`,
-  `schema`, `custom`, `enum`, `min`, `max`, `min_length`, `max_length`,
-  `pattern`, `format`. False booleans and empty values are left out.
+  `description`, `schema`, `requirements`, `sources`, `fields`, `machines`,
+  `rules`, `meta`. Each field: `name`, `type`, `required`, `identity`,
+  `description`, `schema`, `custom`, `enum`, `min`, `max`, `min_length`,
+  `max_length`, `pattern`, `format`, `sources`. False booleans and empty
+  values are left out (`sources`: [Sources](#sources-citations-and-code-locations)).
 - **Kinds:** `aggregate` (root), `entity` (needs `aggregate: <name>`, the
   aggregate it belongs to, in the same context), `value_object`, `event`
   and `service`.
@@ -334,10 +342,10 @@ machines:
         actions: [Mark the order paid] # optional prose
 ```
 
-- **Keys:** a machine has `name`, `field`, `description`, `states`,
-  `transitions`; a state `name`, `initial`, `terminal`, `description`; a
-  transition `from`, `to`, `event`, `command`, `guard`, `effects`,
-  `actions`, `description`.
+- **Keys:** a machine has `name`, `field`, `description`, `sources`,
+  `states`, `transitions`; a state `name`, `initial`, `terminal`,
+  `description`; a transition `from`, `to`, `event`, `command`, `guard`,
+  `effects`, `actions`, `description`, `sources`.
 - **`command`** (optional) is the verb that asks for the transition
   (`cancel`, `pay`): an identifier, which names the generated action
   operation (`POST /orders/{id}/cancel`). Transitions with one command must
@@ -1193,25 +1201,498 @@ terms:
     definition: A customer's request to buy one or more products.
     synonyms: [Purchase]
     forbidden: [Basket]       # flagged when used as an object or field name
+    sources:                  # optional: where the term comes from
+      - ref: MCC § 13-72-010
+        url: https://example.org/mcc/13-72-010
 meta:
   terms:
     Order: df://com.example.checkout/glossary/Order#01JD…
 ```
+
+A term's keys, in order: `name`, `definition`, `synonyms`, `forbidden`,
+`sources`. (The URL is illustrative.)
 
 ## requirements.yaml
 
 ```yaml
 requirements:
   - id: REQ-001               # human IDs; `req add` takes the next number
+    external_id: MCC-13-72-065-A   # optional: the ID another system quotes
     title: Place an order
     status: accepted          # draft | accepted | done | dropped
     body: When a customer checks out, the system shall create an order …
     acceptance:
       - The order total equals the sum of its lines.
+    sources:
+      - ref: MCC § 13-72-065(A)
 ```
 
 Requirements use `REQ-nnn` IDs (three or more digits) instead of ULIDs,
-because people quote them. The file has no `meta:` section.
+because people quote them. The file has no `meta:` section. A
+requirement's keys, in order: `id`, `external_id`, `title`, `status`,
+`body`, `acceptance`, `sources`.
+
+**External IDs.** A requirement may carry an `external_id`: the
+identifier a tracker, a statute or a standard gives it (`MCC-13-72-065-A`,
+`JIRA-1234`, `ISO27001:2022-A.9`), so people and tools that quote that
+system find it. It is a label, not the identity:
+
+- **`REQ-nnn` stays mandatory and stays the identity.** The URI
+  (`/requirements/REQ-001`), `meta.refs` entries and every link
+  (`requirements:` on objects, rules and flows) use the `REQ-nnn` ID; a
+  link written as an external ID is `req.unknown`, as any unknown ID is.
+  A configurable prefix (`MCC-nnn` instead of `REQ-nnn`) is not offered:
+  the ID's shape is what URIs, `req add`'s numbering and reference
+  resolution key on, and `external_id` already carries the outside name.
+- **Shape.** Optional text, 1 to 128 bytes, one line: no control
+  characters, line breaks or Unicode format characters
+  (`model.HiddenRune`), no white space at either end, not starting with
+  `-` (it would read as a flag). It may not have the shape of a `REQ-nnn`
+  ID (any case: `req-012` too), of a rule ID (`R-nnn`, any case), of an
+  identifier, a colon and a `REQ-nnn` ID (`RLTO:REQ-012`, the planned
+  import reference: [Federation](#federation-imports-planned-not-implemented)),
+  or start with `df:`, so a reference never means two things. Other
+  colons are fine. Any of these is `model.invalid` (structural: a write
+  refuses it; from the commands, `model.bad_value`, exit 2). Absent and
+  empty are the same (no external ID).
+- **Unique in the project, ignoring case** (across every shard), as names
+  are compared (`strings.ToLower`). `req add --external-id` and `req edit
+  --external-id` refuse one another requirement has (`model.exists`,
+  exit 5). `apply` checks the model it would write, after every change of
+  the document (two requirements may swap their external IDs in one
+  document), and refuses only a duplicate the document makes (exit 1,
+  `model.exists`): a duplicate the project already has and the document
+  leaves as it is is never refused. Two requirements with one external ID
+  in the files (a hand edit, a merge) are `req.duplicate_external_id`
+  (error, semantic: writes go ahead, so the edit that fixes it can be
+  made), on each but the first.
+- **On the command line** the requirement commands (`req
+  show|edit|link|unlink|rm`, `rule link|unlink`) accept an external ID
+  where they take a requirement. A reference is read in this order: the
+  `REQ-nnn` shape, then a meta URI (`df://…`), then an external ID
+  (ignoring case); the shapes above keep these apart. A command that
+  writes a link always writes the `REQ-nnn` ID it resolved. The root `rm`
+  and `rename`, which take any kind, do not (a name there could be an
+  object, a term and an external ID at once): they take the `REQ-nnn` ID
+  or the meta URI.
+- **Output.** `req list` and `req show` include `external_id` (left out of
+  JSON when empty); `export`, `apply` and `model_get` carry it like
+  `title`. Over MCP there is no new tool: `model_apply` sets it and
+  `model_get` returns it. `--if-not-exists` on `req add` still matches by
+  title.
+- **Generated output**: `x-domainforge-requirements`
+  ([generation.md](generation.md#sources)) carries it for requirements an
+  emitted object or rule links; a rule's `requirements` stay `REQ-nnn`
+  strings.
+
+## Sharded glossary and requirements
+
+A project keeps its terms either in `glossary.yaml` (the default, what
+`init` writes) or in a `glossary/` directory of files, and its
+requirements either in `requirements.yaml` or in `requirements/`. **The
+layout is declared, never inferred**, in `domainforge.yaml`:
+
+```yaml
+layout:
+  glossary: dir            # dir | file (default file)
+  requirements: file
+```
+
+`layout:` is model data read strictly (an unknown key, or a value other
+than `dir` or `file`, is a `model.parse_error`), not a user-only key: a
+project file says how its own files are laid out. DomainForge never
+writes it; you change it by hand. With `file` only the single file is
+read and the directory is never read; with `dir` only the directory is
+read and the single file is never read (another tool's `requirements/`
+directory beside `requirements.yaml` stays harmless). The two kinds
+choose independently. Each file of a directory is a **shard**, with
+exactly the shape of the single file (`terms:` and `meta.terms`;
+`requirements:`, no `meta:`), so the migration is: move the file into the
+directory, then declare `dir`.
+
+```
+spec/
+  glossary/
+    condominiums.yaml          terms:, meta.terms (the shape of glossary.yaml)
+    landlord-tenant.yaml
+```
+
+- **What is a shard.** A file directly in the directory whose name is
+  lower-case ASCII letters, digits and hyphens, starting with a letter or
+  digit, at most 64 bytes before `.yaml` (`condominiums.yaml`). Its name
+  is that base name (`condominiums`). How files are assigned is the
+  project's choice (per context, per chapter, per team): DomainForge gives
+  a shard no meaning beyond holding its elements. A file there that ends
+  in `.yaml` or `.yml` in any case but is not a shard name (`Condos.yaml`,
+  `terms.yml`, `X.YAML`) is `model.layout_bad_name` (error: it is not
+  read, so its contents are not in the model; rename it). Any other entry
+  (a `README.md`, a subdirectory, a name starting with `.`) is
+  `model.layout_ignored` (info) and not read. At most 1024 shards per
+  directory: more is `model.too_large` (structural: the project does not
+  load), counted from the listing before any is read.
+- **Links.** A shard that is a symbolic link, and a shard directory that
+  is one, is `model.invalid` (structural: a write refuses it), checked
+  through `model.Lstat` and `model.LinkAlong`; DomainForge never writes
+  through a link here.
+- **Merging.** The kind's elements are the shards' in name order, then
+  each shard's in file order: that is the order everywhere (`term list`,
+  `export`). Two terms with one name, or two requirements with one ID, in
+  one shard or two, are `model.duplicate_name` (structural), located at
+  each file; `req add` takes one more than the highest `REQ-nnn` in any
+  shard. `meta.terms` is merged across the shards: a term's URI is its own
+  shard's entry for its name, else another shard's, so a term moved to
+  another shard by hand without its `meta:` line keeps its identity.
+- **Where elements are written.** Each element stays in the shard it was
+  read from: a save, `fmt` and every edit write it back there, and never
+  move an element between shards on their own. A removed element leaves
+  its shard, and a shard left with no elements stays, written as `terms:
+  []` (or `requirements: []`): only a person removes a file. A new element
+  goes to the shard it names (`term add --shard NAME`, `req add --shard
+  NAME`, `shard:` on the element in an `apply` document), else the
+  document's top-level `shard:` (the default for its new terms and
+  requirements), else the first shard by name; with no shard at all it
+  goes to `default`, created. Each element placed by that fallback is
+  reported once with `model.shard_default` (info), which names the shard
+  chosen and lists every shard (empty ones too). A shard named is created
+  when missing. In the `file` layout a `--shard` is `model.bad_value`
+  (exit 2), and an apply document's `shard:` keys are `apply.shard_ignored`
+  (warning, once per kind).
+- **Moving between shards** is explicit: `term edit NAME --shard OTHER`,
+  `req edit ID --shard OTHER`, or a present `shard:` on a matched element
+  in an `apply` document. The element keeps its identity.
+- **The write rules hold per file.** Each shard is a model file: written
+  only when its bytes change, through a temporary file and a rename, and
+  compared with the bytes it was loaded from: a shard changed or deleted
+  since load is `model.conflict` (exit 5), and so is a shard a write would
+  create that has appeared since (hand-added, copied, a `git pull`).
+  Shard names are lower case, so a case-insensitive disk never holds two
+  spellings of one.
+- **No command splits or joins** for now. To split, move `glossary.yaml`
+  to `glossary/<name>.yaml`, declare `layout: {glossary: dir}`, then move
+  terms with `term edit --shard` (or one `apply` document with `shard:` on
+  each). To join, move every term into one shard, move that file back to
+  `glossary.yaml` and declare `file`.
+- **Everything that knows the file names follows**: `element_ref.paths`
+  and every problem's location name the shard; `project restore` accepts
+  shard files; `project delete` removes the shards it loaded and then the
+  directory when empty, and refuses (`project.foreign_files`) on any other
+  file in a declared shard directory; `init` is unchanged (it writes the
+  `file` layout); `project duplicate` copies `layout:` with `gen:`; `gen`
+  refuses an output in `glossary/` or `requirements/` (`gen.bad_config`),
+  while `gen/.manifest`'s own check is unchanged, so a manifest that lists
+  a file there from before still reads (move that output with `gen set`
+  before adopting the directory layout). The TUI's and the playground's
+  forms get the shard field in part B.
+- **`apply` and `export`.** In the `dir` layout `export` writes each term's
+  and requirement's `shard: <name>` (after its other keys, before `meta:`)
+  and, at the top, `shards: {glossary: [...], requirements: [...]}`: every
+  shard name of each `dir` kind, empty ones too (a document's `shards:` is
+  informational: `apply` reads and ignores it). The `file` layout writes
+  neither, so its documents are as before. In a document, `shard` on a new
+  element names its shard (the rules above); on a matched element, a
+  present `shard` moves it and an absent or null one keeps it; a `shard`
+  that is not a shard name is `model.bad_value` (exit 2, nothing
+  written). `init` then `apply` of an export reproduces a `dir` project's
+  files once `layout:` is declared in the new project (`project duplicate`
+  copies it), except shards that hold nothing.
+
+## Sources (citations and code locations)
+
+A model element may say where it comes from: a statute, a standard, a
+ticket, a page of documentation, or a place in the code it was
+reverse-engineered from. `sources:` is an optional list on:
+
+| Element | Why |
+|---|---|
+| requirement | the clause or ticket it restates (`MCC § 13-72-065(A)`) |
+| glossary term | where the definition comes from (a statute's definitions section) |
+| context | the module, package, chapter or service it models |
+| object | the class, table or document it models |
+| field | the property, column or form field |
+| machine | the status enum or workflow it models |
+| transition | the handler, endpoint or clause that allows the move; the guard's origin |
+| rule | the clause or the validation code it states |
+| flow | the use case, runbook or procedure |
+| step | the handler or clause behind one step |
+
+Not on states (a state is a name in a machine: cite the machine or the
+transitions into it), relations, rule cases, failure paths, instances or
+interruptions (values without identity: cite their flow or step), nor the
+project itself. Each can be added later without changing these files.
+
+```yaml
+rules:
+  - id: R-003
+    expression: daysAfterVacationPaid <= 7
+    message: Relocation fees are paid within seven days of vacating.
+    sources:
+      - ref: MCC § 13-72-130(B)
+        url: https://example.org/mcc/13-72-130
+      - path: app/src/relocation/payout.service.ts
+        line: 42
+        symbol: PayoutService.schedule
+        note: the seven-day check is in the scheduler, not the form
+```
+
+(The citations, URLs and paths in these examples are illustrative.)
+
+- **Where the key goes** in each element's fixed key order: a context
+  `name`, `description`, `sources`, `relations`; an object after
+  `requirements`, before `fields`; a field last (after `format`); a
+  machine after `description`, before `states`; a transition last (after
+  `description`); a rule `id`, `severity`, `expression`, `message`,
+  `requirements`, `sources`, `tests`; a flow `name`, `description`,
+  `requirements`, `sources`, `instances`, `steps`, `interruptions`; a step
+  `command`, `actor`, `aggregate`, `instance`, `instances`, `event`,
+  `policy`, `sources`, `failures`; a term last; a requirement last (after
+  `acceptance`). An empty list is not written, so a model without sources
+  has the files it had.
+- **A source** is a block mapping with `ref`, `path`, `line`, `symbol`,
+  `url` and `note`, written in that order, empty values left out; at
+  least one of `ref`, `path` and `url` (`source.empty`, error, semantic,
+  otherwise):
+  - `ref`: the citation as people quote it (`RFC 9457 §3.1`,
+    `MCC § 13-72-065(A)`, `JIRA-1234`). One line, at most 512 bytes.
+  - `path`: a file in a code base, relative to the project's **source
+    base** (below), with `/` separators (`app/src/payout.service.ts`): a
+    clean relative path (`model.CleanRelPath`: not absolute, no
+    backslash, no empty, `.` or `..` segment), at most 1024 bytes;
+    anything else is `source.bad_path` (error, semantic). DomainForge never
+    opens, resolves or checks it against the disk: it is text that tools
+    and `source list` compare.
+  - `line`: an integer from 1 to 2^31−1, the line in `path`. Zero, a
+    negative number, more, or a `line` without a `path` is
+    `source.bad_line` (error, semantic); a value that is not an integer is
+    a `model.parse_error`.
+  - `symbol`: a name in the code (`PayoutService.schedule`), one line, at
+    most 512 bytes; with or without a `path`.
+  - `url`: an absolute `https` or `http` URL with a host, at most 2048
+    bytes, no user information (`user:pass@`), no white space, control or
+    format characters; anything else (`javascript:`, `file:`, `mailto:`,
+    a relative URL) is `source.bad_url` (error, semantic). Only the two
+    schemes, because sources are rendered as links (the TUI, the
+    playground, generated documentation, every tool that reads
+    `x-domainforge-sources`), and a link to another scheme can run code
+    or open local files there; `http` stays because many official legal
+    and government sites still serve it. **A URL is never fetched** by
+    DomainForge. A query parameter whose name looks like a credential
+    (`token`, `key`, `secret`, `signature`, `sig`, `password`, `auth`,
+    `access_token`, `private_token`, ignoring case) is `source.url_token`
+    (warning): such a URL would carry the secret into the repository and
+    every generated file.
+  - `note`: prose, at most 4096 bytes; it may span lines, like a
+    description.
+  - `ref`, `path`, `symbol` and `url` may hold no control character, line
+    break or format character (`model.HiddenRune`), `note` no control
+    character but line breaks and tabs, and no field may be longer than
+    its limit: either is `model.invalid` (structural: a write refuses it;
+    from the commands, `model.too_large` or `model.bad_value`, exit 2), as
+    an effect over its limits is. An unknown key in a source is a
+    `model.parse_error` (reading is strict); a null value is the key left
+    out. A source that is not a mapping (`sources: [MCC 13-72]`) is a
+    `model.parse_error`: there is no shorthand.
+- **At most 64 sources per element**: more is one `model.invalid`
+  (structural) per element, and `model.too_large` (exit 2) from the
+  commands.
+- **The source base.** `path`s are relative to one directory, declared in
+  `domainforge.yaml`:
+
+  ```yaml
+  sources:
+    base: ..                 # default .: the project directory
+  ```
+
+  `base` is relative to the project directory, with `/` separators, made
+  of `..` segments followed by names (`..`, `../..`, `../app`), clean
+  otherwise, at most 1024 bytes; anything else (absolute, a backslash,
+  `..` after a name, an empty or `.` segment) is `model.invalid`
+  (structural). Natively, `source list` also refuses a base that leaves
+  the git work tree holding the project (the nearest directory above it
+  with a `.git`; the project directory itself when there is none):
+  `source.bad_base` (exit 2). Nothing is ever read at the base; it says
+  how to read the paths. `sources:` is model data read strictly (an
+  unknown key is a `model.parse_error`), written only by hand, and copied
+  by `project duplicate`.
+- **Order and sameness.** A list in the order written, kept as written
+  (no sorting). Two sources of one element equal in `ref`, `path`,
+  `line`, `symbol` and `url` (compared exactly; `note` aside) are
+  `source.duplicate` (warning), on the second; nothing removes either on
+  its own.
+- **Values, not elements.** Sources have no identity, no `meta:` entry and
+  no URI of their own, like a rule's cases: their problems sit at their
+  element's URI with `Problem.Field` `sources/<i>` (`sources/<i>/url`,
+  `sources/<i>/path`, `sources/<i>/line`). They go with their element:
+  renaming or moving it (an object to another context, a term to another
+  shard) keeps them, removing it removes them (they are not listed in
+  `also`), copying a file copies them. Nothing rewrites them: a `path`
+  whose file moved in the code is the person's to change.
+- **`apply` and `export`.** `export` writes them as they are in the files;
+  an element without sources has no `sources` key. In a document,
+  `sources` is a value of its element, like a rule's `tests`: absent or
+  null keeps the element's, a present list replaces the whole list,
+  `sources: []` clears it. Changing them updates the element. Over the
+  limits is `model.invalid` and refuses the apply. A source the document
+  writes or changes (on a new element, or a list that differs from the
+  element's) that is `source.empty`, `source.bad_url`, `source.bad_path`
+  or `source.bad_line` refuses it too (exit 2, nothing written, each at
+  its `document:line`), as `machine.bad_event` does for the event names a
+  document writes, because no command can write one; a list the document
+  gives unchanged is not refused. In a file those codes are semantic:
+  `validate` reports them and other writes go ahead. So every state the
+  commands can write round-trips; a hand-written bad source exports, and
+  applying that export elsewhere is refused until it is fixed.
+- **Commands** (CLI only; over MCP there is no new tool: `model_apply`
+  sets sources and `model_get` returns them). `REF` is any element that
+  carries sources, named as `rm` names it (`Ordering.Order`,
+  `Ordering.Order.total`, `R-001`, `REQ-001`, a term, `Ordering.Order#lifecycle`,
+  a transition, `Ordering.PlaceOrder`, a step, a context, a meta URI;
+  `--kind` narrows as for `rm`); another kind is `model.bad_value` (exit
+  2). `SOURCE` is a JSON or YAML mapping (`'{ref: "MCC § 13-72-065(A)",
+  url: "https://…"}'`), read as a payload is (64 KiB, depth 32).
+  - `source add REF --source SOURCE…` appends (repeatable; at most 64 in
+    all on the element); with `--if-not-exists` it skips each source the
+    element already has (equal but for its note), and is `unchanged` when
+    all are there;
+  - `source set REF --source SOURCE…` replaces the whole list;
+  - `source clear REF` removes them all (a value change, like
+    `--acceptance ''`: no `--yes`);
+  - `source list [--path P] [--url PREFIX] [--ref TEXT] [--within REF]`
+    (read-only): every source in model order, each with its element's
+    `element_ref` and its position. `--path P` takes P as a path on this
+    machine (relative to the current directory, or absolute), rebases it
+    to the source base, and keeps the sources whose `path` is P or lies
+    under it, by whole segments (`src/a` is not `src/ab`), so
+    `domainforge source list --path ../app/src/relocation` from the
+    project directory finds what cites that directory; a P outside the
+    base matches nothing (`source list` says so in a `note`). `--url`
+    keeps the sources whose `url` starts with PREFIX, `--ref` those whose
+    `ref` contains TEXT (ignoring case), `--within REF` those on the
+    element or inside it (a context's objects and flows and theirs, an
+    object's fields, machines, transitions and rules, a flow's steps).
+    Filters combine with AND.
+
+  A source that is empty, a bad URL, path or line, or over its limits is
+  refused before anything is written (`model.bad_value` or
+  `model.too_large`, exit 2); a `--source` that does not read or is not a
+  mapping is `model.bad_payload` (exit 2).
+- **Shown** in each element's `show` (CLI, JSON), and in part B in the
+  TUI and the playground, where each `url` is a link and the rest is text.
+- **Generated output** carries them as `x-domainforge-sources` and in TLA+
+  comments ([generation.md](generation.md#sources)). A model without
+  sources generates exactly the bytes it did before, in every target.
+
+## Federation: imports (planned, not implemented)
+
+To be built later, after the mobile interface. Nothing below is read
+today (a top-level `imports:` key in `domainforge.yaml` is, like any other
+key outside `project:`, `meta:` and `gen:`, not the model's business, and
+no import code reserves it yet). Written now so that sources, external
+IDs and shards do not close it off; the codes below are reserved, not in
+the validate table.
+
+A large domain (a city's municipal code: hundreds of chapters that cite one
+another) is many projects, each reviewable on its own, that share terms,
+types and requirements. A project **imports** another, read-only:
+
+```yaml
+# domainforge.yaml
+project: {name: Condominiums, namespace: gov.chicago.mcc.condominiums}
+imports:
+  - name: RLTO                       # the qualifier: an identifier
+    path: ../landlord-tenant         # a sibling project directory
+    namespace: gov.chicago.mcc.rlto  # must be the imported project's
+    pin: sha256:3f9a…                # optional: the imported model's fingerprint
+```
+
+- **What can be imported**: the imported project's glossary terms (they
+  count for `glossary.*` checks and `term show`), its objects as targets
+  of `ref` (`ref RLTO:Leasing.RentalAgreement`) and as embedded value
+  objects (`type: RLTO:Leasing.Money`), its event objects nowhere yet
+  (transitions and steps stay on the project's own events), and its
+  requirements as links (`requirements: [RLTO:REQ-012]`). Machines, rules
+  and flows are not importable: behaviour stays in the project that owns
+  it.
+- **Qualified names** take the import's name and a colon:
+  `RLTO:Leasing.RentalAgreement`, `RLTO:REQ-012`, `RLTO:Tenant` (a term).
+  A colon cannot appear in an identifier, a `Context.Name` or a
+  `REQ-nnn`, so `RLTO.RentalAgreement` keeps meaning a context's object
+  and nothing local is ever read as an import. An import's name is an
+  identifier, unique among imports ignoring case
+  (`model.duplicate_name`). `meta.refs` records an imported element's own
+  URI (`df://gov.chicago.mcc.rlto/leasing/RentalAgreement#01JD…`), so a
+  rename in the imported project still resolves by fragment and warns
+  `meta.stale_name` here, as a hand rename does.
+- **Resolution.** `path` is relative to the project directory, cleaned
+  (`model.CleanRelPath`, leading `..` allowed), and names a directory
+  holding a project; its `namespace` must be the import's
+  (`import.namespace_mismatch`, error), so a path that now points at
+  another project fails rather than resolving to the wrong types. **No
+  transitive imports** in the first version: an imported project's own
+  `imports:` are not followed, and its elements that need them are
+  unresolved where this project uses them (`import.transitive`, warning;
+  generation treats them as unresolved types). So there are no cycles; an
+  import of the project itself (the same canonical directory, by
+  `Deps.RealPath`) is `import.self` (error). Later, a `package:` source
+  (a published, hash-named bundle, pinned in an `imports.lock`) can stand
+  beside `path:`, fetched only as the database is: from a user-only URL,
+  verified, never on a check.
+- **Pinning.** `pin` is a SHA-256 over the imported project's model files
+  only (`domainforge.yaml`'s `project:`, `meta:` and `layout:`, the
+  glossary and requirements files, `contexts/`), in path order, not
+  `bundle.Fingerprint` (which hashes every file, `gen/` included). When given and the imported files differ,
+  `validate` warns `import.changed` (with both fingerprints) and goes on;
+  `import pin NAME` (a command) writes the current one. Without `pin`
+  the import follows the files as they are.
+- **Read-only, always.** Nothing writes into an imported project:
+  `rm`, `rename`, the edit commands and `apply` refuse an imported element
+  (`import.read_only`, exit 2); `export` leaves imported elements out
+  (the document names them by qualified name, as the files do); `fmt`
+  never touches them; the imported project's problems are its own
+  (`validate` there), and here only failing to load it is reported
+  (`import.not_found`, `import.unreadable`, errors, semantic: references
+  to it then stay unresolved). An apply document that names an imported
+  element resolves it and never creates it.
+- **Generation.** A `ref` to an imported object is its identity schema
+  inline, as today, with `x-domainforge-ref: RLTO:Leasing.RentalAgreement`.
+  An embedded imported value object is a `$ref` to the imported project's
+  schema by its absolute `$id` in JSON Schema (its jsonschema `base_uri`
+  and file name: `gen.jsonschema.settings.base_uri` is the one key of the
+  imported `domainforge.yaml`'s `gen:` that is read, else its default), and inlined into OpenAPI's `components.schemas` under a name
+  qualified by the import (`RLTOMoney`), since most OpenAPI tools need one
+  self-contained document; the sources an inlined schema carries are
+  rebased (their `path`s are relative to the other project's source base,
+  so they are rewritten relative to this project's, or left out when that
+  cannot be said). TLA+ records read the imported object's fields
+  like a local one's. Nothing of the imported project is regenerated here.
+- **Who allows the read.** A project file comes with whatever repository
+  was cloned, so it must not choose what DomainForge reads on the user's
+  machine (the spirit of `config.UserOnlyKeys`). An import's directory is
+  read only when it is the project's own directory tree, a project in the
+  user's list of projects (`Deps.Projects`: one the user has opened), or
+  under a directory the user configures in `import_roots` (a user-only
+  key: flags, `DOMAINFORGE_IMPORT_ROOTS`, the user config; a project file
+  that sets it is a config error). Any other path is `import.not_allowed`
+  (error) and is never opened, not even to say whether it exists; its hint
+  is `domainforge project open <dir>` or `domainforge config set
+  import_roots …`. CI sets the environment variable. The resolved path
+  is checked without following links (`model.LinkAlong`) and read through
+  its own `os.Root`; only model files are read (`project:`, `meta:`, the
+  glossary, the requirements, `contexts/`), never the imported
+  `domainforge.yaml`'s tool config or `gen:` (but `base_uri`, above), and
+  never its imports. Local term names holding `:` are warned of now
+  (`term.reserved_colon`), and become an error when imports are built.
+  Messages about imported files name the import and the file, never their
+  contents beyond the usual parse error.
+- **Limits.** At most 16 imports; each imported project is read under the
+  same limits as a project (the playground's 10 000 files), and all of
+  them together count toward one validation's budget.
+- **The browser.** The playground has no `OpenFiles` or `Projects` seam:
+  there, an import names a sibling OPFS project by its directory
+  (`../landlord-tenant`), all of which are the user's own on that origin.
+  Until that is built, every import is unresolved with one
+  `import.unavailable` warning, and references to it are not errors
+  (like `model.schema_unchecked`). A zip export carries only the
+  project's own files and its `imports:` as written.
 
 ## Formatting
 
@@ -1387,6 +1868,12 @@ contexts:
   when their parent lists that kind (`machines:`, `states:`,
   `transitions:`, `rules:`, `flows:`, `steps:`) or the document is a whole
   model.
+- **Sources, external IDs and shards**: an element's
+  `sources` is a value like a rule's `tests` (a present list replaces it,
+  `[]` clears, absent or null keeps; [Sources](#sources-citations-and-code-locations)),
+  a requirement's `external_id` is text like its `title`, and a term's or
+  requirement's `shard` places or moves it ([Sharded glossary and
+  requirements](#sharded-glossary-and-requirements)).
 - **Event names.** Each event name the document writes or changes (a new
   transition or one whose event changed, a step's `event:`, a new
   failure's or interruption's `event:`) must be one a command can write: an identifier or
@@ -1461,6 +1948,7 @@ contexts:
 | `flow simulate <flow>` | `machine_simulate` with `flow` and no `machine` | Run a flow's steps end to end ([Running a flow](#analysis-and-simulation)); `--expect END[@STEP]`: exit 1 on another end |
 | `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, analyse; see [Edit commands](#edit-commands) |
 | `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |
+| `source add\|set\|clear REF`, `source list [--path P] [--url U] [--ref T] [--within REF]` | (CLI only) | Change an element's sources; list every element's sources, filtered: which elements cite a file, a URL or a citation ([Sources](#sources-citations-and-code-locations)) |
 | `gen diff`, `gen trace` | `generate`, `trace` | Generate OpenAPI and JSON Schema (a dry run by default over MCP), and trace output to the model; `gen openapi\|jsonschema\|all\|targets` are CLI only ([Generation](#generation)) |
 
 **init** writes `domainforge.yaml` (name, namespace, `schemaorg_version`,
@@ -1554,8 +2042,8 @@ problems that are the ones the change introduces).
 | `context` | `add NAME [--description]`, `list`, `show NAME`, `rename OLD NEW`, `rm NAME`, `relate FROM TO --kind K [--role] [--note]`, `unrelate FROM TO` |
 | `object` | `add Ctx.Name --kind K [--aggregate] [--description] [--schema]`, `list [--context] [--kind]`, `show REF`, `edit REF [--kind] [--aggregate] [--description] [--schema]`, `rename REF NEW`, `mv REF CONTEXT`, `rm REF` |
 | `object field` | `add OBJ NAME TYPE [--required] [--identity] [--description] [--schema] [--custom] [--enum a,b]`, `edit REF …`, `rename REF NEW`, `mv REF --before\|--after FIELD`, `rm REF` |
-| `term` | `add NAME [--definition] [--synonym …] [--forbidden …]`, `list`, `show NAME`, `edit NAME …`, `rename OLD NEW`, `rm NAME` |
-| `req` | `add --title T [--body] [--status] [--acceptance …]`, `list [--status]`, `show ID`, `edit ID …`, `link ID OBJ`, `unlink ID OBJ`, `rm ID` |
+| `term` | `add NAME [--definition] [--synonym …] [--forbidden …] [--shard S]`, `list`, `show NAME`, `edit NAME …`, `rename OLD NEW`, `rm NAME` |
+| `req` | `add --title T [--body] [--status] [--acceptance …] [--external-id X] [--shard S]`, `list [--status]`, `show ID`, `edit ID …`, `link ID OBJ`, `unlink ID OBJ`, `rm ID` |
 | `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]`, `suggest --all\|--context C [-n N]` |
 | `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD] [--flow FLOW [--instance NAME] [--interrupt WHEN]]` |
 | `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]` |
@@ -1581,6 +2069,12 @@ path shape of its kind. A term whose name holds `->` is read as a relation
 unless `--kind term` says otherwise. `object field mv`'s `--before` and
 `--after` take a bare field name or a qualified one of the same object. `rm` and `rename` take any kind, and `--kind` narrows a
 name that is, say, both a term and an object (`Order`).
+
+(`--shard` on `term add|edit` and `req add|edit`, `--external-id` on `req
+add|edit`; requirement references accept an external ID; `source
+add|set|clear|list`. See [Sources](#sources-citations-and-code-locations),
+[External IDs](#requirementsyaml) and [Sharded glossary and
+requirements](#sharded-glossary-and-requirements).)
 
 **Edit options are patches.** `edit` applies only the options given; an
 empty value clears (`--description ''`, `--enum ''`), and booleans take
@@ -1845,16 +2339,28 @@ fragment whatever its line is now. The checks:
 
 | Code | Severity | Kind | Check |
 |---|---|---|---|
-| `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms, requirement IDs, machines of one object, states of one machine, transitions of one machine (`From:Event:To`), rules of one object, flows of one context, steps of one flow or instances of one flow share a name in one scope, or two names map to the same file (`OrderLine`, `Order_Line`) |
+| `model.duplicate_name` | error | structural | two objects, contexts, fields of one object, terms, requirement IDs, machines of one object, states of one machine, transitions of one machine (`From:Event:To`), rules of one object, flows of one context, steps of one flow or instances of one flow share a name in one scope (terms and requirement IDs across shards too), or two names map to the same file (`OrderLine`, `Order_Line`) |
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
-| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow, step (command) or flow instance name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes. A warning (not structural) for a rule test case named by a number |
+| `model.invalid_name` | error | structural | a context, object, field, machine, state, flow, step (command) or flow instance name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes A warning (not structural) for a rule test case named by a number |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
-| `model.invalid` | error | structural | more than 64 effects on one transition, or an effect key that is not an identifier; a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes |
+| `model.invalid` | error | structural | more than 64 effects on one transition, or an effect key that is not an identifier; a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes. More than 64 sources on an element, a source field over its limit or holding a hidden rune or line break ([Sources](#sources-citations-and-code-locations)); an `external_id` over 128 bytes, not one line, with space at an end, starting with `-`, or shaped like `REQ-nnn`, `R-nnn`, `Name:REQ-nnn` or `df:`; a shard or shard directory that is a symbolic link; a `sources.base` that is not `..` segments then a clean path |
 | `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
 | `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
 | `model.schema_unknown` | error | semantic | a `schema:` mapping is not in the pinned schema.org database (a warning when the installed database is another release; see below) |
 | `req.unknown` | error | semantic | an object links a requirement that does not exist |
+| `req.duplicate_external_id` | error | semantic | two requirements have one `external_id` (ignoring case) |
+| `model.too_large` | error | structural | more than 1024 shards in a shard directory |
+| `model.layout_bad_name` | error | semantic | a file in a shard directory ends in `.yaml` or `.yml` (any case) but is not a shard name; it is not read |
+| `model.layout_ignored` | info | | another entry in a shard directory (a subdirectory, a dot file, another extension) is not read |
+| `model.shard_default` | info | | a new term or requirement went to the fallback shard; lists every shard |
+| `term.reserved_colon` | warning | | a term's name holds `:`, which the planned imports use as their qualifier (`RLTO:Tenant`); it becomes an error when imports are built |
+| `source.empty` | error | semantic | a source with none of `ref`, `path` and `url` |
+| `source.bad_url` | error | semantic | a source's `url` is not an absolute `http` or `https` URL with a host, or carries user information or white space |
+| `source.bad_path` | error | semantic | a source's `path` is not a clean relative path |
+| `source.bad_line` | error | semantic | a source's `line` is not 1 to 2^31−1, or it has a `line` without a `path` |
+| `source.url_token` | warning | | a source's `url` has a query parameter named like a credential (`token`, `key`, `secret`, …) |
+| `source.duplicate` | warning | | two sources of one element are equal but for `note` |
 | `schema.out_of_domain` | warning | | a field is mapped to a property schema.org does not define on its object's mapped type or any supertype (`totalPaymentDue` on an `Order`); checked only with a database of the pinned release |
 | `model.schema_unchecked` | warning | | the mappings could not be checked (no database installed, or it failed); reported once |
 | `model.schema_version_mismatch` | warning | | the installed database is not the release `schemaorg_version` pins |
@@ -1909,6 +2415,7 @@ fragment whatever its line is now. The checks:
 | `flow.failure_space` | warning | | a failure's or interruption's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` and `flow interruption rm` name one by that text |
 | `apply.not_in_document` | warning | | `apply`: an element the document leaves out (see [apply and export](#apply-and-export)) |
 | `apply.id_in_use` | warning | | `apply`: a document element's fragment is another element's identity; it is matched by name instead |
+| `apply.shard_ignored` | warning | | `apply`: the document's `shard:` keys are ignored, because the project keeps that kind in one file (`layout:`) |
 
 **Structural and semantic errors.** A structural error (and
 `model.parse_error`) leaves the model unsavable or ambiguous: files that

@@ -1,6 +1,9 @@
 name: DeleteProject
 description: 'A user deletes a browser project under its lock, the name typed: the marker first, then the recursive remove.'
 requirements: [REQ-034, REQ-038]
+sources:
+  - ref: the playground's delete
+    path: web/opfs.js
 instances:
   - name: dir
     aggregate: ProjectDirectory
@@ -21,6 +24,9 @@ steps:
     instance: dir
     event: DirectoryRemoved
     policy: When the marker is in, the directory is removed recursively.
+    sources:
+      - path: web/worker.js
+        symbol: deleteProject
 interruptions:
   - when: The tab closes
     event: TabClosed

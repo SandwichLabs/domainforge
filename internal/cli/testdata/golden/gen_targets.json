@@ -59,6 +59,11 @@
             "key": "decimal",
             "value": "string",
             "source": "default"
+          },
+          {
+            "key": "source_keys",
+            "value": "ref,url",
+            "source": "default"
           }
         ],
         "state": "up_to_date",
@@ -87,6 +92,11 @@
           {
             "key": "decimal",
             "value": "string",
+            "source": "default"
+          },
+          {
+            "key": "source_keys",
+            "value": "ref,url",
             "source": "default"
           }
         ],

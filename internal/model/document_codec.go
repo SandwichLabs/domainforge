@@ -30,6 +30,8 @@ func EncodeDocument(doc *Document) ([]byte, error) {
 			putOpt(m, "definition", t.Definition)
 			putList(m, "synonyms", t.Synonyms, true)
 			putList(m, "forbidden", t.Forbidden, true)
+			putDocSources(m, t.Sources)
+			putOpt(m, "shard", t.Shard)
 			putDocMeta(m, t.Meta)
 			s.Content = append(s.Content, m)
 		}
@@ -40,10 +42,13 @@ func EncodeDocument(doc *Document) ([]byte, error) {
 		for _, q := range doc.Requirements {
 			m := mapNode()
 			putStr(m, "id", q.ID)
+			putOpt(m, "external_id", q.ExternalID)
 			putOpt(m, "title", q.Title)
 			putOpt(m, "status", q.Status)
 			putOpt(m, "body", q.Body)
 			putList(m, "acceptance", q.Acceptance, false)
+			putDocSources(m, q.Sources)
+			putOpt(m, "shard", q.Shard)
 			s.Content = append(s.Content, m)
 		}
 		put(root, "requirements", s)
@@ -55,6 +60,13 @@ func EncodeDocument(doc *Document) ([]byte, error) {
 		}
 		put(root, "contexts", s)
 	}
+	putOpt(root, "shard", doc.Shard)
+	if sh := doc.Shards; sh != nil {
+		m := mapNode()
+		putList(m, "glossary", sh.Glossary, true)
+		putList(m, "requirements", sh.Requirements, true)
+		put(root, "shards", m)
+	}
 	return encode(root)
 }
 
@@ -62,6 +74,7 @@ func encodeDocContext(c *DocContext) *yaml.Node {
 	m := mapNode()
 	putStr(m, "name", c.Name)
 	putOpt(m, "description", c.Description)
+	putDocSources(m, c.Sources)
 	if c.Relations != nil {
 		rels := seqNode(len(c.Relations) == 0)
 		for _, r := range c.Relations {
@@ -94,6 +107,7 @@ func encodeDocObject(o *DocObject) *yaml.Node {
 	putOpt(m, "description", o.Description)
 	putOpt(m, "schema", o.Schema)
 	putList(m, "requirements", o.Requirements, true)
+	putDocSources(m, o.Sources)
 	if o.Fields != nil {
 		fields := seqNode(len(o.Fields) == 0)
 		for _, f := range o.Fields {
@@ -112,6 +126,7 @@ func encodeDocObject(o *DocObject) *yaml.Node {
 			putCount(fm, "max_length", f.MaxLength)
 			putOpt(fm, "pattern", f.Pattern)
 			putOpt(fm, "format", f.Format)
+			putDocSources(fm, f.Sources)
 			putDocMeta(fm, f.Meta)
 			fields.Content = append(fields.Content, fm)
 		}
@@ -198,7 +213,12 @@ func ParseDocument(data []byte) (*Document, error) {
 	}
 	doc := &Document{}
 	if root != nil {
-		top := d.docMapping(root, "the document", "project", "meta", "glossary", "requirements", "contexts")
+		top := d.docMapping(root, "the document", "project", "meta", "glossary", "requirements", "contexts", "shard", "shards")
+		doc.Shard = d.optStr(top["shard"], "shard")
+		if n := top["shards"]; n != nil {
+			v := d.docMapping(n, "shards", "glossary", "requirements")
+			doc.Shards = &DocShards{Glossary: d.optStrs(v["glossary"], "shards.glossary"), Requirements: d.optStrs(v["requirements"], "shards.requirements")}
+		}
 		if n := top["project"]; n != nil {
 			v := d.docMapping(n, "project", "name", "namespace", "schemaorg_version")
 			doc.Project = &DocProject{
@@ -211,10 +231,11 @@ func ParseDocument(data []byte) (*Document, error) {
 		if n := top["glossary"]; n != nil {
 			doc.Glossary = []*DocTerm{}
 			for _, tn := range d.seq(n, "glossary") {
-				v := d.docMapping(tn, "a term", "name", "definition", "synonyms", "forbidden", "meta")
+				v := d.docMapping(tn, "a term", "name", "definition", "synonyms", "forbidden", "sources", "shard", "meta")
 				doc.Glossary = append(doc.Glossary, &DocTerm{
 					Name: d.str(v["name"], "term name"), Definition: d.optStr(v["definition"], "definition"),
 					Synonyms: d.optStrs(v["synonyms"], "synonyms"), Forbidden: d.optStrs(v["forbidden"], "forbidden"),
+					Sources: d.docSources(v["sources"]), Shard: d.optStr(v["shard"], "shard"),
 					Meta: d.docMeta(v["meta"]), line: tn.Line,
 				})
 			}
@@ -222,11 +243,12 @@ func ParseDocument(data []byte) (*Document, error) {
 		if n := top["requirements"]; n != nil {
 			doc.Requirements = []*DocRequirement{}
 			for _, qn := range d.seq(n, "requirements") {
-				v := d.docMapping(qn, "a requirement", "id", "title", "status", "body", "acceptance")
+				v := d.docMapping(qn, "a requirement", "id", "external_id", "title", "status", "body", "acceptance", "sources", "shard")
 				doc.Requirements = append(doc.Requirements, &DocRequirement{
-					ID: d.str(v["id"], "id"), Title: d.optStr(v["title"], "title"),
+					ID: d.str(v["id"], "id"), ExternalID: d.optStr(v["external_id"], "external_id"), Title: d.optStr(v["title"], "title"),
 					Status: d.optStr(v["status"], "status"), Body: d.optStr(v["body"], "body"),
-					Acceptance: d.optStrs(v["acceptance"], "acceptance"), line: qn.Line,
+					Acceptance: d.optStrs(v["acceptance"], "acceptance"), Sources: d.docSources(v["sources"]),
+					Shard: d.optStr(v["shard"], "shard"), line: qn.Line,
 				})
 			}
 		}
@@ -244,10 +266,11 @@ func ParseDocument(data []byte) (*Document, error) {
 }
 
 func (d decoder) docContext(n *yaml.Node) *DocContext {
-	v := d.docMapping(n, "a context", "name", "description", "relations", "objects", "flows", "meta")
+	v := d.docMapping(n, "a context", "name", "description", "sources", "relations", "objects", "flows", "meta")
 	c := &DocContext{
 		Name: d.str(v["name"], "context name"), Description: d.optStr(v["description"], "description"),
-		Meta: d.docMeta(v["meta"]), line: n.Line,
+		Sources: d.docSources(v["sources"]),
+		Meta:    d.docMeta(v["meta"]), line: n.Line,
 	}
 	if rn := v["relations"]; rn != nil {
 		c.Relations = []*DocRelation{}
@@ -270,9 +293,10 @@ func (d decoder) docContext(n *yaml.Node) *DocContext {
 }
 
 func (d decoder) docObject(n *yaml.Node) *DocObject {
-	v := d.docMapping(n, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "machines", "rules", "meta")
+	v := d.docMapping(n, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "sources", "fields", "machines", "rules", "meta")
 	o := &DocObject{
-		Name: d.str(v["name"], "object name"), Kind: d.optStr(v["kind"], "kind"),
+		Sources: d.docSources(v["sources"]),
+		Name:    d.str(v["name"], "object name"), Kind: d.optStr(v["kind"], "kind"),
 		Aggregate: d.optStr(v["aggregate"], "aggregate"), Description: d.optStr(v["description"], "description"),
 		Schema: d.optStr(v["schema"], "schema"), Requirements: d.optStrs(v["requirements"], "requirements"),
 		Meta: d.docMeta(v["meta"]), line: n.Line,
@@ -289,7 +313,7 @@ func (d decoder) docObject(n *yaml.Node) *DocObject {
 				Min: d.optNumber(fv["min"], "min"), Max: d.optNumber(fv["max"], "max"),
 				MinLength: d.optCount(fv["min_length"], "min_length"), MaxLength: d.optCount(fv["max_length"], "max_length"),
 				Pattern: d.optStr(fv["pattern"], "pattern"), Format: d.optStr(fv["format"], "format"),
-				Meta: d.docMeta(fv["meta"]), line: f.Line,
+				Sources: d.docSources(fv["sources"]), Meta: d.docMeta(fv["meta"]), line: f.Line,
 			})
 		}
 	}

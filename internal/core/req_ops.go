@@ -5,17 +5,21 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // RequirementView is one requirement.
 type RequirementView struct {
-	ID         string   `json:"id" jsonschema:"its ID: REQ-001"`
-	Title      string   `json:"title" jsonschema:"a short title"`
-	Status     string   `json:"status" jsonschema:"draft, accepted, done or dropped"`
-	Body       string   `json:"body" jsonschema:"the requirement's text"`
-	Acceptance []string `json:"acceptance" jsonschema:"acceptance criteria"`
-	URI        string   `json:"uri" jsonschema:"its meta URI"`
+	ID         string         `json:"id" jsonschema:"its ID: REQ-001"`
+	Title      string         `json:"title" jsonschema:"a short title"`
+	Status     string         `json:"status" jsonschema:"draft, accepted, done or dropped"`
+	Body       string         `json:"body" jsonschema:"the requirement's text"`
+	Acceptance []string       `json:"acceptance" jsonschema:"acceptance criteria"`
+	ExternalID string         `json:"external_id,omitempty" jsonschema:"the ID another system gives it"`
+	Sources    []model.Source `json:"sources,omitempty" jsonschema:"where it comes from: citations and code locations"`
+	Shard      string         `json:"shard,omitempty" jsonschema:"the shard of requirements/ it is in (dir layout)"`
+	URI        string         `json:"uri" jsonschema:"its meta URI"`
 }
 
 // ReqListOut lists requirements.
@@ -30,7 +34,12 @@ type ReqShowOut struct {
 }
 
 func reqView(p *model.Project, q *model.Requirement) RequirementView {
-	return RequirementView{ID: q.ID, Title: q.Title, Status: q.Status, Body: q.Body, Acceptance: nonNilStrings(q.Acceptance), URI: model.RequirementURI(p, q)}
+	v := RequirementView{ID: q.ID, Title: q.Title, Status: q.Status, Body: q.Body, Acceptance: nonNilStrings(q.Acceptance),
+		ExternalID: q.ExternalID, Sources: q.Sources, URI: model.RequirementURI(p, q)}
+	if p.RequirementsInDir() {
+		v.Shard = q.Shard
+	}
+	return v
 }
 
 // ReqAddIn adds a requirement.
@@ -39,6 +48,8 @@ type ReqAddIn struct {
 	Body        string   `json:"body,omitempty" flag:"body" jsonschema:"the requirement's text"`
 	Status      string   `json:"status,omitempty" flag:"status" jsonschema:"draft (the default), accepted, done or dropped"`
 	Acceptance  []string `json:"acceptance,omitempty" flag:"acceptance" jsonschema:"an acceptance criterion (repeat the flag for more)"`
+	ExternalID  string   `json:"external_id,omitempty" flag:"external-id" jsonschema:"the ID another system gives it (a tracker, a statute): unique, ignoring case"`
+	Shard       *string  `json:"shard,omitempty" flag:"shard" jsonschema:"the shard of requirements/ to add it to (dir layout; default the first shard)"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when a requirement with this title exists"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -56,7 +67,11 @@ func ReqAdd() Op[ReqAddIn, EditOut] {
 				return Result[EditOut]{}, err
 			}
 			var q *model.Requirement
+			var notes []contract.Problem
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				if err := checkShardFlag(p, model.RequirementsDir, in.Shard); err != nil {
+					return err
+				}
 				for _, r := range p.Requirements {
 					if r.Title == title {
 						if in.IfNotExists {
@@ -70,16 +85,22 @@ func ReqAdd() Op[ReqAddIn, EditOut] {
 				if status == "" {
 					status = "draft"
 				}
+				if err := checkExternalID(p, in.ExternalID, nil); err != nil {
+					return err
+				}
 				q = &model.Requirement{ID: model.NextRequirementID(p), Title: title, Status: status,
-					Body: strings.TrimSpace(in.Body), Acceptance: cleanList(in.Acceptance)}
+					Body: strings.TrimSpace(in.Body), Acceptance: cleanList(in.Acceptance), ExternalID: in.ExternalID}
+				notes = placeNew(p, model.RequirementsDir, "requirement "+q.ID, in.Shard, &q.Shard)
 				p.Requirements = append(p.Requirements, q)
 				return nil
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionCreated, reqEl(q).ref(e.p), nil,
-				[]string{"domainforge req link " + q.ID + " <Context.Object>"}), nil
+			r := e.result(in.DryRun, ActionCreated, reqEl(q).ref(e.p), nil,
+				[]string{"domainforge req link " + q.ID + " <Context.Object>"})
+			r.Problems = append(r.Problems, notes...)
+			return r, nil
 		},
 	}
 }
@@ -142,6 +163,8 @@ type ReqEditIn struct {
 	Body       *string   `json:"body,omitempty" flag:"body" jsonschema:"the requirement's text; empty clears"`
 	Status     *string   `json:"status,omitempty" flag:"status" jsonschema:"draft, accepted, done or dropped"`
 	Acceptance *[]string `json:"acceptance,omitempty" flag:"acceptance" jsonschema:"replace the acceptance criteria (an empty one clears)"`
+	ExternalID *string   `json:"external_id,omitempty" flag:"external-id" jsonschema:"the ID another system gives it; empty clears"`
+	Shard      *string   `json:"shard,omitempty" flag:"shard" jsonschema:"move it to this shard of requirements/ (dir layout)"`
 	DryRun     bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -150,8 +173,8 @@ func ReqEdit() Op[ReqEditIn, EditOut] {
 	return Op[ReqEditIn, EditOut]{
 		Meta: Meta{Name: "req.edit", Path: []string{"req", "edit"}, Summary: "Change a requirement's title, body, status or acceptance criteria"},
 		Run: func(ctx context.Context, d Deps, in ReqEditIn) (Result[EditOut], error) {
-			if in.Title == nil && in.Body == nil && in.Status == nil && in.Acceptance == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of title, body, status, acceptance", "")
+			if in.Title == nil && in.Body == nil && in.Status == nil && in.Acceptance == nil && in.ExternalID == nil && in.Shard == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of title, body, status, acceptance, external ID, shard", "")
 			}
 			if in.Title != nil && strings.TrimSpace(*in.Title) == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a requirement's title cannot be empty", "")
@@ -176,7 +199,7 @@ func ReqEdit() Op[ReqEditIn, EditOut] {
 				if in.Acceptance != nil {
 					q.Acceptance = cleanList(*in.Acceptance)
 				}
-				return nil
+				return setReqLabels(p, q, in.ExternalID, in.Shard)
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
@@ -199,7 +222,16 @@ func ReqRm() Op[ReqRmIn, EditOut] {
 	return Op[ReqRmIn, EditOut]{
 		Meta: Meta{Name: "req.rm", Destructive: true, Path: []string{"req", "rm"}, Summary: "Remove a requirement and the objects' links to it"},
 		Run: func(ctx context.Context, d Deps, in ReqRmIn) (Result[EditOut], error) {
-			return remove(ctx, d, RmIn{Ref: in.ID, Kind: KindRequirement, Yes: in.Yes, DryRun: in.DryRun}, "req rm")
+			ref := in.ID
+			if p, _, err := loadProject(d); err == nil {
+				if q, err, ok := externalIDRequirement(p, strings.TrimSpace(in.ID)); ok {
+					if err != nil {
+						return Result[EditOut]{}, err
+					}
+					ref = q.ID // the requirement commands read an external ID
+				}
+			}
+			return remove(ctx, d, RmIn{Ref: ref, Kind: KindRequirement, Yes: in.Yes, DryRun: in.DryRun}, "req rm")
 		},
 	}
 }

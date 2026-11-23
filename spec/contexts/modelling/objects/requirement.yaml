@@ -21,6 +21,9 @@ machines:
   - name: lifecycle
     field: status
     description: From draft to done, or dropped.
+    sources:
+      - ref: docs/project-format.md, requirements.yaml
+        path: docs/project-format.md
     states:
       - name: Draft
         initial: true
@@ -40,6 +43,10 @@ machines:
         command: complete
         actions:
           - Accept the next slice's requirement
+        sources:
+          - ref: CLAUDE.md, The spec
+            path: CLAUDE.md
+            note: when a slice lands its requirement is set done
       - from: Draft
         to: Dropped
         event: RequirementDropped

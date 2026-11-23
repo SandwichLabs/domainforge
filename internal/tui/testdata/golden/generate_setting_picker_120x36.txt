@@ -20,11 +20,11 @@
 │ = gen/schemas/PaymentDeclined.json     ││   strict_responses  [ ] false                                      default │
 │ = gen/schemas/PaymentReceived.json     ││   ids               model                                          default │
 │ = gen/.manifest                        ││   decimal           string                                         default │
+│                                        ││   source_keys       ref,url                                        default │
 │                                        ││                                                                            │
 │                                        ││ transitions: how lifecycle transitions are exposed: actions (POST          │
 │                                        ││ /orders/{id}/<command>) or patch (PATCH the status field)                  │
-│                                        ││ enter or e edits · space flips yes/no · x unsets (back to the default)     │
-│ ~ changed + new = unchanged − removed  ││                                                                            │
+│ ~ changed + new = unchanged − removed  ││ enter or e edits · space flips yes/no · x unsets (back to the default)     │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [3] History ──────────────────────────╮│                                                                            │
 │ git is not available here              ││                                                                            │

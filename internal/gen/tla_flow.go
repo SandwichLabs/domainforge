@@ -127,6 +127,7 @@ type flowStep struct {
 	name  string
 	defs  []tlaLine
 	lines []func() tlaLine
+	cites []model.Source // a step's sources, written above its action
 }
 
 // tlaFlow writes a flow's module.
@@ -177,6 +178,7 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 		names = append(names, st.name)
 	}
 	cw := fg.checks(names)
+	fg.m.subject = f.Sources
 	mod := fg.m.render(name, g.src.flow(c, f))
 	if why := fg.m.rangeProblem(g.src.flow(c, f)); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
@@ -716,7 +718,7 @@ func (fg *flowGen) step(i int, s *model.Step) flowStep {
 	if fg.run > 0 {
 		name += "_" + strconv.Itoa(fg.run+1)
 	}
-	st := flowStep{src: ssrc, label: ssrc.Label, name: fg.m.names.take(name)}
+	st := flowStep{src: ssrc, label: ssrc.Label, name: fg.m.names.take(name), cites: s.Sources}
 	switch {
 	case s.Instance != "":
 		st.label += " (instance " + s.Instance + ")"
@@ -1114,6 +1116,7 @@ func (fg *flowGen) write(st flowStep) {
 			m.line(l.src, l.text)
 		}
 	}
+	m.cite(ssrc, st.cites)
 	m.line(ssrc, "\\* @df "+tlaComment(st.label))
 	for _, fn := range st.lines {
 		l := fn()

@@ -23,6 +23,7 @@ type Machine struct {
 	Name        string        `json:"name"`
 	Field       string        `json:"field,omitempty"` // the object's status field
 	Description string        `json:"description,omitempty"`
+	Sources     []Source      `json:"sources,omitempty"`
 	States      []*State      `json:"states,omitempty"`
 	Transitions []*Transition `json:"transitions,omitempty"`
 	Pos         Pos           `json:"-"`
@@ -61,6 +62,7 @@ type Transition struct {
 	Effects     map[string]string `json:"effects,omitempty"`
 	Actions     []string          `json:"actions,omitempty"`
 	Description string            `json:"description,omitempty"`
+	Sources     []Source          `json:"sources,omitempty"`
 	Pos         Pos               `json:"-"`
 }
 
@@ -93,6 +95,7 @@ type Rule struct {
 	Expression   string      `json:"expression,omitempty"`
 	Message      string      `json:"message,omitempty"`
 	Requirements []string    `json:"requirements,omitempty"`
+	Sources      []Source    `json:"sources,omitempty"`
 	Tests        []*RuleTest `json:"tests,omitempty"`
 	Pos          Pos         `json:"-"`
 }
@@ -172,6 +175,7 @@ type Flow struct {
 	Name         string   `json:"name"`
 	Description  string   `json:"description,omitempty"`
 	Requirements []string `json:"requirements,omitempty"`
+	Sources      []Source `json:"sources,omitempty"`
 	// Instances are the flow's declared instances (docs/project-format.md,
 	// Instances and interruptions): values, named by Name.
 	Instances []*Instance `json:"instances,omitempty"`
@@ -196,6 +200,7 @@ type Step struct {
 	Instances []string   `json:"instances,omitempty"`
 	Event     string     `json:"event,omitempty"`  // the event that results
 	Policy    string     `json:"policy,omitempty"` // what happens next, as prose
+	Sources   []Source   `json:"sources,omitempty"`
 	Failures  []*Failure `json:"failures,omitempty"`
 	Pos       Pos        `json:"-"`
 }

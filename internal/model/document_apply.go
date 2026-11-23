@@ -33,6 +33,11 @@ type ApplyResult struct {
 	// listed. The caller refuses one no command can write (core: apply
 	// and createProject refuse machine.bad_event).
 	Events []EventUse
+	// Refused are what the document writes that no command can (exit 2,
+	// the caller refuses the whole apply): a source it writes or changes
+	// that is source.empty, bad_url, bad_path or bad_line, and a shard
+	// name that is not one (model.bad_value).
+	Refused []contract.Problem
 }
 
 // EventUse is one event name an apply document wrote or changed.
@@ -72,6 +77,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 		}
 	}
 	a.snapshot()
+	a.docShard = doc.Shard
 	a.renames(doc)
 	if len(a.errs) == 0 {
 		a.projectMeta(doc.Meta)
@@ -80,6 +86,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 		a.requirements(doc.Requirements)
 		a.contexts(doc.Contexts)
 		a.references()
+		a.checkExternalIDs()
 	}
 	if len(a.errs) > 0 {
 		return ApplyResult{}, contract.Problems(contract.ExitInvalid, AnnotateURIs(p, append(a.errs, a.warns...)))
@@ -87,7 +94,7 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 	RewriteStaleNames(q)
 	refreshURIs(q)
 	*p = *q
-	res := ApplyResult{Created: a.created, Updated: []string{}, Problems: AnnotateURIs(p, a.warns), Events: append(a.events, a.flowEvents...)}
+	res := ApplyResult{Created: a.created, Updated: []string{}, Problems: AnnotateURIs(p, a.warns), Events: append(a.events, a.flowEvents...), Refused: a.refused}
 	for _, key := range a.order {
 		if was, ok := a.initial[key]; ok && ownJSON(key) != was {
 			res.Updated = append(res.Updated, a.before[key].label())
@@ -151,6 +158,11 @@ type applier struct {
 	pending    []func() // reference updates, run after every element exists
 	events     []EventUse
 	flowEvents []EventUse // recorded by pending, after every transition's
+	refused    []contract.Problem
+	docShard   *string
+	// extIDs are the requirements whose external ID the document set to a
+	// new value: apply refuses a duplicate only among them.
+	extIDs []*Requirement
 }
 
 func (a *applier) snapshot() {
@@ -607,11 +619,13 @@ func (a *applier) glossary(terms []*DocTerm) {
 		setStr(&t.Definition, dt.Definition)
 		setList(&t.Synonyms, dt.Synonyms)
 		setList(&t.Forbidden, dt.Forbidden)
+		a.setSources(&t.Sources, dt.Sources, dt.line, t.Name)
+		a.shard(&t.Shard, dt.Shard, a.made[t], GlossaryDir, dt.line, "term "+t.Name)
 	}
 	if a.whole {
 		for _, t := range a.p.Glossary {
 			if !seen[t] {
-				a.missing(location(orFile(t.Pos, GlossaryFile), t.Name), "term "+t.Name, TermURI(a.p, t), "domainforge term rm "+QuoteArg(t.Name))
+				a.missing(location(orFile(t.Pos, TermFile(a.p, t)), t.Name), "term "+t.Name, TermURI(a.p, t), "domainforge term rm "+QuoteArg(t.Name))
 			}
 		}
 	}
@@ -641,6 +655,12 @@ func (a *applier) requirements(reqs []*DocRequirement) {
 			a.created = append(a.created, "requirement "+q.ID)
 		}
 		seen[q] = true
+		if dq.ExternalID != nil && *dq.ExternalID != q.ExternalID {
+			q.ExternalID = *dq.ExternalID
+			a.extIDs = append(a.extIDs, q)
+		}
+		a.setSources(&q.Sources, dq.Sources, dq.line, q.ID)
+		a.shard(&q.Shard, dq.Shard, a.made[q], RequirementsDir, dq.line, "requirement "+q.ID)
 		setStr(&q.Title, dq.Title)
 		setStr(&q.Status, dq.Status)
 		setStr(&q.Body, dq.Body)
@@ -649,7 +669,7 @@ func (a *applier) requirements(reqs []*DocRequirement) {
 	if a.whole {
 		for _, q := range a.p.Requirements {
 			if !seen[q] {
-				a.missing(location(orFile(q.Pos, RequirementsFile), q.ID), "requirement "+q.ID, RequirementURI(a.p, q), "domainforge req rm "+q.ID)
+				a.missing(location(orFile(q.Pos, RequirementFile(a.p, q)), q.ID), "requirement "+q.ID, RequirementURI(a.p, q), "domainforge req rm "+q.ID)
 			}
 		}
 	}
@@ -676,6 +696,7 @@ func (a *applier) contexts(ctxs []*DocContext) {
 		}
 		seen[c] = true
 		setStr(&c.Description, dc.Description)
+		a.setSources(&c.Sources, dc.Sources, dc.line, c.Name)
 		c, dc := c, dc
 		a.pending = append(a.pending, func() { a.relations(c, dc) })
 		a.objects(c, dc)
@@ -756,6 +777,7 @@ func (a *applier) objects(c *Context, dc *DocContext) {
 		setStr(&o.Description, do.Description)
 		setStr(&o.Schema, do.Schema)
 		setList(&o.Requirements, do.Requirements)
+		a.setSources(&o.Sources, do.Sources, do.line, o.Name)
 		if do.Aggregate != nil {
 			o, agg := o, *do.Aggregate
 			a.pending = append(a.pending, func() { o.Aggregate = a.objectRef(c, agg) })
@@ -818,6 +840,7 @@ func (a *applier) fields(c *Context, o *Object, do *DocObject) {
 		}
 		setStr(&f.Pattern, df.Pattern)
 		setStr(&f.Format, df.Format)
+		a.setSources(&f.Sources, df.Sources, df.line, f.Name)
 	}
 	if do.Fields == nil && !a.whole {
 		return
@@ -863,3 +886,106 @@ func QuoteArg(s string) string {
 	}
 	return "'" + strings.ReplaceAll(s, "'", `'\''`) + "'"
 }
+
+// setSources replaces an element's sources with a present list from the
+// document, recording each source it writes or changes that no command
+// could write (Refused). An unchanged list is never refused.
+func (a *applier) setSources(dst *[]Source, v []Source, line int, elem string) {
+	if v == nil {
+		return
+	}
+	if SourcesEqual(*dst, v) {
+		return
+	}
+	for i, s := range v {
+		if SourceFault(s) != "" {
+			continue // structural: validation refuses it
+		}
+		for _, is := range CheckSource(s) {
+			if is.Code == CodeSourceURLToken {
+				continue
+			}
+			a.refused = append(a.refused, contract.Problem{Code: is.Code, Severity: contract.SeverityError,
+				Location: a.docLoc(line, elem), Message: fmt.Sprintf("source %d of %s: %s", i+1, elem, is.Message)})
+		}
+	}
+	*dst = nil
+	if len(v) > 0 {
+		*dst = cloneSources(v)
+	}
+}
+
+// shard places a term or requirement (docs/project-format.md, Sharded
+// glossary and requirements): in the file layout a shard is ignored with
+// one warning per kind; in the dir layout a present shard places a new
+// element or moves a matched one, and a new one without falls back to the
+// document's shard, then the first shard by name (model.shard_default).
+func (a *applier) shard(dst *string, v *string, isNew bool, dir string, line int, label string) {
+	inDir := (dir == GlossaryDir && a.p.GlossaryInDir()) || (dir == RequirementsDir && a.p.RequirementsInDir())
+	if !inDir {
+		if v != nil || a.docShard != nil {
+			a.ignoredShard(dir)
+		}
+		return
+	}
+	pick := v
+	if pick == nil && isNew {
+		pick = a.docShard
+	}
+	if pick != nil {
+		if !IsShardName(*pick) {
+			a.refused = append(a.refused, contract.Problem{Code: "model.bad_value", Severity: contract.SeverityError, Location: a.docLoc(line, label),
+				Message: fmt.Sprintf("%s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", label, clipAt(*pick, 64), MaxShardName)})
+			return
+		}
+		*dst = *pick
+		return
+	}
+	if !isNew || *dst != "" {
+		return
+	}
+	shards := ProjectShards(a.p, dir)
+	*dst = FallbackShard(shards)
+	a.warns = append(a.warns, ShardDefaultProblem(label, dir, *dst, shards, a.docLoc(line, "")))
+}
+
+// ShardDefaultProblem is the model.shard_default info for an element
+// placed by the fallback.
+func ShardDefaultProblem(label, dir, chosen string, shards []string, loc string) contract.Problem {
+	list := "none yet"
+	if len(shards) > 0 {
+		list = strings.Join(shards, ", ")
+	}
+	return contract.Problem{Code: CodeShardDefault, Severity: contract.SeverityInfo, Location: loc,
+		Message: fmt.Sprintf("%s goes to the shard %s (%s): no shard was named; the shards are: %s", label, chosen, ShardFile(dir, chosen), list)}
+}
+
+func (a *applier) ignoredShard(dir string) {
+	what := "terms"
+	if dir == RequirementsDir {
+		what = "requirements"
+	}
+	for _, w := range a.warns {
+		if w.Code == CodeShardIgnored && strings.Contains(w.Message, what) {
+			return
+		}
+	}
+	a.warns = append(a.warns, contract.Problem{Code: CodeShardIgnored, Severity: contract.SeverityWarning, Location: DocumentName,
+		Message: fmt.Sprintf("the document's shard: keys for %s are ignored: the project keeps them in one file (layout: in %s)", what, ProjectFile)})
+}
+
+// checkExternalIDs refuses an external ID the document set that another
+// requirement has, in the model the apply would write (so swaps work).
+func (a *applier) checkExternalIDs() {
+	for _, q := range a.extIDs {
+		if q.ExternalID == "" || ExternalIDFault(q.ExternalID) != "" {
+			continue
+		}
+		if other := ExternalIDOwner(a.p, q.ExternalID, q); other != nil {
+			a.fail(CodeExists, 0, q.ID, "the external ID %s is already %s's; give %s another", q.ExternalID, other.ID, q.ID)
+		}
+	}
+}
+
+// CodeShardIgnored: an apply document's shard keys in the file layout.
+const CodeShardIgnored = "apply.shard_ignored"

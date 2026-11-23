@@ -18,11 +18,11 @@
 │ = gen/schemas/OrderShipped.json        ││   strict_responses  [ ] false                                      default │
 │ = gen/schemas/Payment.json             ││   ids               model                                          default │
 │ = gen/schemas/PaymentDeclined.json     ││   decimal           string                                         default │
-│ = gen/schemas/PaymentReceived.json     ││                                                                            │
-│ ~ gen/.manifest                  +1 −1 ││ pagination: how list operations page: cursor (cursor, limit; next_cursor)  │
+│ = gen/schemas/PaymentReceived.json     ││   source_keys       ref,url                                        default │
+│ ~ gen/.manifest                  +1 −1 ││                                                                            │
+│                                        ││ pagination: how list operations page: cursor (cursor, limit; next_cursor)  │
 │                                        ││ or offset (offset, limit; total)                                           │
 │                                        ││ enter or e edits · space flips yes/no · x unsets (back to the default)     │
-│                                        ││                                                                            │
 │                                        ││                                                                            │
 │ ~ changed + new = unchanged − removed  ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │

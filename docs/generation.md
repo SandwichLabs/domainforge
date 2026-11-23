@@ -112,6 +112,7 @@ gen:
 | both | `ids` | `model`, `uuid`, `ulid`, `opaque` | identity schemas (identity fields, `ref` fields, `{id}`): the identity field's own type, or `format: uuid`, a ULID pattern, or a plain string |
 | both | `decimal` | `string`, `number` | `decimal` fields: `type: string` with a pattern and `x-domainforge-decimal: true`, no `format` (openapi-generator turns `format: decimal` into a float even on a string) (exact: `"10.50"`; `min` and `max` then cannot be keywords: `gen.constraint_dropped`), or `type: number, format: decimal`. The default is a string because code generators read a JSON number as a binary float (`float64`, `double`), which cannot hold `0.1` and loses money |
 | openapi | `strict_responses` | `false`, `true` | read schemas, the roots' and the objects they embed (`OrderLine`, `Money`), open (a server may add members, such as links) or `additionalProperties: false`; request schemas (`…Input`, `…Patch`, event bodies) are always closed, though an input's embedded objects refer to the read schemas |
+| both | `source_keys` | `ref,url`; any of `ref`, `path`, `line`, `symbol`, `url`, `note` | which keys of each source `x-domainforge-sources` and `x-domainforge-requirements` write ([Sources](#sources)) |
 | jsonschema | `base_uri` | `https://` + the namespace reversed + `/schemas/` | each schema's `$id` is this and its file name |
 | tla | `int_min`, `int_max` | `-2`, `3`; whole numbers from -1000 to 1000, `int_min` ≤ `int_max` ≤ `int_min` + 64 | the integers a check tries |
 | tla | `string_values` | `2`; 1 to 8 | how many symbolic strings (`"s1"`, `"s2"`…) a check tries, beside the string literals the expressions use |
@@ -259,6 +260,7 @@ twice). A name two contexts share is qualified with its context
 | a machine's status field without an `enum` | `enum`: the machine's state names |
 | `format` | `format` (over the type's own) |
 | `schema:` (object or field) | `x-schema-org`: the schema.org IRI (`https://schema.org/Order`) |
+| `sources` (object or field) | `x-domainforge-sources`: the element's sources ([Sources](#sources)) |
 | the document | `$schema` (2020-12), `$id` (`base_uri` + the file name), `$comment` (the generated note) |
 
 **Rules** follow their enforcement (see [Rules](project-format.md#rules)):
@@ -392,6 +394,79 @@ no operation (`gen.unknown_event`), each a warning.
   `x-domainforge-rules`, …) and `format: decimal`, which JSON Schema allows
   as annotations; a validator in a strict mode refuses unknown keywords, so
   run Ajv with `strict: false` (or register the keywords).
+
+## Sources
+
+An element's `sources`
+([project-format.md](project-format.md#sources-citations-and-code-locations))
+are written where the element already is in the output, and nowhere else.
+A model without sources (and without external IDs) generates exactly the
+bytes it does today in every target (the committed `examples/checkout/gen/`
+does not change): nothing is written for an element whose list is empty,
+not even an empty list. No generator fetches a URL.
+
+**Which keys.** OpenAPI and JSON Schema write each source's `ref` and
+`url` only, by default: a generated API document is published, and the
+paths, symbols and notes of a reverse-engineered code base often should
+not be. The setting `source_keys` (both targets; `gen set openapi
+source_keys ref,url,path,line,symbol,note`) widens it: a comma-separated
+list of those keys, each at most once, in any order (written in the
+model's order: `ref`, `path`, `line`, `symbol`, `url`, `note`); anything
+else is `gen.bad_config`. A source with none of the chosen keys set is
+left out, and an element left with none writes nothing. TLA+ comments
+write every key (they stay beside the model). Text goes through the same
+checks as all model text in generated files (hidden runes escaped).
+`path` is written as the model has it, relative to the source base (not
+to the generated file). A `url` `validate` would not accept
+(`source.bad_url`: only a dry run on a model with errors gets this far) is
+left out of its source, so no generated file carries a link of another
+scheme. The lines of a source trace to the element that holds it.
+
+| Element | OpenAPI | JSON Schema | TLA+ |
+|---|---|---|---|
+| context | its tag in `tags` (`x-domainforge-sources`, last); a context without an aggregate root has no tag, so nothing | nothing (no document is a context's) | nothing |
+| object | its read schema in `components.schemas` (`x-domainforge-sources`, then `x-domainforge-requirements`, the schema's last keys); not the `…Input`, `…Patch`, `…Page` or `…Request` schemas | its file's root schema (the same keys, last) | its rules module's header |
+| field | its property in the read schema (`x-domainforge-sources`, last; beside `$ref` too, which 3.1 allows) | its property (the same) | nothing |
+| machine | its entry in `x-domainforge-lifecycle` (`sources`, the entry's last key) | the same | its machine module's header |
+| transition | its entry in `x-domainforge-lifecycle` and in `x-domainforge-transitions` (`sources`, last) | its entry in `x-domainforge-lifecycle` | above its action in its machine module |
+| rule (with an expression) | its entry in `x-domainforge-rules` (`sources`, after `requirements`) | the same | above its operator in its rules module |
+| rule in prose | nothing (its message is appended to the description, which stays as it is) | nothing | nothing |
+| flow, step | nothing (flows are not in these documents) | nothing | the flow module's header; above each step's action |
+| requirement | in the linking object's `x-domainforge-requirements` (below) | the same | nothing |
+| term | nothing (the glossary is not in these documents) | nothing | nothing |
+
+**`x-domainforge-requirements`** on an object's read schema (and its JSON
+Schema file) lists the requirements the object links (`requirements:`) and
+then those its emitted rules link, each once, in that order, that have an
+`external_id` or sources: `id`, `external_id`, `sources` (by
+`source_keys`). A requirement with neither is not listed, and an object
+with none listed has no key. A link to a requirement that does not exist
+is skipped. A rule's `requirements` in `x-domainforge-rules` stay
+`REQ-nnn` strings.
+
+Inside an `x-domainforge-*` extension the key is `sources` (the extension
+already marks it as DomainForge's); on a schema, a property or a tag it is
+`x-domainforge-sources`. OpenAPI's `externalDocs` is not used: it holds
+one URL, an element may have 64 sources, and not every source is a URL.
+
+**In TLA+**, sources are comments only: one line per source, right before
+the `\* @df <element>` line above the action or operator (so the `@df`
+line stays the one right above it; for a module's subject, between its
+`---- MODULE` line and its `@df` line), `\* source: ` then the set fields
+`ref`, `path` (with `:line`), `symbol`, `<url>` and `note`, separated by `
+| `. The text goes through the module's comment rule (`tlaComment`: one
+line, each byte outside printable ASCII becomes `?`, so `§` reads `??`;
+`(*` and `*)` are broken up; at most 200 bytes, then `...`). In a flow
+module only the flow's and its steps' sources are written, not those of
+the transitions it inlines (its machine module has them). A module grows
+by at most 64 lines per element that carries them: linear in the model.
+**Comments never cost a check**: when a module with its source comments
+would pass the 4 MiB cap (`gen.tla_too_large`), it is written without
+them and `gen.tla_sources_dropped` (warning) says so; only a module over
+the cap without them is refused, as before. Comments change no name (the
+used-set, `tlaNames`, never sees them), no definition and no check: the
+`.cfg`s, the differential module and `scripts/tla-expect.txt` are
+unaffected, and a module without sources has its bytes of today.
 
 ## TLA+
 
@@ -1679,7 +1754,8 @@ gen/schemas/Order.json:20  "lines": {
   (`gen/schemas/Order.json#/properties/total`), and `FILE` alone lists
   every run of lines with its element (`ranges`).
 - The result has `sources`: the element, then each enclosing one out to the
-  project, each with `kind`, `label`, `uri` (its fragment finds it), and
+  project (the trace's lineage, not the model's `sources:` citations, whose
+  lines trace to their element like any other), each with `kind`, `label`, `uri` (its fragment finds it), and
   the project `file` and `line` that hold it; `text` is the line, `pointer`
   its JSON pointer.
 - `gen trace` and `gen targets` use the settings in `domainforge.yaml`,

@@ -812,6 +812,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	}
 	{ // term.add
 		var in core.TermAddIn
+		var flagShard string
 		cmd := &cobra.Command{
 			Use:         "add <name>",
 			Short:       "Add a term to the glossary",
@@ -819,12 +820,16 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Annotations: map[string]string{"operation": "term.add", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Name = args[0]
+				if cmd.Flags().Changed("shard") {
+					in.Shard = &flagShard
+				}
 				return runOp(cmd, a, core.TermAdd(), in)
 			},
 		}
 		cmd.Flags().StringVar(&in.Definition, "definition", "", "what it means in this domain")
 		cmd.Flags().StringArrayVar(&in.Synonyms, "synonym", nil, "another word for it (repeat the flag for more)")
 		cmd.Flags().StringArrayVar(&in.Forbidden, "forbidden", nil, "a word not to use for it (repeat the flag for more)")
+		cmd.Flags().StringVar(&flagShard, "shard", "", "the shard of glossary/ to add it to (dir layout; default the first shard)")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the term already exists")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "term").AddCommand(cmd)
@@ -862,6 +867,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagDefinition string
 		var flagSynonyms []string
 		var flagForbidden []string
+		var flagShard string
 		cmd := &cobra.Command{
 			Use:         "edit <term>",
 			Short:       "Change a glossary term's definition, synonyms or forbidden words",
@@ -878,12 +884,16 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("forbidden") {
 					in.Forbidden = &flagForbidden
 				}
+				if cmd.Flags().Changed("shard") {
+					in.Shard = &flagShard
+				}
 				return runOp(cmd, a, core.TermEdit(), in)
 			},
 		}
 		cmd.Flags().StringVar(&flagDefinition, "definition", "", "what it means; empty clears")
 		cmd.Flags().StringArrayVar(&flagSynonyms, "synonym", nil, "replace the synonyms (an empty one clears)")
 		cmd.Flags().StringArrayVar(&flagForbidden, "forbidden", nil, "replace the forbidden words (an empty one clears)")
+		cmd.Flags().StringVar(&flagShard, "shard", "", "move it to this shard of glossary/ (dir layout)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "term").AddCommand(cmd)
 	}
@@ -921,12 +931,16 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	}
 	{ // req.add
 		var in core.ReqAddIn
+		var flagShard string
 		cmd := &cobra.Command{
 			Use:         "add",
 			Short:       "Add a requirement; it takes the next REQ-nnn ID",
 			Args:        usageArgs(cobra.ExactArgs(0)),
 			Annotations: map[string]string{"operation": "req.add", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
+				if cmd.Flags().Changed("shard") {
+					in.Shard = &flagShard
+				}
 				return runOp(cmd, a, core.ReqAdd(), in)
 			},
 		}
@@ -934,6 +948,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Body, "body", "", "the requirement's text")
 		cmd.Flags().StringVar(&in.Status, "status", "", "draft (the default), accepted, done or dropped")
 		cmd.Flags().StringArrayVar(&in.Acceptance, "acceptance", nil, "an acceptance criterion (repeat the flag for more)")
+		cmd.Flags().StringVar(&in.ExternalID, "external-id", "", "the ID another system gives it (a tracker, a statute): unique, ignoring case")
+		cmd.Flags().StringVar(&flagShard, "shard", "", "the shard of requirements/ to add it to (dir layout; default the first shard)")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when a requirement with this title exists")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "req").AddCommand(cmd)
@@ -972,6 +988,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagBody string
 		var flagStatus string
 		var flagAcceptance []string
+		var flagExternalID string
+		var flagShard string
 		cmd := &cobra.Command{
 			Use:         "edit <id>",
 			Short:       "Change a requirement's title, body, status or acceptance criteria",
@@ -991,6 +1009,12 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("acceptance") {
 					in.Acceptance = &flagAcceptance
 				}
+				if cmd.Flags().Changed("external-id") {
+					in.ExternalID = &flagExternalID
+				}
+				if cmd.Flags().Changed("shard") {
+					in.Shard = &flagShard
+				}
 				return runOp(cmd, a, core.ReqEdit(), in)
 			},
 		}
@@ -998,6 +1022,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&flagBody, "body", "", "the requirement's text; empty clears")
 		cmd.Flags().StringVar(&flagStatus, "status", "", "draft, accepted, done or dropped")
 		cmd.Flags().StringArrayVar(&flagAcceptance, "acceptance", nil, "replace the acceptance criteria (an empty one clears)")
+		cmd.Flags().StringVar(&flagExternalID, "external-id", "", "the ID another system gives it; empty clears")
+		cmd.Flags().StringVar(&flagShard, "shard", "", "move it to this shard of requirements/ (dir layout)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "req").AddCommand(cmd)
 	}
@@ -1048,6 +1074,74 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().BoolVarP(&in.Yes, "yes", "y", false, "confirm the removal")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "req").AddCommand(cmd)
+	}
+	{ // source.add
+		var in core.SourceAddIn
+		cmd := &cobra.Command{
+			Use:         "add <ref>",
+			Short:       "Add sources (citations, code locations) to an element",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "source.add", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Ref = args[0]
+				return runOp(cmd, a, core.SourceAdd(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field, term, requirement, machine, transition, rule, flow or step")
+		cmd.Flags().StringArrayVar(&in.Source, "source", nil, "a source, a JSON or YAML mapping of ref, path, line, symbol, url and note (repeat the flag for more)")
+		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "skip each source the element already has (equal but for its note); unchanged when all are there")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "source").AddCommand(cmd)
+	}
+	{ // source.set
+		var in core.SourceEditIn
+		cmd := &cobra.Command{
+			Use:         "set <ref>",
+			Short:       "Replace an element's sources",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "source.set", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Ref = args[0]
+				return runOp(cmd, a, core.SourceSet(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind: context, object, field, term, requirement, machine, transition, rule, flow or step")
+		cmd.Flags().StringArrayVar(&in.Source, "source", nil, "a source, a JSON or YAML mapping of ref, path, line, symbol, url and note (repeat the flag for more)")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "source").AddCommand(cmd)
+	}
+	{ // source.clear
+		var in core.SourceClearIn
+		cmd := &cobra.Command{
+			Use:         "clear <ref>",
+			Short:       "Remove every source of an element",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "source.clear", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Ref = args[0]
+				return runOp(cmd, a, core.SourceClear(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Kind, "kind", "", "narrow the reference to one kind")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "source").AddCommand(cmd)
+	}
+	{ // source.list
+		var in core.SourceListIn
+		cmd := &cobra.Command{
+			Use:         "list",
+			Short:       "List sources: which elements cite a file, a URL or a citation",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "source.list", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.SourceList(), in)
+			},
+		}
+		cmd.Flags().StringVar(&in.Path, "path", "", "only sources whose path is this file or directory (a path on this machine, relative to the current directory or absolute; rebased to the source base)")
+		cmd.Flags().StringVar(&in.URL, "url", "", "only sources whose url starts with this")
+		cmd.Flags().StringVar(&in.Ref, "ref", "", "only sources whose ref contains this (ignoring case)")
+		cmd.Flags().StringVar(&in.Within, "within", "", "only sources on this element or inside it (a context, object, machine or flow)")
+		group(root, "source").AddCommand(cmd)
 	}
 	{ // schema.map
 		var in core.SchemaMapIn
@@ -2347,6 +2441,8 @@ func groupSummary(name string) string {
 		return "Add, show, change and test business rules"
 	case "schema":
 		return "Search schema.org and map fields to it"
+	case "source":
+		return "Add, replace, clear and list elements' sources: citations and code locations"
 	case "state":
 		return "Add and change a machine's states"
 	case "step":

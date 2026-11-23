@@ -96,6 +96,10 @@ terms:
     definition: The file .domainforge-import, written first into a directory an import, duplicate, rename or remove is working on and removed last; a directory holding it is no finished project.
   - name: ProjectRename
     definition: 'Moving a browser project to a new name: a copy under both names'' locks, the copy''s marker removed (the commit point), then the old directory marked and removed.'
+  - name: Source
+    definition: 'Where a model element comes from: a citation (ref, url) or a place in a code base (path, line, symbol), with a note; a value of its element, never fetched or opened.'
+  - name: Shard
+    definition: 'One file of a glossary/ or requirements/ directory, when domainforge.yaml declares that layout: the single file''s shape, holding some of the kind''s elements.'
 meta: # written by DomainForge; do not edit
   terms:
     DomainForge: df://dev.sandwichlabs.domainforge/glossary/DomainForge#01M7NJCZBBDTVJ88XEZZS04VM3
@@ -142,3 +146,5 @@ meta: # written by DomainForge; do not edit
     ProjectDirectory: df://dev.sandwichlabs.domainforge/glossary/ProjectDirectory#01M816ZS01FM8930922RMG0Z50
     Import marker: df://dev.sandwichlabs.domainforge/glossary/Import%20marker#01M816ZS013BDDKEYQA5FCSCH8
     ProjectRename: df://dev.sandwichlabs.domainforge/glossary/ProjectRename#01M816ZS01FF8XZCH362Q6E4EF
+    Source: df://dev.sandwichlabs.domainforge/glossary/Source#01M8585EQV6HA1XX10Q68TJNTT
+    Shard: df://dev.sandwichlabs.domainforge/glossary/Shard#01M8585ESQD313JEN4KN04VSVP

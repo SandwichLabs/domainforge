@@ -440,7 +440,7 @@ func keepComments(n, was *yaml.Node) {
 }
 
 // StripModelSections returns domainforge.yaml without its model sections
-// (project:, meta: and gen:), for project delete: rest is nil when nothing
+// (project:, meta:, gen:, layout: and sources:), for project delete: rest is nil when nothing
 // else is in it (the whole file goes), else the file re-encoded with only
 // the other keys and their comments.
 func StripModelSections(current []byte) (rest []byte, err error) {
@@ -455,7 +455,7 @@ func StripModelSections(current []byte) (rest []byte, err error) {
 	var kept []*yaml.Node
 	for i := 0; i+1 < len(root.Content); i += 2 {
 		k := root.Content[i]
-		if k.Value == "project" || k.Value == "meta" || k.Value == "gen" {
+		if k.Value == "project" || k.Value == "meta" || k.Value == "gen" || k.Value == "layout" || k.Value == "sources" {
 			continue
 		}
 		kept = append(kept, k, root.Content[i+1])
@@ -467,7 +467,8 @@ func StripModelSections(current []byte) (rest []byte, err error) {
 	return encode(doc)
 }
 
-// GenSection is domainforge.yaml's gen: section alone, as a file of its
+// GenSection is domainforge.yaml's model settings other than project:
+// and meta: (gen:, layout:, sources:) alone, as a file of its
 // own (nil when there is none): what project duplicate seeds the copy's
 // domainforge.yaml with (SeedProjectFile).
 func GenSection(current []byte) ([]byte, error) {
@@ -476,11 +477,16 @@ func GenSection(current []byte) ([]byte, error) {
 		return nil, err
 	}
 	root := doc.Content[0]
-	i := keyIndex(root, "gen")
-	if i < 0 {
+	var keep []*yaml.Node
+	for _, k := range []string{"gen", "layout", "sources"} {
+		if i := keyIndex(root, k); i >= 0 {
+			keep = append(keep, root.Content[i], root.Content[i+1])
+		}
+	}
+	if keep == nil {
 		return nil, nil
 	}
-	root.Content = []*yaml.Node{root.Content[i], root.Content[i+1]}
+	root.Content = keep
 	return encode(doc)
 }
 

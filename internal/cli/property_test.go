@@ -243,15 +243,24 @@ var fixtures = map[string][]fixture{
 	"req.link":            {{in: map[string]any{"id": "REQ-002", "object": "Ordering.Customer"}}},
 	"req.unlink":          {{in: map[string]any{"id": "REQ-001", "object": "Ordering.Order"}}},
 	"req.rm":              {{in: map[string]any{"id": "REQ-002", "yes": true}}},
-	"schema.map":          {{in: map[string]any{"target": "Ordering.OrderPlaced", "term": "schema:Order"}, schema: allTerms}},
-	"schema.unmap":        {{in: map[string]any{"target": "Ordering.Order.status", "custom": true}}},
-	"schema.suggest":      {{in: map[string]any{"object": "Ordering.Order"}, schema: searcher, fails: true}},
-	"machine.add":         {{in: map[string]any{"machine": "Payments.Payment#method", "field": "method"}}},
-	"machine.list":        {{}},
-	"machine.show":        {{in: map[string]any{"machine": "Ordering.Order#lifecycle"}}},
-	"machine.edit":        {{in: map[string]any{"machine": "Ordering.Order#lifecycle", "description": "Checkout to delivery."}}},
-	"machine.state.add":   {{in: map[string]any{"machine": "Ordering.Order#lifecycle", "name": "Returned", "terminal": true}}},
-	"machine.state.edit":  {{in: map[string]any{"state": "Ordering.Order#lifecycle/Placed", "description": "Placed, not paid."}}},
+	"source.add":          {{in: map[string]any{"ref": "Ordering.Order", "source": []any{`{ref: "RFC 9457 §3", url: "https://example.org/rfc9457"}`}}}},
+	"source.set":          {{in: map[string]any{"ref": "REQ-001", "source": []any{`{path: app/order.ts, line: 3}`}}}},
+	"source.clear": {{prep: func(t *testing.T, dir string) {
+		f := filepath.Join(dir, "contexts", "ordering", "objects", "order.yaml")
+		data, err := os.ReadFile(f)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(f, append(data, "sources:\n  - ref: RFC 9457\n"...), 0o600))
+	}, in: map[string]any{"ref": "Ordering.Order"}}},
+	"source.list":        {{in: map[string]any{"ref": "RFC"}}},
+	"schema.map":         {{in: map[string]any{"target": "Ordering.OrderPlaced", "term": "schema:Order"}, schema: allTerms}},
+	"schema.unmap":       {{in: map[string]any{"target": "Ordering.Order.status", "custom": true}}},
+	"schema.suggest":     {{in: map[string]any{"object": "Ordering.Order"}, schema: searcher, fails: true}},
+	"machine.add":        {{in: map[string]any{"machine": "Payments.Payment#method", "field": "method"}}},
+	"machine.list":       {{}},
+	"machine.show":       {{in: map[string]any{"machine": "Ordering.Order#lifecycle"}}},
+	"machine.edit":       {{in: map[string]any{"machine": "Ordering.Order#lifecycle", "description": "Checkout to delivery."}}},
+	"machine.state.add":  {{in: map[string]any{"machine": "Ordering.Order#lifecycle", "name": "Returned", "terminal": true}}},
+	"machine.state.edit": {{in: map[string]any{"state": "Ordering.Order#lifecycle/Placed", "description": "Placed, not paid."}}},
 	"machine.transition.add": {{in: map[string]any{"machine": "Ordering.Order#lifecycle", "from": "Shipped", "to": "Refunded",
 		"event": "OrderRefunded", "command": "refund"}}, {in: map[string]any{"machine": "Ordering.Order#lifecycle", "from": "Shipped", "to": "Refunded",
 		"event": "OrderRefunded", "effect": []any{"total={'amount': 0.0, 'currency': total.currency}"}}}},

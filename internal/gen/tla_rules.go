@@ -821,6 +821,7 @@ func (rm *rulesModule) rules() {
 		if strings.TrimSpace(op.r.Message) != "" {
 			about += ": " + tlaComment(op.r.Message)
 		}
+		m.cite(rsrc, op.r.Sources)
 		m.line(rsrc, about)
 		m.line(rsrc, op.name+"("+strings.Join(append([]string{rm.param}, op.unknowns...), ", ")+") ==")
 		m.line(rsrc, "  "+op.text)

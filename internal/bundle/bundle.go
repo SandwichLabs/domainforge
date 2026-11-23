@@ -61,7 +61,7 @@ func IsTemp(name string) bool { return temp.MatchString(path.Base(name)) }
 
 // InLayout reports whether a project-relative slash path is one of a
 // DomainForge project's files: domainforge.yaml, the glossary, the
-// requirements, anything under contexts/ or gen/, never a temporary file.
+// requirements (and their shards), anything under contexts/ or gen/, never a temporary file.
 // Export and import share it, so they cannot drift.
 func InLayout(name string) bool {
 	if name == "" || IsTemp(name) {
@@ -69,6 +69,9 @@ func InLayout(name string) bool {
 	}
 	switch name {
 	case model.ProjectFile, model.GlossaryFile, model.RequirementsFile:
+		return true
+	}
+	if model.IsModelPath(name) { // a shard: glossary/<name>.yaml, requirements/<name>.yaml
 		return true
 	}
 	return strings.HasPrefix(name, model.ContextsDir+"/") || strings.HasPrefix(name, genDir+"/")

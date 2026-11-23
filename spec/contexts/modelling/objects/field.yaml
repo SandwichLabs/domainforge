@@ -53,6 +53,10 @@ rules:
     expression: '!(custom && schema != '''')'
     message: A field is mapped or custom, not both.
     requirements: [REQ-004]
+    sources:
+      - ref: project-format.md, Mappings
+        path: docs/project-format.md
+        symbol: Mappings
     tests:
       - name: custom
         expect: pass

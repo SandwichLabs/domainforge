@@ -56,6 +56,7 @@ func genOpenAPI(g *generator, cfg *Config) []*File {
 			if r.c.Description != "" {
 				t.set("description", str(r.c.Description))
 			}
+			setCitations(t, "x-domainforge-sources", r.c.Sources, o.opt.sourceKeys, g.src.context(r.c))
 			tags.add(t)
 		}
 		o.paths(paths, r)
@@ -569,6 +570,7 @@ func (o *openapi) transitionsExtension(r *root, ts []machineTransition) *Node {
 			}
 			n.set("effects", eff)
 		}
+		setCitations(n, "sources", mt.t.Sources, o.opt.sourceKeys, o.g.src.transition(r.c, r.o, mt.m, mt.t))
 		out.add(n)
 	}
 	return out

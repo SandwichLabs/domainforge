@@ -30,6 +30,7 @@ const (
 	CodeTLAOptional       = "gen.tla_optional_field"  // a read of (or has() on) a field that is not required is an unknown boolean
 	CodeTLAEmptyDomain    = "gen.tla_empty_domain"    // a field's or machine's set is empty within the bounds: TLC would explore nothing
 	CodeTLATooLarge       = "gen.tla_too_large"       // a module over the size cap is not written
+	CodeTLASourcesDropped = "gen.tla_sources_dropped" // a module over the size cap with its source comments is written without them
 	CodeTLAOutOfRange     = "gen.tla_out_of_range"    // error: a value past TLC's integers (±2^31-1): the module is not written
 	CodeTLAStateCollision = "gen.tla_state_collision" // error: a machine whose states share a status value, or whose status field is not text: its modules are not written
 	CodeTLALiterals       = "gen.tla_literals"        // numeric literals past the cap are not added to Ints
@@ -203,6 +204,11 @@ type tlaModule struct {
 	// holds are body lines that comment a check that should hold: marked
 	// optimistic when exploration stops at the bounds.
 	holds map[int]bool
+	// citeAt marks the body lines that are source comments, and subject
+	// the module's own element's sources (its header): dropped first when
+	// the module would pass the size cap.
+	citeAt  map[int]bool
+	subject []model.Source
 	// header are lines the module's header adds after the bounds (a
 	// flow's runs).
 	header []string
@@ -419,6 +425,18 @@ func scaledText(n int64, scale int) string {
 }
 
 func (m *tlaModule) line(src *Source, text string) { m.body = append(m.body, tlaLine{src, text}) }
+
+// cite writes an element's sources as comment lines (docs/generation.md,
+// Sources), marked so a module over the cap can drop them.
+func (m *tlaModule) cite(src *Source, srcs []model.Source) {
+	for _, l := range tlaSourceLines(srcs) {
+		if m.citeAt == nil {
+			m.citeAt = map[int]bool{}
+		}
+		m.citeAt[len(m.body)] = true
+		m.line(src, l)
+	}
+}
 
 // objectOf is the model object of a CEL struct type, or nil.
 func (m *tlaModule) objectOf(ty *types.Type) *model.Object {
@@ -830,6 +848,9 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 		e.line(src, "", "\\* "+l)
 	}
 	e.line(src, "", "---- MODULE "+name+" ----")
+	for _, l := range tlaSourceLines(m.subject) {
+		e.line(src, citePtr, l)
+	}
 	e.line(src, "", "\\* @df "+tlaComment(src.Label))
 	e.line(src, "", "EXTENDS Integers, Sequences, FiniteSets, TLC")
 	e.line(src, "", "")
@@ -910,7 +931,7 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 		if (m.holds[i] || m.witnesses[i]) && m.bounded {
 			text += " (trustworthy only if InBounds holds)"
 		}
-		e.line(l.src, "", text)
+		e.line(l.src, citeOf(m.citeAt[i]), text)
 	}
 	e.line(src, "", "")
 	e.line(src, "", "====")
@@ -1145,6 +1166,7 @@ func genTLA(g *generator, cfg *Config) []*File {
 		if g.tlaCap > 0 {
 			limit = g.tlaCap
 		}
+		tm.mod = g.fitCites(src, tm.mod, limit)
 		if n := len(tm.mod.data); n > limit {
 			msg := fmt.Sprintf("the tla module of %s would be %d bytes, over the %d MiB cap, so it is not written", tlaComment(src.Label), n, tlaMaxModule>>20)
 			g.find(CodeTLATooLarge, contract.SeverityWarning, src, msg)
@@ -1409,6 +1431,7 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 	for _, a := range acts {
 		tsrc := g.src.transition(c, o, mc, a.t)
 		m.line(tsrc, "")
+		m.cite(tsrc, a.t.Sources)
 		m.line(tsrc, "\\* @df "+tlaComment(tsrc.Label))
 		m.line(tsrc, a.name+" ==")
 		if a.upd != "" {
@@ -1453,6 +1476,7 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 			wit = append([]tlaLine{{msrc, "CONSTRAINT InBounds"}}, wit...)
 		}
 	}
+	m.subject = mc.Sources
 	mod := m.render(name, msrc)
 	if why := m.rangeProblem(msrc); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
@@ -1617,9 +1641,60 @@ func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, nam
 	rm.plan()
 	rm.head()
 	rm.rules()
+	m.subject = o.Sources
 	mod := m.render(name, osrc)
 	if why := m.rangeProblem(osrc); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
 	}
 	return tlaMod{mod: mod, checks: []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit: rm.wit, notes: m.notes(), trust: m.trust(), derived: rm.derived}
+}
+
+// citePtr marks a rendered source comment line (its pointer, cleared by
+// plainCites before a module is written), so withoutCites can drop them.
+const citePtr = "\x00cite"
+
+func citeOf(cite bool) string {
+	if cite {
+		return citePtr
+	}
+	return ""
+}
+
+// fitCites is a module as written: without its source comment lines when
+// only they take it past the cap (gen.tla_sources_dropped), and with their
+// marks cleared.
+func (g *generator) fitCites(src *Source, mod rendered, limit int) rendered {
+	if n := len(mod.data); n > limit {
+		if stripped := withoutCites(mod); len(stripped.data) < n && len(stripped.data) <= limit {
+			g.find(CodeTLASourcesDropped, contract.SeverityWarning, src, fmt.Sprintf(
+				"the tla module of %s would be %d bytes with its source comments, over the %d MiB cap, so it is written without them", tlaComment(src.Label), n, tlaMaxModule>>20))
+			mod = stripped
+		}
+	}
+	return plainCites(mod)
+}
+
+// withoutCites is a rendered module without its source comment lines.
+func withoutCites(r rendered) rendered {
+	e := newEmitter()
+	lines := strings.SplitAfter(string(r.data), "\n")
+	for i, src := range r.lines {
+		if r.pointers[i] == citePtr {
+			continue
+		}
+		e.line(src, r.pointers[i], strings.TrimSuffix(lines[i], "\n"))
+	}
+	out := e.done()
+	out.at = r.at
+	return out
+}
+
+// plainCites clears the marks of source comment lines.
+func plainCites(r rendered) rendered {
+	for i, p := range r.pointers {
+		if p == citePtr {
+			r.pointers[i] = ""
+		}
+	}
+	return r
 }

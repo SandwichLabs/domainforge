@@ -42,10 +42,18 @@ func render(p *Project, fsys fs.FS) ([]rendered, error) {
 		files = append(files, rendered{path: file, from: from, data: data, verify: verify})
 		return nil
 	}
-	if err := add(GlossaryFile, "", renderGlossary(p), verifyGlossary(p)); err != nil {
+	if p.GlossaryInDir() {
+		if err := renderTermShards(p, add); err != nil {
+			return nil, err
+		}
+	} else if err := add(GlossaryFile, "", renderGlossary(p), verifyGlossary(p)); err != nil {
 		return nil, err
 	}
-	if err := add(RequirementsFile, "", renderRequirements(p), verifyRequirements(p)); err != nil {
+	if p.RequirementsInDir() {
+		if err := renderRequirementShards(p, add); err != nil {
+			return nil, err
+		}
+	} else if err := add(RequirementsFile, "", renderRequirements(p), verifyRequirements(p)); err != nil {
 		return nil, err
 	}
 	for _, c := range p.Contexts {
@@ -175,34 +183,46 @@ func verifyContext(c *Context) func([]byte) string {
 	}
 }
 
-func verifyGlossary(p *Project) func([]byte) string {
+func verifyGlossary(p *Project) func([]byte) string { return verifyTerms(p.Glossary, "") }
+
+// verifyTerms checks one glossary file or shard (shard: its name, set on
+// what reads back before comparing).
+func verifyTerms(terms []*Term, shard string) func([]byte) string {
 	return func(data []byte) string {
 		root, d, failed := readBack(data)
 		got := decodeGlossary(d, root)
 		if msg := failed(); msg != "" {
 			return msg
 		}
-		if !sameJSON(got, p.Glossary) && (len(got) > 0 || len(p.Glossary) > 0) {
+		for _, t := range got {
+			t.Shard = shard
+		}
+		if !sameJSON(got, terms) && (len(got) > 0 || len(terms) > 0) {
 			return "the glossary reads back differently"
 		}
-		for i, t := range p.Glossary {
+		for i, t := range terms {
 			t.Pos.Line = got[i].Pos.Line
 		}
 		return ""
 	}
 }
 
-func verifyRequirements(p *Project) func([]byte) string {
+func verifyRequirements(p *Project) func([]byte) string { return verifyReqs(p.Requirements, "") }
+
+func verifyReqs(reqs []*Requirement, shard string) func([]byte) string {
 	return func(data []byte) string {
 		root, d, failed := readBack(data)
 		got := decodeRequirements(d, root)
 		if msg := failed(); msg != "" {
 			return msg
 		}
-		if !sameJSON(got, p.Requirements) && (len(got) > 0 || len(p.Requirements) > 0) {
+		for _, q := range got {
+			q.Shard = shard
+		}
+		if !sameJSON(got, reqs) && (len(got) > 0 || len(reqs) > 0) {
 			return "the requirements read back differently"
 		}
-		for i, q := range p.Requirements {
+		for i, q := range reqs {
 			q.Pos.Line = got[i].Pos.Line
 		}
 		return ""
@@ -237,19 +257,23 @@ func verifyProject(p *Project) func([]byte) string {
 	}
 }
 
-func renderGlossary(p *Project) *yaml.Node {
+func renderGlossary(p *Project) *yaml.Node { return renderTerms(p, p.Glossary, GlossaryFile) }
+
+// renderTerms renders a glossary file or one shard of it.
+func renderTerms(p *Project, list []*Term, file string) *yaml.Node {
 	root := mapNode()
-	terms := seqNode(len(p.Glossary) == 0)
+	terms := seqNode(len(list) == 0)
 	uris := &orderedMap{}
-	for _, t := range p.Glossary {
+	for _, t := range list {
 		m := mapNode()
 		putStr(m, "name", t.Name)
 		putStr(m, "definition", t.Definition)
 		putStrs(m, "synonyms", t.Synonyms, true)
 		putStrs(m, "forbidden", t.Forbidden, true)
+		putSources(m, t.Sources)
 		terms.Content = append(terms.Content, m)
 		t.URI = TermURI(p, t)
-		t.Pos = Pos{File: GlossaryFile}
+		t.Pos = Pos{File: file}
 		uris.set(t.Name, t.URI)
 	}
 	put(root, "terms", terms)
@@ -261,18 +285,23 @@ func renderGlossary(p *Project) *yaml.Node {
 	return root
 }
 
-func renderRequirements(p *Project) *yaml.Node {
+func renderRequirements(p *Project) *yaml.Node { return renderReqs(p.Requirements, RequirementsFile) }
+
+// renderReqs renders a requirements file or one shard of it.
+func renderReqs(list []*Requirement, file string) *yaml.Node {
 	root := mapNode()
-	reqs := seqNode(len(p.Requirements) == 0)
-	for _, q := range p.Requirements {
+	reqs := seqNode(len(list) == 0)
+	for _, q := range list {
 		m := mapNode()
 		putStr(m, "id", q.ID)
+		putStr(m, "external_id", q.ExternalID)
 		putStr(m, "title", q.Title)
 		putStr(m, "status", q.Status)
 		putStr(m, "body", q.Body)
 		putStrs(m, "acceptance", q.Acceptance, false)
+		putSources(m, q.Sources)
 		reqs.Content = append(reqs.Content, m)
-		q.Pos = Pos{File: RequirementsFile}
+		q.Pos = Pos{File: file}
 	}
 	put(root, "requirements", reqs)
 	return root
@@ -282,6 +311,7 @@ func renderContext(p *Project, r *Resolution, c *Context) *yaml.Node {
 	root := mapNode()
 	putStr(root, "name", c.Name)
 	putStr(root, "description", c.Description)
+	putSources(root, c.Sources)
 	refs := &orderedMap{}
 	if len(c.Relations) > 0 {
 		rels := seqNode(false)
@@ -320,6 +350,7 @@ func renderObject(p *Project, r *Resolution, c *Context, o *Object) *yaml.Node {
 	putStr(root, "description", o.Description)
 	putStr(root, "schema", o.Schema)
 	putStrs(root, "requirements", o.Requirements, true)
+	putSources(root, o.Sources)
 	fieldURIs := &orderedMap{}
 	if len(o.Fields) > 0 {
 		fields := seqNode(false)
@@ -459,6 +490,7 @@ func renderField(f *Field) *yaml.Node {
 	putCount(m, "max_length", f.MaxLength)
 	putStr(m, "pattern", f.Pattern)
 	putStr(m, "format", f.Format)
+	putSources(m, f.Sources)
 	return m
 }
 
@@ -487,6 +519,7 @@ func renderMachine(m *Machine) *yaml.Node {
 	putStr(n, "name", m.Name)
 	putStr(n, "field", m.Field)
 	putStr(n, "description", m.Description)
+	putSources(n, m.Sources)
 	if len(m.States) > 0 {
 		states := seqNode(false)
 		for _, s := range m.States {
@@ -511,6 +544,7 @@ func renderMachine(m *Machine) *yaml.Node {
 			putStrMap(tn, "effects", t.Effects)
 			putStrs(tn, "actions", t.Actions, false)
 			putStr(tn, "description", t.Description)
+			putSources(tn, t.Sources)
 			trans.Content = append(trans.Content, tn)
 		}
 		put(n, "transitions", trans)
@@ -525,6 +559,7 @@ func renderRule(r *Rule) *yaml.Node {
 	putStr(n, "expression", r.Expression)
 	putStr(n, "message", r.Message)
 	putStrs(n, "requirements", r.Requirements, true)
+	putSources(n, r.Sources)
 	if len(r.Tests) > 0 {
 		tests := seqNode(false)
 		for _, t := range r.Tests {
@@ -547,6 +582,7 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 	putStr(root, "name", f.Name)
 	putStr(root, "description", f.Description)
 	putStrs(root, "requirements", f.Requirements, true)
+	putSources(root, f.Sources)
 	if len(f.Instances) > 0 {
 		ins := seqNode(false)
 		for _, in := range f.Instances {
@@ -574,6 +610,7 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 			putStrs(sn, "instances", s.Instances, true)
 			putStr(sn, "event", s.Event)
 			putStr(sn, "policy", s.Policy)
+			putSources(sn, s.Sources)
 			if len(s.Failures) > 0 {
 				fails := seqNode(false)
 				for _, fl := range s.Failures {

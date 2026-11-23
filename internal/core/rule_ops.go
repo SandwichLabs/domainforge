@@ -844,7 +844,7 @@ func ruleLink(ctx context.Context, d Deps, in RuleLinkIn, link bool) (Result[Edi
 			// A link is removed as it is written, without resolving it: it
 			// may name a requirement that is gone (a dangling link).
 			el.rule.Requirements = slices.DeleteFunc(el.rule.Requirements, written)
-			req = ElementRef{Kind: KindRequirement, Label: "requirement " + raw, Paths: []string{model.RequirementsFile}}
+			req = ElementRef{Kind: KindRequirement, Label: "requirement " + raw, Paths: []string{model.RequirementsWhere(p)}}
 			for _, q := range p.Requirements {
 				if q.ID == raw {
 					req = reqEl(q).ref(p)

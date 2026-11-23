@@ -123,3 +123,10 @@ func (s *sources) step(c *model.Context, f *model.Flow, st *model.Step) *Source 
 			File: fl, Line: l, Parent: s.flow(c, f)}
 	})
 }
+
+func (s *sources) requirement(q *model.Requirement) *Source {
+	return s.memo(q, func() *Source {
+		f, l := posOr(q.Pos, model.RequirementFile(s.p, q))
+		return &Source{Kind: "requirement", Label: "requirement " + q.ID, URI: model.RequirementURI(s.p, q), File: f, Line: l, Parent: s.project}
+	})
+}

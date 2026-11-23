@@ -149,6 +149,8 @@ func TestParity_ProjectOperations(t *testing.T) {
 	const refund = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
 	const lifecycle = "contexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        machines:\n          - name: lifecycle\n            transitions:\n"
 	const newEvent = lifecycle + "              - {from: Paid, to: Refunded, event: RefundIssued}\n"
+	const withSources = "requirements:\n  - {id: REQ-001, external_id: MCC-13-72, sources: [{ref: \"MCC § 13-72\", url: \"https://example.org/m\"}]}\ncontexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        sources: [{path: app/order.ts, line: 4}]\n"
+	const badSource = "glossary:\n  - {name: Order, sources: [{url: \"javascript:alert(1)\"}]}\n"
 	const badEvent = newEvent + "              - {from: Paid, to: Cancelled, event: Customer}\n              - {from: Paid, to: Cancelled, event: \"x y\"}\n"
 	empty := func(t *testing.T) string { return t.TempDir() }
 	missing := func(t *testing.T) string { return filepath.Join(t.TempDir(), "new", "project") }
@@ -235,6 +237,10 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"apply unknown bare event", copyExample, nil, []string{"apply", "-f", "-"}, newEvent,
 			"model_apply", map[string]any{"document": newEvent}},
 		{"apply no document", copyExample, nil, []string{"apply"}, "", "model_apply", map[string]any{"document": ""}},
+		{"apply sources", copyExample, nil, []string{"apply", "-f", "-"}, withSources,
+			"model_apply", map[string]any{"document": withSources}},
+		{"apply bad source", copyExample, nil, []string{"apply", "-f", "-"}, badSource,
+			"model_apply", map[string]any{"document": badSource}},
 		{"apply parse error", copyExample, nil, []string{"apply", "-f", "-"}, "contexts: {}\n",
 			"model_apply", map[string]any{"document": "contexts: {}\n"}},
 		{"fmt", copyExample, nil, []string{"fmt", "--dry-run"}, "", "model_fmt", map[string]any{"dry_run": true}},
