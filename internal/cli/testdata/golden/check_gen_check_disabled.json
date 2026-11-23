@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "tla.disabled",
+      "severity": "error",
+      "message": "the tla target is not enabled, so there is no TLA+ to check",
+      "hint": "domainforge gen enable tla"
+    }
+  ],
+  "next": []
+}

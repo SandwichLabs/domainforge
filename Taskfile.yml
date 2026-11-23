@@ -186,7 +186,7 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   tla:check:both:
-    desc: "tla:check through TLC and the Go checker (tools/tlacheck, or TLA_GO_CHECKER) on every run: any difference in verdict, whole state space's count or violated invariant's depth fails (issue #50; needs java; TLA_SCOPE=G for the generated modules only, as CI runs it)"
+    desc: "tla:check through TLC and the Go checker (tools/tlacheck, or TLA_GO_CHECKER) on every run: any difference in verdict, whole state space's count or violated invariant's depth fails (issue #50; needs java; TLA_SCOPE=G|H for one scope; CI runs both scopes)"
     deps: [build]
     env:
       TLA_CHECKER: both
@@ -194,11 +194,10 @@ tasks:
       - scripts/tla-check.sh dist/domainforge
 
   tla:check:go:
-    desc: "tla:check through the Go checker alone on the generated modules (TLA_SCOPE=G), against scripts/tla-expect.txt; no Java"
+    desc: "tla:check through the Go checker alone, on every core, against scripts/tla-expect.txt (a violated invariant's states= not compared); no Java (TLA_SCOPE=G|H for one scope)"
     deps: [build]
     env:
       TLA_CHECKER: go
-      TLA_SCOPE: G
     cmds:
       - scripts/tla-check.sh dist/domainforge
 

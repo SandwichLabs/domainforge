@@ -252,13 +252,13 @@ jobs:
   # the target generates for the checkout example and a hostile fixture,
   # each run's violations compared with scripts/tla-expect.txt. The
   # tla2tools.jar is the TLA+ v1.8.0 release asset, pinned by SHA-256 in
-  # scripts/tla-check.sh. The generated modules (scope G) also go through
-  # the Go checker (tools/tlacheck, issue #50): any disagreement with TLC
-  # fails. docs/specs (scope H) is TLC's alone until phase 2.
+  # scripts/tla-check.sh. Every run, the generated modules (G) and
+  # docs/specs (H), also goes through the Go checker (tools/tlacheck,
+  # issue #50) on every core: any disagreement with TLC fails.
   tla:
     name: tla
     runs-on: ubuntu-24.04
-    timeout-minutes: 30 # about 6 min on 32 cores: the generated modules, spec/ and docs/specs (V1; the specs use every core)
+    timeout-minutes: 75 # both checkers: about 9 min on 32 cores (TLC's docs/specs about 17 min on 4); the Go checker uses every core on every run
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
@@ -277,8 +277,8 @@ jobs:
       - name: TLC and the Go checker on the generated TLA+ (G)
         run: TLA_SCOPE=G task tla:check:both
 
-      - name: TLC on the hand-written specifications (H)
-        run: TLA_SCOPE=H task tla:check
+      - name: TLC and the Go checker on the hand-written specifications (H)
+        run: TLA_SCOPE=H task tla:check:both
 
   wasm:
     name: wasm

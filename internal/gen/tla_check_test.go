@@ -139,8 +139,9 @@ func oneCheck(cfg, kind, name string) string {
 // holds, a .cfg with no check, a violated property) and every violated
 // invariant's depth. A violated invariant's states= is how far TLC's BFS
 // got, which depends on its successor order: recorded there, not compared
-// (issue #50, exit criterion 1). tla-check.sh with TLA_CHECKER=both runs
-// the same against TLC itself.
+// (issue #50, exit criterion 1). Each check also runs on several workers,
+// with the same result. tla-check.sh with TLA_CHECKER=both runs the same
+// against TLC itself.
 func TestTLA_GoCheckerAgreesWithTLC(t *testing.T) {
 	expect := readExpect(t)
 	type job struct {
@@ -191,6 +192,13 @@ func TestTLA_GoCheckerAgreesWithTLC(t *testing.T) {
 			require.NoError(t, err)
 			res, err := tlacheck.Check(sp, cfg, tlacheck.Options{})
 			require.NoError(t, err)
+			// On several workers the result is the same, partial count
+			// and trace included (each BFS level merged in one order).
+			par, err := tlacheck.Check(sp, cfg, tlacheck.Options{Workers: 3})
+			require.NoError(t, err)
+			one, many := *res, *par
+			one.Workers, many.Workers, one.Memory, many.Memory = 0, 0, 0, 0
+			assert.Equal(t, one, many, "the same on 3 workers")
 			got := expectLine{verdict: string(res.Verdict), states: fmt.Sprint(res.Distinct)}
 			if j.kind == "" {
 				got.verdict = "finishes"

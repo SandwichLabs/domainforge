@@ -19,13 +19,19 @@
 //   - Targets (enable, disable) and the Settings tab (gen set, gen unset)
 //     are ordinary writes: one op each, through the gate, undoable.
 //   - No git in the browser: no history, no commit (the panel says so).
+//   - C is gen check --report (the built-in model checker on the tla
+//     target's modules, under the bridge's browser caps): a read like the
+//     dry run (never busy; the latest wins; a write cancels it and says
+//     so); the Check tab lists every check and the trace of the one under
+//     the cursor. A change of the snapshot marks the result stale: C runs
+//     it again (a check is never started on its own).
 import { h, put, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { confirm, openForm, problemText } from "./forms.js";
 import { b64bytes } from "./undo.js";
 import { WIN, cmd, cliOf, plural, windowStart, done as doneText, envOf, cancelled } from "./session.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
 
-const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings"];
+const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings", "Check"];
 // SIDE_MIN is the workspace width side by side needs (the TUI's 140
 // columns); narrower, the diff is unified and says why.
 const SIDE_MIN = 1100;
@@ -81,6 +87,11 @@ export function createGenerate(ctx, P) {
     setKey: "enabled", // the Settings tab's row, by key
     setTarget: "", // the target the Settings tab shows
     want: null, // {path, line}: Domain's Trace asked for this line
+    check: null, // {gen, data, problems, error}: the gen check shown
+    checking: null, // {id, gen}: the gen check in flight
+    checks: 0, // gen checks started (the tests)
+    stopped: "", // what stopped the last check before it landed ("" when none did)
+    cRow: 0, // the Check tab's cursor: a check's index in checkRows()
     toast: "",
   };
 
@@ -163,6 +174,62 @@ export function createGenerate(ctx, P) {
     });
   }
 
+  // runCheck runs gen check --report: the latest wins (one in flight is
+  // cancelled), and only its reply installs. A read, so a read-only tab
+  // checks too.
+  function runCheck() {
+    if (!page.project) return toast("No project");
+    bridge.preempt = null; // this run replaces it: cancelled just below
+    if (G.checking) bridge.send("cancel", { target: G.checking.id });
+    const gen = P.S.gen;
+    const { id, done } = bridge.start("run", { argv: ["--json", "gen", "check", "--report"], files: {} });
+    G.checking = { id, gen };
+    G.stopped = "";
+    // Any later read or write the page sends stops it (a read: the latest
+    // wins), and the Check tab says by what.
+    bridge.preempt = {
+      id,
+      stop(argv) {
+        if (!G.checking || G.checking.id !== id) return;
+        bridge.send("cancel", { target: id });
+        G.checking = null;
+        G.stopped = "The check was stopped by " + oneLine(argv.filter((a) => a !== "--json").join(" "), 120) + ": C checks again.";
+        render();
+      },
+    };
+    G.checks++;
+    G.tab = TABS.indexOf("Check");
+    G.focus = "main";
+    page.busy++;
+    render();
+    done.then((res) => {
+      if (!G.checking || G.checking.id !== id) return; // a newer check replaced it
+      G.checking = null;
+      const e = envOf(res);
+      if (cancelled(e)) return;
+      G.check = {
+        gen,
+        data: e && e.ok ? e.data : null,
+        problems: (e && e.problems) || [],
+        error: e && e.ok ? null : (e && e.problems && e.problems.length ? e.problems : [{ severity: "error", message: res.error || (res.stderr || "").trim() || "the check failed" }]),
+      };
+      G.cRow = 0;
+    }).finally(() => {
+      if (bridge.preempt && bridge.preempt.id === id) bridge.preempt = null;
+      page.busy--;
+      render();
+    });
+    return null;
+  }
+
+  // checkRows are the check's runs, module by module.
+  function checkRows() {
+    const out = [];
+    const d = G.check && G.check.data;
+    for (const m of (d && d.modules) || []) for (const c of m.checks || []) out.push({ module: m.module, c });
+    return out;
+  }
+
   // loadInfo reads gen targets and gen settings for the snapshot (both
   // read-only, so a read-only tab has them too).
   function loadInfo() {
@@ -240,7 +307,18 @@ export function createGenerate(ctx, P) {
       bridge.send("cancel", { target: G.traceRead.id });
       G.traceRead = null;
     }
+    if (G.checking) {
+      if (bridge.preempt && bridge.preempt.id === G.checking.id) bridge.preempt = null;
+      bridge.send("cancel", { target: G.checking.id });
+      G.checking = null;
+      G.stopped = "The check was stopped by a write: C checks again.";
+      toast("The check was cancelled by a write: C checks again");
+    }
   }
+
+  // checkError is a failed check's problems with their hints (gen enable
+  // tla, when the target is off).
+  const checkError = (ps) => ps.map((p) => String(p.message || "") + (p.hint ? " — " + p.hint : "")).join("; ");
 
   // ---- the run's files ------------------------------------------------------
 
@@ -701,6 +779,7 @@ export function createGenerate(ctx, P) {
     const name = TABS[G.tab];
     if (name === "Lint") return lintTab();
     if (name === "Settings") return settingsTab();
+    if (name === "Check") return checkTab();
     if (!page.writable && page.project) return [h("p", { class: "muted" }, "Read-only tab: no dry run, so no files to show.")];
     if (!f) return [h("p", { class: "muted" }, G.run ? "Pick a file in [2] Outputs." : "The dry run is on its way.")];
     if (name === "Preview") return previewTab(f);
@@ -884,6 +963,70 @@ export function createGenerate(ctx, P) {
       h("p", { class: "muted small" }, "enter edits · space flips a yes/no or enabled · x unsets (back to the default) · each is one write you can undo (u)")];
   }
 
+  // checkTab is gen check's result: the totals, a row per check (module,
+  // check, what it should be, what it is, states, depth, trust) and the
+  // trace of the check under the cursor, step by step with what each
+  // step changed.
+  function checkTab() {
+    if (G.checking) return [h("p", { class: "muted" }, "Checking… (domainforge gen check: one worker, 128 MiB, a million states, a minute in the browser)")];
+    const note = G.stopped ? h("p", { class: "error-text", id: "g-check-stopped" }, G.stopped) : null;
+    if (!G.check) return [note, h("p", { class: "muted" }, "C model-checks the tla target's modules with the built-in checker (domainforge gen check): every check of every module, and the trace of each violation.")];
+    if (note) return [note, ...checkResult()];
+    return checkResult();
+  }
+
+  function checkResult() {
+    if (!G.check) return [h("p", { class: "muted" }, "C model-checks the tla target's modules with the built-in checker (domainforge gen check): every check of every module, and the trace of each violation.")];
+    if (G.check.error) return [h("p", { class: "error-text" }, oneLine(checkError(G.check.error), 600))];
+    const d = G.check.data;
+    const t = d.totals || {};
+    const rows = checkRows();
+    G.cRow = Math.min(Math.max(G.cRow, 0), Math.max(rows.length - 1, 0));
+    const head = [h("p", {}, h("strong", {}, d.passed ? "✓ Passed" : "✖ Failed"),
+      h("span", { class: "muted" }, " · " + t.checks + " checks in " + (d.modules || []).length + " modules: " + t.holds + " hold, " + t.reached + " witnesses reached, " +
+        t.violated + " violated, " + t.unreached + " unreached, " + t.errors + " not finished"))];
+    if (G.check.gen !== P.S.gen) head.push(h("p", { class: "error-text" }, "The model changed since this check: C checks it again."));
+    if (d.stale) head.push(h("p", { class: "muted small" }, "gen/tla is not what the model generates now: what it generates was checked."));
+    const ul = h("ul", { id: "g-checks", class: "list", role: "listbox", tabindex: "0", "aria-label": "Checks" });
+    const start = windowStart(G.cRow, 0, rows.length);
+    rows.slice(start, start + WIN).forEach((r, k) => {
+      const i = start + k;
+      const c = r.c;
+      const bad = !c.passed;
+      const li = h("li", { role: "option", id: "gc-" + i, class: "row" + (i === G.cRow ? " on" : "") + (bad ? " error" : ""), "aria-selected": i === G.cRow ? "true" : "false", "data-index": i },
+        h("span", { class: "sev", "aria-label": bad ? "failed" : "passed" }, bad ? "✖" : "✓"), " ",
+        cell(r.module, "dim", 80), " ", cell(c.name, "strong", 80), " ",
+        h("span", { class: "dim" }, "should " + (c.expect === "holds" ? "hold" : "be violated") + " · " + c.verdict + " · " + c.states + " states" + (c.depth ? " · depth " + c.depth : "") + " · " + c.trust));
+      li.onclick = () => { G.cRow = i; G.focus = "main"; render(); };
+      put(ul, li);
+    });
+    ul.setAttribute("aria-activedescendant", "gc-" + G.cRow);
+    return [...head, ul, ...checkTrace(rows[G.cRow])];
+  }
+
+  // checkTrace is the trace of a check: each step's action and the
+  // variables it changed (every one in the initial state).
+  function checkTrace(r) {
+    if (!r) return [];
+    const c = r.c;
+    if (c.verdict === "error" || c.verdict === "unchecked") return [h("p", { class: "error-text", id: "g-check-trace" }, oneLine(c.message || c.problem || "", 600))];
+    if (!c.trace || !c.trace.length) return [h("p", { class: "muted", id: "g-check-trace" }, c.name + " holds over " + c.states + " distinct states.")];
+    // Steps carry their number in the whole trace: a cut one (truncated)
+    // shows the gap.
+    const ol = h("ul", { id: "g-check-trace", class: "trace mono" });
+    c.trace.forEach((s, i) => {
+      const prev = i > 0 ? c.trace[i - 1].index : 0;
+      if (i > 0 && s.index > prev + 1) put(ol, h("li", { class: "dim small" }, "… " + (s.index - prev - 1) + " states left out …"));
+      const loop = c.kind === "property" && s.index - 1 === c.loop && !c.stutter;
+      put(ol, h("li", {}, h("span", { class: "dim" }, s.index + ". "), h("strong", {}, oneLine(s.action || "Init", 200)), s.line ? h("span", { class: "dim" }, " (line " + s.line + ")") : null,
+        loop ? h("span", { class: "dim" }, "  ← the cycle starts here") : null,
+        ...(s.changed || []).map((v) => h("div", { class: "small" }, oneLine(v.name, 80) + " = " + oneLine(v.value, 2000)))));
+    });
+    const tail = c.kind === "property" ? (c.stutter ? "then stutters forever" : "then back to state " + (c.loop + 1)) : "";
+    return [h("p", { class: "muted small" }, c.name + " is violated" + (c.depth ? " at depth " + c.depth : "") + " (" + c.trust + "):"), ol, tail ? h("p", { class: "muted small" }, tail) : null,
+      c.truncated ? h("p", { class: "muted small" }, "The trace is cut: only its first and last states, and long values end in …") : null];
+  }
+
   // ---- focus and keys -------------------------------------------------------
 
   function focusPanel(p, quiet = false) {
@@ -947,6 +1090,7 @@ export function createGenerate(ctx, P) {
       switch (TABS[G.tab]) {
         case "Lint": G.lintRow = clamp(G.lintRow + d, lintProblems().length); break;
         case "Trace": G.srcRow = Math.max(G.srcRow + d, 0); break;
+        case "Check": G.cRow = clamp(G.cRow + d, checkRows().length); break;
         case "Settings": {
           const { rows, i } = setCur();
           if (rows.length) G.setKey = rows[clamp(i + d, rows.length)].key;
@@ -1050,6 +1194,7 @@ export function createGenerate(ctx, P) {
         return { run: () => { if (G.focus === "main") focusPanel(G.last); } };
       case "x": return { run: () => { const f = file(); const t = G.focus !== "targets" && f && f.target ? f.target : (target() || {}).name; if (t) dryRun(t); } };
       case "X": return { run: () => dryRun("") };
+      case "C": return { run: runCheck };
       case "t": return { run: traceKey };
       case "J": return { run: () => nextHunk(true) };
       case "K": return { run: () => nextHunk(false) };
@@ -1098,7 +1243,7 @@ export function createGenerate(ctx, P) {
 
   const HELP = [
     ["1 2 3", "focus Targets, Outputs, the main pane"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "open the file; in Trace and Lint, go to the element"], ["esc h", "back to the panel"],
-    ["[ ]", "previous, next tab: Preview, Diff, Trace, Lint, Settings"], ["x", "dry run the focused target"], ["X", "dry run every enabled target"], ["w", "write the files the dry run shows"],
+    ["[ ]", "previous, next tab: Preview, Diff, Trace, Lint, Settings, Check"], ["C", "model-check the TLA+ (gen check): the Check tab"], ["x", "dry run the focused target"], ["X", "dry run every enabled target"], ["w", "write the files the dry run shows"],
     ["space", "Targets: enable or disable the target"], ["t", "trace the line under the cursor"], ["J K", "next, previous hunk"], ["s", "Diff: side by side or unified (side by side from " + SIDE_MIN + " px)"],
     ["Settings", "enter edits, space flips, x unsets"], ["u U", "undo, redo (targets and settings; generated files are not undone)"],
     ["c", "commit: not in the browser (no git)"], ["!", "problems (every workspace's, with this run's gen findings; enter on one opens Lint)"], [":", "command palette"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["?", "this help"],
@@ -1122,6 +1267,7 @@ export function createGenerate(ctx, P) {
       act({ id: "next", key: "J", title: () => "Next hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(true) }),
       act({ id: "prev", key: "K", title: () => "Previous hunk", cli: () => "", enabled: () => runOff() || (f ? "" : "No file"), run: () => nextHunk(false) }),
       act({ id: "side", key: "s", title: () => (G.side ? "Diff: unified" : "Diff: side by side"), cli: () => "", enabled: () => (wide() ? "" : "Side by side needs the workspace " + SIDE_MIN + " px wide"), run: toggleSide }),
+      act({ id: "check", key: "C", toolbar: true, title: () => "Check TLA+", cli: () => cliOf(cmd(["gen", "check"], [], [["--report"]])), enabled: () => (page.project ? "" : "No project"), run: runCheck }),
       act({ id: "commit", key: "c", toolbar: true, title: () => "Commit", cli: () => "git commit (not in the browser)", enabled: () => NO_GIT, run: () => toast("Commit is off: " + NO_GIT) }),
       ...undoActions(P),
       ...TABS.map((name, i) => act({ id: "tab-" + i, key: "", title: () => "Show " + name, run: () => { G.tab = i; focusPanel("main"); } })),
@@ -1163,7 +1309,9 @@ export function createGenerate(ctx, P) {
 
   function reset() {
     if (G.running) bridge.send("cancel", { target: G.running.id });
-    Object.assign(G, { run: null, running: null, again: false, only: "", info: null, infoRead: null, traceRead: null, traceAt: "", sel: "", tName: "", setTarget: "", setKey: "enabled", want: null, toast: "", row: 0, win: 0, oCur: 0, oWin: 0 });
+    if (G.checking) bridge.send("cancel", { target: G.checking.id });
+    if (bridge.preempt) bridge.preempt = null;
+    Object.assign(G, { check: null, checking: null, cRow: 0, stopped: "", run: null, running: null, again: false, only: "", info: null, infoRead: null, traceRead: null, traceAt: "", sel: "", tName: "", setTarget: "", setKey: "enabled", want: null, toast: "", row: 0, win: 0, oCur: 0, oWin: 0 });
     G.traces.clear();
     G.lines.clear();
     G.rows.clear();
@@ -1231,7 +1379,13 @@ export function createGenerate(ctx, P) {
         lint: lintProblems().map((p) => p.code),
         targets: targetRows().map((x) => ({ name: x.name, enabled: x.enabled, state: x.state })), target: t ? t.name : "",
         setTarget: (setTargetData() || {}).name || "", setKey: srows[si] ? srows[si].key : "", settings: srows.map((r) => ({ key: r.key, value: r.value, source: r.source })),
-        settled: !G.running && !G.infoRead && !G.traceRead && (!page.writable || current()) && !!G.info && G.info.gen === P.S.gen,
+        settled: !G.running && !G.infoRead && !G.traceRead && !G.checking && (!page.writable || current()) && !!G.info && G.info.gen === P.S.gen,
+        check: {
+          running: !!G.checking, checks: G.checks, stopped: G.stopped, gen: G.check ? G.check.gen : -1, passed: !!(G.check && G.check.data && G.check.data.passed),
+          error: G.check && G.check.error ? checkError(G.check.error) : "", totals: G.check && G.check.data ? G.check.data.totals : null,
+          rows: checkRows().map((r) => ({ module: r.module, name: r.c.name, expect: r.c.expect, verdict: r.c.verdict, states: r.c.states, depth: r.c.depth, trust: r.c.trust })),
+          row: G.cRow, trace: (checkRows()[G.cRow] ? checkRows()[G.cRow].c.trace || [] : []).map((x) => x.action),
+        },
         toast: G.toast, ignored: P.ignored, writing: P.S.writing, hold: P.S.hold, undo: stack.undo.length, redo: stack.redo.length,
       };
     },

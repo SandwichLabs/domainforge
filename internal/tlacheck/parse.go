@@ -3,6 +3,7 @@ package tlacheck
 import (
 	"fmt"
 	"slices"
+	"strings"
 )
 
 // The parser: TLA+'s precedence table (Specifying Systems, table 6) as a
@@ -488,7 +489,7 @@ func (p *parser) prefix() Expr {
 		return &NumLit{P: t.pos, V: t.num}
 	case tkStr:
 		p.i++
-		return &StrLit{P: t.pos, V: t.text}
+		return &StrLit{P: t.pos, V: t.text, val: Str(t.text)}
 	case tkIdent:
 		p.i++
 		id := &Ident{P: t.pos, Name: t.text}
@@ -817,6 +818,17 @@ func (p *parser) recordLit(t token) Expr {
 		p.i++
 	}
 	p.expectOp("]")
+	order := make([]int, len(r.Names))
+	for i := range order {
+		order[i] = i
+	}
+	slices.SortFunc(order, func(a, b int) int { return strings.Compare(r.Names[a], r.Names[b]) })
+	r.sorted = make([]string, len(r.Names))
+	r.slot = make([]int, len(r.Names))
+	for i, j := range order {
+		r.sorted[i] = r.Names[j]
+		r.slot[j] = i
+	}
 	return r
 }
 

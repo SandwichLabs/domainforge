@@ -182,6 +182,8 @@ func renderText(w io.Writer, data any) error {
 		})
 	case core.TraceOut:
 		return renderTrace(w, d)
+	case core.GenCheckOut:
+		return renderGenCheck(w, d)
 	case core.ValidateOut:
 		_, err := fmt.Fprintf(w, "OK: %d files checked, %d %s, %d info.\n",
 			d.Files, d.Warnings, plural(d.Warnings, "warning", "warnings"), d.Info)

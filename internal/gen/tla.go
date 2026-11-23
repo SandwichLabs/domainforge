@@ -835,6 +835,38 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	return e.done()
 }
 
+// info is what gen check needs of the module: its element, trust and
+// checks.
+func (tm tlaMod) info(name, base string, src *Source, witnesses bool) *TLAModule {
+	info := tm.trust
+	info.Module, info.Source, info.Notes = name, src, tm.notes
+	info.Checks = tlaChecks(tm.checks, base+".cfg", false)
+	if witnesses && len(tm.wit) > 0 {
+		info.Checks = append(info.Checks, tlaChecks(tm.wit, base+".witness.cfg", true)...)
+	}
+	return &info
+}
+
+// tlaChecks are the checks among a .cfg's lines.
+func tlaChecks(lines []tlaLine, cfg string, witness bool) []TLACheck {
+	var out []TLACheck
+	for _, l := range lines {
+		kind, name, _ := strings.Cut(l.text, " ")
+		switch kind {
+		case "INVARIANT":
+			out = append(out, TLACheck{Name: name, Kind: "invariant", Witness: witness, Config: cfg, Source: l.src})
+		case "PROPERTY":
+			out = append(out, TLACheck{Name: name, Kind: "property", Witness: witness, Config: cfg, Source: l.src})
+		}
+	}
+	return out
+}
+
+// trust is what the module's results can be trusted for, as data.
+func (m *tlaModule) trust() TLAModule {
+	return TLAModule{Unknowns: m.unknowns, Inexact: m.inexact, Bounded: m.bounded}
+}
+
 // notes are what the module's header (and its .cfgs') say of it beyond
 // the bounds: its unknowns, and the literals it left out of Ints.
 func (m *tlaModule) notes() []string {
@@ -988,6 +1020,7 @@ type tlaMod struct {
 	havoc       bool     // another machine's effects set fields of the record
 	skip        string   // why the module is not written (said as a finding)
 	skipCode    string   // its code (default gen.tla_state_collision)
+	trust       TLAModule
 }
 
 // genTLA writes a module per machine, per flow (with flows: true) and per
@@ -1006,6 +1039,7 @@ func genTLA(g *generator, cfg *Config) []*File {
 				code = CodeTLAStateCollision
 			}
 			g.find(code, contract.SeverityError, src, tm.skip)
+			g.tlaRefused = append(g.tlaRefused, TLARefusal{Module: name, Source: src, Code: code, Message: tm.skip})
 			return
 		}
 		limit := tlaMaxModule
@@ -1013,13 +1047,17 @@ func genTLA(g *generator, cfg *Config) []*File {
 			limit = g.tlaCap
 		}
 		if n := len(tm.mod.data); n > limit {
-			g.find(CodeTLATooLarge, contract.SeverityWarning, src, fmt.Sprintf(
-				"the tla module of %s would be %d bytes, over the %d MiB cap, so it is not written", tlaComment(src.Label), n, tlaMaxModule>>20))
+			msg := fmt.Sprintf("the tla module of %s would be %d bytes, over the %d MiB cap, so it is not written", tlaComment(src.Label), n, tlaMaxModule>>20)
+			g.find(CodeTLATooLarge, contract.SeverityWarning, src, msg)
+			g.tlaRefused = append(g.tlaRefused, TLARefusal{Module: name, Source: src, Code: CodeTLATooLarge, Message: msg})
 			return
 		}
-		out = append(out, g.file(base+".tla", TargetTLA, tm.mod), g.file(base+".cfg", TargetTLA, g.tlaCfg(b, src, tm.checks, tm.notes, tm.effects, tm.havoc)))
+		info := tm.info(name, base, src, b.witnesses)
+		withInfo := func(f *File) *File { f.TLA = info; return f }
+		out = append(out, withInfo(g.file(base+".tla", TargetTLA, tm.mod)),
+			withInfo(g.file(base+".cfg", TargetTLA, g.tlaCfg(b, src, tm.checks, tm.notes, tm.effects, tm.havoc))))
 		if b.witnesses && len(tm.wit) > 0 {
-			out = append(out, g.file(base+".witness.cfg", TargetTLA, g.tlaCfg(b, src, tm.wit, tm.notes, tm.effects, tm.havoc)))
+			out = append(out, withInfo(g.file(base+".witness.cfg", TargetTLA, g.tlaCfg(b, src, tm.wit, tm.notes, tm.effects, tm.havoc))))
 		}
 	}
 	for _, c := range g.p.Contexts {
@@ -1317,7 +1355,7 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 	if why := m.rangeProblem(msrc); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
 	}
-	return tlaMod{mod: mod, checks: checks, wit: wit, notes: m.notes(), effects: m.hasEffects, havoc: m.havoc}
+	return tlaMod{mod: mod, checks: checks, wit: wit, notes: m.notes(), effects: m.hasEffects, havoc: m.havoc, trust: m.trust()}
 }
 
 // nextActions writes Next: the machine's transitions, and with havoc
@@ -1526,5 +1564,5 @@ func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, nam
 	if why := m.rangeProblem(osrc); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
 	}
-	return tlaMod{mod: mod, checks: []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit: wit, notes: m.notes()}
+	return tlaMod{mod: mod, checks: []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit: wit, notes: m.notes(), trust: m.trust()}
 }

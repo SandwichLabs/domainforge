@@ -71,3 +71,83 @@ func sourceAt(file string, line int) string {
 	}
 	return printable(file)
 }
+
+// renderGenCheck writes a gen check: the totals, a line per check, then
+// the trace of each check that failed (a should-hold check violated) and
+// what stopped each one that did not finish.
+func renderGenCheck(w io.Writer, d core.GenCheckOut) error {
+	var b strings.Builder
+	t := d.Totals
+	verdict := "Passed"
+	if !d.Passed {
+		verdict = "Failed"
+	}
+	fmt.Fprintf(&b, "%s: %d %s in %d %s: %d %s, %d %s reached, %d violated, %d unreached, %d not finished.\n",
+		verdict, t.Checks, plural(t.Checks, "check", "checks"), len(d.Modules), plural(len(d.Modules), "module", "modules"),
+		t.Holds, plural(t.Holds, "holds", "hold"), t.Reached, plural(t.Reached, "witness", "witnesses"), t.Violated, t.Unreached, t.Errors)
+	if d.Stale {
+		b.WriteString("(gen/tla on disk is not what the model generates now: what it generates was checked.)\n")
+	}
+	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	_, _ = fmt.Fprintln(tw, "MODULE\tCHECK\tEXPECT\tVERDICT\tSTATES\tDEPTH\tTRUST")
+	for _, m := range d.Modules {
+		for _, c := range m.Checks {
+			depth := "-"
+			if c.Depth > 0 {
+				depth = fmt.Sprint(c.Depth)
+			}
+			mark := ""
+			if !c.Passed {
+				mark = "  !"
+			}
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s%s\t%d\t%s\t%s\n", printable(m.Module), printable(c.Name), c.Expect, c.Verdict, mark,
+				c.States, depth, c.Trust)
+		}
+	}
+	_ = tw.Flush()
+	for _, m := range d.Modules {
+		for _, c := range m.Checks {
+			switch {
+			case c.Verdict == "violated" && c.Expect == "holds":
+				fmt.Fprintf(&b, "\n%s of %s (%s) is violated, %s:\n", printable(c.Name), printable(m.Module), printable(c.Source), c.Trust)
+				writeCheckTrace(&b, c)
+			case c.Verdict == "error" || c.Verdict == "unchecked":
+				fmt.Fprintf(&b, "\n%s of %s was not checked to the end: %s\n", printable(c.Name), printable(m.Module), printable(c.Message))
+			}
+		}
+	}
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+func writeCheckTrace(b *strings.Builder, c core.GenCheckRun) {
+	for i, s := range c.Trace {
+		if i > 0 && s.Index > c.Trace[i-1].Index+1 {
+			fmt.Fprintf(b, "  ... %d states left out ...\n", s.Index-c.Trace[i-1].Index-1)
+		}
+		act := "Init"
+		if s.Action != "" {
+			act = s.Action
+			if s.Line > 0 {
+				act = fmt.Sprintf("%s (line %d)", s.Action, s.Line)
+			}
+		}
+		mark := ""
+		if c.Kind == "property" && s.Index-1 == c.Loop && !c.Stutter {
+			mark = "  <- the cycle starts here"
+		}
+		fmt.Fprintf(b, "  %d. %s%s\n", s.Index, printable(act), mark)
+		for _, v := range s.Changed {
+			fmt.Fprintf(b, "       %s = %s\n", printable(v.Name), printable(v.Value))
+		}
+	}
+	if c.Truncated {
+		b.WriteString("  (the trace is cut: --report --json has the same cut; the long values end in ...)\n")
+	}
+	switch {
+	case c.Kind == "property" && c.Stutter:
+		b.WriteString("  then stutters forever\n")
+	case c.Kind == "property" && c.Loop >= 0:
+		fmt.Fprintf(b, "  then back to state %d\n", c.Loop+1)
+	}
+}

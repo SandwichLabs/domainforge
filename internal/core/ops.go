@@ -112,6 +112,7 @@ func Operations() []Describer {
 		GenSet(),
 		GenUnset(),
 		GenLocate(),
+		GenCheck(),
 		Rename(),
 		Rm(),
 		AgentDescribe(),

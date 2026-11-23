@@ -2,13 +2,17 @@
 // internal/tlacheck, the Go model checker, and prints one line of JSON
 // (docs/generation.md, The Go checker):
 //
-//	tlacheck -config FILE.cfg [-workers N] [-timeout D] [-max-states N] [-max-memory BYTES] [-trace] FILE.tla
+//	tlacheck -config FILE.cfg [-workers N|auto] [-timeout D] [-max-states N] [-max-memory BYTES] [-trace]
+//	         [-cpuprofile FILE] [-memprofile FILE] FILE.tla
 //
-//	{"result":"holds","check":"TypeOK","distinct_states":864,"depth":null}
-//	{"result":"violated","check":"Reachable_Paid","distinct_states":433,"depth":3}
+//	{"result":"holds","check":"TypeOK","distinct_states":864,"depth":null,"generated":2268,"workers":1,"memory_bytes":1066232,"collision_probability":0}
+//	{"result":"violated","check":"Reachable_Paid","distinct_states":433,"depth":3,...}
 //	{"result":"error","problem":"tla.unsupported","message":"..."}
 //
-// The exit code is 0 for holds, 1 for violated and 2 for an error. A
+// The exit code is 0 for holds, 1 for violated and 2 for an error.
+// collision_probability is always 0: the seen-set confirms every
+// fingerprint match by comparing the states' encodings (TLC instead prints
+// the chance two distinct states shared a 64-bit fingerprint). A
 // violation's trace goes to stderr (and into the JSON with -trace). The
 // modules a module EXTENDS are read from its directory.
 package main
@@ -21,6 +25,8 @@ import (
 	"io"
 	"os"
 	"path/filepath"
+	"runtime"
+	"runtime/pprof"
 	"strconv"
 	"strings"
 	"time"
@@ -33,13 +39,19 @@ func main() {
 }
 
 type verdictLine struct {
-	Result   string          `json:"result"`
-	Check    string          `json:"check"`
-	Distinct *int64          `json:"distinct_states"`
-	Depth    *int            `json:"depth"`
-	Trace    []tlacheck.Step `json:"trace,omitempty"`
-	Loop     *int            `json:"loop,omitempty"`
-	Stutter  bool            `json:"stutter,omitempty"`
+	Result   string `json:"result"`
+	Check    string `json:"check"`
+	Distinct *int64 `json:"distinct_states"`
+	Depth    *int   `json:"depth"`
+	// Statistics (named so none ends in a field above: tla-check.sh reads
+	// them with sed).
+	Generated int64           `json:"generated"`
+	Workers   int             `json:"workers"`
+	Memory    int64           `json:"memory_bytes"`
+	Collision float64         `json:"collision_probability"`
+	Trace     []tlacheck.Step `json:"trace,omitempty"`
+	Loop      *int            `json:"loop,omitempty"`
+	Stutter   bool            `json:"stutter,omitempty"`
 }
 
 type errorLine struct {
@@ -52,26 +64,31 @@ func run(args []string, stdout, stderr io.Writer) int {
 	fs := flag.NewFlagSet("tlacheck", flag.ContinueOnError)
 	fs.SetOutput(stderr)
 	cfgPath := fs.String("config", "", "the TLC configuration file (default: FILE.cfg)")
-	workers := fs.String("workers", "1", "1, N or auto: accepted for TLC's command line; the search is one worker's and its results do not depend on it")
+	workers := fs.String("workers", "1", "1, N or auto (every CPU): the goroutines expanding each BFS level; the results do not depend on it")
 	timeout := fs.Duration("timeout", 30*time.Minute, "the run's time cap (0: none)")
 	maxStates := fs.Int64("max-states", 0, "the cap on distinct states (0: the default, 50000000)")
 	maxMemory := fs.String("max-memory", "", "the cap on the states' memory, in bytes, or with a K, M or G suffix (default 8G)")
 	trace := fs.Bool("trace", false, "add the counterexample to the JSON")
+	cpuProfile := fs.String("cpuprofile", "", "write a CPU profile (pprof) of the run to this file")
+	memProfile := fs.String("memprofile", "", "write a heap profile (pprof, allocations) at the end of the run to this file")
 	if err := fs.Parse(args); err != nil {
 		return emitError(stdout, "usage", err.Error())
 	}
 	if fs.NArg() != 1 {
 		return emitError(stdout, "usage", "usage: tlacheck -config FILE.cfg [-workers N] FILE.tla")
 	}
+	nworkers := runtime.NumCPU()
 	if *workers != "auto" {
-		if n, err := strconv.Atoi(*workers); err != nil || n < 1 {
-			return emitError(stdout, "usage", "-workers is a positive number or auto")
+		n, err := strconv.Atoi(*workers)
+		if err != nil || n < 1 || n > 1024 {
+			return emitError(stdout, "usage", "-workers is a number from 1 to 1024, or auto")
 		}
+		nworkers = n
 	}
 	lim := tlacheck.DefaultLimits()
 	lim.MaxTime = *timeout
 	if *maxStates > 0 {
-		lim.MaxStates = *maxStates
+		lim.MaxStates = min(*maxStates, 1<<31-1) // state ids are int32
 	}
 	if *maxMemory != "" {
 		n, err := parseBytes(*maxMemory)
@@ -101,11 +118,17 @@ func run(args []string, stdout, stderr io.Writer) int {
 	if err != nil {
 		return emitErr(stdout, err)
 	}
-	res, err := tlacheck.Check(sp, cfg, tlacheck.Options{Limits: lim})
+	stop, err := startProfile(*cpuProfile)
+	if err != nil {
+		return emitError(stdout, "usage", err.Error())
+	}
+	defer stop()
+	res, err := tlacheck.Check(sp, cfg, tlacheck.Options{Limits: lim, Workers: nworkers})
+	writeHeapProfile(*memProfile)
 	if err != nil {
 		return emitErr(stdout, err)
 	}
-	line := verdictLine{Result: string(res.Verdict), Check: res.Check}
+	line := verdictLine{Result: string(res.Verdict), Check: res.Check, Generated: res.Generated, Workers: res.Workers, Memory: res.Memory}
 	if !res.Initial {
 		d := res.Distinct
 		line.Distinct = &d
@@ -130,6 +153,33 @@ func run(args []string, stdout, stderr io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// startProfile starts a CPU profile into path ("": none); stop ends it.
+func startProfile(path string) (stop func(), err error) {
+	if path == "" {
+		return func() {}, nil
+	}
+	f, err := os.Create(path)
+	if err != nil {
+		return nil, err
+	}
+	if err := pprof.StartCPUProfile(f); err != nil {
+		f.Close()
+		return nil, err
+	}
+	return func() { pprof.StopCPUProfile(); f.Close() }, nil
+}
+
+// writeHeapProfile writes the allocations profile to path ("": none).
+func writeHeapProfile(path string) {
+	if path == "" {
+		return
+	}
+	if f, err := os.Create(path); err == nil {
+		_ = pprof.Lookup("allocs").WriteTo(f, 0)
+		f.Close()
+	}
 }
 
 // readCapped reads a file, refusing one over max bytes before reading it

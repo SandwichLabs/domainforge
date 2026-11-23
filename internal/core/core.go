@@ -36,6 +36,9 @@ type Deps struct {
 	// generated, when set (tests), is told the targets of every
 	// generation an operation runs: what work it did.
 	generated func(targets []string)
+	// checkClock, when set (tests), is gen check's clock: its time budget
+	// and each check's time cap read it.
+	checkClock func() time.Time
 
 	Build buildinfo.Info
 	// Schema is the schema.org database. It opens lazily, so commands that
@@ -75,6 +78,10 @@ type Deps struct {
 	// RuleBudget bounds running a validation's rule cases; zero means
 	// model.ValidateTimeout. Tests shorten it.
 	RuleBudget time.Duration
+	// CheckCaps are the most gen check may take whatever its options say;
+	// nil means DefaultCheckCaps (native). The playground sets a
+	// browser's.
+	CheckCaps *CheckCaps
 	// IDs mints identities (ULIDs) for new model elements; nil means the
 	// wall clock and crypto/rand (model.SystemULIDs). Tests set a seeded
 	// source so output is deterministic.

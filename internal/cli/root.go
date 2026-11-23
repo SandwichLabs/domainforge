@@ -55,6 +55,9 @@ type Options struct {
 	// IDs mints identities for new model elements; nil means the system
 	// source. Tests set a seeded one.
 	IDs model.IDs
+	// CheckCaps caps gen check's options (core.Deps.CheckCaps); nil means
+	// the native caps. The playground's bridge sets a browser's.
+	CheckCaps *core.CheckCaps
 	// Interactive is true when stdin is a terminal.
 	Interactive bool
 	// StderrTerminal is true when stderr is a terminal: the CLI asks
@@ -298,7 +301,7 @@ func (a *app) setup(cmd *cobra.Command) error {
 		level = slog.LevelDebug
 	}
 	log := slog.New(slog.NewJSONHandler(a.stderr, &slog.HandlerOptions{Level: level}))
-	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath}
+	a.deps = core.Deps{Build: a.opts.Build, IDs: a.opts.IDs, Log: log, ProjectDir: dir, RealPath: a.opts.RealPath, CheckCaps: a.opts.CheckCaps}
 	if store != nil {
 		a.deps.Config = store
 	}

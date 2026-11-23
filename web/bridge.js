@@ -25,6 +25,9 @@ export class Bridge {
       this.onstatus({ type: "status", error, fatal: true });
     };
     this.dead = "";
+    // preempt, when set, is a long read in flight that any later run
+    // stops (gen check: a read, so the latest read wins): {id, stop(argv)}.
+    this.preempt = null;
   }
 
   // fail answers every request in flight, and every later one, with the
@@ -43,6 +46,11 @@ export class Bridge {
   // start is send that also gives the request's id (cancel names it).
   start(type, payload = {}) {
     const id = ++this.next;
+    if (type === "run" && this.preempt) {
+      const p = this.preempt;
+      this.preempt = null;
+      p.stop(payload.argv || []);
+    }
     // Every run and export names the project the page believes is open;
     // the worker refuses a mismatch (project.switched): a request sent
     // before a switch the page had not seen land never acts on another.

@@ -27,6 +27,7 @@ import (
 	"regexp"
 	"strings"
 	"sync"
+	"time"
 
 	"github.com/SandwichLabs/domainforge/internal/buildinfo"
 	"github.com/SandwichLabs/domainforge/internal/bundle"
@@ -52,6 +53,21 @@ const (
 	MaxGuard    = 128
 	MaxOthers   = 2
 )
+
+// BrowserCheckCaps are the most gen check may take in a tab (core.Deps.
+// CheckCaps): one worker (wasm runs one thread), 128 MiB of stored states
+// as counted (resident memory on one worker measured natively at about
+// 2.1 times that: 33 MB counted, 69 MB resident on checkout's flow at
+// decimal_scale 2), a million states, a minute for the whole run, a
+// million elements in one set or function (each a value tree the store
+// does not count) and an evaluation nested 20,000 deep. A check over them stops with tla.too_large or
+// tla.timeout, never by exhausting the tab. It yields to the worker's
+// event loop every so often (a millisecond's sleep parks the Go side), so
+// a cancel, a lock callback or a broadcast is handled during a long check
+// rather than after it.
+var BrowserCheckCaps = core.CheckCaps{MaxStates: 1_000_000, MaxMemoryMB: 128, TimeoutSecs: 60, Workers: 1,
+	MaxSetSize: 1_000_000, MaxEvalDepth: 20_000,
+	Yield: func() { time.Sleep(time.Millisecond) }}
 
 // otherDir is a project directory a request may open besides the open
 // project (Request.Others): /projects/<name>, a playground project name.
@@ -335,10 +351,12 @@ func (b *Bridge) open(dir string, locked error) (*store.Browser, error) {
 // the stamp and its guard at the first open, file flags from req.Files,
 // the schema API, and the in-process result.
 func (b *Bridge) options(req Request, st *runState) cli.Options {
+	caps := BrowserCheckCaps
 	opts := cli.Options{
 		Build:         buildinfo.Get(),
 		NoConfigFiles: true,
 		Recover:       true,
+		CheckCaps:     &caps,
 		WorkDir:       req.Project,
 		Stdin:         strings.NewReader(req.Stdin),
 		Seams: cli.SchemaOnly(func(cli.Env) core.SchemaDB {

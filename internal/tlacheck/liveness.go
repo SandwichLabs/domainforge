@@ -17,19 +17,26 @@ import "slices"
 func (r *run) liveness(p *Def) bool {
 	m := r.m
 	P, _ := eventually(p)
-	n := len(r.states)
+	n := r.st.len()
+	// ~P, the reachable set, its parents, the queue and Tarjan's arrays
+	// (index, low, on stack, stack, the components): counted against the
+	// memory cap with the store.
+	r.spend(int64(n) * (1 + 1 + 4 + 4 + 4 + 4 + 1 + 4 + 4))
 	notP := make([]bool, n)
-	for i, s := range r.states {
-		m.cur, m.next = s, nil
+	var buf []Value
+	for i := range n {
+		buf = r.dec.state(r.st.enc(int32(i)), buf)
+		m.cur, m.next = buf, nil
 		notP[i] = !m.evalBool(P, nil)
 	}
+	m.cur = nil
 	// The ~P states reachable from an initial ~P state through ~P states,
 	// with a parent for the trace.
 	inR := make([]bool, n)
 	from := make([]int32, n)
 	var queue []int32
 	for i := range n {
-		if r.parent[i] == -1 && notP[i] {
+		if r.st.parent[i] == -1 && notP[i] {
 			inR[i] = true
 			from[i] = -1
 			queue = append(queue, int32(i))
@@ -48,10 +55,10 @@ func (r *run) liveness(p *Def) bool {
 	if len(queue) == 0 {
 		return false
 	}
-	fc := &fairCheck{r: r, enabled: make([]map[int32]bool, len(r.fair)), steps: make([]map[int32]map[uint64]bool, len(r.fair))}
+	fc := &fairCheck{r: r, enabled: make([]map[int32]bool, len(r.fair)), steps: make([]map[int32]map[string]bool, len(r.fair))}
 	for j := range r.fair {
 		fc.enabled[j] = map[int32]bool{}
-		fc.steps[j] = map[int32]map[uint64]bool{}
+		fc.steps[j] = map[int32]map[string]bool{}
 	}
 	for _, comp := range sccs(n, inR, func(s int32) []int32 { return r.edges[s] }) {
 		witness, ok := fc.fair(comp)
@@ -60,7 +67,7 @@ func (r *run) liveness(p *Def) bool {
 		}
 		entry := comp[0]
 		for _, s := range comp {
-			if r.depth[s] < r.depth[entry] {
+			if r.depthOf(s) < r.depthOf(entry) {
 				entry = s
 			}
 		}
@@ -75,7 +82,7 @@ func (r *run) liveness(p *Def) bool {
 type fairCheck struct {
 	r       *run
 	enabled []map[int32]bool
-	steps   []map[int32]map[uint64]bool
+	steps   []map[int32]map[string]bool // by encoding: exact
 }
 
 // isEnabled is ENABLED <<A_j>>_vars in state s.
@@ -89,29 +96,31 @@ func (fc *fairCheck) isEnabled(j int, s int32) bool {
 	}
 	v := len(fc.successors(j, s)) > 0
 	fc.enabled[j][s] = v
+	r.spend(16)
 	return v
 }
 
-// successors are the fingerprints of A_j's successors of s other than s.
-func (fc *fairCheck) successors(j int, s int32) map[uint64]bool {
+// successors are the encodings of A_j's successors of s other than s.
+func (fc *fairCheck) successors(j int, s int32) map[string]bool {
 	if v, ok := fc.steps[j][s]; ok {
 		return v
 	}
 	r, m := fc.r, fc.r.m
-	cur := r.states[s]
-	self := fingerprint(cur)
-	out := map[uint64]bool{}
+	cur := r.state(s)
+	self := string(r.st.enc(s))
+	out := map[string]bool{}
 	next := make([]Value, len(cur))
 	m.cur, m.next = cur, next
 	m.act(r.fair[j].expr, nil, func() bool {
 		if !slices.Contains(next, nil) {
-			if fp := fingerprint(next); fp != self {
-				out[fp] = true
+			if b := r.enc.state(next); string(b) != self && !out[string(b)] {
+				r.spend(int64(len(b)) + 48)
+				out[string(b)] = true
 			}
 		}
 		return false
 	})
-	m.next = nil
+	m.cur, m.next = nil, nil
 	fc.steps[j][s] = out
 	return out
 }
@@ -121,7 +130,7 @@ func (fc *fairCheck) isStep(j int, s, t int32) bool {
 	if fc.r.fair[j].next {
 		return true
 	}
-	return fc.successors(j, s)[fingerprint(fc.r.states[t])]
+	return fc.successors(j, s)[string(fc.r.st.enc(t))]
 }
 
 // witness says, per fairness condition, how a cycle through the component
@@ -171,10 +180,9 @@ func (r *run) lasso(entry int32, from []int32, comp []int32, ws []witness) ([]St
 		prefix = append(prefix, s)
 	}
 	slices.Reverse(prefix)
-	steps := r.idSteps(prefix)
-	loop := len(steps) - 1
+	loop := len(prefix) - 1
 	if len(comp) == 1 {
-		return steps, loop, true
+		return r.idSteps(prefix), loop, true
 	}
 	in := map[int32]bool{}
 	for _, s := range comp {
@@ -203,7 +211,9 @@ func (r *run) lasso(entry int32, from []int32, comp []int32, ws []witness) ([]St
 			}
 		}
 	}
-	return append(steps, r.idSteps(cycle)...), loop, false
+	// One list, so the cycle's first step is named by the action from the
+	// prefix's last state, like every other.
+	return r.idSteps(append(prefix, cycle...)), loop, false
 }
 
 // route is a shortest path from a to b inside the component (a itself when
@@ -247,24 +257,25 @@ func (r *run) idSteps(ids []int32) []Step {
 		if k > 0 {
 			name, line = r.actionBetween(ids[k-1], s)
 		}
-		out[k] = r.step(name, line, r.states[s])
+		out[k] = r.step(name, line, r.state(s))
 	}
 	return out
 }
 
 func (r *run) actionBetween(s, t int32) (string, int) {
-	if r.parent[t] == s && r.via[t] >= 0 {
-		a := r.actions[r.via[t]]
+	if r.st.parent[t] == s && r.st.via[t] >= 0 {
+		a := r.actions[r.st.via[t]]
 		return a.name, a.line
 	}
 	m := r.m
-	want := fingerprint(r.states[t])
-	next := make([]Value, len(r.states[s]))
+	want := string(r.st.enc(t))
+	cur := r.state(s)
+	next := make([]Value, len(cur))
 	for _, a := range r.actions {
 		found := false
-		m.cur, m.next = r.states[s], next
+		m.cur, m.next = cur, next
 		m.act(a.expr, a.env, func() bool {
-			if !slices.Contains(next, nil) && fingerprint(next) == want {
+			if !slices.Contains(next, nil) && string(r.enc.state(next)) == want {
 				found = true
 				return true
 			}

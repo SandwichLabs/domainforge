@@ -655,6 +655,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.GenLocateIn, not %T", op, in)
 		}
 		return argsGenLocate(v), nil
+	case "gen.check":
+		v, ok := in.(core.GenCheckIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.GenCheckIn, not %T", op, in)
+		}
+		return argsGenCheck(v), nil
 	case "rename":
 		v, ok := in.(core.RenameIn)
 		if !ok {
@@ -1846,6 +1852,18 @@ func argsGenUnset(in core.GenUnsetIn) []string {
 func argsGenLocate(in core.GenLocateIn) []string {
 	b := builder{path: []string{"gen", "locate"}}
 	b.arg(in.Element)
+	return b.done()
+}
+
+// argsGenCheck renders a gen.check input.
+func argsGenCheck(in core.GenCheckIn) []string {
+	b := builder{path: []string{"gen", "check"}}
+	b.list("module", in.Modules, true)
+	b.boolean("report", in.Report)
+	b.int("max-states", in.MaxStates)
+	b.int("max-memory-mb", in.MaxMemoryMB)
+	b.int("timeout", in.Timeout)
+	b.int("workers", in.Workers)
 	return b.done()
 }
 

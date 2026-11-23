@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "tla.no_module",
+      "severity": "error",
+      "message": "the tla target generates no module \"Nope\"; it generates: Ordering_Order_lifecycle, Ordering_Order_rules, Ordering_PlaceOrder, Payments_Payment_lifecycle",
+      "hint": "domainforge gen check"
+    }
+  ],
+  "next": []
+}

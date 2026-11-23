@@ -42,13 +42,16 @@
 # successor order) is recorded but not compared for the Go checker.
 # The Go checker is `go build ./tools/tlacheck` (internal/tlacheck), or
 # TLA_GO_CHECKER, a command taking the same arguments (to try another
-# checker through an adapter). TLA_SCOPE=G checks only the generated
-# modules (checkout, hostile, effects, differential, spec), the Go
-# checker's scope; TLA_SCOPE=H only the hand-written docs/specs, which the
-# Go checker does not cover yet (phase 2 of issue #50); the default, all,
-# checks both. CI runs both checkers on G and TLC on H. TLA_ACTUAL=FILE
-# writes what the runs found, in the file's format, to FILE (to update the
-# counts; with go, its own violated invariants' states=).
+# checker through an adapter). It runs every run on every core
+# (TLA_GO_WORKERS, default auto): its results, a violated invariant's
+# states= too, are the same at any number of workers (it merges each BFS
+# level in one fixed order), while TLC's violated runs stay on one worker.
+# TLA_SCOPE=G checks only the generated modules (checkout, hostile,
+# effects, differential, spec); TLA_SCOPE=H only the hand-written
+# docs/specs; the default, all, checks both. CI runs both checkers on
+# everything (`task tla:check:both`). TLA_ACTUAL=FILE writes what the runs
+# found, in the file's format, to FILE (to update the counts; with go, its
+# own violated invariants' states=).
 set -eu
 
 # tla2tools.jar of the TLA+ v1.8.0 release (TLC2 2026.11.19, rev bc1b506).
@@ -259,12 +262,13 @@ tlc() {
 
 # gocheck runs one configuration through the Go checker (docs/generation.md,
 # Running TLC: `tlacheck -config FILE.cfg -workers N FILE.tla` in the
-# module's directory, printing one line of JSON) and sets $res as tlc does.
+# module's directory, printing one line of JSON; N is TLA_GO_WORKERS, every
+# core by default, whatever TLC's run uses) and sets $res as tlc does.
 gocheck() {
 	res=
 	rc=0
 	# shellcheck disable=SC2086 # TLA_GO_CHECKER may be a command with arguments
-	(cd "$1" && timeout 600 $GOCHECK -config "$2" -workers "${workers:-1}" "$4.tla") >"$out.go" 2>"$out.go.err" || rc=$?
+	(cd "$1" && timeout 600 $GOCHECK -config "$2" -workers "${TLA_GO_WORKERS:-auto}" "$4.tla") >"$out.go" 2>"$out.go.err" || rc=$?
 	line=$(grep '^{' "$out.go" | tail -1)
 	field() { echo "$line" | sed -n "s/.*\"$1\": *\"\{0,1\}\([A-Za-z0-9_]*\)\"\{0,1\}.*/\1/p"; }
 	gresult=$(field result)

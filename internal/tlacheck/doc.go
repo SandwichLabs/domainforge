@@ -17,9 +17,14 @@
 //     fingerprints); builtins.go: Naturals, Integers, Sequences, FiniteSets.
 //   - eval.go, action.go: expressions, and actions as TLC enumerates them
 //     (the first x' = e assigns, x' \in S branches, UNCHANGED, ENABLED).
-//   - check.go: ASSUME, Init, breadth-first search with CONSTRAINT and
-//     invariants, shortest traces, caps; liveness.go: <>P under weak
-//     fairness by strongly connected components, with no tableau.
+//   - check.go: setup, ASSUME, the checks; bfs.go: breadth-first search,
+//     level synchronous over parallel workers whose successors are merged
+//     in one fixed order (results do not depend on the workers), with
+//     CONSTRAINT, invariants, shortest traces and caps; store.go: the
+//     states as canonical byte encodings in a chunked arena, found by a
+//     64-bit fingerprint every match of which is confirmed by bytes (no
+//     collision merges two states); liveness.go: <>P under weak fairness
+//     by strongly connected components, with no tableau.
 //
 // Anything outside the subset is refused by name (CodeUnsupported), never
 // checked approximately; every input and every run is capped (Limits).

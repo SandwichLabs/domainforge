@@ -22,6 +22,9 @@ type Spec struct {
 	defs    map[string]*Def
 	topDefs []*Def
 	assumes []Expr
+	// strs are the strings and identifiers the modules spell, sorted: the
+	// strings a state can hold (the store interns them).
+	strs []string
 }
 
 // Variables returns the state variables' names, in declaration order.
@@ -36,11 +39,15 @@ func (s *Spec) Variables() []string {
 // Load reads, parses and resolves a main module and what it extends.
 func Load(main string, read Reader, lim Limits) (*Spec, error) {
 	lim = lim.withDefaults()
-	ld := &loader{read: read, lim: lim, parsed: map[string]*moduleAST{}, std: map[string]bool{}}
+	ld := &loader{read: read, lim: lim, parsed: map[string]*moduleAST{}, std: map[string]bool{}, strs: map[string]bool{}}
 	if err := ld.visit(main, nil, Pos{Module: main, Line: 1, Col: 1}); err != nil {
 		return nil, err
 	}
 	sp := &Spec{Main: main, Modules: ld.order, defs: map[string]*Def{}}
+	for s := range ld.strs {
+		sp.strs = append(sp.strs, s)
+	}
+	slices.Sort(sp.strs)
 	r := &resolver{sp: sp, global: map[string]ref{}, infix: map[string]builtinID{}, lim: lim}
 	if err := r.declare(ld); err != nil {
 		return nil, err
@@ -59,6 +66,7 @@ type loader struct {
 	order  []string
 	std    map[string]bool
 	stdOrd []string
+	strs   map[string]bool
 }
 
 func (ld *loader) visit(name string, stack []string, at Pos) error {
@@ -96,6 +104,11 @@ func (ld *loader) visit(name string, stack []string, at Pos) error {
 	m, err := parseModule(name, toks, ld.lim)
 	if err != nil {
 		return err
+	}
+	for _, t := range toks {
+		if t.kind == tkStr || t.kind == tkIdent {
+			ld.strs[t.text] = true
+		}
 	}
 	ld.parsed[name] = m
 	for _, e := range m.Extends {

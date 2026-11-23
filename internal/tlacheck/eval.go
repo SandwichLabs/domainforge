@@ -1,9 +1,13 @@
 package tlacheck
 
 import (
+	"context"
 	"slices"
 	"time"
 )
+
+// yieldEvery is how often a run calls Options.Yield.
+const yieldEvery = 50 * time.Millisecond
 
 // machine evaluates expressions and enumerates actions over one state at a
 // time. It is single-threaded; a run makes one.
@@ -19,14 +23,17 @@ type machine struct {
 	next     []Value // the next state being built; nil slots are unassigned
 	initMode bool    // Init: unprimed variables are the ones being built
 
-	depth    int // nested operator calls
-	edepth   int // nested evaluation
-	steps    uint64
-	clock    func() time.Time
-	deadline time.Time
-	at       Expr // the last application evaluated, for an error's position
-	atStack  []Value
-	boolSet  *SetVal
+	depth     int // nested operator calls
+	edepth    int // nested evaluation
+	steps     uint64
+	clock     func() time.Time
+	deadline  time.Time
+	ctx       context.Context // nil: never canceled
+	yield     func()          // Options.Yield
+	lastYield time.Time       // when it last yielded
+	at        Expr            // the last application evaluated, for an error's position
+	atStack   []Value
+	boolSet   *SetVal
 }
 
 // env is a frame of bound values: an operator's arguments, a quantifier's
@@ -34,6 +41,12 @@ type machine struct {
 type env struct {
 	parent *env
 	vals   []Value
+}
+
+// env1 is a frame of one value, allocated with it.
+type env1 struct {
+	env
+	one [1]Value
 }
 
 func (e *env) get(up, idx int) Value {
@@ -86,9 +99,22 @@ func (m *machine) checkSize(n int64, what string) {
 // tick counts work, and stops the run past its time.
 func (m *machine) tick() {
 	m.steps++
-	if m.steps&0x3FF == 0 && !m.deadline.IsZero() && m.clock().After(m.deadline) {
+	if m.steps&0x3FF != 0 {
+		return
+	}
+	if !m.deadline.IsZero() && m.clock().After(m.deadline) {
 		// A cap on the run, not an error at a place: no position.
 		panic(bail{errf(CodeTimeout, "the run took longer than its cap of %s", m.lim.MaxTime)})
+	}
+	if m.yield != nil {
+		// On elapsed time, not steps: a step can be long.
+		if now := m.clock(); now.Sub(m.lastYield) >= yieldEvery {
+			m.yield()
+			m.lastYield = m.clock()
+		}
+	}
+	if m.ctx != nil && m.ctx.Err() != nil {
+		panic(bail{errf(CodeCanceled, "the run was canceled")})
 	}
 }
 
@@ -145,6 +171,9 @@ func (m *machine) eval1(e Expr, en *env) Value {
 	case *NumLit:
 		return checkInt(e.V)
 	case *StrLit:
+		if e.val != nil {
+			return e.val
+		}
 		return Str(e.V)
 	case *BoolLit:
 		return Bool(e.V)
@@ -212,7 +241,14 @@ func (m *machine) evalData(e Expr, en *env) Value {
 	case *TupleLit:
 		return Tuple(m.args(e.Elems, en))
 	case *RecordLit:
-		return mkRecord(e.Names, m.args(e.Vals, en))
+		if e.sorted == nil {
+			return mkRecord(e.Names, m.args(e.Vals, en))
+		}
+		vals := make([]Value, len(e.slot))
+		for j, x := range e.Vals {
+			vals[e.slot[j]] = m.eval(x, en)
+		}
+		return &Record{Names: e.sorted, Vals: vals}
 	case *RecordSet:
 		sets := m.args(e.Sets, en)
 		for _, s := range sets {
@@ -243,7 +279,13 @@ func (m *machine) evalData(e Expr, en *env) Value {
 		if r.vkind() != kFcn {
 			throw(CodeEval, "the field %s of a %s (%s)", e.Field, kindName(r), short(r))
 		}
-		v, ok := apply(r, Str(e.Field))
+		var v Value
+		var ok bool
+		if rec, isRec := r.(*Record); isRec {
+			v, ok = rec.field(e.Field)
+		} else {
+			v, ok = apply(r, Str(e.Field))
+		}
 		if !ok {
 			throw(CodeEval, "%s has no field %s", short(r), e.Field)
 		}
@@ -547,6 +589,13 @@ func (m *machine) each(sets [][]Value, en *env, f func(*env) bool) bool {
 	var rec func(i int) bool
 	rec = func(i int) bool {
 		if i == len(sets) {
+			if len(vals) == 1 {
+				// One allocation for the frame and its value.
+				fr := &env1{env: env{parent: en}}
+				fr.one[0] = vals[0]
+				fr.vals = fr.one[:]
+				return f(&fr.env)
+			}
 			return f(&env{parent: en, vals: slices.Clone(vals)})
 		}
 		for _, v := range sets[i] {

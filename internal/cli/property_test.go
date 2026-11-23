@@ -301,8 +301,12 @@ var fixtures = map[string][]fixture{
 	"gen.disable":  {{in: map[string]any{"target": "jsonschema"}}},
 	"gen.set": {{in: map[string]any{"target": "openapi", "key": "version", "value": "3.1.1"}},
 		{in: map[string]any{"target": "jsonschema", "key": "output", "value": "gen/json"}}},
-	"gen.unset":       {{prep: setOpenAPIVersion, in: map[string]any{"target": "openapi", "key": "version"}}},
-	"gen.locate":      {{in: map[string]any{"element": "Ordering.Order"}}},
+	"gen.unset":  {{prep: setOpenAPIVersion, in: map[string]any{"target": "openapi", "key": "version"}}},
+	"gen.locate": {{in: map[string]any{"element": "Ordering.Order"}}},
+	"gen.check": {{prep: enableTLA, in: map[string]any{"modules": []any{"Payments_Payment_lifecycle"}, "workers": 1}},
+		{label: "report", prep: enableTLA, in: map[string]any{"report": true, "max_states": 100000}},
+		// The tla target is off in the example: gen check refuses (tla.disabled).
+		{label: "disabled", in: map[string]any{}, fails: true}},
 	"rename":          {{in: map[string]any{"ref": "Ordering.Customer", "new_name": "Client"}}},
 	"rm":              {{in: map[string]any{"ref": "Ordering.Money", "yes": true}}},
 	"agent.describe":  {{in: map[string]any{"op": "object add"}}},
@@ -422,6 +426,12 @@ func modelChanged(t *testing.T, dir string) {
 func disableJSONSchema(t *testing.T, dir string) {
 	t.Helper()
 	r := cliRun(t, dir, "gen.disable", map[string]any{"target": "jsonschema"}, nil)
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+}
+
+func enableTLA(t *testing.T, dir string) {
+	t.Helper()
+	r := cliRun(t, dir, "gen.enable", map[string]any{"target": "tla"}, nil)
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)
 }
 
