@@ -557,6 +557,7 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 			if len(in.With) > 0 {
 				put(n, "with", payloadNode(in.With))
 			}
+			putTrue(n, "shared", in.Shared)
 			ins.Content = append(ins.Content, n)
 		}
 		put(root, "instances", ins)
@@ -570,6 +571,7 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 			putStr(sn, "actor", s.Actor)
 			putStr(sn, "aggregate", s.Aggregate)
 			putStr(sn, "instance", s.Instance)
+			putStrs(sn, "instances", s.Instances, true)
 			putStr(sn, "event", s.Event)
 			putStr(sn, "policy", s.Policy)
 			if len(s.Failures) > 0 {
@@ -578,6 +580,8 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 					fn := mapNode()
 					putStr(fn, "when", fl.When)
 					putStr(fn, "event", fl.Event)
+					putStr(fn, "instance", fl.Instance)
+					putStrs(fn, "instances", fl.Instances, true)
 					putStr(fn, "compensation", fl.Compensation)
 					fails.Content = append(fails.Content, fn)
 				}
@@ -596,6 +600,8 @@ func renderFlow(p *Project, r *Resolution, c *Context, f *Flow) *yaml.Node {
 			n := mapNode()
 			putStr(n, "when", it.When)
 			putStr(n, "event", it.Event)
+			putStr(n, "instance", it.Instance)
+			putStrs(n, "instances", it.Instances, true)
 			putStr(n, "compensation", it.Compensation)
 			ints.Content = append(ints.Content, n)
 		}

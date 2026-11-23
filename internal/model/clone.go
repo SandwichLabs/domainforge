@@ -120,12 +120,17 @@ func cloneFlow(f *Flow) *Flow {
 		in.With = clonePayloadMap(in.With)
 	}
 	ff.Interruptions = cloneValues(f.Interruptions)
+	for _, it := range ff.Interruptions {
+		it.Instances = slices.Clone(it.Instances)
+	}
 	ff.Steps = make([]*Step, len(f.Steps))
 	for i, s := range f.Steps {
 		ss := *s
+		ss.Instances = slices.Clone(s.Instances)
 		ss.Failures = make([]*Failure, len(s.Failures))
 		for j, fl := range s.Failures {
 			x := *fl
+			x.Instances = slices.Clone(fl.Instances)
 			ss.Failures[j] = &x
 		}
 		ff.Steps[i] = &ss

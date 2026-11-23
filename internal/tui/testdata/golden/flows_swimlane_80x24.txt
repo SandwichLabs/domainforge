@@ -1,24 +1,24 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
-│▸ ◆ Ordering.… status · 7 ││ PlaceOrder  flow of Ordering · 3 steps · REQ-001…│
+│▸ ◆ Ordering.… status · 7 ││ PlaceOrder  flow of Ordering · 2 steps · REQ-001…│
 │  ◆ Payments.… status · 3 ││ A customer checks out and pays for the order.    │
 ╰──────────────────────────╯│──────────────────────────────────────────────────│
-╭─ [2] States · Orde…─ 1/7 ╮│     Actor     Command         Aggregate       E… │
-│▸ ▸ Draft         initial ││     Customer  PlaceOrder      Order           ↯… │
-│    Placed                ││ ▸             └ The order has no lines  → Keep … │
-│    Paid                  ││     Payments  CapturePayment  Payments.Payme… ↯… │
-│    Shipped               ││               └ The amount received is not the … │
-│  ◉ Delivered    terminal ││     Ordering  MarkPaid        Order           ↯… │
-╰──────────────────────────╯│               └ The amount does not match the o… │
-╭─ [3] Transitions ·…─ 1/7 ╮│    + add a step (n)                              │
-│▸   Draft → P… λ 1 action ││                                                  │
-│    Placed → Paid ↯ Pa… λ ││ n add step · e edit · F add failure · r rename … │
-│    Paid → Shipped ↯ Or…  ││                                                  │
+╭─ [2] States · Orde…─ 1/7 ╮│ Instances                                        │
+│▸ ▸ Draft         initial ││   ◇ order: Order (starts initial)                │
+│    Placed                ││   ◇ payment: Payments.Payment (starts initial)   │
+│    Paid                  ││     Actor     Command         Aggregate       E… │
+│    Shipped               ││     Customer  PlaceOrder      ◇ order         ↯… │
+│  ◉ Delivered    terminal ││ ▸             └ The order has no lines  → Keep … │
+╰──────────────────────────╯│     Payments  CapturePayment  ◇ payment, ord… ↯… │
+╭─ [3] Transitions ·…─ 1/8 ╮│               └ The amount received is not the … │
+│▸   Draft → P… λ 1 action ││    + add a step (n)                              │
+│    Placed → Paid ↯ Pa… λ ││                                                  │
+│    Paid → Shipped ↯ Or…  ││ n add step · e edit · F add failure · r rename … │
 │    Shipped → Delivered…  ││                                                  │
 │    Draft → Cancelled ↯…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      3 steps ││                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   n add step  e edit  F add failure  d delete  r rename  x run  ? help 

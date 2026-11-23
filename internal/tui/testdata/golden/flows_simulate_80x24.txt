@@ -13,12 +13,12 @@
 │  ◉ Cancelled    terminal ││      no guard passed                             │
 │  ◉ Refunded     terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled        │
 ╰──────────────────────────╯│      Cancelled is terminal                       │
-╭─ [3] Transitions ·…─ 2/7 ╮│                                                  │
+╭─ [3] Transitions ·…─ 2/8 ╮│                                                  │
 │    Draft → P… λ 1 action ││ enter next event · backspace takes one back · E… │
 │▸   Placed → Paid ↯ Pa… λ ││                                                  │
 │    Paid → Shipped ↯ Or…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…╭────────────────────────────────────────────────────────╮│
-│▸ PlaceOrder      3 │ The object's payload is set: x or enter picks an event ││
+│▸ PlaceOrder      2 │ The object's payload is set: x or enter picks an event ││
 ╰────────────────────╰────────────────────────────────────────────────────────╯╯
   NORMAL   enter next event  backspace undo event  E object payload      ? help 

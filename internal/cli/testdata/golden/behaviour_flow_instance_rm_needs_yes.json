@@ -11,10 +11,10 @@
     {
       "code": "flow.unknown_instance",
       "severity": "error",
-      "message": "step MarkPaid of PlaceOrder names the instance second, which the flow does not declare",
-      "location": "contexts/ordering/flows/place-order.yaml:26 (PlaceOrder/MarkPaid)",
+      "message": "step Settle of PlaceOrder names the instance second, which the flow does not declare",
+      "location": "contexts/ordering/flows/place-order.yaml:31 (PlaceOrder/Settle)",
       "hint": "domainforge flow instance add Ordering.PlaceOrder second --aggregate <Object>",
-      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/Settle#01M3250V001S1D9JQ8GS4GHR5R",
       "field": "instance"
     }
   ],

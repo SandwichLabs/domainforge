@@ -259,25 +259,32 @@ var fixtures = map[string][]fixture{
 		{in: map[string]any{"transition": "Ordering.Order#lifecycle/Placed:PaymentReceived:Paid", "effect": []any{"total=event.amount", "placedAt=placedAt"}}}},
 	"machine.analyze": {{in: map[string]any{"machine": "Ordering.Order#lifecycle"}}},
 	"machine.simulate": {{in: map[string]any{"machine": "Ordering.Order#lifecycle", "event": []any{"OrderPlaced"}}},
-		{in: map[string]any{"flow": "Ordering.PlaceOrder", "instance_object": []any{`Order={"lines": [], "total": {"amount": 0, "currency": "EUR"}}`}, "expect": "failed@1"}}},
-	"flow.simulate": {{in: map[string]any{"flow": "Ordering.PlaceOrder", "object": []any{`Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`,
-		`Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}`}, "payload": []any{`CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}`, `MarkPaid={"amount": {"amount": 10, "currency": "EUR"}}`},
+		{in: map[string]any{"flow": "Ordering.PlaceOrder", "instance_object": []any{`order={"lines": [], "total": {"amount": 0, "currency": "EUR"}}`}, "expect": "failed@1"}}},
+	"flow.simulate": {{in: map[string]any{"flow": "Ordering.PlaceOrder", "object": []any{`order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`,
+		`payment={"amount": {"amount": 10, "currency": "EUR"}}`}, "payload": []any{`CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}`},
 		"expect": "done"}},
 		{label: "a run that does not end as expected", in: map[string]any{"flow": "Ordering.PlaceOrder", "expect": "done"}, fails: true}},
-	"flow.add":         {{in: map[string]any{"flow": "Ordering.Refund", "description": "Give the money back."}}},
-	"flow.list":        {{}},
-	"flow.show":        {{in: map[string]any{"flow": "Ordering.PlaceOrder"}}},
-	"flow.step.add":    {{in: map[string]any{"flow": "Ordering.PlaceOrder", "command": "ShipOrder", "actor": "Warehouse"}}},
-	"flow.step.edit":   {{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "actor": "Clerk"}}},
-	"flow.failure.add": {{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "when": "Out of stock", "compensation": "Tell the customer"}}},
-	"flow.failure.rm":  {{in: map[string]any{"step": "Ordering.PlaceOrder/CapturePayment", "failure": "The amount received is not the payment's amount", "yes": true}}},
+	"flow.add":      {{in: map[string]any{"flow": "Ordering.Refund", "description": "Give the money back."}}},
+	"flow.list":     {{}},
+	"flow.show":     {{in: map[string]any{"flow": "Ordering.PlaceOrder"}}},
+	"flow.step.add": {{in: map[string]any{"flow": "Ordering.PlaceOrder", "command": "ShipOrder", "actor": "Warehouse"}}},
+	"flow.step.edit": {{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "actor": "Clerk"}},
+		{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "instances": []any{"order", "payment"}}}},
+	"flow.failure.add": {{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "when": "Out of stock", "compensation": "Tell the customer"}},
+		{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "when": "Out of stock", "event": "OrderCancelled", "instances": []any{"order", "payment"}}}},
+	"flow.failure.edit": {{in: map[string]any{"step": "Ordering.PlaceOrder/CapturePayment", "failure": "1", "instance": "payment"}},
+		{in: map[string]any{"step": "Ordering.PlaceOrder/PlaceOrder", "failure": "The order has no lines", "when": "Empty", "compensation": ""}}},
+	"flow.failure.rm": {{in: map[string]any{"step": "Ordering.PlaceOrder/CapturePayment", "failure": "The amount received is not the payment's amount or the order's total", "yes": true}}},
 	"flow.instance.add": {{in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "aggregate": "Order", "start": "Placed"}},
 		{in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "aggregate": "Order", "with": []any{`total={"amount": 5, "currency": "EUR"}`, "lines=[]"}}}},
 	"flow.instance.edit": {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "start": "Paid"}},
-		{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "with": []any{"lines=[]"}}}},
+		{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "with": []any{"lines=[]"}}},
+		{in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "order", "shared": true}}},
 	"flow.instance.rm": {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "yes": true}}},
 	"flow.interruption.add": {{in: map[string]any{"flow": "Ordering.PlaceOrder", "when": "The customer leaves", "event": "OrderCancelled",
 		"compensation": "Cancel the order"}}},
+	"flow.interruption.edit": {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "interruption": "1", "instances": []any{"second", "order"}}},
+		{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "interruption": "The customer leaves", "instance": "", "compensation": "Nothing to put right"}}},
 	"flow.interruption.rm": {{prep: withInstance, in: map[string]any{"flow": "Ordering.PlaceOrder", "interruption": "The customer leaves", "yes": true}}},
 	"rule.add":             {{in: map[string]any{"object": "Ordering.OrderLine", "expression": "quantity > 0", "message": "Lines have a quantity."}}},
 	"rule.list":            {{}},
@@ -405,7 +412,7 @@ func handEdit(t *testing.T, dir string) {
 }
 
 // withInstance declares an instance and an interruption in checkout's
-// PlaceOrder flow, and points MarkPaid at the instance.
+// PlaceOrder flow, and adds a step, Settle, on the instance.
 func withInstance(t *testing.T, dir string) {
 	t.Helper()
 	for _, c := range []struct {
@@ -413,7 +420,7 @@ func withInstance(t *testing.T, dir string) {
 		in map[string]any
 	}{
 		{"flow.instance.add", map[string]any{"flow": "Ordering.PlaceOrder", "name": "second", "aggregate": "Order", "start": "Placed"}},
-		{"flow.step.edit", map[string]any{"step": "Ordering.PlaceOrder/MarkPaid", "instance": "second"}},
+		{"flow.step.add", map[string]any{"flow": "Ordering.PlaceOrder", "command": "Settle", "instance": "second", "event": "PaymentReceived"}},
 		{"flow.interruption.add", map[string]any{"flow": "Ordering.PlaceOrder", "when": "The customer leaves", "event": "OrderCancelled"}},
 	} {
 		r := cliRun(t, dir, c.op, c.in, nil)

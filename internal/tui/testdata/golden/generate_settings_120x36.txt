@@ -1,12 +1,12 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Targets ─────────────── 2 of 3 on ╮╭────────────────────────────────────────────────────────────────────────────╮
-│ [x] OpenAPI 3.1 · gen/open… up to date ││ Settings of openapi                                                        │
+│ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ Settings of openapi                                                        │
 │ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
 ╰────────────────────────────────────────╯│ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
 ╭─ [2] Outputs · dry run ────────── 1/14 ╮│                                                                            │
-│▸= gen/openapi.yaml                     ││   enabled           [✓] true                                               │
+│▸~ gen/openapi.yaml               +1 −1 ││   enabled           [✓] true                                               │
 │ = gen/schemas/Customer.json            ││   output            gen/openapi.yaml                               default │
 │ = gen/schemas/Money.json               ││   version           3.1.0                                          default │
 │ = gen/schemas/Order.json               ││   api_version       0.1.0                                          default │
@@ -19,7 +19,7 @@
 │ = gen/schemas/Payment.json             ││   ids               model                                          default │
 │ = gen/schemas/PaymentDeclined.json     ││   decimal           string                                         default │
 │ = gen/schemas/PaymentReceived.json     ││                                                                            │
-│ = gen/.manifest                        ││ pagination: how list operations page: cursor (cursor, limit; next_cursor)  │
+│ ~ gen/.manifest                  +1 −1 ││ pagination: how list operations page: cursor (cursor, limit; next_cursor)  │
 │                                        ││ or offset (offset, limit; total)                                           │
 │                                        ││ enter or e edits · space flips yes/no · x unsets (back to the default)     │
 │                                        ││                                                                            │

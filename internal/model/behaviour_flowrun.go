@@ -62,10 +62,14 @@ func FlowRunInstances(r *Resolution, f *Flow) []RunInstance {
 	}
 	seen := map[*Object]bool{}
 	for _, s := range f.Steps {
-		decl, o := StepInstance(r, f, s)
-		if decl != nil || o == nil || seen[o] {
+		if s.Aggregate == "" {
 			continue
 		}
+		targets, ok := StepTargets(r, f, s)
+		if !ok || len(targets) != 1 || targets[0].O == nil || seen[targets[0].O] {
+			continue
+		}
+		o := targets[0].O
 		seen[o] = true
 		c := r.ContextOf(o)
 		out = append(out, RunInstance{Name: c.Name + "." + o.Name, Implicit: true, Object: o, Context: c})
@@ -73,14 +77,37 @@ func FlowRunInstances(r *Resolution, f *Flow) []RunInstance {
 	return out
 }
 
-// RunInstanceOf is the index in insts of the instance step s drives, -1
-// when it drives none (no aggregate or instance, an unknown instance).
-func RunInstanceOf(r *Resolution, f *Flow, insts []RunInstance, s *Step) int {
-	decl, o := StepInstance(r, f, s)
-	for i, ri := range insts {
-		if (decl != nil && ri.Decl == decl) || (decl == nil && o != nil && ri.Implicit && ri.Object == o) {
-			return i
+// RunTargetsOf are the indexes in insts of the instances step s drives,
+// in the order it names them; none when it drives none (no aggregate or
+// instance, an unknown instance, two targets named).
+func RunTargetsOf(r *Resolution, f *Flow, insts []RunInstance, s *Step) []int {
+	targets, ok := StepTargets(r, f, s)
+	if !ok {
+		return nil
+	}
+	return runIndexes(insts, targets)
+}
+
+// runIndexes are the indexes in insts of targets (those that are run
+// instances).
+func runIndexes(insts []RunInstance, targets []StepTarget) []int {
+	var out []int
+	for _, t := range targets {
+		for i, ri := range insts {
+			if (t.In != nil && ri.Decl == t.In) || (t.In == nil && t.O != nil && ri.Implicit && ri.Object == t.O) {
+				out = append(out, i)
+				break
+			}
 		}
+	}
+	return out
+}
+
+// RunInstanceOf is the index in insts of the (first) instance step s
+// drives, -1 when it drives none.
+func RunInstanceOf(r *Resolution, f *Flow, insts []RunInstance, s *Step) int {
+	if at := RunTargetsOf(r, f, insts, s); len(at) > 0 {
+		return at[0]
 	}
 	return -1
 }
@@ -156,7 +183,9 @@ type FlowRunFailure struct {
 	Number       int              `json:"number" jsonschema:"its number among the step's failure paths (1 the first)"`
 	Event        string           `json:"event,omitempty" jsonschema:"the event it delivers as compensation, as the flow names it; empty when none"`
 	Compensation string           `json:"compensation,omitempty" jsonschema:"the compensation, as prose"`
-	Delivery     *FlowRunDelivery `json:"delivery,omitempty" jsonschema:"what its event did to the step's instance; absent when it has no event or the event does not resolve"`
+	Delivery     *FlowRunDelivery `json:"delivery,omitempty" jsonschema:"what its event did to its (first) target: the step's instance, or the instance it names; absent when it has no event or the event does not resolve"`
+	// Deliveries, with several targets, are what its event did to each.
+	Deliveries []FlowRunDelivery `json:"deliveries,omitempty" jsonschema:"with several targets (the step's instances, or the instances it names): what its event did to each, in order"`
 }
 
 // FlowRunStep is what one step did.
@@ -171,6 +200,18 @@ type FlowRunStep struct {
 	Rules    []SimRuleResult  `json:"rules,omitempty" jsonschema:"the instance's rules whose result changed with the step: a report, not a stop"`
 	Note     string           `json:"note,omitempty" jsonschema:"why it was blocked or just completed, or anything worth knowing"`
 	Failure  *FlowRunFailure  `json:"failure,omitempty" jsonschema:"the failure path the blocked step took; absent when it has none (the flow is stuck)"`
+	// Instances are what each instance did, for a step with several.
+	Instances []FlowRunStepInstance `json:"instances,omitempty" jsonschema:"for a step with several instances: what each did with its one event, in the step's order (the step's own instance, machines, changes and rules are the first's)"`
+}
+
+// FlowRunStepInstance is what one of a step's several instances did.
+type FlowRunStepInstance struct {
+	Instance string           `json:"instance" jsonschema:"the instance"`
+	Event    string           `json:"event,omitempty" jsonschema:"the event, as the instance's object names it"`
+	Machines []FlowRunMachine `json:"machines" jsonschema:"each machine of the instance with a transition on the event: what it did"`
+	Changes  []SimChange      `json:"changes,omitempty" jsonschema:"the values its fired transitions' effects changed"`
+	Rules    []SimRuleResult  `json:"rules,omitempty" jsonschema:"its rules whose result changed"`
+	Note     string           `json:"note,omitempty" jsonschema:"why it did not take the event, or anything worth knowing"`
 }
 
 // FlowRunInterruption is the interruption that ended a run.
@@ -448,62 +489,180 @@ func (inst *runInstance) machines(all []delivery) []FlowRunMachine {
 	return out
 }
 
-// step runs step i: its event to its instance's machines, together.
+// step runs step i: its event to its instance's machines, together;
+// with several instances, to each of them, all or none.
 func (fr *flowRun) step(i int, s *Step, payload map[string]any) (FlowRunStep, error) {
 	step := FlowRunStep{Step: i + 1, Command: s.Command, Event: s.Event, Outcome: FlowStepCompleted, Machines: []FlowRunMachine{}}
 	if err := CheckPayload(payload, "the payload of step "+s.Command); err != nil {
 		return step, &LimitError{err.Error()}
 	}
-	at := RunInstanceOf(fr.r, fr.f, runInstances(fr.insts), s)
-	if at < 0 {
+	at := RunTargetsOf(fr.r, fr.f, runInstances(fr.insts), s)
+	if len(at) == 0 {
 		step.Note = "it drives no instance (no aggregate, or an instance the flow does not declare), so it just completes"
 		return step, nil
 	}
-	inst := fr.insts[at]
+	if len(at) > 1 {
+		return fr.stepMany(step, s, at, payload), nil
+	}
+	inst := fr.insts[at[0]]
 	step.Instance = inst.Name
-	ev := fr.event(inst, s.Event)
-	switch {
-	case inst.sim == nil:
-		step.Note = "its instance's aggregate does not resolve, so it just completes"
-		return step, nil
-	case len(inst.Object.Machines) == 0:
-		step.Note = inst.Object.Name + " has no machine, so it just completes"
-		return step, nil
-	case s.Event == "":
-		step.Note = "it has no event, so it just completes"
-		return step, nil
-	case ev == "":
-		step.Note = "its event " + s.Event + " does not resolve, so it just completes"
+	if why := fr.drivesNothing(inst, s); why != "" {
+		step.Note = why
 		return step, nil
 	}
+	ev := fr.event(inst, s.Event)
 	t := inst.sim.event(SimEvent{Name: ev, Payload: payload}, inst.obj)
 	step.Machines, step.Changes, step.Rules = inst.machines(t.all), t.changes, t.rules
 	if t.taken {
 		step.Outcome = FlowStepFired
-		var notes []string
-		for _, m := range step.Machines {
-			if m.Note != "" {
-				notes = append(notes, MachineName(m.Machine)+": "+m.Note)
-			}
-		}
-		step.Note = strings.Join(notes, "; ")
+		step.Note = firedNote(step.Machines)
 		return step, nil
 	}
 	step.Outcome = FlowStepBlocked
+	step.Note = blockedNote(inst, ev, t, step.Machines)
+	return step, nil
+}
+
+// drivesNothing says why step s just completes on inst, or "".
+func (fr *flowRun) drivesNothing(inst *runInstance, s *Step) string {
+	switch {
+	case inst.sim == nil:
+		return "its instance's aggregate does not resolve, so it just completes"
+	case len(inst.Object.Machines) == 0:
+		return inst.Object.Name + " has no machine, so it just completes"
+	case s.Event == "":
+		return "it has no event, so it just completes"
+	case fr.event(inst, s.Event) == "":
+		return "its event " + s.Event + " does not resolve, so it just completes"
+	}
+	return ""
+}
+
+func firedNote(ms []FlowRunMachine) string {
+	var notes []string
+	for _, m := range ms {
+		if m.Note != "" {
+			notes = append(notes, MachineName(m.Machine)+": "+m.Note)
+		}
+	}
+	return strings.Join(notes, "; ")
+}
+
+func blockedNote(inst *runInstance, ev string, t taking, ms []FlowRunMachine) string {
 	switch {
 	case t.why != "":
-		step.Note = t.why
-	case len(step.Machines) == 0:
-		step.Note = fmt.Sprintf("no machine of %s has a transition on %s", inst.Object.Name, ev)
-	default:
-		for _, m := range step.Machines {
-			if m.Outcome != SimFired && m.Note != "" {
-				step.Note = MachineName(m.Machine) + " " + m.Outcome + " in " + m.From + ": " + m.Note
-				break
+		return t.why
+	case len(ms) == 0:
+		return fmt.Sprintf("no machine of %s has a transition on %s", inst.Object.Name, ev)
+	}
+	for _, m := range ms {
+		if m.Outcome != SimFired && m.Note != "" {
+			return MachineName(m.Machine) + " " + m.Outcome + " in " + m.From + ": " + m.Note
+		}
+	}
+	return ""
+}
+
+// stepPart is one instance of a step with several: what it decided.
+type stepPart struct {
+	inst *runInstance
+	ev   string
+	t    taking
+	ok   bool
+	pre  *prepared
+	why  string // it drives nothing: why
+}
+
+// stepMany runs a step with several instances: one event, one payload,
+// each instance deciding on its object before the step; it fires only
+// when every one that it drives takes it (all or none).
+func (fr *flowRun) stepMany(step FlowRunStep, s *Step, at []int, payload map[string]any) FlowRunStep {
+	step.Instance = fr.insts[at[0]].Name
+	parts, drives, refused := fr.decideAll(s, at, payload)
+	switch {
+	case drives > 0 && refused < 0:
+		for _, p := range parts {
+			if p.pre != nil {
+				p.t.changes, p.t.rules = p.inst.sim.commit(p.pre, p.inst.obj)
+				p.t.taken = true
+			}
+		}
+		step.Outcome = FlowStepFired
+	case drives > 0:
+		step.Outcome = FlowStepBlocked
+		r := parts[refused]
+		why := fmt.Sprintf("the instance %s does not take %s: the instances of a step take its event together, so none moves", r.inst.Name, r.ev)
+		for k, p := range parts {
+			if k != refused && p.why == "" {
+				p.t.block(why)
 			}
 		}
 	}
-	return step, nil
+	var notes []string
+	for k, p := range parts {
+		si := p.report(step.Outcome, k == refused)
+		if k == 0 {
+			step.Machines, step.Changes, step.Rules = si.Machines, si.Changes, si.Rules
+		}
+		if si.Note != "" && (step.Outcome != FlowStepBlocked || k == refused) {
+			notes = append(notes, p.inst.Name+": "+si.Note)
+		}
+		step.Instances = append(step.Instances, si)
+	}
+	step.Note = strings.Join(notes, "; ")
+	if step.Outcome == FlowStepCompleted {
+		step.Note = "none of its instances is driven (" + parts[0].why + ")"
+	}
+	return step
+}
+
+// decideAll has each instance of a step decide on the event and prepare
+// its moves, applying nothing: how many it drives, and the first that
+// refuses (-1: none).
+func (fr *flowRun) decideAll(s *Step, at []int, payload map[string]any) ([]*stepPart, int, int) {
+	parts := make([]*stepPart, len(at))
+	drives, refused := 0, -1
+	for k, idx := range at {
+		inst := fr.insts[idx]
+		p := &stepPart{inst: inst}
+		parts[k] = p
+		if p.why = fr.drivesNothing(inst, s); p.why != "" {
+			continue
+		}
+		drives++
+		p.ev = fr.event(inst, s.Event)
+		p.t, p.ok = inst.sim.decide(SimEvent{Name: p.ev, Payload: payload}, inst.obj)
+		if p.ok {
+			var why string
+			if p.pre, why = inst.sim.prepare(p.t.all, inst.obj, p.ev); why != "" {
+				p.t.block(why)
+				p.ok = false
+			}
+		}
+		if !p.ok && refused < 0 {
+			refused = k
+		}
+	}
+	return parts, drives, refused
+}
+
+// report is what one instance of a step did.
+func (p *stepPart) report(outcome string, refused bool) FlowRunStepInstance {
+	si := FlowRunStepInstance{Instance: p.inst.Name, Event: p.ev, Machines: []FlowRunMachine{}}
+	if p.why != "" {
+		si.Note = p.why
+		return si
+	}
+	si.Machines, si.Changes, si.Rules = p.inst.machines(p.t.all), p.t.changes, p.t.rules
+	switch {
+	case outcome == FlowStepFired:
+		si.Note = firedNote(si.Machines)
+	case !p.ok || refused:
+		si.Note = blockedNote(p.inst, p.ev, p.t, si.Machines)
+	default:
+		si.Note = p.t.why
+	}
+	return si
 }
 
 // MachineName is the machine's name from its reference
@@ -549,18 +708,36 @@ func (fr *flowRun) compensate(inst *runInstance, ev string, payload map[string]a
 }
 
 // failure takes failure path fi of the blocked step s: its event, if
-// any, goes to the step's instance as compensation.
+// any, goes as compensation to the instances it names, else to the
+// step's.
 func (fr *flowRun) failure(s *Step, fi int, payload map[string]any) *FlowRunFailure {
 	fp := s.Failures[fi]
 	out := &FlowRunFailure{When: fp.When, Number: fi + 1, Event: fp.Event, Compensation: fp.Compensation}
-	at := RunInstanceOf(fr.r, fr.f, runInstances(fr.insts), s)
-	if at < 0 || fp.Event == "" {
+	insts := runInstances(fr.insts)
+	var at []int
+	if names := fp.Targets(); len(names) > 0 {
+		if targets, ok := DeclaredTargets(fr.r, fr.f, names); ok {
+			at = runIndexes(insts, targets)
+		}
+	} else {
+		at = RunTargetsOf(fr.r, fr.f, insts, s)
+	}
+	if len(at) == 0 || fp.Event == "" {
 		return out
 	}
-	inst := fr.insts[at]
-	if ev := fr.event(inst, fp.Event); ev != "" && inst.sim != nil {
-		d := fr.compensate(inst, ev, payload)
-		out.Delivery = &d
+	for _, idx := range at {
+		inst := fr.insts[idx]
+		ev := fr.event(inst, fp.Event)
+		if ev == "" || inst.sim == nil {
+			continue
+		}
+		out.Deliveries = append(out.Deliveries, fr.compensate(inst, ev, payload))
+	}
+	if len(out.Deliveries) > 0 {
+		out.Delivery = &out.Deliveries[0]
+	}
+	if len(out.Deliveries) < 2 {
+		out.Deliveries = nil
 	}
 	return out
 }
@@ -575,7 +752,16 @@ func (fr *flowRun) interrupt(it *Interruption, index int, payload map[string]any
 	if err := CheckPayload(payload, "the payload of the interruption's event"); err != nil {
 		return out, &LimitError{err.Error()}
 	}
-	for _, inst := range fr.insts {
+	targets := fr.insts
+	if names := it.Targets(); len(names) > 0 {
+		targets = nil
+		if ts, ok := DeclaredTargets(fr.r, fr.f, names); ok {
+			for _, idx := range runIndexes(runInstances(fr.insts), ts) {
+				targets = append(targets, fr.insts[idx])
+			}
+		}
+	}
+	for _, inst := range targets {
 		if inst.sim == nil {
 			continue
 		}

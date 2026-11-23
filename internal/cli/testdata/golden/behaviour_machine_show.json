@@ -151,6 +151,18 @@
         ],
         "description": "",
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0"
+      },
+      {
+        "transition": "Placed:Payments.PaymentDeclined:Cancelled",
+        "from": "Placed",
+        "to": "Cancelled",
+        "event": "Payments.PaymentDeclined",
+        "command": "",
+        "guard": "",
+        "effects": [],
+        "actions": [],
+        "description": "A payment declined for it cancels the order.",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX"
       }
     ],
     "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0",

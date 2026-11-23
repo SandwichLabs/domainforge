@@ -7,18 +7,18 @@
 ╭─ [2] States · Orde…─ 1/7 ╮│ Guard of Ordering.Order#lifecycle/Placed:Paymen… │
 │▸ ▸ Draft         initial ││  λ if event.amont == total                       │
 │    Placed                ││  ✖ undefined field 'amont' · col 6               │
-│    Paid                  ││  a CEL condition over the fields, self and event…│
-╰──────────────────────────╯│──────────────────────────────────────────────────│
-╭─ [3] Transitions ·…─ 2/7 ╮│            ╭─────────────╮                       │
-│    Draft → P… λ 1 action ││ aced──────▶│ Placed      ┣━λ PaymentReceived━━━━━│
-│▸   Placed → Paid ↯ Pa… λ ││ elled───┐  │             ├─OrderCancelled──────┐ │
-│    Paid → Shipped ↯ Or…  ││         │  ╰─────────────╯                     │ │
-│    Shipped → Delivered…  ││         │                                      │ │
-│    Draft → Cancelled ↯…  ││         │  ╭─────────────╮                     │ │
-│    Placed → Cancelled …  ││         └─▶│ ◉ Cancelled │◀────────────────────┘ │
-│    Paid → Ref…  1 action ││            ╰─────────────╯                       │
-╰──────────────────────────╯│ columns 22-70 of 148 · ←→ scroll                 │
-╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      3 steps ││                                                  │
+╰──────────────────────────╯│  a CEL condition over the fields, self and event…│
+╭─ [3] Transitions ·…─ 2/8 ╮│──────────────────────────────────────────────────│
+│    Draft → P… λ 1 action ││            ╭─────────────╮                       │
+│▸   Placed → Paid ↯ Pa… λ ││ aced──────▶│ Placed      ┣━λ PaymentReceived━━━━━│
+│    Paid → Shipped ↯ Or…  ││ elled───┐  │             ├─OrderCancelled───────┐│
+│    Shipped → Delivered…  ││         │  │             ├─Payments.PaymentD…───┼│
+│    Draft → Cancelled ↯…  ││         │  ╰─────────────╯                      ││
+│    Placed → Cancelled …  ││         │                                       ││
+│    Paid → Ref…  1 action ││         │  ╭─────────────╮                      ││
+│    Placed → Cancelled …  ││         └─▶│ ◉ Cancelled │◀─────────────────────┘│
+╰──────────────────────────╯│            │             │◀──────────────────────│
+╭─ [4] Flows · Order…─ 1/1 ╮│            ╰─────────────╯                       │
+│▸ PlaceOrder      2 steps ││ columns 22-70 of 150 · ←→ scroll                 │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   INSERT   enter commit  tab next  esc cancel                            ? help 

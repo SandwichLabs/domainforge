@@ -1,23 +1,22 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions        │
+│▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 8 transitions        │
 │  ◆ Payments.Payment         status · 3 ││  Diagram   Table   Simulate   Analysis   Source                            │
 │                                        ││────────────────────────────────────────────────────────────────────────────│
-│                                        ││ ┏━━━━━━━━━┓                     ╭─────────────╮                        ╭───│
-│                                        ││ ┃ ▸ Draft ┃─λ OrderPlaced──────▶│ Placed      ├─λ PaymentReceived─────▶│ Pa│
-│                                        ││ ┃         ┃─OrderCancelled───┐  │             ├─OrderCancelled──────┐  │   │
-╰────────────────────────────────────────╯│ ┗━━━━━━━━━┛                  │  ╰─────────────╯                     │  ╰───│
-╭─ [2] States · Order ────────────── 1/7 ╮│                              │                                      │      │
-│▸ ▸ Draft                       initial ││                              │  ╭─────────────╮                     │      │
-│    Placed                              ││                              └─▶│ ◉ Cancelled │◀────────────────────┘      │
-│    Paid                                ││                                 ╰─────────────╯                            │
-│    Shipped                             ││ columns 1-75 of 148 · ←→ scroll                                            │
-│  ◉ Delivered                  terminal ││                                                                            │
-│  ◉ Cancelled                  terminal ││                                                                            │
-│  ◉ Refunded                   terminal ││                                                                            │
+│                                        ││ ┏━━━━━━━━━┓                     ╭─────────────╮                          ╭─│
+│                                        ││ ┃ ▸ Draft ┃─λ OrderPlaced──────▶│ Placed      ├─λ PaymentReceived───────▶│ │
+╰────────────────────────────────────────╯│ ┃         ┃─OrderCancelled───┐  │             ├─OrderCancelled───────┐   │ │
+╭─ [2] States · Order ────────────── 1/7 ╮│ ┗━━━━━━━━━┛                  │  │             ├─Payments.PaymentD…───┼┐  ╰─│
+│▸ ▸ Draft                       initial ││                              │  ╰─────────────╯                      ││    │
+│    Placed                              ││                              │                                       ││    │
+│    Paid                                ││                              │  ╭─────────────╮                      ││    │
+│    Shipped                             ││                              └─▶│ ◉ Cancelled │◀─────────────────────┘│    │
+│  ◉ Delivered                  terminal ││                                 │             │◀──────────────────────┘    │
+│  ◉ Cancelled                  terminal ││                                 ╰─────────────╯                            │
+│  ◉ Refunded                   terminal ││ columns 1-75 of 150 · ←→ scroll                                            │
 ╰────────────────────────────────────────╯│                                                                            │
-╭─ [3] Transitions · Order ───────── 1/7 ╮│                                                                            │
+╭─ [3] Transitions · Order ───────── 1/8 ╮│                                                                            │
 │▸   Draft → Placed ↯ OrderP… λ 1 action ││                                                                            │
 │    Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
 │    Paid → Shipped ↯ OrderShipped       ││                                                                            │
@@ -25,9 +24,10 @@
 │    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
 │    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
 │    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+│    Placed → Cancelled ↯ Payments.Pay…  ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                                                                            │
-│▸ PlaceOrder                    3 steps ││                                                                            │
+│▸ PlaceOrder                    2 steps ││                                                                            │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ Every change shows its CLI command here.                                                                             │

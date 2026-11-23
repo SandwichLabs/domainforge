@@ -1,4 +1,4 @@
-Passed: 29 checks in 4 modules: 11 hold, 18 witnesses reached, 0 violated, 0 unreached, 0 not finished.
+Passed: 28 checks in 4 modules: 11 hold, 17 witnesses reached, 0 violated, 0 unreached, 0 not finished.
 MODULE                      CHECK                        EXPECT    VERDICT   STATES  DEPTH  TRUST
 Ordering_Order_lifecycle    TypeOK                       holds     holds     864     -      trustworthy
 Ordering_Order_lifecycle    NoDeadEnd                    holds     holds     864     -      trustworthy
@@ -15,12 +15,11 @@ Ordering_Order_rules        TypeOK                       holds     holds     188
 Ordering_Order_rules        Satisfiable_R001             violated  violated  1       1      optimistic
 Ordering_Order_rules        Satisfiable_R002             violated  violated  1       1      optimistic
 Ordering_Order_rules        Satisfiable_All              violated  violated  1       1      optimistic
-Ordering_PlaceOrder         TypeOK                       holds     holds     72576   -      trustworthy
-Ordering_PlaceOrder         NeverStuck                   holds     holds     72576   -      trustworthy
+Ordering_PlaceOrder         TypeOK                       holds     holds     41616   -      trustworthy
+Ordering_PlaceOrder         NeverStuck                   holds     holds     41616   -      trustworthy
 Ordering_PlaceOrder         StepDelivers_PlaceOrder      violated  violated  20737   2      trustworthy
 Ordering_PlaceOrder         StepDelivers_CapturePayment  violated  violated  31105   3      trustworthy
-Ordering_PlaceOrder         StepDelivers_MarkPaid        violated  violated  51841   4      trustworthy
-Ordering_PlaceOrder         Reachable_done               violated  violated  51841   4      trustworthy
+Ordering_PlaceOrder         Reachable_done               violated  violated  31105   3      trustworthy
 Ordering_PlaceOrder         Reachable_failed             violated  violated  15553   2      trustworthy
 Payments_Payment_lifecycle  TypeOK                       holds     holds     90      -      trustworthy
 Payments_Payment_lifecycle  NoDeadEnd                    holds     holds     90      -      trustworthy

@@ -1,0 +1,47 @@
+{
+  "ok": true,
+  "data": {
+    "machine": "Ordering.Order#lifecycle",
+    "start": "Placed",
+    "steps": [],
+    "final": "Placed",
+    "object": {
+      "status": "placed"
+    },
+    "unchecked": [
+      {
+        "rule": "R-001",
+        "missing": [
+          "lines",
+          "total"
+        ]
+      },
+      {
+        "rule": "R-002",
+        "missing": [
+          "lines",
+          "total"
+        ]
+      }
+    ],
+    "terminal": false,
+    "completed": true,
+    "interruption": {
+      "when": "The customer leaves",
+      "event": "",
+      "note": "its event OrderCancelled goes to order only, not this instance: nothing moves"
+    },
+    "interrupted": true
+  },
+  "problems": [
+    {
+      "code": "machine.rule_unchecked",
+      "severity": "info",
+      "message": "2 rules not checked (R-001, R-002): the object leaves out lines, total; give them in the object's payload",
+      "location": "contexts/ordering/objects/order.yaml"
+    }
+  ],
+  "next": [
+    "domainforge machine simulate 'Ordering.Order#lifecycle' --event <Event>"
+  ]
+}

@@ -185,14 +185,17 @@ type Flow struct {
 
 // Step is one step of a flow. Its command names it within the flow.
 type Step struct {
-	ID        string     `json:"id,omitempty"`
-	URI       string     `json:"uri,omitempty"`
-	Command   string     `json:"command"`
-	Actor     string     `json:"actor,omitempty"`
-	Aggregate string     `json:"aggregate,omitempty"` // the object that handles the command
-	Instance  string     `json:"instance,omitempty"`  // or the flow's instance that does
-	Event     string     `json:"event,omitempty"`     // the event that results
-	Policy    string     `json:"policy,omitempty"`    // what happens next, as prose
+	ID        string `json:"id,omitempty"`
+	URI       string `json:"uri,omitempty"`
+	Command   string `json:"command"`
+	Actor     string `json:"actor,omitempty"`
+	Aggregate string `json:"aggregate,omitempty"` // the object that handles the command
+	Instance  string `json:"instance,omitempty"`  // or the flow's instance that does
+	// Instances, instead, are several of the flow's instances that take
+	// its one event together (all or none).
+	Instances []string   `json:"instances,omitempty"`
+	Event     string     `json:"event,omitempty"`  // the event that results
+	Policy    string     `json:"policy,omitempty"` // what happens next, as prose
 	Failures  []*Failure `json:"failures,omitempty"`
 	Pos       Pos        `json:"-"`
 }
@@ -202,6 +205,10 @@ type Failure struct {
 	When         string `json:"when"`
 	Event        string `json:"event,omitempty"` // an event raised on failure
 	Compensation string `json:"compensation,omitempty"`
+	// Instance or Instances name where its event goes (default: the
+	// step's instances).
+	Instance  string   `json:"instance,omitempty"`
+	Instances []string `json:"instances,omitempty"`
 }
 
 // Instance is one instance a flow drives: an object, by name, and the
@@ -214,6 +221,9 @@ type Instance struct {
 	// With is the field values the instance starts with (a payload of
 	// its aggregate's fields); the others may hold any value.
 	With map[string]any `json:"with,omitempty"`
+	// Shared: one aggregate every run of the flow drives, when several
+	// runs are checked together (the tla target's runs).
+	Shared bool `json:"shared,omitempty"`
 }
 
 // Interruption is what may cut a flow short at any step, with the event
@@ -222,6 +232,32 @@ type Interruption struct {
 	When         string `json:"when"`
 	Event        string `json:"event,omitempty"`
 	Compensation string `json:"compensation,omitempty"`
+	// Instance or Instances name where its event goes (default: every
+	// instance).
+	Instance  string   `json:"instance,omitempty"`
+	Instances []string `json:"instances,omitempty"`
+}
+
+// Targets are the declared instances a step names: its instances, else
+// its instance; nil when it names neither (it may name an aggregate).
+func (s *Step) Targets() []string { return targets(s.Instance, s.Instances) }
+
+// Targets are the instances a failure path names for its event; nil:
+// its step's.
+func (fl *Failure) Targets() []string { return targets(fl.Instance, fl.Instances) }
+
+// Targets are the instances an interruption names for its event; nil:
+// every instance.
+func (it *Interruption) Targets() []string { return targets(it.Instance, it.Instances) }
+
+func targets(one string, several []string) []string {
+	if len(several) > 0 {
+		return several
+	}
+	if one != "" {
+		return []string{one}
+	}
+	return nil
 }
 
 // InstanceNamed returns f's instance called name, or nil.

@@ -5,7 +5,7 @@
     {
       "path": "gen/openapi.yaml",
       "target": "openapi",
-      "sha256": "7218e2416067a4bd291ebe913dd6149f32cd909c0a635443fb7688fd52c17421"
+      "sha256": "bf4122a7be3be566000b3f92194edd93f1ce4254dd23c7d1c3330346531dfe04"
     },
     {
       "path": "gen/schemas/Customer.json",
@@ -20,7 +20,7 @@
     {
       "path": "gen/schemas/Order.json",
       "target": "jsonschema",
-      "sha256": "08bef7fca41193855c1002d3b42b19ce18ea6e08741935b686cbfc04fbae5e20"
+      "sha256": "5c4188f4c01ba8a34d8d33a615ec74ad68322a91f48be76f72a50505705567f1"
     },
     {
       "path": "gen/schemas/OrderCancelled.json",

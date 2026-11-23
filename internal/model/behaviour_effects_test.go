@@ -23,7 +23,7 @@ func withEffects(t *testing.T) (*Project, *modeltest.MemFS) {
 	src := tree[orderObjectFile]
 	src = strings.Replace(src, "        guard: event.amount == total\n", "        guard: event.amount == total\n        effects:\n          total: event.amount\n          placedAt: placedAt\n", 1)
 	tree[orderObjectFile] = src
-	flow := tree[placeOrderFile]
+	flow := modeltest.PlaceOrderG2
 	flow = strings.Replace(flow, "steps:\n", "instances:\n  - name: second\n    aggregate: Order\n    start: Placed\n    with: {total: {currency: EUR, amount: 5}, lines: []}\nsteps:\n", 1)
 	tree[placeOrderFile] = flow
 	fsys := modeltest.NewMemFS(tree)
@@ -170,7 +170,7 @@ func ptrF(v float64) *float64 { return &v }
 // An effect can err (and so block the event), so a transition with
 // effects settles nothing for flow.failure_unreachable, as a guard does.
 func TestEffects_UnsettleFailureUnreachable(t *testing.T) {
-	p, _ := loadExample(t)
+	p, _ := loadExampleG2(t)
 	unguarded(p)
 	require.Equal(t, []string{"PlaceOrder/PlaceOrder", "PlaceOrder/CapturePayment"}, unreachableAt(p))
 	findObject(p, "Ordering", "Order").Machines[0].Transitions[0].Effects = map[string]string{"placedAt": "placedAt"}

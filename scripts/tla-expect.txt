@@ -54,12 +54,11 @@ checkout/Ordering_Order_rules.cfg holds TypeOK states=1884
 checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_All states=- depth=1  # optimistic: R-001 computes with decimals (price.amount * double(quantity), summed) where CEL's doubles may round: gen.tla_rounding, an unknown
 checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001 states=- depth=1  # optimistic, as above
 checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002 states=- depth=1  # R-002 itself translates (no unknown of its own); the module stays marked optimistic for R-001
-checkout/Ordering_PlaceOrder.cfg holds NeverStuck states=72576  # MarkPaid takes PaymentReceived, or cancels the order when it does not
-checkout/Ordering_PlaceOrder.cfg holds TypeOK states=72576
-checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_done states=51841 depth=4
-checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_failed states=15553 depth=2  # at each step: PlaceOrder (no lines: size(lines) > 0 blocks OrderPlaced), CapturePayment (an amount that is not the payment's: PaymentDeclined moves the payment to Declined), MarkPaid (not the order's total)
+checkout/Ordering_PlaceOrder.cfg holds NeverStuck states=41616  # CapturePayment's one payment is taken by the payment and the order together, or its failure path declines the payment and cancels the order (REQ-039 G3)
+checkout/Ordering_PlaceOrder.cfg holds TypeOK states=41616
+checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_done states=31105 depth=3  # two steps now: one payment, seen by both (REQ-039 G3)
+checkout/Ordering_PlaceOrder.witness.cfg violated Reachable_failed states=15553 depth=2  # at each step: PlaceOrder (no lines: size(lines) > 0 blocks OrderPlaced), CapturePayment (an amount that is not the payment's or not the order's total: none moves, and PaymentDeclined goes to both)
 checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_CapturePayment states=31105 depth=3  # a PaymentReceived of the payment's amount captures it
-checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_MarkPaid states=51841 depth=4  # no unknowns: some PaymentReceived amount equals the order's total
 checkout/Ordering_PlaceOrder.witness.cfg violated StepDelivers_PlaceOrder states=20737 depth=2  # an order with a line is placed
 checkout/Payments_Payment_lifecycle.cfg holds AlwaysTerminates states=90  # no unknowns: Payment.amount is required, so the capture guard translates
 checkout/Payments_Payment_lifecycle.cfg holds NoDeadEnd states=90  # Pending can always be declined
@@ -141,6 +140,25 @@ effects/Fx_Leaky2_lifecycle.cfg holds NoDeadEnd states=4  # optimistic: InBounds
 effects/Fx_Leaky2_lifecycle.cfg holds TypeOK states=4
 effects/Fx_Leaky2_lifecycle.witness.cfg holds Reachable_Done states=4  # optimistic: InBounds is violated (Done is reached at k = 5)
 effects/Fx_Leaky2_lifecycle.witness.cfg violated Reachable_Open states=- depth=1
+# Note (REQ-039 G3): text and n are optional and Write sets them, so
+# their records carry presence flags (has_text, has_n); NoteFlow reads
+# them after the write exactly.
+effects/Fx_NoteFlow.cfg holds InBounds states=16  # n: 1 is a literal, so it stays in bounds
+effects/Fx_NoteFlow.cfg holds NeverStuck states=16
+effects/Fx_NoteFlow.cfg holds TypeOK states=16
+effects/Fx_NoteFlow.witness.cfg holds Reachable_failed states=16  # presence (REQ-039 G3): after Write sets text and n (optional), ReadIt's guards read them exactly and cannot err, so one always fires; without the flags their reads were unknowns and an error could block it
+effects/Fx_NoteFlow.witness.cfg violated Reachable_done states=15 depth=3
+effects/Fx_NoteFlow.witness.cfg violated StepDelivers_ReadNote states=15 depth=3
+effects/Fx_NoteFlow.witness.cfg violated StepDelivers_WriteIt states=13 depth=2
+effects/Fx_Note_lifecycle.cfg holds AlwaysTerminates states=28
+effects/Fx_Note_lifecycle.cfg holds InBounds states=28
+effects/Fx_Note_lifecycle.cfg holds NoDeadEnd states=28
+effects/Fx_Note_lifecycle.cfg holds NoTrap states=28
+effects/Fx_Note_lifecycle.cfg holds TypeOK states=28
+effects/Fx_Note_lifecycle.witness.cfg violated Reachable_Blank states=- depth=1
+effects/Fx_Note_lifecycle.witness.cfg violated Reachable_Lost states=15 depth=2
+effects/Fx_Note_lifecycle.witness.cfg violated Reachable_Read states=28 depth=3
+effects/Fx_Note_lifecycle.witness.cfg violated Reachable_Written states=13 depth=2
 # B1: Thing's machine b sets n, which a's Fire guard (n == 0) reads; in a's
 # module n may change at any step (Havoc_n), so after Arm sets n to 0 a
 # Nudge can leave A1 with no move: NoDeadEnd is violated, as ThingRace's
@@ -244,6 +262,16 @@ hostile/TLC_Erring.cfg holds TypeOK states=4
 hostile/TLC_Erring.witness.cfg violated Reachable_done states=2 depth=2
 hostile/TLC_Erring.witness.cfg violated Reachable_failed states=4 depth=2  # Two's guard opt > 1 may err (opt is optional), which stops the event before A -> Z: blocked, so failed
 hostile/TLC_Erring.witness.cfg violated StepDelivers_poke states=2 depth=2
+hostile/TLC_Five_lifecycle.cfg holds AlwaysTerminates states=6
+hostile/TLC_Five_lifecycle.cfg holds NoDeadEnd states=6
+hostile/TLC_Five_lifecycle.cfg holds NoTrap states=6
+hostile/TLC_Five_lifecycle.cfg holds TypeOK states=6
+hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_A states=- depth=1
+hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_B states=2 depth=2
+hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_C states=3 depth=2
+hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_D states=4 depth=2
+hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_E states=5 depth=2
+hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_F states=6 depth=2
 hostile/TLC_Two_lifecycle.cfg holds AlwaysTerminates states=3
 hostile/TLC_Two_lifecycle.cfg holds NoDeadEnd states=3
 hostile/TLC_Two_lifecycle.cfg holds NoTrap states=3
@@ -270,6 +298,13 @@ hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_All states=- depth=1
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R030 states=- depth=1  # a plain string can equal an enum value: Strings holds the enum's values
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R031 states=- depth=1  # the escaped cafe and the literal 'caf??~1' are two values (one pool)
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R032 states=- depth=1  # Ints holds the integer enum's values
+hostile/TLC_Together.cfg holds NeverStuck states=162  # both delivers one Poke to x and y (all or none), its failure path to y alone; fives' two Fives pass the unknown cap together, so each collapses its guards; the interruption names f2
+hostile/TLC_Together.cfg holds TypeOK states=162
+hostile/TLC_Together.witness.cfg violated Reachable_done states=21 depth=3
+hostile/TLC_Together.witness.cfg violated Reachable_failed states=4 depth=2
+hostile/TLC_Together.witness.cfg violated Reachable_interrupted states=9 depth=2
+hostile/TLC_Together.witness.cfg violated StepDelivers_both states=2 depth=2
+hostile/TLC_Together.witness.cfg violated StepDelivers_fives states=21 depth=3
 hostile/TLC_Twins.cfg holds NeverStuck states=9  # both steps have failure paths
 hostile/TLC_Twins.cfg holds TypeOK states=9
 hostile/TLC_Twins.witness.cfg holds Reachable_done states=9  # instance b starts in Z, which takes no Poke: second is always blocked (a start part way, REQ-039)
@@ -290,11 +325,20 @@ hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R046 states=- depth=1  #
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R047 states=- depth=1  # e33 is an enum value, not a literal past the 32 cap
 
 # spec/: DomainForge modelled in DomainForge (V1, docs/specs/README.md, Part A).
-spec/Generation_GenerateOutputs.cfg holds NeverStuck states=2
-spec/Generation_GenerateOutputs.cfg holds TypeOK states=2
-spec/Generation_GenerateOutputs.witness.cfg holds Reachable_failed states=2  # a gap: the failures (validation errors, a hand edit) are prose; no guard can block Generated (validate: flow.failure_unreachable)
+# Its flows run as two tabs (tla-check.sh sets runs 2 in its copy, REQ-039 G3): each flow
+# module interleaves two runs; RenameProject's old directory and
+# DeleteProject's directory are shared (one directory, two tabs), so
+# the second tab finds what the first did. The witnesses are run 1's,
+# plus Reachable_all_done. RenameProject's AdoptCopy (the commit point),
+# MarkOld and RemoveOld each deliver one event to the directory and the
+# rename together, so a tab that closes after the commit point leaves
+# the rename BothComplete, never CopyLeft with both directories complete.
+spec/Generation_GenerateOutputs.cfg holds NeverStuck states=4
+spec/Generation_GenerateOutputs.cfg holds TypeOK states=4
+spec/Generation_GenerateOutputs.witness.cfg holds Reachable_failed states=4  # a gap: the failures (validation errors, a hand edit) are prose; no guard can block Generated (validate: flow.failure_unreachable)
 spec/Generation_GenerateOutputs.witness.cfg violated Reachable_done states=2 depth=2
 spec/Generation_GenerateOutputs.witness.cfg violated StepDelivers_Generate states=2 depth=2
+spec/Generation_GenerateOutputs.witness.cfg violated Reachable_all_done states=4 depth=3  # runs 2, nothing shared: two independent runs both end done
 spec/Generation_Target_lifecycle.cfg holds NoDeadEnd states=4
 spec/Generation_Target_lifecycle.cfg holds NoTrap states=4
 spec/Generation_Target_lifecycle.cfg holds TypeOK states=4
@@ -302,10 +346,11 @@ spec/Generation_Target_lifecycle.witness.cfg violated Reachable_Edited states=4 
 spec/Generation_Target_lifecycle.witness.cfg violated Reachable_Never states=- depth=1
 spec/Generation_Target_lifecycle.witness.cfg violated Reachable_Stale states=3 depth=3
 spec/Generation_Target_lifecycle.witness.cfg violated Reachable_UpToDate states=2 depth=2
-spec/Modelling_ApplyDocument.cfg holds NeverStuck states=2
-spec/Modelling_ApplyDocument.cfg holds TypeOK states=2
-spec/Modelling_ApplyDocument.witness.cfg holds Reachable_failed states=2  # a gap, as GenerateOutputs': the step's aggregate has no machine, so it always completes (validate: flow.failure_unreachable)
+spec/Modelling_ApplyDocument.cfg holds NeverStuck states=4
+spec/Modelling_ApplyDocument.cfg holds TypeOK states=4
+spec/Modelling_ApplyDocument.witness.cfg holds Reachable_failed states=4  # a gap, as GenerateOutputs': the step's aggregate has no machine, so it always completes (validate: flow.failure_unreachable)
 spec/Modelling_ApplyDocument.witness.cfg violated Reachable_done states=2 depth=2
+spec/Modelling_ApplyDocument.witness.cfg violated Reachable_all_done states=4 depth=3  # as GenerateOutputs'
 spec/Modelling_Field_rules.cfg holds TypeOK states=1
 spec/Modelling_Field_rules.witness.cfg violated Satisfiable_R001 states=- depth=1  # optimistic: R-001 reads a field that is not required
 spec/Modelling_Requirement_lifecycle.cfg holds AlwaysTerminates states=4
@@ -316,29 +361,32 @@ spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Accepted sta
 spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Done states=4 depth=3
 spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Draft states=- depth=1
 spec/Modelling_Requirement_lifecycle.witness.cfg violated Reachable_Dropped states=3 depth=2
-spec/Tooling_DeleteProject.cfg holds NeverStuck states=6
-spec/Tooling_DeleteProject.cfg holds TypeOK states=6
-spec/Tooling_DeleteProject.witness.cfg violated Reachable_done states=5 depth=3  # the instance dir starts at Complete (REQ-039 G1): the gap is closed
+spec/Tooling_DeleteProject.cfg holds NeverStuck states=28  # two tabs on one shared directory (runs 2): neither is ever stuck
+spec/Tooling_DeleteProject.cfg holds TypeOK states=28
+spec/Tooling_DeleteProject.witness.cfg violated Reachable_done states=11 depth=3  # the instance dir starts at Complete (REQ-039 G1): the gap is closed
 spec/Tooling_DeleteProject.witness.cfg violated Reachable_failed states=2 depth=2  # another tab holds the lock (RemovalStarted's lockHeld)
 spec/Tooling_DeleteProject.witness.cfg violated Reachable_interrupted states=4 depth=2  # the tab closes: Removing moves to Incomplete, Complete stays
-spec/Tooling_DeleteProject.witness.cfg violated StepDelivers_Remove states=5 depth=3
+spec/Tooling_DeleteProject.witness.cfg violated StepDelivers_Remove states=11 depth=3
 spec/Tooling_DeleteProject.witness.cfg violated StepDelivers_StartRemoval states=3 depth=2
-spec/Tooling_DuplicateProject.cfg holds NeverStuck states=13
-spec/Tooling_DuplicateProject.cfg holds TypeOK states=13
-spec/Tooling_DuplicateProject.witness.cfg violated Reachable_done states=13 depth=4
-spec/Tooling_DuplicateProject.witness.cfg violated Reachable_failed states=4 depth=2  # the destination is taken, or ImportCommitted's written is false (the duplicate fails)
-spec/Tooling_DuplicateProject.witness.cfg violated Reachable_interrupted states=5 depth=2  # the tab closing is one interruption now, not a tabOpen guard and a failure path per step
-spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_Claim states=3 depth=2
-spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_Commit states=13 depth=4
-spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_WriteMarker states=9 depth=3
-spec/Tooling_ImportProject.cfg holds NeverStuck states=13
-spec/Tooling_ImportProject.cfg holds TypeOK states=13
-spec/Tooling_ImportProject.witness.cfg violated Reachable_done states=13 depth=4
-spec/Tooling_ImportProject.witness.cfg violated Reachable_failed states=4 depth=2  # as DuplicateProject's
-spec/Tooling_ImportProject.witness.cfg violated Reachable_interrupted states=5 depth=2
-spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Claim states=3 depth=2
-spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Commit states=13 depth=4
-spec/Tooling_ImportProject.witness.cfg violated StepDelivers_WriteMarker states=9 depth=3
+spec/Tooling_DeleteProject.witness.cfg holds Reachable_all_done states=28  # two tabs never both delete one project: the second finds it Removing or Removed, and StartRemoval's failure path is taken (refused)
+spec/Tooling_DuplicateProject.cfg holds NeverStuck states=169
+spec/Tooling_DuplicateProject.cfg holds TypeOK states=169
+spec/Tooling_DuplicateProject.witness.cfg violated Reachable_done states=78 depth=4
+spec/Tooling_DuplicateProject.witness.cfg violated Reachable_failed states=6 depth=2  # the destination is taken, or ImportCommitted's written is false (the duplicate fails)
+spec/Tooling_DuplicateProject.witness.cfg violated Reachable_interrupted states=7 depth=2  # the tab closing is one interruption now, not a tabOpen guard and a failure path per step
+spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_Claim states=5 depth=2
+spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_Commit states=78 depth=4
+spec/Tooling_DuplicateProject.witness.cfg violated StepDelivers_WriteMarker states=29 depth=3
+spec/Tooling_DuplicateProject.witness.cfg violated Reachable_all_done states=169 depth=7
+spec/Tooling_ImportProject.cfg holds NeverStuck states=169
+spec/Tooling_ImportProject.cfg holds TypeOK states=169
+spec/Tooling_ImportProject.witness.cfg violated Reachable_done states=78 depth=4
+spec/Tooling_ImportProject.witness.cfg violated Reachable_failed states=6 depth=2  # as DuplicateProject's
+spec/Tooling_ImportProject.witness.cfg violated Reachable_interrupted states=7 depth=2
+spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Claim states=5 depth=2
+spec/Tooling_ImportProject.witness.cfg violated StepDelivers_Commit states=78 depth=4
+spec/Tooling_ImportProject.witness.cfg violated StepDelivers_WriteMarker states=29 depth=3
+spec/Tooling_ImportProject.witness.cfg violated Reachable_all_done states=169 depth=7
 spec/Tooling_ProjectDirectory_lifecycle.cfg holds NoDeadEnd states=12  # no AlwaysTerminates: Removed returns to None (names are reused), so the machine has no terminal state
 spec/Tooling_ProjectDirectory_lifecycle.cfg holds NoTrap states=12
 spec/Tooling_ProjectDirectory_lifecycle.cfg holds TypeOK states=12
@@ -350,34 +398,33 @@ spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_None stat
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Removed states=10 depth=4
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_Removing states=11 depth=4
 spec/Tooling_ProjectDirectory_lifecycle.witness.cfg violated Reachable_RenamedAway states=12 depth=4
-spec/Tooling_ProjectRename_lifecycle.cfg holds AlwaysTerminates states=9
-spec/Tooling_ProjectRename_lifecycle.cfg holds NoDeadEnd states=9
-spec/Tooling_ProjectRename_lifecycle.cfg holds NoTrap states=9
-spec/Tooling_ProjectRename_lifecycle.cfg holds TypeOK states=9
-spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_BothComplete states=7 depth=4  # the accepted window: the tab closed between the commit and the old marker
+spec/Tooling_ProjectRename_lifecycle.cfg holds AlwaysTerminates states=10
+spec/Tooling_ProjectRename_lifecycle.cfg holds NoDeadEnd states=10
+spec/Tooling_ProjectRename_lifecycle.cfg holds NoTrap states=10
+spec/Tooling_ProjectRename_lifecycle.cfg holds TypeOK states=10
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_BothComplete states=8 depth=4  # the accepted window: the tab closed between the commit and the old marker
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Committed states=4 depth=3
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_CopyLeft states=5 depth=3
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Copying states=2 depth=2
-spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Done states=8 depth=5
-spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_OldLeft states=9 depth=5
-spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_OldMarked states=6 depth=4
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Done states=9 depth=5
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_OldLeft states=10 depth=5
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_OldMarked states=7 depth=4
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Refused states=3 depth=2
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Requested states=- depth=1
+spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Abandoned states=6 depth=3  # a copy that cannot be written: AdoptCopy's failure path names the rename too (REQ-039 G3)
 spec/Tooling_ProjectRename_rules.cfg holds TypeOK states=4
 spec/Tooling_ProjectRename_rules.witness.cfg violated Satisfiable_R090 states=- depth=1
-spec/Tooling_RenameProject.cfg holds NeverStuck states=19
-spec/Tooling_RenameProject.cfg holds TypeOK states=19
-spec/Tooling_RenameProject.witness.cfg violated Reachable_done states=18 depth=9
+spec/Tooling_RenameProject.cfg violated NeverStuck states=156 depth=9  # FINDING (two tabs, REQ-044): with runs 2 and old shared, both tabs take the old lock (the model leaves it to LocksTaken's payload, oldLockFree), the first marks old RenamedAway and the second is stuck at MarkOld; the worker's Web Lock (ifAvailable) refuses the second tab, which the model cannot say: a lock is one tab's, and a shared boolean cannot tell whose a closing tab releases
+spec/Tooling_RenameProject.cfg holds TypeOK states=174
+spec/Tooling_RenameProject.witness.cfg violated Reachable_done states=69 depth=6
 spec/Tooling_RenameProject.witness.cfg violated Reachable_failed states=2 depth=2  # refused, or a file of the copy not written
 spec/Tooling_RenameProject.witness.cfg violated Reachable_interrupted states=4 depth=2  # the tab closes at any step: rename, old and new each move on TabClosed or stay
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_AdoptCopy states=8 depth=4  # new (starts Claimed) is Importing after MarkCopy
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_Commit states=10 depth=5
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_Finish states=18 depth=9
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkCopy states=5 depth=3
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkOld states=12 depth=6  # old starts at Complete (REQ-039 G1)
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_RecordMarked states=14 depth=7
-spec/Tooling_RenameProject.witness.cfg violated StepDelivers_RemoveOld states=16 depth=8
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_AdoptCopy states=24 depth=4  # new (starts Claimed) is Importing after MarkCopy
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkCopy states=11 depth=3
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_MarkOld states=45 depth=5  # old starts at Complete (REQ-039 G1)
+spec/Tooling_RenameProject.witness.cfg violated StepDelivers_RemoveOld states=69 depth=6
 spec/Tooling_RenameProject.witness.cfg violated StepDelivers_TakeLocks states=3 depth=2
+spec/Tooling_RenameProject.witness.cfg holds Reachable_all_done states=174  # two tabs never both rename one project: the second is stuck or refused
 
 # docs/specs/: the hand-written specifications (docs/specs/README.md).
 # The browser's OPFS projects, as the code is after V1 and its review.

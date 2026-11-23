@@ -1,33 +1,33 @@
  DomainForge - Checkout - main *                                                                               ! 0  x 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 +- [1] Machines -------------------- 1/2 ++----------------------------------------------------------------------------+
-|> A Ordering.Order           status - 7 || A Ordering.Order#lifecycle  field status - 7 states - 7 transitions        |
+|> A Ordering.Order           status - 7 || A Ordering.Order#lifecycle  field status - 7 states - 8 transitions        |
 |  A Payments.Payment         status - 3 ||  Diagram   Table   Simulate   Analysis   Source                            |
 +----------------------------------------+|----------------------------------------------------------------------------|
-+- [2] States - Order -------------- 1/7 +| #=========#                     +-------------+                        +---|
-|> > Draft                       initial || # > Draft #-? OrderPlaced------>| Placed      #=? PaymentReceived=====>| Pa|
-|    Placed                              || #         #-OrderCancelled---+  |             +-OrderCancelled------+  |   |
-|    Paid                                || #=========#                  |  +-------------+                     |  +---|
-|    Shipped                             ||                              |                                      |      |
-|  @ Delivered                  terminal ||                              |  +-------------+                     |      |
-|  @ Cancelled                  terminal ||                              +->| @ Cancelled |<--------------------+      |
-|  @ Refunded                   terminal ||                                 +-------------+                            |
-+----------------------------------------+| columns 1-75 of 148 - left/right scroll                                    |
-+= [3] Transitions - Order ========= 2/7 +|                                                                            |
-|    Draft -> Placed ! Ord... ? 1 action ||                                                                            |
++- [2] States - Order -------------- 1/7 +| #=========#                     +-------------+                          +-|
+|> > Draft                       initial || # > Draft #-? OrderPlaced------>| Placed      #=? PaymentReceived=======>| |
+|    Placed                              || #         #-OrderCancelled---+  |             +-OrderCancelled-------+   | |
+|    Paid                                || #=========#                  |  |             +-Payments.Paymen...---++  +-|
+|    Shipped                             ||                              |  +-------------+                      ||    |
+|  @ Delivered                  terminal ||                              |                                       ||    |
+|  @ Cancelled                  terminal ||                              |  +-------------+                      ||    |
+|  @ Refunded                   terminal ||                              +->| @ Cancelled |<---------------------+|    |
++----------------------------------------+|                                 |             |<----------------------+    |
++= [3] Transitions - Order ========= 2/8 +|                                 +-------------+                            |
+|    Draft -> Placed ! Ord... ? 1 action || columns 1-75 of 150 - left/right scroll                                    |
 |>   Placed -> Paid ! PaymentReceived  ? ||                                                                            |
 |    Paid -> Shipped ! OrderShipped      ||                                                                            |
 |    Shipped -> Delivered ! OrderDel...  ||                                                                            |
 |    Draft -> Cancelled ! OrderCance...  ||                                                                            |
 |    Placed -> Cancelled ! OrderCanc...  ||                                                                            |
 |    Paid -> Refunded ! Ord...  1 action ||                                                                            |
-|                                        ||                                                                            |
+|    Placed -> Cancelled ! Payments....  ||                                                                            |
 |                                        ||                                                                            |
 |                                        ||                                                                            |
 |                                        ||                                                                            |
 +========================================+|                                                                            |
 +- [4] Flows - Ordering ------------ 1/1 +|                                                                            |
-|> PlaceOrder                    3 steps ||                                                                            |
+|> PlaceOrder                    2 steps ||                                                                            |
 +----------------------------------------++----------------------------------------------------------------------------+
 +- Command log --------------------------------------------------------------------------------------------------------+
 | Every change shows its CLI command here.                                                                             |

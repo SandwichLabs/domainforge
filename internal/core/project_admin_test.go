@@ -143,6 +143,16 @@ func checkoutDeps(t *testing.T, reg Projects) (string, Deps) {
 	return dir, regDeps(t, dir, reg)
 }
 
+// checkoutDepsG2 is checkoutDeps with PlaceOrder as it was before G3
+// (modeltest.PlaceOrderG2: CapturePayment on Payments.Payment, MarkPaid
+// on Order), the shape the tests of one-instance steps use.
+func checkoutDepsG2(t *testing.T) (string, Deps) {
+	t.Helper()
+	dir := copyTree(t)
+	require.NoError(t, os.WriteFile(filepath.Join(dir, filepath.FromSlash(modeltest.PlaceOrderFile)), []byte(modeltest.PlaceOrderG2), 0o644))
+	return dir, regDeps(t, dir, nil)
+}
+
 func TestProjectShow_CountsAndGeneration(t *testing.T) {
 	dir, d := checkoutDeps(t, &memProjects{entries: nil})
 	res, err := ProjectShow().Run(context.Background(), d, ProjectShowIn{Dir: dir})

@@ -4,32 +4,32 @@
 │ [x] OpenAPI 3.1 · gen/openapi.yaml     stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                                                 │
 │ [x] JSON Schema 2020-12 · gen/schemas  stale ││  Diff   Preview   Trace   Lint   Settings    side by side · s unified                              │
 │ [ ] TLA+ · gen/tla                     never ││────────────────────────────────────────────────────────────────────────────────────────────────────│
-╰──────────────────────────────────────────────╯│ @@ -894,6 +894,8 @@  field Ordering.Order.notes                                                    │
-╭─ [2] Outputs · dry run ──────────────── 1/14 ╮│   894             type: string                  │   894             type: string                   │
-│▸~ gen/openapi.yaml                        +8 ││   895             format: date-time             │   895             format: date-time              │
-│ = gen/schemas/Customer.json                  ││   896             x-schema-org: "https://schema…│   896             x-schema-org: "https://schem…  │
-│ = gen/schemas/Money.json                     ││                                                 │   897 +         notes:                           │
-│ ~ gen/schemas/Order.json                  +3 ││                                                 │   898 +           type: string                   │
-│ = gen/schemas/OrderCancelled.json            ││   897         required:                         │   899         required:                          │
-│ = gen/schemas/OrderDelivered.json            ││   898           - id                            │   900           - id                             │
-│ = gen/schemas/OrderLine.json                 ││   899           - customer                      │   901           - customer                       │
-│ = gen/schemas/OrderPlaced.json               ││ @@ -1107,6 +1109,8 @@  field Ordering.Order.notes                                                  │
-│ = gen/schemas/OrderRefunded.json             ││  1107             type: string                  │  1109             type: string                   │
-│ = gen/schemas/OrderShipped.json              ││  1108             format: date-time             │  1110             format: date-time              │
-│ = gen/schemas/Payment.json                   ││  1109             x-schema-org: "https://schema…│  1111             x-schema-org: "https://schem…  │
-│ = gen/schemas/PaymentDeclined.json           ││                                                 │  1112 +         notes:                           │
-│ = gen/schemas/PaymentReceived.json           ││                                                 │  1113 +           type: string                   │
-│ ~ gen/.manifest                        +2 −2 ││  1110         required:                         │  1114         required:                          │
-│                                              ││  1111           - customer                      │  1115           - customer                       │
-│                                              ││  1112           - lines                         │  1116           - lines                          │
-│                                              ││ @@ -1135,6 +1139,10 @@  field Ordering.Order.notes                                                 │
-│                                              ││  1135               - "null"                    │  1139               - "null"                     │
-│                                              ││  1136             format: date-time             │  1140             format: date-time              │
-│                                              ││  1137             x-schema-org: "https://schema…│  1141             x-schema-org: "https://schem…  │
-│                                              ││                                                 │  1142 +         notes:                           │
-│                                              ││                                                 │  1143 +           type:                          │
-│ ~ changed + new = unchanged − removed        ││                                                 │  1144 +             - string                     │
-╰──────────────────────────────────────────────╯│                                                 │  1145 +             - "null"                     │
+╰──────────────────────────────────────────────╯│ @@ -936,6 +936,8 @@  field Ordering.Order.notes                                                    │
+╭─ [2] Outputs · dry run ──────────────── 1/14 ╮│   936             type: string                  │   936             type: string                   │
+│▸~ gen/openapi.yaml                        +8 ││   937             format: date-time             │   937             format: date-time              │
+│ = gen/schemas/Customer.json                  ││   938             x-schema-org: "https://schema…│   938             x-schema-org: "https://schem…  │
+│ = gen/schemas/Money.json                     ││                                                 │   939 +         notes:                           │
+│ ~ gen/schemas/Order.json                  +3 ││                                                 │   940 +           type: string                   │
+│ = gen/schemas/OrderCancelled.json            ││   939         required:                         │   941         required:                          │
+│ = gen/schemas/OrderDelivered.json            ││   940           - id                            │   942           - id                             │
+│ = gen/schemas/OrderLine.json                 ││   941           - customer                      │   943           - customer                       │
+│ = gen/schemas/OrderPlaced.json               ││ @@ -1152,6 +1154,8 @@  field Ordering.Order.notes                                                  │
+│ = gen/schemas/OrderRefunded.json             ││  1152             type: string                  │  1154             type: string                   │
+│ = gen/schemas/OrderShipped.json              ││  1153             format: date-time             │  1155             format: date-time              │
+│ = gen/schemas/Payment.json                   ││  1154             x-schema-org: "https://schema…│  1156             x-schema-org: "https://schem…  │
+│ = gen/schemas/PaymentDeclined.json           ││                                                 │  1157 +         notes:                           │
+│ = gen/schemas/PaymentReceived.json           ││                                                 │  1158 +           type: string                   │
+│ ~ gen/.manifest                        +2 −2 ││  1155         required:                         │  1159         required:                          │
+│                                              ││  1156           - customer                      │  1160           - customer                       │
+│                                              ││  1157           - lines                         │  1161           - lines                          │
+│                                              ││ @@ -1180,6 +1184,10 @@  field Ordering.Order.notes                                                 │
+│                                              ││  1180               - "null"                    │  1184               - "null"                     │
+│                                              ││  1181             format: date-time             │  1185             format: date-time              │
+│                                              ││  1182             x-schema-org: "https://schema…│  1186             x-schema-org: "https://schem…  │
+│                                              ││                                                 │  1187 +         notes:                           │
+│                                              ││                                                 │  1188 +           type:                          │
+│ ~ changed + new = unchanged − removed        ││                                                 │  1189 +             - string                     │
+╰──────────────────────────────────────────────╯│                                                 │  1190 +             - "null"                     │
 ╭─ [3] History ────────────────────────────────╮│────────────────────────────────────────────────────────────────────────────────────────────────────│
 │ git is not available here                    ││ trace  field Ordering.Order.placedAt  contexts/ordering/objects/order.yaml:26          t traces it │
 ╰──────────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────────────────────────────╯

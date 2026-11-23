@@ -14,11 +14,11 @@
 |  @ Refunded     terminal ||     fix: domainforge machine state edit 'Orde... |
 |>   OnHold              ! ||                                                  |
 +--------------------------+| enter goes to the state or transition            |
-+- [3] Transitions...- 3/7 +|                                                  |
++- [3] Transitions...- 3/8 +|                                                  |
 |    Placed -> Paid !... ? ||                                                  |
 |>   Paid -> Shipped !...  ||                                                  |
 +--------------------------+|--------------------------------------------------|
 +- [4] Flows - Ord...- 1/1 +| ! Order#lifecycle/OnH... +----------------------+|
-|> PlaceOrder      3 steps || ! Order#lifecycle/OnH... | + Added state OnHold ||
+|> PlaceOrder      2 steps || ! Order#lifecycle/OnH... | + Added state OnHold ||
 +--------------------------++==========================+----------------------++
   NORMAL   j/k select  enter go to it  [ ] tabs  esc back                ? help 

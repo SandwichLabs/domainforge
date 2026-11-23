@@ -640,20 +640,28 @@ instances:
   - name: old                          # an identifier, unique in the flow
     aggregate: ProjectDirectory        # an object, like a step's aggregate
     start: Complete                    # optional: a state of its machine
+    shared: true                       # optional: one aggregate every run drives
   - name: new
     aggregate: ProjectDirectory        # start left out: the initial state
     with: {conflicts: 0}               # optional: field values it starts with
+  - name: rename
+    aggregate: ProjectRename
 steps:
   - command: MarkOld
-    instance: old                      # instead of aggregate:
+    instances: [old, rename]           # instead of aggregate: (instance: for one)
     event: OldDirectoryMarked
+    failures:
+      - when: The old directory changed
+        event: RenameAbandoned
+        instance: rename               # optional: where its event goes
 interruptions:
   - when: The tab closes               # what happens; it names the interruption
     event: TabClosed                   # optional: delivered as compensation
+    instances: [old, new, rename]      # optional: where (default every instance)
     compensation: What is left is listed as incomplete
 ```
 
-- **`instances`** is a list of `{name, aggregate, start, with}`. `name` is an
+- **`instances`** is a list of `{name, aggregate, start, with, shared}`. `name` is an
   identifier unique in the flow (`model.invalid_name`,
   `model.duplicate_name`: structural); `aggregate` is an object reference
   resolved like a step's (bare in the flow's context, else
@@ -686,10 +694,24 @@ interruptions:
   aggregate (`flow instance edit --aggregate`) drops the `with:` values
   that are not fields of the new one (or are its status fields), and
   `also_refs` says which (`changed`).
-- **A step names its target by `aggregate:` or by `instance:`**, not both:
-  both is `flow.bad_step` (error); neither is `flow.bad_step` (warning: the
-  step just completes, as before). An `instance:` that names no instance
-  of the flow is `flow.unknown_instance` (error). A step with
+- **`shared`** (optional, `true`; absent is false) says the instance is
+  one aggregate for every run of the flow when several runs are checked
+  together (the `tla` target's `runs` setting, [What a flow
+  means](#flows)): two tabs on one project directory. An unshared
+  instance is each run's own. With one run (`flow simulate`, `machine
+  simulate`, validate, and `runs: 1`) it changes nothing.
+- **A step names its target by `aggregate:`, by `instance:` (one declared
+  instance) or by `instances:` (a list of them)**, exactly one: two of
+  them is `flow.bad_step` (error); none is `flow.bad_step` (warning: the
+  step just completes, as before). A name `instances:` repeats is
+  `flow.bad_step` (error); an empty `instances: []` is as if absent. A
+  name that is no instance of the flow is `flow.unknown_instance` (error,
+  at the field: `instance`, or `instances/<i>`). `instances: [x]` means
+  what `instance: x` means; each is written as given (the commands write
+  `instance:` for one name and `instances:` for several). A step,
+  failure path or interruption names at most 64 instances, each name
+  at most as long as any name (more is `model.invalid_name`,
+  structural: a write refuses it). A step with
   `aggregate:` only drives the **implicit instance** of that object: one
   per object (two steps naming the same aggregate, in any spelling that
   resolves to it, share it), starting in its machines' initial states.
@@ -697,15 +719,34 @@ interruptions:
   the same name: a step that writes `aggregate: X` in a flow that declares
   instances of `X` drives a third `X` of its own, which is
   `flow.bad_step` (warning).
-- **`interruptions`** is a list of `{when, event, compensation}`, the
-  shape of a failure path, named by `when` (`flow.failure_space` warns of
-  white space around it, as for a failure; `flow interruption add`
-  refuses an empty or repeated one). Its `event` resolves like a
-  failure's (`flow.unknown_object`, `flow.wrong_kind`).
+- **`interruptions`** is a list of `{when, event, instance, instances,
+  compensation}`, the shape of a failure path, named by `when`
+  (`flow.failure_space` warns of white space around it, as for a
+  failure; `flow interruption add` refuses an empty or repeated one).
+  Its `event` resolves like a failure's (`flow.unknown_object`,
+  `flow.wrong_kind`).
+- **Compensation targets.** A failure path and an interruption may name
+  where their event goes: `instance:` (one declared instance) or
+  `instances:` (several). Left out, a failure path's event goes to its
+  step's instance (each of them, for a step with `instances:`; the
+  implicit instance for a step with `aggregate:`) and an interruption's
+  to every instance, as before. Both `instance:` and `instances:`, or a
+  name repeated, is `flow.bad_target` (error); a name that is no instance
+  of the flow is `flow.unknown_instance` (error, at
+  `failures/<i>/instance`, `failures/<i>/instances/<j>`, or
+  `interruptions/<i>/…` on the flow). Only declared instances can be
+  named: to compensate an implicit one, declare it. A target with no
+  event delivers nothing.
 - **Instances and interruptions are values of the flow**, like a step's
   failures: they have no meta identity, are matched by `name` and `when`,
   and a present list in an apply document replaces the whole list.
-  A flow that declares neither is written exactly as before.
+  A flow that declares neither is written exactly as before. A step's
+  `instances` in an apply document is like its `instance`: absent or
+  null keeps it (null is absent, as everywhere in a document), `[]`
+  clears it, a list replaces it (the document says
+  every target field it means: naming two is `flow.bad_step`). Removing
+  an instance (`flow instance rm`) leaves every step, failure path and
+  interruption that names it (`flow.unknown_instance`) and lists them.
 
 **What a flow means.** A flow is one run of a use case over its
 instances: each declared instance, and one implicit instance of each
@@ -726,6 +767,15 @@ validate checks nothing else of a flow against machines.
   transition on that event. When the instance's aggregate has no machine
   or does not resolve, the instance is unknown, or the step has no event
   or one that does not resolve, the step just completes.
+- **A step with `instances:` delivers one event, with one payload, to
+  each of them at once**: each instance takes it by the rules below from
+  the values before the step (an instance's guards and effects read only
+  its own fields and the event, so no order among them could matter),
+  and the step succeeds only when every one of them takes it, all or
+  none, as the machines of one instance do: if any is blocked, none
+  moves and the step is blocked. An instance among them whose aggregate
+  has no machine or does not resolve, or that is unknown, is left out;
+  when every one is, the step just completes.
 - **The step succeeds when the aggregate's machine takes the event**: some
   transition of that machine from its current state on that event whose
   guard holds; the machine moves to that transition's `to`. Any such
@@ -742,19 +792,22 @@ validate checks nothing else of a flow against machines.
   event at all, the step is blocked.
 - **Otherwise the step is blocked.** With failure paths, the flow takes one
   of them (any: each is explored) and ends `failed`. A failure path that
-  names an `event` delivers it, as compensation, to the same machines:
-  each machine moves on its own, by the rule above, and a machine that
-  cannot take it stays where it is. With no failure path, the flow is
-  `stuck`: a dead end that can be reached.
+  names an `event` delivers it, as compensation, to its targets: the
+  instances it names (`instance:`, `instances:`), else the step's own
+  (every one of a step with `instances:`). One payload goes to all of
+  them, and each machine of each target moves on its own, by the rule
+  above; a machine that cannot take it stays where it is. With no failure
+  path, the flow is `stuck`: a dead end that can be reached.
 - **An interruption may happen at any point before the flow ends**
   (before any step, between two, or instead of the next): while the flow
   has not ended `done`, `failed`, `stuck` or `interrupted`, any of its
   interruptions may happen in place of the next step. Its `event`, if
-  any, is delivered as compensation to every instance's machines: each
-  machine that can take it moves on its own (by the rules above), one
-  that cannot stays where it is. The flow then ends `interrupted`. So a
-  tab closing at any step is one interruption, not a guard on every
-  event and a failure path on every step.
+  any, is delivered as compensation to the instances it names, else to
+  every instance: one payload, and each machine that can take it moves
+  on its own (by the rules above), one that cannot stays where it is.
+  The flow then ends `interrupted`. So a tab closing at any step is one
+  interruption, not a guard on every event and a failure path on every
+  step.
 - **The flow ends `done` after its last step succeeds.** A flow without
   steps is `done` at once.
 - **Payloads are unconstrained**: an event's fields, and the aggregate's
@@ -774,7 +827,22 @@ validate checks nothing else of a flow against machines.
   CEL: a guard that errs stops the event (above), and a rule that errs
   fails, as in `machine simulate` and `rule test`. A check that cannot
   know whether the field is there treats the read as every outcome: true,
-  false or an error.
+  false or an error. Once an effect has set it (or `with:` started it),
+  it is there for the rest of the flow (nothing removes a field).
+- **Several runs** (the `tla` target's `runs` setting, [generation.md](generation.md#tla);
+  one run everywhere else): N runs of the flow at once, interleaved one
+  step at a time. Each run has its own place in the steps and its own
+  copy of every instance that is not `shared` (declared or implicit,
+  starting where the flow starts it); a `shared` instance is one
+  aggregate every run's steps, failure paths and interruptions drive (two
+  tabs on one directory: what one run's step changes, the other's next
+  step reads). At each point any run that has not ended may take its next
+  step, or one of its interruptions may happen, by the rules above for
+  that run alone; an interruption of a run delivers to that run's
+  instances (its own copies and the shared ones, or the ones it names).
+  Each run ends on its own (`done`, `failed`, `stuck`, `interrupted`);
+  `stuck` in any run is the dead end the check looks for. Runs are copies
+  of one another, so whatever one run can do another can.
 
 **A failure path no guard can take** (`flow.failure_unreachable`,
 warning, at the step's URI). A step's failure paths are taken only when
@@ -808,27 +876,34 @@ whenever any part cannot be settled exactly:
    reaches this step); when none is left, the step is never reached and
    nothing is said.
 
-Interruptions and other instances' steps never change an instance's
-state before a step (an interruption ends the flow), so they play no
-part. The warning is about the model as written: a failure that names a
+A step with `instances:` warns only when each of its instances whose
+aggregate has a machine passes 1 to 4 on its own (any one that could be
+blocked blocks the step); each instance's combinations follow every
+step that names it, alone or in a list. A name that is no instance of
+the flow, or a step that names two targets, settles nothing.
+Interruptions, compensations and other instances' steps never change an
+instance's state before a step (an interruption or a failure ends the
+flow), so they play no part. The warning is about the model as written: a failure that names a
 real condition no guard expresses (a declined card the model has no
 field for) warns, and the fix is a guard that says when the step is
 blocked, or a field the guard can read.
 
-The checkout example's `PlaceOrder` flow, read this way: `PlaceOrder`
-delivers `OrderPlaced`, which takes the order from `Draft` to `Placed`
-only when `size(lines) > 0`, so its failure path ("The order has no
-lines") is taken when the guard fails; `CapturePayment`, on
-`Payments.Payment`, delivers `PaymentReceived` to the payment's machine,
-which captures it (`Pending` to `Captured`) only when `event.amount ==
-amount`, so "The amount received is not the payment's amount" is taken
-when it does not (its event `Payments.PaymentDeclined` moves the payment
-to `Declined`; the order stays `Placed`, since a failure's event goes to
-its step's instance only); and
-`MarkPaid`, on `Order`, delivers `PaymentReceived` to the order's
-machine, which moves it to `Paid` when its guard holds, and otherwise
-the flow cancels the order and ends `failed`. Every failure path can be
-taken, so the example validates with no `flow.failure_unreachable`.
+The checkout example's `PlaceOrder` flow, read this way: it declares
+two instances, `order` (an `Order`) and `payment` (a
+`Payments.Payment`). `PlaceOrder`, on `order`, delivers `OrderPlaced`,
+which takes the order from `Draft` to `Placed` only when `size(lines) >
+0`, so its failure path ("The order has no lines") is taken when the
+guard fails. `CapturePayment`, on `instances: [payment, order]`,
+delivers one `PaymentReceived` to both: the payment is captured
+(`Pending` to `Captured`) only when `event.amount == amount` and the
+order paid (`Placed` to `Paid`) only when `event.amount == total`, all
+or none, so one payment is what both see. When either does not hold the
+step is blocked and its failure path ("The amount received is not the
+payment's amount or the order's total") delivers
+`Payments.PaymentDeclined` to `instances: [order, payment]`: the payment
+moves to `Declined` and the order to `Cancelled`, and the flow ends
+`failed`. Every failure path can be taken, so the example validates
+with no `flow.failure_unreachable`.
 
 ### Identity, URIs and references
 
@@ -981,7 +1056,9 @@ number): after the events, its event, if any, is delivered as
 compensation by the same rules (output `interruption`: its `when`, its
 event and that step; a machine that cannot take it stays), and the run
 ends interrupted (`interrupted: true`). An interruption without an event
-changes no state. Without `--flow` the output is as before. The flow
+changes no state, and neither does one that names other instances
+(`instance:`, `instances:`; the implicit instance is never one): its
+`note` says so, and `--interrupt-payload` is then `model.bad_value`. Without `--flow` the output is as before. The flow
 gives only the instance's start and the interruption: the events are the
 `--event`s given, never the flow's steps (a run that does not follow the
 steps is not refused). `flow simulate` follows them.
@@ -1024,22 +1101,33 @@ change). Read-only.
   instance, an aggregate with no machine or that does not resolve, no
   event, an event that does not resolve) and `blocked` otherwise
   (no machine of the instance has a transition on the event, a guard
-  failed or erred, one machine cannot take it while another could).
+  failed or erred, one machine cannot take it while another could). A
+  step with `instances:` delivers its one payload to each of them, from
+  the objects before the step, and fires only when every one takes it:
+  its `instances` lists each instance's `machines`, `changes`, `rules`
+  and `note` in the step's order (a step with one instance has none),
+  and its own `instance`, `machines`, `changes` and `rules` are the
+  first's; when
+  one is blocked none of them moves (each one that could have taken it
+  is reported `blocked`, its note naming the instance that could not).
 - **A blocked step** takes a failure path and the flow ends `failed`:
   its first, or the one `--failure STEP=WHEN` names (its `when`, exact
-  first then trimmed, else its number). Its event, if any, goes to the
-  step's instance as compensation, with the payload `--failure-payload
-  STEP=PAYLOAD` gives (empty when not given; a failure path with no
-  event takes none, `model.bad_value`): each machine that can take it
-  moves on its own, one that cannot stays (a guard that reads a field the
-  payload leaves out errs, so its machine stays). A blocked step with no
+  first then trimmed, else its number). Its event, if any, goes as
+  compensation to the failure path's targets (`instance:`,
+  `instances:`, in the order named), else to the step's instances, with
+  the payload `--failure-payload STEP=PAYLOAD` gives (empty when not
+  given; a failure path with no event takes none, `model.bad_value`):
+  each machine that can take it moves on its own, one that cannot stays
+  (a guard that reads a field the payload leaves out errs, so its
+  machine stays). With several targets, the failure's `deliveries` list
+  what it did to each (`delivery` is the first, as with one). A blocked step with no
   failure path ends the flow `stuck`.
 - **An interruption** (`--interrupt WHEN`, matched as `machine simulate`
   matches it, with `--interrupt-at STEP`, the step whose place it takes:
   its command or number, 1 before the first step; and `--interrupt-payload`
   for its event) happens instead of that step: its event, if any, goes to
-  every instance as compensation (each machine on its own), and the flow
-  ends `interrupted`. A run that ends before that step (failed or stuck)
+  the instances it names, else every instance, as compensation (each
+  machine on its own), and the flow ends `interrupted`. A run that ends before that step (failed or stuck)
   never reaches it, and its `note` says so. A flow ends `done` after its
   last step, so no interruption follows it.
 - **Output**: `instances` (each with its machines' start states and the
@@ -1059,10 +1147,13 @@ change). Read-only.
   instance whose aggregate does not resolve, a payload for a step that
   just completes, a failure path or its payload for a step that was not
   blocked).
+- **One run.** A run is one run of the flow: `shared` changes nothing
+  in it, and runs interleaved together are the `tla` target's (`runs`),
+  which explores every interleaving rather than one.
 - **A run reports; `--expect` makes it a check.** It exits 0 whatever
   its end, as `machine simulate` does. `--expect END` (`done`, `failed`,
   `stuck` or `interrupted`), or `END@STEP` (`failed@2`,
-  `stuck@MarkPaid`) for the step it ends at (given but blank is
+  `stuck@CapturePayment`) for the step it ends at (given but blank is
   `model.bad_value`, never "no check"), fails with
   `flow.unexpected_end` (exit 1) when the run ends otherwise (docs/contract.md,
   Checks): a scenario test for CI, one line per path.
@@ -1081,13 +1172,14 @@ The checkout example, one run per end (`examples/checkout`; the
 `scripts/checkout.sh` gate runs them):
 
 ```sh
-O='Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}'
-P='Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}'
+O='order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}'
+P='payment={"amount": {"amount": 10, "currency": "EUR"}}'
 TEN='{"amount": {"amount": 10, "currency": "EUR"}}'
-domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$TEN" --payload "MarkPaid=$TEN" --expect done
-domainforge flow simulate PlaceOrder --object 'Order={"lines": []}' --expect failed@PlaceOrder
-domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload 'CapturePayment={"amount": {"amount": 9, "currency": "EUR"}}' --expect failed@CapturePayment
-domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$TEN" --payload 'MarkPaid={"amount": {"amount": 9, "currency": "EUR"}}' --expect failed@MarkPaid
+NINE='{"amount": {"amount": 9, "currency": "EUR"}}'
+domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$TEN" --expect done
+domainforge flow simulate PlaceOrder --object 'order={"lines": []}' --expect failed@PlaceOrder
+domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$NINE" --expect failed@CapturePayment
+domainforge flow simulate PlaceOrder --object "$O" --object 'payment={"amount": {"amount": 9, "currency": "EUR"}}' --payload "CapturePayment=$TEN" --expect failed@CapturePayment
 ```
 
 ## glossary.yaml
@@ -1466,9 +1558,9 @@ problems that are the ones the change introduces).
 | `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]` |
 | `machine transition` | `add M FROM TO --event E [--command VERB] [--guard CEL] [--effect FIELD=CEL …] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--command] [--guard] [--effect FIELD=CEL …] [--effects-clear] [--action …] [--description]` (`--effect` repeats and splits at the first `=`; `FIELD=` with nothing after removes that effect; `--effects-clear` removes them all first, so `--effects-clear --effect a=1` replaces them) |
 | `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW` |
-| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate \| --instance] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--instance] [--event] [--policy]` (setting one of `--aggregate` and `--instance` to a value clears the other), `failure add FLOW/COMMAND --when T [--event] [--compensation]`, `failure rm FLOW/COMMAND WHEN` (its text or number) |
-| `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE] [--with FIELD=VALUE …]`, `edit FLOW NAME [--aggregate] [--start] [--with FIELD=VALUE …] [--with-clear]` (`--start ''` clears; `--with` repeats, splits at the first `=`, reads VALUE as a YAML or JSON value, `FIELD=` removes it; `--with-clear` removes them all first), `rm FLOW NAME` (lists the steps that name it, which become `flow.unknown_instance`) |
-| `flow interruption` | `add FLOW --when T [--event] [--compensation]`, `rm FLOW WHEN` (its text or number) |
+| `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate \| --instance \| --instances A,B] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--instance] [--instances A,B] [--event] [--policy]` (setting one of `--aggregate`, `--instance` and `--instances` to a value clears the others; `--instances` with one name writes `instance:`), `failure add FLOW/COMMAND --when T [--event] [--instance \| --instances A,B] [--compensation]`, `failure edit FLOW/COMMAND WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (an empty value clears; setting `--instance` or `--instances` clears the other), `failure rm FLOW/COMMAND WHEN` (its text or number) |
+| `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE] [--with FIELD=VALUE …] [--shared]`, `edit FLOW NAME [--aggregate] [--start] [--with FIELD=VALUE …] [--with-clear] [--shared=true\|false]` (`--start ''` clears; `--with` repeats, splits at the first `=`, reads VALUE as a YAML or JSON value, `FIELD=` removes it; `--with-clear` removes them all first), `rm FLOW NAME` (lists the steps, failure paths and interruptions that name it, which become `flow.unknown_instance`) |
+| `flow interruption` | `add FLOW --when T [--event] [--instance \| --instances A,B] [--compensation]`, `edit FLOW WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (as `failure edit`), `rm FLOW WHEN` (its text or number) |
 | `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `test R [--payload] [--expect] [--expression]` |
 | `rule case` | `add R [--payload P] --expect pass\|fail [--name]` (no payload: `{}`), `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
 | `object field` (constraints) | `add`/`edit … [--min N] [--max N] [--min-length N] [--max-length N] [--pattern RE] [--format F]` (on edit, `''` clears) |
@@ -1766,9 +1858,10 @@ fragment whatever its line is now. The checks:
 | `rule.unchecked` | warning | | expressions were not checked (no checker: library callers), or N rule cases were not run because the validation's 30-second budget ran out (or it was cancelled); reported once, and an edit reports the count only when the budget ran out after the change and not before |
 | `flow.unknown_object` | error | semantic | a step's or an instance's aggregate, a step's event, or a failure's or interruption's event, is not an object |
 | `flow.wrong_kind` | warning | | a step's or instance's aggregate is not an aggregate or entity, or an event not an `event` |
-| `flow.unknown_instance` | error | semantic | a step's `instance:` names no instance of its flow |
+| `flow.unknown_instance` | error | semantic | a step's, failure path's or interruption's `instance:` or `instances:` names no instance of its flow |
 | `flow.unknown_state` | error | semantic | an instance's `start` is not a state of its aggregate's machine (or, with several machines, not `Machine/State`) |
-| `flow.bad_step` | error (warning when it names neither, or names by `aggregate:` an object the flow declares instances of) | semantic | a step names both an `aggregate` and an `instance` |
+| `flow.bad_step` | error (warning when it names neither, or names by `aggregate:` an object the flow declares instances of) | semantic | a step names two of `aggregate`, `instance` and `instances`, or repeats a name in `instances` |
+| `flow.bad_target` | error | semantic | a failure path or interruption names both `instance` and `instances`, or repeats a name in `instances` |
 | `flow.failure_unreachable` | warning | | a step has failure paths but its delivery can never be blocked ([the definition](#flows)) |
 | `flow.with_unknown_field` | error | semantic | an instance's `with:` sets a field its aggregate does not have |
 | `flow.with_value` | error | semantic | an instance's `with:` value is not of the field's type, or breaks its `enum`, `min`/`max` or length constraints |

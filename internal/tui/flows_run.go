@@ -18,6 +18,7 @@ import (
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
+	"charm.land/lipgloss/v2"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
@@ -78,7 +79,7 @@ func runKeys(c *model.DocContext, f *model.DocFlow) []string {
 	}
 	for _, s := range f.Steps {
 		a := deref(s.Aggregate)
-		if a == "" || deref(s.Instance) != "" {
+		if a == "" || deref(s.Instance) != "" || len(s.Instances) > 0 {
 			continue
 		}
 		if !strings.Contains(a, ".") {
@@ -375,5 +376,87 @@ func (m *Model) runLines(f flowEntry, iw int) []string {
 	if len(parts) > 0 {
 		out = append(out, " "+st.muted.Render(fitStyled(g.text("now "+strings.Join(parts, " · ")), iw-2, g.ellipsis)))
 	}
+	return append(out, m.runDetail(o, iw)...)
+}
+
+// runDetail is what the run did at the swimlane's row under the cursor
+// (the steps focused): a step's instances, one line each (every one of
+// a step with several: its Instances), the deliveries of the failure path
+// taken on its row (each target's, Deliveries), and the interruption's
+// on the step whose place it took.
+func (m *Model) runDetail(o *model.FlowRunOutput, iw int) []string {
+	r := m.stepRowAt()
+	if m.fw.focus != focusMain || r == nil || r.step == nil {
+		return nil
+	}
+	st, g := m.st, m.g
+	var out []string
+	line := func(sty lipgloss.Style, text string) {
+		out = append(out, "   "+sty.Render(fitStyled(g.text(text), iw-4, g.ellipsis)))
+	}
+	deliveries := func(ds []model.FlowRunDelivery) {
+		for _, d := range ds {
+			line(st.muted, runTarget(g, d.Instance, d.Event)+": "+runMachines(g, d.Machines, d.Note))
+		}
+	}
+	step, ok := runStep(o, r.step.Command)
+	switch {
+	case !ok && o.End == model.FlowInterrupted && o.AtStep == r.step.Command && o.Interruption != nil && r.fail < 0:
+		deliveries(o.Interruption.Deliveries)
+	case !ok:
+	case r.fail >= 0:
+		fl := step.Failure
+		if fl == nil || fl.When != r.step.Failures[r.fail].When {
+			return nil
+		}
+		ds := fl.Deliveries
+		if len(ds) == 0 && fl.Delivery != nil {
+			ds = []model.FlowRunDelivery{*fl.Delivery}
+		}
+		deliveries(ds)
+	case len(step.Instances) > 0:
+		for _, in := range step.Instances {
+			line(st.muted, runTarget(g, in.Instance, in.Event)+": "+runMachines(g, in.Machines, in.Note))
+		}
+	case step.Instance != "":
+		line(st.muted, runTarget(g, step.Instance, step.Event)+": "+runMachines(g, step.Machines, step.Note))
+	}
 	return out
+}
+
+// runTarget names an instance and the event it was given, as its object
+// names it.
+func runTarget(g glyphs, inst, event string) string {
+	t := g.instance + " " + oneLine(inst)
+	if event != "" {
+		t += " " + g.event + " " + oneLine(event)
+	}
+	return t
+}
+
+// runMachines says what each machine did: moved (From → To), or its
+// outcome where it stayed; the note only when none is listed (the end
+// line already says why a step was blocked).
+func runMachines(g glyphs, ms []model.FlowRunMachine, note string) string {
+	var parts []string
+	for _, mc := range ms {
+		name := mc.Machine
+		if i := strings.LastIndex(name, "#"); i >= 0 {
+			name = name[i+1:]
+		}
+		p := oneLine(name) + " "
+		if mc.Outcome == "fired" {
+			p += oneLine(mc.From) + " " + g.arrow + " " + oneLine(mc.To)
+		} else {
+			p += oneLine(mc.Outcome) + " in " + oneLine(mc.From)
+		}
+		parts = append(parts, p)
+	}
+	if len(parts) == 0 {
+		if note != "" {
+			return oneLine(note)
+		}
+		return g.dash
+	}
+	return strings.Join(parts, ", ")
 }

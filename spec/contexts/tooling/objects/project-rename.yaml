@@ -14,7 +14,7 @@ fields:
   - name: status
     type: string
     description: how far the rename got, and what a closed tab left
-    enum: [requested, copying, committed, old_marked, done, refused, copy_left, both_complete, old_left]
+    enum: [requested, copying, committed, old_marked, done, refused, copy_left, both_complete, old_left, abandoned]
 machines:
   - name: lifecycle
     field: status
@@ -44,6 +44,9 @@ machines:
       - name: OldLeft
         terminal: true
         description: 'The tab closed after the old marker: the new project and a marked old directory the next list removes.'
+      - name: Abandoned
+        terminal: true
+        description: 'A file of the copy could not be written: the marked copy is removed and the original is intact.'
     transitions:
       - from: Requested
         to: Copying
@@ -55,7 +58,8 @@ machines:
         event: RenameRefused
       - from: Copying
         to: Committed
-        event: CopyCommitted
+        event: ImportCommitted
+        description: 'The copy''s marker removed (the commit point): the rename has happened.'
       - from: Copying
         to: CopyLeft
         event: TabClosed
@@ -71,6 +75,10 @@ machines:
       - from: OldMarked
         to: OldLeft
         event: TabClosed
+      - from: Copying
+        to: Abandoned
+        event: ImportAbandoned
+        description: 'The copy failed: it is removed under both locks.'
 rules:
   - id: R-090
     expression: self.from != self.to
@@ -101,23 +109,26 @@ meta: # written by DomainForge; do not edit
         CopyLeft: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/CopyLeft#01M816ZS00MYM18YZECY3KJS71
         BothComplete: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/BothComplete#01M816ZS000AF333ZQXVTYP9K5
         OldLeft: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/OldLeft#01M816ZS00JNN4HJ9DHTA1G45R
+        Abandoned: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Abandoned#01M846KKFPS5S352J0PEZX4CDA
       transitions:
         Requested:LocksTaken:Copying: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Requested:LocksTaken:Copying#01M816ZS00S33PRDNW6JH8D37K
         Requested:RenameRefused:Refused: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Requested:RenameRefused:Refused#01M816ZS00WSK0TM96PX6BSD13
-        Copying:CopyCommitted:Committed: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Copying:CopyCommitted:Committed#01M816ZS00N1YZC2A7SND80HB1
+        Copying:ImportCommitted:Committed: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Copying:ImportCommitted:Committed#01M816ZS00N1YZC2A7SND80HB1
         Copying:TabClosed:CopyLeft: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Copying:TabClosed:CopyLeft#01M816ZS00FHS8BD1MRJHGVQND
         Committed:OldDirectoryMarked:OldMarked: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Committed:OldDirectoryMarked:OldMarked#01M816ZS00T3QNQRJQ29AWC6XX
         Committed:TabClosed:BothComplete: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Committed:TabClosed:BothComplete#01M816ZS00R6X5GK5B4AG4JT06
         OldMarked:DirectoryRemoved:Done: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/OldMarked:DirectoryRemoved:Done#01M816ZS00YAZGVJQS3MXCEEVC
         OldMarked:TabClosed:OldLeft: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/OldMarked:TabClosed:OldLeft#01M816ZS0037GC313WD925WESH
+        Copying:ImportAbandoned:Abandoned: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/machine:lifecycle/Copying:ImportAbandoned:Abandoned#01M846KKHDN3VVT7RVAWQF48H6
   rules:
     R-090: df://dev.sandwichlabs.domainforge/tooling/ProjectRename/rule:R-090#01M816ZS00S5JX6WA55MAE65S7
   refs:
     LocksTaken: df://dev.sandwichlabs.domainforge/tooling/LocksTaken#01M816ZS00PDMGQCC3V6W44S4G
     RenameRefused: df://dev.sandwichlabs.domainforge/tooling/RenameRefused#01M816ZS00SJT9AS3CDDCK9B6P
-    CopyCommitted: df://dev.sandwichlabs.domainforge/tooling/CopyCommitted#01M816ZS002VX0AEPPYZ073VR8
+    ImportCommitted: df://dev.sandwichlabs.domainforge/tooling/ImportCommitted#01M816ZS00QPA3R48QNCRVD7DK
     TabClosed: df://dev.sandwichlabs.domainforge/tooling/TabClosed#01M816ZS00B5ESGYCD712S40JA
     OldDirectoryMarked: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked#01M816ZS004KQB33AA2KX5JS97
     DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
+    ImportAbandoned: df://dev.sandwichlabs.domainforge/tooling/ImportAbandoned#01M816ZS00TADRET9D5JS1CYVQ
     REQ-034: df://dev.sandwichlabs.domainforge/requirements/REQ-034
     REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

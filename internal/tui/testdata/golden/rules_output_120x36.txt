@@ -7,7 +7,7 @@
 │  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
 │    ◆ Payment                         1 ││ Where R-001 appears in the generated files · enter opens one in Generate   │
 ╰────────────────────────────────────────╯│ gen/openapi.yaml  openapi                                                  │
-╭─ [2] Rules · Ordering ──────────── 2/5 ╮│   904-909   x-domainforge-rules entry  - id: R-001                         │
+╭─ [2] Rules · Ordering ──────────── 2/5 ╮│   946-951   x-domainforge-rules entry  - id: R-001                         │
 │  ✓ OrderLine.quantity qua… error field ││ gen/schemas/Order.json  jsonschema                                         │
 │▸ ~ R-001 Order total.am… error 2 cases ││ ▸ 58-66     x-domainforge-rules entry  {                                   │
 │  ~ R-002 Order lines.… warning 2 cases ││                                                                            │

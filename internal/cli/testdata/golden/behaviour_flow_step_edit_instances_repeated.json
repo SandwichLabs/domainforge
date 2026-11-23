@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "flow.bad_step",
+      "severity": "error",
+      "message": "the instance order is named twice"
+    }
+  ],
+  "next": []
+}

@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "step Ordering.PlaceOrder/PlaceOrder",
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
+    "element_ref": {
+      "kind": "step",
+      "label": "step Ordering.PlaceOrder/PlaceOrder",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
+      "paths": [
+        "contexts/ordering/flows/place-order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/flows/place-order.yaml",
+        "added": 3,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge flow show Ordering.PlaceOrder"
+  ]
+}

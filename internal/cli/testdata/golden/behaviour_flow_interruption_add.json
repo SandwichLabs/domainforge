@@ -19,7 +19,7 @@
       {
         "op": "update",
         "path": "contexts/ordering/flows/place-order.yaml",
-        "added": 4,
+        "added": 5,
         "removed": 0
       }
     ],

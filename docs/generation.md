@@ -120,6 +120,7 @@ gen:
 | tla | `flows` | `true`, `false` | a module per flow |
 | tla | `witnesses` | `true`, `false` | a `.witness.cfg` per module (below) |
 | tla | `liveness` | `true`, `false` | `AlwaysTerminates` in a machine's `.cfg` |
+| tla | `runs` | `1`; 1 to 3 | how many runs of each flow its module interleaves (instances marked `shared` are one aggregate across them) |
 
 Settings resolve flag (this run), then `gen:` in `domainforge.yaml`, then
 the default; `gen targets` shows each value's source. Output paths are
@@ -529,6 +530,14 @@ of its own, so machines still move apart), so the step either fires every listen
 and moves on, or is blocked and takes one of its failure paths (delivering
 each failure's event as compensation: `IF Take THEN Fire ELSE UNCHANGED`,
 each machine on its own) to `"failed"`, or, with none, goes to `"stuck"`.
+A step with `instances:` binds its payload once for all of them and
+fires when every listening machine of every instance takes it (its
+blocked condition is the negation of all their `Take`s together); the
+12-unknown cap counts every instance's guards, and past it each
+instance's machines collapse as above. A failure path's or an
+interruption's event goes to its targets (`instance:`, `instances:`),
+else to the step's instances or, for an interruption, every instance:
+one payload, each target's unknowns in a conjunct of its own.
 Each interruption is an action `Interrupt_<when>` (its `when` escaped),
 enabled whenever `pc` is not an end state: it binds its event's payload
 once (the event happens once, so every instance sees one payload), each
@@ -543,7 +552,36 @@ listens to (`~(pc = <the next step>)`: violated when a machine takes it,
 so a step whose event can never be taken shows), `Reachable_done`,
 with failure paths `Reachable_failed`, and with interruptions
 `Reachable_interrupted`. A flow with no instances and no interruptions
-gives the module it gave before, byte for byte. Trace comments name the
+gives the module it gave before, byte for byte.
+
+**Several runs** (`runs: N`, 2 or 3; [What a flow
+means](project-format.md#flows)): the module interleaves N copies of
+the flow. Run 1 keeps the names a one-run module uses; run k's variables
+and actions take `_k` (`pc_2`, `old_2_lifecycle`, `Step_MarkOld_2`,
+`Interrupt_The_tab_closes_2`, its own `Take_…`/`Fire_…` for its own
+instances). A `shared` instance has one set of variables (named as in a
+one-run module) that every run's actions read and move; every other
+instance, implicit ones included, has one per run. Each action changes
+its run's `pc` and leaves the other runs' `UNCHANGED`, so `Next` is any
+run's next step or interruption. An interruption of run k is enabled
+while run k has not ended, and its default targets are run k's instances
+and the shared ones. `NeverStuck` says no run is stuck; `TypeOK`,
+`InBounds` cover every run; `DoneMeansTerminal` says each run that ends
+`done` leaves its instances terminal. The witnesses are run 1's (the
+runs are copies, so another run's witness is run 1's with the runs
+renamed), plus `Reachable_all_done`: every run ends `done` together,
+which shared instances may make impossible (two tabs deleting one
+directory: only one can). The header says how many runs and which
+instances are shared. `runs: 1`, the default, is the module above, byte
+for byte, `shared` or not. A module is linear in the runs: its size is
+about N times a one-run module's, and a flow whose runs × (steps +
+failure paths + interruptions) × instances passes 200,000 is not
+generated (`gen.tla_too_large`, before anything is built), as a module
+over 4 MiB is not written. The state space is another matter: runs
+with nothing shared multiply it (two runs about square it), so a flow
+whose one run is large passes a check's caps at runs 2 (the checkout
+example's `PlaceOrder`, 41,616 states at one run, ends `tla.too_large`
+in `gen check` at two): keep runs for small flows, or narrow the bounds. Trace comments name the
 instance a step drives (`@df step … (instance old)`) and each
 interruption. `DoneMeansTerminal` (a flow that
 ends `done` leaves each driven machine with terminal states in one) is
@@ -615,6 +653,26 @@ it too). Effects follow the soundness rule:
   `validate` refuses a literal effect outside them
   (`machine.effect_type`), and rules and constraints on computed values
   are `validate`'s and `machine simulate`'s;
+- **presence of an optional field an effect sets.** A field that is
+  not `required` (nor an identity) may be absent, and a read of it is an
+  unknown (`gen.tla_optional_field`). When some effect of the object's
+  machines sets it, its record also holds `has_<field>` (named through
+  the record's field names), a boolean that says the field is **known
+  written**: `FALSE` at the start, `TRUE` when the instance's `with:`
+  sets it, and set `TRUE` by every effect on the field, exact or not (the
+  effect ran); several machines' effects (`anyRecord`) and another
+  machine's (`Havoc_…`) leave it as it was. On the boolean spine where
+  such a read would become the unknown `u`, the translation is `(IF
+  self.has_f THEN <exact> ELSE u)`, and `has(self.f)` is `(IF self.has_f
+  THEN TRUE ELSE u)`: once an effect has written the field, a guard that
+  reads it is exact; before, it is the unknown it was. In a flow module a
+  guard whose unknowns all stand only for such reads errs only when one
+  of those fields is not known written (its error boolean is `(e /\
+  ~(self.has_f /\ …))`), so a step after the write is never blocked by
+  an error it cannot have. The module still has the unknown (for the
+  start), so its trust is unchanged; the differential module proves the
+  written case exact (`\A u`, every value of the unknown). Fields an
+  effect never sets, events' fields and rules modules are as before.
 - a flow instance's `with:` values fix those fields of its record in
   `Init` (`(old \in D_X) /\ (old.conflicts = 0)`); a value outside the
   field's domain leaves the module with no initial state (TLC explores
@@ -1131,9 +1189,11 @@ enable tla` and `gen set tla decimal_scale 2` is the reference output,
   later guard reading what earlier effects wrote, two machines with
   effects on one event);
 - `spec/` (DomainForge modelled in DomainForge), generated with `gen tla`
-  in a copy: `tla` stays off there as in the example (`gen:` is no part of
-  the export an apply round trip compares), and spec/ commits no generated
-  output;
+  in a copy, with `gen set tla runs 2` there, so its flows are checked
+  as two tabs (its shared instances: one project directory two tabs
+  act on): `tla` stays off in spec/ as in the example and its settings
+  are the copy's (`gen:` is no part of the export an apply round trip
+  compares), and spec/ commits no generated output;
 - the hand-written specifications of DomainForge's own protocols,
   `docs/specs/*.tla` ([docs/specs/README.md](specs/README.md));
 - the **differential module** (`internal/gen/testdata/tla/differential/`,
@@ -1154,19 +1214,19 @@ as `violated` or `holds`: a new violation is a finding to fix or list with
 its reason, and a check that holds is listed too, so a vacuous pass
 shows. It skips with a message when `java` is missing.
 
-The example's `PlaceOrder` flow: `PlaceOrder` places the order when its
-guard `size(lines) > 0` holds (`Len(Order.lines) > 0`), `CapturePayment`
-delivers `PaymentReceived` to the payment, captured when `event.amount ==
-amount` (`Payment.amount` is required), and `MarkPaid` delivers
-`PaymentReceived` to the order, whose guard `event.amount == total` reads
-`Order.total`, which is required; every guard translates, so the flow's
-module has no unknowns. Each step's event is chosen on its own (two
-`PaymentReceived`s, each any value in the bounds). The flow ends `done`
-(an order with lines, a payment of its amount, then one of the order's
-total) or `failed` (at `PlaceOrder`, an order with no lines, which stays
-in `Draft`; at `CapturePayment`, an amount that is not the payment's:
-the payment declined, the order still `Placed`; at
-`MarkPaid`, one that is not the order's total: the order cancelled),
+The example's `PlaceOrder` flow: `PlaceOrder` places the order (the
+declared instance `order`) when its guard `size(lines) > 0` holds
+(`Len(order.lines) > 0`); `CapturePayment` delivers one
+`PaymentReceived` to `payment` and `order` together (`instances:`), so
+its payload is bound once and the step fires only when the payment is
+captured (`event.amount == amount`, `Payment.amount` required) and the
+order paid (`event.amount == total`, `Order.total` required) at once;
+every guard translates, so the flow's module has no unknowns. The flow
+ends `done` (an order with lines and a payment of its amount and the
+order's total) or `failed` (at `PlaceOrder`, an order with no lines,
+which stays in `Draft`; at `CapturePayment`, an amount that is not both:
+its failure path delivers `Payments.PaymentDeclined` to `instances:
+[order, payment]`, so the payment is declined and the order cancelled),
 `NeverStuck` holds and every step and end witness fires, all trustworthy
 within the bounds. The
 rules module keeps one unknown: R-001 computes with decimals

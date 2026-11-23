@@ -991,6 +991,15 @@ func simInFlow(p *model.Project, el element, in MachineSimulateIn, sim *model.Si
 		}
 		it := f.Interruptions[i]
 		sim.Interrupt = &model.SimInterrupt{When: it.When}
+		// An interruption that names its instances delivers to those
+		// only: the implicit instance (no --instance) is never one.
+		if names := it.Targets(); len(names) > 0 && it.Event != "" && !slices.Contains(names, strings.TrimSpace(in.Instance)) {
+			sim.Interrupt.Note = "its event " + it.Event + " goes to " + strings.Join(names, ", ") + " only, not this instance: nothing moves"
+			if strings.TrimSpace(in.InterruptPayload) != "" {
+				return usage(CodeBadValue, "the interruption's event does not go to this instance, so it takes no payload", "")
+			}
+			return nil
+		}
 		if it.Event != "" {
 			payload, err := payloadMap(in.InterruptPayload, "the interruption's event")
 			if err != nil {

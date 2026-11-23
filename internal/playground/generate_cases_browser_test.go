@@ -559,8 +559,8 @@ func TestBrowser_GenerateCheck(t *testing.T) {
 	st = one.gen()
 	require.Empty(t, st.Check.Error)
 	assert.True(t, st.Check.Passed)
-	assert.Equal(t, 29, st.Check.Totals["checks"])
-	assert.Len(t, st.Check.Rows, 29)
+	assert.Equal(t, 28, st.Check.Totals["checks"])
+	assert.Len(t, st.Check.Rows, 28)
 	assert.Equal(t, "main", st.Focus)
 	assert.Equal(t, 0, st.Check.Row)
 	assert.Equal(t, writes, one.actions(), "a check writes nothing")
@@ -625,7 +625,7 @@ func TestBrowser_GenerateCheck(t *testing.T) {
 	two.gkeys("C")
 	st = two.gen()
 	assert.True(t, st.Check.Passed, st.Check.Error)
-	assert.Len(t, st.Check.Rows, 29)
+	assert.Len(t, st.Check.Rows, 28)
 }
 
 // A cancel reaches a long check in the worker: the bridge's Yield lets

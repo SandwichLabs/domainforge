@@ -62,6 +62,18 @@ func loadExample(t *testing.T) (*Project, map[string]string) {
 	return p, tree
 }
 
+// loadExampleG2 is the checkout example with its PlaceOrder flow as it
+// was before G3 (modeltest.PlaceOrderG2): one instance per step, the
+// shape the tests of single-instance semantics are written against.
+func loadExampleG2(t *testing.T) (*Project, map[string]string) {
+	t.Helper()
+	tree := readTree(t, os.DirFS(exampleDir))
+	tree[modeltest.PlaceOrderFile] = modeltest.PlaceOrderG2
+	p, err := Load(modeltest.NewMemFS(tree))
+	require.NoError(t, err)
+	return p, tree
+}
+
 func TestExample_ValidatesWithoutErrors(t *testing.T) {
 	p, _ := loadExample(t)
 	all := Validate(context.Background(), p, Options{})

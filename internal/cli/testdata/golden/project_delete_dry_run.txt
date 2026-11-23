@@ -1,7 +1,7 @@
 Would delete the project Checkout: 32 files and 8 empty directories.
 Would write 32 files:
   delete  contexts/ordering/context.yaml                   +0 -11
-  delete  contexts/ordering/flows/place-order.yaml         +0 -45
+  delete  contexts/ordering/flows/place-order.yaml         +0 -40
   delete  contexts/ordering/objects/customer.yaml          +0 -21
   delete  contexts/ordering/objects/money.yaml             +0 -17
   delete  contexts/ordering/objects/order-cancelled.yaml   +0 -4
@@ -10,17 +10,17 @@ Would write 32 files:
   delete  contexts/ordering/objects/order-placed.yaml      +0 -19
   delete  contexts/ordering/objects/order-refunded.yaml    +0 -4
   delete  contexts/ordering/objects/order-shipped.yaml     +0 -4
-  delete  contexts/ordering/objects/order.yaml             +0 -163
+  delete  contexts/ordering/objects/order.yaml             +0 -169
   delete  contexts/ordering/objects/payment-received.yaml  +0 -17
   delete  contexts/payments/context.yaml                   +0 -11
   delete  contexts/payments/objects/payment-declined.yaml  +0 -4
   delete  contexts/payments/objects/payment.yaml           +0 -69
   delete  domainforge.yaml                                 +0 -6
   delete  gen/.manifest                                    +0 -71
-  delete  gen/openapi.yaml                                 +0 -1292
+  delete  gen/openapi.yaml                                 +0 -1337
   delete  gen/schemas/Customer.json                        +0 -29
   delete  gen/schemas/Money.json                           +0 -25
-  delete  gen/schemas/Order.json                           +0 -154
+  delete  gen/schemas/Order.json                           +0 -159
   delete  gen/schemas/OrderCancelled.json                  +0 -9
   delete  gen/schemas/OrderDelivered.json                  +0 -9
   delete  gen/schemas/OrderLine.json                       +0 -32
@@ -50,14 +50,19 @@ Would write 32 files:
 
 --- a/contexts/ordering/flows/place-order.yaml
 +++ /dev/null
-@@ -1,45 +0,0 @@
+@@ -1,40 +0,0 @@
 -name: PlaceOrder
 -description: A customer checks out and pays for the order.
 -requirements: [REQ-001, REQ-002]
+-instances:
+-  - name: order
+-    aggregate: Order
+-  - name: payment
+-    aggregate: Payments.Payment
 -steps:
 -  - command: PlaceOrder
 -    actor: Customer
--    aggregate: Order
+-    instance: order
 -    event: OrderPlaced
 -    policy: When an order is placed, request payment for its total.
 -    failures:
@@ -65,35 +70,25 @@ Would write 32 files:
 -        compensation: Keep the order in Draft
 -  - command: CapturePayment
 -    actor: Payments
--    aggregate: Payments.Payment
+-    instances: [payment, order]
 -    event: PaymentReceived
--    policy: When the payment is received, the order is paid.
+-    policy: 'One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment''s amount and the order''s total.'
 -    failures:
--      - when: The amount received is not the payment's amount
+-      - when: The amount received is not the payment's amount or the order's total
 -        event: Payments.PaymentDeclined
--        compensation: Decline the payment; the order stays placed (nothing in this flow cancels it yet)
--  - command: MarkPaid
--    actor: Ordering
--    aggregate: Order
--    event: PaymentReceived
--    policy: When the amount received is the order's total, the order is paid.
--    failures:
--      - when: The amount does not match the order total
--        event: OrderCancelled
--        compensation: Cancel the order
+-        instances: [order, payment]
+-        compensation: Decline the payment and cancel the order
 -meta: # written by DomainForge; do not edit
 -  uri: df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
 -  steps:
 -    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
 -    CapturePayment: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
--    MarkPaid: df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y
 -  refs:
--    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 -    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
--    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 -    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
 -    Payments.PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
--    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 -    REQ-001: df://com.example.checkout/requirements/REQ-001
 -    REQ-002: df://com.example.checkout/requirements/REQ-002
 
@@ -235,7 +230,7 @@ Would write 32 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ /dev/null
-@@ -1,163 +0,0 @@
+@@ -1,169 +0,0 @@
 -name: Order
 -kind: aggregate
 -description: A customer's purchase of one or more products.
@@ -316,6 +311,10 @@ Would write 32 files:
 -        command: refund
 -        actions:
 -          - Refund the payment
+-      - from: Placed
+-        to: Cancelled
+-        event: Payments.PaymentDeclined
+-        description: A payment declined for it cancels the order.
 -rules:
 -  - id: R-001
 -    expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
@@ -385,6 +384,7 @@ Would write 32 files:
 -        Draft:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
 -        Placed:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
 -        Paid:OrderRefunded:Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
+-        Placed:Payments.PaymentDeclined:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX
 -  rules:
 -    R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
 -    R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
@@ -398,6 +398,7 @@ Would write 32 files:
 -    OrderDelivered: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
 -    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
 -    OrderRefunded: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
+-    Payments.PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 -    REQ-001: df://com.example.checkout/requirements/REQ-001
 
 --- a/contexts/ordering/objects/payment-received.yaml
@@ -537,7 +538,7 @@ Would write 32 files:
 -    {
 -      "path": "gen/openapi.yaml",
 -      "target": "openapi",
--      "sha256": "7218e2416067a4bd291ebe913dd6149f32cd909c0a635443fb7688fd52c17421"
+-      "sha256": "bf4122a7be3be566000b3f92194edd93f1ce4254dd23c7d1c3330346531dfe04"
 -    },
 -    {
 -      "path": "gen/schemas/Customer.json",
@@ -552,7 +553,7 @@ Would write 32 files:
 -    {
 -      "path": "gen/schemas/Order.json",
 -      "target": "jsonschema",
--      "sha256": "08bef7fca41193855c1002d3b42b19ce18ea6e08741935b686cbfc04fbae5e20"
+-      "sha256": "5c4188f4c01ba8a34d8d33a615ec74ad68322a91f48be76f72a50505705567f1"
 -    },
 -    {
 -      "path": "gen/schemas/OrderCancelled.json",
@@ -604,7 +605,7 @@ Would write 32 files:
 
 --- a/gen/openapi.yaml
 +++ /dev/null
-@@ -1,1292 +0,0 @@
+@@ -1,1337 +0,0 @@
 -# Generated by DomainForge from the model df://com.example.checkout. Do not edit: change the model and run `domainforge gen openapi`.
 -openapi: "3.1.0"
 -info:
@@ -1160,6 +1161,48 @@ Would write 32 files:
 -          to: refunded
 -          event: OrderRefunded
 -          command: refund
+-  /orders/{id}/payment-declined:
+-    parameters:
+-      - name: id
+-        in: path
+-        required: true
+-        description: The order's identity.
+-        schema:
+-          type: string
+-          format: uuid
+-    post:
+-      operationId: orderPaymentDeclined
+-      summary: Payments.PaymentDeclined (order)
+-      description: "Records the event Payments.PaymentDeclined on an order, which fires its lifecycle: Placed → Cancelled. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+-      tags:
+-        - Ordering
+-      requestBody:
+-        required: false
+-        content:
+-          application/json:
+-            schema:
+-              $ref: "#/components/schemas/PaymentDeclined"
+-      responses:
+-        "200":
+-          description: The order, in its new state.
+-          content:
+-            application/json:
+-              schema:
+-                $ref: "#/components/schemas/Order"
+-        "400":
+-          $ref: "#/components/responses/BadRequest"
+-        "404":
+-          $ref: "#/components/responses/NotFound"
+-        "409":
+-          $ref: "#/components/responses/Conflict"
+-        default:
+-          $ref: "#/components/responses/Error"
+-      x-domainforge-transitions:
+-        - machine: lifecycle
+-          field: status
+-          from: placed
+-          to: cancelled
+-          event: Payments.PaymentDeclined
 -  /payments:
 -    get:
 -      operationId: listPayments
@@ -1565,6 +1608,9 @@ Would write 32 files:
 -            - from: paid
 -              to: refunded
 -              event: OrderRefunded
+-            - from: placed
+-              to: cancelled
+-              event: Payments.PaymentDeclined
 -    PaymentReceived:
 -      title: PaymentReceived
 -      type: object
@@ -1962,7 +2008,7 @@ Would write 32 files:
 
 --- a/gen/schemas/Order.json
 +++ /dev/null
-@@ -1,154 +0,0 @@
+@@ -1,159 +0,0 @@
 -{
 -  "$schema": "https://json-schema.org/draft/2020-12/schema",
 -  "$id": "https://checkout.example.com/schemas/Order.json",
@@ -2112,6 +2158,11 @@ Would write 32 files:
 -          "from": "paid",
 -          "to": "refunded",
 -          "event": "OrderRefunded"
+-        },
+-        {
+-          "from": "placed",
+-          "to": "cancelled",
+-          "event": "Payments.PaymentDeclined"
 -        }
 -      ]
 -    }

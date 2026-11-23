@@ -20,6 +20,28 @@ const MAX_PAYLOAD = 64 << 10;
 const MAX_ARGV = 64 << 10;
 const bytes = (s) => new TextEncoder().encode(s).length;
 const given = (s) => { const t = (s || "").trim(); return t !== "" && t !== "{}"; };
+const SHOWN = 64; // per-instance results and deliveries listed before "and N more"
+
+// machinesText is what an event did to an instance's machines: "Pending →
+// Captured", or "Placed (blocked)", each machine's name when it has
+// several.
+function machinesText(ms) {
+  ms = ms || [];
+  if (!ms.length) return "no machine takes it";
+  return ms.slice(0, 8).map((m) => (ms.length > 1 ? String(m.machine || "").split("#").pop() + " " : "") + (m.outcome === "fired" ? m.from + " → " + m.to : m.from + " (" + m.outcome + ")")).join(", ") +
+    (ms.length > 8 ? ", and " + (ms.length - 8) + " more" : "");
+}
+// outcomeOf is an instance's part of a step: fired when every machine
+// fired, blocked when one did not, completed with none.
+const outcomeOf = (x) => {
+  const ms = x.machines || [];
+  if (!ms.length) return "completed";
+  return ms.every((m) => m.outcome === "fired") ? "fired" : "blocked";
+};
+// several is a step's per-instance results (only a step with several
+// instances has them) and a failure's deliveries (only with several).
+const together = (step) => ((step && step.instances) || []).length > 1 ? step.instances : [];
+const deliveries = (step) => ((step && step.failure && step.failure.deliveries) || []).length > 1 ? step.failure.deliveries : [];
 
 export function runOf(host) {
   const { P, ctx, bridge, page } = host;
@@ -212,6 +234,8 @@ export function runOf(host) {
       else if (step.failure) [g, cls, what] = ["✖", "err-t", "failed: took the failure path " + oneLine(step.failure.when)];
       else [g, cls, what] = ["⊘", "err-t", "stuck"];
     } else if (d.end === "interrupted" && d.at_step === s.command) [g, cls, what] = ["⌁", "warn-t", "interrupted here"];
+    const xs = together(step);
+    if (xs.length) what += " (" + xs.slice(0, SHOWN).map((x) => oneLine(x.instance, 60) + " " + outcomeOf(x) + ": " + oneLine(machinesText(x.machines), 200)).join("; ") + (xs.length > SHOWN ? "; and " + (xs.length - SHOWN) + " more" : "") + ")";
     return { node: h("span", { class: "run-mark " + cls, "aria-hidden": "true" }, g), label: "run: " + what };
   }
 
@@ -223,7 +247,9 @@ export function runOf(host) {
     // By the failure's when, never its number (a failure added or removed
     // since the run moves the numbers).
     const taken = !!(step && step.failure && (s.failures || [])[i] && step.failure.when === s.failures[i].when);
-    return { node: h("span", { class: "run-mark err-t", "aria-hidden": "true" }, taken ? "→" : " "), label: taken ? "run: taken" : "" };
+    const ds = taken ? deliveries(step) : [];
+    const to = ds.length ? ", its event delivered to " + ds.slice(0, SHOWN).map((x) => oneLine(x.instance, 60) + " (" + oneLine(machinesText(x.machines), 200) + ")").join(", ") + (ds.length > SHOWN ? " and " + (ds.length - SHOWN) + " more" : "") : "";
+    return { node: h("span", { class: "run-mark err-t", "aria-hidden": "true" }, taken ? "→" : " "), label: taken ? "run: taken" + to : "" };
   }
 
   // lines are under the Swimlane: an error, running, the end, the states.
@@ -240,9 +266,45 @@ export function runOf(host) {
       h("span", { class: bad ? "err-t" : d.end === "interrupted" ? "warn-t" : "good" }, "Run: " + d.end),
       d.at ? cell(" at step " + d.at + " (" + d.at_step + ")", "", 120) : null,
       d.at && last && last.command === d.at_step && last.note ? cell(": " + last.note, "dim", 300) : null));
+    const detail = details(d);
+    if (detail) out.push(detail);
     const parts = (d.final || []).map((fo) => fo.instance + " " + ((fo.machines || []).map((m) => m.state + (m.terminal ? " ◉" : "")).join(", ") || "—"));
     if (parts.length) out.push(h("p", { class: "mono small", id: "fw-run-final" }, h("span", { class: "dim" }, "now "), cell(parts.join(" · "), "", 400)));
     return out;
+  }
+
+  // details lists what a step with several instances did to each (one
+  // event, all or none) and where a failure path's event went when it
+  // went to several: #fw-run-detail, under the run's end.
+  function details(d) {
+    const rows = [];
+    for (const st of d.steps || []) {
+      const xs = together(st);
+      if (xs.length) {
+        rows.push(h("li", { class: "run-together", "data-step": st.command }, cell("step " + st.step + " " + st.command, "strong", 120), h("span", { class: "dim" }, " — one event to each, all or none:")));
+        for (const x of xs.slice(0, SHOWN)) {
+          const o = outcomeOf(x);
+          rows.push(h("li", { class: "run-instance", "data-instance": x.instance },
+            h("span", { class: "run-mark " + (o === "fired" ? "good" : o === "blocked" ? "err-t" : "dim"), "aria-hidden": "true" }, o === "fired" ? "✓" : o === "blocked" ? "✖" : "·"),
+            h("span", { class: "glyph", "aria-hidden": "true" }, " ◇ "), cell(x.instance, "strong", 60), ": ", cell(machinesText(x.machines), "", 200),
+            x.event && x.event !== st.event ? h("span", { class: "dim" }, " (↯ " + oneLine(x.event, 80) + ")") : null,
+            o !== "fired" && x.note ? cell(" — " + x.note, "dim", 300) : null));
+        }
+        if (xs.length > SHOWN) rows.push(h("li", { class: "dim" }, "and " + (xs.length - SHOWN) + " more"));
+      }
+      const ds = deliveries(st);
+      if (ds.length) {
+        rows.push(h("li", { class: "run-deliveries", "data-step": st.command }, cell("step " + st.step + " " + st.command, "strong", 120), h("span", { class: "dim" }, " — its failure path's event went to:")));
+        for (const x of ds.slice(0, SHOWN)) {
+          rows.push(h("li", { class: "run-delivery", "data-instance": x.instance }, h("span", { class: "err-t", "aria-hidden": "true" }, "→"),
+            h("span", { class: "glyph", "aria-hidden": "true" }, " ◇ "), cell(x.instance, "strong", 60), ": ", cell(machinesText(x.machines), "", 200),
+            x.event ? h("span", { class: "dim" }, " (↯ " + oneLine(x.event, 80) + ")") : null));
+        }
+        if (ds.length > SHOWN) rows.push(h("li", { class: "dim" }, "and " + (ds.length - SHOWN) + " more"));
+      }
+      if (rows.length > 4 * SHOWN) break;
+    }
+    return rows.length ? h("ul", { class: "plain mono small", id: "fw-run-detail", "aria-label": "What the run did to each instance" }, rows) : null;
   }
 
   function reset() {
@@ -264,7 +326,9 @@ export function runOf(host) {
       outcomes: run.out ? (run.out.steps || []).map((s) => s.command + " " + s.outcome) : [],
       final: run.out ? (run.out.final || []).map((fo) => fo.instance + " " + (fo.machines || []).map((m) => m.state).join(",")) : [],
       marks: f ? (f.steps || []).map((s) => { const m = stepMark(fe, s); return m ? m.node.textContent : ""; }) : [],
-      err: run.err.map((p) => p.message), argv: f ? argv(run, fe) : [], stale: !!run.out && run.gen !== P.S.gen };
+      err: run.err.map((p) => p.message), argv: f ? argv(run, fe) : [], stale: !!run.out && run.gen !== P.S.gen,
+      together: run.out ? (run.out.steps || []).filter((s) => together(s).length).map((s) => s.command + " " + together(s).map((x) => x.instance + ":" + outcomeOf(x)).join(",")) : [],
+      deliveries: run.out ? (run.out.steps || []).filter((s) => deliveries(s).length).map((s) => s.command + " " + deliveries(s).map((x) => x.instance + ":" + (x.machines || []).map((m) => m.to).join("/")).join(",")) : [] };
   }
 
   return { start, payloads, busy, writing, reset, stepMark, failureMark, lines, cli, state };

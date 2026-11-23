@@ -553,6 +553,48 @@ paths:
           to: refunded
           event: OrderRefunded
           command: refund
+  /orders/{id}/payment-declined:
+    parameters:
+      - name: id
+        in: path
+        required: true
+        description: The order's identity.
+        schema:
+          type: string
+          format: uuid
+    post:
+      operationId: orderPaymentDeclined
+      summary: Payments.PaymentDeclined (order)
+      description: "Records the event Payments.PaymentDeclined on an order, which fires its lifecycle: Placed → Cancelled. From any other state, or when no guard holds, it is a 409. The path's id names the order."
+      tags:
+        - Ordering
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema:
+              $ref: "#/components/schemas/PaymentDeclined"
+      responses:
+        "200":
+          description: The order, in its new state.
+          content:
+            application/json:
+              schema:
+                $ref: "#/components/schemas/Order"
+        "400":
+          $ref: "#/components/responses/BadRequest"
+        "404":
+          $ref: "#/components/responses/NotFound"
+        "409":
+          $ref: "#/components/responses/Conflict"
+        default:
+          $ref: "#/components/responses/Error"
+      x-domainforge-transitions:
+        - machine: lifecycle
+          field: status
+          from: placed
+          to: cancelled
+          event: Payments.PaymentDeclined
   /payments:
     get:
       operationId: listPayments
@@ -958,6 +1000,9 @@ components:
             - from: paid
               to: refunded
               event: OrderRefunded
+            - from: placed
+              to: cancelled
+              event: Payments.PaymentDeclined
     PaymentReceived:
       title: PaymentReceived
       type: object

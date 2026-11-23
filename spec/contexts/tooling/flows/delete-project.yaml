@@ -6,6 +6,7 @@ instances:
     aggregate: ProjectDirectory
     start: Complete
     with: {marked: false}
+    shared: true
 steps:
   - command: StartRemoval
     actor: Worker

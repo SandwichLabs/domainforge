@@ -1,24 +1,24 @@
  DomainForge - Checkout - main *                                       ! 0  x 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
 +- [1] Machines ------ 1/2 ++==================================================+
-|> A Orderin... status - 7 || PlaceOrder  flow of Ordering - 3 steps - REQ-0...|
+|> A Orderin... status - 7 || PlaceOrder  flow of Ordering - 2 steps - REQ-0...|
 |  A Payment... status - 3 || A customer checks out and pays for the order.    |
 +--------------------------+|--------------------------------------------------|
-+- [2] States - Or...- 1/7 +|     Actor     Command         Aggregate      ... |
-|> > Draft         initial ||     Customer  PlaceOrder      Order          ... |
-|    Placed                || >             `-The order has no lines  -> Ke... |
-|    Paid                  ||     Payments  CapturePayment  Payments.Pay...... |
-|    Shipped               ||               `-The amount received is not th... |
-|  @ Delivered    terminal ||     Ordering  MarkPaid        Order          ... |
-+--------------------------+|               `-The amount does not match the... |
-+- [3] Transitions...- 1/7 +|    + add a step (n)                              |
-|>   Draft -... ? 1 action ||                                                  |
-|    Placed -> Paid !... ? || n add step - e edit - F add failure - r renam... |
-|    Paid -> Shipped !...  ||                                                  |
++- [2] States - Or...- 1/7 +| Instances                                        |
+|> > Draft         initial ||   o order: Order (starts initial)                |
+|    Placed                ||   o payment: Payments.Payment (starts initial)   |
+|    Paid                  ||     Actor     Command         Aggregate      ... |
+|    Shipped               ||     Customer  PlaceOrder      o order        ... |
+|  @ Delivered    terminal || >             `-The order has no lines  -> Ke... |
++--------------------------+|     Payments  CapturePayment  o payment, o...... |
++- [3] Transitions...- 1/8 +|               `-The amount received is not th... |
+|>   Draft -... ? 1 action ||    + add a step (n)                              |
+|    Placed -> Paid !... ? ||                                                  |
+|    Paid -> Shipped !...  || n add step - e edit - F add failure - r renam... |
 |    Shipped -> Delive...  ||                                                  |
 |    Draft -> Cancelle...  ||                                                  |
 +--------------------------+|                                                  |
 +- [4] Flows - Ord...- 1/1 +|                                                  |
-|> PlaceOrder      3 steps ||                                                  |
+|> PlaceOrder      2 steps ||                                                  |
 +--------------------------++==================================================+
   NORMAL   n add step  e edit  F add failure  d delete  r rename  x run  ? help 

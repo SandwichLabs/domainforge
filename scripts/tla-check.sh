@@ -174,7 +174,10 @@ step "$WORK/effects" gen tla
 # runs while the target is off: tla stays off in spec/, as in the example,
 # since gen: is no part of the export an apply round trip compares, and
 # spec/ commits no generated output).
+# Its flows are checked as two tabs (REQ-039 G3): runs 2, set in the copy
+# (gen: is no part of the export round trip spec/ keeps).
 cp -R "$ROOT/spec" "$WORK/spec"
+step "$WORK/spec" gen set tla runs 2
 step "$WORK/spec" gen tla
 
 # docs/specs/: the hand-written specifications of DomainForge's own

@@ -24,7 +24,7 @@ func placeOrder(t *testing.T, d Deps) *model.Flow {
 func TestFlowInstance_Ops(t *testing.T) {
 	ctx := context.Background()
 	str := func(s string) *string { return &s }
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 
 	_, err := FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: " second ", Aggregate: " Order ", Start: " Placed "})
 	require.NoError(t, err)
@@ -79,7 +79,7 @@ func TestFlowInstance_Ops(t *testing.T) {
 
 func TestFlowInterruption_Ops(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "  The customer leaves ", Event: "OrderCancelled"})
 	require.NoError(t, err)
 	_, err = FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "The customer leaves"})
@@ -109,7 +109,7 @@ func TestFlowInterruption_Ops(t *testing.T) {
 
 func TestMachineSimulate_InAFlow(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "second", Aggregate: "Order", Start: "Placed"})
 	require.NoError(t, err)
 	_, err = FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "The customer leaves", Event: "OrderCancelled"})
@@ -167,7 +167,7 @@ func TestMachineSimulate_InAFlow(t *testing.T) {
 // #47): "invalid payload blocked, then valid payload accepted" in one run.
 func TestMachineSimulate_RepeatedEventPayloads(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	paid := func(n int) string {
 		return fmt.Sprintf(`PaymentReceived={"amount": {"amount": %d, "currency": "EUR"}}`, n)
 	}
@@ -196,4 +196,101 @@ func TestMachineSimulate_RepeatedEventPayloads(t *testing.T) {
 			assert.Equal(t, c.final, res.Data.Final)
 		})
 	}
+}
+
+// REQ-039 G3 through the commands: a step's several instances, where a
+// failure path's and an interruption's event goes, shared instances; one
+// name is written as instance:, several as instances:, never both.
+func TestFlowTargets_Ops(t *testing.T) {
+	ctx := context.Background()
+	str := func(s string) *string { return &s }
+	list := func(s ...string) *[]string { return &s }
+	_, d := checkoutDeps(t, nil)
+	f := func() *model.Flow { return placeOrder(t, d) }
+
+	// A step: several instances clear the aggregate and the instance; one
+	// is written as instance:.
+	_, err := FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Instances: list("order", "payment")})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"order", "payment"}, f().Steps[0].Instances)
+	assert.Empty(t, f().Steps[0].Instance)
+	_, err = FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Instances: list(" order ")})
+	require.NoError(t, err)
+	assert.Equal(t, "order", f().Steps[0].Instance)
+	assert.Empty(t, f().Steps[0].Instances)
+	_, err = FlowStepEdit().Run(ctx, d, FlowStepEditIn{Step: "Ordering.PlaceOrder/CapturePayment", Aggregate: str("Order")})
+	require.NoError(t, err)
+	assert.Empty(t, f().Steps[1].Instances, "an aggregate clears the instances")
+	for _, bad := range []FlowStepEditIn{
+		{Step: "Ordering.PlaceOrder/PlaceOrder", Instances: list("order", "order")},
+		{Step: "Ordering.PlaceOrder/PlaceOrder", Instance: str("order"), Instances: list("order", "payment")},
+		{Step: "Ordering.PlaceOrder/PlaceOrder", Aggregate: str("Order"), Instances: list("order", "payment")},
+	} {
+		_, err = FlowStepEdit().Run(ctx, d, bad)
+		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), "%+v", bad)
+	}
+	_, err = FlowStepAdd().Run(ctx, d, FlowStepAddIn{Flow: "Ordering.PlaceOrder", Command: "Both", Instances: []string{"order", "payment"}, Event: "PaymentReceived"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"order", "payment"}, f().Steps[2].Instances)
+
+	// A failure path: edit its event and targets; its when renames it.
+	_, err = FlowFailureEdit().Run(ctx, d, FlowFailureEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: "1", Event: str("OrderCancelled"), Instances: list("order", "payment")})
+	require.NoError(t, err)
+	fl := f().Steps[0].Failures[0]
+	assert.Equal(t, "OrderCancelled", fl.Event)
+	assert.Equal(t, []string{"order", "payment"}, fl.Instances)
+	_, err = FlowFailureEdit().Run(ctx, d, FlowFailureEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: "The order has no lines", Instance: str("order"), When: str("Empty")})
+	require.NoError(t, err)
+	fl = f().Steps[0].Failures[0]
+	assert.Equal(t, "Empty", fl.When)
+	assert.Equal(t, "order", fl.Instance)
+	assert.Empty(t, fl.Instances)
+	_, err = FlowFailureEdit().Run(ctx, d, FlowFailureEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: "Empty", Instance: str("")})
+	require.NoError(t, err)
+	assert.Nil(t, f().Steps[0].Failures[0].Targets(), "cleared: the step's instances")
+	_, err = FlowFailureEdit().Run(ctx, d, FlowFailureEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: "9", Instance: str("order")})
+	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err))
+	_, err = FlowFailureEdit().Run(ctx, d, FlowFailureEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: "1"})
+	assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), "nothing to change")
+	_, err = FlowFailureAdd().Run(ctx, d, FlowFailureAddIn{Step: "Ordering.PlaceOrder/PlaceOrder", When: "Second", Instances: []string{"payment"}})
+	require.NoError(t, err)
+	assert.Equal(t, "payment", f().Steps[0].Failures[1].Instance, "one name is instance:")
+
+	// An interruption: added with targets, edited.
+	_, err = FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "The customer leaves", Event: "OrderCancelled", Instance: "order"})
+	require.NoError(t, err)
+	assert.Equal(t, []string{"order"}, f().Interruptions[0].Targets())
+	_, err = FlowInterruptionEdit().Run(ctx, d, FlowInterruptionEditIn{Flow: "Ordering.PlaceOrder", Interruption: "1", Instances: list("order", "payment"), Compensation: str("Cancel")})
+	require.NoError(t, err)
+	it := f().Interruptions[0]
+	assert.Equal(t, []string{"order", "payment"}, it.Instances)
+	assert.Empty(t, it.Instance)
+	assert.Equal(t, "Cancel", it.Compensation)
+	_, err = FlowInterruptionEdit().Run(ctx, d, FlowInterruptionEditIn{Flow: "Ordering.PlaceOrder", Interruption: "1", Instances: list()})
+	require.NoError(t, err)
+	assert.Nil(t, f().Interruptions[0].Targets(), "cleared: every instance")
+
+	// Shared.
+	_, err = FlowInstanceEdit().Run(ctx, d, FlowInstanceEditIn{Flow: "Ordering.PlaceOrder", Name: "order", Shared: new(true)})
+	require.NoError(t, err)
+	assert.True(t, f().Instances[0].Shared)
+	_, err = FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "third", Aggregate: "Order", Shared: true})
+	require.NoError(t, err)
+	assert.True(t, f().Instances[2].Shared)
+
+	// Removing an instance lists every step, failure path and
+	// interruption that names it.
+	_, err = FlowFailureEdit().Run(ctx, d, FlowFailureEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: "Empty", Instance: str("payment")})
+	require.NoError(t, err)
+	_, err = FlowInterruptionEdit().Run(ctx, d, FlowInterruptionEditIn{Flow: "Ordering.PlaceOrder", Interruption: "1", Instance: str("payment")})
+	require.NoError(t, err)
+	res, err := FlowInstanceRm().Run(ctx, d, FlowInstanceRmIn{Flow: "Ordering.PlaceOrder", Name: "payment", Yes: true})
+	require.NoError(t, err)
+	var labels []string
+	for _, r := range res.Data.AlsoRefs {
+		labels = append(labels, r.Label)
+	}
+	assert.Contains(t, labels, "step Ordering.PlaceOrder/Both")
+	assert.Contains(t, labels, "flow Ordering.PlaceOrder: the instance payment is still named by step PlaceOrder failure 1 (Empty), step PlaceOrder failure 2 (Second), step CapturePayment failure 1 (The amount received is not the payment's amount or the order's total), interruption 1 (The customer leaves)")
+	assert.True(t, hasProblemCode(res.Problems, model.CodeFlowUnknownInst))
 }

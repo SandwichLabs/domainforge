@@ -25,7 +25,7 @@ const placeOrderFile = "contexts/ordering/flows/place-order.yaml"
 func withInstances(t *testing.T, edit func(string) string) (*Project, *modeltest.MemFS) {
 	t.Helper()
 	_, tree := loadExample(t)
-	src := tree[placeOrderFile]
+	src := modeltest.PlaceOrderG2
 	src = strings.Replace(src, "steps:\n", "instances:\n  - name: second\n    aggregate: Order\n    start: Placed\n  - name: first\n    aggregate: Order\nsteps:\n", 1)
 	src = strings.Replace(src, "  - command: PlaceOrder\n    actor: Customer\n    aggregate: Order\n", "  - command: PlaceOrder\n    actor: Customer\n    instance: first\n", 1)
 	src = strings.Replace(src, "  - command: MarkPaid\n    actor: Ordering\n    aggregate: Order\n", "  - command: MarkPaid\n    actor: Ordering\n    instance: second\n", 1)
@@ -291,11 +291,11 @@ func TestFlowFailureUnreachable(t *testing.T) {
 		assert.Empty(t, unreachableAt(p))
 	})
 	t.Run("an unguarded event, and an aggregate with no machine", func(t *testing.T) {
-		p, _ := loadExample(t)
+		p, _ := loadExampleG2(t)
 		assert.Equal(t, []string{"PlaceOrder/PlaceOrder", "PlaceOrder/CapturePayment"}, unreachableAt(unguarded(p)))
 	})
 	t.Run("a guard makes it reachable", func(t *testing.T) {
-		p, _ := loadExample(t)
+		p, _ := loadExampleG2(t)
 		unguarded(p)
 		order := findObject(p, "Ordering", "Order")
 		order.Machines[0].Transitions[0].Guard = "size(lines) > 0"
@@ -315,7 +315,7 @@ func TestFlowFailureUnreachable(t *testing.T) {
 		assert.Contains(t, unreachableAt(p), "PlaceOrder/MarkPaid")
 	})
 	t.Run("earlier steps on the same instance move it", func(t *testing.T) {
-		p, _ := loadExample(t)
+		p, _ := loadExampleG2(t)
 		unguarded(p)
 		order := findObject(p, "Ordering", "Order")
 		order.Machines[0].Transitions[1].Guard = "" // Placed -> Paid on PaymentReceived, unguarded
@@ -323,7 +323,7 @@ func TestFlowFailureUnreachable(t *testing.T) {
 		assert.Contains(t, unreachableAt(p), "PlaceOrder/MarkPaid")
 	})
 	t.Run("an earlier guarded step settles nothing", func(t *testing.T) {
-		p, _ := loadExample(t)
+		p, _ := loadExampleG2(t)
 		order := findObject(p, "Ordering", "Order")
 		m := order.Machines[0]
 		m.Transitions[0].Guard = "size(lines) > 0"
@@ -331,7 +331,7 @@ func TestFlowFailureUnreachable(t *testing.T) {
 		assert.NotContains(t, unreachableAt(p), "PlaceOrder/MarkPaid", "indeterminate: no warning")
 	})
 	t.Run("a step with an unknown event or aggregate settles nothing", func(t *testing.T) {
-		p, _ := loadExample(t)
+		p, _ := loadExampleG2(t)
 		unguarded(p)
 		f := p.Contexts[0].Flows[0]
 		f.Steps[1].Aggregate = "Nope"
@@ -339,7 +339,7 @@ func TestFlowFailureUnreachable(t *testing.T) {
 		assert.Empty(t, unreachableAt(p))
 	})
 	t.Run("an unreached step says nothing", func(t *testing.T) {
-		p, _ := loadExample(t)
+		p, _ := loadExampleG2(t)
 		f := p.Contexts[0].Flows[0]
 		// PlaceOrder delivers OrderShipped, which Draft never takes: every
 		// later step on Order is never reached.

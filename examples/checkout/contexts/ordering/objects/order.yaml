@@ -78,6 +78,10 @@ machines:
         command: refund
         actions:
           - Refund the payment
+      - from: Placed
+        to: Cancelled
+        event: Payments.PaymentDeclined
+        description: A payment declined for it cancels the order.
 rules:
   - id: R-001
     expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
@@ -147,6 +151,7 @@ meta: # written by DomainForge; do not edit
         Draft:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
         Placed:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
         Paid:OrderRefunded:Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
+        Placed:Payments.PaymentDeclined:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX
   rules:
     R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
     R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
@@ -160,4 +165,5 @@ meta: # written by DomainForge; do not edit
     OrderDelivered: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
     OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
     OrderRefunded: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
+    Payments.PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
     REQ-001: df://com.example.checkout/requirements/REQ-001

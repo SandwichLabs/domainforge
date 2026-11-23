@@ -273,13 +273,15 @@ export function viewsOf(host) {
 
   // refMark is validate's verdict on one reference of a step (or of the
   // flow, for its instances and interruptions), by the problem's code and
-  // field (aggregate, instance, event, failures/<i>/event,
-  // instances/<i>/aggregate|start, interruptions/<i>/event|when), never
-  // its message: the severity of the worst reference problem there.
-  const REF_CODES = new Set(["flow.unknown_object", "flow.wrong_kind", "flow.unknown_instance", "flow.bad_step", "flow.unknown_state", "flow.failure_space"]);
+  // field (aggregate, instance, instances, instances/<j>, event,
+  // failures/<i>/event|instance|instances|instances/<j>,
+  // instances/<i>/aggregate|start, interruptions/<i>/event|when|instance|
+  // instances|instances/<j>), never its message: the severity of the worst
+  // reference problem there.
+  const REF_CODES = new Set(["flow.unknown_object", "flow.wrong_kind", "flow.unknown_instance", "flow.bad_step", "flow.bad_target", "flow.unknown_state", "flow.failure_space"]);
   const REF_TITLE = new Map([["flow.unknown_object", "names no object"], ["flow.wrong_kind", "an object of another kind"], ["flow.unknown_instance", "names no instance of the flow"],
-    ["flow.bad_step", "names its target by both aggregate and instance, by neither, or an implicit instance beside declared ones"], ["flow.unknown_state", "names no state of the aggregate's machine"],
-    ["flow.failure_space", "white space around the text"]]);
+    ["flow.bad_step", "names its target twice: by aggregate and instances, a name repeated, by neither, or an implicit instance beside declared ones"], ["flow.unknown_state", "names no state of the aggregate's machine"],
+    ["flow.bad_target", "names its targets by both instance and instances, or a name twice"], ["flow.failure_space", "white space around the text"]]);
   function refMark(meta, field) {
     let sev = "";
     let title = "";
@@ -298,7 +300,7 @@ export function viewsOf(host) {
   };
   // The fields of a step the row draws a mark on; a problem with any
   // other field (or none) is the row's leading glyph.
-  const STEP_INLINE = /^(aggregate|instance|event|failures|failures\/\d+\/event)$/;
+  const STEP_INLINE = /^(aggregate|instance|instances(\/\d+)?|event|failures|failures\/\d+\/(event|instance|instances(\/\d+)?))$/;
   const unreachable = (s) => host.problemsOf(s.meta).some((p) => p.code === "flow.failure_unreachable" && p.field === "failures");
   const SHOWN = 50; // instances and interruptions drawn before "and N more"
 
@@ -306,6 +308,35 @@ export function viewsOf(host) {
   // Placed), or (starts in its initial state).
   const startText = (x) => (x.start ? "starts " + x.start : "starts in its initial state");
 
+  // targets are the instances a step, failure path or interruption names,
+  // each with the field validate marks it at (at prefixes it): instance:
+  // first, then instances: (both is flow.bad_step or flow.bad_target).
+  const targets = (x, at) => [...(x.instance ? [{ name: x.instance, field: at + "instance" }] : []),
+    ...(x.instances || []).map((name, j) => ({ name, field: at + "instances/" + j }))];
+  // targetsNode is "◇ order, payment", each name marked by its field and
+  // the list by the field instances (two kinds of target, a name twice).
+  function targetsNode(meta, x, at) {
+    const ts = targets(x, at);
+    if (!ts.length) return null;
+    const whole = refMark(meta, at + "instances");
+    const out = h("span", { class: "lane-targets" }, h("span", { class: "glyph", "aria-hidden": "true" }, "◇ "));
+    if (whole.sev && !(x.instances || []).length) whole.sev = "";
+    if (whole.sev) out.append(h("span", { class: whole.sev === "error" ? "err-t" : "warn-t", title: whole.title }, whole.sev === "error" ? "✖ " : "⚠ "));
+    ts.slice(0, 64).forEach((t, j) => {
+      if (j) out.append(", ");
+      out.append(marked(t.name, refMark(meta, t.field), "strong", 40));
+    });
+    if (ts.length > 64) out.append(h("span", { class: "dim" }, " and " + (ts.length - 64) + " more"));
+    return out;
+  }
+  // targetsLabel says the same: "order, payment", a name the flow lacks or
+  // a list in error said so.
+  function targetsLabel(meta, x, at) {
+    const ts = targets(x, at);
+    const whole = (x.instances || []).length ? refMark(meta, at + "instances") : { sev: "" };
+    return ts.slice(0, 64).map((t) => { const m = refMark(meta, t.field); return oneLine(t.name, 60) + (m.sev ? " (" + m.sev + ": " + m.title + ")" : ""); }).join(", ") +
+      (ts.length > 64 ? " and " + (ts.length - 64) + " more" : "") + (whole.sev ? " (" + whole.sev + ": " + whole.title + ")" : "");
+  }
   // instancesBlock lists the flow's declared instances above the steps.
   function instancesBlock(fe) {
     const xs = fe.f.instances || [];
@@ -319,8 +350,11 @@ export function viewsOf(host) {
       const li = h("li", { "data-instance": x.name, "data-index": i },
         lead.length ? h("span", { class: lead.some((p) => p.severity === "error") ? "err-t" : "warn-t", "aria-label": lead[0].severity }, lead.some((p) => p.severity === "error") ? "✖ " : "⚠ ") : null,
         h("span", { class: "glyph", "aria-hidden": "true" }, "◇ "), cell(x.name, "strong", 60), ": ", marked(x.aggregate || "", am, "map"), " (",
-        sm.sev ? marked(startText(x), sm, "") : cell(startText(x), "dim", 80), ")");
-      li.setAttribute("aria-label", "instance " + oneLine(x.name) + " of " + (oneLine(x.aggregate || "") || "no aggregate") + ", " + oneLine(startText(x)) + (am.sev || sm.sev ? ", " + (am.sev === "error" || sm.sev === "error" ? "error" : "warning") : ""));
+        sm.sev ? marked(startText(x), sm, "") : cell(startText(x), "dim", 80), ")",
+        x.shared ? [" ", h("span", { class: "chip shared", title: "one aggregate every run drives (the tla target's runs)" }, "shared")] : null);
+      if (x.shared) li.dataset.shared = "true";
+      li.setAttribute("aria-label", "instance " + oneLine(x.name) + " of " + (oneLine(x.aggregate || "") || "no aggregate") + ", " + oneLine(startText(x)) +
+        (x.shared ? ", shared by every run" : "") + (am.sev || sm.sev ? ", " + (am.sev === "error" || sm.sev === "error" ? "error" : "warning") : ""));
       ul.append(li);
     });
     if (xs.length > SHOWN) ul.append(h("li", { class: "dim" }, "and " + (xs.length - SHOWN) + " more"));
@@ -331,15 +365,18 @@ export function viewsOf(host) {
   function interruptionsBlock(fe) {
     const xs = fe.f.interruptions || [];
     if (!xs.length) return null;
-    const ul = h("ul", { id: "fw-interruptions", class: "plain mono small", "aria-label": "Interruptions of " + oneLine(fe.ref) + ": each may happen at any step and ends the flow interrupted (read-only here: flow interruption add and rm in the command bar)" });
+    const ul = h("ul", { id: "fw-interruptions", class: "plain mono small", "aria-label": "Interruptions of " + oneLine(fe.ref) + ": each may happen at any step and ends the flow interrupted (read-only here: flow interruption add, edit and rm in the command bar)" });
     xs.slice(0, SHOWN).forEach((x, i) => {
       const at = "interruptions/" + i + "/";
       const wm = refMark(fe.f.meta, at + "when");
       const em = refMark(fe.f.meta, at + "event");
+      const tn = targetsNode(fe.f.meta, x, at);
       const li = h("li", { "data-index": i }, h("span", { class: "dim" }, "interruption: "), marked(x.when, wm, "", 120),
         x.event ? [" → ", marked("↯ " + x.event, em, "ev")] : null,
+        tn ? [h("span", { class: "dim" }, " to "), tn] : null,
         x.compensation ? [h("span", { class: "dim" }, " · "), cell(x.compensation, "", 120)] : null);
-      li.setAttribute("aria-label", "interruption: " + oneLine(x.when) + (x.event ? ", delivers " + oneLine(x.event) : "") + (x.compensation ? ", compensated by " + oneLine(x.compensation) : "") + (wm.sev || em.sev ? ", " + (wm.sev === "error" || em.sev === "error" ? "error" : "warning") : ""));
+      li.setAttribute("aria-label", "interruption: " + oneLine(x.when) + (x.event ? ", delivers " + oneLine(x.event) + (tn ? " to " + targetsLabel(fe.f.meta, x, at) : " to every instance") : "") +
+        (x.compensation ? ", compensated by " + oneLine(x.compensation) : "") + (wm.sev || em.sev ? ", " + (wm.sev === "error" || em.sev === "error" ? "error" : "warning") : ""));
       ul.append(li);
     });
     if (xs.length > SHOWN) ul.append(h("li", { class: "dim" }, "and " + (xs.length - SHOWN) + " more"));
@@ -351,6 +388,13 @@ export function viewsOf(host) {
   // a hand edit wrote both: flow.bad_step marks it).
   function targetCell(fe, s) {
     const out = [];
+    if ((s.instances || []).length) {
+      // Several: one event, delivered to each at once (all or none).
+      const tn = targetsNode(s.meta, { instances: s.instances }, "");
+      tn.classList.add("lane-instance", "lane-instances");
+      tn.title = "one event, delivered to each of these instances at once: all take it or none moves";
+      out.push(tn);
+    }
     if (s.instance) {
       const x = new Map((fe.f.instances || []).map((y) => [y.name, y])).get(s.instance);
       const im = refMark(s.meta, "instance");
@@ -358,11 +402,15 @@ export function viewsOf(host) {
       if (x) put(span, ": ", cell(x.aggregate || "", "map", 60), h("span", { class: "dim" }, " (" + oneLine(startText(x), 80) + ")"));
       out.push(span);
     }
-    if (s.aggregate || !s.instance) out.push(marked(s.aggregate || "", refMark(s.meta, "aggregate"), "map"));
-    return out.length === 1 ? out[0] : h("span", {}, out[0], " + ", out[1]);
+    if (s.aggregate || !out.length) out.push(marked(s.aggregate || "", refMark(s.meta, "aggregate"), "map"));
+    if (out.length === 1) return out[0];
+    const both = h("span", {});
+    out.forEach((x, i) => both.append(...(i ? [" + ", x] : [x])));
+    return both;
   }
   const targetLabel = (fe, s) => {
     const parts = [];
+    if ((s.instances || []).length) parts.push(", drives instances " + targetsLabel(s.meta, { instances: s.instances }, "") + " together (one event to each, all or none)");
     if (s.instance) {
       const x = new Map((fe.f.instances || []).map((y) => [y.name, y])).get(s.instance);
       parts.push(", drives instance " + oneLine(s.instance) + (x ? " (" + oneLine(x.aggregate || "") + ", " + oneLine(startText(x)) + ")" : ", which the flow does not declare"));
@@ -378,7 +426,7 @@ export function viewsOf(host) {
     W.stepWin = windowStart(W.stepCur, W.stepWin, rows.length);
     const start = W.stepWin;
     const end = Math.min(rows.length, start + WIN);
-    const ul = h("ul", { id: "fw-lane", class: "rows lc lane", role: "listbox", tabindex: "0", "aria-label": "Steps of " + oneLine(fe.ref) + ": n adds, e edits, F adds a failure, d deletes" });
+    const ul = h("ul", { id: "fw-lane", class: "rows lc lane", role: "listbox", tabindex: "0", "aria-label": "Steps of " + oneLine(fe.ref) + ": n adds, enter edits the step or failure, F adds a failure, d deletes" });
     const out = [];
     if (fe.f.description) out.push(h("p", { class: "muted" }, clean(fe.f.description)));
     const ins = instancesBlock(fe);
@@ -400,11 +448,16 @@ export function viewsOf(host) {
         const fl = r.fl;
         const never = unreachable(r.s);
         const fm = host.run.failureMark(fe, r.s, r.i);
+        const at = "failures/" + r.i + "/";
+        const tn = targetsNode(r.s.meta, fl, at);
         put(li, fm ? fm.node : null, h("span", { class: "lane-indent err-t", "aria-hidden": "true" }, "└"),
           never ? h("span", { class: "warn-t unreachable", title: "never taken: nothing can block the step (no guard says when)", "aria-hidden": "true" }, "⚠") : null, cell(fl.when, "grow"),
-          fl.event ? [h("span", { class: "dim" }, "raises"), marked("↯ " + fl.event, refMark(r.s.meta, "failures/" + r.i + "/event"), "ev")] : null,
+          fl.event ? [h("span", { class: "dim" }, "raises"), marked("↯ " + fl.event, refMark(r.s.meta, at + "event"), "ev")] : null,
+          tn ? [h("span", { class: "dim" }, "to"), tn] : null,
           fl.compensation ? [h("span", { class: "dim" }, "→"), cell(fl.compensation, "", 120)] : null);
-        li.setAttribute("aria-label", "failure of " + oneLine(r.s.command) + ": " + oneLine(fl.when) + (fl.event ? ", raises " + oneLine(fl.event) : "") + (fl.compensation ? ", compensated by " + oneLine(fl.compensation) : "") + (never ? ", never taken (warning)" : "") + (fm && fm.label ? ", " + fm.label : ""));
+        li.setAttribute("aria-label", "failure of " + oneLine(r.s.command) + ": " + oneLine(fl.when) + (fl.event ? ", raises " + oneLine(fl.event) : "") +
+          (tn ? (fl.event ? ", delivered to " : ", names the instances ") + targetsLabel(r.s.meta, fl, at) : "") +
+          (fl.compensation ? ", compensated by " + oneLine(fl.compensation) : "") + (never ? ", never taken (warning)" : "") + (fm && fm.label ? ", " + fm.label : ""));
       } else put(li, h("span", { class: "dim grow" }, "+ add a step (n)"));
       li.onclick = () => host.selectStep(i);
       ul.append(li);
@@ -416,7 +469,7 @@ export function viewsOf(host) {
     const ints = interruptionsBlock(fe);
     if (ints) out.push(...ints);
     out.push(...host.run.lines(fe));
-    out.push(h("p", { class: "muted small" }, W.focus === "main" ? "n add step · e edit · F add failure · r rename · d delete · x run · p payloads" : "enter shows the steps: n adds one, e edits, F adds a failure, d deletes · x runs the flow, p its payloads"));
+    out.push(h("p", { class: "muted small" }, W.focus === "main" ? "n add step · enter edit (step or failure) · F add failure · r rename · d delete · x run · p payloads" : "enter shows the steps: n adds one, enter edits a step or failure, F adds a failure, d deletes · x runs the flow, p its payloads"));
     return out;
   }
 

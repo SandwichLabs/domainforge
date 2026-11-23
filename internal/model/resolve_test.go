@@ -78,8 +78,8 @@ func TestRename_MovesTheFileAndRewritesReferences(t *testing.T) {
 	id := order.ID
 	order.Name = "Purchase"
 	// OrderLine.aggregate, OrderPlaced.orderId, PaymentReceived.orderId,
-	// the PlaceOrder and MarkPaid steps' aggregate, Payment.orderId
-	assert.Equal(t, 6, RewriteStaleNames(p))
+	// the PlaceOrder flow's order instance, Payment.orderId
+	assert.Equal(t, 5, RewriteStaleNames(p))
 
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
@@ -93,7 +93,7 @@ func TestRename_ContextMovesItsDirectory(t *testing.T) {
 	p, tree := loadExample(t)
 	fsys := modeltest.NewMemFS(tree)
 	p.Contexts[1].Name = "Billing"           // Payments
-	assert.Equal(t, 3, RewriteStaleNames(p)) // the relation, and the CapturePayment step's Payments.Payment and failure event
+	assert.Equal(t, 4, RewriteStaleNames(p)) // the relation, the payment instance's Payments.Payment, CapturePayment's failure event and Order's transition on Payments.PaymentDeclined
 	ch, err := Save(p, fsys, testIDs())
 	require.NoError(t, err)
 	assert.Equal(t, []string{
@@ -102,6 +102,7 @@ func TestRename_ContextMovesItsDirectory(t *testing.T) {
 		"move contexts/billing/objects/payment.yaml <- contexts/payments/objects/payment.yaml",
 		"update contexts/ordering/context.yaml",
 		"update contexts/ordering/flows/place-order.yaml",
+		"update contexts/ordering/objects/order.yaml",
 	}, ops(ch))
 	assert.False(t, fsys.Dirs["contexts/payments"], "the emptied directory is removed")
 	assert.Contains(t, string(fsys.Files["contexts/ordering/context.yaml"]), "  - to: Billing\n")

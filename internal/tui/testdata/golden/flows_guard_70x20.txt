@@ -1,7 +1,7 @@
  DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
-│ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions│
+│ ◆ Ordering.Order#lifecycle  field status · 7 states · 8 transitions│
 │  Diagram   Table   Simulate   Analysis   Source                    │
 │────────────────────────────────────────────────────────────────────│
 │ Guard of Ordering.Order#lifecycle/Placed:PaymentReceived:Paid      │
@@ -11,10 +11,10 @@
 │────────────────────────────────────────────────────────────────────│
 │ ━━━━━━━┓                     ╭─────────────╮                       │
 │  Draft ┃─λ OrderPlaced──────▶│ Placed      ┣━λ PaymentReceived━━━━━│
-│        ┃─OrderCancelled───┐  │             ├─OrderCancelled──────┐ │
-│ ━━━━━━━┛                  │  ╰─────────────╯                     │ │
-│                           │                                      │ │
-│                           │  ╭─────────────╮                     │ │
-│ columns 4-70 of 148 · ←→ scroll                                    │
+│        ┃─OrderCancelled───┐  │             ├─OrderCancelled───────┐│
+│ ━━━━━━━┛                  │  │             ├─Payments.PaymentD…───┼│
+│                           │  ╰─────────────╯                      ││
+│                           │                                       ││
+│ columns 4-70 of 150 · ←→ scroll                                    │
 ╰────────────────────────────────────────────────────────────────────╯
   INSERT   enter commit  tab next  esc cancel                  ? help 

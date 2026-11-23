@@ -8,6 +8,7 @@ instances:
     aggregate: ProjectDirectory
     start: Complete
     with: {marked: false}
+    shared: true
   - name: new
     aggregate: ProjectDirectory
     start: Claimed
@@ -29,38 +30,24 @@ steps:
     policy: When both locks are held, the new directory gets the marker before any file is copied.
   - command: AdoptCopy
     actor: Worker
-    instance: new
+    instances: [new, rename]
     event: ImportCommitted
-    policy: The new directory is a complete project once its marker is gone.
+    policy: 'The copy''s marker removal is the commit point: the new directory becomes a complete project and the rename is committed, together.'
     failures:
       - when: A file of the copy could not be written
         event: ImportAbandoned
-        compensation: The marked copy is removed; the original is intact
-  - command: Commit
-    actor: Worker
-    instance: rename
-    event: CopyCommitted
-    policy: When every file is copied and the copy's marker is removed (the commit point), the rename is committed.
+        instances: [new, rename]
+        compensation: The marked copy is removed and the rename abandoned; the original is intact
   - command: MarkOld
     actor: Worker
-    instance: old
+    instances: [old, rename]
     event: OldDirectoryMarked
-    policy: When the rename is committed, the old directory is marked renamed to the new name.
-  - command: RecordMarked
-    actor: Worker
-    instance: rename
-    event: OldDirectoryMarked
-    policy: The rename records that the old directory is marked.
+    policy: When the rename is committed, the old directory is marked renamed to the new name, and the rename records it.
   - command: RemoveOld
     actor: Worker
-    instance: old
+    instances: [old, rename]
     event: DirectoryRemoved
-    policy: When the old directory is marked, it is removed recursively.
-  - command: Finish
-    actor: Worker
-    instance: rename
-    event: DirectoryRemoved
-    policy: When the old directory is gone, the new name is adopted.
+    policy: When the old directory is marked, it is removed recursively and the new name adopted.
 interruptions:
   - when: The tab closes
     event: TabClosed
@@ -71,18 +58,14 @@ meta: # written by DomainForge; do not edit
     TakeLocks: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/TakeLocks#01M816ZS016R54WRTZ73J32H7B
     MarkCopy: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/MarkCopy#01M820D6SR66Z5PVBQ2047H6DC
     AdoptCopy: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/AdoptCopy#01M820D6X0DFP63ZM68YBNGV8R
-    Commit: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/Commit#01M840AF69JCR4SKSE1A16X42F
     MarkOld: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/MarkOld#01M840AF82NFC8478W1NQ9PZNN
-    RecordMarked: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/RecordMarked#01M840AF9WW1DG5CCSH4SE07SE
     RemoveOld: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/RemoveOld#01M840AFBQ4JDVQ4X6C35PKS1G
-    Finish: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/Finish#01M840AFDDE949WHBEWRE766X1
   refs:
     LocksTaken: df://dev.sandwichlabs.domainforge/tooling/LocksTaken#01M816ZS00PDMGQCC3V6W44S4G
     RenameRefused: df://dev.sandwichlabs.domainforge/tooling/RenameRefused#01M816ZS00SJT9AS3CDDCK9B6P
     MarkerWritten: df://dev.sandwichlabs.domainforge/tooling/MarkerWritten#01M816ZS00WZF96SH3GXB2FYKB
     ImportCommitted: df://dev.sandwichlabs.domainforge/tooling/ImportCommitted#01M816ZS00QPA3R48QNCRVD7DK
     ImportAbandoned: df://dev.sandwichlabs.domainforge/tooling/ImportAbandoned#01M816ZS00TADRET9D5JS1CYVQ
-    CopyCommitted: df://dev.sandwichlabs.domainforge/tooling/CopyCommitted#01M816ZS002VX0AEPPYZ073VR8
     OldDirectoryMarked: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked#01M816ZS004KQB33AA2KX5JS97
     DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
     ProjectRename: df://dev.sandwichlabs.domainforge/tooling/ProjectRename#01M816ZS00A21FD0SXP6DE12G8

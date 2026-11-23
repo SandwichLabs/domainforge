@@ -1,30 +1,30 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ ◆ Ordering.Order           status · 7 ││ PlaceOrder  flow of Ordering · 3 steps · REQ-001 REQ-002                   │
+│▸ ◆ Ordering.Order           status · 7 ││ PlaceOrder  flow of Ordering · 2 steps · REQ-001 REQ-002                   │
 │  ◆ Payments.Payment         status · 3 ││ A customer checks out and pays for the order.                              │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
-╭─ [2] States · Order ────────────── 1/7 ╮│       Actor     Command         Aggregate       Event           Policy     │
-│▸ ▸ Draft                       initial ││ ▸   ✖ Customer  PlaceOrder      Order           ↯ OrderPlaced   When an o… │
-│    Placed                              ││   →             └ The order has no lines  → Keep the order in Draft        │
-│    Paid                                ││       Payments  CapturePayment  Payments.Payme… ↯ PaymentRecei… When the … │
-│    Shipped                             ││                 └ The amount received is not the payment's amount  raises… │
-│  ◉ Delivered                  terminal ││       Ordering  MarkPaid        Order           ↯ PaymentRecei… When the … │
-│  ◉ Cancelled                  terminal ││                 └ The amount does not match the order total  raises ↯ Ord… │
-│  ◉ Refunded                   terminal ││    + add a step (n)                                                        │
-╰────────────────────────────────────────╯│                                                                            │
-╭─ [3] Transitions · Order ───────── 1/7 ╮│ Run: failed at step 1 (PlaceOrder): lifecycle blocked in Draft: the guard… │
-│▸   Draft → Placed ↯ OrderP… λ 1 action ││ now Ordering.Order Draft · Payments.Payment Pending                        │
-│    Placed → Paid ↯ PaymentReceived   λ ││ n add step · e edit · F add failure · r rename · d delete · x run · p pay… │
-│    Paid → Shipped ↯ OrderShipped       ││                                                                            │
-│    Shipped → Delivered ↯ OrderDelive…  ││                                                                            │
+╭─ [2] States · Order ────────────── 1/7 ╮│ Instances                                                                  │
+│▸ ▸ Draft                       initial ││   ◇ order: Order (starts initial)                                          │
+│    Placed                              ││   ◇ payment: Payments.Payment (starts initial)                             │
+│    Paid                                ││       Actor     Command         Aggregate       Event           Policy     │
+│    Shipped                             ││ ▸   ✖ Customer  PlaceOrder      ◇ order         ↯ OrderPlaced   When an o… │
+│  ◉ Delivered                  terminal ││   →             └ The order has no lines  → Keep the order in Draft        │
+│  ◉ Cancelled                  terminal ││       Payments  CapturePayment  ◇ payment, ord… ↯ PaymentRecei… One payme… │
+│  ◉ Refunded                   terminal ││                 └ The amount received is not the payment's amount or the … │
+╰────────────────────────────────────────╯│    + add a step (n)                                                        │
+╭─ [3] Transitions · Order ───────── 1/8 ╮│                                                                            │
+│▸   Draft → Placed ↯ OrderP… λ 1 action ││ Run: failed at step 1 (PlaceOrder): lifecycle blocked in Draft: the guard… │
+│    Placed → Paid ↯ PaymentReceived   λ ││ now order Draft · payment Pending                                          │
+│    Paid → Shipped ↯ OrderShipped       ││   ◇ order ↯ OrderPlaced: lifecycle blocked in Draft                        │
+│    Shipped → Delivered ↯ OrderDelive…  ││ n add step · e edit · F add failure · r rename · d delete · x run · p pay… │
 │    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
 │    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
 │    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+│    Placed → Cancelled ↯ Payments.Pay…  ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                                                                            │
-│▸ PlaceOrder                    3 steps ││                                                                            │
-│                                        ││                                                                            │
+│▸ PlaceOrder                    2 steps ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

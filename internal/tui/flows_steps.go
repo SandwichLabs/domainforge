@@ -6,14 +6,16 @@ package tui
 // command, aggregate, resulting event, policy), each failure indented
 // under its step, then the add row. The cursor is anchored by identity:
 // a step by its command, a failure by its step and its when text (a
-// failure has no ID). n adds a step, e (or enter) edits the one under the
-// cursor, F adds a failure to it, r renames it, d deletes the step or the
-// failure after the usual confirm. The aggregate and event pickers list
+// failure has no ID). n adds a step, e (or enter) edits the step or the
+// failure under the cursor, F adds a failure to it, r renames it, d
+// deletes the step or the failure after the usual confirm. A step, and a
+// failure's event, may name several instances (Instances, comma-separated). The aggregate and event pickers list
 // the model's aggregates and events; flow step add never creates an
 // object, so they have no "+ create new" row.
 
 import (
 	"slices"
+	"strings"
 
 	tea "charm.land/bubbletea/v2"
 
@@ -133,6 +135,38 @@ func (m *Model) stepSelect(key string) func(m *Model) {
 	}
 }
 
+// commaList is a comma-separated list of names as typed: each trimmed,
+// the empty ones left out (nil for none).
+func commaList(s string) []string {
+	var out []string
+	for _, n := range strings.Split(s, ",") {
+		if n = strings.TrimSpace(n); n != "" {
+			out = append(out, n)
+		}
+	}
+	return out
+}
+
+// listChange is the edit of a comma-separated list field: nil when the
+// text is what the form opened with or names the same list in the same
+// order (order matters), else the new list (empty: cleared).
+func listChange(was []string, shown, v string) *[]string {
+	if v == shown {
+		return nil
+	}
+	l := commaList(v)
+	if slices.Equal(l, was) {
+		return nil
+	}
+	if l == nil {
+		l = []string{}
+	}
+	return &l
+}
+
+// instancesField is the text field of several instances, comma-separated.
+func instancesField(cur string) *formField { return textField("Instances", cur) }
+
 // newStep opens the form of a new step of the focused flow.
 func (m *Model) newStep() tea.Cmd {
 	f := m.fwFlow()
@@ -143,26 +177,25 @@ func (m *Model) newStep() tea.Cmd {
 	fields := []*formField{
 		textField("Command", ""), textField("Actor", ""),
 		optionalChoice("Aggregate", m.objectChoices(f.c, model.KindAggregate, ""), ""),
-		optionalChoice("Event", m.objectChoices(f.c, model.KindEvent, ""), ""),
-		textField("Policy", ""),
 	}
-	// A flow that declares instances offers them too (a step names one or
-	// an aggregate; core refuses both).
+	// A flow that declares instances offers them too (a step names an
+	// aggregate, one instance, or several that take its one event
+	// together; core refuses two of them).
 	withInst := len(f.f.Instances) > 0
 	hint := "the command names the step; aggregate and event pick objects of the model (type to filter) "
 	if withInst {
-		fields = slices.Insert(fields, 3, optionalChoice("Instance", instanceChoices(f.f, ""), ""))
-		hint = "the command names the step; it is handled by an aggregate or by one of the flow's instances "
+		fields = append(fields, optionalChoice("Instance", instanceChoices(f.f, ""), ""), instancesField(""))
+		hint = "the command names the step; it is handled by an aggregate, one of the flow's instances, or several (comma-separated) "
 	}
+	iEv := len(fields)
+	fields = append(fields, optionalChoice("Event", m.objectChoices(f.c, model.KindEvent, ""), ""), textField("Policy", ""))
 	m.form = &form{create: true, title: "New step of " + ref, fields: fields,
 		hint: hint + m.g.dot + " enter next " + m.g.dot + " esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
-			inst := ""
+			in := core.FlowStepAddIn{Flow: ref, Command: v[0], Actor: v[1], Aggregate: v[2], Event: v[iEv], Policy: v[iEv+1]}
 			if withInst {
-				inst = v[3]
-				v = slices.Delete(slices.Clone(v), 3, 4)
+				in.Instance, in.Instances = v[3], commaList(v[4])
 			}
-			in := core.FlowStepAddIn{Flow: ref, Command: v[0], Actor: v[1], Aggregate: v[2], Instance: inst, Event: v[3], Policy: v[4]}
 			return runOp(m, core.FlowStepAdd(), in, opSpec[core.EditOut]{
 				then: m.edited("Added step "+v[0]+" to "+ref, m.stepSelect("s:"+v[0])),
 				fail: formFail,
@@ -172,7 +205,7 @@ func (m *Model) newStep() tea.Cmd {
 }
 
 // editStep opens the edit of the step under the swimlane's cursor (the
-// add row adds one).
+// add row adds one; a failure row edits that failure).
 func (m *Model) editStep() tea.Cmd {
 	f, r := m.fwFlow(), m.stepRowAt()
 	if f == nil || r == nil {
@@ -181,36 +214,43 @@ func (m *Model) editStep() tea.Cmd {
 	if r.step == nil {
 		return m.newStep()
 	}
+	if r.fail >= 0 {
+		return m.editFailure()
+	}
 	s := r.step
 	ref := f.ref() + "/" + s.Command
 	was := []string{deref(s.Actor), deref(s.Aggregate), deref(s.Event), deref(s.Policy), deref(s.Instance)}
+	wasList := strings.Join(s.Instances, ", ")
 	fields := []*formField{
 		textField("Actor", was[0]),
 		optionalChoice("Aggregate", m.objectChoices(f.c, model.KindAggregate, was[1]), was[1]),
-		optionalChoice("Event", m.objectChoices(f.c, model.KindEvent, was[2]), was[2]),
-		textField("Policy", was[3]),
 	}
-	// The instance picker shows when the flow declares instances or the
-	// step names one (even one the flow lacks: it stays unless changed).
-	// Each of aggregate and instance is sent only when it changed, so a
-	// step that uses an instance never gets an aggregate it was not given
-	// (core clears the other when one is set).
-	withInst := len(f.f.Instances) > 0 || was[4] != ""
+	// The instance picker and the instances field show when the flow
+	// declares instances or the step names one or several (even ones the
+	// flow lacks: they stay unless changed). Each of aggregate, instance
+	// and instances is sent only when it changed, so a step that uses an
+	// instance never gets an aggregate it was not given (core clears the
+	// others when one is set).
+	withInst := len(f.f.Instances) > 0 || was[4] != "" || len(s.Instances) > 0
 	if withInst {
-		fields = slices.Insert(fields, 2, optionalChoice("Instance", instanceChoices(f.f, was[4]), was[4]))
+		fields = append(fields, optionalChoice("Instance", instanceChoices(f.f, was[4]), was[4]), instancesField(wasList))
 	}
-	m.form = &form{anyChange: true, title: "Edit step " + ref, fields: fields, submit: func(m *Model, v []string) tea.Cmd {
-		inst := ""
-		if withInst {
-			inst = v[2]
-			v = slices.Delete(slices.Clone(v), 2, 3)
-		}
+	iEv := len(fields)
+	fields = append(fields,
+		optionalChoice("Event", m.objectChoices(f.c, model.KindEvent, was[2]), was[2]),
+		textField("Policy", was[3]))
+	hint := ""
+	if withInst {
+		hint = "Instances: several, comma-separated, take its one event together (empty clears) " + m.g.dot + " enter next " + m.g.dot + " esc cancel"
+	}
+	m.form = &form{anyChange: true, title: "Edit step " + ref, fields: fields, hint: hint, submit: func(m *Model, v []string) tea.Cmd {
 		in := core.FlowStepEditIn{Step: ref, Actor: changed(was[0], v[0]), Aggregate: changed(was[1], v[1]),
-			Event: changed(was[2], v[2]), Policy: changed(was[3], v[3])}
+			Event: changed(was[2], v[iEv]), Policy: changed(was[3], v[iEv+1])}
 		if withInst {
-			in.Instance = changed(was[4], inst)
+			in.Instance = changed(was[4], v[2])
+			in.Instances = listChange(s.Instances, wasList, v[3])
 		}
-		if in.Actor == nil && in.Aggregate == nil && in.Instance == nil && in.Event == nil && in.Policy == nil {
+		if in.Actor == nil && in.Aggregate == nil && in.Instance == nil && in.Instances == nil && in.Event == nil && in.Policy == nil {
 			m.closeFormNow()
 			return m.say("Nothing changed")
 		}
@@ -220,6 +260,22 @@ func (m *Model) editStep() tea.Cmd {
 		})
 	}}
 	return nil
+}
+
+// failureKey is the swimlane's row key of a failure: its step and its
+// when text (a failure has no ID), as core stores it (trimmed).
+func failureKey(command, when string) string {
+	return "f:" + command + "\x00" + strings.TrimSpace(when)
+}
+
+// failureTargets are a failure path's named instances as its form shows
+// them (instance, then instances).
+func failureTargets(fl *model.DocFailure) []string {
+	var out []string
+	if fl.Instance != "" {
+		out = append(out, fl.Instance)
+	}
+	return append(out, fl.Instances...)
 }
 
 // addFailure opens the form of a failure path of the step under the
@@ -232,15 +288,85 @@ func (m *Model) addFailure() tea.Cmd {
 	}
 	s := r.step
 	ref := f.ref() + "/" + s.Command
-	m.form = &form{create: true, title: "New failure of " + ref, fields: []*formField{
+	fields := []*formField{
 		textField("When", ""),
 		optionalChoice("Event", m.objectChoices(f.c, model.KindEvent, ""), ""),
-		textField("Compensation", ""),
-	}, hint: "what goes wrong, the event raised (if any) and how it is put right " + m.g.dot + " enter next " + m.g.dot + " esc cancel",
+	}
+	// Where its event goes (default: the step's instances), when the flow
+	// declares instances.
+	withInst := len(f.f.Instances) > 0
+	hint := "what goes wrong, the event raised (if any) and how it is put right "
+	if withInst {
+		fields = append(fields, instancesField(""))
+		hint = "what goes wrong, the event raised (if any), the instances it goes to (comma-separated; empty: the step's) and how it is put right "
+	}
+	fields = append(fields, textField("Compensation", ""))
+	m.form = &form{create: true, title: "New failure of " + ref, fields: fields,
+		hint: hint + m.g.dot + " enter next " + m.g.dot + " esc cancel",
 		submit: func(m *Model, v []string) tea.Cmd {
-			in := core.FlowFailureAddIn{Step: ref, When: v[0], Event: v[1], Compensation: v[2]}
+			in := core.FlowFailureAddIn{Step: ref, When: v[0], Event: v[1], Compensation: v[len(v)-1]}
+			if withInst {
+				in.Instances = commaList(v[2])
+			}
 			return runOp(m, core.FlowFailureAdd(), in, opSpec[core.EditOut]{
-				then: m.edited("Added a failure to "+s.Command, m.stepSelect("f:"+s.Command+"\x00"+v[0])),
+				then: m.edited("Added a failure to "+s.Command, m.stepSelect(failureKey(s.Command, v[0]))),
+				fail: formFail,
+			})
+		}}
+	return nil
+}
+
+// editFailure opens the edit of the failure path under the cursor: what
+// goes wrong, its event, where it goes and the compensation; flow failure
+// edit sends only what changed, and the cursor follows the failure by its
+// (new) when text.
+func (m *Model) editFailure() tea.Cmd {
+	f, r := m.fwFlow(), m.stepRowAt()
+	if f == nil || r == nil || r.step == nil || r.fail < 0 || !m.fw.flowShown || m.fw.focus != focusMain {
+		return m.say("Select a failure in the flow (enter on [4]): e edits it")
+	}
+	s, fl := r.step, r.step.Failures[r.fail]
+	ref := f.ref() + "/" + s.Command
+	tgs := failureTargets(fl)
+	shown := strings.Join(tgs, ", ")
+	fields := []*formField{
+		textField("When", fl.When),
+		optionalChoice("Event", m.objectChoices(f.c, model.KindEvent, fl.Event), fl.Event),
+	}
+	withInst := len(f.f.Instances) > 0 || len(tgs) > 0
+	if withInst {
+		fields = append(fields, instancesField(shown))
+	}
+	fields = append(fields, textField("Compensation", fl.Compensation))
+	hint := "what goes wrong (it names the failure), the event raised "
+	if withInst {
+		hint += "and the instances it goes to (comma-separated; empty: the step's) "
+	}
+	m.form = &form{anyChange: true, title: "Edit failure \"" + oneLine(fl.When) + "\" of " + ref, fields: fields,
+		hint: hint + m.g.dot + " enter next " + m.g.dot + " esc cancel",
+		submit: func(m *Model, v []string) tea.Cmd {
+			in := core.FlowFailureEditIn{Step: ref, Failure: fl.When, When: changed(fl.When, v[0]), Event: changed(fl.Event, v[1]),
+				Compensation: changed(fl.Compensation, v[len(v)-1])}
+			if withInst {
+				// Sent as instances (one name is written as instance:),
+				// which clears the other.
+				in.Instances = listChange(tgs, shown, v[2])
+				if in.Instances == nil && fl.Instance != "" && len(fl.Instances) > 0 && v[2] != shown {
+					// Both named (flow.bad_target): the same names, sent, settle it.
+					l := commaList(v[2])
+					in.Instances = &l
+				}
+			}
+			if in.When == nil && in.Event == nil && in.Instances == nil && in.Compensation == nil {
+				m.closeFormNow()
+				return m.say("Nothing changed")
+			}
+			when := fl.When
+			if in.When != nil {
+				when = *in.When
+			}
+			return runOp(m, core.FlowFailureEdit(), in, opSpec[core.EditOut]{
+				then: m.edited("Updated a failure of "+s.Command, m.stepSelect(failureKey(s.Command, when))),
 				fail: formFail,
 			})
 		}}

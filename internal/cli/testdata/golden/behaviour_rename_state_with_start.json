@@ -17,7 +17,8 @@
       "instance Ordering.PlaceOrder/second",
       "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Ordered",
       "transition Ordering.Order#lifecycle/Ordered:PaymentReceived:Paid",
-      "transition Ordering.Order#lifecycle/Ordered:OrderCancelled:Cancelled"
+      "transition Ordering.Order#lifecycle/Ordered:OrderCancelled:Cancelled",
+      "transition Ordering.Order#lifecycle/Ordered:Payments.PaymentDeclined:Cancelled"
     ],
     "also_refs": [
       {
@@ -55,6 +56,15 @@
           "contexts/ordering/objects/order.yaml"
         ],
         "relation": "rewritten"
+      },
+      {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Ordered:Payments.PaymentDeclined:Cancelled",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Ordered:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ],
+        "relation": "rewritten"
       }
     ],
     "files": [
@@ -67,13 +77,13 @@
       {
         "op": "update",
         "path": "contexts/ordering/objects/order.yaml",
-        "added": 8,
-        "removed": 8
+        "added": 10,
+        "removed": 10
       }
     ],
     "totals": {
       "errors": 0,
-      "warnings": 3,
+      "warnings": 2,
       "info": 0
     }
   },

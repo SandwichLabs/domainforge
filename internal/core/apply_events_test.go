@@ -223,7 +223,7 @@ func TestApply_StatesTheCommandsWriteRoundTrip(t *testing.T) {
 		}},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
-			dir, d := checkoutDeps(t, nil)
+			dir, d := checkoutDepsG2(t)
 			tc.steps(t, d)
 			exp, err := Export().Run(ctx, d, EmptyIn{})
 			require.NoError(t, err)

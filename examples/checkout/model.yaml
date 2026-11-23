@@ -70,6 +70,7 @@ contexts:
               - {from: Draft, to: Cancelled, event: OrderCancelled, command: cancel}
               - {from: Placed, to: Cancelled, event: OrderCancelled, command: cancel}
               - {from: Paid, to: Refunded, event: OrderRefunded, command: refund, actions: [Refund the payment]}
+              - {from: Placed, to: Cancelled, event: Payments.PaymentDeclined, description: A payment declined for it cancels the order.}
         rules:
           - id: R-001
             expression: total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
@@ -144,28 +145,27 @@ contexts:
       - name: PlaceOrder
         description: A customer checks out and pays for the order.
         requirements: [REQ-001, REQ-002]
+        instances:
+          - {name: order, aggregate: Order}
+          - {name: payment, aggregate: Payments.Payment}
         steps:
           - command: PlaceOrder
             actor: Customer
-            aggregate: Order
+            instance: order
             event: OrderPlaced
             policy: When an order is placed, request payment for its total.
             failures:
               - {when: The order has no lines, compensation: Keep the order in Draft}
           - command: CapturePayment
             actor: Payments
-            aggregate: Payments.Payment
+            instances: [payment, order]
             event: PaymentReceived
-            policy: When the payment is received, the order is paid.
+            policy: "One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment's amount and the order's total."
             failures:
-              - {when: "The amount received is not the payment's amount", event: Payments.PaymentDeclined, compensation: Decline the payment; the order stays placed (nothing in this flow cancels it yet)}
-          - command: MarkPaid
-            actor: Ordering
-            aggregate: Order
-            event: PaymentReceived
-            policy: When the amount received is the order's total, the order is paid.
-            failures:
-              - {when: The amount does not match the order total, event: OrderCancelled, compensation: Cancel the order}
+              - when: The amount received is not the payment's amount or the order's total
+                event: Payments.PaymentDeclined
+                instances: [order, payment]
+                compensation: Decline the payment and cancel the order
 
   - name: Payments
     description: Charging customers and recording the result.

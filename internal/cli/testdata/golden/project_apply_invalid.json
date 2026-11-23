@@ -92,18 +92,10 @@
     {
       "code": "flow.wrong_kind",
       "severity": "warning",
-      "message": "step PlaceOrder of PlaceOrder: the aggregate Order is an aggregat, not aggregate or entity",
-      "location": "contexts/ordering/flows/place-order.yaml:5 (PlaceOrder/PlaceOrder)",
-      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
-      "field": "aggregate"
-    },
-    {
-      "code": "flow.wrong_kind",
-      "severity": "warning",
-      "message": "step MarkPaid of PlaceOrder: the aggregate Order is an aggregat, not aggregate or entity",
-      "location": "contexts/ordering/flows/place-order.yaml:22 (PlaceOrder/MarkPaid)",
-      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
-      "field": "aggregate"
+      "message": "flow PlaceOrder: the instance order's aggregate Order is an aggregat, not aggregate or entity",
+      "location": "contexts/ordering/flows/place-order.yaml:1 (PlaceOrder)",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+      "field": "instances/0/aggregate"
     },
     {
       "code": "model.schema_unchecked",

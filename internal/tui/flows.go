@@ -419,7 +419,7 @@ func (m *Model) flowsKey(k tea.KeyPressMsg) tea.Cmd {
 		return m.fwRename()
 	case "e":
 		// In a flow's steps (the main pane, its cursor drawn) e edits the
-		// step under the cursor; anywhere else it is the highlighted
+		// step or failure under the cursor; anywhere else it is the highlighted
 		// transition's effects, or says to select one: never a step the
 		// cursor is not drawn on ([4] focused).
 		if fw.flowShown && fw.focus == focusMain {

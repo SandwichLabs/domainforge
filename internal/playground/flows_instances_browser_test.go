@@ -19,14 +19,23 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
-// withInstances is checkout's PlaceOrder flow with four instances (one on
-// an unknown object, one starting in an unknown state), MarkPaid driving
-// the instance old, a step Abandon on the instance fresh whose failure
-// path is never taken (OrderCancelled leaves Draft unguarded), a step Ghost
-// naming an instance the flow lacks, and two interruptions (one with white
-// space around its when and an unknown event).
+// markPaid is a step MarkPaid on the instance inst, appended after
+// checkout's last step, with a failure path whose transition has a guard.
+func markPaid(src, inst string) string {
+	return strings.Replace(src, "meta: #", "  - command: MarkPaid\n    actor: Ordering\n    instance: "+inst+
+		"\n    event: PaymentReceived\n    failures:\n      - when: The amount does not match the order total\n        event: OrderCancelled\nmeta: #", 1)
+}
+
+// withInstances is checkout's PlaceOrder flow with four more instances
+// before its order and payment (one on an unknown object, one starting in
+// an unknown state), PlaceOrder on the implicit Order (beside the declared
+// ones: flow.bad_step), a step MarkPaid driving the instance old, a step
+// Abandon on the instance fresh whose failure path is never taken
+// (OrderCancelled leaves Draft unguarded), a step Ghost naming an instance
+// the flow lacks, and two interruptions (one with white space around its
+// when and an unknown event).
 func withInstances(src string) string {
-	src = strings.Replace(src, "requirements: [REQ-001, REQ-002]\n", `requirements: [REQ-001, REQ-002]
+	src = strings.Replace(src, "\ninstances:\n", `
 instances:
   - name: old
     aggregate: Order
@@ -39,7 +48,8 @@ instances:
     aggregate: Order
     start: Nowhere
 `, 1)
-	src = strings.Replace(src, "  - command: MarkPaid\n    actor: Ordering\n    aggregate: Order\n", "  - command: MarkPaid\n    actor: Ordering\n    instance: old\n", 1)
+	src = strings.Replace(src, "    actor: Customer\n    instance: order\n", "    actor: Customer\n    aggregate: Order\n", 1)
+	src = markPaid(src, "old")
 	// Abandon comes before Ghost: a step whose instance does not resolve
 	// settles nothing after it.
 	src = strings.Replace(src, "  - command: CapturePayment\n", "  - command: Abandon\n    instance: fresh\n    event: OrderCancelled\n    failures:\n      - when: The order is gone\n"+
@@ -67,18 +77,18 @@ func TestBrowser_FlowsInstancesAndInterruptions(t *testing.T) {
 	one.flows()
 	one.fkeys("3")
 	one.fTo2Flow("Ordering.PlaceOrder")
-	assert.Contains(t, eval[string](one, `document.querySelector("#l-fflows [data-ref='Ordering.PlaceOrder']").textContent`), "4 instances · 2 interruptions")
+	assert.Contains(t, eval[string](one, `document.querySelector("#l-fflows [data-ref='Ordering.PlaceOrder']").textContent`), "6 instances · 2 interruptions")
 	one.fkeys(kb.Enter)
 	require.Equal(t, "Swimlane", one.fw().Tab)
 	// The rows the cursor moves over are the steps and failures only.
 	assert.Equal(t, []string{"s:PlaceOrder", "f:PlaceOrder\x00The order has no lines", "s:Abandon", "f:Abandon\x00The order is gone", "s:Ghost",
-		"s:CapturePayment", "f:CapturePayment\x00The amount received is not the payment's amount", "s:MarkPaid", "f:MarkPaid\x00The amount does not match the order total", "+s"}, one.fw().Steps)
+		"s:CapturePayment", "f:CapturePayment\x00" + captureWhen, "s:MarkPaid", "f:MarkPaid\x00The amount does not match the order total", "+s"}, one.fw().Steps)
 
 	text := func(css string) []string {
 		return eval[[]string](one, fmt.Sprintf(`[...document.querySelectorAll(%q)].map(e => e.textContent)`, css))
 	}
 	ins := text("#fw-instances li")
-	require.Len(t, ins, 4, "%q", ins)
+	require.Len(t, ins, 6, "%q", ins)
 	assert.Equal(t, "◇ old: Order (starts Placed)", ins[0])
 	assert.Equal(t, "◇ fresh: Order (starts in its initial state)", ins[1])
 	assert.Contains(t, ins[2], "ghost")
@@ -90,6 +100,8 @@ func TestBrowser_FlowsInstancesAndInterruptions(t *testing.T) {
 	assert.Equal(t, "", marks[1])
 	assert.Equal(t, "err-t:✖ Nope", marks[2])
 	assert.Equal(t, "err-t:✖ starts Nowhere", marks[3])
+	assert.Equal(t, "", marks[4])
+	assert.Equal(t, "", marks[5])
 
 	// MarkPaid is drawn on its instance; Ghost's instance is marked.
 	mp := eval[string](one, `document.querySelector("#fw-lane [data-key='s:MarkPaid']").textContent`)
@@ -161,7 +173,7 @@ func TestBrowser_FlowsInstancesAndInterruptions(t *testing.T) {
 	one.keys("d")
 	one.dialog("Delete flow Ordering.PlaceOrder?")
 	dlg := eval[string](one, `document.querySelector("dialog[open]").textContent`)
-	assert.Contains(t, dlg, "4 instances")
+	assert.Contains(t, dlg, "6 instances")
 	assert.Contains(t, dlg, "2 interruptions")
 	assert.Contains(t, dlg, "4 failure paths")
 	files := one.files()
@@ -180,15 +192,15 @@ func TestBrowser_FlowsInstancesHostileAndMany(t *testing.T) {
 	one.checkout("fw-inst-h")
 	src := one.files()[flowPath]
 	var b strings.Builder
-	b.WriteString("requirements: [REQ-001, REQ-002]\ninstances:\n")
+	b.WriteString("\ninstances:\n")
 	b.WriteString("  - name: \"<img src=x onerror=window.__pwned=1>\\nnext\"\n    aggregate: \"<b>Order</b>\"\n    start: \"<script>window.__pwned=1</script>\"\n")
 	b.WriteString("  - name: __proto__\n    aggregate: Order\n")
 	b.WriteString("  - name: constructor\n    aggregate: Order\n    start: Placed\n")
 	for i := range 60 {
 		fmt.Fprintf(&b, "  - name: i%d\n    aggregate: Order\n", i)
 	}
-	src = strings.Replace(src, "requirements: [REQ-001, REQ-002]\n", b.String(), 1)
-	src = strings.Replace(src, "  - command: MarkPaid\n    actor: Ordering\n    aggregate: Order\n", "  - command: MarkPaid\n    actor: Ordering\n    instance: constructor\n", 1)
+	src = strings.Replace(src, "\ninstances:\n", b.String(), 1)
+	src = markPaid(src, "constructor")
 	src = strings.Replace(src, "  - command: CapturePayment\n", "  - command: Proto\n    instance: __proto__\n  - command: Hasown\n    instance: hasOwnProperty\n  - command: CapturePayment\n", 1)
 	var x strings.Builder
 	x.WriteString("interruptions:\n  - when: \"<img src=x onerror=window.__pwned=1>\\n\\u202eevil\"\n    compensation: \"<script>window.__pwned=1</script>\"\n")
@@ -200,7 +212,7 @@ func TestBrowser_FlowsInstancesHostileAndMany(t *testing.T) {
 	one.flows()
 	one.fkeys("3")
 	one.fTo2Flow("Ordering.PlaceOrder")
-	assert.Contains(t, eval[string](one, `document.querySelector("#l-fflows [data-ref='Ordering.PlaceOrder']").textContent`), "63 instances · 120 interruptions")
+	assert.Contains(t, eval[string](one, `document.querySelector("#l-fflows [data-ref='Ordering.PlaceOrder']").textContent`), "65 instances · 120 interruptions")
 	one.fkeys(kb.Enter)
 	body := eval[string](one, `document.getElementById("f-body").textContent`)
 	assert.Contains(t, body, `◇ <img src=x onerror=window.__pwned=1>\nnext: `)
@@ -218,7 +230,7 @@ func TestBrowser_FlowsInstancesHostileAndMany(t *testing.T) {
 	assert.NotContains(t, hasOwn, "starts")
 	// Bounded: 50 of each drawn, then the rest counted.
 	assert.Equal(t, 51, eval[int](one, `document.querySelectorAll("#fw-instances li").length`))
-	assert.Equal(t, "and 13 more", eval[string](one, `[...document.querySelectorAll("#fw-instances li")].pop().textContent`))
+	assert.Equal(t, "and 15 more", eval[string](one, `[...document.querySelectorAll("#fw-instances li")].pop().textContent`))
 	assert.Equal(t, 51, eval[int](one, `document.querySelectorAll("#fw-interruptions li").length`))
 	assert.Equal(t, "and 70 more", eval[string](one, `[...document.querySelectorAll("#fw-interruptions li")].pop().textContent`))
 	// The lane still moves and the verbs still name the step.

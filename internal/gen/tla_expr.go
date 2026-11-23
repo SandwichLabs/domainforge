@@ -42,6 +42,10 @@ type tlaEnv struct {
 	status    map[string]string // the self fields that are a machine's state: the state variable
 	event     *model.Object     // a guard's event, nil for a rule
 	eventText string            // the bound payload
+	// present, when set, is the presence flag of self's optional field
+	// name an effect sets ("" for any other field): the record's field
+	// that says it is known written (docs/generation.md, presence).
+	present func(name string) string
 }
 
 // tlaResult is one translated expression.
@@ -50,6 +54,27 @@ type tlaResult struct {
 	unknowns []string // the free booleans it uses
 	reasons  []string // why parts were not translated
 	event    bool     // it reads the event (so its payload is bound)
+	// conds maps each unknown that stands only for reads of optional
+	// fields not known written to the condition (their presence flags)
+	// under which the expression is exact instead.
+	conds map[string]string
+}
+
+// presenceOnly is the condition under which every unknown of r is
+// unused (each stands only for reads of fields not known written), or
+// "" when some unknown stands for anything else.
+func (r tlaResult) presenceOnly() string {
+	var all []string
+	for _, u := range r.unknowns {
+		c, ok := r.conds[u]
+		if !ok {
+			return ""
+		}
+		if !slices.Contains(all, c) {
+			all = append(all, c)
+		}
+	}
+	return conj(all...)
 }
 
 type tlaTr struct {
@@ -77,6 +102,10 @@ type tlaTr struct {
 	// nums are the numeric literals translated so far, in the units of
 	// the domains they meet; committed to the module with the result.
 	nums []int64
+	// present are the presence flags of the optional fields read so far
+	// (env.present): the nearest spine boolean outside every binder is
+	// exact when they hold, and the unknown otherwise.
+	present []string
 }
 
 // translate type-checks src over vars and translates it in env.
@@ -127,16 +156,48 @@ func (t *tlaTr) reason(r string) {
 // the failure goes up, and the whole comprehension becomes the unknown at
 // the nearest boolean outside every binder.
 func (t *tlaTr) boolOf(e ast.Expr) (string, string) {
-	mark := len(t.nums)
+	mark, pmark := len(t.nums), len(t.present)
 	s, why := t.tr(e)
-	if why == "" || t.binders > 0 || !t.spine {
+	if t.binders > 0 || !t.spine {
+		return s, why
+	}
+	if why == "" && len(t.present) > pmark {
+		// Exact once every optional field it reads is known written;
+		// before, the unknown it would have been.
+		cond := conj(t.present[pmark:]...)
+		t.present = t.present[:pmark]
+		t.reason(whyPresence)
+		u := t.m.unknown()
+		t.res.unknowns = append(t.res.unknowns, u)
+		if t.res.conds == nil {
+			t.res.conds = map[string]string{}
+		}
+		t.res.conds[u] = cond
+		return "(IF " + cond + " THEN " + s + " ELSE " + u + ")", ""
+	}
+	if why == "" {
 		return s, why
 	}
 	t.nums = t.nums[:mark] // literals of a part that is not translated do not count
+	t.present = t.present[:pmark]
 	t.reason(why)
 	u := t.m.unknown()
 	t.res.unknowns = append(t.res.unknowns, u)
 	return u, ""
+}
+
+// presentRead is the flag that makes a read of self's optional field
+// name exact (recorded for the nearest spine boolean), or "" when it is
+// not tracked.
+func (t *tlaTr) presentRead(name string) string {
+	if t.env.present == nil {
+		return ""
+	}
+	flag := t.env.present(name)
+	if flag != "" && !slices.Contains(t.present, flag) {
+		t.present = append(t.present, flag)
+	}
+	return flag
 }
 
 func (t *tlaTr) typeOf(e ast.Expr) *types.Type {
@@ -159,6 +220,7 @@ const (
 	whyWhole     = "the whole object (self) where its fields are separate variables"
 	whyMacro     = "a comprehension other than all, exists, exists_one, map or filter over a list"
 	whyUint      = "unsigned subtraction, which is an error in CEL below zero"
+	whyPresence  = "a field that is not required which an effect sets: exact once it is known written"
 	whyOptional  = "a field that is not required, which a value may leave out (reading it then is an error, which blocks a guard and fails a rule)"
 	whyRounding  = "decimal arithmetic CEL's binary doubles may round (a sum, difference or product that is not of whole numbers, a sum() of doubles), or a literal or decimal enum value finer than decimal_scale"
 )
@@ -344,7 +406,12 @@ func (t *tlaTr) field(o *model.Object, name string) (string, string) {
 	if t.m.g.recursive[o] {
 		return "", whyRecursive
 	}
-	if why := t.m.unreadable(model.FieldNamed(o, name)); why != "" {
+	f := model.FieldNamed(o, name)
+	why := t.m.unreadable(f)
+	if why == whyOptional && o == t.env.self && !t.m.offGrid(f) && t.presentRead(name) != "" {
+		why = "" // read exactly once known written
+	}
+	if why != "" {
 		return "", why
 	}
 	return t.env.selfVar + "." + t.m.recField(o, name), ""
@@ -379,6 +446,8 @@ func (t *tlaTr) sel(e ast.Expr) (string, string) {
 		switch f := fieldOf(o, s.FieldName()); {
 		case f == nil:
 			return "", whyDyn
+		case !required(f) && self && t.presentRead(f.Name) != "":
+			return "TRUE", "" // known written: there; else the spine's unknown
 		case !required(f):
 			return "", whyOptional
 		}

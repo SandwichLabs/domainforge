@@ -3,12 +3,12 @@
   "data": {
     "dry_run": false,
     "action": "updated",
-    "element": "step Ordering.PlaceOrder/MarkPaid",
-    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+    "element": "step Ordering.PlaceOrder/Settle",
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/Settle#01M3250V001S1D9JQ8GS4GHR5R",
     "element_ref": {
       "kind": "step",
-      "label": "step Ordering.PlaceOrder/MarkPaid",
-      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "label": "step Ordering.PlaceOrder/Settle",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/Settle#01M3250V001S1D9JQ8GS4GHR5R",
       "paths": [
         "contexts/ordering/flows/place-order.yaml"
       ]
@@ -25,7 +25,7 @@
     ],
     "totals": {
       "errors": 0,
-      "warnings": 3,
+      "warnings": 2,
       "info": 0
     }
   },
@@ -33,10 +33,10 @@
     {
       "code": "flow.bad_step",
       "severity": "warning",
-      "message": "step MarkPaid of PlaceOrder names the aggregate Order while the flow declares instances of it (second): the step drives another Order, the flow's implicit one; name the instance instead",
-      "location": "contexts/ordering/flows/place-order.yaml:26 (PlaceOrder/MarkPaid)",
-      "hint": "domainforge flow step edit 'Ordering.PlaceOrder/MarkPaid' --instance second",
-      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y",
+      "message": "step Settle of PlaceOrder names the aggregate Order while the flow declares instances of it (order, second): the step drives another Order, the flow's implicit one; name the instance instead",
+      "location": "contexts/ordering/flows/place-order.yaml:31 (PlaceOrder/Settle)",
+      "hint": "domainforge flow step edit 'Ordering.PlaceOrder/Settle' --instance order",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/Settle#01M3250V001S1D9JQ8GS4GHR5R",
       "field": "aggregate"
     }
   ],

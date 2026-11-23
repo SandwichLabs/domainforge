@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"fmt"
 	"reflect"
+	"slices"
 	"strings"
 
 	"github.com/google/jsonschema-go/jsonschema"
@@ -72,12 +73,61 @@ func renderCatalog(ops []op) ([]byte, error) {
 		co.Usage = strings.Join(usage, " ")
 		c.Operations = append(c.Operations, co)
 	}
+	return writeCatalog(c)
+}
+
+// writeCatalog writes the catalog with one operation and one schema per
+// line: indented JSON passed the repository's 512 KiB file cap
+// (scripts/check-blobs.sh), and a line per entry keeps diffs per operation.
+func writeCatalog(c catalog) ([]byte, error) {
+	compact := func(v any) ([]byte, error) {
+		var b bytes.Buffer
+		enc := json.NewEncoder(&b)
+		enc.SetEscapeHTML(false)
+		if err := enc.Encode(v); err != nil {
+			return nil, err
+		}
+		return bytes.TrimSuffix(b.Bytes(), []byte("\n")), nil
+	}
 	var buf bytes.Buffer
-	enc := json.NewEncoder(&buf)
-	enc.SetEscapeHTML(false)
-	enc.SetIndent("", "  ")
-	if err := enc.Encode(c); err != nil {
-		return nil, err
+	buf.WriteString("{\n\"operations\": [\n")
+	for i, op := range c.Operations {
+		line, err := compact(op)
+		if err != nil {
+			return nil, fmt.Errorf("operation %s: %w", op.Name, err)
+		}
+		buf.Write(line)
+		if i < len(c.Operations)-1 {
+			buf.WriteByte(',')
+		}
+		buf.WriteByte('\n')
+	}
+	buf.WriteString("],\n\"schemas\": {\n")
+	names := make([]string, 0, len(c.Schemas))
+	for name := range c.Schemas {
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	for i, name := range names {
+		key, err := compact(name)
+		if err != nil {
+			return nil, err
+		}
+		line, err := compact(c.Schemas[name])
+		if err != nil {
+			return nil, fmt.Errorf("schema %s: %w", name, err)
+		}
+		buf.Write(key)
+		buf.WriteString(": ")
+		buf.Write(line)
+		if i < len(names)-1 {
+			buf.WriteByte(',')
+		}
+		buf.WriteByte('\n')
+	}
+	buf.WriteString("}\n}\n")
+	if !json.Valid(buf.Bytes()) {
+		return nil, fmt.Errorf("catalog: rendered JSON is not valid")
 	}
 	return buf.Bytes(), nil
 }

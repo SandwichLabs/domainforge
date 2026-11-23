@@ -4,20 +4,20 @@
 │ [x] OpenAPI 3.1 ·… stale ││ ~ gen/openapi.yaml  openapi  +8 −0               │
 │ [x] JSON Schema 2… stale ││  Diff   Preview   Trace   Lint   Settings        │
 │ [ ] TLA+ · gen/tla never ││──────────────────────────────────────────────────│
-╰──────────────────────────╯│ @@ -894,6 +894,8 @@  field Ordering.Order.notes  │
-╭─ [2] Outputs · dr…─ 1/14 ╮│   894             type: string                   │
-│ ~ gen/openapi.yaml    +8 ││   895             format: date-time              │
-│ = gen/schemas/Customer.… ││   896             x-schema-org: "https://schema… │
-│ = gen/schemas/Money.json ││   897 +         notes:                           │
-│ ~ gen/schemas/Order.… +3 ││   898 +           type: string                   │
-│ = gen/schemas/OrderCanc… ││   899         required:                          │
-│ = gen/schemas/OrderDeli… ││   900           - id                             │
-│ = gen/schemas/OrderLine… ││   901           - customer                       │
-│ = gen/schemas/OrderPlac… ││ @@ -1107,6 +1109,8 @@  field Ordering.Order.not… │
-│ = gen/schemas/OrderRefu… ││  1109             type: string                   │
-│ = gen/schemas/OrderShip… ││  1110             format: date-time              │
-│ ~ changed + new = unchan…││  1111             x-schema-org: "https://schema… │
-╰──────────────────────────╯│  1112 +         notes:                           │
+╰──────────────────────────╯│ @@ -936,6 +936,8 @@  field Ordering.Order.notes  │
+╭─ [2] Outputs · dr…─ 1/14 ╮│   936             type: string                   │
+│ ~ gen/openapi.yaml    +8 ││   937             format: date-time              │
+│ = gen/schemas/Customer.… ││   938             x-schema-org: "https://schema… │
+│ = gen/schemas/Money.json ││   939 +         notes:                           │
+│ ~ gen/schemas/Order.… +3 ││   940 +           type: string                   │
+│ = gen/schemas/OrderCanc… ││   941         required:                          │
+│ = gen/schemas/OrderDeli… ││   942           - id                             │
+│ = gen/schemas/OrderLine… ││   943           - customer                       │
+│ = gen/schemas/OrderPlac… ││ @@ -1152,6 +1154,8 @@  field Ordering.Order.not… │
+│ = gen/schemas/OrderRefu… ││  1154             type: string                   │
+│ = gen/schemas/OrderShip… ││  1155             format: date-time              │
+│ ~ changed + new = unchan…││  1156             x-schema-org: "https://schema… │
+╰──────────────────────────╯│  1157 +         notes:                           │
 ╭─ [3] History ────────────╮│──────────────────────────────────────────────────│
 │ git is not available here││ trace  field Ordering.Order.notes  … t traces it │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
