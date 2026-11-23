@@ -245,8 +245,8 @@ func TestBrowser_EffectsStale(t *testing.T) {
 	assert.Equal(t, n, one.actions())
 }
 
-// Flows: e on [2]'s transition opens the shared effects editor (in the
-// Swimlane e still edits a step), the row and the highlighted line show
+// Flows: e on [2]'s transition opens the shared effects editor (e is
+// that one action in the Swimlane too), the row and the highlighted line show
 // the effects, and the simulator lists each step's field changes, the
 // rules that fail after it and an effect that errs.
 func TestBrowser_EffectsFlowsAndSimulator(t *testing.T) {

@@ -226,7 +226,8 @@ func (m *Model) editStep() tea.Cmd {
 // cursor (or of a failure's step).
 func (m *Model) addFailure() tea.Cmd {
 	f, r := m.fwFlow(), m.stepRowAt()
-	if f == nil || r == nil || r.step == nil || !m.fw.flowShown {
+	if f == nil || r == nil || r.step == nil || !m.fw.flowShown || m.fw.focus != focusMain {
+		// Only on a step whose row is drawn selected (the steps focused).
 		return m.say("Select a step in the flow (enter on [4]): F adds what can go wrong at it")
 	}
 	s := r.step
@@ -249,8 +250,9 @@ func (m *Model) addFailure() tea.Cmd {
 // renameStep opens the rename of the step under the cursor.
 func (m *Model) renameStep() tea.Cmd {
 	f, r := m.fwFlow(), m.stepRowAt()
-	if f == nil || r == nil || r.step == nil || r.fail >= 0 {
-		return m.say("Select a step: r renames it (its command)")
+	if f == nil || r == nil || r.step == nil || r.fail >= 0 || m.fw.focus != focusMain {
+		// Only on a step whose row is drawn selected (the steps focused).
+		return m.say("Select a step (enter on [4]): r renames it (its command)")
 	}
 	s := r.step
 	ref := f.ref() + "/" + s.Command

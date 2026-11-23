@@ -52,6 +52,13 @@ type simState struct {
 	Argv     []string   `json:"argv"`
 	Changes  [][]string `json:"changes"`
 	Rules    [][]string `json:"rules"`
+	// What core's simulate reports beyond the steps' changes and rules.
+	Others     [][]string `json:"others"`
+	Truncated  [][]string `json:"truncated"`
+	StartRules []string   `json:"startRules"`
+	Unchecked  []string   `json:"unchecked"`
+	Note       string     `json:"note"`
+	ChangesCut bool       `json:"changesCut"`
 }
 
 func (b tab) fw() flowsState {

@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -163,10 +164,10 @@ func keys(m map[string]any) []string {
 	return out
 }
 
-// A rule that fails after every step is listed with each step, but said
-// once as a problem: the problems stay bounded by the rules, not the
-// events.
-func TestSimulate_RuleProblemsOncePerRule(t *testing.T) {
+// Rules are a baseline at the start, then reported only when a step
+// changes their result; a rule the object cannot be checked on (it leaves
+// out a field the rule reads) is one summary, never a failure per step.
+func TestSimulate_RuleChangesOnly(t *testing.T) {
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
 	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Draft", To: "Draft", Event: "OrderShipped"})
@@ -175,14 +176,102 @@ func TestSimulate_RuleProblemsOncePerRule(t *testing.T) {
 	for i := range events {
 		events[i] = "OrderShipped"
 	}
+	count := func(res Result[model.SimOutput], code string) int {
+		n := 0
+		for _, pr := range res.Problems {
+			if pr.Code == code {
+				n++
+			}
+		}
+		return n
+	}
 	res, err := MachineSimulate().Run(ctx, d, MachineSimulateIn{Machine: "Ordering.Order#lifecycle", Event: events})
 	require.NoError(t, err)
-	assert.Len(t, res.Data.Steps[len(events)-1].Rules, 2, "R-001 and R-002 cannot be evaluated on an empty object")
-	n := 0
-	for _, pr := range res.Problems {
-		if pr.Code == CodeSimRuleFailed {
-			n++
+	for _, s := range res.Data.Steps {
+		require.Empty(t, s.Rules)
+	}
+	assert.Len(t, res.Data.Unchecked, 2, "R-001 and R-002 read lines and total, which the object leaves out")
+	assert.Equal(t, 0, count(res, CodeSimRuleFailed))
+	assert.Equal(t, 1, count(res, CodeSimRuleUnchecked))
+
+	// A rule that fails from the start is the baseline, not a step's.
+	obj := `{"total": {"amount": 5, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 4, "currency": "EUR"}}]}`
+	res, err = MachineSimulate().Run(ctx, d, MachineSimulateIn{Machine: "Ordering.Order#lifecycle", Object: obj, Event: events[:3]})
+	require.NoError(t, err)
+	require.Len(t, res.Data.StartRules, 1)
+	assert.Equal(t, "R-001", res.Data.StartRules[0].Rule)
+	for _, s := range res.Data.Steps {
+		assert.Empty(t, s.Rules, "nothing a rule reads changed")
+	}
+
+	// An effect that breaks it, then one that mends it: two changes.
+	_, err = MachineTransitionEdit().Run(ctx, d, MachineTransitionEditIn{Transition: "Ordering.Order#lifecycle/Draft:OrderShipped:Draft",
+		Effect: []string{"total={'amount': total.amount == 4.0 ? 9.0 : 4.0, 'currency': 'EUR'}"}})
+	require.NoError(t, err)
+	res, err = MachineSimulate().Run(ctx, d, MachineSimulateIn{Machine: "Ordering.Order#lifecycle", Object: obj, Event: events[:3]})
+	require.NoError(t, err)
+	var got []string
+	for _, s := range res.Data.Steps {
+		for _, r := range s.Rules {
+			got = append(got, r.Rule+" "+r.Was+">"+r.Result)
 		}
 	}
-	assert.Equal(t, 2, n)
+	assert.Equal(t, []string{"R-001 fail>pass", "R-001 pass>fail", "R-001 fail>pass"}, got)
+	assert.Equal(t, 1, count(res, CodeSimRuleFailed), "said once")
+}
+
+// A change's values are cut at 256 bytes, and a run's changes stop at
+// 64 KiB, with a note.
+func TestSimulate_ChangesAreBounded(t *testing.T) {
+	ctx := context.Background()
+	_, d := checkoutDeps(t, nil)
+	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Draft", To: "Draft", Event: "OrderShipped",
+		Effect: []string{"lines=lines.size() > 1 ? [lines[1], lines[0]] : lines"}})
+	require.NoError(t, err)
+	line := func(n int) string {
+		return fmt.Sprintf(`{"quantity": %d, "price": {"amount": 1, "currency": "%s"}}`, n, strings.Repeat("E", 300))
+	}
+	obj := `{"lines": [` + line(1) + "," + line(2) + `]}`
+	events := make([]string, model.MaxSimEvents)
+	for i := range events {
+		events[i] = "OrderShipped"
+	}
+	res, err := MachineSimulate().Run(ctx, d, MachineSimulateIn{Machine: "Ordering.Order#lifecycle", Object: obj, Event: events})
+	require.NoError(t, err)
+	first := res.Data.Steps[0].Changes
+	require.NotEmpty(t, first)
+	assert.True(t, first[0].Truncated)
+	s, ok := first[0].After.(string)
+	require.True(t, ok)
+	assert.Contains(t, s, "(truncated: ")
+	assert.LessOrEqual(t, len(s), model.MaxSimValue+40)
+	assert.True(t, res.Data.ChangesCut)
+	assert.Contains(t, res.Data.Note, "64 KiB")
+	assert.Empty(t, res.Data.Steps[len(events)-1].Changes)
+	data, err := json.Marshal(res.Data)
+	require.NoError(t, err)
+	assert.Less(t, len(data), 2<<20, "the output stays bounded")
+}
+
+// A refused target names its cell; changing an instance's aggregate drops
+// the with: values that are not fields of the new one, and says so.
+func TestEffects_RefusalsAndForeignWith(t *testing.T) {
+	ctx := context.Background()
+	_, d := checkoutDeps(t, nil)
+	_, err := MachineTransitionEdit().Run(ctx, d, MachineTransitionEditIn{Transition: "Ordering.Order#lifecycle/Placed:Paid", Effect: []string{"status='x'"}})
+	require.Error(t, err)
+	assert.Equal(t, "effects/status", contract.ProblemsOf(err)[0].Field)
+
+	_, err = FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "second", Aggregate: "Order",
+		With: []string{`total={"amount": 5, "currency": "EUR"}`}})
+	require.NoError(t, err)
+	_, err = FlowInstanceEdit().Run(ctx, d, FlowInstanceEditIn{Flow: "Ordering.PlaceOrder", Name: "second", With: []string{"nope=1"}})
+	assert.Equal(t, "with/nope", contract.ProblemsOf(err)[0].Field)
+	agg := "Payments.Payment"
+	res, err := FlowInstanceEdit().Run(ctx, d, FlowInstanceEditIn{Flow: "Ordering.PlaceOrder", Name: "second", Aggregate: &agg})
+	require.NoError(t, err)
+	assert.Nil(t, placeOrder(t, d).Instances[0].With, "Payment has no total")
+	require.Len(t, res.Data.AlsoRefs, 1)
+	assert.Equal(t, RelChanged, res.Data.AlsoRefs[0].Relation)
+	assert.Contains(t, res.Data.AlsoRefs[0].Label, "no longer starts with total")
 }

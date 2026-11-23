@@ -452,8 +452,9 @@ traces like any other target's. A module over 4 MiB is not written
 **Semantics** are the model's own: a machine as in
 [Machines](project-format.md#machines), a flow as in [What a flow
 means](project-format.md#flows). Transitions change the state and the
-fields their effects set ([Effects](#effects-in-tla) below); every other
-field keeps the value it starts with (any value within the bounds, or a
+fields their effects set ([Effects](#effects-in-tla) below), and in a
+machine module a field another machine of the object sets may change at
+any step; every other field keeps the value it starts with (any value within the bounds, or a
 flow instance's `with:` value), and an event's payload is any value each
 time it is delivered. Every
 transition whose guard holds may fire (TLC explores each; `machine
@@ -576,34 +577,53 @@ it too). Effects follow the soundness rule:
 - when two machines of one instance take one event and both have effects
   on it, the fields they set take any value of their domains
   (`gen.tla_untranslated`): the alternatives are chosen per machine, and
-  one record update per action is what TLC needs;
+  one record update per action is what TLC needs; a transition whose
+  effect is not exact still gets its error boolean;
+- **a machine module models one machine, but its object's other
+  machines may set fields too**: every field of the record that another
+  machine of the object sets in an effect gets an action of its own,
+  `Havoc_<field> == (\E v \in F_X_f : self' = [self EXCEPT !.f = v]) /\
+  UNCHANGED status`, so the guards that read it see any value at any step
+  (the header says so). `Next` is then `Move \/ Havoc_…`, where `Move` is
+  the machine's own transitions; `NoDeadEnd`, `NoTrap` and the fairness
+  of `Spec` (`WF_vars(Move)`) are about `Move`, so a state where a sibling
+  machine's effect leaves a guard unable to hold is a dead end, as the
+  flow module's `NeverStuck` finds it;
 - values an effect computes may leave the field's bounded domain (a
-  counter past `int_max`). Exploration is bounded by the domains: the
-  module defines `InBounds` (each record within its domain) and every
-  `.cfg` of it has `CONSTRAINT InBounds`, so TLC does not explore past a
-  state outside it (it still checks that state's invariants). `TypeOK`
-  then checks the fields an effect computes by type, not by bounds
-  (`Int` for integers and decimals, `Strings` for text and references,
-  `Seq(…)` of the element's set for lists), so a state just past the
-  bounds is no `TypeOK` violation; `gen.tla_bounds` (info) names each
-  exact effect that can leave its domain (one whose expression is not a
-  literal and whose field is a number, a list, or a text or reference
-  with an `enum`: a boolean, a plain text and an embedded object cannot),
-  and the module's header says that exploration is bounded by the
-  domain. In such a module, `NoDeadEnd`,
-  `NoTrap`, `AlwaysTerminates` and `NeverStuck` that hold are optimistic,
-  as with unknowns (a run cut at the bounds is not explored further),
-  and their comments say so;
+  counter past `int_max`, or its `max`). Exploration is bounded by the
+  domains: the module defines `InBounds` (each record within its domain)
+  and every `.cfg` of it has `CONSTRAINT InBounds`, so TLC does not
+  explore past a state outside it (it still checks that state's
+  invariants). **Its `.cfg` also checks `INVARIANT InBounds`, and in such
+  a module every result that holds, a property or a witness, is
+  trustworthy only if `InBounds` holds too** (no reachable state left the
+  bounds); when `InBounds` is violated, a run was cut, and what holds
+  may hold only because the states past the cut were not explored (a
+  dead end one step beyond, a state reached only through it). Every
+  check's and witness's comment in such a module says so ("trustworthy
+  only if InBounds holds"), and so do its header and `.cfg`s. `TypeOK`
+  checks the fields an effect computes by type, not by bounds (`Int` for
+  integers and decimals, `Strings` for text and references, `Seq(…)` of
+  the element's set for lists), so a state just past the bounds is no
+  `TypeOK` violation. `gen.tla_bounds` (warning) names each exact effect
+  that can leave its domain (one whose expression is not a literal and
+  whose field is a number, a list, or a text or reference with an `enum`:
+  a boolean, a plain text and an embedded object cannot);
 - a field an effect sets keeps its other constraints as its domain at
-  the start (`min`, `max`, `enum`), and an effect that breaks them is no
-  violation (rules and constraints are `validate`'s and `machine
-  simulate`'s, on values; here they only bound where a run starts);
+  the start (`min`, `max`, `enum`): a value an effect computes past them
+  is a state outside `InBounds` (above), not a `TypeOK` violation;
+  `validate` refuses a literal effect outside them
+  (`machine.effect_type`), and rules and constraints on computed values
+  are `validate`'s and `machine simulate`'s;
 - a flow instance's `with:` values fix those fields of its record in
   `Init` (`(old \in D_X) /\ (old.conflicts = 0)`); a value outside the
   field's domain leaves the module with no initial state (TLC explores
   nothing; `validate` reports a value that breaks the field's
-  constraints first, `flow.with_value`). A value that is not a string,
-  number or boolean is not fixed (`gen.tla_untranslated`: any value).
+  constraints first, `flow.with_value`). A value the module cannot write
+  starts as any value of its domain (`gen.tla_untranslated`, which says
+  why): a list or an embedded object, a string TLA+ cannot hold, an
+  integer past TLC's, or a decimal off `decimal_scale`'s grid (or with
+  decimals not modelled).
 
 There are no witnesses per effect: `Reachable_<State>` and
 `StepDelivers_<Step>` already show whether an effect's transition fires,

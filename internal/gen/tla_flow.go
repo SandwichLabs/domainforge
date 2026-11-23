@@ -265,6 +265,9 @@ type alt struct {
 	err   string
 	upd   string   // the record update its effects make (rec' = …), or rec' = rec for a writer without effects; "" when its machine writes no record
 	binds []string // the values of its effects not translated exactly
+	// effEvent: its effects read the event (its payload stays a formal
+	// when the guards are collapsed).
+	effEvent bool
 }
 
 // deliver delivers ev to an instance's machines: for each that has a
@@ -337,7 +340,14 @@ func (fg *flowGen) deliverOnce(src *Source, fi *flowInst, ev *model.Object, pref
 		d.anyRec, d.rec = fg.anyRecord(fi, ev, writers), fi.rec
 	}
 	if len(unknowns) > tlaMaxUnknowns {
-		unknowns, readsEvent = fg.collapse(src, fi, ev, byMachine), false
+		unknowns = fg.collapse(src, fi, ev, byMachine)
+		// The guards are unknowns now; an effect may still read the event.
+		readsEvent = false
+		for _, alts := range byMachine {
+			for _, a := range alts {
+				readsEvent = readsEvent || a.effEvent
+			}
+		}
 	}
 	var params []string
 	if readsEvent {
@@ -403,7 +413,7 @@ func (fg *flowGen) alternative(fi *flowInst, fm *flowMachine, t *model.Transitio
 		if hasEffects(o, t) {
 			eff := m.effectsOf(fm.c, o, fm.mc, t, env, fi.rec)
 			reads = reads || eff.event
-			a.upd, a.binds = eff.text, eff.binds
+			a.upd, a.binds, a.effEvent = eff.text, eff.binds, eff.event
 			mayErr = mayErr || eff.inexact // an effect that is not exact may err
 		}
 	}
@@ -840,7 +850,7 @@ func (fg *flowGen) checks(names []string) [][]tlaLine {
 	m.line(fsrc, "NeverStuck == "+pc+" /= "+fg.end["stuck"])
 	checks := []tlaLine{{fsrc, "INVARIANT TypeOK"}, {fsrc, "INVARIANT NeverStuck"}}
 	if m.bounded {
-		checks = append([]tlaLine{{fsrc, "CONSTRAINT InBounds"}}, checks...)
+		checks = append([]tlaLine{{fsrc, "CONSTRAINT InBounds"}, {fsrc, "INVARIANT InBounds"}}, checks...)
 	}
 	var terminal []string
 	for _, fi := range fg.insts {

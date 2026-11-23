@@ -177,6 +177,10 @@ type formField struct {
 	check *exprCheck
 	// optional lets a choice field be left empty (nothing chosen is "").
 	optional bool
+	// readOnly shows a value that cannot be edited here (an effect on a
+	// key that is not a field name): drawn muted, skipped by tab, never
+	// changed by a key or a paste.
+	readOnly bool
 }
 
 func (f *formField) filtered() []string {
@@ -318,6 +322,19 @@ type form struct {
 	// values (the new project's directory, resolved).
 	note   func(vals []string) string
 	submit func(m *Model, vals []string) tea.Cmd
+	// grow, when set, runs after each key or paste the form takes (not
+	// one that closes it): a form whose rows depend on what is filled in
+	// (the effects editor's add row) adds them there.
+	grow func(f *form)
+	// saveAt, when set, says enter saves from the focused field though
+	// fields follow it (they are an empty add row).
+	saveAt func(f *form) bool
+}
+
+// submits reports whether enter on the focused field submits the form
+// rather than moving to the next field.
+func (f *form) submits() bool {
+	return f.row || f.cur == len(f.fields)-1 || (f.saveAt != nil && f.saveAt(f))
 }
 
 func (f *form) field() *formField { return f.fields[f.cur] }
@@ -333,6 +350,14 @@ func (f *form) values() []string {
 // handle runs one key in the form. It returns the command to run and
 // whether the form is done (submitted or cancelled).
 func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
+	cmd, done := f.handleKey(m, k)
+	if !done && f.grow != nil {
+		f.grow(f)
+	}
+	return cmd, done
+}
+
+func (f *form) handleKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.busy {
 		return nil, false
 	}
@@ -350,7 +375,7 @@ func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 			f.err = fl.missing(m.g)
 			return nil, false
 		}
-		if f.cur < len(f.fields)-1 && !f.row {
+		if !f.submits() {
 			f.move(1)
 			return nil, false
 		}
@@ -413,6 +438,8 @@ func (f *form) edit(k tea.KeyPressMsg) bool {
 	fl := f.field()
 	s := k.String()
 	switch {
+	case fl.readOnly:
+		return false
 	case fl.toggle:
 		switch {
 		case s == "space":
@@ -467,15 +494,28 @@ func step(cur, d, n int) int {
 	return (cur + d + n) % n
 }
 
+// move focuses the next (d 1) or previous (d -1) field that is not
+// read-only, wrapping.
 func (f *form) move(d int) {
-	f.cur = (f.cur + d + len(f.fields)) % len(f.fields)
+	n := len(f.fields)
+	for range n {
+		f.cur = (f.cur + d + n) % n
+		if !f.fields[f.cur].readOnly {
+			return
+		}
+	}
 }
 
 // paste inserts pasted text into the focused field; a checked field's
 // check follows.
 func (f *form) paste(m *Model, s string) tea.Cmd {
+	defer func() {
+		if f.grow != nil {
+			f.grow(f)
+		}
+	}()
 	fl := f.field()
-	if !fl.toggle {
+	if !fl.toggle && !fl.readOnly {
 		fl.in.insert(s)
 		if fl.choices != nil {
 			fl.resetChoice()
@@ -589,7 +629,7 @@ func (f *form) hintText(g glyphs) string {
 	if f.create {
 		verb = "create"
 	}
-	if f.cur == len(f.fields)-1 {
+	if f.submits() {
 		return "enter " + verb + " " + g.dot + " tab/shift+tab move " + g.dot + " esc cancel"
 	}
 	return "enter next " + g.dot + " tab/shift+tab move " + g.dot + " esc cancel"
@@ -624,6 +664,9 @@ func windowLines(lines []string, from, to, n int, more string) []string {
 // view draws the field's value.
 func (fl *formField) view(st styles, g glyphs, focused bool, w int) string {
 	switch {
+	case fl.readOnly:
+		tail := "  (read-only)"
+		return st.muted.Render(truncRight(oneLine(fl.in.String()), max(w-width(tail), 1), g.ellipsis) + tail)
 	case fl.toggle:
 		box := "[ ]"
 		if fl.on {

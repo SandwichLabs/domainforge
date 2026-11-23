@@ -181,6 +181,13 @@ func TestParity_ProjectOperations(t *testing.T) {
             transitions:
               - {from: Paid, to: Shipped, event: OrderShipped, effects: {total: "{'amount': total.amount, 'currency': 'EUR'}", lines: "[]"}}
 `
+	withDoc := `contexts:
+  - name: Ordering
+    flows:
+      - name: PlaceOrder
+        instances:
+          - {name: second, aggregate: Order, start: Placed, with: {total: {amount: 5, currency: EUR}, lines: [], placedAt: null}}
+`
 	withInstance := func(t *testing.T) string {
 		dir := copyExample(t)
 		p := newProject(t, dir)
@@ -247,6 +254,9 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"apply effects", copyExample, nil, []string{"apply", "-f", "-"}, effectsDoc, "model_apply", map[string]any{"document": effectsDoc}},
 		{"rm a field effects set", withEffects, nil, []string{"rm", "Ordering.Order.total", "--dry-run"}, "",
 			"model_rm", map[string]any{"ref": "Ordering.Order.total", "dry_run": true}},
+		{"apply with: values", copyExample, nil, []string{"apply", "-f", "-"}, withDoc, "model_apply", map[string]any{"document": withDoc}},
+		{"rename a field effects and with: name", withEffects, nil, []string{"rename", "Ordering.Order.total", "due"}, "",
+			"model_rename", map[string]any{"ref": "Ordering.Order.total", "new_name": "due"}},
 		{"rm ambiguous", copyExample, nil, []string{"rm", "Order"}, "", "model_rm", map[string]any{"ref": "Order"}},
 		{"rm by uri", copyExample, nil, []string{"rm", "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "--yes"}, "",
 			"model_rm", map[string]any{"ref": "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "yes": true}},

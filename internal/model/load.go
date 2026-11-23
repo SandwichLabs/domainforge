@@ -492,7 +492,7 @@ func decodeMachine(d decoder, n *yaml.Node) *Machine {
 			Event:       d.str(tv["event"], "event"),
 			Command:     d.str(tv["command"], "command"),
 			Guard:       d.str(tv["guard"], "guard"),
-			Effects:     d.strMap(tv["effects"], "effects"),
+			Effects:     d.effectsMap(tv["effects"]),
 			Actions:     d.strs(tv["actions"], "actions"),
 			Description: d.str(tv["description"], "description"),
 			Pos:         Pos{File: d.file, Line: tn.Line},

@@ -136,13 +136,13 @@ func TestBrowser_FlowsInstancesAndInterruptions(t *testing.T) {
 	assert.Equal(t, strings.Count(before, "warn-t"), strings.Count(after, "warn-t"))
 	one.ping()
 
-	// e on MarkPaid changing only the actor sends no --aggregate: the
+	// enter on MarkPaid changing only the actor sends no --aggregate: the
 	// step keeps its instance. The form says what an aggregate would do.
 	one.fkeys("3")
 	one.fTo2Flow("Ordering.PlaceOrder")
 	one.fkeys(kb.Enter)
 	one.fTo("s:MarkPaid", true)
-	one.keys("e")
+	one.keys(kb.Enter)
 	one.dialog("Edit step Ordering.PlaceOrder/MarkPaid")
 	assert.Contains(t, eval[string](one, `document.querySelector("dialog[open]").textContent`), "drives the flow's instance old")
 	one.typeIn("actor", "Billing", true)

@@ -304,7 +304,7 @@ func diffModule(t *testing.T) (rendered, rendered) {
 	m.line(src, "Next == UNCHANGED x_v")
 	m.line(src, "Spec == Init /\\ [][Next]_vars")
 	mod := m.render("Differential", src)
-	return mod, g.tlaCfg(b, src, nil, m.notes(), false)
+	return mod, g.tlaCfg(b, src, nil, m.notes(), false, false)
 }
 
 func withoutEvent(in map[string]any) map[string]any {

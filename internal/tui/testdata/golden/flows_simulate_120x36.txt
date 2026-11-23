@@ -6,16 +6,16 @@
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] States · Order ────────────── 2/7 ╮│ from Placed · now Cancelled ◉ terminal                                     │
 │  ▸ Draft                       initial ││ object {"total": {"amount": 10, "currency": "EUR"}}  (E edits it in $EDIT… │
-│▸   Placed                              ││                                                                            │
-│    Paid                                ││  1 ✖ ↯ PaymentReceived  blocked in Placed  {"amount": {"amount": 5, "curr… │
-│    Shipped                             ││      Placed:PaymentReceived:Paid  λ event.amount == total  fail            │
-│  ◉ Delivered                  terminal ││      no guard passed                                                       │
-│  ◉ Cancelled                  terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled                                  │
-│  ◉ Refunded                   terminal ││      ⚠ rule R-001 cannot be evaluated: evaluating it failed: the payload … │
-│                                        ││      ⚠ rule R-002 cannot be evaluated: evaluating it failed: the payload … │
+│▸   Placed                              ││ not checked, the object leaves out: R-001 (lines); R-002 (lines)           │
+│    Paid                                ││                                                                            │
+│    Shipped                             ││  1 ✖ ↯ PaymentReceived  blocked in Placed  {"amount": {"amount": 5, "curr… │
+│  ◉ Delivered                  terminal ││      Placed:PaymentReceived:Paid  λ event.amount == total  fail            │
+│  ◉ Cancelled                  terminal ││      no guard passed                                                       │
+│  ◉ Refunded                   terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled                                  │
 │                                        ││      Cancelled is terminal                                                 │
 │                                        ││                                                                            │
 │                                        ││ enter next event · backspace takes one back · E object payload · x restar… │
+│                                        ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [3] Transitions · Order ───────── 2/7 ╮│                                                                            │
 │    Draft → Placed ↯ OrderP… λ 1 action ││                                                                            │

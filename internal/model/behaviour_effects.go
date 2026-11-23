@@ -10,6 +10,8 @@ import (
 	"time"
 	"unicode/utf8"
 
+	"go.yaml.in/yaml/v3"
+
 	"github.com/SandwichLabs/domainforge/internal/contract"
 )
 
@@ -29,6 +31,26 @@ const (
 	CodeWithValue          = "flow.with_value"
 	CodeWithStatus         = "flow.with_status"
 )
+
+// effectsMap reads a transition's effects in a project file: a null
+// value is a key left out (absent), as null is elsewhere in the files.
+func (d decoder) effectsMap(n *yaml.Node) map[string]string {
+	vals := d.mapping(n, "effects")
+	if len(vals) == 0 {
+		return nil
+	}
+	out := make(map[string]string, len(vals))
+	for k, v := range vals {
+		if isNull(deref(v)) {
+			continue
+		}
+		out[k] = d.str(v, "effects."+k)
+	}
+	if len(out) == 0 {
+		return nil
+	}
+	return out
+}
 
 // EffectProblemField is a problem's Field for the effect on field f: the
 // cell a front end marks.
@@ -64,7 +86,13 @@ func EffectTarget(o *Object, name string) (string, string) {
 // checkEffects checks a transition's effect targets (the types are
 // checkExpressions').
 func (v *validator) checkEffects(c *Context, o *Object, m *Machine, t *Transition, tloc string) {
+	if len(t.Effects) > MaxEffects {
+		return // structural (the blocker's): one problem for the transition
+	}
 	for _, name := range t.EffectFields() {
+		if !IsIdentifier(name) {
+			continue // structural: model.invalid, from the blocker
+		}
 		if code, msg := EffectTarget(o, name); code != "" {
 			v.add(code, contract.SeverityError, tloc, "domainforge machine transition edit "+shellQuote(c.Name+"."+MachineRef(o, m)+"/"+t.Key())+" --effect "+shellQuote(name+"="),
 				"%s: the effect on %s: %s", t.Key(), name, msg)
@@ -77,8 +105,9 @@ func (v *validator) checkEffects(c *Context, o *Object, m *Machine, t *Transitio
 	}
 }
 
-// checkEffectConflicts reports two machines of o that set one field on
-// transitions of one event: they would move together and both set it.
+// checkEffectConflicts reports every pair of machines of o that set one
+// field on transitions of one event: they would move together and both
+// set it. Each pair is reported once, at the later machine's transition.
 func (v *validator) checkEffectConflicts(c *Context, o *Object) {
 	if len(o.Machines) < 2 {
 		return
@@ -91,7 +120,8 @@ func (v *validator) checkEffectConflicts(c *Context, o *Object) {
 		ev    *Object
 		field string
 	}
-	first := map[at]writer{} // the first machine (in order) to set the field on the event
+	var keys []at
+	writers := map[at][]writer{}
 	for _, m := range o.Machines {
 		for _, t := range m.Transitions {
 			ev := v.r.Object(o, t.Event)
@@ -99,16 +129,25 @@ func (v *validator) checkEffectConflicts(c *Context, o *Object) {
 				continue
 			}
 			for _, f := range t.EffectFields() {
-				w, seen := first[at{ev, f}]
-				switch {
-				case !seen:
-					first[at{ev, f}] = writer{m, t}
-				case w.m != m:
-					v.add(CodeEffectConflict, contract.SeverityError, transitionLoc(c, o, m, t), "",
-						"%s/%s and %s/%s both set %s.%s on %s: the machines take the event together, so only one of them may set the field",
-						MachineRef(o, w.m), w.t.Key(), MachineRef(o, m), t.Key(), o.Name, f, t.Event)
-					v.probs[len(v.probs)-1].Field = EffectProblemField(f)
+				k := at{ev, f}
+				if writers[k] == nil {
+					keys = append(keys, k)
 				}
+				writers[k] = append(writers[k], writer{m, t})
+			}
+		}
+	}
+	for _, k := range keys {
+		ws := writers[k]
+		for j, b := range ws {
+			for _, a := range ws[:j] {
+				if a.m == b.m {
+					continue
+				}
+				v.add(CodeEffectConflict, contract.SeverityError, transitionLoc(c, o, b.m, b.t), "",
+					"%s/%s and %s/%s both set %s.%s on %s: the machines take the event together, so only one of them may set the field",
+					MachineRef(o, a.m), a.t.Key(), MachineRef(o, b.m), b.t.Key(), o.Name, k.field, b.t.Event)
+				v.probs[len(v.probs)-1].Field = EffectProblemField(k.field)
 			}
 		}
 	}
@@ -117,7 +156,7 @@ func (v *validator) checkEffectConflicts(c *Context, o *Object) {
 // checkEffectTypes type-checks a transition's effects against the fields
 // they set.
 func (v *validator) checkEffectTypes(sc *Scope, c *Context, o *Object, m *Machine, t *Transition) {
-	if len(t.Effects) == 0 {
+	if len(t.Effects) == 0 || len(t.Effects) > MaxEffects {
 		return
 	}
 	loc := transitionLoc(c, o, m, t)
@@ -159,8 +198,8 @@ func (e *Effect) Bind(vars map[string]any) (map[string]any, error) {
 // guard's scope of t: its type must be assignable to f's, and a string
 // literal must be one of f's enum values when it has them.
 func CompileEffect(sc *Scope, r *Resolution, c *Context, o *Object, t *Transition, f *Field, src string) (*Effect, []ExprIssue) {
-	if utf8.RuneCountInString(src) > maxExprRunes {
-		return nil, []ExprIssue{{Message: fmt.Sprintf("an expression is at most %d characters; this one has %d", maxExprRunes, utf8.RuneCountInString(src))}}
+	if len(src) > MaxExprBytes {
+		return nil, []ExprIssue{{Message: fmt.Sprintf("an expression is at most %d bytes; this one has %d", MaxExprBytes, len(src))}}
 	}
 	vc, ok := sc.engine.(ValueCompiler)
 	if !ok {
@@ -177,6 +216,15 @@ func CompileEffect(sc *Scope, r *Resolution, c *Context, o *Object, t *Transitio
 			return nil, []ExprIssue{{Line: 1, Column: 1, Message: fmt.Sprintf("%q is not one of %s.%s's values (%s)", s, o.Name, f.Name, strings.Join(f.Enum, ", "))}}
 		}
 	}
+	if len(e.Fields()) == 0 {
+		// A value that reads nothing (a number or list literal): it must
+		// fit the field's constraints, as a with: value must.
+		if k, err := e.EvalValue(context.Background(), map[string]any{}); err == nil && k != nil {
+			if msg := WithValueProblem(sc, r, o, f, k); msg != "" {
+				return nil, []ExprIssue{{Line: 1, Column: 1, Message: fmt.Sprintf("%s.%s cannot hold it: %s", o.Name, f.Name, msg)}}
+			}
+		}
+	}
 	types := make(map[string]ExprType, len(vars))
 	for _, v := range vars {
 		types[v.Name] = v.Type
@@ -184,8 +232,10 @@ func CompileEffect(sc *Scope, r *Resolution, c *Context, o *Object, t *Transitio
 	return &Effect{Field: f.Name, e: e, want: want, sc: sc, types: types}, nil
 }
 
-// maxExprRunes is the longest expression, as internal/expr counts it.
-const maxExprRunes = 4096
+// MaxExprBytes is the longest effect expression, in bytes (as the
+// commands count a guard: internal/expr's limit in code points is never
+// reached first).
+const MaxExprBytes = 4096
 
 // Fields lists what the effect reads.
 func (e *Effect) Fields() []string { return e.e.Fields() }
@@ -240,6 +290,11 @@ func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at s
 		default:
 			msg := WithValueProblem(sc, v.r, o, fld, in.With[k])
 			if msg == "" {
+				if unknown := sc.UnknownKeys(FieldExprType(v.r, o, fld.Type), in.With[k], k); len(unknown) > 0 {
+					v.add(CodeUnknownPayloadKey, contract.SeverityWarning, floc, "",
+						"flow %s: the instance %s starts with %s, which the model does not declare (a typo?)", f.Name, in.Name, strings.Join(unknown, ", "))
+					v.probs[len(v.probs)-1].Field = at + "/with/" + k
+				}
 				continue
 			}
 			v.add(CodeWithValue, contract.SeverityError, floc, hint, "flow %s: the instance %s starts with %s: %s", f.Name, in.Name, k, msg)
@@ -343,6 +398,8 @@ type SimChange struct {
 	Path   string `json:"path" jsonschema:"what changed: a field (attempts), or a field of an embedded object (total.amount)"`
 	Before any    `json:"before" jsonschema:"its value before the transition (null when it was absent)"`
 	After  any    `json:"after" jsonschema:"its value after"`
+	// Truncated marks a value over MaxSimValue bytes, cut.
+	Truncated bool `json:"truncated,omitempty" jsonschema:"a value was over 256 bytes and is shown cut, as text"`
 }
 
 // changes lists what differs between two bound values at path, in field

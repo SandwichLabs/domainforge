@@ -415,7 +415,9 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
       if (input.value.trim()) schedule();
       else drawResult();
     },
-    settled: () => !C.timer && !C.busy && lexing === 0 && (!input.value.trim() || current() || C.cancelled),
+    // A field never asked to check (an effect row not yet scrolled to)
+    // has nothing pending.
+    settled: () => !C.timer && !C.busy && lexing === 0 && (!input.value.trim() || C.seq === 0 || current() || C.cancelled),
     state: () => ({ id, text: input.value, seq: C.seq, ranSeq: C.ranSeq, busy: C.busy, valid: C.valid, issues: C.issues, failed: C.failed, runs: C.runs, result: result.textContent, completions: [...sugg], roles: lexed && lexed.text === input.value ? lexed.roles : "" }),
   };
   live.add(api);
@@ -431,6 +433,8 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
     // recheck: what the check reads changed (the form's event): the text
     // is checked again for it.
     recheck: () => { if (input.value.trim()) schedule(); },
+    // check runs the check now, without the pause (a row come into view).
+    check: () => { if (input.value.trim()) { C.seq++; start(); } },
     dispose() {
       clearTimeout(C.timer);
       C.timer = 0;

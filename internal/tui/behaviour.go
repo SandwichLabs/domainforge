@@ -174,8 +174,10 @@ func (m *Model) lifecycleTabKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 	case "c":
 		return m.lcGuard(r), true
 	case "e":
+		// e here is a transition's effects, nothing else: on another row
+		// it says so (the object's edit is e outside the tab).
 		if r.kind != lcTransition {
-			return nil, false // Domain's e: edit the object
+			return m.say("Select a transition: e edits its effects (h, then e, edits the object)"), true
 		}
 		c, o := m.selObject()
 		return m.effectsForm(machTarget{c, o, r.mach}, r.tr, r.key(), m.lcSelect(r.mach)), true
@@ -185,13 +187,6 @@ func (m *Model) lifecycleTabKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 		return m.copyRef(m.lcRef(r)), true
 	}
 	return nil, false
-}
-
-// onTransitionRow reports whether the focused Lifecycle tab's cursor is on
-// a transition (where e edits its effects, not the object).
-func (m *Model) onTransitionRow() bool {
-	rows := m.lcRows()
-	return m.inTab("Lifecycle") && m.lcCur.row < len(rows) && rows[m.lcCur.row].kind == lcTransition
 }
 
 // lcRef is a lifecycle row's reference, as the CLI takes it.
@@ -431,7 +426,7 @@ func (m *Model) effectsSpan(t *model.DocTransition, cur bool) string {
 		if ps := probs[n]; len(ps) > 0 {
 			out += m.probMark(ps, cur) + on(st.text).Render(" ")
 		}
-		out += on(st.text).Render(oneLine(n)) + on(st.muted).Render(" = ") + on(st.text).Render(oneLine(t.Effects[n]))
+		out += on(st.text).Render(oneLine(effectKey(n))) + on(st.muted).Render(" = ") + on(st.text).Render(oneLine(t.Effects[n]))
 	}
 	return out
 }

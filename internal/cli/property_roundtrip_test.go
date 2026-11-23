@@ -131,6 +131,15 @@ func TestProperty_RoundTrip_AfterRandomEdits(t *testing.T) {
 
 // randomEdit picks a valid edit for the project as it is now, from the
 // elements its export lists.
+func deref(s *string) string {
+	if s == nil {
+		return ""
+	}
+	return *s
+}
+
+func derefBool(b *bool) bool { return b != nil && *b }
+
 func randomEdit(t *testing.T, rng *rand.Rand, dir string, step int) (string, map[string]any) { //nolint:gocognit // one flat case per kind of edit
 	t.Helper()
 	var d model.Document
@@ -140,12 +149,33 @@ func randomEdit(t *testing.T, rng *rand.Rand, dir string, step int) (string, map
 	var objs []obj
 	var fields []string
 	var flows []string
+	type writable struct{ tr, field string } // a transition and a field an effect may set
+	var effects []writable
+	var texts []obj // an object and a text field of it (a with: value)
 	for _, c := range d.Contexts {
 		ctxs = append(ctxs, c.Name)
 		for _, o := range c.Objects {
 			objs = append(objs, obj{c.Name, o.Name})
+			status := map[string]bool{}
+			for _, m := range o.Machines {
+				status[deref(m.Field)] = true
+			}
+			var free []string
 			for _, f := range o.Fields {
 				fields = append(fields, c.Name+"."+o.Name+"."+f.Name)
+				if !status[f.Name] && !derefBool(f.Identity) {
+					free = append(free, f.Name)
+					if t := deref(f.Type); t == "string" || t == "text" {
+						texts = append(texts, obj{c.Name + "." + o.Name, f.Name})
+					}
+				}
+			}
+			for _, m := range o.Machines {
+				for _, tr := range m.Transitions {
+					for _, f := range free {
+						effects = append(effects, writable{c.Name + "." + o.Name + "#" + m.Name + "/" + tr.From + ":" + tr.Event + ":" + tr.To, f})
+					}
+				}
 			}
 		}
 		for _, f := range c.Flows {
@@ -166,7 +196,7 @@ func randomEdit(t *testing.T, rng *rand.Rand, dir string, step int) (string, map
 	types := []string{"string", "text", "integer", "decimal", "boolean", "date", "datetime", "uuid", "email"}
 
 	for {
-		switch rng.IntN(23) {
+		switch rng.IntN(25) {
 		case 0:
 			return "context.add", map[string]any{"name": name("Area"), "description": "Added at random."}
 		case 1:
@@ -289,6 +319,18 @@ func randomEdit(t *testing.T, rng *rand.Rand, dir string, step int) (string, map
 			}
 			statuses := []string{"draft", "accepted", "done", "dropped"}
 			return "req.edit", map[string]any{"id": pick(reqs), "status": statuses[rng.IntN(len(statuses))], "body": "Changed."}
+		case 23:
+			if len(effects) == 0 {
+				continue
+			}
+			e := effects[rng.IntN(len(effects))]
+			return "machine.transition.edit", map[string]any{"transition": e.tr, "effect": []any{e.field + "=" + e.field}}
+		case 24:
+			if len(flows) == 0 || len(texts) == 0 {
+				continue
+			}
+			x := texts[rng.IntN(len(texts))]
+			return "flow.instance.add", map[string]any{"flow": pick(flows), "name": name("inst"), "aggregate": x.ctx, "with": []any{x.name + `="x"`}}
 		}
 	}
 }

@@ -81,7 +81,10 @@ The effects editor is rows of `field = expression`: the field picked from
 the object's fields an effect may set (never a machine's status field or
 an identity), the expression highlighted, completed and checked as you
 type as a value of that field (`rule check --field`); `+ add an effect`
-adds a row and ✕ removes one. Save is one command that replaces them all
+adds a row and ✕ removes one. A hand-written transition with more than 64
+effects shows the first 64 and a note: drop the rest or remove all before
+Save; an effect whose key is no field name is shown read-only, to remove.
+Save is one command that replaces them all
 (`machine transition edit … --effects-clear --effect FIELD=EXPR …`; no rows
 clears them). A transition's row shows what it sets (`set total = …`, ✖ on
 an effect with a problem), and the cursor's transition lists its effects
@@ -118,7 +121,7 @@ Edits are the Lifecycle tab's: `n` adds a state or a transition, `a` a
 transition from the focused state, `c` edits a guard (checked as you
 type), `e` a transition's effects, `I`/`T` mark a state, `r` renames, `d` deletes after a confirm. In
 [3] `n` adds a flow; in the Swimlane `n` adds a step (its aggregate and
-event picked from the model's objects, `(none)` for none), `e` edits it, `F`
+event picked from the model's objects, `(none)` for none), `enter` edits it (`e` is a transition's effects everywhere, never a step), `F`
 adds what can go wrong at it, `r` renames it and `d` deletes a step or a
 failure path. Each edit is one command on the "Last:" line, undoable. A
 flow that declares the instances it drives lists them above the steps
@@ -130,9 +133,13 @@ command bar), and a failure path no guard can take is marked.
 `x` simulates from the focused state: `n` (or enter) picks the next event
 allowed and its payload, `backspace` takes one back, `E` sets the object's
 payload; each step shows which transition fired and every guard's pass or
-fail, what its effects changed (`set total.amount: 10 → 15`, `(absent)` for
-a field that was not set) and the object's rules that fail after it (a
-report, not a stop), then the object as it ends; an effect that cannot be
+fail, what the object's other machines did with the event (they take it
+together), what its effects changed (`set total.amount: 10 → 15`, `(absent)`
+for a field that was not set; a long value is cut, marked `(truncated)`) and
+the object's rules whose result changed with it (fails now, or holds again:
+a report, not a stop), then the object as it ends; above the steps, the
+rules that fail from the start and those not checked because the object
+leaves out what they read; an effect that cannot be
 evaluated blocks the step and says which. Nothing is written; the Log keeps one entry per simulation. `o` opens
 the machine, state or transition in Domain's Lifecycle tab, and `esc` comes
 back.
@@ -219,8 +226,9 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 | `n`, `e`, `r`, `d`, `m`, `L`, `/` | add, edit, rename, delete, move, link, filter (Domain) |
 | `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
 | `f`, `s` | an object's lifecycle in Flows; its schema.org type in Schema (Domain) |
-| `a`, `c`, `e`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, effects (in the Swimlane: edit the step), initial/terminal, simulate, failure path, open in Domain |
-| `c`, `e` | Domain's Lifecycle tab: a transition's guard, its effects |
+| `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate, failure path, open in Domain; `enter` in the Swimlane edits the step |
+| `c` | Domain's Lifecycle tab: a transition's guard |
+| `e` | a transition's effects (Domain's Lifecycle tab and Flows, the Swimlane too); on anything else "Select a transition" |
 | `n`, `e`, `c`, `d`, `t`/`T`, `S`/`a`, `L` | Rules: new rule, edit, new case, delete, test one/all, scaffold/accept, link |
 | `u`, `U` | undo, redo (ctrl+r reloads the page) |
 | `:`, `;` | the command palette; focus the command bar (in every workspace) |

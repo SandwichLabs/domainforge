@@ -189,3 +189,40 @@ func TestEffects_RenameOntoADanglingKeyIsRefused(t *testing.T) {
 	p.Contexts[0].Flows[0].Instances[0].With["due"] = 1
 	assert.Error(t, RenameField(p, order, FieldNamed(order, "total"), "due"))
 }
+
+// Effect keys must be field names: anything else is structural
+// (model.invalid, so a write refuses it), and a validate hint never builds
+// a command from one. A null value in a file is a key left out.
+func TestEffects_KeysAreIdentifiers(t *testing.T) {
+	for _, key := range []string{"a=b", "a b", "", "a.b", "a\nb"} {
+		p, _ := withEffects(t)
+		paidTransition(p).Effects[key] = "1"
+		probs := Validate(t.Context(), p, Options{})
+		assert.True(t, BlocksWrite(probs), "%q", key)
+		for _, pr := range probs {
+			assert.NotContains(t, pr.Hint, "--effect '"+key, "%q", key)
+		}
+	}
+	_, tree := loadExample(t)
+	tree[orderObjectFile] = strings.Replace(tree[orderObjectFile], "        guard: event.amount == total\n",
+		"        guard: event.amount == total\n        effects:\n          total: event.amount\n          placedAt: null\n", 1)
+	p, err := Load(modeltest.NewMemFS(tree))
+	require.NoError(t, err)
+	assert.Equal(t, map[string]string{"total": "event.amount"}, paidTransition(p).Effects)
+}
+
+// A with: value's nested keys the model does not declare warn, as a rule
+// case's do.
+func TestWith_UnknownNestedKeys(t *testing.T) {
+	p, _ := withEffects(t)
+	p.Contexts[0].Flows[0].Instances[0].With["total"] = map[string]any{"amount": 5, "currency": "EUR", "amout": 1}
+	var got []string
+	for _, pr := range Validate(t.Context(), p, Options{}) {
+		if pr.Code == CodeUnknownPayloadKey {
+			got = append(got, pr.Message+" "+pr.Field)
+		}
+	}
+	require.Len(t, got, 1)
+	assert.Contains(t, got[0], "total.amout")
+	assert.Contains(t, got[0], "instances/0/with/total")
+}

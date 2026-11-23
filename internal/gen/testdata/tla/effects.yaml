@@ -2,7 +2,12 @@
 # that may leave its domain (a bounded module), one that is not TLA+ (any
 # value), an enum copied from an event, a flow whose later guard reads what
 # earlier effects wrote from an instance's with: values, and two machines
-# of one object with effects on one event (any value).
+# of one object with effects on one event (any value); a sibling machine's
+# effect changing a field another machine's guard reads (Thing: in a
+# machine module it may change at any step); two counters that leave their
+# bounds (Leaky1 and Leaky2: their InBounds is violated, so what holds
+# there is optimistic); and a delivery whose guards collapse while an
+# effect reads the event (Wide).
 # scripts/tla-check.sh generates this with the tla target and runs TLC on
 # it; TestTLA_EffectsFixture generates it in Go.
 contexts:
@@ -55,6 +60,89 @@ contexts:
             transitions: [{from: B0, to: B1, event: Go, effects: {y: "1"}}]
       - name: Go
         kind: event
+      - name: Thing
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: sa, type: string}
+          - {name: sb, type: string}
+          - {name: n, type: integer, required: true, min: 0, max: 3}
+        machines:
+          - name: a
+            field: sa
+            states: [{name: A0, initial: true}, {name: A1}, {name: A2, terminal: true}]
+            transitions:
+              - {from: A0, to: A1, event: Arm, effects: {n: "0"}}
+              - {from: A1, to: A2, event: Fire, guard: n == 0}
+          - name: b
+            field: sb
+            states: [{name: B0, initial: true}, {name: B1, terminal: true}]
+            transitions:
+              - {from: B0, to: B1, event: Nudge, effects: {n: "1"}}
+      - name: Arm
+        kind: event
+      - name: Fire
+        kind: event
+      - name: Nudge
+        kind: event
+      - name: Leaky1
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: k, type: integer, required: true, min: 0, max: 3}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Open, initial: true}, {name: Done, terminal: true}]
+            transitions:
+              - {from: Open, to: Open, event: Tick, effects: {k: k + 1}}
+              - {from: Open, to: Done, event: Stop, guard: k != 5}
+      - name: Leaky2
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: k, type: integer, required: true, min: 0, max: 3}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Open, initial: true}, {name: Done, terminal: true}]
+            transitions:
+              - {from: Open, to: Open, event: Tick, effects: {k: k + 1}}
+              - {from: Open, to: Done, event: Stop, guard: k == 5}
+      - name: Tick
+        kind: event
+      - name: Stop
+        kind: event
+      - name: Wide
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: n, type: integer, required: true}
+          - {name: s, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: W0, initial: true}, {name: W1, terminal: true}, {name: W2, terminal: true}, {name: W3, terminal: true}, {name: W4, terminal: true}, {name: W5, terminal: true}, {name: W6, terminal: true}, {name: W7, terminal: true}, {name: W8, terminal: true}, {name: W9, terminal: true}, {name: W10, terminal: true}, {name: W11, terminal: true}, {name: W12, terminal: true}, {name: W13, terminal: true}]
+            transitions:
+              - {from: W0, to: W1, event: Spread, command: spread, guard: "string(n) == '0' || s.startsWith('0')", effects: {n: event.k}}
+              - {from: W0, to: W2, event: Spread, command: spread, guard: "string(n) == '1' || s.startsWith('1')"}
+              - {from: W0, to: W3, event: Spread, command: spread, guard: "string(n) == '2' || s.startsWith('2')"}
+              - {from: W0, to: W4, event: Spread, command: spread, guard: "string(n) == '3' || s.startsWith('3')"}
+              - {from: W0, to: W5, event: Spread, command: spread, guard: "string(n) == '4' || s.startsWith('4')"}
+              - {from: W0, to: W6, event: Spread, command: spread, guard: "string(n) == '5' || s.startsWith('5')"}
+              - {from: W0, to: W7, event: Spread, command: spread, guard: "string(n) == '6' || s.startsWith('6')"}
+              - {from: W0, to: W8, event: Spread, command: spread, guard: "string(n) == '7' || s.startsWith('7')"}
+              - {from: W0, to: W9, event: Spread, command: spread, guard: "string(n) == '8' || s.startsWith('8')"}
+              - {from: W0, to: W10, event: Spread, command: spread, guard: "string(n) == '9' || s.startsWith('9')"}
+              - {from: W0, to: W11, event: Spread, command: spread, guard: "string(n) == '10' || s.startsWith('10')"}
+              - {from: W0, to: W12, event: Spread, command: spread, guard: "string(n) == '11' || s.startsWith('11')"}
+              - {from: W0, to: W13, event: Spread, command: spread, guard: "string(n) == '12' || s.startsWith('12')"}
+      - name: Spread
+        kind: event
+        fields: [{name: k, type: integer, required: true}]
     flows:
       - name: CountToTwo
         instances:
@@ -70,3 +158,11 @@ contexts:
       - name: PairGo
         steps:
           - {command: Start, aggregate: Pair, event: Go}
+      - name: ThingRace
+        steps:
+          - {command: ArmIt, aggregate: Thing, event: Arm}
+          - {command: NudgeIt, aggregate: Thing, event: Nudge}
+          - {command: FireIt, aggregate: Thing, event: Fire}
+      - name: SpreadOut
+        steps:
+          - {command: SpreadIt, aggregate: Wide, event: Spread}

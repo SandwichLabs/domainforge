@@ -154,7 +154,7 @@ func TestSimulate_Effects(t *testing.T) {
 	// A rule the effects break is reported after the step, not a stop.
 	assert.Empty(t, out.Steps[1].Rules)
 	require.Len(t, out.Steps[2].Rules, 1)
-	assert.Equal(t, model.SimRuleResult{Rule: "R-001", Result: model.ResultFail, Message: "At most two attempts."}, out.Steps[2].Rules[0])
+	assert.Equal(t, model.SimRuleResult{Rule: "R-001", Result: model.ResultFail, Was: model.ResultPass, Message: "At most two attempts."}, out.Steps[2].Rules[0])
 	// A later guard reads what the effects wrote: attempts is 3, so the
 	// guarded Closed passes; its effect reads the optional note, absent:
 	// it errs, which stops the event (the unguarded Closed is not tried).
@@ -185,7 +185,7 @@ func TestSimulate_EffectGrowthIsBounded(t *testing.T) {
 	out := simulate(t, p, model.SimInput{Object: map[string]any{"attempts": 0, "a": "", "b": "", "tags": []any{strings.Repeat("x", 100)}}, Events: evs})
 	blocked := slices.IndexFunc(out.Steps, func(s model.SimStep) bool { return s.Outcome == model.SimBlocked })
 	require.Positive(t, blocked, "past the limit the effect errs")
-	assert.Contains(t, out.Steps[blocked].Candidates[0].Error, "too large")
+	assert.Contains(t, out.Steps[blocked].Note, "too large")
 	assert.LessOrEqual(t, blocked, 11, "1024 items at most")
 }
 
@@ -211,6 +211,16 @@ func TestValidate_Effects(t *testing.T) {
 			model.FieldNamed(o, "a").Enum = []string{"x", "y"}
 			m.Transitions[0].Effects["a"] = "'z'"
 		}, model.CodeEffectType, `"z" is not one of`},
+		{"a number literal past the field's max", func(o *model.Object, m *model.Machine) {
+			model.FieldNamed(o, "attempts").Max = new(float64)
+			*model.FieldNamed(o, "attempts").Max = 2
+			m.Transitions[0].Effects["attempts"] = "7"
+		}, model.CodeEffectType, "above its max"},
+		{"a list literal past the field's max_length", func(o *model.Object, m *model.Machine) {
+			one := 1
+			model.FieldNamed(o, "tags").MaxLength = &one
+			m.Transitions[3].Effects["tags"] = "['a', 'b']"
+		}, model.CodeEffectType, "above its max_length"},
 		{"two machines set one field on one event", func(o *model.Object, _ *model.Machine) {
 			o.Fields = append(o.Fields, &model.Field{Name: "phase", Type: "string"})
 			o.Machines = append(o.Machines, &model.Machine{Name: "phases", Field: "phase", States: []*model.State{{Name: "One", Initial: true}},
@@ -241,4 +251,78 @@ func TestValidate_Effects(t *testing.T) {
 	}
 	assert.Contains(t, codes(validate(p)), model.CodeInvalid)
 	assert.True(t, model.BlocksWrite(validate(p)))
+}
+
+// An event goes to every machine of the object, as in a flow: they take it
+// together (each one with a transition on it must), and every fired
+// transition's effects apply at once, from the values before.
+func TestSimulate_EveryMachineTakesTheEvent(t *testing.T) {
+	doc := `
+contexts:
+  - name: Ops
+    objects:
+      - name: Pair
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: sa, type: string}
+          - {name: sb, type: string}
+          - {name: x, type: integer, required: true}
+          - {name: y, type: integer, required: true}
+        machines:
+          - name: a
+            field: sa
+            states: [{name: A0, initial: true}, {name: A1, terminal: true}]
+            transitions: [{from: A0, to: A1, event: Go, effects: {x: y + 1}}]
+          - name: b
+            field: sb
+            states: [{name: B0, initial: true}, {name: B1, terminal: true}]
+            transitions: [{from: B0, to: B1, event: Go, guard: x < 5, effects: {y: x + 1}}]
+      - {name: Go, kind: event}
+`
+	p := &model.Project{Name: "Pair", Namespace: "com.example.pair"}
+	d, err := model.ParseDocument([]byte(doc))
+	require.NoError(t, err)
+	_, err = model.ApplyDocument(p, d)
+	require.NoError(t, err)
+	c, o := object(p, "Ops", "Pair")
+	sc, err := model.NewScope(New(), p, model.Resolve(p))
+	require.NoError(t, err)
+	run := func(obj map[string]any) model.SimOutput {
+		out, err := model.Simulate(context.Background(), p, sc, c, o, o.Machines[0], model.SimInput{Object: obj, Events: []model.SimEvent{{Name: "Go"}}})
+		require.NoError(t, err)
+		return out
+	}
+	out := run(map[string]any{"x": 1, "y": 2})
+	step := out.Steps[0]
+	assert.Equal(t, model.SimFired, step.Outcome)
+	require.Len(t, step.Others, 1)
+	assert.Equal(t, model.SimOther{Machine: "Ops.Pair#b", From: "B0", To: "B1", Outcome: model.SimFired, Fired: "B0:Go:B1", Note: "B1 is terminal"}, step.Others[0])
+	assert.Equal(t, map[string]any{"x": int64(3), "y": int64(2), "sa": "A1", "sb": "B1"}, out.Object, "both from the values before: x = 2+1, y = 1+1")
+
+	// b's guard fails: neither moves.
+	out = run(map[string]any{"x": 7, "y": 2})
+	step = out.Steps[0]
+	assert.Equal(t, model.SimBlocked, step.Outcome)
+	assert.Contains(t, step.Note, "Pair#b does not take Go")
+	assert.Equal(t, model.SimBlocked, step.Others[0].Outcome)
+	assert.Equal(t, map[string]any{"x": int64(7), "y": int64(2), "sa": "A0", "sb": "B0"}, out.Object)
+}
+
+// Every pair of writers is a conflict, not only each against the first.
+func TestValidate_EffectConflictsEveryPair(t *testing.T) {
+	p := effectsProject(t)
+	_, o := object(p, "Ops", "Ticket")
+	for _, n := range []string{"p", "q"} {
+		o.Fields = append(o.Fields, &model.Field{Name: n, Type: "string"})
+		o.Machines = append(o.Machines, &model.Machine{Name: n + "m", Field: n, States: []*model.State{{Name: "One", Initial: true}},
+			Transitions: []*model.Transition{{From: "One", To: "One", Event: "Retried", Effects: map[string]string{"attempts": "0"}}}})
+	}
+	n := 0
+	for _, pr := range validate(p) {
+		if pr.Code == model.CodeEffectConflict {
+			n++
+		}
+	}
+	assert.Equal(t, 3, n, "lifecycle and pm, lifecycle and qm, pm and qm")
 }

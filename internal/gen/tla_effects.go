@@ -185,8 +185,8 @@ func (m *tlaModule) effectsOf(c *model.Context, o *model.Object, mc *model.Machi
 			}
 			m.typed[o][name] = true
 			m.bounded = true
-			g.find(CodeTLABounds, contract.SeverityInfo, tsrc, fmt.Sprintf(
-				"%s computes a value that may leave the field's bounded domain: the tla module explores only states within the bounds (CONSTRAINT InBounds) and its TypeOK checks the field by type", what))
+			g.find(CodeTLABounds, contract.SeverityWarning, tsrc, fmt.Sprintf(
+				"%s computes a value that may leave the field's bounded domain: the tla module explores only states within the bounds (CONSTRAINT InBounds), its TypeOK checks the field by type, and its checks are trustworthy only if INVARIANT InBounds holds", what))
 		}
 	}
 	if len(sets) == 0 {
@@ -227,40 +227,48 @@ func hasEffects(o *model.Object, t *model.Transition) bool {
 }
 
 // withValue is an instance's with: value of field f as a TLA+ value, or
-// "" when it is not a string, a number or a boolean the module can write.
-func (m *tlaModule) withValue(o *model.Object, f *model.Field, v any) string {
+// "" and why not: it is not a string, number or boolean of the field's
+// type, a string TLA+ cannot hold, an integer past TLC's, or a decimal
+// off decimal_scale's grid (or with decimals not modelled).
+func (m *tlaModule) withValue(o *model.Object, f *model.Field, v any) (string, string) {
 	et := model.FieldExprType(m.g.r, o, f.Type)
 	switch x := v.(type) {
 	case bool:
 		if et.Kind == model.ExprBool {
-			return map[bool]string{true: "TRUE", false: "FALSE"}[x]
+			return map[bool]string{true: "TRUE", false: "FALSE"}[x], ""
 		}
 	case string:
 		if et.Kind == model.ExprString {
 			if lit, ok := m.stringLiteral(x); ok {
-				return lit
+				return lit, ""
 			}
+			return "", "a string the module cannot write (not printable ASCII, over 64 bytes, or past its 32 literals)"
 		}
 	case int64, float64:
 		fv := toFloat(x)
 		switch et.Kind {
 		case model.ExprInt:
-			if fv == math.Trunc(fv) && m.inRange(int64(fv), "the with: value") {
-				m.number(int64(fv))
-				return intLit(int64(fv))
+			if fv != math.Trunc(fv) {
+				return "", "not a whole number"
 			}
+			if !tlcRange(int64(fv)) {
+				return "", "an integer past TLC's (2^31-1)"
+			}
+			m.number(int64(fv))
+			return intLit(int64(fv)), ""
 		case model.ExprDouble:
 			if m.scale < 0 || m.offGrid(f) {
-				return ""
+				return "", "a decimal, with decimals not modelled (decimal_scale off, or the field's enum finer than it)"
 			}
 			n, _, why := m.scaleLiteral(fv)
-			if why == "" {
-				m.number(n)
-				return intLit(n)
+			if why != "" {
+				return "", "a decimal finer than decimal_scale, or past TLC's integers at it"
 			}
+			m.number(n)
+			return intLit(n), ""
 		}
 	}
-	return ""
+	return "", "not a string, number or boolean the module can write (a list or an embedded object)"
 }
 
 func toFloat(v any) float64 {
@@ -290,11 +298,11 @@ func (m *tlaModule) withInit(c *model.Context, f *model.Flow, in *model.Instance
 		if fld == nil || !slices.Contains(m.used[o], k) {
 			continue
 		}
-		v := m.withValue(o, fld, in.With[k])
+		v, why := m.withValue(o, fld, in.With[k])
 		if v == "" {
 			m.inexact++
 			m.g.find(CodeTLAUntranslated, contract.SeverityWarning, m.g.src.flow(c, f), fmt.Sprintf(
-				"the with: value of %s.%s for instance %s is not a string, number or boolean the tla target can write: it starts as any value of its domain", o.Name, k, in.Name))
+				"the with: value of %s.%s for instance %s is %s: the tla target starts the field as any value of its domain", o.Name, k, in.Name, why))
 			continue
 		}
 		out = append(out, "("+rec+"."+m.recField(o, k)+" = "+v+")")

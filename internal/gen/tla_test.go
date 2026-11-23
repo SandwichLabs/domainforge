@@ -944,11 +944,12 @@ func TestTLA_EffectsFixture(t *testing.T) {
 	assert.Contains(t, counter, "T_Fx_Counter == [count : Int, seen : BOOLEAN, code : Strings, tag : Strings]\n")
 	assert.Contains(t, counter, "TypeOK == (status \\in States) /\\ (self \\in T_Fx_Counter)\n", "TypeOK checks what effects compute by type")
 	assert.Contains(t, counter, "InBounds == self \\in D_Fx_Counter\n")
-	assert.Contains(t, counter, "(optimistic: exploration stops at the bounds)")
+	assert.Contains(t, counter, "violated when reachable (optimistic: effects here take any value) (trustworthy only if InBounds holds)")
 	assert.Contains(t, counter, "  (status' = \"Done\") /\\ UNCHANGED self", "a transition without effects leaves the record")
-	for _, cfg := range []string{"gen/tla/Fx_Counter_lifecycle.cfg", "gen/tla/Fx_Counter_lifecycle.witness.cfg", "gen/tla/Fx_CountToTwo.cfg"} {
-		assert.Contains(t, files[cfg], "SPECIFICATION Spec\nCONSTRAINT InBounds\n", cfg)
+	for _, cfg := range []string{"gen/tla/Fx_Counter_lifecycle.cfg", "gen/tla/Fx_CountToTwo.cfg"} {
+		assert.Contains(t, files[cfg], "SPECIFICATION Spec\nCONSTRAINT InBounds\nINVARIANT InBounds\n", cfg)
 	}
+	assert.Contains(t, files["gen/tla/Fx_Counter_lifecycle.witness.cfg"], "SPECIFICATION Spec\nCONSTRAINT InBounds\nINVARIANT Reachable_")
 	assert.NotContains(t, files["gen/tla/Fx_Pair_b.cfg"], "CONSTRAINT", "a literal cannot leave its domain")
 
 	flow := files["gen/tla/Fx_CountToTwo.tla"]
@@ -960,6 +961,19 @@ func TestTLA_EffectsFixture(t *testing.T) {
 	pair := files["gen/tla/Fx_PairGo.tla"]
 	assert.Contains(t, pair, `(Fire_Pair_Go_a /\ Fire_Pair_Go_b /\ (\E n_x \in F_Fx_Pair_x, n_y \in F_Fx_Pair_y : (Pair' = [Pair EXCEPT !.x = n_x, !.y = n_y])) /\ (pc' = "done"))`,
 		"two machines with effects on one event: any value, one record update")
+
+	// A sibling machine's effect: in machine a's module the field it sets
+	// may change at any step, and the checks are about a's own moves.
+	thing := files["gen/tla/Fx_Thing_a.tla"]
+	assert.Contains(t, thing, "Havoc_n ==\n  (\\E v_n \\in F_Fx_Thing_n : self' = [self EXCEPT !.n = v_n]) /\\ UNCHANGED status\n")
+	assert.Contains(t, thing, "Spec == Init /\\ [][Next]_vars /\\ WF_vars(Move)\n")
+	assert.Contains(t, thing, "NoDeadEnd == (status \\in Terminal) \\/ (ENABLED Move)\n")
+	assert.Contains(t, thing, "a field another machine of the object sets may change at any step")
+	assert.Contains(t, files["gen/tla/Fx_Thing_b.tla"], "Havoc_n ==", "a's Arm sets n, which b's effect writes")
+	// Guards collapsed past the cap: an effect reading the event keeps it a
+	// formal.
+	assert.Contains(t, files["gen/tla/Fx_SpreadOut.tla"], "Fire_Wide_Spread_lifecycle(ev, ")
+	assert.Contains(t, files["gen/tla/Fx_SpreadOut.tla"], "(Wide' = [Wide EXCEPT !.n = ev.k])")
 
 	var findings []string
 	for _, f := range out.Findings {

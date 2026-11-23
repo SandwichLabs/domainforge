@@ -430,11 +430,12 @@ export function createFlows(ctx, P) {
     if (!t || t.kind !== "transition") return toast("Select a transition ([2], or the diagram's after enter on it): c edits its guard");
     return LC.guardForm(t, lcSel(t));
   }
-  // effects is e on a transition: its effects editor (in the Swimlane, e
-  // edits the step).
+  // effects is e, one action everywhere in Flows: a transition's effects
+  // editor, else a notice (in the Swimlane too: e never edits a step,
+  // whose row may be out of view; enter does).
   function effects() {
     const t = target();
-    if (!t || t.kind !== "transition") return toast("Select a transition ([2], or the diagram's after enter on it): e edits its effects; in the Swimlane, e edits a step");
+    if (!t || t.kind !== "transition") return toast("Select a transition ([2], or the diagram's after enter on it): e edits its effects" + (inLane() ? "; enter edits the step" : ""));
     return LC.effectsForm(t, lcSel(t));
   }
   function mark(initial) {
@@ -567,12 +568,12 @@ export function createFlows(ctx, P) {
       } });
   }
 
-  // editStep is e (enter) on a step: flow step edit with what changed;
+  // editStep is enter on a step: flow step edit with what changed;
   // refused at submit when the step changed since the form opened.
   function editStep() {
     const t = target();
     if (t && t.row === "+step") return stepForm();
-    if (!t || t.kind !== "step") return toast("Select a step in the Swimlane: e edits it");
+    if (!t || t.kind !== "step") return toast("Select a step in the Swimlane: enter edits it");
     const r = resolve(t);
     if (!r) return gone(t);
     // instance is not a field of the form (read-only here) but part of
@@ -952,7 +953,7 @@ export function createFlows(ctx, P) {
     }
     if (inLane()) {
       switch (k) {
-        case "Enter": case "e": return { write: true, run: editStep };
+        case "Enter": return { write: true, run: editStep };
         case "F": return { write: true, run: failureForm };
       }
     }
@@ -1088,9 +1089,9 @@ export function createFlows(ctx, P) {
   const HELP = [
     ["1 2 3", "focus Machines, States and transitions, Flows"], ["enter l", "the main pane (a flow: its Swimlane)"], ["esc h", "back to the panel; esc in a panel goes back after a jump"],
     ["j k ↑ ↓  < >", "move (Diagram and Table: the states)"], ["[ ]", "tabs: Diagram, Table, Swimlane, Simulate, Analysis, Source"],
-    ["n", "new: a state or transition ([2]), a flow ([3]), a step (Swimlane)"], ["a", "a transition from the focused state"], ["c", "the transition's guard (live check)"], ["e", "the transition's effects: the fields it sets (in the Swimlane, e edits the step)"],
+    ["n", "new: a state or transition ([2]), a flow ([3]), a step (Swimlane)"], ["a", "a transition from the focused state"], ["c", "the transition's guard (live check)"], ["e", "the transition's effects: the fields it sets (anywhere else: select a transition)"],
     ["I T", "mark the state initial, terminal"], ["r", "rename a state, the machine ([1]) or a step"], ["d", "delete a state, transition, machine, flow, step or failure (after a confirm)"],
-    ["e enter", "Swimlane: edit the step"], ["F", "Swimlane: add a failure path to the step"],
+    ["enter", "Swimlane: edit the step"], ["F", "Swimlane: add a failure path to the step"],
     ["x", "simulate from the focused state"], ["n enter", "Simulate: the next event (with its payload)"], ["backspace", "Simulate: take the last event back"], ["E", "Simulate: the object's payload"],
     ["o", "open the machine, state or transition in Domain (esc comes back)"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g o g l", "the workspaces"], ["?", "this help"],
@@ -1127,7 +1128,7 @@ export function createFlows(ctx, P) {
       act({ id: "terminal", key: "T", write: true, toolbar: () => isState, title: () => "Terminal", cli: () => (isState && r ? cliOf(cmd(["machine", "state", "edit"], [ref], [[r.s.terminal ? "--terminal=false" : "--terminal"]])) : ""), enabled: () => (isState ? "" : "Select a state"), run: () => mark(false) }),
       act({ id: "rename", key: "r", write: true, toolbar: () => isState || kind === "step" || (kind === "machine" && W.focus === "machines"), title: () => "Rename", cli: () => (isState || kind === "machine" || kind === "step" ? cliOf(cmd(["rename"], [ref, "NEW"], [["--kind", kind]])) : ""), enabled: () => (isState || kind === "step" || (kind === "machine" && W.focus === "machines") ? "" : "Select a state, a machine ([1]) or a step"), run: rename }),
       act({ id: "delete", key: "d", write: true, toolbar: () => !!delCli, title: () => "Delete", cli: () => delCli, enabled: () => (delCli ? "" : "Select a state, transition, machine, flow, step or failure"), run: remove }),
-      act({ id: "edit-step", key: "e", write: true, toolbar: () => lane && kind === "step", title: () => "Edit step", cli: () => (kind === "step" ? cliOf(cmd(["flow", "step", "edit"], [ref], [["--actor", "ACTOR"]])) : ""), enabled: () => (lane && kind === "step" ? "" : "Select a step in the Swimlane"), run: editStep }),
+      act({ id: "edit-step", key: "enter", write: true, toolbar: () => lane && kind === "step", title: () => "Edit step", cli: () => (kind === "step" ? cliOf(cmd(["flow", "step", "edit"], [ref], [["--actor", "ACTOR"]])) : ""), enabled: () => (lane && kind === "step" ? "" : "Select a step in the Swimlane"), run: editStep }),
       act({ id: "failure", key: "F", write: true, toolbar: () => lane && (kind === "step" || kind === "failure"), title: () => "+ Failure", cli: () => (r && r.s ? cliOf(cmd(["flow", "failure", "add"], [r.flowRef + "/" + r.s.command], [["--when", "WHEN"]])) : ""), enabled: () => (lane && (kind === "step" || kind === "failure") ? "" : "Select a step in the Swimlane"), run: failureForm }),
       act({ id: "simulate", key: "x", toolbar: true, title: () => "Simulate", cli: () => SIM.startCli(), enabled: () => (focusedState() || isState ? "" : "Select a state"), run: () => simOr(() => SIM.start()) }),
       act({ id: "sim-next", key: "n", toolbar: () => simOn && SIM.active(), title: () => "Next event", cli: () => simEv, enabled: () => (SIM.active() ? "" : "x starts a simulation"), run: () => simOr(() => { W.focus = "main"; SIM.next(); }) }),

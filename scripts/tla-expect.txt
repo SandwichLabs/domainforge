@@ -87,6 +87,80 @@ effects/Fx_PairGo.cfg holds NeverStuck
 effects/Fx_PairGo.cfg holds TypeOK
 effects/Fx_PairGo.witness.cfg violated Reachable_done
 effects/Fx_PairGo.witness.cfg violated StepDelivers_Start
+# B2: every bounded module also checks INVARIANT InBounds; where it is
+# violated, a run was cut at the bounds and what holds there is optimistic.
+effects/Fx_Counter_lifecycle.cfg holds InBounds  # Bump's guard keeps count within 0..3: its holds are trustworthy
+effects/Fx_CountToTwo.cfg holds InBounds
+effects/Fx_Pair_a.cfg violated InBounds  # x + 1 on an unconstrained x passes int_max: Pair_a's holds are optimistic
+# Leaky1 (repro 1): Tick counts k past its max 3, so k = 5, where Stop
+# (k != 5) cannot fire, is never explored: NoDeadEnd holds only because
+# of the cut, and InBounds says so.
+effects/Fx_Leaky1_lifecycle.cfg violated InBounds
+effects/Fx_Leaky1_lifecycle.cfg holds AlwaysTerminates  # optimistic: InBounds is violated
+effects/Fx_Leaky1_lifecycle.cfg holds NoDeadEnd  # optimistic: InBounds is violated (k = 5 is a dead end past the cut)
+effects/Fx_Leaky1_lifecycle.cfg holds NoTrap  # optimistic: InBounds is violated
+effects/Fx_Leaky1_lifecycle.cfg holds TypeOK
+effects/Fx_Leaky1_lifecycle.witness.cfg violated Reachable_Done
+effects/Fx_Leaky1_lifecycle.witness.cfg violated Reachable_Open
+# Leaky2 (repro 2): Stop needs k == 5, past the cut: Reachable_Done holds
+# (Done looks unreachable) only because the run was cut, and InBounds says
+# so.
+effects/Fx_Leaky2_lifecycle.cfg violated InBounds
+effects/Fx_Leaky2_lifecycle.cfg violated NoTrap  # Open's only move within the bounds is Tick, a self loop
+effects/Fx_Leaky2_lifecycle.cfg holds AlwaysTerminates  # optimistic: InBounds is violated
+effects/Fx_Leaky2_lifecycle.cfg holds NoDeadEnd  # optimistic: InBounds is violated
+effects/Fx_Leaky2_lifecycle.cfg holds TypeOK
+effects/Fx_Leaky2_lifecycle.witness.cfg holds Reachable_Done  # optimistic: InBounds is violated (Done is reached at k = 5)
+effects/Fx_Leaky2_lifecycle.witness.cfg violated Reachable_Open
+# B1: Thing's machine b sets n, which a's Fire guard (n == 0) reads; in a's
+# module n may change at any step (Havoc_n), so after Arm sets n to 0 a
+# Nudge can leave A1 with no move: NoDeadEnd is violated, as ThingRace's
+# NeverStuck is.
+effects/Fx_Thing_a.cfg holds TypeOK
+effects/Fx_Thing_a.cfg violated AlwaysTerminates
+effects/Fx_Thing_a.cfg violated NoDeadEnd  # a sibling machine's effect leaves Fire's guard false
+effects/Fx_Thing_a.cfg violated NoTrap
+effects/Fx_Thing_a.witness.cfg violated Reachable_A0
+effects/Fx_Thing_a.witness.cfg violated Reachable_A1
+effects/Fx_Thing_a.witness.cfg violated Reachable_A2
+effects/Fx_Thing_b.cfg holds AlwaysTerminates
+effects/Fx_Thing_b.cfg holds NoDeadEnd
+effects/Fx_Thing_b.cfg holds NoTrap
+effects/Fx_Thing_b.cfg holds TypeOK
+effects/Fx_Thing_b.witness.cfg violated Reachable_B0
+effects/Fx_Thing_b.witness.cfg violated Reachable_B1
+effects/Fx_ThingRace.cfg holds TypeOK
+effects/Fx_ThingRace.cfg violated NeverStuck  # Arm sets n 0, Nudge sets it 1: Fire is blocked
+effects/Fx_ThingRace.witness.cfg holds Reachable_done  # Nudge always sets n to 1 before Fire
+effects/Fx_ThingRace.witness.cfg holds StepDelivers_FireIt
+effects/Fx_ThingRace.witness.cfg violated StepDelivers_ArmIt
+effects/Fx_ThingRace.witness.cfg violated StepDelivers_NudgeIt
+# S1: Wide's 13 guards collapse past the unknown cap while an effect reads
+# the event: the payload stays a formal of Take/Fire, and TLC parses it.
+effects/Fx_SpreadOut.cfg holds InBounds
+effects/Fx_SpreadOut.cfg holds TypeOK
+effects/Fx_SpreadOut.cfg violated NeverStuck  # the collapsed guards may all fail
+effects/Fx_SpreadOut.witness.cfg violated Reachable_done
+effects/Fx_SpreadOut.witness.cfg violated StepDelivers_SpreadIt
+effects/Fx_Wide_lifecycle.cfg holds AlwaysTerminates
+effects/Fx_Wide_lifecycle.cfg holds InBounds
+effects/Fx_Wide_lifecycle.cfg holds NoDeadEnd
+effects/Fx_Wide_lifecycle.cfg holds NoTrap
+effects/Fx_Wide_lifecycle.cfg holds TypeOK
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W0
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W1
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W2
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W3
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W4
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W5
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W6
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W7
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W8
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W9
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W10
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W11
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W12
+effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W13
 
 # The hostile fixture (internal/gen/testdata/tla/hostile.yaml): made to
 # break each property somewhere.

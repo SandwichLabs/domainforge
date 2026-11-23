@@ -422,8 +422,9 @@ func (m *Model) domainCommands() []palCmd {
 		out = append(out, m.rulesCommands()...)
 	}
 	if lifecycle || rules {
-		if !m.onTransitionRow() {
-			// On a transition row e edits its effects (lifecycleCommands).
+		if rules {
+			// In the Lifecycle tab e is a transition's effects only
+			// (lifecycleCommands), on another row a toast.
 			add("Edit object "+ref, "e", cli("object.edit", core.ObjectEditIn{Object: ref, Description: strPtr("<text>")}))
 		}
 		add("Rename object "+ref, "r", cli("rename", core.RenameIn{Ref: ref, NewName: "<new>"}))

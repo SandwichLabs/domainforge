@@ -69,7 +69,7 @@ func applyEffects(o *model.Object, t *model.Transition, args []effectArg, clear 
 			continue
 		}
 		if code, msg := model.EffectTarget(o, a.field); code != "" {
-			return contract.Fail(contract.ExitInvalid, code, msg, "domainforge object show "+quote(o.Name))
+			return refusal(code, msg, model.EffectProblemField(a.field))
 		}
 		effects[a.field] = a.expr
 	}
@@ -81,6 +81,12 @@ func applyEffects(o *model.Object, t *model.Transition, args []effectArg, clear 
 		t.Effects = effects
 	}
 	return nil
+}
+
+// refusal is a target the command refuses (exit 1, nothing written),
+// with the cell it is about in field.
+func refusal(code, msg, field string) error {
+	return contract.Problems(contract.ExitInvalid, []contract.Problem{{Code: code, Severity: contract.SeverityError, Message: msg, Field: field}})
 }
 
 // withArg is one --with: the field, and the value as text ("" removes).
@@ -134,9 +140,9 @@ func applyWith(o *model.Object, in *model.Instance, args []withArg, clear bool) 
 		case o == nil:
 			return usage(CodeBadValue, "the instance's aggregate does not resolve, so its fields are unknown", "")
 		case model.FieldNamed(o, a.field) == nil:
-			return contract.Fail(contract.ExitInvalid, model.CodeWithUnknownField, fmt.Sprintf("%s has no field %s", o.Name, a.field), "domainforge object show "+quote(o.Name))
+			return refusal(model.CodeWithUnknownField, fmt.Sprintf("%s has no field %s", o.Name, a.field), "with/"+a.field)
 		case slices.ContainsFunc(o.Machines, func(m *model.Machine) bool { return m.Field == a.field }):
-			return contract.Fail(contract.ExitInvalid, model.CodeWithStatus, fmt.Sprintf("%s.%s is the status field of a machine: give the instance's start instead", o.Name, a.field), "")
+			return refusal(model.CodeWithStatus, fmt.Sprintf("%s.%s is the status field of a machine: give the instance's start instead", o.Name, a.field), "with/"+a.field)
 		}
 		with[a.field] = a.value
 	}

@@ -137,6 +137,7 @@ func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
 				return Result[EditOut]{}, usage(CodeBadValue, "an instance needs the object it is an instance of", "")
 			}
 			var el element
+			var also []ElementRef
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				var err error
 				if el, err = findFlow(p, in.Flow); err != nil {
@@ -151,6 +152,13 @@ func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
 				}
 				setPtr(&inst.Aggregate, in.Aggregate)
 				setPtr(&inst.Start, in.Start)
+				if in.Aggregate != nil {
+					if dropped := dropForeignWith(p, el.flow, inst); len(dropped) > 0 {
+						ref := el.ref(p)
+						ref.Label = fmt.Sprintf("%s: instance %s no longer starts with %s (not fields of %s)", ref.Label, inst.Name, strings.Join(dropped, ", "), inst.Aggregate)
+						also = append(also, relate(RelChanged, ref)...)
+					}
+				}
 				if len(with) > 0 || in.WithClear {
 					return applyWith(model.Resolve(p).FlowObject(el.flow, inst.Aggregate), inst, with, in.WithClear)
 				}
@@ -159,9 +167,30 @@ func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), also, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
 		},
 	}
+}
+
+// dropForeignWith removes the with: values of in that its (new) aggregate
+// does not have as fields, or has as a machine's status field, and
+// returns them, sorted.
+func dropForeignWith(p *model.Project, f *model.Flow, in *model.Instance) []string {
+	o := model.Resolve(p).FlowObject(f, in.Aggregate)
+	var dropped []string
+	for k := range in.With {
+		if o == nil || model.FieldNamed(o, k) == nil || slices.ContainsFunc(o.Machines, func(m *model.Machine) bool { return m.Field == k }) {
+			dropped = append(dropped, k)
+		}
+	}
+	slices.Sort(dropped)
+	for _, k := range dropped {
+		delete(in.With, k)
+	}
+	if len(in.With) == 0 {
+		in.With = nil
+	}
+	return dropped
 }
 
 // FlowInstanceRmIn removes an instance.

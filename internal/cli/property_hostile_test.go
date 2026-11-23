@@ -93,12 +93,28 @@ func takesStructure(op core.CatalogOp, prop string) bool {
 	ps, _ := s["properties"].(map[string]any)
 	p, _ := ps[prop].(map[string]any)
 	d, _ := p["description"].(string)
-	for _, w := range []string{"JSON", "YAML", "CEL", "expression", "payload", "regular expression", "document"} {
+	for _, w := range []string{"JSON", "YAML", "CEL", "expression", "payload", "regular expression", "document", "FIELD="} {
 		if strings.Contains(d, w) {
 			return true
 		}
 	}
 	return false
+}
+
+// fieldPrefix is a field name and = for a property that takes FIELD=EXPR
+// or FIELD=VALUE (an effect, a with: value), else "".
+func fieldPrefix(op core.CatalogOp, prop string) string {
+	s, _ := op.InputSchema.(map[string]any)
+	ps, _ := s["properties"].(map[string]any)
+	p, _ := ps[prop].(map[string]any)
+	d, _ := p["description"].(string)
+	switch {
+	case strings.Contains(d, "FIELD=EXPR"):
+		return "total="
+	case strings.Contains(d, "FIELD=VALUE"):
+		return "lines="
+	}
+	return ""
 }
 
 // isFileProperty reports whether a property is a file flag's (a document).
@@ -221,9 +237,13 @@ func TestProperty_HostileInput(t *testing.T) {
 				for _, h := range corpus {
 					t.Run(p+"/"+h.name, func(t *testing.T) {
 						t.Parallel()
-						val := any(h.val)
+						// A FIELD=… argument (an effect, a with: value) gets a
+						// real field before it, so the corpus reaches the
+						// expression or payload parser past the split.
+						raw := fieldPrefix(op, p) + h.val
+						val := any(raw)
 						if props[p] == "array" {
-							val = []any{h.val}
+							val = []any{raw}
 						}
 						// Runs share the process, so a run's measure while
 						// its siblings run is an upper bound: over budget, it

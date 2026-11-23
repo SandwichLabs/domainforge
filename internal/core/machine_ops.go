@@ -748,6 +748,10 @@ type MachineSimulateIn struct {
 // after a transition fired (info: a report, not a stop).
 const CodeSimRuleFailed = "machine.rule_failed"
 
+// CodeSimRuleUnchecked is one summary of the rules a simulation could not
+// check: the object leaves out a field they read (info).
+const CodeSimRuleUnchecked = "machine.rule_unchecked"
+
 // MachineSimulate steps a machine through a sequence of events.
 func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 	return Op[MachineSimulateIn, model.SimOutput]{
@@ -826,19 +830,49 @@ func simProblems(el element, out model.SimOutput) []contract.Problem {
 				Message: fmt.Sprintf("%s in %s: %s", s.Event, s.From, s.Note), Location: at})
 		}
 		for _, rr := range s.Rules {
-			if reported[rr.Rule] {
-				continue // the steps list every time; a problem says it once
+			if reported[rr.Rule] || rr.Result == model.ResultPass {
+				continue // the steps list every change; a problem says a failure once
 			}
 			reported[rr.Rule] = true
-			why := "does not hold"
+			why := "no longer holds"
 			if rr.Result == model.ResultError {
 				why = "cannot be evaluated: " + rr.Error
 			}
 			probs = append(probs, contract.Problem{Code: CodeSimRuleFailed, Severity: contract.SeverityInfo,
-				Message: fmt.Sprintf("after %s (%s), and maybe later: rule %s %s", s.Event, s.Fired, rr.Rule, why), Location: at})
+				Message: fmt.Sprintf("after %s (%s): rule %s %s", s.Event, s.Fired, rr.Rule, why), Location: at})
 		}
 	}
+	if len(out.Unchecked) > 0 {
+		var ids, missing []string
+		for _, u := range out.Unchecked {
+			ids = append(ids, u.Rule)
+			for _, f := range u.Missing {
+				if !slices.Contains(missing, f) {
+					missing = append(missing, f)
+				}
+			}
+		}
+		probs = append(probs, contract.Problem{Code: CodeSimRuleUnchecked, Severity: contract.SeverityInfo,
+			Message: fmt.Sprintf("%d %s not checked (%s): the object leaves out %s; give them in the object's payload", len(ids), plural(len(ids), "rule", "rules"),
+				strings.Join(ids, ", "), strings.Join(missing, ", ")), Location: at})
+	}
 	return probs
+}
+
+// startInstance starts each machine of the object where the instance
+// starts it (the simulated one unless the input gives its state).
+func startInstance(el element, inst *model.Instance, sim *model.SimInput) {
+	if st := model.InstanceStart(el.obj, el.mach, inst); st != "" && sim.From == "" {
+		sim.From = st
+	}
+	for _, mm := range el.obj.Machines {
+		if st := model.InstanceStart(el.obj, mm, inst); mm != el.mach && st != "" && model.StateNamed(mm, st) != nil {
+			if sim.Starts == nil {
+				sim.Starts = map[string]string{}
+			}
+			sim.Starts[mm.Name] = st
+		}
+	}
 }
 
 // startWith puts an instance's with: values under the simulated object's.
@@ -880,9 +914,7 @@ func simInFlow(p *model.Project, el element, in MachineSimulateIn, sim *model.Si
 		if inst.Aggregate == "" || r.FlowObject(f, inst.Aggregate) != el.obj {
 			return usage(CodeBadValue, fmt.Sprintf("%s is an instance of %s, not of %s", instanceLabel(fl, name), inst.Aggregate, objLabel(el.ctx, el.obj)), "domainforge flow show "+quote(flowRef(fl.ctx, f)))
 		}
-		if st := model.InstanceStart(el.obj, el.mach, inst); st != "" && sim.From == "" {
-			sim.From = st
-		}
+		startInstance(el, inst, sim)
 		startWith(inst, sim)
 	}
 	if ref := in.Interrupt; strings.TrimSpace(ref) != "" {

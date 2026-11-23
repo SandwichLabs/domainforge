@@ -6,16 +6,16 @@
 ╰──────────────────────────╯│──────────────────────────────────────────────────│
 ╭─ [2] States · Orde…─ 2/7 ╮│ from Placed · now Cancelled ◉ terminal           │
 │  ▸ Draft         initial ││ object {"total": {"amount": 10, "currency": "EU… │
-│▸   Placed                ││                                                  │
-│    Paid                  ││  1 ✖ ↯ PaymentReceived  blocked in Placed  {"am… │
-│    Shipped               ││      Placed:PaymentReceived:Paid  λ event…  fail │
-│  ◉ Delivered    terminal ││      no guard passed                             │
-│  ◉ Cancelled    terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled        │
-│  ◉ Refunded     terminal ││      ⚠ rule R-001 cannot be evaluated: evaluati… │
-╰──────────────────────────╯│      ⚠ rule R-002 cannot be evaluated: evaluati… │
-╭─ [3] Transitions ·…─ 2/7 ╮│      Cancelled is terminal                       │
-│    Draft → P… λ 1 action ││                                                  │
-│▸   Placed → Paid ↯ Pa… λ ││ enter next event · backspace takes one back · E… │
+│▸   Placed                ││ not checked, the object leaves out: R-001 (line… │
+│    Paid                  ││                                                  │
+│    Shipped               ││  1 ✖ ↯ PaymentReceived  blocked in Placed  {"am… │
+│  ◉ Delivered    terminal ││      Placed:PaymentReceived:Paid  λ event…  fail │
+│  ◉ Cancelled    terminal ││      no guard passed                             │
+│  ◉ Refunded     terminal ││  2 ✓ ↯ OrderCancelled  Placed → Cancelled        │
+╰──────────────────────────╯│      Cancelled is terminal                       │
+╭─ [3] Transitions ·…─ 2/7 ╮│                                                  │
+│    Draft → P… λ 1 action ││ enter next event · backspace takes one back · E… │
+│▸   Placed → Paid ↯ Pa… λ ││                                                  │
 │    Paid → Shipped ↯ Or…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…╭────────────────────────────────────────────────────────╮│

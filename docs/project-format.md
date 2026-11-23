@@ -384,7 +384,12 @@ transitions:
 - **`effects`** maps a field name of the machine's object (a top-level
   field: `total`, never `total.amount`) to a CEL expression over the
   same variables as the transition's guard: the object's fields, `self`
-  and `event`. Keys are written sorted; their order means nothing.
+  and `event`. Keys are written sorted; their order means nothing. A key
+  must be an identifier (a field name): any other (`a=b`, a space, `a.b`,
+  a newline, an empty one) is `model.invalid` (structural), so `apply`
+  and every write refuse it; the editors show such a row read-only. A
+  null value in a file is a key left out (absent), as null is elsewhere
+  in the files.
 - **Assignment is simultaneous.** When the transition fires, every
   effect is evaluated against the object as it was **before** the
   transition (the status field still holds `from`), then all the fields
@@ -402,8 +407,10 @@ transitions:
   embedded object, that object's type or a map (`{'amount': 1,
   'currency': 'EUR'}`, checked field by field when it is evaluated); for
   a list, a list whose elements are assignable; `dyn` (checked when it is
-  evaluated). A string literal outside the field's `enum` is a type error
-  too. Anything else, and an expression that does not parse or
+  evaluated). A literal that the field cannot hold is a type error too: a
+  string outside the field's `enum`, or a value that reads nothing (a
+  number or list literal, `7`, `['a', 'b']`) outside its `enum`, `min`,
+  `max`, `min_length` or `max_length`. Anything else, and an expression that does not parse or
   type-check, is `machine.effect_type` (error, semantic). There is no
   `null`: setting an optional field makes it present, and nothing
   removes one.
@@ -411,10 +418,13 @@ transitions:
   together, [What a flow means](#flows)); two of their transitions on
   that event must not set the same field (`machine.effect_conflict`,
   error, semantic), so the order they apply in never matters.
-- **Limits** are a guard's: each expression at most 4096 characters
+- **Limits** are a guard's: each expression at most 4096 bytes
   (`model.too_large` from the commands, `machine.effect_type` in a file),
   the same CEL cost and time limits, and at most 64 effects per
-  transition (`model.invalid`, structural: a write refuses more). After
+  transition (more is one `model.invalid` per transition in a file or an
+  apply document, structural: a write refuses it, and the type checks of
+  that transition's effects are skipped; `model.too_large`, exit 2, from
+  the commands). After
   the effects of a transition are applied the object is checked against
   the payload limits (64 KiB, 1024 items, depth 32): an object an effect
   would grow past them is an error of that effect.
@@ -666,10 +676,16 @@ interruptions:
   its `enum`, `min`/`max` or length constraints, or a `with:` over the payload limits, is `flow.with_value`;
   the status field of one of its machines is `flow.with_status` (`start`
   says where it starts). All three are errors (semantic). The fields it
-  leaves out may hold any value of their type, as before. `machine
+  leaves out may hold any value of their type, as before. A key inside a
+  value that its type does not declare (`{amout: 1}` in a `Money`) is
+  `model.unknown_payload_key` (warning), as in a rule case. `machine
   simulate --flow --instance` starts from these values (`--object`
-  overrides them key by key), and the `tla` target's flow module starts
-  the instance's record there.
+  overrides them key by key, at the top level: a field given there
+  replaces the instance's whole value), and the `tla` target's flow
+  module starts the instance's record there. Changing an instance's
+  aggregate (`flow instance edit --aggregate`) drops the `with:` values
+  that are not fields of the new one (or are its status fields), and
+  `also_refs` says which (`changed`).
 - **A step names its target by `aggregate:` or by `instance:`**, not both:
   both is `flow.bad_step` (error); neither is `flow.bad_step` (warning: the
   step just completes, as before). An `instance:` that names no instance
@@ -905,24 +921,50 @@ seconds in all (`model.too_large`, exit 2); the object's payload is
 converted once, then changes from step to step: its status field is set
 to each state, and a fired transition's effects set their fields.
 
+**Every machine of the object takes the event.** As in a flow ([What a
+flow means](#flows)), an event is delivered to every machine of the
+object, each starting in its initial state (or, with `--flow --instance`,
+the instance's `start` for it): each machine with a transition on the
+event must take it, and they move together; when one of them cannot (no
+transition from its state, no guard passed, an error), none moves and the
+step is `blocked`, its note naming that machine. The output follows the
+machine asked for; a step's `others` lists what each other machine with a
+transition on the event did. Effects of every fired transition are
+evaluated on the object before the event and set at once
+(`machine.effect_conflict` keeps two machines from setting one field).
+
 **Effects in a simulation.** The candidate that fires has its effects
 evaluated on the object before the event (its guard passed on the same
-values), and the step lists what changed, in `changes`: each value that
-differs, by path, with its value before and after (`total.amount: 10 →
-15` for an embedded object's field; a list or a scalar is one change),
-in field order. Values are written as payloads are (an RFC 3339
-timestamp, a `1h30m` duration), so the final object can be given back as
-`--object`. An effect that errs makes the candidate's result `error`
-(`error` says which effect and why) and the step `blocked`, like a guard
-that cannot be evaluated: nothing changes and no later transition is
-tried. After each transition that fires, every rule of the object with
-an expression is evaluated on the object as it now is; the step's
-`rules` lists those that fail or cannot be evaluated (`fail`, `error`,
-with the rule's message), each also an info problem
-(`machine.rule_failed`): a report, never a stop. The output's `object` is
-the object at the end (the status field included). In a flow with
-`--instance`, the instance's `with:` values are the starting object,
-under the `--object` payload (which wins key by key).
+values), and the step lists what its effects changed, in `changes`: each
+value that differs, by path, with its value before and after
+(`total.amount: 10 → 15` for an embedded object's field; a list or a
+scalar is one change), in field order. Values are written as payloads are
+(an RFC 3339 timestamp, a `1h30m` duration), so the final object can be
+given back as `--object`. A value whose JSON is over 256 bytes is cut and
+shown as text ending `… (truncated: N bytes)`, marked `truncated`; once a
+run's changes pass 64 KiB no more are listed and the output says so
+(`changes_cut`, `note`), in the CLI and over MCP alike. An effect that
+errs makes the candidate's result `error` (`error` says which effect and
+why) and the step `blocked`, like a guard that cannot be evaluated:
+nothing changes and no later transition is tried; an object the effects
+would grow past the payload limits blocks the step too.
+
+**Rules in a simulation.** The object's rules with an expression are
+evaluated on the starting object first: those that fail or cannot be
+evaluated there are `start_rules`, the baseline. After each step that
+changes a field a rule reads, it is evaluated again, and the step's
+`rules` lists only the rules whose result changed (`was` → `result`: a
+rule that now fails, cannot be evaluated, or holds again); each rule that
+comes to fail or err is said once as an info problem
+(`machine.rule_failed`): a report, never a stop. A rule that reads a field
+the object leaves out is not evaluated: it is listed in `unchecked` with
+the fields it misses, and one info problem says how many
+(`machine.rule_unchecked`, "N rules not checked: the object leaves out
+…"). The output's `object` is the object at the end (the status fields
+included). In a flow with `--instance`, the instance's `with:` values are
+the starting object, under the `--object` payload, which wins key by key
+at the top level (a `total` given in `--object` replaces the instance's
+whole `total`).
 
 **In a flow** (`--flow FLOW`): the machine starts where that flow starts
 it, unless `--from` says otherwise: in the `start` of the instance
@@ -1562,7 +1604,7 @@ fragment whatever its line is now. The checks:
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
 | `model.invalid_name` | error | structural | a context, object, field, machine, state, flow, step (command) or flow instance name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes. A warning (not structural) for a rule test case named by a number |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
-| `model.invalid` | error | structural | more than 64 effects on one transition; a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes |
+| `model.invalid` | error | structural | more than 64 effects on one transition, or an effect key that is not an identifier; a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes |
 | `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
 | `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |

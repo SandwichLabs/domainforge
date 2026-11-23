@@ -12115,7 +12115,7 @@
               },
               "outcome": {
                 "type": "string",
-                "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed)"
+                "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed, one could not be evaluated, or another machine of the object could not take it)"
               },
               "fired": {
                 "type": "string",
@@ -12143,11 +12143,11 @@
                     },
                     "result": {
                       "type": "string",
-                      "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated)"
+                      "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
                     },
                     "error": {
                       "type": "string",
-                      "description": "why the guard could not be evaluated"
+                      "description": "why the guard or an effect could not be evaluated"
                     }
                   },
                   "required": [
@@ -12159,6 +12159,49 @@
                   "additionalProperties": false
                 },
                 "description": "every transition from the state on the event, in order, with its guard's result; the first that passes fires"
+              },
+              "others": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machine": {
+                      "type": "string",
+                      "description": "the machine: Ordering.Order#payment"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "its state before the event"
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "its state after it"
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "description": "fired, rejected or blocked, as for the machine simulated"
+                    },
+                    "fired": {
+                      "type": "string",
+                      "description": "its transition that fired"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "why it did not fire, when it did not"
+                    }
+                  },
+                  "required": [
+                    "machine",
+                    "from",
+                    "to",
+                    "outcome"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the object's other machines that have a transition on the event: what each did (the machines of one object take an event together)"
               },
               "changes": {
                 "type": [
@@ -12177,6 +12220,10 @@
                     },
                     "after": {
                       "description": "its value after"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "a value was over 256 bytes and is shown cut, as text"
                     }
                   },
                   "required": [
@@ -12186,7 +12233,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "the values the fired transition's effects changed, by path, with their values before and after"
+                "description": "the values the fired transitions' effects changed, by path, with their values before and after (a value over 256 bytes is cut and marked truncated)"
               },
               "rules": {
                 "type": [
@@ -12202,7 +12249,11 @@
                     },
                     "result": {
                       "type": "string",
-                      "description": "fail (it does not hold) or error (it could not be evaluated)"
+                      "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                    },
+                    "was": {
+                      "type": "string",
+                      "description": "its result before the step (pass, fail or error); empty at the start"
                     },
                     "message": {
                       "type": "string",
@@ -12219,7 +12270,7 @@
                   ],
                   "additionalProperties": false
                 },
-                "description": "after a transition fired: the object's rules that fail on it now, or cannot be evaluated (a report, not a stop)"
+                "description": "the object's rules whose result changed with this step (now fail, cannot be evaluated, or hold again): a report, not a stop"
               },
               "note": {
                 "type": "string",
@@ -12242,7 +12293,79 @@
           "description": "the state it ended in"
         },
         "object": {
-          "description": "the object at the end, as a payload: the values given, the status field and what effects set"
+          "description": "the object at the end, as a payload: the values given, the status fields and what effects set"
+        },
+        "start_rules": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "description": "the rule's ID: R-001"
+              },
+              "result": {
+                "type": "string",
+                "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+              },
+              "was": {
+                "type": "string",
+                "description": "its result before the step (pass, fail or error); empty at the start"
+              },
+              "message": {
+                "type": "string",
+                "description": "the rule's message"
+              },
+              "error": {
+                "type": "string",
+                "description": "why it could not be evaluated"
+              }
+            },
+            "required": [
+              "rule",
+              "result"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the rules that fail, or cannot be evaluated, on the object as it starts"
+        },
+        "unchecked": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "description": "the rule's ID"
+              },
+              "missing": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "the fields it reads that the object leaves out"
+              }
+            },
+            "required": [
+              "rule",
+              "missing"
+            ],
+            "additionalProperties": false
+          },
+          "description": "rules not checked: the object leaves out a field they read"
+        },
+        "changes_cut": {
+          "type": "boolean",
+          "description": "the changes passed 64 KiB: later ones are not listed"
         },
         "terminal": {
           "type": "boolean",
@@ -12251,6 +12374,10 @@
         "completed": {
           "type": "boolean",
           "description": "every event fired a transition"
+        },
+        "note": {
+          "type": "string",
+          "description": "anything worth knowing about the whole run"
         },
         "interruption": {
           "type": [
@@ -12286,7 +12413,7 @@
                 },
                 "outcome": {
                   "type": "string",
-                  "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed)"
+                  "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed, one could not be evaluated, or another machine of the object could not take it)"
                 },
                 "fired": {
                   "type": "string",
@@ -12314,11 +12441,11 @@
                       },
                       "result": {
                         "type": "string",
-                        "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated)"
+                        "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
                       },
                       "error": {
                         "type": "string",
-                        "description": "why the guard could not be evaluated"
+                        "description": "why the guard or an effect could not be evaluated"
                       }
                     },
                     "required": [
@@ -12330,6 +12457,49 @@
                     "additionalProperties": false
                   },
                   "description": "every transition from the state on the event, in order, with its guard's result; the first that passes fires"
+                },
+                "others": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "machine": {
+                        "type": "string",
+                        "description": "the machine: Ordering.Order#payment"
+                      },
+                      "from": {
+                        "type": "string",
+                        "description": "its state before the event"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "its state after it"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "description": "fired, rejected or blocked, as for the machine simulated"
+                      },
+                      "fired": {
+                        "type": "string",
+                        "description": "its transition that fired"
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "why it did not fire, when it did not"
+                      }
+                    },
+                    "required": [
+                      "machine",
+                      "from",
+                      "to",
+                      "outcome"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "the object's other machines that have a transition on the event: what each did (the machines of one object take an event together)"
                 },
                 "changes": {
                   "type": [
@@ -12348,6 +12518,10 @@
                       },
                       "after": {
                         "description": "its value after"
+                      },
+                      "truncated": {
+                        "type": "boolean",
+                        "description": "a value was over 256 bytes and is shown cut, as text"
                       }
                     },
                     "required": [
@@ -12357,7 +12531,7 @@
                     ],
                     "additionalProperties": false
                   },
-                  "description": "the values the fired transition's effects changed, by path, with their values before and after"
+                  "description": "the values the fired transitions' effects changed, by path, with their values before and after (a value over 256 bytes is cut and marked truncated)"
                 },
                 "rules": {
                   "type": [
@@ -12373,7 +12547,11 @@
                       },
                       "result": {
                         "type": "string",
-                        "description": "fail (it does not hold) or error (it could not be evaluated)"
+                        "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                      },
+                      "was": {
+                        "type": "string",
+                        "description": "its result before the step (pass, fail or error); empty at the start"
                       },
                       "message": {
                         "type": "string",
@@ -12390,7 +12568,7 @@
                     ],
                     "additionalProperties": false
                   },
-                  "description": "after a transition fired: the object's rules that fail on it now, or cannot be evaluated (a report, not a stop)"
+                  "description": "the object's rules whose result changed with this step (now fail, cannot be evaluated, or hold again): a report, not a stop"
                 },
                 "note": {
                   "type": "string",

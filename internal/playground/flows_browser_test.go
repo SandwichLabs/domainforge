@@ -129,9 +129,13 @@ func TestBrowser_FlowsJourney(t *testing.T) {
 	one.fsettled()
 	assert.Equal(t, expectLine([]string{"flow", "failure", "add", "Ordering.PlaceOrder/ShipOrder", "--when", "The parcel is lost", "--compensation", "Refund the order"}), one.lastLine())
 	assert.Equal(t, "f:ShipOrder\x00The parcel is lost", one.fw().Step)
-	// e edits the step with only what changed.
+	// enter edits the step with only what changed; e there is the
+	// effects action's notice (a step is no transition).
 	one.fTo("s:ShipOrder", true)
 	one.keys("e")
+	assert.False(t, one.dialogOpen(), "e never edits a step")
+	assert.Contains(t, one.fw().Toast, "Select a transition")
+	one.keys(kb.Enter)
 	one.dialog("Edit step Ordering.PlaceOrder/ShipOrder")
 	one.typeIn("policy", "When it ships, tell the customer", false)
 	one.submitted()

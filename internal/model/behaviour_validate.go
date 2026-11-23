@@ -117,6 +117,9 @@ func (b *blocker) behaviour(c *Context, o *Object) {
 				b.add(CodeInvalid, tloc, "transition %s has %d effects; a transition has at most %d", Clip(t.Key()), len(t.Effects), MaxEffects)
 			}
 			for _, f := range t.EffectFields() {
+				if !IsIdentifier(f) && len(t.Effects) <= MaxEffects {
+					b.add(CodeInvalid, tloc, "transition %s has an effect on %q, which is not a field name (an identifier)", Clip(t.Key()), Clip(f))
+				}
 				b.long(tloc, "an effect of transition "+Clip(t.Key()), f)
 				b.text(tloc, "an effect of transition "+t.Key(), f, t.Effects[f])
 			}

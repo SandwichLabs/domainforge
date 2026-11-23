@@ -37,7 +37,7 @@ func (m *Model) selFile() string {
 // it (Cancel is the default). It reports whether it stopped the submit.
 func (m *Model) guardOverwrite(k tea.KeyPressMsg) bool {
 	f := m.form
-	submit := k.String() == "enter" && (f.row || f.cur == len(f.fields)-1)
+	submit := k.String() == "enter" && f.submits()
 	if !submit || f.busy || f.overwriteOK || f.create {
 		return false
 	}

@@ -91,6 +91,68 @@ export function picker({ what, choices, onChange = () => {}, create = true, valu
     return "pick an " + what + ", or type a new one's name and choose + create new";
   };
 
+  // band is the part of the page the field's scrolled ancestors (the
+  // form's fields, the dialog) and the viewport leave visible: {top,
+  // bottom} in client coordinates, and sc the nearest of those ancestors.
+  const band = () => {
+    let top = 0;
+    let bottom = window.innerHeight;
+    let sc = null;
+    for (let p = ul.parentElement; p && p !== document.body; p = p.parentElement) {
+      const s = getComputedStyle(p);
+      if (s.overflowY !== "visible") {
+        const r = p.getBoundingClientRect();
+        top = Math.max(top, r.top + p.clientTop);
+        bottom = Math.min(bottom, r.top + p.clientTop + p.clientHeight);
+        sc = sc || p;
+      }
+      if (p.tagName === "DIALOG") break;
+    }
+    return { top, bottom, sc };
+  };
+  // fit sizes the open list to the visible part below the input (above
+  // it when there is more room there), so every row the list scrolls to
+  // is on screen: a list that ran past the form's clipped bottom would
+  // hide its chosen row with nothing left to scroll. Below, it also stops
+  // at the end of the form's content: a list that grew the form's
+  // scrollable height would shrink it again as it closes on blur, the form
+  // would move under the pointer, and a click on a button there would land
+  // on what moved (an absolutely placed list counts in its scroll
+  // container's scrollable area).
+  const fit = () => {
+    ul.classList.remove("above");
+    ul.style.maxHeight = "";
+    const b = band();
+    let end = b.bottom;
+    if (b.sc) {
+      ul.hidden = true;
+      const sh = b.sc.scrollHeight; // the content without the list
+      ul.hidden = false;
+      end = Math.min(end, b.sc.getBoundingClientRect().top + b.sc.clientTop - b.sc.scrollTop + sh);
+    }
+    const cap = ul.getBoundingClientRect().height; // the CSS max (30vh) or less
+    const ir = input.getBoundingClientRect();
+    const below = end - ir.bottom - 6;
+    const above = ir.top - b.top - 6;
+    const up = below < Math.min(cap, 160) && above > below;
+    if (up) ul.classList.add("above");
+    ul.style.maxHeight = Math.max(Math.min(cap, up ? above : below), 44) + "px";
+  };
+  // reveal scrolls only the list, never the form or the dialog under it
+  // (scrollIntoView scrolls every ancestor: the form moved, jumped back
+  // when the list closed on blur, and a click on Save landed on whatever
+  // moved under the pointer). Offsets are taken relative to the list's
+  // visible part.
+  const reveal = (act) => {
+    const lr = ul.getBoundingClientRect();
+    const b = band();
+    const top = Math.max(lr.top + ul.clientTop, b.top);
+    const bottom = Math.min(lr.top + ul.clientTop + ul.clientHeight, b.bottom);
+    const ar = act.getBoundingClientRect();
+    if (ar.top < top || bottom - top < ar.height) ul.scrollTop -= top - ar.top;
+    else if (ar.bottom > bottom) ul.scrollTop += ar.bottom - bottom;
+  };
+
   const draw = () => {
     const fl = filtered();
     // A window of 50 rows that keeps the chosen one in it.
@@ -115,17 +177,10 @@ export function picker({ what, choices, onChange = () => {}, create = true, valu
     ul.hidden = !open || rows.length === 0;
     input.setAttribute("aria-expanded", ul.hidden ? "false" : "true");
     const act = choice >= 0 ? ul.querySelector("#" + id + "-o" + choice) : null;
+    if (!ul.hidden) fit();
     if (act) {
       input.setAttribute("aria-activedescendant", act.id);
-      // The list scrolls to the chosen row, never the dialog under it
-      // (scrollIntoView would scroll the form too, and when the list
-      // closes on blur the form jumps back: a click on Save would land on
-      // whatever moved under the pointer). The list is the row's
-      // offsetParent (absolutely positioned).
-      const top = act.offsetTop;
-      const bottom = top + act.offsetHeight;
-      if (top < ul.scrollTop) ul.scrollTop = top;
-      else if (bottom > ul.scrollTop + ul.clientHeight) ul.scrollTop = bottom - ul.clientHeight;
+      if (!ul.hidden) reveal(act);
     } else input.removeAttribute("aria-activedescendant");
     const v = value();
     note.textContent = v ? (creating() ? "creates the " + what + " " + oneLine(v, 120) : lead + " " + oneLine(v, 120)) : missing();
@@ -138,8 +193,30 @@ export function picker({ what, choices, onChange = () => {}, create = true, valu
     choice = filtered().length ? 0 : -1;
     draw();
     changed();
+    startWatch();
   });
-  input.addEventListener("focus", () => { open = true; draw(); });
+  // While the list is open, what is around it may move (a check's result
+  // line appears above the field, a row is added): each frame the list is
+  // fitted again when the input or the visible part moved, and the chosen
+  // row kept in view, so it is never left clipped.
+  let watching = 0;
+  let last = "";
+  const watch = () => {
+    watching = 0;
+    if (!open || ul.hidden || !input.isConnected) return;
+    const ir = input.getBoundingClientRect();
+    const b = band();
+    const now = ir.top + "," + ir.bottom + "," + b.top + "," + b.bottom;
+    if (now !== last) {
+      last = now;
+      fit();
+      const act = choice >= 0 ? ul.querySelector("#" + id + "-o" + choice) : null;
+      if (act) reveal(act);
+    }
+    watching = requestAnimationFrame(watch);
+  };
+  const startWatch = () => { if (!watching) { last = ""; watching = requestAnimationFrame(watch); } };
+  input.addEventListener("focus", () => { open = true; draw(); startWatch(); });
   input.addEventListener("blur", () => { open = false; draw(); });
   input.addEventListener("keydown", (ev) => {
     if (ev.isComposing || ev.keyCode === 229) return; // an IME is composing: its keys are not ours
@@ -157,6 +234,7 @@ export function picker({ what, choices, onChange = () => {}, create = true, valu
     if (n) choice = ev.key === "ArrowDown" ? Math.min(choice + 1, n - 1) : Math.max(choice - 1, 0);
     draw();
     changed();
+    startWatch();
     ev.preventDefault();
   });
   draw();

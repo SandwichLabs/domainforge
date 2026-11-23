@@ -25,6 +25,22 @@
     "object": {
       "status": "paid"
     },
+    "unchecked": [
+      {
+        "rule": "R-001",
+        "missing": [
+          "lines",
+          "total"
+        ]
+      },
+      {
+        "rule": "R-002",
+        "missing": [
+          "lines",
+          "total"
+        ]
+      }
+    ],
     "terminal": false,
     "completed": false
   },
@@ -33,6 +49,12 @@
       "code": "machine.event_blocked",
       "severity": "info",
       "message": "OrderShipped in Paid: an effect of Paid:OrderShipped:Shipped could not be evaluated, so no later transition was tried",
+      "location": "contexts/ordering/objects/order.yaml"
+    },
+    {
+      "code": "machine.rule_unchecked",
+      "severity": "info",
+      "message": "2 rules not checked (R-001, R-002): the object leaves out lines, total; give them in the object's payload",
       "location": "contexts/ordering/objects/order.yaml"
     }
   ],
