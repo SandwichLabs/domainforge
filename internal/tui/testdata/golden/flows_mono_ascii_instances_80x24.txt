@@ -21,4 +21,4 @@
 |  PlaceOrder      3 steps || x flow Refund: the in...   domainforge object ...|
 |> Refund        4 steps x || x flow Refund: interr...   domainforge object ...|
 +--------------------------++==================================================+
-  NORMAL   n add step  e edit  F add failure  d delete  r rename         ? help 
+  NORMAL   n add step  e edit  F add failure  d delete  r rename  x run  ? help 

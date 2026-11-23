@@ -1221,3 +1221,81 @@ func TestFlows_DeleteFlowCountsInstancesAndInterruptions(t *testing.T) {
 	require.NotNil(t, h.m.confirm)
 	assert.Contains(t, strings.Join(h.m.confirm.lines, "\n"), "1 failure path, 3 instances and 3 interruptions")
 }
+
+// x on a flow runs it end to end (flow simulate, one read): the swimlane
+// marks each step, the line under it says how it ended; p gives the run's
+// payloads in one form and runs again; the log keeps one line, the CLI
+// form; nothing is written.
+func TestFlows_RunFlowMarksTheSwimlane(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	before := h.read("contexts/ordering/flows/place-order.yaml")
+	toFlows(h, fFlows, "Ordering.PlaceOrder")
+	h.press("enter")
+	h.press("x")
+	run := h.m.fw.run
+	require.NotNil(t, run.out)
+	assert.Equal(t, "failed", run.out.End, "no lines given: the guard errs, the first failure path")
+	f := h.frame()
+	assert.Contains(t, f, "Run: failed at step 1 (PlaceOrder)")
+	assert.Contains(t, f, "✖ Customer")
+	assert.Regexp(t, `→ +└ The order has no lines`, f, "the failure path taken is marked in the run column")
+	assert.Equal(t, "domainforge flow simulate Ordering.PlaceOrder", h.lastLog())
+
+	h.press("p")
+	require.NotNil(t, h.m.form)
+	require.Len(t, h.m.form.fields, 5, "Order's and the payment's objects, then each step's payload")
+	assert.Equal(t, "object of Order", h.m.form.fields[0].label)
+	ten := `{"amount": {"amount": 10, "currency": "EUR"}}`
+	for i, v := range []string{`{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`, ten, "", ten, ten} {
+		if i > 0 {
+			h.press("tab")
+		}
+		h.press("ctrl+u")
+		h.typ(v)
+	}
+	h.press("enter")
+	run = h.m.fw.run
+	require.NotNil(t, run.out)
+	assert.Equal(t, "done", run.out.End)
+	f = h.frame()
+	assert.Contains(t, f, "Run: done")
+	assert.Contains(t, f, "✓ Customer")
+	assert.Contains(t, f, "✓ Payments")
+	assert.Contains(t, f, "now Ordering.Order Paid · Payments.Payment Captured ◉")
+	require.Len(t, h.m.log, 1, "one log line per flow: a run replaces it")
+	assert.Equal(t, `domainforge flow simulate Ordering.PlaceOrder --object 'Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}' --object 'Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'MarkPaid={"amount": {"amount": 10, "currency": "EUR"}}'`, h.lastLog())
+	assert.Equal(t, before, h.read("contexts/ordering/flows/place-order.yaml"), "running writes nothing")
+
+	// The step-by-step simulator is still x on a state.
+	toFlows(h, fStates, "Placed")
+	h.press("x")
+	require.NotNil(t, h.m.form, "x on a state opens the event picker")
+	assert.Equal(t, "Next event in Placed", h.m.form.title)
+}
+
+// A run is a read: the latest run's result wins. Held, a first run
+// (no payloads) is overtaken by a second (with them); the first's result,
+// delivered after, is dropped.
+func TestFlows_RunFlowLatestWins(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toFlows(h, fFlows, "Ordering.PlaceOrder")
+	h.press("enter")
+	h.hold()
+	h.press("x")
+	require.True(t, h.m.fw.run.busy)
+	assert.Contains(t, h.frame(), "Running Ordering.PlaceOrder")
+	h.m.fw.run.objects["Order"] = `{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`
+	h.press("x")
+	require.Empty(t, h.m.keybuf, "a run never holds the keys")
+	h.release()
+	run := h.m.fw.run
+	require.NotNil(t, run.out)
+	assert.False(t, run.busy)
+	assert.Equal(t, "failed", run.out.End)
+	assert.Equal(t, 2, run.out.At, "the second run's: the order was placed, the payment had no amount")
+	require.Len(t, h.m.log, 1)
+
+	// Another flow shown: its run starts fresh, and the first's marks are
+	// not drawn on it.
+	assert.Nil(t, h.m.flowRunShown(flowEntry{c: h.m.fwFlow().c, f: &model.DocFlow{Name: "Other"}}))
+}

@@ -485,6 +485,12 @@ func TestBrowser_FlowsReadOnly(t *testing.T) {
 	two.submitted()
 	two.fsettled()
 	assert.Equal(t, []string{"blocked"}, two.fw().Sim.Outcomes, "the simulator runs read-only (blocked: the guard reads lines, which no object payload sets)")
+	// Run flow is a read too.
+	two.fkeys("3", kb.Enter)
+	two.keys("x")
+	two.fsettled()
+	require.NotNil(t, two.fw().Run)
+	assert.Equal(t, "failed", two.fw().Run.End, "x on a flow runs read-only")
 	assert.Equal(t, files, two.files())
 }
 
@@ -710,4 +716,71 @@ func TestBrowser_FlowsDiagramOptionsOverBoxes(t *testing.T) {
 		return out;
 	})()`)
 	assert.Empty(t, bad)
+}
+
+// Run flow (issue #47): x on a flow runs it end to end (one read), the
+// Swimlane marks each step and says how it ended; p gives the payloads
+// and runs again; the run's command line run natively ends the same way.
+// While a run is in flight its keys are ignored (no queue), and only the
+// latest reply installs.
+func TestBrowser_FlowsRunFlow(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("runflow")
+	one.flows()
+	one.fkeys("3", kb.Enter)
+	require.Equal(t, "Swimlane", one.fw().Tab)
+	one.keys("x")
+	one.fsettled()
+	run := one.fw().Run
+	require.NotNil(t, run)
+	assert.Equal(t, "failed", run.End, "no lines given: the first step's guard errs")
+	assert.Equal(t, 1, run.At)
+	assert.Equal(t, []string{"✖", " ", " "}, run.Marks)
+	assert.Contains(t, eval[string](one, `document.getElementById("fw-run-end").textContent`), "Run: failed at step 1 (PlaceOrder)")
+	assert.Contains(t, eval[string](one, `document.querySelector("#fw-lane .lane-failure").getAttribute("aria-label")`), "run: taken")
+
+	one.keys("p")
+	one.dialog("Run Ordering.PlaceOrder: payloads")
+	ten := `{"amount": {"amount": 10, "currency": "EUR"}}`
+	one.setText("o0", simObject)
+	one.setText("o1", ten)
+	one.setText("p1", ten)
+	one.setText("p2", ten)
+	one.submitted()
+	one.fsettled()
+	run = one.fw().Run
+	require.NotNil(t, run)
+	assert.Equal(t, "done", run.End)
+	assert.Equal(t, []string{"✓", "✓", "✓"}, run.Marks)
+	assert.Equal(t, []string{"Ordering.Order Paid", "Payments.Payment Captured"}, run.Final)
+	assert.Equal(t, []string{"flow", "simulate", "Ordering.PlaceOrder", "--object", "Order=" + simObject, "--object", "Payments.Payment=" + ten,
+		"--payload", "CapturePayment=" + ten, "--payload", "MarkPaid=" + ten}, run.Argv)
+	nat, code := native(t, s.bin, s.env, nativeCheckout(t, s, "runflow"), append(append([]string{}, run.Argv...), "--expect", "done", "--json")...)
+	require.Equal(t, 0, code, nat)
+	assert.Contains(t, eval[string](one, `document.getElementById("output").textContent`), "domainforge flow simulate Ordering.PlaceOrder")
+
+	// Held: a second x while the run is in flight is ignored, nothing
+	// opens; released, the run's reply installs.
+	one.hold()
+	one.press("x")
+	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
+	ignored := one.fw().Ignored
+	one.press("x", "p")
+	assert.False(t, one.dialogOpen(), "p waits while the run is in flight: ignored")
+	assert.Equal(t, "The flow is running… (the key was ignored)", one.fw().Toast)
+	one.release()
+	one.fsettled()
+	run = one.fw().Run
+	assert.False(t, run.Busy)
+	assert.Equal(t, "done", run.End)
+	assert.GreaterOrEqual(t, one.fw().Ignored, ignored)
+
+	// The step-by-step simulator is still x on a state.
+	one.fkeys("2")
+	one.fTo("s:Placed", false)
+	one.keys("x")
+	one.dialog("Next event in Placed")
+	one.escForm()
 }

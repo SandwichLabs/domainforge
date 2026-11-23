@@ -144,6 +144,14 @@ evaluated blocks the step and says which. Nothing is written; the Log keeps one 
 the machine, state or transition in Domain's Lifecycle tab, and `esc` comes
 back.
 
+On a flow (the Swimlane, or `[3]` on a flow), `x` runs it end to end
+(`flow simulate`): each step is marked ✓ fired, · completed, ✖ failed
+(→ on the failure path it took), ⊘ stuck or ⌁ where an interruption took
+its place, and the lines under the steps say how the run ended and where
+each instance is. `p` gives the run's payloads in one form (each
+instance's starting object, each step's event payload, as JSON or YAML)
+and runs again. Nothing is written; the Log keeps one entry per flow.
+
 ## Rules
 
 The Rules workspace (`g r`) lists every rule the way the TUI does: [1] each
@@ -239,7 +247,7 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 | `n`, `e`, `r`, `d`, `m`, `L`, `/` | add, edit, rename, delete, move, link, filter (Domain) |
 | `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
 | `f`, `s` | an object's lifecycle in Flows; its schema.org type in Schema (Domain) |
-| `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate, failure path, open in Domain; `enter` in the Swimlane edits the step |
+| `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate (on a flow: run it end to end; `p` its payloads), failure path, open in Domain; `enter` in the Swimlane edits the step |
 | `c` | Domain's Lifecycle tab: a transition's guard |
 | `e` | a transition's effects (Domain's Lifecycle tab and Flows, the Swimlane too); on anything else "Select a transition" |
 | `n`, `e`, `c`, `d`, `t`/`T`, `S`/`a`, `L` | Rules: new rule, edit, new case, delete, test one/all, scaffold/accept, link |

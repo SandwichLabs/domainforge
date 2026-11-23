@@ -1,0 +1,20 @@
+ DomainForge · Checkout · main ●                             ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate              
+╭────────────────────────────────────────────────────────────────────╮
+│ PlaceOrder  flow of Ordering · 3 steps · REQ-001 REQ-002           │
+│ A customer checks out and pays for the order.                      │
+│────────────────────────────────────────────────────────────────────│
+│       Actor     Command         Aggregate       Event           P… │
+│ ▸   ✖ Customer  PlaceOrder      Order           ↯ OrderPlaced   W… │
+│   →             └ The order has no lines  → Keep the order in Dra… │
+│       Payments  CapturePayment  Payments.Payme… ↯ PaymentRecei… W… │
+│                 └ The amount received is not the payment's amount… │
+│       Ordering  MarkPaid        Order           ↯ PaymentRecei… W… │
+│                 └ The amount does not match the order total  rais… │
+│    + add a step (n)                                                │
+│                                                                    │
+│ Run: failed at step 1 (PlaceOrder): lifecycle blocked in Draft: t… │
+│ now Ordering.Order Draft · Payments.Payment Pending                │
+│ n add step · e edit · F add failure · r rename · d delete · x run… │
+╰────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add step  e edit  F add failure  d delete         ? help 

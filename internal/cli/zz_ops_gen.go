@@ -1302,22 +1302,29 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	{ // machine.simulate
 		var in core.MachineSimulateIn
 		cmd := &cobra.Command{
-			Use:         "simulate <machine>",
-			Short:       "Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail",
-			Args:        usageArgs(cobra.ExactArgs(1)),
+			Use:         "simulate [machine]",
+			Short:       "Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail; with a flow and no machine, run the flow's steps end to end (flow simulate)",
+			Args:        usageArgs(cobra.RangeArgs(0, 1)),
 			Annotations: map[string]string{"operation": "machine.simulate", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				in.Machine = args[0]
+				if len(args) > 0 {
+					in.Machine = args[0]
+				}
 				return runOp(cmd, a, core.MachineSimulate(), in)
 			},
 		}
 		cmd.Flags().StringVar(&in.From, "from", "", "the state to start in (default: the initial state)")
 		cmd.Flags().StringArrayVar(&in.Event, "event", nil, "an event to apply, in order (repeat the flag): its name, or Name=PAYLOAD with the event's payload as JSON or YAML, e.g. PaymentReceived={\"amount\": {\"amount\": 25, \"currency\": \"EUR\"}}")
 		cmd.Flags().StringVar(&in.Object, "object", "", "the object's payload as JSON or YAML (its fields; the status field is set as the machine moves)")
-		cmd.Flags().StringVar(&in.Flow, "flow", "", "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption; the events are the ones given, never the flow's steps")
+		cmd.Flags().StringVar(&in.Flow, "flow", "", "with a machine: simulate in this flow, starting where it starts the machine (an instance's start state), the events the ones given; with no machine: run the flow's steps end to end (flow simulate), the result in run")
 		cmd.Flags().StringVar(&in.Instance, "instance", "", "the flow's instance whose start state to begin in (default: the implicit instance, which starts in the initial state)")
-		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted")
+		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "the flow's interruption to deliver (its when text, or its number): after the events (with a machine) or in place of the step interrupt_at names (a flow run); its event is delivered as compensation and the run ends interrupted")
 		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
+		cmd.Flags().StringArrayVar(&in.InstanceObject, "instance-object", nil, "with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance")
+		cmd.Flags().StringArrayVar(&in.Payload, "payload", nil, "with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number")
+		cmd.Flags().StringArrayVar(&in.Failure, "failure", nil, "with flow and no machine: the failure path a blocked step takes (repeat the flag), STEP=WHEN (its when or number; default the first)")
+		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt")
+		cmd.Flags().StringVar(&in.Expect, "expect", "", "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)")
 		group(root, "machine").AddCommand(cmd)
 	}
 	{ // flow.add
@@ -1364,6 +1371,27 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.FlowShow(), in)
 			},
 		}
+		group(root, "flow").AddCommand(cmd)
+	}
+	{ // flow.simulate
+		var in core.FlowSimulateIn
+		cmd := &cobra.Command{
+			Use:         "simulate <flow>",
+			Short:       "Run a flow's steps end to end with sample payloads: each step's transitions, failure paths, the end and the final objects",
+			Args:        usageArgs(cobra.ExactArgs(1)),
+			Annotations: map[string]string{"operation": "flow.simulate", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				return runOp(cmd, a, core.FlowSimulate(), in)
+			},
+		}
+		cmd.Flags().StringArrayVar(&in.Object, "object", nil, "an instance's starting object (repeat the flag): INSTANCE=PAYLOAD, the payload as JSON or YAML over the instance's with: values (key by key at the top level); INSTANCE is a declared instance's name, or an object a step names as aggregate (Order, Payments.Payment) for its implicit instance")
+		cmd.Flags().StringArrayVar(&in.Payload, "payload", nil, "a step's event payload (repeat the flag): STEP=PAYLOAD, STEP its command or number (1 the first), the payload as JSON or YAML")
+		cmd.Flags().StringArrayVar(&in.Failure, "failure", nil, "the failure path a step takes when it is blocked (repeat the flag): STEP=WHEN, WHEN the failure's when text or number (default: the step's first)")
+		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted")
+		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt")
+		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
+		cmd.Flags().StringVar(&in.Expect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)")
 		group(root, "flow").AddCommand(cmd)
 	}
 	{ // flow.step.add

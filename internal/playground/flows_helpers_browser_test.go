@@ -31,9 +31,23 @@ type flowsState struct {
 	Ignored int            `json:"ignored"`
 	Recent  []string       `json:"recent"`
 	Sim     *simState      `json:"sim"`
+	Run     *runState      `json:"run"`
 	Layout  bool           `json:"layout"`
 	Settled bool           `json:"settled"`
 	Extra   map[string]any `json:"-"`
+}
+
+// runState is the Swimlane's run of the whole flow (flows-run.js).
+type runState struct {
+	Ref      string   `json:"ref"`
+	Busy     bool     `json:"busy"`
+	End      string   `json:"end"`
+	At       int      `json:"at"`
+	Outcomes []string `json:"outcomes"`
+	Final    []string `json:"final"`
+	Marks    []string `json:"marks"`
+	Err      []string `json:"err"`
+	Argv     []string `json:"argv"`
 }
 
 type simState struct {

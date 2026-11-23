@@ -711,9 +711,10 @@ interruptions:
 instances: each declared instance, and one implicit instance of each
 object its steps name as `aggregate` (every step that names `Order` names
 the same order). The rules below are what generated specifications (the
-`tla` target, [generation.md](generation.md#tla)), `machine simulate
---flow` and validate's `flow.failure_unreachable` read; validate checks
-nothing else of a flow against machines.
+`tla` target, [generation.md](generation.md#tla)), `flow simulate` (one
+run of them with concrete payloads, [below](#analysis-and-simulation)),
+`machine simulate --flow` and validate's `flow.failure_unreachable` read;
+validate checks nothing else of a flow against machines.
 
 - **Steps run in declared order, one at a time.** Each instance starts
   in its `start` state, or, without one (and always for an implicit
@@ -980,8 +981,91 @@ ends interrupted (`interrupted: true`). An interruption without an event
 changes no state. Without `--flow` the output is as before. The flow
 gives only the instance's start and the interruption: the events are the
 `--event`s given, never the flow's steps (a run that does not follow the
-steps is not refused; replaying a flow's steps is TLA+'s job, or yours,
-one `--event` per step).
+steps is not refused). `flow simulate` follows them.
+
+**Running a flow** (`flow simulate FLOW`; over MCP, `machine_simulate`
+with `flow` and no `machine`, its output in `run`): one run of the flow by
+[What a flow means](#flows), with concrete payloads, through the
+simulator `machine simulate` uses (so an event does the same in both:
+the instance's machines take it together, the first transition whose
+guard passes fires, a guard or effect that errs stops the event, effects
+apply at once from the values before, rules are reported as they
+change). Read-only.
+
+- **Instances.** The run drives the flow's declared instances, in order,
+  then one implicit instance per object its steps name as `aggregate`,
+  named by the object's qualified name (`Ordering.Order`, which no
+  declared instance can be called). Each starts where the flow starts it
+  (its `start`, else its machines' initial states; a machine with no
+  initial state never moves) with its `with:` values. `--object
+  INSTANCE=PAYLOAD` (repeatable; JSON or YAML) gives an instance's
+  starting object, over its `with:` values key by key at the top level
+  (as `machine simulate --instance`); `INSTANCE` is a declared instance's
+  name, else an object a step names as `aggregate` (as the step spells
+  it, or `Context.Name`) for its implicit instance. A key that names no
+  instance of the run is `model.not_found` (exit 3, listing them). Fields
+  left out are absent: a guard that reads one errs, which blocks.
+- **Steps run in order.** `--payload STEP=PAYLOAD` (repeatable; `STEP` the
+  step's command, or its number, 1 the first) is the step's event payload
+  (empty when not given). A step's event goes to its instance's machines,
+  spelt as the instance's object reads it (`PaymentReceived` in Ordering
+  is `Ordering.PaymentReceived` to `Payments.Payment`): the step is
+  `fired` when they take it, `completed` when it drives nothing (no
+  instance, an aggregate with no machine or that does not resolve, no
+  event, an event that does not resolve) and `blocked` otherwise
+  (no machine of the instance has a transition on the event, a guard
+  failed or erred, one machine cannot take it while another could).
+- **A blocked step** takes a failure path and the flow ends `failed`:
+  its first, or the one `--failure STEP=WHEN` names (its `when`, exact
+  first then trimmed, else its number). Its event, if any, goes to the
+  step's instance as compensation, with an empty payload: each machine
+  that can take it moves on its own, one that cannot stays. A blocked
+  step with no failure path ends the flow `stuck`.
+- **An interruption** (`--interrupt WHEN`, matched as `machine simulate`
+  matches it, with `--interrupt-at STEP`, the step whose place it takes:
+  its command or number, 1 before the first step; and `--interrupt-payload`
+  for its event) happens instead of that step: its event, if any, goes to
+  every instance as compensation (each machine on its own), and the flow
+  ends `interrupted`. A run that ends before that step (failed or stuck)
+  never reaches it, and its `note` says so. A flow ends `done` after its
+  last step, so no interruption follows it.
+- **Output**: `instances` (each with its machines' start states and the
+  rules that fail on its starting object), `steps` (each with its
+  `outcome`, the `machines` that have a transition on its event with
+  their candidates and guards, its `changes` and `rules`, a `note`, and
+  for a blocked step the `failure` path taken with what its event did),
+  the `interruption`, `end` (`done`, `failed`, `stuck` or
+  `interrupted`), `at` and `at_step` (the step it ended at), and `final`:
+  each instance's machines' states, object and unchecked rules. Info
+  problems: `flow.step_blocked` per blocked step, `machine.rule_failed`
+  once per instance and rule, `machine.rule_unchecked` per instance.
+- **A run reports; `--expect` makes it a check.** It exits 0 whatever
+  its end, as `machine simulate` does. `--expect END` (`done`, `failed`,
+  `stuck` or `interrupted`), or `END@STEP` (`failed@2`,
+  `stuck@MarkPaid`) for the step it ends at, fails with
+  `flow.unexpected_end` (exit 1) when the run ends otherwise (docs/contract.md,
+  Checks): a scenario test for CI, one line per path.
+- **Limits** are `machine simulate`'s: each payload and object 64 KiB,
+  1024 items, 32 levels (`model.too_large`, exit 2); at most 1000 of each
+  repeatable input; a flow of more than 1000 steps or 1000 declared
+  instances is not run (`model.too_large`); ten seconds and 64 KiB of listed changes for the
+  whole run, across its instances. A payload or object given twice for
+  one step or instance, a payload for a step with no event, or a value
+  that does not convert to its field's type is `model.bad_value` (exit
+  2).
+
+The checkout example, one run per end (`examples/checkout`; the
+`scripts/checkout.sh` gate runs them):
+
+```sh
+O='Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}'
+P='Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}'
+TEN='{"amount": {"amount": 10, "currency": "EUR"}}'
+domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$TEN" --payload "MarkPaid=$TEN" --expect done
+domainforge flow simulate PlaceOrder --object 'Order={"lines": []}' --expect failed@PlaceOrder
+domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload 'CapturePayment={"amount": {"amount": 9, "currency": "EUR"}}' --expect failed@CapturePayment
+domainforge flow simulate PlaceOrder --object "$O" --object "$P" --payload "CapturePayment=$TEN" --payload 'MarkPaid={"amount": {"amount": 9, "currency": "EUR"}}' --expect failed@MarkPaid
+```
 
 ## glossary.yaml
 
@@ -1255,7 +1339,8 @@ contexts:
 | `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type or a field to a property; unmap |
 | `schema suggest <object>` | `schema_suggest` | Rank mappings for an object and its fields |
 | `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases; exit 1 on a failing case |
-| `machine simulate <machine>` | `machine_simulate` | Step a lifecycle through events with sample payloads |
+| `machine simulate [machine]` | `machine_simulate` | Step a lifecycle through events with sample payloads; with `--flow` and no machine, run the flow (as `flow simulate`) |
+| `flow simulate <flow>` | `machine_simulate` with `flow` and no `machine` | Run a flow's steps end to end ([Running a flow](#analysis-and-simulation)); `--expect END[@STEP]`: exit 1 on another end |
 | `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, analyse; see [Edit commands](#edit-commands) |
 | `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |
 | `gen diff`, `gen trace` | `generate`, `trace` | Generate OpenAPI and JSON Schema (a dry run by default over MCP), and trace output to the model; `gen openapi\|jsonschema\|all\|targets` are CLI only ([Generation](#generation)) |

@@ -290,3 +290,17 @@ requirements:
       - tlaplus/Examples models that fit the subset are added as extra differential cases and match TLC.
       - 'Hostile and bomb input fails fast with a problem code: parser fuzzing, and a state, memory and time cap on each run.'
       - Wall-clock time on docs/specs/ is no worse than TLC's.
+  - id: REQ-043
+    title: 'flow simulate (issue #47)'
+    status: done
+    body: 'Item 5b of issue #47: domainforge flow simulate FLOW runs a flow end to end by What a flow means, with concrete payloads, through the simulator machine simulate uses (one per instance; no second copy of the semantics): steps in order, each step''s event to its instance''s machines together, a blocked step''s failure path (its event delivered to that instance as compensation) or stuck, an interruption in place of a chosen step delivered to every instance. Instances start from their start and with: values under --object INSTANCE=PAYLOAD; --payload STEP=PAYLOAD per step; --failure STEP=WHEN picks a failure path. Output per step: each machine''s transition with its guards, changes, rules; the failure path; the end (done, failed, stuck, interrupted) and the step it ended at; final objects. It reports at exit 0; --expect END[@STEP] makes it a check (exit 1, flow.unexpected_end). Over MCP it is machine_simulate with a flow and no machine (output in run), so the tool list stays at 22. The TUI''s and the playground''s Flows simulator gain a Run flow mode on the swimlane.'
+    acceptance:
+      - flow simulate runs the checkout example's PlaceOrder to done with matching payloads, and to failed at each of its three steps by the documented failure paths (core table test, scripts/checkout.sh with --expect, CLI goldens).
+      - A blocked step without a failure path ends stuck; --failure picks another failure path; an interruption at each step delivers its event to every instance; a run that ends first never reaches it.
+      - 'Effects carry across steps (a later guard reads an earlier effect), declared instances start from start and with: under --object, and two machines of one instance move together or not at all.'
+      - --expect END[@STEP] passes on the end the run had and fails with flow.unexpected_end (exit 1, ok false, the report still printed in text mode) on another.
+      - Payload, object and argument caps are machine simulate's (model.too_large, exit 2); unknown steps, instances, failures and interruptions are exit 3.
+      - MCP machine_simulate with a flow and no machine is the same run as the CLI (parity cases); the tool count stays 22.
+      - 'The ends agree with the tla target: the checker''s Reachable_done and Reachable_failed traces for PlaceOrder take the steps flow simulate takes.'
+      - The TUI's and the playground's Flows workspace run the whole flow in one read (latest wins), mark each step on the swimlane fired, completed, failed or stuck, and log the CLI form; the step-by-step simulator stays.
+      - spec/'s RenameProject runs to done, to interrupted at the commit, and to failed at TakeLocks and AdoptCopy (core test).

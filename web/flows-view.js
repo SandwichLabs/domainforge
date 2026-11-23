@@ -391,18 +391,20 @@ export function viewsOf(host) {
       if (r.kind === "step") {
         const s = r.s;
         const others = host.problemsOf(s.meta).filter((p) => !p.field || !STEP_INLINE.test(p.field));
-        put(li, others.length ? h("span", { class: others.some((p) => p.severity === "error") ? "err-t" : "warn-t", "aria-label": others[0].severity }, others.some((p) => p.severity === "error") ? "✖" : "⚠") : null,
+        const rm = host.run.stepMark(fe, s);
+        put(li, rm ? rm.node : null, others.length ? h("span", { class: others.some((p) => p.severity === "error") ? "err-t" : "warn-t", "aria-label": others[0].severity }, others.some((p) => p.severity === "error") ? "✖" : "⚠") : null,
           marked(s.actor || "", {}, ""), cell(s.command, "strong"), targetCell(fe, s),
           marked(s.event ? "↯ " + s.event : "", refMark(s.meta, "event"), "ev"), cell(s.policy || "", "dim grow", 120));
-        li.setAttribute("aria-label", "step " + oneLine(s.command) + (s.actor ? ", by " + oneLine(s.actor) : "") + targetLabel(fe, s) + (s.event ? ", raises " + oneLine(s.event) : "") + ((s.failures || []).length ? ", " + plural(s.failures.length, "failure path") : ""));
+        li.setAttribute("aria-label", "step " + oneLine(s.command) + (s.actor ? ", by " + oneLine(s.actor) : "") + targetLabel(fe, s) + (s.event ? ", raises " + oneLine(s.event) : "") + ((s.failures || []).length ? ", " + plural(s.failures.length, "failure path") : "") + (rm ? ", " + rm.label : ""));
       } else if (r.kind === "failure") {
         const fl = r.fl;
         const never = unreachable(r.s);
-        put(li, h("span", { class: "lane-indent err-t", "aria-hidden": "true" }, "└"),
+        const fm = host.run.failureMark(fe, r.s, r.i);
+        put(li, fm ? fm.node : null, h("span", { class: "lane-indent err-t", "aria-hidden": "true" }, "└"),
           never ? h("span", { class: "warn-t unreachable", title: "never taken: nothing can block the step (no guard says when)", "aria-hidden": "true" }, "⚠") : null, cell(fl.when, "grow"),
           fl.event ? [h("span", { class: "dim" }, "raises"), marked("↯ " + fl.event, refMark(r.s.meta, "failures/" + r.i + "/event"), "ev")] : null,
           fl.compensation ? [h("span", { class: "dim" }, "→"), cell(fl.compensation, "", 120)] : null);
-        li.setAttribute("aria-label", "failure of " + oneLine(r.s.command) + ": " + oneLine(fl.when) + (fl.event ? ", raises " + oneLine(fl.event) : "") + (fl.compensation ? ", compensated by " + oneLine(fl.compensation) : "") + (never ? ", never taken (warning)" : ""));
+        li.setAttribute("aria-label", "failure of " + oneLine(r.s.command) + ": " + oneLine(fl.when) + (fl.event ? ", raises " + oneLine(fl.event) : "") + (fl.compensation ? ", compensated by " + oneLine(fl.compensation) : "") + (never ? ", never taken (warning)" : "") + (fm && fm.label ? ", " + fm.label : ""));
       } else put(li, h("span", { class: "dim grow" }, "+ add a step (n)"));
       li.onclick = () => host.selectStep(i);
       ul.append(li);
@@ -413,7 +415,8 @@ export function viewsOf(host) {
     if (end < rows.length) out.push(h("p", { class: "dim small" }, "↓ " + (rows.length - end) + " rows more"));
     const ints = interruptionsBlock(fe);
     if (ints) out.push(...ints);
-    out.push(h("p", { class: "muted small" }, W.focus === "main" ? "n add step · e edit · F add failure · r rename · d delete" : "enter shows the steps: n adds one, e edits, F adds a failure, d deletes"));
+    out.push(...host.run.lines(fe));
+    out.push(h("p", { class: "muted small" }, W.focus === "main" ? "n add step · e edit · F add failure · r rename · d delete · x run · p payloads" : "enter shows the steps: n adds one, e edits, F adds a failure, d deletes · x runs the flow, p its payloads"));
     return out;
   }
 

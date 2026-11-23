@@ -142,6 +142,9 @@ type SimOutput struct {
 	// interruption (machine simulate --flow --interrupt).
 	Interruption *SimInterruption `json:"interruption,omitempty" jsonschema:"the flow's interruption delivered after the events, when one was asked for"`
 	Interrupted  bool             `json:"interrupted,omitempty" jsonschema:"the run ended interrupted"`
+	// Run is a flow run's result (machine simulate with a flow and no
+	// machine: flow simulate); the fields above are then empty.
+	Run *FlowRunOutput `json:"run,omitempty" jsonschema:"with a flow and no machine: the flow run, step by step (flow simulate's output); the fields above are then empty"`
 }
 
 // Simulate steps m through the events: from the start state, each event
@@ -162,9 +165,7 @@ func Simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object,
 	}
 	ctx, cancel := context.WithTimeout(ctx, SimTimeout)
 	defer cancel()
-	sim := &simulator{ctx: ctx, r: Resolve(p), sc: sc, c: c, o: o, m: m, guards: map[*Transition]*Check{}, issues: map[*Transition]string{},
-		effects: map[*Transition][]*Effect{}, effectIssues: map[*Transition]string{}, rules: map[*Rule]*Check{},
-		states: map[*Machine]string{}, ruleWas: map[*Rule]string{}, unchecked: map[*Rule][]string{}}
+	sim := newSimulator(ctx, Resolve(p), sc, c, o, m, &simBudget{})
 	if err := sim.starts(m, in); err != nil {
 		return out, err
 	}
@@ -178,8 +179,8 @@ func Simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object,
 	defer func() {
 		sim.setStatus(obj)
 		out.Object = PayloadValue(obj)
-		out.Unchecked, out.ChangesCut = sim.uncheckedRules(), sim.cut
-		if sim.cut {
+		out.Unchecked, out.ChangesCut = sim.uncheckedRules(), sim.budget.cut
+		if sim.budget.cut {
 			out.Note = fmt.Sprintf("the changes passed %d KiB; later ones are not listed", MaxSimChanges>>10)
 		}
 	}()
@@ -202,7 +203,7 @@ func Simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object,
 			if err := CheckPayload(it.Event.Payload, "the payload of the interruption's event"); err != nil {
 				return out, &LimitError{err.Error()}
 			}
-			step := sim.compensate(it.Event, obj)
+			step := sim.compensateStep(it.Event, obj)
 			out.Interruption.Step = &step
 		}
 	}
@@ -226,7 +227,7 @@ type simulator struct {
 	sc     *Scope
 	c      *Context
 	o      *Object
-	m      *Machine // the machine simulated
+	m      *Machine // the machine simulated; nil in a flow run (every machine alike)
 	guards map[*Transition]*Check
 	issues map[*Transition]string
 	// effects are each transition's compiled effects (or why they do not
@@ -240,15 +241,27 @@ type simulator struct {
 	// the rules that read a field the object left out, with those fields.
 	ruleWas   map[*Rule]string
 	unchecked map[*Rule][]string
-	// shown is the bytes of changes listed so far; cut is set once they
-	// pass MaxSimChanges.
-	shown int
-	cut   bool
+	// budget is the run's changes listed so far (shared by a flow run's
+	// instances).
+	budget *simBudget
 	// events are the bound payloads of the event being delivered, by
 	// type: its candidates share them. They are the current delivery's
 	// only (step resets them): the same event given twice carries its
 	// own payload each time.
 	events map[string]map[string]any
+}
+
+// simBudget is the bytes of changes a run listed so far; cut is set once
+// they pass MaxSimChanges.
+type simBudget struct {
+	shown int
+	cut   bool
+}
+
+func newSimulator(ctx context.Context, r *Resolution, sc *Scope, c *Context, o *Object, m *Machine, budget *simBudget) *simulator {
+	return &simulator{ctx: ctx, r: r, sc: sc, c: c, o: o, m: m, guards: map[*Transition]*Check{}, issues: map[*Transition]string{},
+		effects: map[*Transition][]*Effect{}, effectIssues: map[*Transition]string{}, rules: map[*Rule]*Check{},
+		states: map[*Machine]string{}, ruleWas: map[*Rule]string{}, unchecked: map[*Rule][]string{}, budget: budget}
 }
 
 // starts sets every machine's start state: m's from in.From (default its
@@ -262,7 +275,7 @@ func (s *simulator) starts(m *Machine, in SimInput) error {
 		if st == "" {
 			init := InitialState(mm)
 			if init == nil {
-				if mm != m {
+				if mm != m || m == nil {
 					continue // validate reports it; this machine then never moves
 				}
 				return fmt.Errorf("%s has no initial state; give the state to start from", s.c.Name+"."+MachineRef(s.o, mm))
@@ -453,6 +466,7 @@ func (s *simulator) candidate(t *Transition, obj map[string]any, ev SimEvent, fi
 
 // delivery is one machine's part of an event.
 type delivery struct {
+	mach   *Machine
 	step   SimStep
 	set    map[string]any // the values its fired transition's effects set
 	listen bool           // the machine has a transition on the event (from any state)
@@ -467,7 +481,7 @@ func (s *simulator) takes(t *Transition, ev SimEvent, target *Object) bool {
 // the event: nothing is applied.
 func (s *simulator) deliver(mm *Machine, ev SimEvent, obj map[string]any) delivery {
 	state := s.states[mm]
-	d := delivery{step: SimStep{Event: ev.Name, From: state, To: state, Candidates: []SimCandidate{}}}
+	d := delivery{mach: mm, step: SimStep{Event: ev.Name, From: state, To: state, Candidates: []SimCandidate{}}}
 	step := &d.step
 	target := s.r.Object(s.o, ev.Name)
 	d.listen = slices.ContainsFunc(mm.Transitions, func(t *Transition) bool { return s.takes(t, ev, target) })
@@ -525,14 +539,21 @@ func (s *simulator) deliver(mm *Machine, ev SimEvent, obj map[string]any) delive
 	return d
 }
 
-// step delivers ev to every machine of the object: each with a
+// taking is what one event did to an object's machines.
+type taking struct {
+	all     []delivery // each machine's part: the simulated one first, then the others with a transition on the event
+	taken   bool       // the event was taken: a machine fired and none with a transition on it refused
+	changes []SimChange
+	rules   []SimRuleResult
+	why     string // why the fired transitions could not be applied, when they could not
+}
+
+// event delivers ev to every machine of the object: each with a
 // transition on it must take it, else none moves; then every fired
 // transition's effects apply at once, from the values before the event.
-func (s *simulator) step(ev SimEvent, obj map[string]any) SimStep {
+func (s *simulator) event(ev SimEvent, obj map[string]any) taking {
 	s.events = nil // a new delivery: its payload is bound afresh
-	main, others := s.deliverAll(ev, obj)
-	all := append([]delivery{main}, others...)
-	step := main.step
+	all := s.deliverAll(ev, obj)
 	refuser := -1 // the first machine with a transition on the event that does not take it
 	anyFired := false
 	for i, d := range all {
@@ -544,42 +565,48 @@ func (s *simulator) step(ev SimEvent, obj map[string]any) SimStep {
 	if refuser >= 0 && anyFired {
 		// The machines of one object take an event together: none moves.
 		why := fmt.Sprintf("%s does not take %s in %s (%s): the machines of %s take an event together, so none moves",
-			MachineRef(s.o, s.machineAt(refuser, all)), ev.Name, all[refuser].step.From, all[refuser].step.Note, s.o.Name)
+			MachineRef(s.o, all[refuser].mach), ev.Name, all[refuser].step.From, all[refuser].step.Note, s.o.Name)
 		for i := range all {
 			if all[i].step.Outcome == SimFired {
 				all[i].step.Outcome, all[i].step.To, all[i].step.Fired, all[i].step.Note = SimBlocked, all[i].step.From, "", why
 			}
 		}
-		step = all[0].step
-	}
-	for _, d := range all[1:] {
-		step.Others = append(step.Others, s.other(d))
 	}
 	if refuser >= 0 || !anyFired {
-		return step
+		return taking{all: all}
 	}
-	if why := s.apply(&step, all, obj); why != "" {
-		step.Outcome, step.To, step.Fired, step.Note = SimBlocked, step.From, "", why
-		for i := range step.Others {
-			step.Others[i].Outcome, step.Others[i].To, step.Others[i].Fired, step.Others[i].Note = SimBlocked, step.Others[i].From, "", why
+	t := taking{all: all}
+	t.changes, t.rules, t.why = s.apply(all, obj, ev.Name)
+	if t.why != "" {
+		for i := range all {
+			all[i].step.Outcome, all[i].step.To, all[i].step.Fired, all[i].step.Note = SimBlocked, all[i].step.From, "", t.why
 		}
+		return t
 	}
+	t.taken = true
+	return t
+}
+
+// step is one event of machine simulate: the simulated machine's part,
+// with the others' as Others.
+func (s *simulator) step(ev SimEvent, obj map[string]any) SimStep {
+	t := s.event(ev, obj)
+	step := t.all[0].step
+	for _, d := range t.all[1:] {
+		step.Others = append(step.Others, s.other(d))
+	}
+	step.Changes, step.Rules = t.changes, t.rules
 	return step
 }
 
-// machineAt is the machine of all[i]: the simulated one first.
-func (s *simulator) machineAt(i int, all []delivery) *Machine {
-	if i == 0 {
-		return s.m
-	}
-	return s.machineOf(all[i])
-}
-
 // deliverAll works out what each machine does with ev: the simulated
-// machine's, then the others that have a transition on it.
-func (s *simulator) deliverAll(ev SimEvent, obj map[string]any) (delivery, []delivery) {
-	main := s.deliver(s.m, ev, obj)
-	var others []delivery
+// machine's first (when there is one), then the others that have a
+// transition on it.
+func (s *simulator) deliverAll(ev SimEvent, obj map[string]any) []delivery {
+	var all []delivery
+	if s.m != nil {
+		all = append(all, s.deliver(s.m, ev, obj))
+	}
 	for _, mm := range s.o.Machines {
 		if mm == s.m {
 			continue
@@ -588,47 +615,31 @@ func (s *simulator) deliverAll(ev SimEvent, obj map[string]any) (delivery, []del
 			continue
 		}
 		if d := s.deliver(mm, ev, obj); d.listen {
-			d.step.Event = MachineRef(s.o, mm) // which machine, until other() turns it into a SimOther
-			others = append(others, d)
+			all = append(all, d)
 		}
 	}
-	return main, others
-}
-
-// machineOf is the machine an other delivery is for.
-func (s *simulator) machineOf(d delivery) *Machine {
-	for _, mm := range s.o.Machines {
-		if MachineRef(s.o, mm) == d.step.Event {
-			return mm
-		}
-	}
-	return s.m
+	return all
 }
 
 func (s *simulator) other(d delivery) SimOther {
-	mm := s.machineOf(d)
-	return SimOther{Machine: s.c.Name + "." + MachineRef(s.o, mm), From: d.step.From, To: d.step.To, Outcome: d.step.Outcome, Fired: d.step.Fired, Note: d.step.Note}
+	return SimOther{Machine: s.c.Name + "." + MachineRef(s.o, d.mach), From: d.step.From, To: d.step.To, Outcome: d.step.Outcome, Fired: d.step.Fired, Note: d.step.Note}
 }
 
 // apply moves the machines that fired and sets their effects' values at
 // once, then lists the changes and the rules whose result changed. It
 // returns why the event cannot be taken (the object would pass the payload
 // limits), else "".
-func (s *simulator) apply(step *SimStep, ds []delivery, obj map[string]any) string {
+func (s *simulator) apply(ds []delivery, obj map[string]any, event string) ([]SimChange, []SimRuleResult, string) {
 	next := make(map[string]any, len(obj))
 	for k, v := range obj {
 		next[k] = v
 	}
 	moved := map[*Machine]string{}
-	for i, d := range ds {
-		mm := s.m
-		if i > 0 {
-			mm = s.machineOf(d)
-		}
+	for _, d := range ds {
 		if d.step.Outcome != SimFired {
 			continue
 		}
-		moved[mm] = d.step.To
+		moved[d.mach] = d.step.To
 		for k, v := range d.set {
 			next[k] = v
 		}
@@ -639,7 +650,7 @@ func (s *simulator) apply(step *SimStep, ds []delivery, obj map[string]any) stri
 		}
 	}
 	if err := CheckPayload(PayloadValue(next), "the object after the effects"); err != nil {
-		return "the effects of " + step.Event + " cannot be applied: " + err.Error()
+		return nil, nil, "the effects of " + event + " cannot be applied: " + err.Error()
 	}
 	changed := map[string]bool{}
 	for k, v := range next {
@@ -653,15 +664,14 @@ func (s *simulator) apply(step *SimStep, ds []delivery, obj map[string]any) stri
 			effectFields = append(effectFields, k)
 		}
 	}
-	step.Changes = s.changes(obj, next, effectFields)
+	changes := s.changes(obj, next, effectFields)
 	for k, v := range next {
 		obj[k] = v
 	}
 	for mm, to := range moved {
 		s.states[mm] = to
 	}
-	step.Rules = s.ruleChanges(obj, changed)
-	return ""
+	return changes, s.ruleChanges(obj, changed), ""
 }
 
 // changes lists what the effects changed (only the fields they set),
@@ -688,17 +698,17 @@ func (s *simulator) changes(before, after map[string]any, fields []string) []Sim
 	var out []SimChange
 	for _, k := range append(names, rest...) {
 		for _, ch := range changes(k, before[k], after[k]) {
-			if s.cut {
+			if s.budget.cut {
 				return out
 			}
 			ch.Before, ch.Truncated = clipValue(ch.Before, ch.Truncated)
 			ch.After, ch.Truncated = clipValue(ch.After, ch.Truncated)
 			n := len(ch.Path) + jsonLen(ch.Before) + jsonLen(ch.After)
-			if s.shown+n > MaxSimChanges {
-				s.cut = true
+			if s.budget.shown+n > MaxSimChanges {
+				s.budget.cut = true
 				return out
 			}
-			s.shown += n
+			s.budget.shown += n
 			out = append(out, ch)
 		}
 	}
@@ -730,21 +740,31 @@ func clipValue(v any, truncated bool) (any, bool) {
 	return fmt.Sprintf("%s… (truncated: %d bytes)", cut, len(b)), true
 }
 
-// compensate delivers an interruption's event: each machine that can take
-// it moves on its own (one that cannot stays), effects from the values
-// before.
-func (s *simulator) compensate(ev SimEvent, obj map[string]any) SimStep {
+// compensate delivers an event as compensation (an interruption's, a
+// failure path's): each machine that can take it moves on its own (one
+// that cannot stays), effects from the values before.
+func (s *simulator) compensate(ev SimEvent, obj map[string]any) taking {
 	s.events = nil
-	main, others := s.deliverAll(ev, obj)
-	step := main.step
-	for _, d := range others {
+	t := taking{all: s.deliverAll(ev, obj)}
+	if !slices.ContainsFunc(t.all, func(d delivery) bool { return d.step.Outcome == SimFired }) {
+		return t
+	}
+	t.changes, t.rules, t.why = s.apply(t.all, obj, ev.Name)
+	t.taken = t.why == ""
+	return t
+}
+
+// compensateStep is an interruption's event in machine simulate: the
+// simulated machine's part, with the others' as Others.
+func (s *simulator) compensateStep(ev SimEvent, obj map[string]any) SimStep {
+	t := s.compensate(ev, obj)
+	step := t.all[0].step
+	for _, d := range t.all[1:] {
 		step.Others = append(step.Others, s.other(d))
 	}
-	if main.step.Outcome != SimFired && !slices.ContainsFunc(others, func(d delivery) bool { return d.step.Outcome == SimFired }) {
-		return step
-	}
-	if why := s.apply(&step, append([]delivery{main}, others...), obj); why != "" {
-		step.Outcome, step.To, step.Fired, step.Note = SimBlocked, step.From, "", why
+	step.Changes, step.Rules = t.changes, t.rules
+	if t.why != "" {
+		step.Outcome, step.To, step.Fired, step.Note = SimBlocked, step.From, "", t.why
 	}
 	return step
 }

@@ -67,10 +67,11 @@ machine state edit       -                 Mark a state initial or terminal, or 
 machine transition add   -                 Add a transition between two states, fired by an event (created when new), with an optional guard
 machine transition edit  -                 Change a transition's event, command, guard, effects, actions or description
 machine analyze          -                 Analyse a state machine: unreachable states, dead ends, a missing initial state, overlapping or ill-typed guards
-machine simulate         machine_simulate  Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail
+machine simulate         machine_simulate  Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail; with a flow and no machine, run the flow's steps end to end (flow simulate)
 flow add                 -                 Add a flow (a use case of ordered steps) to a context
 flow list                -                 List flows, optionally of one context
 flow show                -                 Show a flow: its steps and the objects they name
+flow simulate            -                 Run a flow's steps end to end with sample payloads: each step's transitions, failure paths, the end and the final objects
 flow step add            -                 Add a step to a flow: actor, command, aggregate, resulting event and policy
 flow step edit           -                 Change a flow step's actor, aggregate or instance, event or policy
 flow failure add         -                 Add a failure path to a flow step: what goes wrong, the event raised and the compensation

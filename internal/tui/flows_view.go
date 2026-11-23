@@ -1140,8 +1140,11 @@ func machineSection(src, name string) string {
 func (m *Model) swimlane(f flowEntry, iw, ih int) []string {
 	st, g := m.st, m.g
 	fw := &m.fw
-	ln := lane{m: m, f: f, iw: iw, cw: laneWidths(f, iw)}
+	ln := lane{m: m, f: f, iw: iw, cw: laneWidths(f, iw), run: m.flowRunShown(f)}
 	head := pad(4)
+	if ln.run != nil {
+		head += pad(2) // the run column
+	}
 	for i, c := range []string{"Actor", "Command", "Aggregate", "Event"} {
 		head += fit(c, ln.cw[i], "")
 	}
@@ -1165,9 +1168,14 @@ func (m *Model) swimlane(f flowEntry, iw, ih int) []string {
 			lines = append(lines, ln.step(mk, r.step, cur))
 		}
 	}
-	// The steps keep at least three rows (or all of them); the instances
+	// The run's lines (its end, the instances' states) come off the top;
+	// the steps keep at least three rows (or all of them); the instances
 	// and interruptions share what is left, each cut with a "+N more" row.
-	avail := max(ih-3, 2)
+	runL := m.runLines(f, iw)
+	if len(runL) > max(ih-6, 0) {
+		runL = runL[:max(ih-6, 0)]
+	}
+	avail := max(ih-3-len(runL), 2)
 	extra := max(avail-min(len(lines), 3), 0)
 	nIns, nInt := 0, len(f.f.Interruptions)
 	if len(f.f.Instances) > 0 {
@@ -1194,11 +1202,11 @@ func (m *Model) swimlane(f flowEntry, iw, ih int) []string {
 	}
 	out = append(out, lines...)
 	out = append(out, ints...)
-	hint := "enter shows the steps: n adds one, e edits, F adds a failure, d deletes"
+	hint := "enter shows the steps: n adds one, e edits, F adds a failure, d deletes " + g.dot + " x runs the flow, p its payloads"
 	if fw.focus == focusMain {
-		hint = "n add step " + g.dot + " e edit " + g.dot + " F add failure " + g.dot + " r rename " + g.dot + " d delete " + g.dot + " y copy"
+		hint = "n add step " + g.dot + " e edit " + g.dot + " F add failure " + g.dot + " r rename " + g.dot + " d delete " + g.dot + " x run " + g.dot + " p payloads " + g.dot + " y copy"
 	}
-	return append(out, "", " "+st.muted.Render(fitStyled(g.text(hint), iw-2, g.ellipsis)))
+	return append(append(append(out, ""), runL...), " "+st.muted.Render(fitStyled(g.text(hint), iw-2, g.ellipsis)))
 }
 
 // capRows keeps at most n of rows, the last of them saying how many more
@@ -1299,10 +1307,11 @@ func stepTarget(s *model.DocStep) string {
 
 // lane draws the swimlane's rows.
 type lane struct {
-	m  *Model
-	f  flowEntry
-	iw int
-	cw []int
+	m   *Model
+	f   flowEntry
+	iw  int
+	cw  []int
+	run *flowRun // the run whose marks it draws; nil for none
 }
 
 // laneFields are the problem fields a step's row draws in a cell (the
@@ -1397,7 +1406,7 @@ func (ln lane) step(mk string, s *model.DocStep, cur bool) string {
 	if ev != "" {
 		evText = g.event + " " + ev
 	}
-	line := mk + lead + ln.cell(0, deref(s.Actor), st.text, "", cur) + ln.cell(1, s.Command, st.bold, "", cur) +
+	line := mk + lead + ln.runMark(ln.run, s, cur) + ln.cell(0, deref(s.Actor), st.text, "", cur) + ln.cell(1, s.Command, st.bold, "", cur) +
 		ln.cell(2, target, st.accent, tSev, cur) + ln.cell(3, evText, st.warning, evSev, cur) + st.on(st.muted, cur).Render(oneLine(deref(s.Policy)))
 	return " " + m.row(line, "", ln.iw-2, cur)
 }
@@ -1414,7 +1423,7 @@ func (ln lane) failure(mk string, s *model.DocStep, i int, cur bool) string {
 	if fl.Compensation != "" {
 		text += on(st.muted).Render("  "+g.arrow+" ") + on(st.text).Render(oneLine(fl.Compensation))
 	}
-	return " " + m.row(mk+on(st.text).Render(pad(ln.cw[0]+2))+text, "", ln.iw-2, cur)
+	return " " + m.row(mk+ln.runFailureMark(ln.run, s, i, cur)+on(st.text).Render(pad(ln.cw[0]+2))+text, "", ln.iw-2, cur)
 }
 
 // flowsHints are Flows' footer keys.
@@ -1425,11 +1434,11 @@ func (m *Model) flowsHints() []hint {
 		back = []hint{{key: "esc", label: "back to " + workspaceNames[m.backWS]}}
 	}
 	if fw.flowShown {
-		h := []hint{{key: "n", label: "add step", write: true}, {key: "e", label: "edit", write: true}, {key: "F", label: "add failure", write: true}, {key: "d", label: "delete", write: true}, {key: "r", label: "rename", write: true}}
+		h := []hint{{key: "n", label: "add step", write: true}, {key: "e", label: "edit", write: true}, {key: "F", label: "add failure", write: true}, {key: "d", label: "delete", write: true}, {key: "r", label: "rename", write: true}, {key: "x", label: "run"}, {key: "p", label: "payloads"}}
 		if fw.focus != focusMain {
 			// The steps show without their cursor: the step verbs wait for
 			// enter (d deletes the flow).
-			h = []hint{{key: "enter", label: "steps"}, {key: "n", label: "add step", write: true}, {key: "d", label: "delete flow", write: true}}
+			h = []hint{{key: "enter", label: "steps"}, {key: "n", label: "add step", write: true}, {key: "d", label: "delete flow", write: true}, {key: "x", label: "run"}, {key: "p", label: "payloads"}}
 		}
 		return append(append(back, h...), hint{key: "y", label: "copy ref"}, hint{key: ":", label: "palette"})
 	}
@@ -1478,7 +1487,8 @@ func (m *Model) flowsHelp() []string {
 		{"a", "add a transition from the focused state (From → To on Event if guard)"},
 		{"c", "edit the focused transition's guard ([3]), type-checked as you type"},
 		{"e", "edit the focused transition's effects ([3]): field = expression rows, each checked; filling the add row adds another"},
-		{"x", "simulate from the focused state: pick events, see the guards (writes nothing)"},
+		{"x", "simulate from the focused state: pick events, see the guards (writes nothing); on a flow, run it end to end"},
+		{"p", "on a flow: its run's payloads (each instance's object, each step's event), then run it"},
 		{"I / T", "mark the focused state initial / terminal"},
 		{"r", "rename the focused state (transitions follow), or a flow's step"},
 		{"d", "delete what is focused (in Diagram and Table, the highlighted state), after a confirm"},

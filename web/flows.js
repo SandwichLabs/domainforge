@@ -24,6 +24,7 @@ import { cancelChecks } from "./expr.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { viewsOf } from "./flows-view.js";
 import { simOf } from "./flows-sim.js";
+import { runOf } from "./flows-run.js";
 
 export const TABS = ["Diagram", "Table", "Swimlane", "Simulate", "Analysis", "Source"];
 const NONE = "(none)";
@@ -86,7 +87,8 @@ export function createFlows(ctx, P) {
     focusButton: (b) => b.focus(),
     focusFallback: () => focusPanel(W.focus, true),
     // A simulation key waits while a step is in flight (no queue).
-    wait: (ev, a) => (a.sim && SIM.busy() ? "The simulation is running… (the key was ignored)" : ""),
+    // So does a run of the whole flow while one is in flight.
+    wait: (ev, a) => (a.sim && SIM.busy() ? "The simulation is running… (the key was ignored)" : a.flowRun && RUN.busy() ? "The flow is running… (the key was ignored)" : ""),
     decorate() {
       $("s-fmachines").classList.toggle("on", W.focus === "machines");
       $("s-fstates").classList.toggle("on", W.focus === "states");
@@ -741,6 +743,7 @@ export function createFlows(ctx, P) {
       }
     }
     SIM.writing();
+    RUN.writing();
     cancelChecks();
   }
 
@@ -752,6 +755,8 @@ export function createFlows(ctx, P) {
   };
   const SIM = simOf(host);
   host.sim = SIM;
+  const RUN = runOf(host);
+  host.run = RUN;
   const V = viewsOf(host);
 
   // selectState puts the diagram's cursor on a state (a click on its box).
@@ -981,7 +986,8 @@ export function createFlows(ctx, P) {
       case "d": return { write: true, run: remove };
       case "e": return { write: true, run: effects };
       case "F": return { run: () => toast("Select a step in the Swimlane (enter on a flow in [3]): F adds what can go wrong at it") };
-      case "x": return sim(() => SIM.start());
+      case "x": return onFlow() ? { run: () => RUN.start(), flowRun: true } : sim(() => SIM.start());
+      case "p": return onFlow() ? { run: () => RUN.payloads(), flowRun: true } : null;
       case "o": return { run: toDomain };
       case "u": return { write: true, run: () => P.undoRedo(false) };
       case "U": return { write: true, run: () => P.undoRedo(true) };
@@ -990,6 +996,11 @@ export function createFlows(ctx, P) {
       case "?": return { run: () => F.openHelp() };
     }
     return null;
+  }
+  // onFlow: the verbs act on a flow (the Swimlane, or [3] on a flow), so
+  // x runs it and p gives its payloads.
+  function onFlow() {
+    return (inLane() || W.focus === "flows") && !!flow();
   }
   const key = (ev) => F.key(ev);
   const ignore = (ev, gArg) => F.ignore(ev, gArg);
@@ -1092,7 +1103,7 @@ export function createFlows(ctx, P) {
     ["n", "new: a state or transition ([2]), a flow ([3]), a step (Swimlane)"], ["a", "a transition from the focused state"], ["c", "the transition's guard (live check)"], ["e", "the transition's effects: the fields it sets (anywhere else: select a transition)"],
     ["I T", "mark the state initial, terminal"], ["r", "rename a state, the machine ([1]) or a step"], ["d", "delete a state, transition, machine, flow, step or failure (after a confirm)"],
     ["enter", "Swimlane: edit the step"], ["F", "Swimlane: add a failure path to the step"],
-    ["x", "simulate from the focused state"], ["n enter", "Simulate: the next event (with its payload)"], ["backspace", "Simulate: take the last event back"], ["E", "Simulate: the object's payload"],
+    ["x", "simulate from the focused state; on a flow (Swimlane, [3]), run it end to end"], ["p", "on a flow: its run's payloads (instance objects, step events), then run it"], ["n enter", "Simulate: the next event (with its payload)"], ["backspace", "Simulate: take the last event back"], ["E", "Simulate: the object's payload"],
     ["o", "open the machine, state or transition in Domain (esc comes back)"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g o g l", "the workspaces"], ["?", "this help"],
   ];
@@ -1130,7 +1141,9 @@ export function createFlows(ctx, P) {
       act({ id: "delete", key: "d", write: true, toolbar: () => !!delCli, title: () => "Delete", cli: () => delCli, enabled: () => (delCli ? "" : "Select a state, transition, machine, flow, step or failure"), run: remove }),
       act({ id: "edit-step", key: "enter", write: true, toolbar: () => lane && kind === "step", title: () => "Edit step", cli: () => (kind === "step" ? cliOf(cmd(["flow", "step", "edit"], [ref], [["--actor", "ACTOR"]])) : ""), enabled: () => (lane && kind === "step" ? "" : "Select a step in the Swimlane"), run: editStep }),
       act({ id: "failure", key: "F", write: true, toolbar: () => lane && (kind === "step" || kind === "failure"), title: () => "+ Failure", cli: () => (r && r.s ? cliOf(cmd(["flow", "failure", "add"], [r.flowRef + "/" + r.s.command], [["--when", "WHEN"]])) : ""), enabled: () => (lane && (kind === "step" || kind === "failure") ? "" : "Select a step in the Swimlane"), run: failureForm }),
-      act({ id: "simulate", key: "x", toolbar: true, title: () => "Simulate", cli: () => SIM.startCli(), enabled: () => (focusedState() || isState ? "" : "Select a state"), run: () => simOr(() => SIM.start()) }),
+      act({ id: "run-flow", key: "x", toolbar: () => onFlow(), title: () => "Run flow", cli: () => RUN.cli(), enabled: () => (onFlow() ? "" : "Select a flow"), run: () => runOr(() => RUN.start()) }),
+      act({ id: "run-payloads", key: "p", toolbar: () => onFlow(), title: () => "Run payloads", cli: () => "", enabled: () => (onFlow() ? "" : "Select a flow"), run: () => runOr(() => RUN.payloads()) }),
+      act({ id: "simulate", key: "x", toolbar: () => !onFlow(), title: () => "Simulate", cli: () => SIM.startCli(), enabled: () => (focusedState() || isState ? "" : "Select a state"), run: () => simOr(() => SIM.start()) }),
       act({ id: "sim-next", key: "n", toolbar: () => simOn && SIM.active(), title: () => "Next event", cli: () => simEv, enabled: () => (SIM.active() ? "" : "x starts a simulation"), run: () => simOr(() => { W.focus = "main"; SIM.next(); }) }),
       act({ id: "sim-back", key: "backspace", toolbar: () => simOn && SIM.active(), title: () => "Step back", cli: () => "", enabled: () => (SIM.active() ? "" : "x starts a simulation"), run: () => simOr(() => SIM.back()) }),
       act({ id: "sim-object", key: "E", toolbar: () => simOn && SIM.active(), title: () => "Object payload", cli: () => "", enabled: () => (SIM.active() ? "" : "x starts a simulation"), run: () => simOr(() => SIM.objectPayload()) }),
@@ -1139,6 +1152,13 @@ export function createFlows(ctx, P) {
       ...TABS.map((lbl, i) => act({ id: "tab-" + i, key: "", title: () => "Show " + lbl, run: () => { W.tab = i; focusPanel("main"); } })),
       ...navActions(ctx, { help: () => F.openHelp(), flows: false }),
     ];
+  }
+
+  // runOr runs a run action from the toolbar or the palette, or says it
+  // waits while a run is in flight.
+  function runOr(f) {
+    if (RUN.busy()) return toast("The flow is running… (ignored)");
+    return f();
   }
 
   // simOr runs a simulation action from the toolbar or the palette, or
@@ -1230,6 +1250,7 @@ export function createFlows(ctx, P) {
     W.focus = "machines";
     W.last = "machines";
     SIM.reset();
+    RUN.reset();
     F.idle();
   }
 
@@ -1332,8 +1353,8 @@ export function createFlows(ctx, P) {
         focus: W.focus, last: W.last, tab: shows(), machine: e ? e.ref : "", row: W.sKey, rows: stateRows().map((x) => x.key),
         flow: (flow() || {}).ref || "", flows: flowRows().map((x) => (x.add ? "+f" : x.ref)), step: W.stepKey, steps: stepRows().map((x) => x.key),
         target: t ? t.kind : "", ref: (r && r.ref) || "", onTr: W.onTr, toast: W.toast, reads: W.reads, ignored: P.ignored, recent: [...W.recent],
-        sim: SIM.state(), layout: e ? !!W.diag.get(JSON.stringify(e.m)) : false, anRow: W.anRow,
-        settled: !W.diagRead && !W.anRead && !W.srcRead && !SIM.busy() && page.switching === 0,
+        sim: SIM.state(), run: RUN.state(), layout: e ? !!W.diag.get(JSON.stringify(e.m)) : false, anRow: W.anRow,
+        settled: !W.diagRead && !W.anRead && !W.srcRead && !SIM.busy() && !RUN.busy() && page.switching === 0,
       };
     },
     get anyDialog() { return anyOpen(); },

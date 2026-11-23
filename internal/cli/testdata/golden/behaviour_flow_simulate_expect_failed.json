@@ -1,0 +1,26 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "flow.unexpected_end",
+      "severity": "error",
+      "message": "flow Ordering.PlaceOrder ended failed at step 1 (PlaceOrder), not done",
+      "location": "contexts/ordering/flows/place-order.yaml",
+      "hint": "domainforge flow show Ordering.PlaceOrder"
+    },
+    {
+      "code": "flow.step_blocked",
+      "severity": "info",
+      "message": "step 1 (PlaceOrder) is blocked: lifecycle blocked in Draft: the guard of Draft:OrderPlaced:Placed could not be evaluated, so no later transition was tried; it takes the failure path 'The order has no lines'",
+      "location": "contexts/ordering/flows/place-order.yaml"
+    },
+    {
+      "code": "machine.rule_unchecked",
+      "severity": "info",
+      "message": "the instance Ordering.Order: 2 rules not checked (R-001, R-002): the object leaves out lines, total; give them in its object",
+      "location": "contexts/ordering/flows/place-order.yaml"
+    }
+  ],
+  "next": []
+}
