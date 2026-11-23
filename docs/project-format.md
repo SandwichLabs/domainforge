@@ -1233,6 +1233,13 @@ contexts:
 - **`--dry-run`** returns the same data and problems without writing (see
   [Write results](#write-results)). A dry run that would fail fails the
   same way: with errors there is no data, as for every command.
+- **`--check-unchanged`** (`check_unchanged`) is a dry run that fails
+  (exit 1, `apply.would_change` per element it would create or update and
+  per file it would write) unless applying the document would change
+  nothing: the CI gate "the committed model is what this document says".
+  It is one-directional, like the document: elements the document leaves
+  out stay `apply.not_in_document` warnings and never fail it
+  ([contract.md](contract.md#checks)).
 
 ## Commands
 
@@ -1241,13 +1248,13 @@ contexts:
 | `init <name>` | `project_init` | Create a project in the project directory (`--project`, default the current one) |
 | `validate` | `validate` | Check the model; exit 1 on errors |
 | `export` | `model_get` | The whole model as one document |
-| `apply -f FILE` | `model_apply` | Merge a document into the model |
+| `apply -f FILE` | `model_apply` | Merge a document into the model; `--check-unchanged`: exit 1 if it would change anything |
 | `fmt` | `model_fmt` | Rewrite stale names, give elements without an identity one, and write every file in canonical form |
 | `rm <ref>` | `model_rm` | Remove any element; needs `--yes` ([Edit commands](#edit-commands)) |
 | `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
 | `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type or a field to a property; unmap |
 | `schema suggest <object>` | `schema_suggest` | Rank mappings for an object and its fields |
-| `rule test <rule>` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; exit 1 on a failing case |
+| `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases; exit 1 on a failing case |
 | `machine simulate <machine>` | `machine_simulate` | Step a lifecycle through events with sample payloads |
 | `machine`, `flow`, `rule` … | (CLI only) | Add, list, show, edit, analyse; see [Edit commands](#edit-commands) |
 | `context`, `object`, `object field`, `term`, `req` … | (CLI only) | Add, list, show, edit, rename, move and remove one element at a time |

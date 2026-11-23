@@ -1,0 +1,40 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "apply.would_change",
+      "severity": "error",
+      "message": "the document would create object Payments.Refund"
+    },
+    {
+      "code": "apply.would_change",
+      "severity": "error",
+      "message": "contexts/payments/objects/refund.yaml would be created (+4 -0)",
+      "location": "contexts/payments/objects/refund.yaml"
+    },
+    {
+      "code": "apply.not_in_document",
+      "severity": "warning",
+      "message": "object Payments.PaymentDeclined (df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5) is not in the document; apply keeps it",
+      "location": "contexts/payments/objects/payment-declined.yaml:1 (PaymentDeclined)",
+      "hint": "domainforge object rm Payments.PaymentDeclined",
+      "uri": "df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5"
+    },
+    {
+      "code": "apply.not_in_document",
+      "severity": "warning",
+      "message": "object Payments.Payment (df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM) is not in the document; apply keeps it",
+      "location": "contexts/payments/objects/payment.yaml:1 (Payment)",
+      "hint": "domainforge object rm Payments.Payment",
+      "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM"
+    },
+    {
+      "code": "model.schema_unchecked",
+      "severity": "warning",
+      "message": "schema.org mappings were not checked: no schema database is installed",
+      "hint": "domainforge db pull"
+    }
+  ],
+  "next": []
+}

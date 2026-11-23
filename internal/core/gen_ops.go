@@ -27,6 +27,7 @@ const (
 	CodeGenNotFound   = "gen.not_found"    // trace: no target generates that file (exit 3)
 	CodeGenBadPlace   = "gen.bad_location" // trace: not file[:line] or file#pointer, or past the end (exit 2)
 	CodeGenTraceStale = "gen.trace_stale"  // trace: the file on disk is not what the model generates now
+	CodeGenOutOfDate  = "gen.out_of_date"  // gen diff's check: a file a real run would create, replace or remove (exit 1)
 	// CodeGenChangedSince is a front end's refusal of a guarded write whose
 	// files are no longer those of the dry run it showed (the TUI's and the
 	// playground's Generate w; core never returns it) (exit 5).
@@ -80,6 +81,8 @@ type GenOut struct {
 	Targets []GenRun  `json:"targets" jsonschema:"the targets that ran"`
 	Files   []GenFile `json:"files" jsonschema:"every file of those targets, and the manifest, in path order"`
 	Totals  GenTotals `json:"totals" jsonschema:"files by status"`
+	// UpToDate is the check's verdict, also without the check.
+	UpToDate bool `json:"up_to_date" jsonschema:"true when the run wrote, or a real run would write, or remove nothing (every file unchanged or stale)"`
 }
 
 // GenTargetIn is the input to gen openapi and gen jsonschema.
@@ -101,6 +104,7 @@ type GenerateIn struct {
 	Targets []string `json:"targets,omitempty" flag:"target" split:"," jsonschema:"the targets to run (default: every enabled one): openapi, jsonschema, tla"`
 	DryRun  *bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report each file's diff without writing (the default); false writes"`
 	Yes     bool     `json:"yes,omitempty" flag:"yes" jsonschema:"when writing, replace or remove generated files edited by hand since"`
+	Check   bool     `json:"check,omitempty" flag:"check" jsonschema:"a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run"`
 }
 
 const genDestructive = true // a run removes the generated files the model no longer makes, and with yes replaces hand edits
@@ -154,6 +158,9 @@ func GenDiff() Op[GenerateIn, GenOut] {
 			Summary: "Generate OpenAPI, JSON Schema and TLA+ from the model: a dry run with each file's diff unless dry_run is false"},
 		Run: func(ctx context.Context, d Deps, in GenerateIn) (Result[GenOut], error) {
 			dry := in.DryRun == nil || *in.DryRun
+			if in.Check && !dry {
+				return Result[GenOut]{}, usage(CodeBadValue, "a check is a dry run: it cannot also write", "domainforge gen diff --check")
+			}
 			var names []string
 			for _, t := range in.Targets {
 				if t = strings.TrimSpace(t); t != "" && !slices.Contains(names, t) {
@@ -170,7 +177,7 @@ func GenDiff() Op[GenerateIn, GenOut] {
 			if len(names) > 0 {
 				again = "domainforge gen diff --target " + strings.Join(names, ",") + " --dry-run=false"
 			}
-			return runGen(ctx, d, genRequest{targets: names, dryRun: dry, yes: in.Yes, again: again})
+			return runGen(ctx, d, genRequest{targets: names, dryRun: dry, yes: in.Yes, check: in.Check, again: again})
 		},
 	}
 }
@@ -180,6 +187,7 @@ type genRequest struct {
 	overrides map[string]gen.Override
 	dryRun    bool
 	yes       bool
+	check     bool   // a dry run that fails unless nothing would change
 	again     string // the command that runs it for real
 }
 
@@ -313,6 +321,10 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 			res.Totals.Stale++
 		}
 	}
+	res.UpToDate = res.Totals.New+res.Totals.Changed+res.Totals.Removed == 0
+	if req.check && (blocked != nil || !res.UpToDate) {
+		return Result[GenOut]{}, genCheckFailed(res, blocked, req.again, append(probs, append(pl.Problems, out.Findings...)...))
+	}
 	if blocked != nil {
 		probs = append(probs, *blocked)
 	}
@@ -323,6 +335,41 @@ func runGen(ctx context.Context, d Deps, req genRequest) (Result[GenOut], error)
 		next = []string{req.again}
 	}
 	return Result[GenOut]{Data: res, Problems: probs, Next: next}, nil
+}
+
+// genCheckFailed is gen diff's failed check: the model's errors
+// (blocked), then each file a real run would write or remove.
+func genCheckFailed(res GenOut, blocked *contract.Problem, again string, others []contract.Problem) error {
+	var findings []contract.Problem
+	if blocked != nil {
+		b := *blocked
+		b.Severity = contract.SeverityError
+		b.Message = strings.Replace(b.Message, "so a real run would generate nothing", "so nothing can be generated", 1)
+		findings = append(findings, b)
+	}
+	for _, f := range res.Files {
+		if f.Status == gen.StatusNew || f.Status == gen.StatusChanged || f.Status == gen.StatusRemoved {
+			findings = append(findings, outOfDate(f, again))
+		}
+	}
+	return checkFailed(res, findings, others)
+}
+
+// outOfDate is the check's finding for a file a real run would write or
+// remove.
+func outOfDate(f GenFile, again string) contract.Problem {
+	what := map[string]string{
+		gen.StatusNew:     "is missing: generating would create it",
+		gen.StatusChanged: "is out of date: generating would replace it",
+		gen.StatusRemoved: "is no longer generated: generating would remove it",
+	}[f.Status]
+	if f.Edited {
+		what += " (it was edited by hand, or is not the generators')"
+		again += " --yes"
+	}
+	return contract.Problem{Code: CodeGenOutOfDate, Severity: contract.SeverityError,
+		Message:  fmt.Sprintf("%s %s (+%d -%d)", f.Path, what, f.Added, f.Removed),
+		Location: f.Path, Hint: again}
 }
 
 func genFile(f gen.Planned, withDiff bool) GenFile {

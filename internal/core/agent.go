@@ -73,7 +73,7 @@ type ExitCode struct {
 func ExitCodes() []ExitCode {
 	return []ExitCode{
 		{contract.ExitOK, "success"},
-		{contract.ExitInvalid, "the model has validation errors"},
+		{contract.ExitInvalid, "the model has validation errors, or a check did not pass: a rule case, gen diff --check, apply --check-unchanged"},
 		{contract.ExitUsage, "usage error: unknown command, bad flag or argument, invalid config value, removal without --yes"},
 		{contract.ExitNotFound, "not found: project, element or schema term"},
 		{contract.ExitUnavailable, "unavailable: the schema database, the embedding server, or storage"},

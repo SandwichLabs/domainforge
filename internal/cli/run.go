@@ -48,6 +48,14 @@ func runOp[In, Out any](cmd *cobra.Command, a *app, op core.Op[In, Out], in In) 
 	if rerr := a.render(cmd.OutOrStdout(), env, env.OK, env.Problems, data); rerr != nil {
 		return fmt.Errorf("render output: %w", rerr) // exit 70
 	}
+	// A check that did not pass: text mode also shows what it found (the
+	// diff), which the envelope does not carry (docs/contract.md, Checks).
+	var cf *core.CheckFailure
+	if !env.OK && errors.As(err, &cf) && cf.Report != nil && a.cfg.Output == config.OutputText && !a.quiet {
+		if rerr := renderText(cmd.OutOrStdout(), cf.Report); rerr != nil {
+			return fmt.Errorf("render output: %w", rerr) // exit 70
+		}
+	}
 	if env.OK && a.opts.Results != nil {
 		a.opts.Results(op.Name, data)
 	}

@@ -188,6 +188,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVarP(&pathDocument, "file", "f", "", "read the YAML or JSON document to apply from this file (- for stdin)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "report the changes and problems without writing")
+		cmd.Flags().BoolVar(&in.CheckUnchanged, "check-unchanged", false, "a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run")
 		group(root).AddCommand(cmd)
 	}
 	{ // fmt
@@ -1722,12 +1723,14 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	{ // rule.test
 		var in core.RuleTestIn
 		cmd := &cobra.Command{
-			Use:         "test <rule>",
+			Use:         "test [rule]",
 			Short:       "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload",
-			Args:        usageArgs(cobra.ExactArgs(1)),
+			Args:        usageArgs(cobra.RangeArgs(0, 1)),
 			Annotations: map[string]string{"operation": "rule.test", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				in.Rule = args[0]
+				if len(args) > 0 {
+					in.Rule = args[0]
+				}
 				return runOp(cmd, a, core.RuleTest(), in)
 			},
 		}
@@ -1900,6 +1903,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringSliceVar(&in.Targets, "target", nil, "the targets to run (default: every enabled one): openapi, jsonschema, tla")
 		cmd.Flags().BoolVar(&flagDryRun, "dry-run", false, "report each file's diff without writing (the default); false writes")
 		cmd.Flags().BoolVar(&in.Yes, "yes", false, "when writing, replace or remove generated files edited by hand since")
+		cmd.Flags().BoolVar(&in.Check, "check", false, "a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run")
 		group(root, "gen").AddCommand(cmd)
 	}
 	{ // gen.trace

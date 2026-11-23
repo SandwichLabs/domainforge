@@ -796,6 +796,7 @@ func argsApply(in core.ApplyIn) []string {
 	b := builder{path: []string{"apply"}}
 	b.file("file", in.Document)
 	b.boolean("dry-run", in.DryRun)
+	b.boolean("check-unchanged", in.CheckUnchanged)
 	return b.done()
 }
 
@@ -1685,7 +1686,7 @@ func argsRuleCaseRm(in core.RuleCaseRmIn) []string {
 // argsRuleTest renders a rule.test input.
 func argsRuleTest(in core.RuleTestIn) []string {
 	b := builder{path: []string{"rule", "test"}}
-	b.arg(in.Rule)
+	b.optArg(in.Rule)
 	b.str("payload", in.Payload)
 	b.str("expect", in.Expect)
 	b.str("expression", in.Expression)
@@ -1783,6 +1784,7 @@ func argsGenDiff(in core.GenerateIn) []string {
 		b.setBool("dry-run", *in.DryRun)
 	}
 	b.boolean("yes", in.Yes)
+	b.boolean("check", in.Check)
 	return b.done()
 }
 

@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "a payload, an expectation or an expression needs a rule to go with",
+      "hint": "domainforge rule test R-001 --payload '{…}'"
+    }
+  ],
+  "next": []
+}

@@ -17,7 +17,7 @@ files), so adding one changes nothing else.
 |---|---|---|
 | `gen openapi`, `gen jsonschema`, `gen tla` | (CLI only) | Generate one target (`gen tla` runs even while tla is disabled); `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
 | `gen all` | (CLI only) | Generate every enabled target |
-| `gen diff [--target T,…]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes |
+| `gen diff [--target T,…] [--check]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes. `up_to_date` says whether a real run would write or remove nothing. `--check` (`check: true`) is the CI gate: exit 1, `gen.out_of_date` per file, when a real run would create, replace or remove any file (the manifest included) or the model has errors ([contract.md](contract.md#checks)) |
 | `gen trace FILE[:LINE\|#POINTER]` | `trace` | The model element a generated line or JSON pointer comes from |
 | `gen targets` | (CLI only) | Every target: enabled, output, settings with their source, files, and state |
 | `gen settings` | (CLI only) | Every target's keys as `domainforge.yaml` sets them (else the default), each with its problem; works when `gen:` does not resolve |

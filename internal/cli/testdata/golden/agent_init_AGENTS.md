@@ -99,7 +99,7 @@ References: `Context`, `Context.Object`, `Context.Object.field`, a glossary term
 | Code | Meaning |
 |---|---|
 | 0 | success |
-| 1 | the model has validation errors |
+| 1 | the model has validation errors, or a check did not pass: a rule case, gen diff --check, apply --check-unchanged |
 | 2 | usage error: unknown command, bad flag or argument, invalid config value, removal without --yes |
 | 3 | not found: project, element or schema term |
 | 4 | unavailable: the schema database, the embedding server, or storage |

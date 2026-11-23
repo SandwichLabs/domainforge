@@ -1,0 +1,10 @@
+R-001 (Ordering.Order): total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()
+  1 lines add up: pass (expected pass)
+  2 total too low: fail (expected fail)
+  3 wrong: pass (expected fail)
+R-002 (Ordering.Order): lines.all(l, l.price.currency == total.currency)
+  1 one currency: pass (expected pass)
+  2 mixed currencies: fail (expected fail)
+2 rules: 4 passed, 1 failed.
+--- stderr
+error: R-001: case 3 (wrong) expects fail but the rule holds

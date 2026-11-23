@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "a check is a dry run: it cannot also write",
+      "hint": "domainforge gen diff --check"
+    }
+  ],
+  "next": []
+}
