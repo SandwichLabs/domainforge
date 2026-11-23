@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "give the object to map, or ask for a batch (all or a context)",
+      "hint": "domainforge schema suggest --all"
+    }
+  ],
+  "next": []
+}

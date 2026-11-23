@@ -804,7 +804,9 @@ func TestProjectDelete_GeneratesOnlyWhenNeeded(t *testing.T) {
 }
 
 // init --dry-run on a directory that does not exist lists what it would
-// write, like duplicate's dry run, and makes nothing.
+// write, like duplicate's dry run, and makes nothing; the real run makes
+// the directory and writes exactly those files, and a second run is
+// project.exists. Without OpenFiles (nowhere to make it) it is not found.
 func TestInit_DryRunInAMissingDirectory(t *testing.T) {
 	dir := filepath.Join(t.TempDir(), "new")
 	d := regDeps(t, dir, nil)
@@ -817,6 +819,34 @@ func TestInit_DryRunInAMissingDirectory(t *testing.T) {
 	assert.Contains(t, paths(res.Data.Files), "create "+model.ProjectFile)
 	_, err = os.Stat(dir)
 	assert.ErrorIs(t, err, fs.ErrNotExist)
+	noOpen := d
+	noOpen.OpenFiles = nil
+	_, err = Init().Run(context.Background(), noOpen, InitIn{Name: "Shop", Template: "crud"})
+	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err), "nowhere to make it")
+
+	fresh := regDeps(t, dir, nil) // the same seed as the dry run's
+	fresh.Files = d.Files
+	real, err := Init().Run(context.Background(), fresh, InitIn{Name: "Shop", Template: "crud"})
+	require.NoError(t, err)
+	assert.Equal(t, paths(res.Data.Files), paths(real.Data.Files), "the dry run's files")
+	assert.Equal(t, res.Data.URI, real.Data.URI, "its check minted none of the write's identities")
+	_, err = os.Stat(filepath.Join(dir, model.ProjectFile))
+	require.NoError(t, err)
+	d.Files = func() (Files, error) { return modeltest.OpenRoot(t, dir), nil }
 	_, err = Init().Run(context.Background(), d, InitIn{Name: "Shop"})
-	assert.Equal(t, contract.ExitNotFound, contract.ExitCode(err), "only a dry run")
+	assert.Equal(t, contract.ExitConflict, contract.ExitCode(err), "a second init")
+}
+
+// An init into a missing directory that the template check refuses makes
+// no directory.
+func TestInit_MissingDirectoryRefusedMakesNothing(t *testing.T) {
+	dir := filepath.Join(t.TempDir(), "new")
+	d := regDeps(t, dir, nil)
+	d.Files = func() (Files, error) {
+		return nil, contract.Fail(contract.ExitNotFound, "project.not_found", "cannot open "+dir, "")
+	}
+	_, err := Init().Run(context.Background(), d, InitIn{Name: "Shop", Namespace: "not a namespace"})
+	require.Error(t, err)
+	_, err = os.Stat(dir)
+	assert.ErrorIs(t, err, fs.ErrNotExist)
 }

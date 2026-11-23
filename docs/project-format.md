@@ -1455,7 +1455,7 @@ contexts:
 | `rm <ref>` | `model_rm` | Remove any element; needs `--yes` ([Edit commands](#edit-commands)) |
 | `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
 | `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type or a field to a property; unmap |
-| `schema suggest <object>` | `schema_suggest` | Rank mappings for an object and its fields |
+| `schema suggest <object>`, `schema suggest --all \| --context C` | `schema_suggest` | Rank mappings for an object and its fields; a batch: every unmapped object and field |
 | `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases; exit 1 on a failing case |
 | `machine simulate [machine]` | `machine_simulate` | Step a lifecycle through events with sample payloads; with `--flow` and no machine, run the flow (as `flow simulate`) |
 | `flow simulate <flow>` | `machine_simulate` with `flow` and no `machine` | Run a flow's steps end to end ([Running a flow](#analysis-and-simulation)); `--expect END[@STEP]`: exit 1 on another end |
@@ -1556,7 +1556,7 @@ problems that are the ones the change introduces).
 | `object field` | `add OBJ NAME TYPE [--required] [--identity] [--description] [--schema] [--custom] [--enum a,b]`, `edit REF …`, `rename REF NEW`, `mv REF --before\|--after FIELD`, `rm REF` |
 | `term` | `add NAME [--definition] [--synonym …] [--forbidden …]`, `list`, `show NAME`, `edit NAME …`, `rename OLD NEW`, `rm NAME` |
 | `req` | `add --title T [--body] [--status] [--acceptance …]`, `list [--status]`, `show ID`, `edit ID …`, `link ID OBJ`, `unlink ID OBJ`, `rm ID` |
-| `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]` |
+| `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]`, `suggest --all\|--context C [-n N]` |
 | `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD] [--flow FLOW [--instance NAME] [--interrupt WHEN]]` |
 | `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]` |
 | `machine transition` | `add M FROM TO --event E [--command VERB] [--guard CEL] [--effect FIELD=CEL …] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--command] [--guard] [--effect FIELD=CEL …] [--effects-clear] [--action …] [--description]` (`--effect` repeats and splits at the first `=`; `FIELD=` with nothing after removes that effect; `--effects-clear` removes them all first, so `--effects-clear --effect a=1` replaces them) |
@@ -1786,6 +1786,37 @@ thing's ID (`taxID`, `paymentMethodId`). `next` proposes mapping a field
 only when its best candidate scores 0.6 or more, and never an identity
 field (often an internal key: its candidates are listed, the choice is
 left to you).
+
+**A batch** (`schema suggest --all`, or `--context C` for one context's
+objects; MCP `all: true` or `context`) gives one row per target in one
+envelope, `data.targets` (a flat list, model order; `data.batch` is true,
+`types` and `fields` empty, `for` the context or empty): each unmapped
+object (`kind: object`, its `types` ranked as above) and each unmapped,
+non-custom field of a mapped object (`kind: field`, its `candidates`
+against the object's mapping, `type`). An unmapped object's fields are not
+rows: there is no type to score them against until it is mapped. Each row
+is exactly what single suggest gives that object or field (`-n` applies per
+row), with its own `mode`; the batch's `mode` is `hybrid` only when every
+row's is. A batch takes no `--type`, and an object with a batch flag is a
+usage error (`model.bad_value`), as is no object and no batch flag.
+
+- The rows are counted before the database is read: more than 200 is
+  `schema.suggest.too_large` (exit 2, nothing read; narrow it to a context
+  or one object).
+- Mapped objects of one type share one property match (one embedding
+  call; 200 rows stay under the hosted API's 1024 texts); each unmapped
+  object is one type search (the seam has no batch search, so a batch
+  makes at most 200). A search that fails (no database, a cancel) fails
+  the batch, as it does single suggest.
+- A 30-second budget bounds the calls: past it the rows not reached are
+  left out and one `schema.suggest.unfinished` warning counts them
+  (exit 0).
+- A mapping the database does not have, or that is not a type, is a
+  warning on each object mapped to it (its code, `schema.not_found` or
+  `schema.wrong_kind`), and its fields get no rows; the other rows still
+  come. `search.semantic_disabled` is said once.
+- `next` proposes up to 10 mappings in row order: an object's best type,
+  a field's best candidate under the same rule as single suggest.
 
 Words split names at case changes, digits and underscores, in lower case
 with a plural `s` and a past `-ed` dropped (`orderedItems` is `order

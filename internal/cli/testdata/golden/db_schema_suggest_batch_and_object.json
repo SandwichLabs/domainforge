@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "model.bad_value",
+      "severity": "error",
+      "message": "give one object, or ask for a batch (all or a context), not both",
+      "hint": "domainforge schema suggest Ordering.Order"
+    }
+  ],
+  "next": []
+}

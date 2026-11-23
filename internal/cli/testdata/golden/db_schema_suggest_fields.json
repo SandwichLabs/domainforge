@@ -103,7 +103,9 @@
         "identity": false,
         "candidates": []
       }
-    ]
+    ],
+    "batch": false,
+    "targets": []
   },
   "problems": [],
   "next": []

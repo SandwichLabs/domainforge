@@ -578,3 +578,9 @@ func TestClient_ChunkedLookupHasOneDeadline(t *testing.T) {
 	_, err = (&Client{Base: srv.URL, Timeout: 400 * time.Millisecond}).Lookup(context.Background(), ids[:MaxIDs])
 	assert.NoError(t, err)
 }
+
+// A batch suggest's one call per type carries at most MaxSuggestTargets
+// texts: the API must take them.
+func TestMatch_TakesABatchSuggestsTexts(t *testing.T) {
+	assert.LessOrEqual(t, core.MaxSuggestTargets, MaxTexts)
+}

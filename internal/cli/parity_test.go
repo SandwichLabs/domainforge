@@ -92,6 +92,11 @@ func TestParity_SchemaSuggest(t *testing.T) {
 		{"types", []string{"schema", "suggest", "Ordering.OrderPlaced", "-n", "3"}, map[string]any{"object": "Ordering.OrderPlaced", "limit": 3}},
 		{"with type", []string{"schema", "suggest", "Payment", "--type", "Invoice"}, map[string]any{"object": "Payment", "type": "Invoice"}},
 		{"property is not a type", []string{"schema", "suggest", "Payment", "--type", "customer"}, map[string]any{"object": "Payment", "type": "customer"}},
+		{"batch all", []string{"schema", "suggest", "--all", "-n", "2"}, map[string]any{"all": true, "limit": 2}},
+		{"batch context", []string{"schema", "suggest", "--context", "Payments"}, map[string]any{"context": "Payments"}},
+		{"batch and object", []string{"schema", "suggest", "Payment", "--all"}, map[string]any{"object": "Payment", "all": true}},
+		{"batch with type", []string{"schema", "suggest", "--context", "Ordering", "--type", "Order"}, map[string]any{"context": "Ordering", "type": "Order"}},
+		{"no target", []string{"schema", "suggest"}, map[string]any{}},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

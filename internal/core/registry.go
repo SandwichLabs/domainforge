@@ -2,6 +2,7 @@ package core
 
 import (
 	"context"
+	"errors"
 	"io"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -82,6 +83,9 @@ func atDir(d Deps, dir string, create bool) (Deps, func(), error) {
 			"there is no project storage here", "use the domainforge CLI")
 	}
 	files, err := d.OpenFiles(dir, create)
+	if ce := (*contract.Error)(nil); errors.As(err, &ce) && isProblem(ce, CodeProjectLinkedDir) {
+		return d, nil, ce // the refusal says what is wrong
+	}
 	if err != nil {
 		return d, nil, contract.Fail(contract.ExitNotFound, model.CodeProjectNotFound,
 			"cannot open the directory "+dir+": "+err.Error(), "")

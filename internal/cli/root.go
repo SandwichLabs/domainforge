@@ -42,7 +42,8 @@ type Options struct {
 	// platform has no project storage yet (the wasm build, for now).
 	OpenFiles func(dir string) (core.Files, error)
 	// MakeDir makes a directory (and its parents) for a project that is
-	// created elsewhere (project duplicate, the TUI's new project). Nil
+	// created elsewhere (init into a missing directory, project duplicate,
+	// the TUI's new project). Nil
 	// means directories are never made: the target must exist.
 	MakeDir func(dir string) error
 	// RealPath is a directory's canonical name (core.Deps.RealPath): links
@@ -332,6 +333,9 @@ func (a *app) projectFiles(dir string) (core.Files, error) {
 		return nil, ce
 	}
 	if err != nil {
+		if lerr := linkedMissing(dir); lerr != nil {
+			return nil, lerr
+		}
 		// The directory itself is missing or unreadable: init would not
 		// help, so there is no hint.
 		return nil, contract.Fail(contract.ExitNotFound, model.CodeProjectNotFound,
@@ -345,7 +349,13 @@ func (a *app) projectFiles(dir string) (core.Files, error) {
 // (madeFiles, core.DirMaker).
 func (a *app) openFiles(dir string, create bool) (core.Files, error) {
 	if !create || a.opts.MakeDir == nil {
-		return a.opts.OpenFiles(dir)
+		files, err := a.opts.OpenFiles(dir)
+		if err != nil {
+			if lerr := linkedMissing(dir); lerr != nil {
+				return nil, lerr
+			}
+		}
+		return files, err
 	}
 	made, err := makeDir(a.opts.MakeDir, dir)
 	if err != nil {

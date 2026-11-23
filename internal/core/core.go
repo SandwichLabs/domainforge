@@ -39,6 +39,9 @@ type Deps struct {
 	// checkClock, when set (tests), is gen check's clock: its time budget
 	// and each check's time cap read it.
 	checkClock func() time.Time
+	// suggestClock, when set (tests), is batch schema suggest's clock: its
+	// time budget reads it.
+	suggestClock func() time.Time
 
 	Build buildinfo.Info
 	// Schema is the schema.org database. It opens lazily, so commands that
@@ -56,8 +59,8 @@ type Deps struct {
 	// commands without a directory act on it. Empty where there is none.
 	ProjectDir string
 	// OpenFiles opens the project files of another directory, making it
-	// first when create is set (project show, duplicate, delete, and the
-	// TUI's other projects). The caller closes what it returns if it is an
+	// first when create is set (project show, duplicate, delete, init into
+	// a missing directory, and the TUI's other projects). The caller closes what it returns if it is an
 	// io.Closer. It is nil where there is no project storage (the browser).
 	OpenFiles func(dir string, create bool) (Files, error)
 	// Projects is the user's list of known projects; nil where there is

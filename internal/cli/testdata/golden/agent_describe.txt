@@ -57,7 +57,7 @@ req unlink               -                 Remove an object's link to a requirem
 req rm                   -                 Remove a requirement and the objects' links to it
 schema map               schema_map        Map an object to a schema.org type, or a field to a schema.org property
 schema unmap             schema_unmap      Remove an object's or field's schema.org mapping, optionally marking a field custom (deliberately unmapped)
-schema suggest           schema_suggest    Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores
+schema suggest           schema_suggest    Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores; or a batch over every unmapped object and field
 machine add              -                 Add a state machine (a lifecycle) to an object, bound to its status field
 machine list             -                 List state machines, optionally of one context or object
 machine show             -                 Show a state machine: states, transitions and their problems

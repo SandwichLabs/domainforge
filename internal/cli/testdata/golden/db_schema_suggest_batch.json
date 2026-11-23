@@ -1,0 +1,406 @@
+{
+  "ok": true,
+  "data": {
+    "for": "",
+    "schema": "",
+    "type": "",
+    "mode": "keyword",
+    "types": [],
+    "fields": [],
+    "batch": true,
+    "targets": [
+      {
+        "target": "Ordering.Customer.id",
+        "kind": "field",
+        "object": "Ordering.Customer",
+        "type": "schema:Person",
+        "field_type": "uuid",
+        "identity": true,
+        "mode": "keyword",
+        "types": [],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.OrderCancelled",
+        "kind": "object",
+        "object": "Ordering.OrderCancelled",
+        "type": "",
+        "field_type": "",
+        "identity": false,
+        "mode": "hybrid",
+        "types": [
+          {
+            "id": "schema:OrderItem",
+            "kind": "type",
+            "label": "OrderItem",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.982,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 3,
+            "semantic_rank": 2,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "An order item is a line of an order."
+          },
+          {
+            "id": "schema:Order",
+            "kind": "type",
+            "label": "Order",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.97,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 2,
+            "semantic_rank": 3,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "An order is a confirmation of a transaction (a receipt), which can contain multiple line items, each represented by an Offer that has been accepted by the customer."
+          }
+        ],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.OrderDelivered",
+        "kind": "object",
+        "object": "Ordering.OrderDelivered",
+        "type": "",
+        "field_type": "",
+        "identity": false,
+        "mode": "hybrid",
+        "types": [
+          {
+            "id": "schema:OrderStatus",
+            "kind": "enumeration",
+            "label": "OrderStatus",
+            "parent": "StatusEnumeration",
+            "section": "core",
+            "score": 1,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 1,
+            "semantic_rank": 1,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "Enumerated status values for Order."
+          },
+          {
+            "id": "schema:OrderItem",
+            "kind": "type",
+            "label": "OrderItem",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.982,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 3,
+            "semantic_rank": 2,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "An order item is a line of an order."
+          }
+        ],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.OrderLine.id",
+        "kind": "field",
+        "object": "Ordering.OrderLine",
+        "type": "schema:OrderItem",
+        "field_type": "uuid",
+        "identity": true,
+        "mode": "hybrid",
+        "types": [],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.OrderLine.price",
+        "kind": "field",
+        "object": "Ordering.OrderLine",
+        "type": "schema:OrderItem",
+        "field_type": "Money",
+        "identity": false,
+        "mode": "hybrid",
+        "types": [],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.OrderPlaced",
+        "kind": "object",
+        "object": "Ordering.OrderPlaced",
+        "type": "",
+        "field_type": "",
+        "identity": false,
+        "mode": "hybrid",
+        "types": [
+          {
+            "id": "schema:OrderStatus",
+            "kind": "enumeration",
+            "label": "OrderStatus",
+            "parent": "StatusEnumeration",
+            "section": "core",
+            "score": 1,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 1,
+            "semantic_rank": 1,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "Enumerated status values for Order."
+          },
+          {
+            "id": "schema:OrderItem",
+            "kind": "type",
+            "label": "OrderItem",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.982,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 3,
+            "semantic_rank": 2,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "An order item is a line of an order."
+          }
+        ],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.OrderRefunded",
+        "kind": "object",
+        "object": "Ordering.OrderRefunded",
+        "type": "",
+        "field_type": "",
+        "identity": false,
+        "mode": "hybrid",
+        "types": [
+          {
+            "id": "schema:OrderItem",
+            "kind": "type",
+            "label": "OrderItem",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.997,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 3,
+            "semantic_rank": 1,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "An order item is a line of an order."
+          },
+          {
+            "id": "schema:OrderStatus",
+            "kind": "enumeration",
+            "label": "OrderStatus",
+            "parent": "StatusEnumeration",
+            "section": "core",
+            "score": 0.985,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 1,
+            "semantic_rank": 2,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "Enumerated status values for Order."
+          }
+        ],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.OrderShipped",
+        "kind": "object",
+        "object": "Ordering.OrderShipped",
+        "type": "",
+        "field_type": "",
+        "identity": false,
+        "mode": "hybrid",
+        "types": [
+          {
+            "id": "schema:OrderStatus",
+            "kind": "enumeration",
+            "label": "OrderStatus",
+            "parent": "StatusEnumeration",
+            "section": "core",
+            "score": 0.999,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 2,
+            "semantic_rank": 1,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "Enumerated status values for Order."
+          },
+          {
+            "id": "schema:OrderItem",
+            "kind": "type",
+            "label": "OrderItem",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.985,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 1,
+            "semantic_rank": 2,
+            "matched_terms": [
+              "order",
+              "shipping"
+            ],
+            "closest_sentence": "An order item is a line of an order."
+          }
+        ],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.Order.id",
+        "kind": "field",
+        "object": "Ordering.Order",
+        "type": "schema:Order",
+        "field_type": "uuid",
+        "identity": true,
+        "mode": "hybrid",
+        "types": [],
+        "candidates": []
+      },
+      {
+        "target": "Ordering.PaymentReceived",
+        "kind": "object",
+        "object": "Ordering.PaymentReceived",
+        "type": "",
+        "field_type": "",
+        "identity": false,
+        "mode": "hybrid",
+        "types": [
+          {
+            "id": "schema:OrderStatus",
+            "kind": "enumeration",
+            "label": "OrderStatus",
+            "parent": "StatusEnumeration",
+            "section": "core",
+            "score": 0.985,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 1,
+            "semantic_rank": 2,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "Enumerated status values for Order."
+          },
+          {
+            "id": "schema:OrderItem",
+            "kind": "type",
+            "label": "OrderItem",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.968,
+            "signals": [
+              "keyword",
+              "semantic"
+            ],
+            "keyword_rank": 3,
+            "semantic_rank": 3,
+            "matched_terms": [
+              "order"
+            ],
+            "closest_sentence": "An order item is a line of an order."
+          }
+        ],
+        "candidates": []
+      },
+      {
+        "target": "Payments.PaymentDeclined",
+        "kind": "object",
+        "object": "Payments.PaymentDeclined",
+        "type": "",
+        "field_type": "",
+        "identity": false,
+        "mode": "hybrid",
+        "types": [
+          {
+            "id": "schema:Offer",
+            "kind": "type",
+            "label": "Offer",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.909,
+            "signals": [
+              "semantic"
+            ],
+            "keyword_rank": 0,
+            "semantic_rank": 1,
+            "matched_terms": [],
+            "closest_sentence": "An offer to transfer some rights to an item or to provide a service, for a price."
+          },
+          {
+            "id": "schema:Enumeration",
+            "kind": "type",
+            "label": "Enumeration",
+            "parent": "Intangible",
+            "section": "core",
+            "score": 0.894,
+            "signals": [
+              "semantic"
+            ],
+            "keyword_rank": 0,
+            "semantic_rank": 2,
+            "matched_terms": [],
+            "closest_sentence": "Lists or enumerations."
+          }
+        ],
+        "candidates": []
+      }
+    ]
+  },
+  "problems": [
+    {
+      "code": "schema.not_found",
+      "severity": "warning",
+      "message": "Payments.Payment is mapped to schema:PayAction: schema:PayAction is not in the schema.org database",
+      "hint": "domainforge schema map Payments.Payment <a type>"
+    }
+  ],
+  "next": [
+    "domainforge schema map Ordering.OrderCancelled schema:OrderItem",
+    "domainforge schema map Ordering.OrderDelivered schema:OrderStatus",
+    "domainforge schema map Ordering.OrderPlaced schema:OrderStatus",
+    "domainforge schema map Ordering.OrderRefunded schema:OrderItem",
+    "domainforge schema map Ordering.OrderShipped schema:OrderStatus",
+    "domainforge schema map Ordering.PaymentReceived schema:OrderStatus",
+    "domainforge schema map Payments.PaymentDeclined schema:Offer"
+  ]
+}
