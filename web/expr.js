@@ -158,7 +158,8 @@ export function states() {
 let seq = 0;
 
 // exprField builds an expression input. ctx: {bridge, page}. check: {object
-// () => "Ctx.Obj", event: () => "" (a guard's event), newEvent}; scope() is
+// () => "Ctx.Obj", event: () => "" (a guard's event), newEvent, field: () =>
+// "" (an effect's field: checked as its value)}; scope() is
 // the completion scope now. value is the initial text; checkNow runs the
 // check at once (the guard editor shows the current guard's problem).
 export function exprField({ bridge, page, value = "", scope, check, checkNow = false }) {
@@ -264,7 +265,9 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
     else if (C.failed) { line = "✖ " + oneLine(C.failed, 300); cls += " error-text"; }
     else if (C.issues.length) {
       const is = C.issues[0];
-      line = "✖ " + oneLine(is.message, 300) + " · col " + is.column + (C.issues.length > 1 ? " (+" + (C.issues.length - 1) + ")" : "");
+      // A target refused (an effect on a status or identity field) has no
+      // position.
+      line = "✖ " + oneLine(is.message, 300) + (is.column > 0 ? " · col " + is.column : "") + (C.issues.length > 1 ? " (+" + (C.issues.length - 1) + ")" : "");
       cls += " error-text";
     } else { line = "✓ type-checks"; cls += " good"; }
     result.className = cls;
@@ -310,9 +313,19 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
       drawResult();
       return;
     }
+    // An effect's value is checked as what its field can take (--field);
+    // with no field chosen nothing is sent (a check without it would read
+    // the expression as a condition).
+    const field = check.field ? String(check.field() || "").trim() : "";
+    if (check.field && !field) {
+      Object.assign(C, { ranSeq: s, busy: false, valid: false, issues: [], failed: "choose the field first" });
+      drawResult();
+      return;
+    }
     const flags = [["--object", object], ["--expr", text]];
     const ev = check.event ? String(check.event() || "").trim() : "";
     if (ev) flags.push(["--event", ev]);
+    if (field) flags.push(["--field", field]);
     if (check.newEvent && ev) flags.push(["--new-event"]);
     const argv = ["--json", ...cmd(["rule", "check"], [], flags)];
     const { id: rid, done } = bridge.start("run", { argv, files: {} });
@@ -402,7 +415,9 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
       if (input.value.trim()) schedule();
       else drawResult();
     },
-    settled: () => !C.timer && !C.busy && lexing === 0 && (!input.value.trim() || current() || C.cancelled),
+    // A field never asked to check (an effect row not yet scrolled to)
+    // has nothing pending.
+    settled: () => !C.timer && !C.busy && lexing === 0 && (!input.value.trim() || C.seq === 0 || current() || C.cancelled),
     state: () => ({ id, text: input.value, seq: C.seq, ranSeq: C.ranSeq, busy: C.busy, valid: C.valid, issues: C.issues, failed: C.failed, runs: C.runs, result: result.textContent, completions: [...sugg], roles: lexed && lexed.text === input.value ? lexed.roles : "" }),
   };
   live.add(api);
@@ -418,6 +433,8 @@ export function exprField({ bridge, page, value = "", scope, check, checkNow = f
     // recheck: what the check reads changed (the form's event): the text
     // is checked again for it.
     recheck: () => { if (input.value.trim()) schedule(); },
+    // check runs the check now, without the pause (a row come into view).
+    check: () => { if (input.value.trim()) { C.seq++; start(); } },
     dispose() {
       clearTimeout(C.timer);
       C.timer = 0;

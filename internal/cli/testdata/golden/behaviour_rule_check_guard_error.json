@@ -3,6 +3,7 @@
   "data": {
     "object": "Ordering.Order",
     "event": "PaymentReceived",
+    "field": "",
     "expression": "event.amount.amont == total.amount",
     "valid": false,
     "issues": [

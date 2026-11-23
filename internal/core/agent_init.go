@@ -301,14 +301,16 @@ const agentGuide = "## DomainForge\n\n" +
 	"- A type may name an object you have not created yet: the write succeeds, reports `model.unknown_type` with a hint, and the reference resolves once the object exists.\n\n" +
 	"### Lifecycles, rules and flows\n\n" +
 	"- A machine lives in its object (`machines:`), bound to a status field; one state is `initial`, end states are `terminal`. " +
-	"Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard` and `command` (the verb that asks for it, `cancel`: it names the generated `POST /orders/{id}/cancel`).\n" +
+	"Each transition is `from`, `to` and the `event` object that fires it, with an optional `guard` and `command` (the verb that asks for it, `cancel`: it names the generated `POST /orders/{id}/cancel`), " +
+	"and `effects`: fields it sets as it fires (`effects: {attempts: attempts + 1}`), CEL over the guard's variables, all evaluated on the object before the transition; never a status or identity field.\n" +
 	"- Rules live in their object (`rules:`): an `id` (R-nnn), a CEL `expression` over the object's fields by name (and `self`), " +
 	"a `message`, and `tests`: sample payloads that should `pass` or `fail`. A guard also sees `event`, the event's payload.\n" +
 	"- Field constraints (`min`, `max`, `min_length`, `max_length`, `pattern`, `format`) sit on the field.\n" +
 	"- `domainforge rule test R-001 --json` runs a rule's cases (MCP: `rule_test`); " +
-	"`domainforge machine simulate Ctx.Object --event Name --event 'Name={…}' --json` steps a lifecycle (MCP: `machine_simulate`). " +
+	"`domainforge machine simulate Ctx.Object --event Name --event 'Name={…}' --json` steps a lifecycle (MCP: `machine_simulate`): each step lists what its effects changed and the rules that fail after it. " +
 	"`validate` reports unreachable states, dead ends, ill-typed expressions and failing cases.\n" +
-	"- Flows are a context's use cases (`flows:`): steps with `command`, `actor`, `aggregate`, `event` and `policy`, and `failures` per step.\n\n" +
+	"- Flows are a context's use cases (`flows:`): steps with `command`, `actor`, `aggregate`, `event` and `policy`, and `failures` per step; " +
+	"`instances` name the aggregates a flow drives, each with a `start` state and `with:` field values it starts with.\n\n" +
 	"### Generated output\n\n" +
 	"- `gen/` is generated and read-only: `domainforge gen all` writes `gen/openapi.yaml` and `gen/schemas/<Object>.json`; never edit them, change the model and generate again.\n" +
 	"- `domainforge gen diff --json` shows what generating would change (MCP: `generate`, a dry run unless `dry_run` is false). A model with validation errors is not generated (`gen.blocked`, exit 1); a file edited by hand is replaced only with `--yes`.\n" +

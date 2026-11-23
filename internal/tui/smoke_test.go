@@ -297,8 +297,8 @@ func (s *screen) exit() int {
 // aggregate with fields; find and map its schema.org type and accept a
 // field suggestion; give it a lifecycle and a rule with a passing test;
 // open the lifecycle in Flows, add a transition and simulate it, open the
-// state in Domain and come back; add a rule in Rules, scaffold its cases
-// and run every rule's tests;
+// state in Domain and come back, give the transition an effect; add a
+// rule in Rules, scaffold its cases and run every rule's tests;
 // dry run and write the generated files, change a generator setting in
 // Generate's Settings tab and write again; trace a generated line back to
 // its element; quit. Two steps send their keys in one burst, as fast
@@ -506,6 +506,18 @@ func journey(t *testing.T, s *screen, dir string) {
 	s.waitText("[1] Contexts", "+ add a state")
 	s.press("esc") // alone
 	s.waitText("[1] Machines", "[2] States")
+	// e on the new transition ([3], where the add left its cursor) opens
+	// its effects: the add row's picker, then the expression, checked as
+	// it is typed; enter on the filled row saves (one write).
+	s.press("3", "e")
+	s.waitText("Effects of", "+ set")
+	s.typ("orderDate")
+	s.press("tab")
+	s.typ("orderDate")
+	s.waitText("type-checks")
+	s.press("enter")
+	s.waitGone("Effects of")
+	s.waitText("orderDate = orderDate")
 
 	// Rules: n adds a rule (its object picked, the expression checked as
 	// it is typed); S scaffolds a valid and an invalid sample and a

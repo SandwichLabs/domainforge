@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "event": "",
+    "field": "status",
+    "expression": "'paid'",
+    "valid": false,
+    "issues": [
+      {
+        "message": "Order.status is the status field of a machine: a transition sets its own, and no effect may set one",
+        "line": 0,
+        "column": 0
+      }
+    ],
+    "reads": []
+  },
+  "problems": [
+    {
+      "code": "machine.effect_status",
+      "severity": "error",
+      "message": "Order.status is the status field of a machine: a transition sets its own, and no effect may set one",
+      "location": "Ordering.Order"
+    }
+  ],
+  "next": []
+}

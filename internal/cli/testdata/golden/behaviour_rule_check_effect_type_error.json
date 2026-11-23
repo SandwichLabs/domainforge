@@ -1,0 +1,27 @@
+{
+  "ok": true,
+  "data": {
+    "object": "Ordering.Order",
+    "event": "",
+    "field": "placedAt",
+    "expression": "size(lines)",
+    "valid": false,
+    "issues": [
+      {
+        "message": "the expression gives an int; the field holds a timestamp",
+        "line": 1,
+        "column": 1
+      }
+    ],
+    "reads": []
+  },
+  "problems": [
+    {
+      "code": "machine.effect_type",
+      "severity": "error",
+      "message": "the expression gives an int; the field holds a timestamp (line 1, column 1)",
+      "location": "Ordering.Order"
+    }
+  ],
+  "next": []
+}

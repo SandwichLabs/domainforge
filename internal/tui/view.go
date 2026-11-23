@@ -557,7 +557,7 @@ func (m *Model) mainPane(w, h int) []string {
 	focused := m.focus == focusMain
 	if m.form != nil && !m.form.row {
 		var lines []string
-		for _, l := range m.form.render(st, g, iw-2) {
+		for _, l := range m.form.renderIn(st, g, iw-2, ih) {
 			lines = append(lines, " "+l)
 		}
 		return panel{lines: lines, focused: true}.render(st, g, w, h)

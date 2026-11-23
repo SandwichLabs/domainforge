@@ -13,7 +13,7 @@ import { via } from "./workspace.js";
 
 export function problemsOf(D) {
   const { S, P, ctx, page, fieldBy, TABS, KIND_OF } = D;
-  const { doc, shared, resolve, gone, toast, render, restore, focusMain, quietFocus, editItem, renameItem, newTerm, lcSelect, lcGuard, write, blocked } = via(D, ["doc", "shared", "resolve", "gone", "toast", "render", "restore", "focusMain", "quietFocus", "editItem", "renameItem", "newTerm", "lcSelect", "lcGuard", "write", "blocked"]);
+  const { doc, shared, resolve, gone, toast, render, restore, focusMain, quietFocus, editItem, renameItem, newTerm, lcSelect, lcGuard, lcEffects, write, blocked } = via(D, ["doc", "shared", "resolve", "gone", "toast", "render", "restore", "focusMain", "quietFocus", "editItem", "renameItem", "newTerm", "lcSelect", "lcGuard", "lcEffects", "write", "blocked"]);
 
   // problemList draws problems as rows (the main pane's too); with jump,
   // each row is a button that goes to the element, shows its quick fix
@@ -223,7 +223,10 @@ export function problemsOf(D) {
     payload: "model.unknown_payload_key",
   };
   const RULE_CODES = new Set([QF.typeError, QF.failed, QF.payload]);
-  const FIXABLE = new Set(Object.values(QF));
+  // An effect's findings (machine.effect_*, field "effects/<field>"): the
+  // Lifecycle tab's effects editor on its transition.
+  const EFFECT_CODES = new Set(["machine.effect_type", "machine.effect_unknown_field", "machine.effect_status", "machine.effect_identity"]);
+  const FIXABLE = new Set([...Object.values(QF), ...EFFECT_CODES]);
 
   // behaviourOf finds the rule or the transition (a guard) a problem is
   // about, as the TUI's ruleOfProblem: by its URI's fragment when exactly
@@ -269,7 +272,7 @@ export function problemsOf(D) {
   // fixOf is what . does for a problem now, from the snapshot of the
   // moment (the problem's element found by identity): kind "write" (one
   // op: argv), "form" (jump and open a form: open), "guard" (the
-  // Lifecycle guard editor), "rules" (the Rules workspace on the rule: its
+  // Lifecycle guard editor), "effects" (its effects editor), "rules" (the Rules workspace on the rule: its
   // editor for a type error, its Tests with a run for a failing case),
   // "gone" (its element is gone or cannot be told from a copy), or "hint"
   // (no fix: the problem's own hint). hint is the row's text, cli the
@@ -278,6 +281,14 @@ export function problemsOf(D) {
     const none = { kind: "hint", hint: p.hint || "", cli: "" };
     if (!FIXABLE.has(p.code)) return none;
     const goneFix = { kind: "gone", hint: "", cli: "" };
+    if (EFFECT_CODES.has(p.code)) {
+      const b = behaviourOf(p);
+      if (!b || !b.tr) return goneFix;
+      const x = b.tr;
+      const ref = x.c.name + "." + x.o.name + "#" + x.m.name + "/" + trKey(x.tr);
+      const field = String(p.field || "").startsWith("effects/") ? String(p.field).slice("effects/".length) : "FIELD";
+      return { kind: "effects", b: x, hint: "press . to edit the effects (Lifecycle tab)", cli: cliOf(["machine", "transition", "edit", ref, "--effect", field + "=EXPR"]) };
+    }
     if (RULE_CODES.has(p.code)) {
       const b = behaviourOf(p);
       if (!b) return goneFix;
@@ -388,7 +399,7 @@ export function problemsOf(D) {
       else if (!res.refused) toast("Can't fix it: " + oneLine(problemText(res.problems)));
       return null;
     }
-    if (fx.kind === "guard") {
+    if (fx.kind === "guard" || fx.kind === "effects") {
       const x = fx.b;
       jumpTo({ p: "objects", ctx: { id: frag(x.c.meta), name: x.c.name }, sel: { id: frag(x.o.meta), name: x.o.name } });
       S.tab.object = TABS.object.indexOf("Lifecycle");
@@ -396,7 +407,7 @@ export function problemsOf(D) {
       lcSelect("t:" + x.m.name + "/" + trKey(x.tr));
       render();
       focusMain();
-      return lcGuard();
+      return fx.kind === "effects" ? lcEffects() : lcGuard();
     }
     jumpTo(fx.at);
     if (fx.terms) {

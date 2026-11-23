@@ -34,14 +34,20 @@ type exprCheck struct {
 	// names nothing yet (with no fields): the check reads it so
 	// (rule check --new-event), as validate will after the add.
 	newEvent bool
-	seq      int                  // bumped by each edit
-	ranSeq   int                  // the edit the result shown is for (0: none)
-	busy     bool                 // a check of the current edit is in flight
-	valid    bool                 // the result: it type-checks
-	issues   []core.ExprIssueView // or why not
-	failed   string               // the check could not run (an unknown object, say)
-	cancel   context.CancelFunc   // cancels the read in flight
-	runs     int                  // checks started, for the tests
+	// field, when set, reads the field an effect sets from the form: the
+	// expression is checked as a value of that field (rule check --field).
+	field func(f *form) string
+	// fixed: what the check reads does not depend on the form's other
+	// fields, so changing them does not run it again.
+	fixed  bool
+	seq    int                  // bumped by each edit
+	ranSeq int                  // the edit the result shown is for (0: none)
+	busy   bool                 // a check of the current edit is in flight
+	valid  bool                 // the result: it type-checks
+	issues []core.ExprIssueView // or why not
+	failed string               // the check could not run (an unknown object, say)
+	cancel context.CancelFunc   // cancels the read in flight
+	runs   int                  // checks started, for the tests
 }
 
 // exprTickMsg is the debounce of an edit of a checked field.
@@ -98,6 +104,12 @@ func (m *Model) startExprCheck(f *form, fl *formField) tea.Cmd {
 	if in.Object == "" {
 		c.ranSeq, c.busy, c.valid, c.issues, c.failed = seq, false, false, nil, "choose the object first"
 		return nil
+	}
+	if c.field != nil {
+		if in.Field = strings.TrimSpace(c.field(f)); in.Field == "" {
+			c.ranSeq, c.busy, c.valid, c.issues, c.failed = seq, false, false, nil, "choose the field first"
+			return nil
+		}
 	}
 	run := c.runs
 	return readOp(m, ctx, core.RuleCheck(), in, func(m *Model, res core.Result[core.RuleCheckOut], err error, _ string) tea.Cmd {

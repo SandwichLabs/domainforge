@@ -88,7 +88,8 @@ The core journey, keyboard only (what `task tui:smoke` runs):
 | `d`, `r`, `y` | delete (asks, naming what breaks; Cancel is the default), rename (references follow), copy the reference |
 | `m`, `L`, `s` | move an object to another context, link a requirement, find a schema.org type |
 | Fields table | `n` adds a row, `e` or `enter` edits a cell, `tab` moves between cells, `space` toggles Req, `.` marks a field custom, `E` its description |
-| `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `I`/`T` mark a state initial or terminal, `d` deletes, `y` copies the reference |
+| `f`, Lifecycle tab | open an object's lifecycle in Flows (one without a lifecycle opens its Lifecycle tab); in the tab, `n` adds the lifecycle, a state (on a state row) or a transition (on a transition row), `c` edits a transition's guard, `e` its effects (below), `I`/`T` mark a state initial or terminal, `d` deletes, `y` copies the reference |
+| `e`, Lifecycle tab | on a transition row, its effects: `field = expression` rows checked as you type (an empty expression removes one), then an add row; filling it adds another, so several are added at once; `enter` on the last filled row saves them all in one write. The `save` picker on top (shift+tab) chooses `edit` (only what changed) or `clear all`; a transition over 64 effects, or with a key that is not a field name (shown read-only), offers `rewrite` (keeps the rows listed, drops the rest). A save is refused when the effects changed since the form opened. On any other row `e` says to select a transition |
 | Rules tab | `n` adds a rule, `c` a test case to the rule under the cursor, `t` runs its tests (the result shows until the project changes), `d` deletes, `o` opens the rule in the Rules workspace |
 | `:` or `ctrl+p` | the command palette: every action with its key and CLI form, the model's elements, schema.org types and recent picks; with nothing typed, recent picks then the commands by workspace (the one shown first, `Everywhere` last); `enter` runs or goes, `tab` previews |
 | `u`, `ctrl+r` | undo, redo: the session's model edits, restored byte for byte (generated files are not on the stack; a change on disk to a file on it clears it) |
@@ -163,7 +164,8 @@ transition stays highlighted (and `c`, `d` act on it) until `j`/`k`.
 | `x` | simulate from the focused state: pick an event allowed now and its payload (inline JSON); each step shows its outcome and every guard's pass or fail; `enter` the next event, `backspace` takes one back, `E` edits the object's payload in `$EDITOR`; nothing is written |
 | `I`, `T`, `r`, `d` | mark the focused state initial or terminal, rename it (transitions follow), delete the state, transition, machine or flow (asks first, saying what goes with it: a machine's states and transitions, a flow's steps and failure paths) |
 | `o` | open the machine, state or transition in Domain (`esc` comes back) |
-| `e`, `F`, `d`, `r` | in a flow: edit the step, add a failure to it, delete the step or the failure, rename the step |
+| `e` | edit the highlighted transition's effects (the Lifecycle tab's editor); in a flow's steps (the main pane), edit the step under the cursor; elsewhere it says to select a transition |
+| `F`, `d`, `r` | in a flow's steps: add a failure to the step, delete the step or the failure, rename the step |
 
 ## Rules
 

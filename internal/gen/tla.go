@@ -125,7 +125,14 @@ func boundsOf(cfg *Config) tlaBounds {
 }
 
 // describe is the header's statement of the bounds.
-func (b tlaBounds) describe() []string {
+func (b tlaBounds) describe(effects, havoc bool) []string {
+	change := "Transitions change only the state; fields keep their first value."
+	switch {
+	case havoc:
+		change = "Transitions change the state and the fields their effects set; a field another machine of the object sets may change at any step; other fields keep their first value."
+	case effects:
+		change = "Transitions change the state and the fields their effects set; other fields keep their first value."
+	}
 	dec := "decimals and doubles are not modelled"
 	if b.scale >= 0 {
 		dec = fmt.Sprintf("decimals and doubles are integers in units of 10^-%d (%s to %s), explored only on that grid: a finer value (%s) is never tried",
@@ -137,7 +144,7 @@ func (b tlaBounds) describe() []string {
 		fmt.Sprintf("lists of at most %d items; %s. The .cfg sets these bounds.", b.listMax, dec),
 		"Unknown booleans (u_1, ...) stand for what is not translated: any value. A property that holds is",
 		"trustworthy only in a module with no unknowns; witnesses and liveness in one with unknowns are optimistic.",
-		"Transitions change only the state; fields keep their first value.",
+		change,
 	}
 }
 
@@ -175,6 +182,20 @@ type tlaModule struct {
 	outRange  []string     // values past TLC's integers: the module is not written
 	asserts   []string     // ASSUMEs the field sets being defined need (domains)
 	witnesses map[int]bool // body lines that are a witness's comment: marked optimistic when it has unknowns
+	// Effects (tla_effects.go): the field sets effects that are not exact
+	// take any value of, the fields exact ones compute (TypeOK checks
+	// them by type), each object's record of types, how many effects take
+	// any value, and whether some effect can leave the bounds.
+	fieldSets  map[*model.Object]map[string]string
+	typed      map[*model.Object]map[string]bool
+	typeDoms   map[*model.Object]string
+	inexact    int
+	bounded    bool
+	hasEffects bool
+	havoc      bool // fields another machine's effects set change at any step
+	// holds are body lines that comment a check that should hold: marked
+	// optimistic when exploration stops at the bounds.
+	holds map[int]bool
 }
 
 // tlaPreludeParams are the bound names the prelude uses: model names do
@@ -184,7 +205,8 @@ var tlaPreludeParams = strings.Fields(`a b n i s x S lo hi Initial Max2 Min2`)
 func (g *generator) newTLAModule(b tlaBounds) *tlaModule {
 	m := &tlaModule{g: g, b: b, scale: b.scale, names: newTLANames(false, append(slices.Clone(tlaFixed), tlaPreludeParams...)...),
 		used: map[*model.Object][]string{}, recs: map[*model.Object]map[string]string{}, recSets: map[*model.Object]*tlaNames{},
-		doms: map[*model.Object]string{}, vals: newTLAValues()}
+		doms: map[*model.Object]string{}, vals: newTLAValues(),
+		fieldSets: map[*model.Object]map[string]string{}, typed: map[*model.Object]map[string]bool{}, typeDoms: map[*model.Object]string{}}
 	m.unknown = func() string {
 		m.unknowns++
 		return m.names.take(tlaUnknownAt + "_" + strconv.Itoa(m.unknowns))
@@ -668,9 +690,10 @@ func (m *tlaModule) domains() []tlaLine {
 			return
 		}
 		done[o] = true
-		var parts []string
+		var parts, typed []string
 		m.asserts = nil
 		var asserts []string
+		var sets []tlaLine
 		for _, f := range o.Fields {
 			if !slices.Contains(m.used[o], f.Name) {
 				continue
@@ -681,6 +704,14 @@ func (m *tlaModule) domains() []tlaLine {
 				def(t)
 			}
 			parts = append(parts, m.recField(o, f.Name)+" : "+d)
+			if m.typed[o][f.Name] {
+				typed = append(typed, m.recField(o, f.Name)+" : "+m.typeSet(o, f))
+			} else {
+				typed = append(typed, m.recField(o, f.Name)+" : "+d)
+			}
+			if n, ok := m.fieldSets[o][f.Name]; ok {
+				sets = append(sets, tlaLine{nil, n + " == " + d})
+			}
 		}
 		c := m.g.r.ContextOf(o)
 		src := m.g.src.project
@@ -692,6 +723,12 @@ func (m *tlaModule) domains() []tlaLine {
 			body = "[" + strings.Join(parts, ", ") + "]"
 		}
 		out = append(out, tlaLine{src, "\\* @df " + tlaComment(src.Label)}, tlaLine{src, m.dom(o) + " == " + body})
+		for _, l := range sets {
+			out = append(out, tlaLine{src, l.text})
+		}
+		if n, ok := m.typeDoms[o]; ok {
+			out = append(out, tlaLine{src, n + " == [" + strings.Join(typed, ", ") + "]"})
+		}
 		// Each field's set is non-empty (so the record set is), asserted
 		// field by field: TLC never builds the product to check it.
 		for _, a := range slices.Compact(asserts) {
@@ -711,7 +748,7 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	e := newEmitter()
 	proj := m.g.src.project
 	e.line(proj, "", "\\* "+tlaComment(header(m.g.p, TargetTLA)))
-	for _, l := range m.b.describe() {
+	for _, l := range m.b.describe(m.hasEffects, m.havoc) {
 		e.line(proj, "", "\\* "+l)
 	}
 	doms := m.domains() // first: they record the literals' and fields' findings
@@ -777,8 +814,14 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	}
 	for i, l := range m.body {
 		text := l.text
-		if m.witnesses[i] && m.unknowns > 0 {
+		switch {
+		case m.witnesses[i] && m.unknowns > 0:
 			text += " (optimistic: this module has unknowns)"
+		case m.witnesses[i] && m.inexact > 0:
+			text += " (optimistic: effects here take any value)"
+		}
+		if (m.holds[i] || m.witnesses[i]) && m.bounded {
+			text += " (trustworthy only if InBounds holds)"
 		}
 		e.line(l.src, "", text)
 	}
@@ -798,6 +841,11 @@ func (m *tlaModule) notes() []string {
 	var out []string
 	if m.unknowns > 0 {
 		out = append(out, "This module has unknowns: what holds here may not hold for the model, and its witnesses are optimistic.")
+	} else if m.inexact > 0 {
+		out = append(out, "Effects here that are not exactly TLA+ take any value of their field's domain: what holds here may not hold for the model, and its witnesses are optimistic.")
+	}
+	if m.bounded {
+		out = append(out, "Effects here compute values that may leave the bounds: TLC explores only states within them (CONSTRAINT InBounds). Every check here, a witness too, is trustworthy only if INVARIANT InBounds holds (no reachable state left the bounds); otherwise it is optimistic.")
 	}
 	if len(m.dropped) > 0 {
 		out = append(out, fmt.Sprintf("Numeric literals past the %d the bounds take, not in Ints (comparisons with them may be explored on one side only): %s",
@@ -816,6 +864,17 @@ func joinInts(vs []int64) string {
 
 // witness is a witness's comment line: marked optimistic when the module
 // has unknowns.
+// holdWitness is the comment line of a check that should hold, marked
+// optimistic as a witness is (unknowns) and when exploration stops at the
+// bounds.
+func (m *tlaModule) holdWitness(src *Source, text string) {
+	if m.holds == nil {
+		m.holds = map[int]bool{}
+	}
+	m.holds[len(m.body)] = true
+	m.witness(src, text)
+}
+
 func (m *tlaModule) witness(src *Source, text string) {
 	if m.witnesses == nil {
 		m.witnesses = map[int]bool{}
@@ -826,11 +885,11 @@ func (m *tlaModule) witness(src *Source, text string) {
 
 // tlaCfg writes a TLC model configuration: the bounds, the specification
 // and what to check.
-func (g *generator) tlaCfg(b tlaBounds, src *Source, checks []tlaLine, notes []string) rendered {
+func (g *generator) tlaCfg(b tlaBounds, src *Source, checks []tlaLine, notes []string, effects, havoc bool) rendered {
 	e := newEmitter()
 	proj := g.src.project
 	e.line(proj, "", "\\* "+tlaComment(header(g.p, TargetTLA)))
-	for _, l := range b.describe() {
+	for _, l := range b.describe(effects, havoc) {
 		e.line(proj, "", "\\* "+l)
 	}
 	for _, l := range notes {
@@ -925,6 +984,8 @@ type tlaMod struct {
 	mod         rendered
 	checks, wit []tlaLine
 	notes       []string // the module's header notes, repeated in its .cfgs
+	effects     bool     // some transition's effects set fields
+	havoc       bool     // another machine's effects set fields of the record
 	skip        string   // why the module is not written (said as a finding)
 	skipCode    string   // its code (default gen.tla_state_collision)
 }
@@ -956,9 +1017,9 @@ func genTLA(g *generator, cfg *Config) []*File {
 				"the tla module of %s would be %d bytes, over the %d MiB cap, so it is not written", tlaComment(src.Label), n, tlaMaxModule>>20))
 			return
 		}
-		out = append(out, g.file(base+".tla", TargetTLA, tm.mod), g.file(base+".cfg", TargetTLA, g.tlaCfg(b, src, tm.checks, tm.notes)))
+		out = append(out, g.file(base+".tla", TargetTLA, tm.mod), g.file(base+".cfg", TargetTLA, g.tlaCfg(b, src, tm.checks, tm.notes, tm.effects, tm.havoc)))
 		if b.witnesses && len(tm.wit) > 0 {
-			out = append(out, g.file(base+".witness.cfg", TargetTLA, g.tlaCfg(b, src, tm.wit, tm.notes)))
+			out = append(out, g.file(base+".witness.cfg", TargetTLA, g.tlaCfg(b, src, tm.wit, tm.notes, tm.effects, tm.havoc)))
 		}
 	}
 	for _, c := range g.p.Contexts {
@@ -1143,33 +1204,18 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 		t    *model.Transition
 		name string
 		text string
+		upd  string // with effects: the whole step, guard and record update under one \E
 	}
 	var acts []action
 	readsSelf := false
 	for _, t := range mc.Transitions {
 		tsrc := g.src.transition(c, o, mc, t)
 		an := m.names.take(t.From + "_" + t.Event + "_" + t.To)
-		var binds []string
-		var guard string
-		if strings.TrimSpace(t.Guard) != "" {
-			ev := g.eventOf(o, t)
-			genv := env
-			if ev != nil {
-				genv.event, genv.eventText = ev, m.names.take("ev")
-			}
-			before := len(m.used[o])
-			res := m.translate(model.GuardVars(g.r, c, o, t), t.Guard, genv)
-			if res.event {
-				binds = append(binds, genv.eventText+" \\in "+m.dom(ev))
-			}
-			readsSelf = readsSelf || len(m.used[o]) > before
-			g.report(tsrc, "the guard of transition "+c.Name+"."+model.MachineRef(o, mc)+"/"+t.Key(), res, b.scale)
-			binds = append(binds, unknownBinds(res.unknowns)...)
-			guard = quant(binds, paren(res.text))
-		}
-		acts = append(acts, action{t: t, name: an, text: guard})
+		guard, upd := g.machineAction(m, b, tsrc, c, o, mc, t, env, func() string { return "(" + status + "' = " + stateVal(t.To) + ")" })
+		acts = append(acts, action{t: t, name: an, text: guard, upd: upd})
 	}
 	readsSelf = readsSelf || len(m.used[o]) > 0
+	havoc := g.havocFields(m, o, mc)
 	vars := []string{status}
 	if readsSelf {
 		vars = append(vars, self)
@@ -1206,17 +1252,31 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 	init := "(" + status + " \\in Initial)"
 	if readsSelf {
 		d := m.dom(o)
-		typeOK += " /\\ (" + self + " \\in " + d + ")"
+		td := d
+		if len(m.typed[o]) > 0 {
+			td = m.typeDom(o)
+		}
+		typeOK += " /\\ (" + self + " \\in " + td + ")"
 		init += " /\\ (" + self + " \\in " + d + ")"
 	}
 	m.line(msrc, "TypeOK == "+typeOK)
 	m.line(msrc, "Init == "+init)
+	if m.bounded {
+		m.line(msrc, "\\* Effects may compute values outside the bounds: TLC explores only states within them.")
+		m.line(msrc, "InBounds == "+self+" \\in "+m.dom(o))
+	}
 	var names []string
 	for _, a := range acts {
 		tsrc := g.src.transition(c, o, mc, a.t)
 		m.line(tsrc, "")
 		m.line(tsrc, "\\* @df "+tlaComment(tsrc.Label))
 		m.line(tsrc, a.name+" ==")
+		if a.upd != "" {
+			m.line(tsrc, "  ("+status+" = "+stateVal(a.t.From)+") /\\")
+			m.line(tsrc, "  "+a.upd)
+			names = append(names, a.name)
+			continue
+		}
 		m.line(tsrc, "  ("+status+" = "+stateVal(a.t.From)+") /\\")
 		if a.text != "" {
 			m.line(tsrc, "  "+a.text+" /\\")
@@ -1228,32 +1288,141 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 		m.line(tsrc, last)
 		names = append(names, a.name)
 	}
-	m.line(msrc, "")
-	m.line(msrc, "\\* @df "+tlaComment(msrc.Label))
-	m.disjunction("Next", msrc, names)
-	m.line(msrc, "Spec == Init /\\ [][Next]_vars /\\ WF_vars(Next)")
+	move := g.nextActions(m, msrc, o, havoc, names, self, status)
+	m.line(msrc, "Spec == Init /\\ [][Next]_vars /\\ WF_vars("+move+")")
 	m.line(msrc, "")
 	// NoDeadEnd counts a transition back to the same state as a way on;
 	// NoTrap does not, so a state whose only way on is a self loop (for
 	// every value of the fields) violates it alone.
-	m.witness(msrc, "\\* A state that is not terminal can always fire a transition (NoDeadEnd), and one to another state (NoTrap: a self loop is no way out).")
-	m.line(msrc, "NoDeadEnd == ("+status+" \\in Terminal) \\/ (ENABLED Next)")
-	m.line(msrc, "NoTrap == ("+status+" \\in Terminal) \\/ ENABLED (Next /\\ "+status+"' /= "+status+")")
+	m.holdWitness(msrc, "\\* A state that is not terminal can always fire a transition (NoDeadEnd), and one to another state (NoTrap: a self loop is no way out).")
+	m.line(msrc, "NoDeadEnd == ("+status+" \\in Terminal) \\/ (ENABLED "+move+")")
+	m.line(msrc, "NoTrap == ("+status+" \\in Terminal) \\/ ENABLED ("+move+" /\\ "+status+"' /= "+status+")")
 	checks := []tlaLine{{msrc, "INVARIANT TypeOK"}, {msrc, "INVARIANT NoDeadEnd"}, {msrc, "INVARIANT NoTrap"}}
+	if m.bounded {
+		checks = append([]tlaLine{{msrc, "CONSTRAINT InBounds"}, {msrc, "INVARIANT InBounds"}}, checks...)
+	}
 	if b.liveness && len(terminal) > 0 {
-		m.witness(msrc, "\\* Every run ends in a terminal state: any cycle through two or more states violates it (a self loop is a stutter).")
+		m.holdWitness(msrc, "\\* Every run ends in a terminal state: any cycle through two or more states violates it "+selfLoop(m.hasEffects)+".")
 		m.line(msrc, "AlwaysTerminates == <>("+status+" \\in Terminal)")
 		checks = append(checks, tlaLine{msrc, "PROPERTY AlwaysTerminates"})
 	}
 	var wit []tlaLine
 	if b.witnesses {
 		wit = g.reachable(m, c, o, mc, status, stateVal)
+		if m.bounded && len(wit) > 0 {
+			wit = append([]tlaLine{{msrc, "CONSTRAINT InBounds"}}, wit...)
+		}
 	}
 	mod := m.render(name, msrc)
 	if why := m.rangeProblem(msrc); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
 	}
-	return tlaMod{mod: mod, checks: checks, wit: wit, notes: m.notes()}
+	return tlaMod{mod: mod, checks: checks, wit: wit, notes: m.notes(), effects: m.hasEffects, havoc: m.havoc}
+}
+
+// nextActions writes Next: the machine's transitions, and with havoc
+// fields (another machine's effects set them) one action each that sets
+// it to any value of its domain; it returns the action the checks are
+// about (Move with havoc, else Next).
+func (g *generator) nextActions(m *tlaModule, msrc *Source, o *model.Object, havoc []*model.Field, names []string, self, status string) string {
+	move := "Next"
+	if len(havoc) > 0 {
+		// The fields the object's other machines' effects set may change
+		// at any step: one action each, any value of its domain. Move is
+		// this machine's own transitions, which the checks are about.
+		move = m.names.take("Move")
+		var hs []string
+		for _, f := range havoc {
+			h := m.names.take("Havoc_" + f.Name)
+			n := m.names.take("v_" + f.Name)
+			m.line(msrc, "")
+			m.line(msrc, "\\* @df "+tlaComment(msrc.Label)+": another machine of "+tlaComment(o.Name)+" may set "+tlaComment(f.Name))
+			m.line(msrc, h+" ==")
+			m.line(msrc, "  (\\E "+n+" \\in "+m.fieldSet(o, f)+" : "+self+"' = ["+self+" EXCEPT !."+m.recField(o, f.Name)+" = "+n+"]) /\\ UNCHANGED "+status)
+			hs = append(hs, h)
+		}
+		m.line(msrc, "")
+		m.line(msrc, "\\* @df "+tlaComment(msrc.Label))
+		m.disjunction(move, msrc, names)
+		m.disjunction("Next", msrc, append([]string{move}, hs...))
+	} else {
+		m.line(msrc, "")
+		m.line(msrc, "\\* @df "+tlaComment(msrc.Label))
+		m.disjunction("Next", msrc, names)
+	}
+	return move
+}
+
+// havocFields are the fields of the record that another machine of o
+// sets in an effect, in field order: in a machine module they may change
+// at any step.
+func (g *generator) havocFields(m *tlaModule, o *model.Object, mc *model.Machine) []*model.Field {
+	set := map[string]bool{}
+	for _, other := range o.Machines {
+		if other == mc {
+			continue
+		}
+		for _, t := range other.Transitions {
+			for _, name := range t.EffectFields() {
+				if code, _ := model.EffectTarget(o, name); code == "" {
+					set[name] = true
+				}
+			}
+		}
+	}
+	var out []*model.Field
+	for _, f := range o.Fields {
+		if set[f.Name] && slices.Contains(m.used[o], f.Name) {
+			out = append(out, f)
+		}
+	}
+	if len(out) > 0 {
+		m.inexact++
+		m.havoc = true
+	}
+	return out
+}
+
+// selfLoop says what a self loop is to AlwaysTerminates: a stutter, unless
+// effects change the record.
+func selfLoop(effects bool) string {
+	if effects {
+		return "(a self loop is a stutter only when its effects change nothing)"
+	}
+	return "(a self loop is a stutter)"
+}
+
+// machineAction translates a transition's guard and effects: the guard
+// alone (under its \E), or with effects the whole move, guard, the state's
+// change (to) and the record update under one \E.
+func (g *generator) machineAction(m *tlaModule, b tlaBounds, tsrc *Source, c *model.Context, o *model.Object, mc *model.Machine, t *model.Transition, env tlaEnv, to func() string) (string, string) {
+	effects := hasEffects(o, t)
+	if strings.TrimSpace(t.Guard) == "" && !effects {
+		return "", ""
+	}
+	ev := g.eventOf(o, t)
+	genv := env
+	if ev != nil {
+		genv.event, genv.eventText = ev, m.names.take("ev")
+	}
+	res := tlaResult{text: "TRUE"}
+	if strings.TrimSpace(t.Guard) != "" {
+		res = m.translate(model.GuardVars(g.r, c, o, t), t.Guard, genv)
+		g.report(tsrc, "the guard of transition "+c.Name+"."+model.MachineRef(o, mc)+"/"+t.Key(), res, b.scale)
+	}
+	var eff tlaUpdate
+	if effects {
+		eff = m.effectsOf(c, o, mc, t, genv, env.selfVar)
+	}
+	var binds []string
+	if res.event || eff.event {
+		binds = append(binds, genv.eventText+" \\in "+m.dom(ev))
+	}
+	binds = append(binds, unknownBinds(res.unknowns)...)
+	if eff.text == "" {
+		return quant(binds, paren(res.text)), ""
+	}
+	return "", quant(append(binds, eff.binds...), conj(res.text, to(), eff.text))
 }
 
 // reachable writes a machine's Reachable_<State> witnesses, one per

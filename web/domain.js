@@ -101,7 +101,7 @@ export function createDomain(ctx, P) {
   const PR = problemsOf(D);
   Object.assign(D, FL, LT, FM, PR);
   const { syncField, fieldsTable, editField, toggleRequired, toggleCustom, moveField } = FL;
-  const { lcRows, lcRowNow, syncLc, lcTarget, lifecycle, lcNew, lcMark, lcGuard, lcRename, lcRemove, lcActions } = LT;
+  const { lcRows, lcRowNow, syncLc, lcTarget, lifecycle, lcNew, lcMark, lcGuard, lcEffects, lcRename, lcRemove, lcActions } = LT;
   const { newItem, editItem, renameItem, deleteItem, moveObject, linkReq, findSchema, newObjectFrom } = FM;
   const { problemList, locate, jumpTo, openProblems, fixOf, fixEntries, quickFix } = PR;
 
@@ -700,7 +700,7 @@ export function createDomain(ctx, P) {
     ["[ ]", "previous, next tab"], ["n", "new (in Fields: a field)"], ["e", "edit"], ["r", "rename (references follow)"], ["d", "delete (asks first)"],
     ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["space", "Fields: toggle Req"], [".", "Fields: toggle Custom (deliberately unmapped); in the problems list: the quick fix"], ["J K", "Fields: move the field down, up"],
     ["Lifecycle: n", "add a state, a transition or a lifecycle (the row says which)"], ["Lifecycle: enter", "on a state: a transition from it"],
-    ["Lifecycle: I T", "mark the state initial, terminal"], ["Lifecycle: c", "edit the transition's guard"], ["Lifecycle: r d", "rename a state or machine; remove a state, transition or machine"],
+    ["Lifecycle: I T", "mark the state initial, terminal"], ["Lifecycle: c", "edit the transition's guard"], ["Lifecycle: e", "edit the transition's effects (the fields it sets)"], ["Lifecycle: r d", "rename a state or machine; remove a state, transition or machine"],
     ["s", "find a schema.org type (the Schema workspace)"], ["f", "the object's lifecycle in Flows (on the Lifecycle row's state or transition)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["esc", "back to Schema, Flows or Generate, when it sent you here"], ["?", "this help"],
   ];
 
@@ -844,10 +844,9 @@ export function createDomain(ctx, P) {
     if (inLc()) {
       // The Lifecycle tab's verbs (the TUI's lifecycleTabKey): n adds what the
       // row asks for, enter on a state (or an add row) starts a transition
-      // (or the add), I/T mark, c edits a guard, r renames, d removes; e
-      // has no use here.
-      delete writes.e;
-      Object.assign(writes, { n: () => lcNew(), I: () => lcMark(true), T: () => lcMark(false), c: lcGuard, r: lcRename, d: lcRemove });
+      // (or the add), I/T mark, c edits a guard, e its effects, r renames,
+      // d removes.
+      Object.assign(writes, { n: () => lcNew(), I: () => lcMark(true), T: () => lcMark(false), c: lcGuard, e: lcEffects, r: lcRename, d: lcRemove });
       const row = lcRowNow();
       if (row && row.kind !== "transition" && row.kind !== "machine") writes.Enter = () => lcNew(true);
     }

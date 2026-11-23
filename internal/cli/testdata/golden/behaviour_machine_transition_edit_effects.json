@@ -1,0 +1,46 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
+    "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
+    "element_ref": {
+      "kind": "transition",
+      "label": "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 3,
+        "removed": 0
+      }
+    ],
+    "totals": {
+      "errors": 1,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "machine.effect_type",
+      "severity": "error",
+      "message": "Placed:PaymentReceived:Paid: the effect on placedAt does not type-check (line 1, column 1): the expression gives an int; the field holds a timestamp",
+      "location": "contexts/ordering/objects/order.yaml:54 (Order#lifecycle/Placed:PaymentReceived:Paid)",
+      "hint": "domainforge machine transition edit 'Ordering.Order#lifecycle/Placed:PaymentReceived:Paid' --effect 'placedAt=…'",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0",
+      "field": "effects/placedAt"
+    }
+  ],
+  "next": [
+    "domainforge machine analyze 'Ordering.Order#lifecycle'"
+  ]
+}

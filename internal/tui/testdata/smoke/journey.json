@@ -50,6 +50,9 @@
                   "to": "Paid"
                 },
                 {
+                  "effects": {
+                    "orderDate": "orderDate"
+                  },
                   "event": "OrderSettled",
                   "from": "Placed",
                   "to": "Paid"

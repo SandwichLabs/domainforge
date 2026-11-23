@@ -15,9 +15,30 @@ import (
 
 // InstanceView is one instance a flow declares.
 type InstanceView struct {
-	Name      string `json:"name" jsonschema:"its name, which steps name with instance:"`
-	Aggregate string `json:"aggregate" jsonschema:"the object it is an instance of"`
-	Start     string `json:"start" jsonschema:"the state its machine starts in (Machine/State with several machines); empty: the initial state"`
+	Name      string     `json:"name" jsonschema:"its name, which steps name with instance:"`
+	Aggregate string     `json:"aggregate" jsonschema:"the object it is an instance of"`
+	Start     string     `json:"start" jsonschema:"the state its machine starts in (Machine/State with several machines); empty: the initial state"`
+	With      []WithView `json:"with" jsonschema:"the field values it starts with, by field; the others may hold any value"`
+}
+
+// WithView is one field value an instance starts with.
+type WithView struct {
+	Field string `json:"field" jsonschema:"the field"`
+	Value any    `json:"value" jsonschema:"its value, as a payload writes it"`
+}
+
+// withViews lists an instance's with: values, by field.
+func withViews(in *model.Instance) []WithView {
+	out := []WithView{}
+	keys := make([]string, 0, len(in.With))
+	for k := range in.With {
+		keys = append(keys, k)
+	}
+	slices.Sort(keys)
+	for _, k := range keys {
+		out = append(out, WithView{Field: k, Value: in.With[k]})
+	}
+	return out
 }
 
 // InterruptionView is what may cut a flow short at any step.
@@ -34,12 +55,13 @@ func instanceLabel(el element, name string) string {
 
 // FlowInstanceAddIn adds an instance to a flow.
 type FlowInstanceAddIn struct {
-	Flow        string `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
-	Name        string `json:"name" arg:"name" jsonschema:"the instance's name, an identifier unique in the flow: old"`
-	Aggregate   string `json:"aggregate" flag:"aggregate" jsonschema:"the object it is an instance of: an aggregate of the flow's context, or Context.Name"`
-	Start       string `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in (Machine/State when the object has several machines); default: the initial state"`
-	IfNotExists bool   `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has an instance with this name"`
-	DryRun      bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	Flow        string   `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
+	Name        string   `json:"name" arg:"name" jsonschema:"the instance's name, an identifier unique in the flow: old"`
+	Aggregate   string   `json:"aggregate" flag:"aggregate" jsonschema:"the object it is an instance of: an aggregate of the flow's context, or Context.Name"`
+	Start       string   `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in (Machine/State when the object has several machines); default: the initial state"`
+	With        []string `json:"with,omitempty" flag:"with" jsonschema:"a field value it starts with: FIELD=VALUE, VALUE a YAML or JSON value (repeat the flag for more): conflicts=0"`
+	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has an instance with this name"`
+	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
 // FlowInstanceAdd declares an instance of an object in a flow.
@@ -53,6 +75,10 @@ func FlowInstanceAdd() Op[FlowInstanceAddIn, EditOut] {
 			if agg == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "an instance needs the object it is an instance of", "domainforge flow instance add "+quote(in.Flow)+" "+quote(name)+" --aggregate <Object>")
 			}
+			with, err := parseWith(in.With)
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				var err error
@@ -65,7 +91,13 @@ func FlowInstanceAdd() Op[FlowInstanceAddIn, EditOut] {
 					}
 					return exists(instanceLabel(el, name), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
 				}
-				el.flow.Instances = append(el.flow.Instances, &model.Instance{Name: name, Aggregate: agg, Start: strings.TrimSpace(in.Start)})
+				inst := &model.Instance{Name: name, Aggregate: agg, Start: strings.TrimSpace(in.Start)}
+				if len(with) > 0 {
+					if err := applyWith(model.Resolve(p).FlowObject(el.flow, agg), inst, with, false); err != nil {
+						return err
+					}
+				}
+				el.flow.Instances = append(el.flow.Instances, inst)
 				return nil
 			})
 			if err != nil {
@@ -80,25 +112,32 @@ func FlowInstanceAdd() Op[FlowInstanceAddIn, EditOut] {
 
 // FlowInstanceEditIn changes an instance.
 type FlowInstanceEditIn struct {
-	Flow      string  `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
-	Name      string  `json:"name" arg:"name" jsonschema:"the instance: its name"`
-	Aggregate *string `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object it is an instance of"`
-	Start     *string `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in; empty: the initial state"`
-	DryRun    bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	Flow      string   `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
+	Name      string   `json:"name" arg:"name" jsonschema:"the instance: its name"`
+	Aggregate *string  `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object it is an instance of"`
+	Start     *string  `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in; empty: the initial state"`
+	With      []string `json:"with,omitempty" flag:"with" jsonschema:"a field value it starts with: FIELD=VALUE (repeat the flag for more; FIELD= removes it)"`
+	WithClear bool     `json:"with_clear,omitempty" flag:"with-clear" jsonschema:"remove every with value first (with --with: replace them)"`
+	DryRun    bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
 // FlowInstanceEdit changes an instance's aggregate or start state.
 func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
 	return Op[FlowInstanceEditIn, EditOut]{
-		Meta: Meta{Name: "flow.instance.edit", Path: []string{"flow", "instance", "edit"}, Summary: "Change a flow instance's object or the state it starts in"},
+		Meta: Meta{Name: "flow.instance.edit", Path: []string{"flow", "instance", "edit"}, Summary: "Change a flow instance's object, the state it starts in or the field values it starts with"},
 		Run: func(ctx context.Context, d Deps, in FlowInstanceEditIn) (Result[EditOut], error) {
-			if in.Aggregate == nil && in.Start == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of aggregate, start", "")
+			if in.Aggregate == nil && in.Start == nil && in.With == nil && !in.WithClear {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of aggregate, start, with, with_clear", "")
+			}
+			with, err := parseWith(in.With)
+			if err != nil {
+				return Result[EditOut]{}, err
 			}
 			if in.Aggregate != nil && strings.TrimSpace(*in.Aggregate) == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "an instance needs the object it is an instance of", "")
 			}
 			var el element
+			var also []ElementRef
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
 				var err error
 				if el, err = findFlow(p, in.Flow); err != nil {
@@ -113,14 +152,45 @@ func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
 				}
 				setPtr(&inst.Aggregate, in.Aggregate)
 				setPtr(&inst.Start, in.Start)
+				if in.Aggregate != nil {
+					if dropped := dropForeignWith(p, el.flow, inst); len(dropped) > 0 {
+						ref := el.ref(p)
+						ref.Label = fmt.Sprintf("%s: instance %s no longer starts with %s (not fields of %s)", ref.Label, inst.Name, strings.Join(dropped, ", "), inst.Aggregate)
+						also = append(also, relate(RelChanged, ref)...)
+					}
+				}
+				if len(with) > 0 || in.WithClear {
+					return applyWith(model.Resolve(p).FlowObject(el.flow, inst.Aggregate), inst, with, in.WithClear)
+				}
 				return nil
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), also, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
 		},
 	}
+}
+
+// dropForeignWith removes the with: values of in that its (new) aggregate
+// does not have as fields, or has as a machine's status field, and
+// returns them, sorted.
+func dropForeignWith(p *model.Project, f *model.Flow, in *model.Instance) []string {
+	o := model.Resolve(p).FlowObject(f, in.Aggregate)
+	var dropped []string
+	for k := range in.With {
+		if o == nil || model.FieldNamed(o, k) == nil || slices.ContainsFunc(o.Machines, func(m *model.Machine) bool { return m.Field == k }) {
+			dropped = append(dropped, k)
+		}
+	}
+	slices.Sort(dropped)
+	for _, k := range dropped {
+		delete(in.With, k)
+	}
+	if len(in.With) == 0 {
+		in.With = nil
+	}
+	return dropped
 }
 
 // FlowInstanceRmIn removes an instance.

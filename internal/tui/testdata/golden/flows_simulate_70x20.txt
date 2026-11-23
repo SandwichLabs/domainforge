@@ -6,6 +6,7 @@
 │────────────────────────────────────────────────────────────────────│
 │ from Placed · now Cancelled ◉ terminal                             │
 │ object {"total": {"amount": 10, "currency": "EUR"}}  (E edits it … │
+│ not checked, the object leaves out: R-001 (lines); R-002 (lines)   │
 │                                                                    │
 │  1 ✖ ↯ PaymentReceived  blocked in Placed  {"amount": {"amount": … │
 │      Placed:PaymentReceived:Paid  λ event.amount == total  fail    │
@@ -13,8 +14,7 @@
 │  2 ✓ ↯ OrderCancelled  Placed → Cancelled                          │
 │      Cancelled is terminal                                         │
 │                                                                    │
-│ enter next event · backspace takes one back · E object payload · … │
-│          ╭────────────────────────────────────────────────────────╮│
+│ enter nex╭────────────────────────────────────────────────────────╮│
 │          │ The object's payload is set: x or enter picks an event ││
 ╰──────────╰────────────────────────────────────────────────────────╯╯
   NORMAL   enter next event  backspace undo event              ? help 

@@ -532,6 +532,13 @@ func (g *generator) lifecycleExtension(c *model.Context, o *model.Object) *Node 
 				g.find(CodeRuleExtension, contract.SeverityInfo, tsrc,
 					fmt.Sprintf("the guard of %s is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce", t.Key()))
 			}
+			if len(t.Effects) > 0 {
+				eff := obj(tsrc)
+				for _, f := range t.EffectFields() {
+					eff.set(f, str(t.Effects[f]))
+				}
+				tn.set("effects", eff)
+			}
 			trs.add(tn)
 		}
 		mn.set("transitions", trs)

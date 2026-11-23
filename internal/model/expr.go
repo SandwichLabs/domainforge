@@ -63,6 +63,30 @@ type ExprScope interface {
 	Compile(vars []ExprVar, src string) (Expression, []ExprIssue)
 }
 
+// ValueCompiler is the part of an ExprScope that compiles expressions of
+// any type (a transition's effects). An engine without it cannot check
+// effects: validate says so once, like an engine missing altogether.
+type ValueCompiler interface {
+	// CompileValue type-checks src over vars as a value that can be
+	// assigned to a field of type want: the same type, an int where a
+	// double is declared, an object's type or a map for an embedded
+	// object, a list of assignable elements, or dyn.
+	CompileValue(vars []ExprVar, src string, want ExprType) (ValueExpression, []ExprIssue)
+}
+
+// ValueExpression is a compiled expression of any type.
+type ValueExpression interface {
+	// EvalValue evaluates it, like Expression.Eval, and returns the value
+	// as plain Go: string, int64, float64, bool, nil, time.Time,
+	// time.Duration, []any and map[string]any (string keys only).
+	EvalValue(ctx context.Context, vars map[string]any) (any, error)
+	Fields() []string
+	Deep() bool
+	// Constant is the expression's value when it is a literal ("paid",
+	// 3, true), else false.
+	Constant() (any, bool)
+}
+
 // Expression is a compiled boolean expression.
 type Expression interface {
 	// Eval evaluates the expression. Each variable's value has already

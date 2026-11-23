@@ -93,6 +93,7 @@ func cloneMachine(m *Machine) *Machine {
 	for i, t := range m.Transitions {
 		tt := *t
 		tt.Actions = slices.Clone(t.Actions)
+		tt.Effects = maps.Clone(t.Effects)
 		mm.Transitions[i] = &tt
 	}
 	return &mm
@@ -115,6 +116,9 @@ func cloneFlow(f *Flow) *Flow {
 	ff.Refs = maps.Clone(f.Refs)
 	ff.Requirements = slices.Clone(f.Requirements)
 	ff.Instances = cloneValues(f.Instances)
+	for _, in := range ff.Instances {
+		in.With = clonePayloadMap(in.With)
+	}
 	ff.Interruptions = cloneValues(f.Interruptions)
 	ff.Steps = make([]*Step, len(f.Steps))
 	for i, s := range f.Steps {

@@ -18,7 +18,7 @@
 import { h, put, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { openForm as openFormRaw, confirm, anyOpen, problemText } from "./forms.js";
 import { frag, uriFrag, cmd, cliOf, plural, summary, pick, AMBIG, done, envOf, cancelled } from "./session.js";
-import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey } from "./lifecycle.js";
+import { lifecycleEditor, resolveMachine, machineLabel, removalLines, trKey, effectsCells, effectsOf, effectsLine } from "./lifecycle.js";
 import { picker } from "./picker.js";
 import { cancelChecks } from "./expr.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
@@ -430,6 +430,14 @@ export function createFlows(ctx, P) {
     if (!t || t.kind !== "transition") return toast("Select a transition ([2], or the diagram's after enter on it): c edits its guard");
     return LC.guardForm(t, lcSel(t));
   }
+  // effects is e, one action everywhere in Flows: a transition's effects
+  // editor, else a notice (in the Swimlane too: e never edits a step,
+  // whose row may be out of view; enter does).
+  function effects() {
+    const t = target();
+    if (!t || t.kind !== "transition") return toast("Select a transition ([2], or the diagram's after enter on it): e edits its effects" + (inLane() ? "; enter edits the step" : ""));
+    return LC.effectsForm(t, lcSel(t));
+  }
   function mark(initial) {
     const t = target();
     if (!t || t.kind !== "state") return toast("Select a state: I marks it initial, T terminal");
@@ -560,12 +568,12 @@ export function createFlows(ctx, P) {
       } });
   }
 
-  // editStep is e (enter) on a step: flow step edit with what changed;
+  // editStep is enter on a step: flow step edit with what changed;
   // refused at submit when the step changed since the form opened.
   function editStep() {
     const t = target();
     if (t && t.row === "+step") return stepForm();
-    if (!t || t.kind !== "step") return toast("Select a step in the Swimlane: e edits it");
+    if (!t || t.kind !== "step") return toast("Select a step in the Swimlane: enter edits it");
     const r = resolve(t);
     if (!r) return gone(t);
     // instance is not a field of the form (read-only here) but part of
@@ -846,8 +854,9 @@ export function createFlows(ctx, P) {
         } else if (r.kind === "transition") {
           const t = r.tr;
           put(li, sevMark(t.meta) || h("span", { class: "glyph", "aria-hidden": "true" }), cell(t.from, "strong"), h("span", { class: "dim" }, "—"), cell(t.event || "", "ev"), h("span", { class: "dim" }, "→"), cell(t.to, "strong"),
-            t.guard ? h("span", { class: "grow dim mono" }, "λ ", cell(t.guard, "", 80)) : h("span", { class: "grow" }));
-          li.setAttribute("aria-label", "transition " + oneLine(t.from) + " to " + oneLine(t.to) + " on " + oneLine(t.event || "") + (t.guard ? ", if " + oneLine(t.guard, 200) : ""));
+            t.guard ? h("span", { class: "grow dim mono" }, "λ ", cell(t.guard, "", 80)) : h("span", { class: "grow" }), effectsCells(t, problemsOf(t.meta), 40));
+          const eff = effectsOf(t);
+          li.setAttribute("aria-label", "transition " + oneLine(t.from) + " to " + oneLine(t.to) + " on " + oneLine(t.event || "") + (t.guard ? ", if " + oneLine(t.guard, 200) : "") + (eff.length ? ", sets " + oneLine(effectsLine(eff), 300) : ""));
         } else put(li, h("span", { class: "dim grow" }, r.kind === "+s" ? "+ add a state (n)" : "+ add a transition (n)"));
         li.onclick = () => clickRow("states", i);
         return li;
@@ -944,7 +953,7 @@ export function createFlows(ctx, P) {
     }
     if (inLane()) {
       switch (k) {
-        case "Enter": case "e": return { write: true, run: editStep };
+        case "Enter": return { write: true, run: editStep };
         case "F": return { write: true, run: failureForm };
       }
     }
@@ -970,7 +979,7 @@ export function createFlows(ctx, P) {
       case "T": return { write: true, run: () => mark(false) };
       case "r": return { write: true, run: rename };
       case "d": return { write: true, run: remove };
-      case "e": return { run: () => toast("e edits a step (Swimlane); c edits a transition's guard; r renames a state") };
+      case "e": return { write: true, run: effects };
       case "F": return { run: () => toast("Select a step in the Swimlane (enter on a flow in [3]): F adds what can go wrong at it") };
       case "x": return sim(() => SIM.start());
       case "o": return { run: toDomain };
@@ -1080,9 +1089,9 @@ export function createFlows(ctx, P) {
   const HELP = [
     ["1 2 3", "focus Machines, States and transitions, Flows"], ["enter l", "the main pane (a flow: its Swimlane)"], ["esc h", "back to the panel; esc in a panel goes back after a jump"],
     ["j k ↑ ↓  < >", "move (Diagram and Table: the states)"], ["[ ]", "tabs: Diagram, Table, Swimlane, Simulate, Analysis, Source"],
-    ["n", "new: a state or transition ([2]), a flow ([3]), a step (Swimlane)"], ["a", "a transition from the focused state"], ["c", "the transition's guard (live check)"],
+    ["n", "new: a state or transition ([2]), a flow ([3]), a step (Swimlane)"], ["a", "a transition from the focused state"], ["c", "the transition's guard (live check)"], ["e", "the transition's effects: the fields it sets (anywhere else: select a transition)"],
     ["I T", "mark the state initial, terminal"], ["r", "rename a state, the machine ([1]) or a step"], ["d", "delete a state, transition, machine, flow, step or failure (after a confirm)"],
-    ["e enter", "Swimlane: edit the step"], ["F", "Swimlane: add a failure path to the step"],
+    ["enter", "Swimlane: edit the step"], ["F", "Swimlane: add a failure path to the step"],
     ["x", "simulate from the focused state"], ["n enter", "Simulate: the next event (with its payload)"], ["backspace", "Simulate: take the last event back"], ["E", "Simulate: the object's payload"],
     ["o", "open the machine, state or transition in Domain (esc comes back)"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g o g l", "the workspaces"], ["?", "this help"],
@@ -1114,11 +1123,12 @@ export function createFlows(ctx, P) {
       act({ id: "new", key: "n", write: true, toolbar: true, title: () => newTitle, cli: () => newCli, run: newItem }),
       act({ id: "from", key: "a", write: true, toolbar: () => isState && !lane, title: () => "Transition from here", cli: () => (isState ? cliOf(cmd(["machine", "transition", "add"], [mref, t.el.name, "TO"], [["--event", "EVENT"]])) : ""), enabled: () => (isState ? "" : "Select a state"), run: addFrom }),
       act({ id: "guard", key: "c", write: true, toolbar: () => isTr, title: () => "Guard", cli: () => (isTr ? cliOf(cmd(["machine", "transition", "edit"], [ref], [["--guard", "EXPR"]])) : ""), enabled: () => (isTr ? "" : "Select a transition"), run: guard }),
+      act({ id: "effects", key: "e", write: true, toolbar: () => isTr && !lane, title: () => "Effects", cli: () => (isTr ? cliOf(cmd(["machine", "transition", "edit"], [ref], [["--effects-clear"], ["--effect", "FIELD=EXPR"]])) : ""), enabled: () => (isTr ? "" : "Select a transition"), run: effects }),
       act({ id: "initial", key: "I", write: true, toolbar: () => isState, title: () => "Initial", cli: () => (isState && r ? cliOf(cmd(["machine", "state", "edit"], [ref], [[r.s.initial ? "--initial=false" : "--initial"]])) : ""), enabled: () => (isState ? "" : "Select a state"), run: () => mark(true) }),
       act({ id: "terminal", key: "T", write: true, toolbar: () => isState, title: () => "Terminal", cli: () => (isState && r ? cliOf(cmd(["machine", "state", "edit"], [ref], [[r.s.terminal ? "--terminal=false" : "--terminal"]])) : ""), enabled: () => (isState ? "" : "Select a state"), run: () => mark(false) }),
       act({ id: "rename", key: "r", write: true, toolbar: () => isState || kind === "step" || (kind === "machine" && W.focus === "machines"), title: () => "Rename", cli: () => (isState || kind === "machine" || kind === "step" ? cliOf(cmd(["rename"], [ref, "NEW"], [["--kind", kind]])) : ""), enabled: () => (isState || kind === "step" || (kind === "machine" && W.focus === "machines") ? "" : "Select a state, a machine ([1]) or a step"), run: rename }),
       act({ id: "delete", key: "d", write: true, toolbar: () => !!delCli, title: () => "Delete", cli: () => delCli, enabled: () => (delCli ? "" : "Select a state, transition, machine, flow, step or failure"), run: remove }),
-      act({ id: "edit-step", key: "e", write: true, toolbar: () => lane && kind === "step", title: () => "Edit step", cli: () => (kind === "step" ? cliOf(cmd(["flow", "step", "edit"], [ref], [["--actor", "ACTOR"]])) : ""), enabled: () => (lane && kind === "step" ? "" : "Select a step in the Swimlane"), run: editStep }),
+      act({ id: "edit-step", key: "enter", write: true, toolbar: () => lane && kind === "step", title: () => "Edit step", cli: () => (kind === "step" ? cliOf(cmd(["flow", "step", "edit"], [ref], [["--actor", "ACTOR"]])) : ""), enabled: () => (lane && kind === "step" ? "" : "Select a step in the Swimlane"), run: editStep }),
       act({ id: "failure", key: "F", write: true, toolbar: () => lane && (kind === "step" || kind === "failure"), title: () => "+ Failure", cli: () => (r && r.s ? cliOf(cmd(["flow", "failure", "add"], [r.flowRef + "/" + r.s.command], [["--when", "WHEN"]])) : ""), enabled: () => (lane && (kind === "step" || kind === "failure") ? "" : "Select a step in the Swimlane"), run: failureForm }),
       act({ id: "simulate", key: "x", toolbar: true, title: () => "Simulate", cli: () => SIM.startCli(), enabled: () => (focusedState() || isState ? "" : "Select a state"), run: () => simOr(() => SIM.start()) }),
       act({ id: "sim-next", key: "n", toolbar: () => simOn && SIM.active(), title: () => "Next event", cli: () => simEv, enabled: () => (SIM.active() ? "" : "x starts a simulation"), run: () => simOr(() => { W.focus = "main"; SIM.next(); }) }),

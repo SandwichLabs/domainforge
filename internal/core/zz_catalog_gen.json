@@ -3626,6 +3626,13 @@
           "usage": "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"
         },
         {
+          "name": "effect",
+          "property": "effect",
+          "type": "strings",
+          "usage": "a field it sets as it fires: FIELD=EXPR, a CEL expression over the guard's variables evaluated on the object before the transition (repeat the flag for more): attempts=attempts + 1",
+          "repeatable": true
+        },
+        {
           "name": "action",
           "property": "action",
           "type": "strings",
@@ -3678,6 +3685,16 @@
             "type": "string",
             "description": "a CEL condition that must hold for it to fire, over the object's fields, self (the object) and event (the event's payload): event.amount == total"
           },
+          "effect": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a field it sets as it fires: FIELD=EXPR, a CEL expression over the guard's variables evaluated on the object before the transition (repeat the flag for more): attempts=attempts + 1"
+          },
           "action": {
             "type": [
               "null",
@@ -3716,7 +3733,7 @@
       "command": "machine transition edit",
       "usage": "domainforge machine transition edit <transition> [flags]",
       "tool": null,
-      "summary": "Change a transition's event, command, guard, actions or description",
+      "summary": "Change a transition's event, command, guard, effects, actions or description",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -3743,6 +3760,19 @@
           "property": "guard",
           "type": "string",
           "usage": "a CEL condition that must hold; empty clears"
+        },
+        {
+          "name": "effect",
+          "property": "effect",
+          "type": "strings",
+          "usage": "set a field as it fires: FIELD=EXPR (repeat the flag for more; FIELD= removes that effect)",
+          "repeatable": true
+        },
+        {
+          "name": "effects-clear",
+          "property": "effects_clear",
+          "type": "bool",
+          "usage": "remove every effect first (with --effect: replace them)"
         },
         {
           "name": "action",
@@ -3791,6 +3821,20 @@
               "string"
             ],
             "description": "a CEL condition that must hold; empty clears"
+          },
+          "effect": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "set a field as it fires: FIELD=EXPR (repeat the flag for more; FIELD= removes that effect)"
+          },
+          "effects_clear": {
+            "type": "boolean",
+            "description": "remove every effect first (with --effect: replace them)"
           },
           "action": {
             "type": [
@@ -4487,6 +4531,13 @@
           "usage": "the state its machine starts in (Machine/State when the object has several machines); default: the initial state"
         },
         {
+          "name": "with",
+          "property": "with",
+          "type": "strings",
+          "usage": "a field value it starts with: FIELD=VALUE, VALUE a YAML or JSON value (repeat the flag for more): conflicts=0",
+          "repeatable": true
+        },
+        {
           "name": "if-not-exists",
           "property": "if_not_exists",
           "type": "bool",
@@ -4518,6 +4569,16 @@
             "type": "string",
             "description": "the state its machine starts in (Machine/State when the object has several machines); default: the initial state"
           },
+          "with": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a field value it starts with: FIELD=VALUE, VALUE a YAML or JSON value (repeat the flag for more): conflicts=0"
+          },
           "if_not_exists": {
             "type": "boolean",
             "description": "succeed without changes when the flow already has an instance with this name"
@@ -4541,7 +4602,7 @@
       "command": "flow instance edit",
       "usage": "domainforge flow instance edit <flow> <name> [flags]",
       "tool": null,
-      "summary": "Change a flow instance's object or the state it starts in",
+      "summary": "Change a flow instance's object, the state it starts in or the field values it starts with",
       "read_only": false,
       "destructive": false,
       "args": [
@@ -4566,6 +4627,19 @@
           "property": "start",
           "type": "string",
           "usage": "the state its machine starts in; empty: the initial state"
+        },
+        {
+          "name": "with",
+          "property": "with",
+          "type": "strings",
+          "usage": "a field value it starts with: FIELD=VALUE (repeat the flag for more; FIELD= removes it)",
+          "repeatable": true
+        },
+        {
+          "name": "with-clear",
+          "property": "with_clear",
+          "type": "bool",
+          "usage": "remove every with value first (with --with: replace them)"
         },
         {
           "name": "dry-run",
@@ -4598,6 +4672,20 @@
               "string"
             ],
             "description": "the state its machine starts in; empty: the initial state"
+          },
+          "with": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a field value it starts with: FIELD=VALUE (repeat the flag for more; FIELD= removes it)"
+          },
+          "with_clear": {
+            "type": "boolean",
+            "description": "remove every with value first (with --with: replace them)"
           },
           "dry_run": {
             "type": "boolean",
@@ -5448,6 +5536,12 @@
           "usage": "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"
         },
         {
+          "name": "field",
+          "property": "field",
+          "type": "string",
+          "usage": "for an effect: the field of the object it sets; the expression is checked as a value that field can take (with event, as the transition's effect)"
+        },
+        {
           "name": "new-event",
           "property": "new_event",
           "type": "bool",
@@ -5468,6 +5562,10 @@
           "event": {
             "type": "string",
             "description": "for a guard: the event whose payload it reads as event, an event object of the object's context or Context.Event (an unknown one reads as dyn, as validate has it)"
+          },
+          "field": {
+            "type": "string",
+            "description": "for an effect: the field of the object it sets; the expression is checked as a value that field can take (with event, as the transition's effect)"
           },
           "new_event": {
             "type": "boolean",
@@ -7900,6 +7998,12 @@
                                     "string"
                                   ]
                                 },
+                                "effects": {
+                                  "type": "object",
+                                  "additionalProperties": {
+                                    "type": "string"
+                                  }
+                                },
                                 "actions": {
                                   "type": [
                                     "null",
@@ -8119,6 +8223,10 @@
                           },
                           "start": {
                             "type": "string"
+                          },
+                          "with": {
+                            "type": "object",
+                            "additionalProperties": true
                           }
                         },
                         "required": [
@@ -8582,12 +8690,37 @@
               "start": {
                 "type": "string",
                 "description": "the state its machine starts in (Machine/State with several machines); empty: the initial state"
+              },
+              "with": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "description": "the field"
+                    },
+                    "value": {
+                      "description": "its value, as a payload writes it"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "value"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the field values it starts with, by field; the others may hold any value"
               }
             },
             "required": [
               "name",
               "aggregate",
-              "start"
+              "start",
+              "with"
             ],
             "additionalProperties": false
           },
@@ -9631,6 +9764,31 @@
                 "type": "string",
                 "description": "a CEL condition that must hold, if any"
               },
+              "effects": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "field": {
+                      "type": "string",
+                      "description": "the field it sets"
+                    },
+                    "expression": {
+                      "type": "string",
+                      "description": "the CEL expression whose value it sets, evaluated on the object before the transition"
+                    }
+                  },
+                  "required": [
+                    "field",
+                    "expression"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the fields it sets as it fires, each from a CEL expression evaluated on the object before it, by field"
+              },
               "actions": {
                 "type": [
                   "null",
@@ -9657,6 +9815,7 @@
               "event",
               "command",
               "guard",
+              "effects",
               "actions",
               "description",
               "uri"
@@ -10646,13 +10805,17 @@
           "type": "string",
           "description": "the event read as event, if any"
         },
+        "field": {
+          "type": "string",
+          "description": "for an effect: the field it sets"
+        },
         "expression": {
           "type": "string",
           "description": "the expression checked"
         },
         "valid": {
           "type": "boolean",
-          "description": "it parses and type-checks as a boolean condition"
+          "description": "it parses and type-checks as a boolean condition (with field: as a value the field can take)"
         },
         "issues": {
           "type": [
@@ -10698,6 +10861,7 @@
       "required": [
         "object",
         "event",
+        "field",
         "expression",
         "valid",
         "issues",
@@ -11951,7 +12115,7 @@
               },
               "outcome": {
                 "type": "string",
-                "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed)"
+                "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed, one could not be evaluated, or another machine of the object could not take it)"
               },
               "fired": {
                 "type": "string",
@@ -11979,11 +12143,11 @@
                     },
                     "result": {
                       "type": "string",
-                      "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated)"
+                      "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
                     },
                     "error": {
                       "type": "string",
-                      "description": "why the guard could not be evaluated"
+                      "description": "why the guard or an effect could not be evaluated"
                     }
                   },
                   "required": [
@@ -11995,6 +12159,118 @@
                   "additionalProperties": false
                 },
                 "description": "every transition from the state on the event, in order, with its guard's result; the first that passes fires"
+              },
+              "others": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machine": {
+                      "type": "string",
+                      "description": "the machine: Ordering.Order#payment"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "its state before the event"
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "its state after it"
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "description": "fired, rejected or blocked, as for the machine simulated"
+                    },
+                    "fired": {
+                      "type": "string",
+                      "description": "its transition that fired"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "why it did not fire, when it did not"
+                    }
+                  },
+                  "required": [
+                    "machine",
+                    "from",
+                    "to",
+                    "outcome"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the object's other machines that have a transition on the event: what each did (the machines of one object take an event together)"
+              },
+              "changes": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "what changed: a field (attempts), or a field of an embedded object (total.amount)"
+                    },
+                    "before": {
+                      "description": "its value before the transition (null when it was absent)"
+                    },
+                    "after": {
+                      "description": "its value after"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "a value was over 256 bytes and is shown cut, as text"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the values the fired transitions' effects changed, by path, with their values before and after (a value over 256 bytes is cut and marked truncated)"
+              },
+              "rules": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "string",
+                      "description": "the rule's ID: R-001"
+                    },
+                    "result": {
+                      "type": "string",
+                      "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                    },
+                    "was": {
+                      "type": "string",
+                      "description": "its result before the step (pass, fail or error); empty at the start"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "the rule's message"
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "why it could not be evaluated"
+                    }
+                  },
+                  "required": [
+                    "rule",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the object's rules whose result changed with this step (now fail, cannot be evaluated, or hold again): a report, not a stop"
               },
               "note": {
                 "type": "string",
@@ -12016,6 +12292,81 @@
           "type": "string",
           "description": "the state it ended in"
         },
+        "object": {
+          "description": "the object at the end, as a payload: the values given, the status fields and what effects set"
+        },
+        "start_rules": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "description": "the rule's ID: R-001"
+              },
+              "result": {
+                "type": "string",
+                "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+              },
+              "was": {
+                "type": "string",
+                "description": "its result before the step (pass, fail or error); empty at the start"
+              },
+              "message": {
+                "type": "string",
+                "description": "the rule's message"
+              },
+              "error": {
+                "type": "string",
+                "description": "why it could not be evaluated"
+              }
+            },
+            "required": [
+              "rule",
+              "result"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the rules that fail, or cannot be evaluated, on the object as it starts"
+        },
+        "unchecked": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "description": "the rule's ID"
+              },
+              "missing": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "the fields it reads that the object leaves out"
+              }
+            },
+            "required": [
+              "rule",
+              "missing"
+            ],
+            "additionalProperties": false
+          },
+          "description": "rules not checked: the object leaves out a field they read"
+        },
+        "changes_cut": {
+          "type": "boolean",
+          "description": "the changes passed 64 KiB: later ones are not listed"
+        },
         "terminal": {
           "type": "boolean",
           "description": "the final state is terminal"
@@ -12023,6 +12374,10 @@
         "completed": {
           "type": "boolean",
           "description": "every event fired a transition"
+        },
+        "note": {
+          "type": "string",
+          "description": "anything worth knowing about the whole run"
         },
         "interruption": {
           "type": [
@@ -12058,7 +12413,7 @@
                 },
                 "outcome": {
                   "type": "string",
-                  "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed)"
+                  "description": "fired, rejected (no transition from this state on this event) or blocked (no guard passed, one could not be evaluated, or another machine of the object could not take it)"
                 },
                 "fired": {
                   "type": "string",
@@ -12086,11 +12441,11 @@
                       },
                       "result": {
                         "type": "string",
-                        "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated)"
+                        "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
                       },
                       "error": {
                         "type": "string",
-                        "description": "why the guard could not be evaluated"
+                        "description": "why the guard or an effect could not be evaluated"
                       }
                     },
                     "required": [
@@ -12102,6 +12457,118 @@
                     "additionalProperties": false
                   },
                   "description": "every transition from the state on the event, in order, with its guard's result; the first that passes fires"
+                },
+                "others": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "machine": {
+                        "type": "string",
+                        "description": "the machine: Ordering.Order#payment"
+                      },
+                      "from": {
+                        "type": "string",
+                        "description": "its state before the event"
+                      },
+                      "to": {
+                        "type": "string",
+                        "description": "its state after it"
+                      },
+                      "outcome": {
+                        "type": "string",
+                        "description": "fired, rejected or blocked, as for the machine simulated"
+                      },
+                      "fired": {
+                        "type": "string",
+                        "description": "its transition that fired"
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "why it did not fire, when it did not"
+                      }
+                    },
+                    "required": [
+                      "machine",
+                      "from",
+                      "to",
+                      "outcome"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "the object's other machines that have a transition on the event: what each did (the machines of one object take an event together)"
+                },
+                "changes": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "path": {
+                        "type": "string",
+                        "description": "what changed: a field (attempts), or a field of an embedded object (total.amount)"
+                      },
+                      "before": {
+                        "description": "its value before the transition (null when it was absent)"
+                      },
+                      "after": {
+                        "description": "its value after"
+                      },
+                      "truncated": {
+                        "type": "boolean",
+                        "description": "a value was over 256 bytes and is shown cut, as text"
+                      }
+                    },
+                    "required": [
+                      "path",
+                      "before",
+                      "after"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "the values the fired transitions' effects changed, by path, with their values before and after (a value over 256 bytes is cut and marked truncated)"
+                },
+                "rules": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "rule": {
+                        "type": "string",
+                        "description": "the rule's ID: R-001"
+                      },
+                      "result": {
+                        "type": "string",
+                        "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                      },
+                      "was": {
+                        "type": "string",
+                        "description": "its result before the step (pass, fail or error); empty at the start"
+                      },
+                      "message": {
+                        "type": "string",
+                        "description": "the rule's message"
+                      },
+                      "error": {
+                        "type": "string",
+                        "description": "why it could not be evaluated"
+                      }
+                    },
+                    "required": [
+                      "rule",
+                      "result"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "the object's rules whose result changed with this step (now fail, cannot be evaluated, or hold again): a report, not a stop"
                 },
                 "note": {
                   "type": "string",
@@ -12136,6 +12603,7 @@
         "start",
         "steps",
         "final",
+        "object",
         "terminal",
         "completed"
       ],

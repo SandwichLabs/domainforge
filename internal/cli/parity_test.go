@@ -158,6 +158,36 @@ func TestParity_ProjectOperations(t *testing.T) {
 	// (REQ-039, G1).
 	const instancesDoc = "contexts:\n  - name: Ordering\n    flows:\n      - name: PlaceOrder\n        instances:\n          - {name: second, aggregate: Order, start: Nowhere}\n" +
 		"        interruptions:\n          - {when: The customer leaves, event: OrderCancelled}\n"
+	// withEffects: Placed -> Paid sets the total from the payment, and the
+	// instance second starts placed with a total.
+	withEffects := func(t *testing.T) string {
+		dir := copyExample(t)
+		p := newProject(t, dir)
+		for _, args := range [][]string{
+			{"machine", "transition", "edit", "Ordering.Order#lifecycle/Placed:Paid", "--guard", "", "--effect", "total=event.amount"},
+			{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed",
+				"--with", `total={"amount": 5, "currency": "EUR"}`, "--with", `lines=[]`},
+		} {
+			require.Equal(t, contract.ExitOK, p.run(args...).code, args)
+		}
+		return dir
+	}
+	effectsDoc := `contexts:
+  - name: Ordering
+    objects:
+      - name: Order
+        machines:
+          - name: lifecycle
+            transitions:
+              - {from: Paid, to: Shipped, event: OrderShipped, effects: {total: "{'amount': total.amount, 'currency': 'EUR'}", lines: "[]"}}
+`
+	withDoc := `contexts:
+  - name: Ordering
+    flows:
+      - name: PlaceOrder
+        instances:
+          - {name: second, aggregate: Order, start: Placed, with: {total: {amount: 5, currency: EUR}, lines: [], placedAt: null}}
+`
 	withInstance := func(t *testing.T) string {
 		dir := copyExample(t)
 		p := newProject(t, dir)
@@ -216,6 +246,17 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"simulate an unknown interruption", withInstance, nil, []string{"machine", "simulate", "Ordering.Order#lifecycle", "--flow", "PlaceOrder", "--interrupt", "x"}, "",
 			"machine_simulate", map[string]any{"machine": "Ordering.Order#lifecycle", "flow": "PlaceOrder", "interrupt": "x"}},
 		{"apply instances", copyExample, nil, []string{"apply", "-f", "-"}, instancesDoc, "model_apply", map[string]any{"document": instancesDoc}},
+		// Effects: simulate shows what they set and the rules that fail
+		// after; apply writes them; rm lists the transitions that set a field.
+		{"simulate with effects", withEffects, nil, []string{"machine", "simulate", "Ordering.Order#lifecycle", "--flow", "PlaceOrder", "--instance", "second",
+			"--event", `PaymentReceived={"amount": {"amount": 7, "currency": "EUR"}}`}, "", "machine_simulate",
+			map[string]any{"machine": "Ordering.Order#lifecycle", "flow": "PlaceOrder", "instance": "second", "event": []any{`PaymentReceived={"amount": {"amount": 7, "currency": "EUR"}}`}}},
+		{"apply effects", copyExample, nil, []string{"apply", "-f", "-"}, effectsDoc, "model_apply", map[string]any{"document": effectsDoc}},
+		{"rm a field effects set", withEffects, nil, []string{"rm", "Ordering.Order.total", "--dry-run"}, "",
+			"model_rm", map[string]any{"ref": "Ordering.Order.total", "dry_run": true}},
+		{"apply with: values", copyExample, nil, []string{"apply", "-f", "-"}, withDoc, "model_apply", map[string]any{"document": withDoc}},
+		{"rename a field effects and with: name", withEffects, nil, []string{"rename", "Ordering.Order.total", "due"}, "",
+			"model_rename", map[string]any{"ref": "Ordering.Order.total", "new_name": "due"}},
 		{"rm ambiguous", copyExample, nil, []string{"rm", "Order"}, "", "model_rm", map[string]any{"ref": "Order"}},
 		{"rm by uri", copyExample, nil, []string{"rm", "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "--yes"}, "",
 			"model_rm", map[string]any{"ref": "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "yes": true}},

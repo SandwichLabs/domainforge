@@ -207,6 +207,9 @@ func TestBrowser_LifecycleReadOnlyTab(t *testing.T) {
 	two.lcTo("t:lifecycle/Placed:PaymentReceived:Paid")
 	two.keys("c")
 	assert.False(t, two.dialogOpen(), "no guard editor")
+	two.keys("e")
+	assert.Contains(t, two.state().Toast, "Read-only")
+	assert.False(t, two.dialogOpen(), "no effects editor")
 	two.keys("j")
 	assert.Equal(t, "t:lifecycle/Paid:OrderShipped:Shipped", two.lc().Lc, "navigation works")
 }
@@ -404,7 +407,7 @@ func TestBrowser_LifecycleMachinesAndClicks(t *testing.T) {
 	assert.Equal(t, before, one.files(), "back to the original bytes")
 }
 
-// The verbs on a transition row while busy: c, d and n are ignored too.
+// The verbs on a transition row while busy: c, e, d and n are ignored too.
 func TestBrowser_LifecycleBusyOnTransition(t *testing.T) {
 	t.Parallel()
 	s := newSession(t)
@@ -413,7 +416,7 @@ func TestBrowser_LifecycleBusyOnTransition(t *testing.T) {
 		one := s.tab(t, nil)
 		one.checkout("lc-tbusy-" + c.name)
 		one.lifecycleOf("Ordering", "Order")
-		for _, k := range []string{"c", "d", "n"} {
+		for _, k := range []string{"c", "e", "d", "n"} {
 			t.Run(c.name+"-"+k, func(t *testing.T) {
 				one := tab{t: t, ctx: one.ctx}
 				one.do(chromedp.Focus(chromedp.ID("d-lc")))

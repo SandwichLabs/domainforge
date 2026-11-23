@@ -37,19 +37,28 @@ type flowsState struct {
 }
 
 type simState struct {
-	Ref      string   `json:"ref"`
-	From     string   `json:"from"`
-	Now      string   `json:"now"`
-	Events   []string `json:"events"`
-	Payloads []string `json:"payloads"`
-	Object   string   `json:"object"`
-	Draft    string   `json:"draft"`
-	EvDraft  string   `json:"evDraft"`
-	Busy     bool     `json:"busy"`
-	Outcomes []string `json:"outcomes"`
-	Final    string   `json:"final"`
-	Err      []string `json:"err"`
-	Argv     []string `json:"argv"`
+	Ref      string     `json:"ref"`
+	From     string     `json:"from"`
+	Now      string     `json:"now"`
+	Events   []string   `json:"events"`
+	Payloads []string   `json:"payloads"`
+	Object   string     `json:"object"`
+	Draft    string     `json:"draft"`
+	EvDraft  string     `json:"evDraft"`
+	Busy     bool       `json:"busy"`
+	Outcomes []string   `json:"outcomes"`
+	Final    string     `json:"final"`
+	Err      []string   `json:"err"`
+	Argv     []string   `json:"argv"`
+	Changes  [][]string `json:"changes"`
+	Rules    [][]string `json:"rules"`
+	// What core's simulate reports beyond the steps' changes and rules.
+	Others     [][]string `json:"others"`
+	Truncated  [][]string `json:"truncated"`
+	StartRules []string   `json:"startRules"`
+	Unchecked  []string   `json:"unchecked"`
+	Note       string     `json:"note"`
+	ChangesCut bool       `json:"changesCut"`
 }
 
 func (b tab) fw() flowsState {

@@ -129,6 +129,39 @@ var diffRows = append(rules(
 	"has(event.at.geo)", "event.k == 1 || event.j == 1",
 )...)
 
+// effectRows are effects of Thing's transition: the field each sets and
+// its expression. Each that translates exactly is checked against CEL's
+// value on every sample (E(o, ev, st) = the value); one that does not
+// takes any value of its domain, which over-approximates whatever CEL
+// gives.
+var effectRows = []struct{ field, src string }{
+	{"n", "n + 1"}, {"n", "m * 2 - n"}, {"n", "n / 2"}, {"n", "-n"}, {"n", "b ? n : m"}, {"n", "size(xs)"},
+	{"n", "xs.map(v, v * 2).sum()"}, {"n", "event.k + n"}, {"m", "n % 2"},
+	{"d", "double(n)"}, {"d", "n"}, {"d", "d"},
+	{"xs", "xs + [n]"}, {"xs", "xs.filter(v, v > 0)"}, {"xs", "[m, n]"}, {"xs", "xs.map(v, v + event.k)"},
+	{"s", `b ? "a" : s`}, {"b", "n > m && b"}, {"b", "!b"}, {"b", `status == "open"`},
+	{"a", "a"}, {"a", "event.at"},
+}
+
+// diffValue writes a value CEL computed as the module writes it.
+func diffValue(m *tlaModule, o *model.Object, f *model.Field, v any) string {
+	switch x := v.(type) {
+	case map[string]any:
+		return diffRecord(m, m.target(o, f), x)
+	case []any:
+		var items []string
+		for _, it := range x {
+			n, _ := it.(int64)
+			items = append(items, intLit(n))
+		}
+		if len(items) == 0 {
+			return "<< >>"
+		}
+		return "<<" + strings.Join(items, ", ") + ">>"
+	}
+	return strings.TrimPrefix(strings.TrimSuffix(diffRecord(m, o, map[string]any{f.Name: v}), "]"), "["+m.recField(o, f.Name)+" |-> ")
+}
+
 // diffInputs are a fixed sample of the domain: every value exact at the
 // scale (1), lists of up to 2, optional fields left out at random.
 func diffInputs() []map[string]any {
@@ -235,6 +268,35 @@ func diffModule(t *testing.T) (rendered, rendered) {
 			}
 		}
 	}
+	for i, row := range effectRows {
+		f := model.FieldNamed(o, row.field)
+		vars := model.GuardVars(g.r, c, o, tr)
+		env := tlaEnv{self: o, selfVar: "o", status: map[string]string{"status": "st"}, event: ev, eventText: "ev"}
+		res := m.translateValue(vars, row.src, env, o, f)
+		eff, iss := model.CompileEffect(sc, g.r, c, o, tr, f, row.src)
+		require.Empty(t, iss, row.src)
+		m.line(src, "")
+		m.line(src, "\\* effect on "+row.field+": "+tlaComment(row.src))
+		if res.text == "" {
+			m.line(src, "\\* not exactly TLA+: the field takes any value of its domain")
+			continue
+		}
+		op := "E" + strconv.Itoa(i+1)
+		m.line(src, op+"(o, ev, st) == "+res.text)
+		for k, in := range inputs {
+			vals := model.ObjectVars(withoutEvent(in))
+			vals[model.VarEvent] = in["$event"]
+			bound, err := eff.Bind(vals)
+			require.NoError(t, err)
+			got, err := eff.Eval(context.Background(), bound)
+			if err != nil {
+				continue // the event is blocked; an exact translation reads nothing that errs but these
+			}
+			status, _ := in["status"].(string)
+			st, _ := tlaString(status)
+			m.line(src, fmt.Sprintf("ASSUME %s(In_%d, Ev_%d, %s) = %s", op, k+1, k+1, st, diffValue(m, o, f, got)))
+		}
+	}
 	m.line(src, "")
 	m.line(src, "VARIABLE x_v")
 	m.line(src, "vars == x_v")
@@ -242,7 +304,7 @@ func diffModule(t *testing.T) (rendered, rendered) {
 	m.line(src, "Next == UNCHANGED x_v")
 	m.line(src, "Spec == Init /\\ [][Next]_vars")
 	mod := m.render("Differential", src)
-	return mod, g.tlaCfg(b, src, nil, m.notes())
+	return mod, g.tlaCfg(b, src, nil, m.notes(), false, false)
 }
 
 func withoutEvent(in map[string]any) map[string]any {

@@ -1,0 +1,19 @@
+name: Effect
+kind: value_object
+description: A field a transition sets as it fires, from a CEL expression over the guard's variables evaluated on the object before the transition.
+fields:
+  - name: field
+    type: string
+    required: true
+    description: 'the field of the machine''s object it sets: never a status or identity field'
+    custom: true
+  - name: expression
+    type: string
+    required: true
+    description: the CEL expression whose value it sets
+    custom: true
+meta: # written by DomainForge; do not edit
+  uri: df://dev.sandwichlabs.domainforge/modelling/Effect#01M82JH9W5Q4HWHP827KAK4N26
+  fields:
+    field: df://dev.sandwichlabs.domainforge/modelling/Effect/field#01M82JHA28D2GH3NJVKR51FVBH
+    expression: df://dev.sandwichlabs.domainforge/modelling/Effect/expression#01M82JHA60HKJX4N1HHDZES3M0

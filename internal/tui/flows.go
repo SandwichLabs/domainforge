@@ -408,10 +408,17 @@ func (m *Model) flowsKey(k tea.KeyPressMsg) tea.Cmd {
 	case "r":
 		return m.fwRename()
 	case "e":
-		if fw.flowShown {
+		// In a flow's steps (the main pane, its cursor drawn) e edits the
+		// step under the cursor; anywhere else it is the highlighted
+		// transition's effects, or says to select one: never a step the
+		// cursor is not drawn on ([4] focused).
+		if fw.flowShown && fw.focus == focusMain {
+			if r := m.stepRowAt(); r == nil || r.step == nil {
+				return m.say("Select a step: e edits it (n adds one)")
+			}
 			return m.editStep()
 		}
-		return m.say("c edits a transition's guard; r renames a state; E opens the file (Source tab)")
+		return m.fwEffects()
 	case "F":
 		return m.addFailure()
 	case "E":
@@ -548,6 +555,16 @@ func (m *Model) fwGuard() tea.Cmd {
 		return m.say("Select a transition ([3]): c edits its guard")
 	}
 	return m.guardForm(t, tr, "flows", m.fwSelect())
+}
+
+// fwEffects is e: the effects editor of the focused transition.
+func (m *Model) fwEffects() tea.Cmd {
+	t, ok := m.fwTarget()
+	tr := m.fwTransition()
+	if !ok || tr == nil || m.fwList() != fTransitions {
+		return m.say("Select a transition ([3]): e edits its effects, c its guard; r renames a state; E opens the file (Source tab)")
+	}
+	return m.effectsForm(t, tr, "flows", m.fwSelect())
 }
 
 // fwMark is I and T on the focused state.

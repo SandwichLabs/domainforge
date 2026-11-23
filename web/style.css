@@ -286,6 +286,32 @@ dialog .field input.expr-input { position: relative; z-index: 1; background: tra
 .picker-wrap, .expr-field { position: relative; }
 .completions, .picker { position: absolute; left: 0; right: 0; z-index: 5; max-height: 30vh; margin-top: 2px; background: var(--surface); box-shadow: 4px 4px 0 0 var(--ink); }
 .picker .row.create { font-weight: 700; }
+/* A list with more room above its input than below opens upwards (picker.js
+   fits it to the visible part of the form). */
+.picker.above { bottom: 100%; margin: 0 0 2px; }
+/* The effects editor: rows of field = expression (the field's picker and
+   the expression input side by side; stacked on a phone). */
+.effect-rows { display: flex; flex-direction: column; gap: 8px; }
+.effect-row { display: flex; gap: 8px; align-items: flex-start; }
+.effect-row .effect-field { flex: 0 0 34%; min-width: 0; }
+.effect-row .effect-expr { flex: 1 1 auto; min-width: 0; }
+.effect-row .effect-eq { line-height: 44px; }
+/* Its buttons sit above an open list, as the dialog's do: a list never
+   takes their click. */
+.effect-row .effect-rm, .effect-add { min-height: 44px; min-width: 44px; position: relative; z-index: 6; background: var(--surface); }
+.lc .row .effects, .rows .row .effects { font-size: 12px; margin-left: 8px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; max-width: 45%; }
+.lc-effects { margin-top: 8px; }
+/* Over the cap: the note and its two buttons (drop the rest, remove all). */
+.effect-more:empty { display: none; }
+.effect-more { margin-bottom: 8px; }
+.effect-more .row-btns { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 4px; }
+.effect-more .btn, .effect-row.bad .effect-field { min-height: 44px; }
+.effect-row.bad .effect-field { line-height: 44px; overflow: hidden; }
+.effects-list li { padding: 2px 0; overflow-wrap: anywhere; }
+@media (max-width: 640px) {
+  .effect-row { flex-wrap: wrap; }
+  .effect-row .effect-field, .effect-row .effect-expr { flex: 1 1 100%; }
+}
 
 @media (max-width: 640px) {
   .top, .tabs, .bar, .keys, .banner { padding-left: 16px; padding-right: 16px; }

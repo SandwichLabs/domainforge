@@ -620,14 +620,14 @@ func ExpressionReaders(p *Project, o *Object, name string) []Reader {
 	var out []Reader
 	for _, c := range p.Contexts {
 		for _, x := range c.Objects {
-			out = append(out, readersIn(r, re, c, x, o)...)
+			out = append(out, readersIn(r, re, name, c, x, o)...)
 		}
 	}
 	return out
 }
 
 // readersIn lists x's rules and guards that may read a field of o.
-func readersIn(r *Resolution, re *regexp.Regexp, c *Context, x, o *Object) []Reader {
+func readersIn(r *Resolution, re *regexp.Regexp, name string, c *Context, x, o *Object) []Reader {
 	var out []Reader
 	embeds := x == o || embedsObject(r, x, o)
 	if embeds {
@@ -640,8 +640,31 @@ func readersIn(r *Resolution, re *regexp.Regexp, c *Context, x, o *Object) []Rea
 	for _, m := range x.Machines {
 		for _, t := range m.Transitions {
 			fired := t.Event != "" && r.Object(x, t.Event) == o
-			if (embeds || fired) && re.MatchString(t.Guard) {
+			reads := re.MatchString(t.Guard)
+			for f, e := range t.Effects {
+				// An effect on the field (its key) is the field's own.
+				reads = reads || re.MatchString(e) || (x == o && f == name)
+			}
+			if (embeds || fired) && reads {
 				out = append(out, Reader{Context: c, Object: x, Machine: m, Transition: t})
+			}
+		}
+	}
+	return out
+}
+
+// WithUsers lists the flows with an instance of o whose with: sets the
+// field name.
+func WithUsers(p *Project, o *Object, name string) []*Flow {
+	r := Resolve(p)
+	var out []*Flow
+	for _, c := range p.Contexts {
+		for _, f := range c.Flows {
+			for _, in := range f.Instances {
+				if _, ok := in.With[name]; ok && r.FlowObject(f, in.Aggregate) == o {
+					out = append(out, f)
+					break
+				}
 			}
 		}
 	}

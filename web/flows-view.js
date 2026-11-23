@@ -7,7 +7,7 @@
 // the states.
 import { h, put, oneLine, clean, cell, windowStart, WIN } from "./dom.js";
 import { plural } from "./session.js";
-import { trKey } from "./lifecycle.js";
+import { trKey, effectsCells } from "./lifecycle.js";
 
 const LINE = 20; // px per diagram row (style.css .diagram's line-height)
 const TAIL = "\u0000"; // a wide rune's tail cell (the bridge's)
@@ -213,7 +213,8 @@ export function viewsOf(host) {
     // A highlighted transition (entered from [2]'s transition row) is said,
     // not only drawn: the listbox's options are states.
     const ht = ftr ? host.focusedTr() : null;
-    out.push(h("p", { class: "mono small", id: "fw-highlight", role: "status" }, ht ? ["Highlighted: ", cell(ht.from, "strong"), " —", cell(ht.event || "", "ev"), "→ ", cell(ht.to, "strong"), ht.guard ? " (guarded)" : "", h("span", { class: "dim" }, "  · j/k move the state, c edits its guard")] : ""));
+    const htEff = ht ? effectsCells(ht, host.problemsOf(ht.meta), 120) : null;
+    out.push(h("p", { class: "mono small", id: "fw-highlight", role: "status" }, ht ? ["Highlighted: ", cell(ht.from, "strong"), " —", cell(ht.event || "", "ev"), "→ ", cell(ht.to, "strong"), ht.guard ? " (guarded)" : "", htEff ? [" · ", htEff] : "", h("span", { class: "dim" }, "  · j/k move the state, c edits its guard, e its effects")] : ""));
     if (y0 > 0) out.push(h("p", { class: "dim small" }, "↑ " + y0 + " rows earlier (the window follows the focus)"));
     out.push(h("div", { class: "hscroll d-scroll" }, stage));
     if (y1 < height) out.push(h("p", { class: "dim small" }, "↓ " + (height - y1) + " rows more"));
@@ -224,7 +225,7 @@ export function viewsOf(host) {
         return h("li", { class: o.key === ftr ? "strong" : null }, t ? [cell(t.from, "strong"), " —", cell(t.event || "", "ev"), "→ ", cell(t.to, "strong"), t.guard ? " λ" : "", h("span", { class: "dim" }, "  (" + o.kind + ")")] : cell(o.key));
       })));
     }
-    out.push(h("p", { class: "muted small" }, "j k move the focused state · a adds a transition from it · enter on [2]'s transition highlights it · c guard · x simulate · o open in Domain"));
+    out.push(h("p", { class: "muted small" }, "j k move the focused state · a adds a transition from it · enter on [2]'s transition highlights it · c guard · e effects · x simulate · o open in Domain"));
     return out;
   }
 

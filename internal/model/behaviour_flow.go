@@ -133,6 +133,7 @@ func (v *validator) checkInstances(c *Context, f *Flow) {
 				"flow %s: the instance %s's aggregate %s is %s, not aggregate or entity", f.Name, in.Name, in.Aggregate, aType(o.Kind))
 			v.probs[len(v.probs)-1].Field = at + "/aggregate"
 		}
+		v.checkWith(c, f, in, o, at)
 		if in.Start == "" {
 			continue
 		}
@@ -315,8 +316,8 @@ func (v *validator) neverBlocked(o, ev *Object, noEvent bool, cb *combos) bool {
 	for k, m := range o.Machines {
 		for _, t := range m.Transitions {
 			if takes(t) {
-				if strings.TrimSpace(t.Guard) != "" {
-					return false
+				if strings.TrimSpace(t.Guard) != "" || len(t.Effects) > 0 {
+					return false // a guard may fail, an effect may err
 				}
 				if !slices.Contains(listening, k) {
 					listening = append(listening, k)
@@ -396,7 +397,7 @@ func (v *validator) targets(o, ev *Object, m *Machine, from string) (tos []strin
 		if t.From != from {
 			continue
 		}
-		if strings.TrimSpace(t.Guard) != "" {
+		if strings.TrimSpace(t.Guard) != "" || len(t.Effects) > 0 {
 			return nil, true, true
 		}
 		tos = append(tos, t.To)

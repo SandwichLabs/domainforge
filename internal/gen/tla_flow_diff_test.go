@@ -122,19 +122,24 @@ func TestTLA_FlowDifferentialGolden(t *testing.T) {
 	require.True(t, ok)
 	assert.Equal(t, 1, strings.Count(after[:strings.Index(after, "\n\n")], "\\in D_S_E"), "one payload for the interruption")
 
-	// What simulate says: E fires life, and side stays (no name it starts with).
+	// What simulate says: as an event, E is blocked for both (side cannot
+	// take it, and the machines of one object take an event together); as
+	// compensation (an interruption's), life fires and side stays.
 	c := p.Contexts[0]
 	pair := model.ObjectNamed(c, "Pair")
 	sc, err := model.NewScope(expr.New(), p, model.Resolve(p))
 	require.NoError(t, err)
-	sim := func(m *model.Machine) string {
-		res, err := model.Simulate(context.Background(), p, sc, c, pair, m, model.SimInput{
-			Object: map[string]any{"name": "zed"}, Events: []model.SimEvent{{Name: "E", Payload: map[string]any{"k": int64(1)}}}})
+	e := model.SimEvent{Name: "E", Payload: map[string]any{"k": int64(1)}}
+	sim := func(m *model.Machine, in model.SimInput) string {
+		in.Object = map[string]any{"name": "zed"}
+		res, err := model.Simulate(context.Background(), p, sc, c, pair, m, in)
 		require.NoError(t, err)
 		return res.Final
 	}
-	require.Equal(t, "B", sim(pair.Machines[0]), "life fires")
-	require.Equal(t, "A", sim(pair.Machines[1]), "side is blocked")
+	require.Equal(t, "A", sim(pair.Machines[0], model.SimInput{Events: []model.SimEvent{e}}), "life is blocked with side")
+	require.Equal(t, "A", sim(pair.Machines[1], model.SimInput{Events: []model.SimEvent{e}}), "side is blocked")
+	require.Equal(t, "B", sim(pair.Machines[0], model.SimInput{Interrupt: &model.SimInterrupt{When: "cut", Event: e}}), "as compensation life fires")
+	require.Equal(t, "A", sim(pair.Machines[1], model.SimInput{Interrupt: &model.SimInterrupt{When: "cut", Event: e}}), "and side stays")
 
 	// FlowSplit.cfg: the module's bounds, with the witnesses' checks.
 	var lines []string

@@ -29,6 +29,27 @@
       }
     ],
     "final": "Placed",
+    "object": {
+      "status": "placed",
+      "total": {
+        "amount": 25,
+        "currency": "EUR"
+      }
+    },
+    "unchecked": [
+      {
+        "rule": "R-001",
+        "missing": [
+          "lines"
+        ]
+      },
+      {
+        "rule": "R-002",
+        "missing": [
+          "lines"
+        ]
+      }
+    ],
     "terminal": false,
     "completed": false
   },
@@ -43,6 +64,12 @@
       "code": "machine.event_rejected",
       "severity": "info",
       "message": "OrderShipped in Placed: no transition leaves Placed on OrderShipped",
+      "location": "contexts/ordering/objects/order.yaml"
+    },
+    {
+      "code": "machine.rule_unchecked",
+      "severity": "info",
+      "message": "2 rules not checked (R-001, R-002): the object leaves out lines; give them in the object's payload",
       "location": "contexts/ordering/objects/order.yaml"
     }
   ],

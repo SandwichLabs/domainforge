@@ -268,6 +268,17 @@ export function simOf(host) {
     if (sim.evDraft) out.push(h("p", { class: "mono small err-t" }, "the event ↯ " + oneLine(sim.evDraft.name) + " did not run: n offers it again with its payload"));
     if (sim.out && sim.gen !== P.S.gen) out.push(h("p", { class: "warn-t" }, "⚠ the model changed since this ran: x starts again"));
     for (const p of sim.err) out.push(h("p", { class: "error-text", role: "alert" }, "✖ " + oneLine(p.message, 1000)));
+    // The run's rules: those that do not hold on the starting object (the
+    // baseline a step's rules are compared with) and those never checked.
+    const d = sim.out;
+    if (d && (d.start_rules || []).length) {
+      out.push(h("p", { class: "mono small", id: "fw-sim-start" }, h("span", { class: "dim" }, "at the start: "),
+        ...d.start_rules.flatMap((rr, i) => [i ? h("span", { class: "dim" }, ", ") : null, cell(rr.rule, "strong", 80), " ", h("span", { class: "err-t" }, rr.result === "error" ? "cannot be evaluated" : "fails")])));
+    }
+    if (d && (d.unchecked || []).length) {
+      out.push(h("p", { class: "mono small muted", id: "fw-sim-unchecked" }, plural(d.unchecked.length, "rule") + " not checked (the object leaves out what they read): ",
+        ...d.unchecked.slice(0, 20).flatMap((u, i) => [i ? ", " : "", cell(u.rule, "strong", 80), cell(" (" + (u.missing || []).join(", ") + ")", "dim", 120)]), d.unchecked.length > 20 ? " …" : ""));
+    }
     if (!sim.events.length) {
       out.push(h("p", { class: "muted" }, "No events yet: n or enter picks one allowed in " + oneLine(at) + "."));
       return out;
@@ -294,19 +305,70 @@ export function simOf(host) {
           ul.append(h("li", { role: "presentation", class: "cand mono small" }, cell(c.transition, "dim"), "  ", c.guard ? cell("λ " + c.guard, "", 200) : h("span", { class: "dim" }, "no guard"), "  ", res,
             c.result === "error" && c.error ? h("div", { class: "err-t" }, oneLine(c.error, 1000)) : null));
         }
+        // The object's other machines with a transition on the event:
+        // they take it together with this one, or none moves.
+        for (const o of step.others || []) {
+          const ok = o.outcome === "fired";
+          ul.append(h("li", { role: "presentation", class: "cand other mono small" }, h("span", { class: "dim" }, "also "), cell(o.machine, "strong", 120), "  ",
+            ok ? cell(o.from + " → " + o.to, "", 120) : cell(o.outcome + " in " + o.from, "err-t", 120), o.fired ? cell("  " + o.fired, "dim", 120) : null,
+            o.note ? h("div", { class: ok ? "dim" : "err-t" }, oneLine(o.note, 600)) : null));
+        }
+        // What the fired transitions' effects changed (a value over 256
+        // bytes comes cut, as text), then the object's rules whose result
+        // changed with the step (a report, not a stop).
+        for (const c of step.changes || []) {
+          // A cut value is text ending "… (truncated: N bytes)": shown
+          // as it is, the other as JSON.
+          const v = (x) => (c.truncated && typeof x === "string" && /… \(truncated: \d+ bytes\)$/.test(x) ? x : valueText(x));
+          ul.append(h("li", { role: "presentation", class: "cand change mono small" }, h("span", { class: "dim" }, "set "), cell(c.path, "strong", 120), h("span", { class: "dim" }, ": "),
+            c.before === null || c.before === undefined ? h("span", { class: "dim" }, "(absent)") : cell(v(c.before), "", 200), h("span", { class: "dim" }, " → "), cell(v(c.after), "", 200),
+            c.truncated ? h("span", { class: "dim" }, " (truncated)") : null));
+        }
+        for (const rr of step.rules || []) ul.append(ruleLine(rr));
         if (step.note) ul.append(h("li", { role: "presentation", class: "cand dim small" }, oneLine(step.note, 600)));
       }
     });
     out.push(ul);
+    if (d && (d.note || d.changes_cut)) out.push(h("p", { class: "muted small", id: "fw-sim-note" }, oneLine(d.note || "the changes passed 64 KiB: later ones are not listed", 600)));
+    // The object at the end (the status field and what effects set), when
+    // it is the result of every event shown.
+    if (sim.out && sim.out.object && typeof sim.out.object === "object" && sim.out.steps.length === sim.events.length) {
+      out.push(h("p", { class: "mono small", id: "fw-sim-object" }, h("span", { class: "dim" }, "object now "), cell(valueText(sim.out.object), "", 400)));
+    }
     out.push(h("p", { class: "muted small" }, "n enter next event · backspace takes one back · E object payload · x restarts from the focused state"));
     return out;
   }
   const didFire = (step) => step.outcome === "fired";
+  // ruleLine is a rule whose result changed with a step: it fails now,
+  // cannot be evaluated, or holds again (was: its result before).
+  const ruleLine = (rr) => {
+    const again = rr.result === "pass";
+    const what = again ? "holds again" : rr.result === "error" ? "cannot be evaluated" : "fails";
+    return h("li", { role: "presentation", class: "cand rule-" + (again ? "pass" : "failed") + " mono small" },
+      h("span", { class: again ? "good" : "warn-t", "aria-label": rr.result }, again ? "✓ " : "⚠ "), cell(rr.rule, "strong", 80), " ", h("span", { class: again ? "good" : "err-t" }, what),
+      rr.was && !again ? h("span", { class: "dim" }, " (was " + (rr.was === "pass" ? "holding" : rr.was === "error" ? "an error" : "failing") + ")") : null,
+      rr.message && !again ? [h("span", { class: "dim" }, ": "), cell(rr.message, "", 300)] : null, rr.result === "error" && rr.error ? h("div", { class: "err-t" }, oneLine(rr.error, 1000)) : null);
+  };
+  // valueText is a payload value as one line of JSON (core writes them as
+  // payloads are: a timestamp as RFC 3339, a duration as 1h30m).
+  const valueText = (v) => {
+    try {
+      return JSON.stringify(v) ?? String(v);
+    } catch {
+      return String(v);
+    }
+  };
 
   function state() {
     if (!sim) return null;
     return { ref: sim.ref, from: sim.from, now: now(), events: sim.events.map((e) => e.name), payloads: sim.events.map((e) => e.payload), object: sim.object, draft: sim.draft, evDraft: sim.evDraft ? sim.evDraft.payload : "", busy: sim.busy,
-      outcomes: sim.out ? sim.out.steps.map((s) => s.outcome) : [], final: sim.out ? sim.out.final : "", err: sim.err.map((p) => p.message), argv: argv() };
+      outcomes: sim.out ? sim.out.steps.map((s) => s.outcome) : [], final: sim.out ? sim.out.final : "",
+      changes: sim.out ? sim.out.steps.map((s) => (s.changes || []).map((c) => c.path + ": " + (c.before === null || c.before === undefined ? "(absent)" : valueText(c.before)) + " → " + valueText(c.after))) : [],
+      rules: sim.out ? sim.out.steps.map((s) => (s.rules || []).map((r) => r.rule + " " + r.result)) : [],
+      others: sim.out ? sim.out.steps.map((s) => (s.others || []).map((o) => o.machine + " " + o.outcome + " " + o.from + "→" + o.to)) : [],
+      truncated: sim.out ? sim.out.steps.map((s) => (s.changes || []).filter((c) => c.truncated).map((c) => c.path)) : [],
+      startRules: sim.out ? (sim.out.start_rules || []).map((r) => r.rule + " " + r.result) : [],
+      unchecked: sim.out ? (sim.out.unchecked || []).map((u) => u.rule) : [], note: sim.out ? sim.out.note || "" : "", changesCut: !!(sim.out && sim.out.changes_cut), err: sim.err.map((p) => p.message), argv: argv() };
   }
   const startCli = () => {
     const e = host.machine();

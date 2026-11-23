@@ -280,7 +280,9 @@ uses RE2-only syntax (`(?i)`, `\A`, `\z`, `\Q`, `[[:alpha:]]`) is
 **Lifecycles.** An object's machines are `x-domainforge-lifecycle`, a list:
 each machine's `name`, `field`, `description`, `states` (`name`, the
 status field's `value` for it, `initial`, `terminal`) and `transitions`
-(`from` and `to` as status values, `event`, `guard`). A machine bound to no
+(`from` and `to` as status values, `event`, `guard`, and `effects`: a
+mapping of each field the transition sets to its CEL expression, written
+only when it has some). A machine bound to no
 field of its object is `gen.lifecycle_unbound` (warning).
 
 **Trace of `required`.** Each entry of an object's `required` list traces
@@ -343,7 +345,9 @@ no operation (`gen.unknown_event`), each a warning.
   `Order` is `/orders/{id}/cancelled`, `orderCancelled`). Its description
   lists the transitions it fires and their guards, and
   `x-domainforge-transitions` carries them (`machine`, `field`, `from`,
-  `to`, `event`, `command`, `guard`); from any other state, or when no
+  `to`, `event`, `command`, `guard`, and `effects`, a mapping of each
+  field the transition sets to its CEL expression, as in
+  `x-domainforge-lifecycle`); from any other state, or when no
   guard holds, it is a 409. PUT and PATCH say the lifecycle field is not in
   their body. With `transitions: patch` there are no event operations:
   PATCH may change the status field, its description lists the allowed
@@ -447,9 +451,12 @@ traces like any other target's. A module over 4 MiB is not written
 
 **Semantics** are the model's own: a machine as in
 [Machines](project-format.md#machines), a flow as in [What a flow
-means](project-format.md#flows). Transitions change only the state:
-fields keep the value they start with (any value within the bounds), and
-an event's payload is any value each time it is delivered. Every
+means](project-format.md#flows). Transitions change the state and the
+fields their effects set ([Effects](#effects-in-tla) below), and in a
+machine module a field another machine of the object sets may change at
+any step; every other field keeps the value it starts with (any value within the bounds, or a
+flow instance's `with:` value), and an event's payload is any value each
+time it is delivered. Every
 transition whose guard holds may fire (TLC explores each; `machine
 simulate` fires the first listed, and `validate` warns of two that can
 fire together, `machine.overlapping_guards`). A field that is not
@@ -489,7 +496,7 @@ checks:
 | `TypeOK` | invariant | the variables stay in their domains |
 | `NoDeadEnd` | invariant | a state that is not terminal always has a transition that can fire (`ENABLED Next`), for every value of the fields: guard-aware, where `machine.dead_end` only looks at the graph. A transition back to the same state counts |
 | `NoTrap` | invariant | a state that is not terminal always has a transition to another state that can fire (`ENABLED (Next /\ status' /= status)`), for every value of the fields: a self loop is not progress. A state whose only transition enabled is a self loop (`Overridden -> Overridden`, its way out guarded by a condition the fields never meet) passes `NoDeadEnd` and violates `NoTrap`; a state with no transition enabled violates both |
-| `AlwaysTerminates` | property (`liveness: true`, machines with terminal states) | under weak fairness every run reaches a terminal state: any cycle through two or more states violates it (a transition back to the same state is a stutter, not a step); optimistic, and marked so, in a module with unknowns |
+| `AlwaysTerminates` | property (`liveness: true`, machines with terminal states) | under weak fairness every run reaches a terminal state: any cycle through two or more states violates it (a transition back to the same state is a stutter, not a step, unless its effects change a field: then it is a step, and a self loop that counts forever is a cycle); optimistic, and marked so, in a module with unknowns |
 | `Reachable_<State>` | witness | `~(status = "<value>")`: violated exactly when the state can be reached with the guards as written |
 
 `NoDeadEnd` and `NoTrap` that hold are optimistic in a module with
@@ -548,6 +555,79 @@ flow stopped, so "compensated" has no meaning the model gives. A flow
 module inlines the machines rather than `INSTANCE` them: the flow delivers
 events to one machine's transitions at a time and must tell a blocked
 event apart, which a machine's `Next` cannot express.
+
+**Effects in TLA+.** The record variable of a machine module (`self`)
+and of each flow instance holds every field a guard or an effect of its
+machines reads or writes (an effect's target is always in it). A
+transition with effects updates it in the same action, from the values
+before the step: `self' = [self EXCEPT !.attempts = (self.attempts + 1),
+!.lastReason = ev.reason]`; a transition without effects leaves it
+`UNCHANGED` (in a flow, every alternative of a machine that writes the
+record says `rec' = rec`, and a compensation a machine cannot take leaves
+it too). Effects follow the soundness rule:
+
+- an effect expression is translated like a guard's operand (the same
+  table, values rather than booleans; an `int` set into a `decimal` field
+  is scaled). An effect whose expression, or any part of it, cannot be
+  translated exactly makes its field take **any value of its domain**:
+  `\E n_1 \in D_f : self' = [self EXCEPT !.f = n_1]`, never a fixed
+  guess, with `gen.tla_untranslated` (warning) naming the effect; in a
+  flow module the transition also gets an error boolean (an effect that
+  cannot be checked may err, which stops the event);
+- when two machines of one instance take one event and both have effects
+  on it, the fields they set take any value of their domains
+  (`gen.tla_untranslated`): the alternatives are chosen per machine, and
+  one record update per action is what TLC needs; a transition whose
+  effect is not exact still gets its error boolean;
+- **a machine module models one machine, but its object's other
+  machines may set fields too**: every field of the record that another
+  machine of the object sets in an effect gets an action of its own,
+  `Havoc_<field> == (\E v \in F_X_f : self' = [self EXCEPT !.f = v]) /\
+  UNCHANGED status`, so the guards that read it see any value at any step
+  (the header says so). `Next` is then `Move \/ Havoc_…`, where `Move` is
+  the machine's own transitions; `NoDeadEnd`, `NoTrap` and the fairness
+  of `Spec` (`WF_vars(Move)`) are about `Move`, so a state where a sibling
+  machine's effect leaves a guard unable to hold is a dead end, as the
+  flow module's `NeverStuck` finds it;
+- values an effect computes may leave the field's bounded domain (a
+  counter past `int_max`, or its `max`). Exploration is bounded by the
+  domains: the module defines `InBounds` (each record within its domain)
+  and every `.cfg` of it has `CONSTRAINT InBounds`, so TLC does not
+  explore past a state outside it (it still checks that state's
+  invariants). **Its `.cfg` also checks `INVARIANT InBounds`, and in such
+  a module every result that holds, a property or a witness, is
+  trustworthy only if `InBounds` holds too** (no reachable state left the
+  bounds); when `InBounds` is violated, a run was cut, and what holds
+  may hold only because the states past the cut were not explored (a
+  dead end one step beyond, a state reached only through it). Every
+  check's and witness's comment in such a module says so ("trustworthy
+  only if InBounds holds"), and so do its header and `.cfg`s. `TypeOK`
+  checks the fields an effect computes by type, not by bounds (`Int` for
+  integers and decimals, `Strings` for text and references, `Seq(…)` of
+  the element's set for lists), so a state just past the bounds is no
+  `TypeOK` violation. `gen.tla_bounds` (warning) names each exact effect
+  that can leave its domain (one whose expression is not a literal and
+  whose field is a number, a list, or a text or reference with an `enum`:
+  a boolean, a plain text and an embedded object cannot);
+- a field an effect sets keeps its other constraints as its domain at
+  the start (`min`, `max`, `enum`): a value an effect computes past them
+  is a state outside `InBounds` (above), not a `TypeOK` violation;
+  `validate` refuses a literal effect outside them
+  (`machine.effect_type`), and rules and constraints on computed values
+  are `validate`'s and `machine simulate`'s;
+- a flow instance's `with:` values fix those fields of its record in
+  `Init` (`(old \in D_X) /\ (old.conflicts = 0)`); a value outside the
+  field's domain leaves the module with no initial state (TLC explores
+  nothing; `validate` reports a value that breaks the field's
+  constraints first, `flow.with_value`). A value the module cannot write
+  starts as any value of its domain (`gen.tla_untranslated`, which says
+  why): a list or an embedded object, a string TLA+ cannot hold, an
+  integer past TLC's, or a decimal off `decimal_scale`'s grid (or with
+  decimals not modelled).
+
+There are no witnesses per effect: `Reachable_<State>` and
+`StepDelivers_<Step>` already show whether an effect's transition fires,
+and a guard that reads what an effect wrote is translated as any other.
 
 **A rules module** has `Object` (the record of the fields the rules read),
 `VARIABLE self` ranging over it and never changing, and one operator per
@@ -732,6 +812,10 @@ enable tla` and `gen set tla decimal_scale 2` is the reference output,
 - a hostile fixture (`internal/gen/testdata/tla/hostile.yaml`: names TLA+
   reserves, values its strings cannot hold, every way a flow ends, each
   translated construct);
+- the effects fixture (`internal/gen/testdata/tla/effects.yaml`: an effect
+  that may leave the bounds, one that is not TLA+, a `with:` start and a
+  later guard reading what earlier effects wrote, two machines with
+  effects on one event);
 - `spec/` (DomainForge modelled in DomainForge), generated with `gen tla`
   in a copy: `tla` stays off there as in the example (`gen:` is no part of
   the export an apply round trip compares), and spec/ commits no generated
@@ -743,7 +827,8 @@ enable tla` and `gen set tla decimal_scale 2` is the reference output,
   translated construct and the reviewed repros, evaluated by real CEL on
   a fixed sample of values, as `ASSUME R(v) = <CEL's result>`, or, with
   unknowns, `ASSUME \E u : R(v, u) = <CEL's result>` (an unknown may only
-  over-approximate).
+  over-approximate); each effect that translates exactly, as `ASSUME
+  E(v, ev, st) = <CEL's value>`.
 
 Each `INVARIANT` and `PROPERTY` of each `.cfg` runs alone (so none hides
 another; a run stops at its first violation, and one that reports none

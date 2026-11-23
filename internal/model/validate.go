@@ -164,6 +164,7 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 				v.checkMachine(c, o, m)
 			}
 			v.checkSharedFields(c, o)
+			v.checkEffectConflicts(c, o)
 		}
 		for _, f := range c.Flows {
 			v.checkFlow(c, f)
@@ -182,6 +183,9 @@ type validator struct {
 	p     *Project
 	r     *Resolution
 	probs []contract.Problem
+	// withScope converts with: values to their fields' types, built once
+	// per validation (checkWith).
+	withScope *Scope
 }
 
 func (v *validator) add(code string, sev contract.Severity, loc, hint, format string, args ...any) {

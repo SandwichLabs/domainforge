@@ -2,8 +2,9 @@
 # T1 exit check for the tla generation target: generate TLA+ for the
 # checkout example (with tla enabled and decimal_scale 2) and for a
 # hostile fixture (internal/gen/testdata/tla/hostile.yaml: names TLA+
-# reserves, values its strings cannot hold, every flow ending) into
-# temporary projects, and for spec/ (DomainForge modelled in DomainForge),
+# reserves, values its strings cannot hold, every flow ending) and the
+# effects fixture (internal/gen/testdata/tla/effects.yaml) into temporary
+# projects, and for spec/ (DomainForge modelled in DomainForge),
 # then run TLC (SANY parses each module first) on every .cfg the target
 # wrote and on the hand-written specs in docs/specs/ (V1), and compare
 # what each run reports violated with scripts/tla-expect.txt, both ways:
@@ -95,6 +96,14 @@ step "$WORK/hostile" gen enable tla
 step "$WORK/hostile" gen set tla decimal_scale 1
 step "$WORK/hostile" gen tla
 
+# The effects fixture (internal/gen/testdata/tla/effects.yaml): effects
+# that may leave the bounds, effects that are not TLA+, with: values and a
+# later guard reading what effects wrote.
+mkdir "$WORK/effects"
+step "$WORK/effects" init Fx --namespace com.example.fx
+step "$WORK/effects" apply -f "$ROOT/internal/gen/testdata/tla/effects.yaml"
+step "$WORK/effects" gen tla
+
 # spec/: DomainForge modelled in DomainForge, generated in a copy (gen tla
 # runs while the target is off: tla stays off in spec/, as in the example,
 # since gen: is no part of the export an apply round trip compares, and
@@ -185,7 +194,7 @@ if ! tlc "$WORK/vac" Vac.holds.cfg vac/Vac.holds Vac Holds; then
 fi
 
 runs=0
-for project in checkout hostile differential spec specs; do
+for project in checkout hostile effects differential spec specs; do
 	# The hand-written specs' state spaces are millions of states: every
 	# core (TLC's result does not depend on how many workers explore it).
 	workers=1

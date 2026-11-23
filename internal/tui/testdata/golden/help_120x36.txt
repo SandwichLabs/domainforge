@@ -1,6 +1,6 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Con╭─ Keys ─────────────────────────────────────────────────────────────────────────────────── 38/137 ╮─────────╮
+╭─ [1] Con╭─ Keys ─────────────────────────────────────────────────────────────────────────────────── 38/139 ╮─────────╮
 │▸ Orderin│ Domain                                                                                           │         │
 │  Payment│   n          new                                                                                 │         │
 │         │   e          edit                                                                                │─────────│
@@ -25,12 +25,12 @@
 │  Custome│   From → To on Event if guard). enter on a state adds a transition from it. From is              │         │
 │  Payment│   that state, else the initial one; To is empty until chosen. on picks an event of the           │         │
 ╰─────────│   context (recent first); a new one needs its + create new row, then it becomes an               │         │
-╭─ [4] Req│   event object. c edits a transition's guard (type-checked as you type), I/T mark a state        │         │
-│▸ REQ-001│   initial/terminal, d deletes, y copies the reference                                            │         │
-│  REQ-002│                                                                                                  │         │
-╰─────────│ Rules tab  (the tab after Lifecycle; o opens the rule in the Rules workspace)                    │─────────╯
-╭─ Command│   n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,          │─────────╮
-│ Every ch│   d deletes, y copies its ID                                                                     │         │
+╭─ [4] Req│   event object. c edits a transition's guard (type-checked as you type), e its effects           │         │
+│▸ REQ-001│   (field = expression rows, each checked as a value of its field; empty removes one),            │         │
+│  REQ-002│   I/T mark a state initial/terminal, d deletes, y copies the reference                           │         │
+╰─────────│                                                                                                  │─────────╯
+╭─ Command│ Rules tab  (the tab after Lifecycle; o opens the rule in the Rules workspace)                    │─────────╮
+│ Every ch│   n adds a rule (CEL expression, message), c adds a test case, t runs the rule's tests,          │         │
 │         ╰──────────────────────────────────────────────────────────────────────────────────────────────────╯         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NORMAL   j/k scroll  pgup/pgdn page  home/end top/bottom  esc close                                            ? help 

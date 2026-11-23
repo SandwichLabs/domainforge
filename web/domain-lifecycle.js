@@ -6,7 +6,7 @@
 import { h, put, fill, oneLine, cell } from "./dom.js";
 import { confirm } from "./forms.js";
 import { WIN, frag, cmd, cliOf, windowStart } from "./session.js";
-import { lifecycleEditor, trKey } from "./lifecycle.js";
+import { lifecycleEditor, trKey, effectsCells, effectsList, effectsOf, effectsLine } from "./lifecycle.js";
 import { act, via } from "./workspace.js";
 
 export function lifecycleOf(D) {
@@ -110,8 +110,10 @@ export function lifecycleOf(D) {
         put(li, sevMark(t.meta) || h("span", { class: "glyph", "aria-hidden": "true" }),
           cell(t.from, "strong"), h("span", { class: "dim" }, "—"), cell(t.event || "", "ev"), h("span", { class: "dim" }, "→"), cell(t.to, "strong"),
           t.command ? h("span", { class: "dim" }, "(" + oneLine(t.command, 60) + ")") : null,
-          t.guard ? h("span", { class: "grow guard mono" }, h("span", { class: "dim" }, "if "), cell(t.guard, "", 200)) : h("span", { class: "grow" }));
-        li.setAttribute("aria-label", "transition " + oneLine(t.from) + " to " + oneLine(t.to) + " on " + oneLine(t.event || "") + (t.guard ? ", if " + oneLine(t.guard, 200) : ""));
+          t.guard ? h("span", { class: "grow guard mono" }, h("span", { class: "dim" }, "if "), cell(t.guard, "", 200)) : h("span", { class: "grow" }),
+          effectsCells(t, problemsFor([frag(t.meta)])));
+        const eff = effectsOf(t);
+        li.setAttribute("aria-label", "transition " + oneLine(t.from) + " to " + oneLine(t.to) + " on " + oneLine(t.event || "") + (t.guard ? ", if " + oneLine(t.guard, 200) : "") + (eff.length ? ", sets " + oneLine(effectsLine(eff), 300) : ""));
         break;
       }
       case "+s": put(li, h("span", { class: "dim grow" }, "+ add a state (n)")); break;
@@ -166,10 +168,12 @@ export function lifecycleOf(D) {
     const r = rows[S.lcRow];
     const meta = r && (r.tr || r.s || (r.kind === "machine" && r.m) || null);
     const ps = meta ? problemsFor([frag(meta.meta)]) : [];
+    // The cursor transition's effects, one per line (the row shows them cut).
+    if (r && r.kind === "transition" && effectsOf(r.tr).length) out.push(h("div", { class: "lc-effects" }, h("p", { class: "dim small" }, "Effects of " + oneLine(trKey(r.tr), 200) + " (e edits them)"), effectsList(r.tr, ps, "lc-effects")));
     if (ps.length) out.push(h("div", { class: "lc-problems" }, problemList(ps.slice(0, 3))));
     out.push(h("p", { class: "muted small" }, focused
-      ? "n add · enter on a state: a transition from it · c guard · I/T initial/terminal · r rename · d remove · u undo"
-      : "enter focuses the lifecycle: n adds, I/T mark initial/terminal, c edits a guard, d removes"));
+      ? "n add · enter on a state: a transition from it · c guard · e effects · I/T initial/terminal · r rename · d remove · u undo"
+      : "enter focuses the lifecycle: n adds, I/T mark initial/terminal, c edits a guard, e its effects, d removes"));
     return out;
   }
 
@@ -212,6 +216,11 @@ export function lifecycleOf(D) {
     if (!t || t.kind !== "transition") return toast("Select a transition: c edits its guard");
     return LC.guardForm(t, lcSel(t));
   }
+  function lcEffects() {
+    const t = target();
+    if (!t || t.kind !== "transition") return toast("Select a transition: e edits its effects");
+    return LC.effectsForm(t, lcSel(t));
+  }
   function lcRename() {
     const t = target();
     if (!t || (t.kind !== "state" && t.kind !== "machine") || t.row !== t.kind) return toast("Select a state or a machine to rename it");
@@ -244,10 +253,11 @@ export function lifecycleOf(D) {
       act({ id: "lc-initial", key: "I", write: true, toolbar: true, title: () => "Initial", cli: () => (kind === "state" ? cliOf(cmd(["machine", "state", "edit"], [ref], [[r.s.initial ? "--initial=false" : "--initial"]])) : ""), enabled: on(["state"], "Select a state"), run: () => lcMark(true) }),
       act({ id: "lc-terminal", key: "T", write: true, toolbar: true, title: () => "Terminal", cli: () => (kind === "state" ? cliOf(cmd(["machine", "state", "edit"], [ref], [[r.s.terminal ? "--terminal=false" : "--terminal"]])) : ""), enabled: on(["state"], "Select a state"), run: () => lcMark(false) }),
       act({ id: "lc-guard", key: "c", write: true, toolbar: true, title: () => "Guard", cli: () => (kind === "transition" ? cliOf(cmd(["machine", "transition", "edit"], [ref], [["--guard", "EXPR"]])) : ""), enabled: on(["transition"], "Select a transition"), run: lcGuard }),
+      act({ id: "lc-effects", key: "e", write: true, toolbar: true, title: () => "Effects", cli: () => (kind === "transition" ? cliOf(cmd(["machine", "transition", "edit"], [ref], [["--effects-clear"], ["--effect", "FIELD=EXPR"]])) : ""), enabled: on(["transition"], "Select a transition"), run: lcEffects }),
       act({ id: "lc-rename", key: "r", write: true, toolbar: true, title: () => "Rename", cli: () => (kind === "state" || kind === "machine" ? cliOf(cmd(["rename"], [ref, "NEW"], [["--kind", kind]])) : ""), enabled: on(["state", "machine"], "Select a state or a machine"), run: lcRename }),
       act({ id: "lc-remove", key: "d", write: true, toolbar: true, title: () => "Remove", cli: () => (["state", "transition", "machine"].includes(kind) ? cliOf(cmd(["rm"], [ref], [["--kind", kind], ["--yes"]])) : ""), enabled: on(["state", "transition", "machine"], "Select a state, a transition or a machine"), run: lcRemove }),
     ];
   }
 
-  return { lcRows, lcRowNow, syncLc, lcSelect, lcTarget, lifecycle, lcNew, lcMark, lcGuard, lcRename, lcRemove, lcActions };
+  return { lcRows, lcRowNow, syncLc, lcSelect, lcTarget, lifecycle, lcNew, lcMark, lcGuard, lcEffects, lcRename, lcRemove, lcActions };
 }

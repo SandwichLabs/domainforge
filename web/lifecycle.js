@@ -11,7 +11,7 @@
 // host: {bridge, page, doc(), openForm, confirm, edit(argv, select), write,
 // toast, resolve(t), gone(t), label(t), removalLines(data, problems),
 // recent: [] (the events picked this session, latest first)}.
-import { oneLine } from "./dom.js";
+import { h, oneLine, cell } from "./dom.js";
 import { cmd, done, frag, pick, plural, AMBIG } from "./session.js";
 import { problemText } from "./forms.js";
 import { picker } from "./picker.js";
@@ -50,6 +50,76 @@ export function resolveMachine(P, t) {
   // tell them apart (a hand-written duplicate), so neither is acted on.
   if (tr && (m.transitions || []).filter((x) => trKey(x) === trKey(tr)).length > 1) return { r: null, missed: "ambiguous" };
   return { r: tr ? { ...base, tr, ref: mref + "/" + trKey(tr) } : null, missed };
+}
+
+// MAX_EFFECTS is model.MaxEffects: the most effects a transition has.
+export const MAX_EFFECTS = 64;
+
+// effectsOf is a transition's effects (the export's effects: {field:
+// expression}) as [field, expression] pairs by field, as core writes them.
+export function effectsOf(t) {
+  const e = t && t.effects;
+  if (!e || typeof e !== "object" || Array.isArray(e)) return [];
+  return Object.entries(e).map(([f, x]) => [f, String(x ?? "")]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0));
+}
+
+// isFieldName is model.IsIdentifier: what can name a field, so an effect's
+// key (an ASCII letter, then ASCII letters, digits or underscores).
+export const isFieldName = (s) => /^[A-Za-z][A-Za-z0-9_]*$/.test(String(s));
+
+// effectsLine is a transition's effects as one line: f = expr; g = expr.
+export const effectsLine = (pairs) => pairs.map(([f, x]) => f + " = " + x).join("; ");
+
+// writableFields are the fields of o an effect may set: its top-level
+// fields but a machine's status field and an identity (model.EffectTarget).
+export function writableFields(o) {
+  const status = new Set((o.machines || []).map((m) => m.field).filter(Boolean));
+  return (o.fields || []).filter((f) => !f.identity && !status.has(f.name));
+}
+
+// effectProblems are the problems (of the transition, by fragment) about
+// one of its effects, by the field they name ("effects/<field>").
+export function effectProblems(ps) {
+  const out = new Map();
+  for (const p of ps || []) {
+    const f = String(p.field || "");
+    if (!f.startsWith("effects/")) continue;
+    const k = f.slice("effects/".length);
+    if (!out.has(k)) out.set(k, []);
+    out.get(k).push(p);
+  }
+  return out;
+}
+
+// effectsCells shows a transition's effects in a row: "set f = expr, …",
+// an effect with an error problem marked ✖ (ps: the transition's
+// problems). max caps each expression. null when it has none.
+export function effectsCells(t, ps, max = 60) {
+  const pairs = effectsOf(t);
+  if (!pairs.length) return null;
+  const marks = effectProblems(ps);
+  const parts = [h("span", { class: "dim" }, "set ")];
+  pairs.forEach(([f, x], i) => {
+    if (i) parts.push(h("span", { class: "dim" }, ", "));
+    const bad = (marks.get(f) || []).some((p) => p.severity === "error");
+    if (bad) parts.push(h("span", { class: "err-t", "aria-label": "error" }, "✖"));
+    parts.push(cell(f, "strong", 60), h("span", { class: "dim" }, " = "), cell(x, "", max));
+  });
+  return h("span", { class: "effects mono" }, ...parts);
+}
+
+// effectsList is the detail of a transition's effects: one line each,
+// with its problems.
+export function effectsList(t, ps, id) {
+  const pairs = effectsOf(t);
+  if (!pairs.length) return null;
+  const marks = effectProblems(ps);
+  return h("ul", { class: "plain mono small effects-list", id, "aria-label": "Effects" }, pairs.map(([f, x]) => {
+    const mine = marks.get(f) || [];
+    return h("li", { "data-field": f }, mine.length ? h("span", { class: mine.some((p) => p.severity === "error") ? "err-t" : "warn-t", "aria-label": mine[0].severity }, "✖ ") : null,
+      cell(f, "strong", 80), h("span", { class: "dim" }, " = "), cell(x, "", 400),
+      mine.length ? h("div", { class: "err-t" }, oneLine(mine[0].message, 300)) : null);
+  }));
 }
 
 // machineLabel is a machine target as a notice names it.
@@ -286,6 +356,195 @@ export function lifecycleEditor(host) {
       } });
   }
 
+  // effectsForm edits a transition's effects (tt): rows of field =
+  // expression, the field picked from the object's writable fields (and
+  // any an effect names now, so a broken one shows, to fix or remove),
+  // the expression highlighted, completed and checked as a value of that
+  // field (rule check --field) as it is typed, and on open only for the
+  // rows in view (one check per row scrolled to, never one per row at
+  // once). Saving sends one write that replaces them all: machine
+  // transition edit --effects-clear --effect F=EXPR…; no rows clears them.
+  // Bounded on open: at most MAX_EFFECTS rows are drawn; a hand-written
+  // transition with more shows the first ones and a note, and Save is
+  // refused until "drop the rest" or "remove all" says what goes. An
+  // effect keyed by what is no field name (model.IsIdentifier: "=",
+  // white space, ".", a newline, empty) is a read-only row, never sent as
+  // --effect; Save is refused until it is removed (✕).
+  function effectsForm(tt, sel) {
+    const r = host.resolve(tt);
+    if (!r) return host.gone(tt);
+    const was = effectsOf(r.tr);
+    const wasKey = JSON.stringify(was);
+    if (was.some(([f, x]) => isFieldName(f) && /[\r\n]/.test(x.replace(/[\r\n]+$/, "")))) {
+      return host.toast("An effect of " + oneLine(r.ref) + " spans several lines: the one-line editor would join them; edit it in the command bar (;)");
+    }
+    const shown = was.slice(0, MAX_EFFECTS);
+    const hidden = was.length - shown.length; // not drawn: kept unless dropped
+    let dropped = false; // the user dropped the hidden ones, or removed all
+    const choices = writableFields(r.o).map((f) => f.name);
+    for (const [f] of shown) if (isFieldName(f) && !choices.includes(f)) choices.push(f);
+    // The fields offered, by identity: one renamed since is sent by its
+    // new name; one gone is refused.
+    const caps = new Map();
+    for (const f of r.o.fields || []) if (choices.includes(f.name)) caps.set(f.name, { id: frag(f.meta), name: f.name, shared: host.shared(frag(f.meta)) });
+    const liveEvent = () => ((host.resolve(tt) || {}).tr || {}).event || "";
+    const rows = [];
+    const made = [];
+    let n = 0;
+    const list = h("div", { class: "effect-rows" });
+    const add = h("button", { type: "button", class: "btn plain small effect-add" }, "+ add an effect");
+    const more = h("div", { class: "effect-more" });
+    // Rows with an expression are checked when they come into view (the
+    // dialog's fields scroll), not all at once.
+    const seen = new IntersectionObserver((es) => {
+      for (const e of es) {
+        if (!e.isIntersecting) continue;
+        seen.unobserve(e.target);
+        const row = rows.find((x) => x.el === e.target);
+        if (row && row.ex) row.ex.check();
+      }
+    });
+    const removeRow = (row, focus = true) => {
+      const at = rows.indexOf(row);
+      if (at < 0) return;
+      rows.splice(at, 1);
+      row.el.remove();
+      seen.unobserve(row.el);
+      if (row.ex) row.ex.dispose();
+      if (focus) (rows[Math.min(at, rows.length - 1)]?.input || add).focus();
+    };
+    const rmButton = () => h("button", { type: "button", class: "btn plain small effect-rm", "aria-label": "Remove this effect", title: "Remove this effect" }, "✕");
+    // addRow adds a row; written: an effect the transition has (whose key
+    // may name no field), not a row the user added.
+    const addRow = (field, expr, written = false) => {
+      const i = n++;
+      const rm = rmButton();
+      let row;
+      if (written && !isFieldName(field)) {
+        // Read-only: a key that names no field cannot be written back by
+        // name; it can only go.
+        row = { bad: true, field, expr, input: rm,
+          el: h("div", { class: "effect-row bad", "data-row": String(i), "data-bad": "true" },
+            h("div", { class: "effect-field mono err-t", title: "not a field name" }, "✖ ", cell(JSON.stringify(field), "", 60)),
+            h("span", { class: "dim effect-eq", "aria-hidden": "true" }, "="),
+            h("div", { class: "effect-expr mono" }, cell(expr, "", 200), h("div", { class: "err-t small" }, "not a field name: remove it (✕) to save")), rm) };
+      } else {
+        let ex = null;
+        const pk = picker({ what: "field", choices, create: false, value: field || "", lead: "sets", onChange: () => ex && ex.recheck() });
+        pk.input.name = "field-" + i;
+        pk.input.setAttribute("aria-label", "Field the effect sets");
+        ex = exprField({ bridge, page, value: expr,
+          scope: () => {
+            const nn = host.resolve(tt);
+            return nn ? guardScope(host.doc(), nn.c, nn.o, nn.tr.event || "") : null;
+          },
+          check: { object: () => (host.resolve(tt) || {}).objRef || "", event: liveEvent, field: () => pk.value() } });
+        ex.input.name = "expr-" + i;
+        ex.input.setAttribute("aria-label", "Its value: a CEL expression");
+        row = { pk, ex, input: pk.input, el: h("div", { class: "effect-row", "data-row": String(i) }, h("div", { class: "effect-field" }, pk.el), h("span", { class: "dim effect-eq", "aria-hidden": "true" }, "="), h("div", { class: "effect-expr" }, ex.el), rm) };
+      }
+      rm.onclick = () => removeRow(row);
+      rows.push(row);
+      made.push(row);
+      list.append(row.el);
+      return row;
+    };
+    for (const [f, x] of shown) addRow(f, x, true);
+    if (!rows.length) addRow("", "");
+    const drop = h("button", { type: "button", class: "btn plain small effect-drop" });
+    const clear = h("button", { type: "button", class: "btn plain small effect-clear" }, "Remove all");
+    const drawMore = () => {
+      drop.textContent = "Drop the " + plural(hidden, "effect") + " not shown";
+      more.replaceChildren(...(hidden > 0 && !dropped ? [
+        h("div", { class: "warn-t small", role: "note" }, "This transition has " + was.length + " effects; a transition has at most " + MAX_EFFECTS + " and the editor shows the first " + MAX_EFFECTS + ". To save, drop the " + plural(hidden, "effect") + " not shown or remove all (one write: --effects-clear and the rows kept)."),
+        h("div", { class: "row-btns" }, drop, clear)] : dropped && hidden > 0 ? [h("div", { class: "muted small", role: "note" }, "Saving drops the " + plural(hidden, "effect") + " not shown.")] : []));
+    };
+    drop.onclick = () => { dropped = true; drawMore(); add.focus(); };
+    clear.onclick = () => {
+      for (const row of [...rows]) removeRow(row, false);
+      dropped = true;
+      drawMore();
+      addRow("", "").input.focus();
+    };
+    drawMore();
+    add.onclick = () => {
+      if (rows.length >= MAX_EFFECTS) return host.toast("A transition has at most " + MAX_EFFECTS + " effects");
+      addRow("", "").input.focus();
+      return null;
+    };
+    const widget = {
+      input: add,
+      el: h("div", { class: "effects-edit" }, more, list, add),
+      // A fresh list each call: the form's initial values never alias the
+      // rows.
+      value: () => rows.map((x) => (x.bad ? { field: x.field, expr: x.expr, bad: true } : { field: x.pk.value(), expr: x.ex.value().trim() })),
+      dispose() {
+        seen.disconnect();
+        for (const x of made) if (x.ex) x.ex.dispose();
+      },
+    };
+    const canon = (vs) => JSON.stringify(vs.filter((e) => e.field || e.expr).map((e) => [e.field, e.expr]).sort((a, b) => (a[0] < b[0] ? -1 : a[0] > b[0] ? 1 : 0)));
+    const handle = host.openForm({ title: "Effects of " + oneLine(r.ref), submitLabel: "Save", cls: "wide",
+      note: "Fields it sets as it fires: each a CEL expression over the fields, self and event (the " + (r.tr.event || "") + " payload), all read before the transition. A machine's status field and identity fields cannot be set. No rows clears them.",
+      fields: [{ name: "effects", label: "Effects (field = expression)", type: "custom", widget }],
+      onSubmit: (v, { initial }) => {
+        const nt = host.resolve(tt);
+        if (!nt) return host.gone(tt);
+        // Changed since the form opened (another tab): refused, showing
+        // them now, rather than written over unseen.
+        const now = effectsOf(nt.tr);
+        if (JSON.stringify(now) !== wasKey) return { error: "The effects changed since the form opened; they are now: " + (now.length ? oneLine(effectsLine(now), 300) : "(none)") + ". Cancel and edit them again." };
+        if (hidden > 0 && !dropped) return { error: "This transition has " + was.length + " effects and the editor shows " + MAX_EFFECTS + ": drop the " + plural(hidden, "effect") + " not shown, or remove all, to save" };
+        const bad = v.effects.find((e) => e.bad);
+        if (bad) return { error: "the effect keyed " + oneLine(JSON.stringify(bad.field), 80) + " names no field: remove it (✕) to save" };
+        const want = [];
+        const names = new Set();
+        for (const [k, e] of v.effects.entries()) {
+          if (!e.field && !e.expr) continue;
+          if (!e.field) return { error: "choose the field effect " + (k + 1) + " sets (↑↓), or remove it (✕)" };
+          if (!e.expr) return { error: "give the effect on " + oneLine(e.field) + " an expression, or remove it (✕)" };
+          let name = e.field;
+          const cap = caps.get(e.field);
+          if (cap) {
+            const f = resolveIn(nt.o.fields, cap, "field");
+            if (f.error) return { error: f.error };
+            name = f.name;
+          }
+          if (!isFieldName(name)) return { error: "the effect keyed " + oneLine(JSON.stringify(name), 80) + " names no field: remove it (✕) to save" };
+          if (names.has(name)) return { error: oneLine(name) + " is set twice: one effect per field" };
+          names.add(name);
+          want.push([name, e.expr]);
+        }
+        if (want.length > MAX_EFFECTS) return { error: "a transition has at most " + MAX_EFFECTS + " effects; this has " + want.length };
+        if (!dropped && canon(v.effects) === canon(initial.effects)) {
+          host.toast("The effects are unchanged");
+          return true;
+        }
+        const key = trKey(nt.tr);
+        const flags = [["--effects-clear"], ...want.map(([f, x]) => ["--effect", f + "=" + x])];
+        return host.edit(cmd(["machine", "transition", "edit"], [nt.ref], flags), () => sel.transition(key));
+      } });
+    if (handle) {
+      // The first row's expression when there are effects (as the guard
+      // editor's), else the new row's field.
+      const first = rows[0];
+      if (first) (was.length && first.ex ? first.ex.input : first.input).focus();
+      // The rows in view are checked now, the rest as they are scrolled
+      // to.
+      const box = list.closest(".fields") || list.closest("dialog");
+      const vr = box ? box.getBoundingClientRect() : { top: 0, bottom: window.innerHeight };
+      const top = Math.max(vr.top, 0);
+      const bottom = Math.min(vr.bottom, window.innerHeight);
+      for (const row of rows) {
+        if (!row.ex || !row.ex.input.value.trim()) continue;
+        const rr = row.el.getBoundingClientRect();
+        if (rr.bottom > top && rr.top < bottom) row.ex.check();
+        else seen.observe(row.el);
+      }
+    } else seen.disconnect();
+    return handle;
+  }
+
   // renameForm renames a state or a machine (rename --kind): the
   // transitions and references that name it follow.
   function renameForm(t, sel) {
@@ -340,5 +599,5 @@ export function lifecycleEditor(host) {
     return null;
   }
 
-  return { machineForm, stateForm, transitionForm, guardForm, renameForm, markState, remove };
+  return { machineForm, stateForm, transitionForm, guardForm, effectsForm, renameForm, markState, remove };
 }

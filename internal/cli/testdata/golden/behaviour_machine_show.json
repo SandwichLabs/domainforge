@@ -71,6 +71,7 @@
         "event": "OrderPlaced",
         "command": "place",
         "guard": "size(lines) > 0",
+        "effects": [],
         "actions": [
           "Request payment"
         ],
@@ -84,6 +85,7 @@
         "event": "PaymentReceived",
         "command": "pay",
         "guard": "event.amount == total",
+        "effects": [],
         "actions": [],
         "description": "",
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0"
@@ -95,6 +97,7 @@
         "event": "OrderShipped",
         "command": "ship",
         "guard": "",
+        "effects": [],
         "actions": [],
         "description": "",
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB"
@@ -106,6 +109,7 @@
         "event": "OrderDelivered",
         "command": "deliver",
         "guard": "",
+        "effects": [],
         "actions": [],
         "description": "",
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Shipped:OrderDelivered:Delivered#01M7NQ08QM54HX7KP8BQ60V270"
@@ -117,6 +121,7 @@
         "event": "OrderCancelled",
         "command": "cancel",
         "guard": "",
+        "effects": [],
         "actions": [],
         "description": "",
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8"
@@ -128,6 +133,7 @@
         "event": "OrderCancelled",
         "command": "cancel",
         "guard": "",
+        "effects": [],
         "actions": [],
         "description": "",
         "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7"
@@ -139,6 +145,7 @@
         "event": "OrderRefunded",
         "command": "refund",
         "guard": "",
+        "effects": [],
         "actions": [
           "Refund the payment"
         ],

@@ -17,4 +17,4 @@
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯
-  NORMAL   j/k state  c edit guard  d delete transition        ? help 
+  NORMAL   j/k state  c edit guard  e effects                  ? help 

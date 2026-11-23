@@ -177,6 +177,10 @@ type formField struct {
 	check *exprCheck
 	// optional lets a choice field be left empty (nothing chosen is "").
 	optional bool
+	// readOnly shows a value that cannot be edited here (an effect on a
+	// key that is not a field name): drawn muted, skipped by tab, never
+	// changed by a key or a paste.
+	readOnly bool
 }
 
 func (f *formField) filtered() []string {
@@ -307,14 +311,30 @@ type form struct {
 	// place of the row at names (Lifecycle's add rows).
 	sentence bool
 	at       string
-	col      int // the edited column, for a cell edit
-	err      string
-	busy     bool
-	hint     string
+	// checkInline draws each checked field's result under it rather than
+	// all of them under the form (several expressions: whose is whose).
+	checkInline bool
+	col         int // the edited column, for a cell edit
+	err         string
+	busy        bool
+	hint        string
 	// note, when set, is a line under the fields computed from their
 	// values (the new project's directory, resolved).
 	note   func(vals []string) string
 	submit func(m *Model, vals []string) tea.Cmd
+	// grow, when set, runs after each key or paste the form takes (not
+	// one that closes it): a form whose rows depend on what is filled in
+	// (the effects editor's add row) adds them there.
+	grow func(f *form)
+	// saveAt, when set, says enter saves from the focused field though
+	// fields follow it (they are an empty add row).
+	saveAt func(f *form) bool
+}
+
+// submits reports whether enter on the focused field submits the form
+// rather than moving to the next field.
+func (f *form) submits() bool {
+	return f.row || f.cur == len(f.fields)-1 || (f.saveAt != nil && f.saveAt(f))
 }
 
 func (f *form) field() *formField { return f.fields[f.cur] }
@@ -330,6 +350,14 @@ func (f *form) values() []string {
 // handle runs one key in the form. It returns the command to run and
 // whether the form is done (submitted or cancelled).
 func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
+	cmd, done := f.handleKey(m, k)
+	if !done && f.grow != nil {
+		f.grow(f)
+	}
+	return cmd, done
+}
+
+func (f *form) handleKey(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 	if f.busy {
 		return nil, false
 	}
@@ -347,7 +375,7 @@ func (f *form) handle(m *Model, k tea.KeyPressMsg) (tea.Cmd, bool) {
 			f.err = fl.missing(m.g)
 			return nil, false
 		}
-		if f.cur < len(f.fields)-1 && !f.row {
+		if !f.submits() {
 			f.move(1)
 			return nil, false
 		}
@@ -410,6 +438,8 @@ func (f *form) edit(k tea.KeyPressMsg) bool {
 	fl := f.field()
 	s := k.String()
 	switch {
+	case fl.readOnly:
+		return false
 	case fl.toggle:
 		switch {
 		case s == "space":
@@ -464,15 +494,28 @@ func step(cur, d, n int) int {
 	return (cur + d + n) % n
 }
 
+// move focuses the next (d 1) or previous (d -1) field that is not
+// read-only, wrapping.
 func (f *form) move(d int) {
-	f.cur = (f.cur + d + len(f.fields)) % len(f.fields)
+	n := len(f.fields)
+	for range n {
+		f.cur = (f.cur + d + n) % n
+		if !f.fields[f.cur].readOnly {
+			return
+		}
+	}
 }
 
 // paste inserts pasted text into the focused field; a checked field's
 // check follows.
 func (f *form) paste(m *Model, s string) tea.Cmd {
+	defer func() {
+		if f.grow != nil {
+			f.grow(f)
+		}
+	}()
 	fl := f.field()
-	if !fl.toggle {
+	if !fl.toggle && !fl.readOnly {
 		fl.in.insert(s)
 		if fl.choices != nil {
 			fl.resetChoice()
@@ -493,7 +536,7 @@ func (f *form) recheck(m *Model, was string) tea.Cmd {
 	}
 	var cmds []tea.Cmd
 	for _, fl := range f.fields {
-		if fl.check != nil {
+		if fl.check != nil && !fl.check.fixed {
 			cmds = append(cmds, m.exprChanged(f, fl))
 		}
 	}
@@ -512,59 +555,118 @@ func (f *form) checkLines(st styles, g glyphs, indent string, w int) []string {
 }
 
 // render draws a stacked form in w cells.
-func (f *form) render(st styles, g glyphs, w int) []string {
+func (f *form) render(st styles, g glyphs, w int) []string { return f.renderIn(st, g, w, 0) }
+
+// renderIn draws a stacked form in w cells and, when h > 0, at most h
+// lines: past it the fields scroll to keep the focused one in view, and
+// the title, the lines under the fields, the error and the hint stay.
+func (f *form) renderIn(st styles, g glyphs, w, h int) []string {
 	lw := 0
 	for _, fl := range f.fields {
 		lw = max(lw, width(fl.label))
 	}
-	lines := []string{st.bold.Render(oneLine(f.title)), ""}
+	head := []string{st.bold.Render(oneLine(f.title)), ""}
+	var body []string
+	focusFrom, focusTo := 0, 0
 	for i, fl := range f.fields {
 		focused := i == f.cur
 		label := st.muted.Render(fit(fl.label, lw, ""))
 		if focused {
 			label = st.accent.Render(fit(fl.label, lw, ""))
+			focusFrom = len(body)
 		}
-		lines = append(lines, label+"  "+fl.view(st, g, focused, w-lw-2))
+		body = append(body, label+"  "+fl.view(st, g, focused, w-lw-2))
 		if focused {
-			lines = append(lines, fl.extra(st, g, lw+2, w)...)
+			body = append(body, fl.extra(st, g, lw+2, w)...)
+		}
+		if f.checkInline {
+			if l := fl.checkLine(st, g); l != "" {
+				body = append(body, pad(lw+2)+fitStyled(l, w-lw-2, g.ellipsis))
+			}
+		}
+		if focused {
+			focusTo = len(body)
 		}
 	}
-	lines = append(lines, f.checkLines(st, g, pad(lw+2), w-lw-2)...)
+	var tail []string
+	if !f.checkInline {
+		tail = append(tail, f.checkLines(st, g, pad(lw+2), w-lw-2)...)
+	}
 	if f.note != nil {
 		if n := f.note(f.values()); n != "" {
-			lines = append(lines, pad(lw+2)+st.muted.Render(fit(oneLine(n), max(w-lw-2, 1), g.ellipsis)))
+			tail = append(tail, pad(lw+2)+st.muted.Render(fit(oneLine(n), max(w-lw-2, 1), g.ellipsis)))
 		}
 	}
-	lines = append(lines, "")
+	tail = append(tail, "")
 	if f.err != "" {
 		for i, l := range wrap(f.err, w-2) {
 			lead := g.errG + " "
 			if i > 0 {
 				lead = pad(width(lead))
 			}
-			lines = append(lines, st.er.Render(lead+l))
+			tail = append(tail, st.er.Render(lead+l))
 		}
 	}
-	hint := f.hint
-	if hint == "" {
-		verb := "save"
-		if f.create {
-			verb = "create"
-		}
-		hint = "enter next " + g.dot + " tab/shift+tab move " + g.dot + " esc cancel"
-		if f.cur == len(f.fields)-1 {
-			hint = "enter " + verb + " " + g.dot + " tab/shift+tab move " + g.dot + " esc cancel"
-		}
+	hint := f.hintText(g)
+	tail = append(tail, st.muted.Render(g.text(hint)))
+	if room := h - len(head) - len(tail); h > 0 && len(body) > room {
+		body = windowLines(body, focusFrom, focusTo, max(room, 1), st.muted.Render(g.ellipsis))
 	}
+	lines := append(head, body...)
+	return append(lines, tail...)
+}
+
+// hintText is the line at the foot of a stacked form: its own hint, else
+// what enter does on the focused field; working while it submits.
+func (f *form) hintText(g glyphs) string {
 	if f.busy {
-		hint = "working" + g.ellipsis
+		return "working" + g.ellipsis
 	}
-	return append(lines, st.muted.Render(g.text(hint)))
+	if f.hint != "" {
+		return f.hint
+	}
+	verb := "save"
+	if f.create {
+		verb = "create"
+	}
+	if f.submits() {
+		return "enter " + verb + " " + g.dot + " tab/shift+tab move " + g.dot + " esc cancel"
+	}
+	return "enter next " + g.dot + " tab/shift+tab move " + g.dot + " esc cancel"
+}
+
+// windowLines cuts lines to n, keeping from..to (the focused field) in
+// view and marking a cut end with more (a line of its own, so the focused
+// field is never under it).
+func windowLines(lines []string, from, to, n int, more string) []string {
+	if len(lines) <= n {
+		return lines
+	}
+	if n < 3 {
+		// No room for marks: the focused field's first lines.
+		return lines[from:min(from+n, len(lines))]
+	}
+	start := max(to-(n-1), 0)
+	if start > 0 && start+1 > from {
+		start = max(from-1, 0)
+	}
+	start = min(start, len(lines)-n)
+	out := slices.Clone(lines[start : start+n])
+	if start > 0 {
+		out[0] = more
+	}
+	if start+n < len(lines) && n > 1 {
+		out[n-1] = more
+	}
+	return out
 }
 
 // view draws the field's value.
 func (fl *formField) view(st styles, g glyphs, focused bool, w int) string {
 	switch {
+	case fl.readOnly:
+		tail := "  (read-only)"
+		return st.muted.Render(truncRight(oneLine(fl.in.String()), max(w-width(tail), 1), g.ellipsis) + tail)
 	case fl.toggle:
 		box := "[ ]"
 		if fl.on {

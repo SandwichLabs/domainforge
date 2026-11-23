@@ -336,8 +336,8 @@ machines:
 
 - **Keys:** a machine has `name`, `field`, `description`, `states`,
   `transitions`; a state `name`, `initial`, `terminal`, `description`; a
-  transition `from`, `to`, `event`, `command`, `guard`, `actions`,
-  `description`.
+  transition `from`, `to`, `event`, `command`, `guard`, `effects`,
+  `actions`, `description`.
 - **`command`** (optional) is the verb that asks for the transition
   (`cancel`, `pay`): an identifier, which names the generated action
   operation (`POST /orders/{id}/cancel`). Transitions with one command must
@@ -367,6 +367,81 @@ machines:
   two machines of one object should not share it (`machine.shared_field`).
 - **Renaming the status field rebinds the machine; renaming a state
   rewrites its machine's transitions.**
+
+**Effects.** A transition may set fields of its object as it fires:
+
+```yaml
+transitions:
+  - from: Submitted
+    to: Submitted
+    event: AttemptRejected
+    guard: attempts < 3
+    effects:                           # field: CEL expression
+      attempts: attempts + 1
+      lastReason: event.reason
+```
+
+- **`effects`** maps a field name of the machine's object (a top-level
+  field: `total`, never `total.amount`) to a CEL expression over the
+  same variables as the transition's guard: the object's fields, `self`
+  and `event`. Keys are written sorted; their order means nothing. A key
+  must be an identifier (a field name): any other (`a=b`, a space, `a.b`,
+  a newline, an empty one) is `model.invalid` (structural), so `apply`
+  and every write refuse it; the editors show such a row read-only. A
+  null value in a file is a key left out (absent), as null is elsewhere
+  in the files.
+- **Assignment is simultaneous.** When the transition fires, every
+  effect is evaluated against the object as it was **before** the
+  transition (the status field still holds `from`), then all the fields
+  are set at once, then the status field is set to `to`. So `{a: b, b: a}`
+  swaps two fields. Guards and effects of later transitions, later steps
+  of a flow and the object's rules read the new values.
+- **Targets.** The target must be a field of the object (an error,
+  `machine.effect_unknown_field`, otherwise), not the status field of any
+  of the object's machines (`machine.effect_status`: the transition sets
+  its own; another machine's status moves only by its own transitions),
+  and not an identity field (`machine.effect_identity`).
+- **Types.** The expression's CEL type must be assignable to the field's
+  ([the table below](#rules)): the same type; an `int` where a `double`
+  (`number`, `decimal`) is declared (converted, as payloads are); for an
+  embedded object, that object's type or a map (`{'amount': 1,
+  'currency': 'EUR'}`, checked field by field when it is evaluated); for
+  a list, a list whose elements are assignable; `dyn` (checked when it is
+  evaluated). A literal that the field cannot hold is a type error too: a
+  string outside the field's `enum`, or a value that reads nothing (a
+  number or list literal, `7`, `['a', 'b']`) outside its `enum`, `min`,
+  `max`, `min_length` or `max_length`. Anything else, and an expression that does not parse or
+  type-check, is `machine.effect_type` (error, semantic). There is no
+  `null`: setting an optional field makes it present, and nothing
+  removes one.
+- **Two machines of one object** may both take one event (they move
+  together, [What a flow means](#flows)); two of their transitions on
+  that event must not set the same field (`machine.effect_conflict`,
+  error, semantic), so the order they apply in never matters.
+- **Limits** are a guard's: each expression at most 4096 bytes
+  (`model.too_large` from the commands, `machine.effect_type` in a file),
+  the same CEL cost and time limits, and at most 64 effects per
+  transition (more is one `model.invalid` per transition in a file or an
+  apply document, structural: a write refuses it, and the type checks of
+  that transition's effects are skipped; `model.too_large`, exit 2, from
+  the commands). After
+  the effects of a transition are applied the object is checked against
+  the payload limits (64 KiB, 1024 items, depth 32): an object an effect
+  would grow past them is an error of that effect.
+- **An effect that errs** when evaluated (it reads a field the object
+  leaves out, a cost overrun, a value that does not fit the field) stops
+  the event as an erring guard does: the transition does not fire, nor
+  any after it. A rule that the new values break is no error of the
+  effect: rules are checked by `validate` on their test cases, and
+  `machine simulate` reports the rules that fail after each transition
+  (below).
+- **Renames and removals.** Renaming a field renames the effect keys that
+  target it (on its object's transitions) and the `with:` keys of the
+  instances of its object (below); the expressions are text and are not
+  rewritten (like a guard: `machine.effect_type` reports them, and `rm`
+  and `rename` list the transition among `also`). Removing a field leaves
+  its effects, which become `machine.effect_unknown_field`, and lists
+  each transition with one (`broken`).
 
 ### Rules
 
@@ -567,6 +642,7 @@ instances:
     start: Complete                    # optional: a state of its machine
   - name: new
     aggregate: ProjectDirectory        # start left out: the initial state
+    with: {conflicts: 0}               # optional: field values it starts with
 steps:
   - command: MarkOld
     instance: old                      # instead of aggregate:
@@ -577,7 +653,7 @@ interruptions:
     compensation: What is left is listed as incomplete
 ```
 
-- **`instances`** is a list of `{name, aggregate, start}`. `name` is an
+- **`instances`** is a list of `{name, aggregate, start, with}`. `name` is an
   identifier unique in the flow (`model.invalid_name`,
   `model.duplicate_name`: structural); `aggregate` is an object reference
   resolved like a step's (bare in the flow's context, else
@@ -592,6 +668,24 @@ interruptions:
   machine rewrites each bare `start` to `First/State` first (listed as
   `rewritten`). The other machines of that aggregate start in their
   initial states.
+- **`with`** (optional) maps fields of the instance's aggregate to the
+  values it starts with: plain YAML values, like a rule case's payload
+  (keys written sorted). A key the object does not have is
+  `flow.with_unknown_field`; a value that is not of the field's type
+  (converted as payloads are: `25` is fine for a `decimal`), or outside
+  its `enum`, `min`/`max` or length constraints, or a `with:` over the payload limits, is `flow.with_value`;
+  the status field of one of its machines is `flow.with_status` (`start`
+  says where it starts). All three are errors (semantic). The fields it
+  leaves out may hold any value of their type, as before. A key inside a
+  value that its type does not declare (`{amout: 1}` in a `Money`) is
+  `model.unknown_payload_key` (warning), as in a rule case. `machine
+  simulate --flow --instance` starts from these values (`--object`
+  overrides them key by key, at the top level: a field given there
+  replaces the instance's whole value), and the `tla` target's flow
+  module starts the instance's record there. Changing an instance's
+  aggregate (`flow instance edit --aggregate`) drops the `with:` values
+  that are not fields of the new one (or are its status fields), and
+  `also_refs` says which (`changed`).
 - **A step names its target by `aggregate:` or by `instance:`**, not both:
   both is `flow.bad_step` (error); neither is `flow.bad_step` (warning: the
   step just completes, as before). An `instance:` that names no instance
@@ -639,7 +733,8 @@ nothing else of a flow against machines.
   together, `machine.overlapping_guards`). **A guard that errs** (it reads
   a field the value leaves out, say) stops the whole event, as in `machine
   simulate`: neither its transition nor any after it in declaration order
-  fires, so when no earlier one fired the step is blocked. An aggregate with several
+  fires, so when no earlier one fired the step is blocked. An effect of a
+  transition whose guard holds that errs does the same. An aggregate with several
   machines: each machine that has a transition on the event anywhere must
   take it now, and they move together; a machine with no transition on the
   event ignores it. When none of its machines has a transition on the
@@ -662,9 +757,17 @@ nothing else of a flow against machines.
 - **The flow ends `done` after its last step succeeds.** A flow without
   steps is `done` at once.
 - **Payloads are unconstrained**: an event's fields, and the aggregate's
-  own fields that guards read, may hold any value of their type (within
-  the bounds a check is run with); transitions change only the machine's
-  state, never a field.
+  own fields that guards and effects read, may hold any value of their
+  type (within the bounds a check is run with) when the flow starts,
+  except those the instance's `with:` sets. A transition changes its
+  machine's state and the fields its `effects` set (per instance: an
+  effect on one instance's transition never changes another instance's
+  fields), evaluated on the values before it fires; every other field
+  keeps its value for the rest of the flow, so a later step's guards read
+  what earlier effects wrote. When several machines of the instance take
+  the event, each one's fired transition applies its effects, all from
+  the values before the event. An effect that errs stops the event like
+  an erring guard (below).
 - **A field that is not `required` (nor an identity) may be absent** from
   an event's payload or an object. Reading an absent field is an error in
   CEL: a guard that errs stops the event (above), and a rule that errs
@@ -684,8 +787,8 @@ whenever any part cannot be settled exactly:
 2. the step just completes (the aggregate has no machine, or the step no
    event), or:
 3. no transition that takes the step's event (from any state of the
-   instance's machines) has a guard, and at least one of its machines
-   has a transition on the event; and
+   instance's machines) has a guard or effects (an effect can err), and
+   at least one of its machines has a transition on the event; and
 4. every combination of states the instance's machines can be in when
    the step runs has, for each machine with a transition on the event, a
    transition from its state on the event. The combinations are worked
@@ -695,7 +798,8 @@ whenever any part cannot be settled exactly:
    machines, settles nothing)
    through each earlier step on the same instance, firing only the
    transitions that take that step's event (each one that can, when
-   several can: all of them are explored): if any of those has a guard,
+   several can: all of them are explored): if any of those has a guard
+   or effects,
    or the combinations pass 4096 (checked as each machine's moves are
    added, never after), nothing is settled; a step after which no step
    on the same instance has failure paths moves nothing. A combination an earlier
@@ -814,7 +918,53 @@ fail is `blocked`. None of these change the state; each is an info problem
 (`machine.event_rejected`, `machine.event_unknown`,
 `machine.event_blocked`). A simulation takes at most 1000 events and ten
 seconds in all (`model.too_large`, exit 2); the object's payload is
-converted once, and only its status field changes from step to step.
+converted once, then changes from step to step: its status field is set
+to each state, and a fired transition's effects set their fields.
+
+**Every machine of the object takes the event.** As in a flow ([What a
+flow means](#flows)), an event is delivered to every machine of the
+object, each starting in its initial state (or, with `--flow --instance`,
+the instance's `start` for it): each machine with a transition on the
+event must take it, and they move together; when one of them cannot (no
+transition from its state, no guard passed, an error), none moves and the
+step is `blocked`, its note naming that machine. The output follows the
+machine asked for; a step's `others` lists what each other machine with a
+transition on the event did. Effects of every fired transition are
+evaluated on the object before the event and set at once
+(`machine.effect_conflict` keeps two machines from setting one field).
+
+**Effects in a simulation.** The candidate that fires has its effects
+evaluated on the object before the event (its guard passed on the same
+values), and the step lists what its effects changed, in `changes`: each
+value that differs, by path, with its value before and after
+(`total.amount: 10 → 15` for an embedded object's field; a list or a
+scalar is one change), in field order. Values are written as payloads are
+(an RFC 3339 timestamp, a `1h30m` duration), so the final object can be
+given back as `--object`. A value whose JSON is over 256 bytes is cut and
+shown as text ending `… (truncated: N bytes)`, marked `truncated`; once a
+run's changes pass 64 KiB no more are listed and the output says so
+(`changes_cut`, `note`), in the CLI and over MCP alike. An effect that
+errs makes the candidate's result `error` (`error` says which effect and
+why) and the step `blocked`, like a guard that cannot be evaluated:
+nothing changes and no later transition is tried; an object the effects
+would grow past the payload limits blocks the step too.
+
+**Rules in a simulation.** The object's rules with an expression are
+evaluated on the starting object first: those that fail or cannot be
+evaluated there are `start_rules`, the baseline. After each step that
+changes a field a rule reads, it is evaluated again, and the step's
+`rules` lists only the rules whose result changed (`was` → `result`: a
+rule that now fails, cannot be evaluated, or holds again); each rule that
+comes to fail or err is said once as an info problem
+(`machine.rule_failed`): a report, never a stop. A rule that reads a field
+the object leaves out is not evaluated: it is listed in `unchecked` with
+the fields it misses, and one info problem says how many
+(`machine.rule_unchecked`, "N rules not checked: the object leaves out
+…"). The output's `object` is the object at the end (the status fields
+included). In a flow with `--instance`, the instance's `with:` values are
+the starting object, under the `--object` payload, which wins key by key
+at the top level (a `total` given in `--object` replaces the instance's
+whole `total`).
 
 **In a flow** (`--flow FLOW`): the machine starts where that flow starts
 it, unless `--from` says otherwise: in the `start` of the instance
@@ -1026,7 +1176,12 @@ contexts:
   flow's `instances` and `interruptions` and a transition's `actions` are
   values: a present list replaces the whole list (`tests: []` clears
   it); an instance's `start` is read after the document's state renames,
-  like a transition's states. They are flagged `apply.not_in_document`
+  like a transition's states. A transition's `effects` are a value too: a
+  present mapping replaces the whole mapping (`effects: {}` clears it),
+  absent or null keeps it, and a null value inside one (`effects:
+  {attempts: null}`) is a key left out. An instance's `with` is part of
+  its instance, so it goes with the list (an instance written without
+  `with` has none; a null value inside it is a key left out). They are flagged `apply.not_in_document`
   when their parent lists that kind (`machines:`, `states:`,
   `transitions:`, `rules:`, `flows:`, `steps:`) or the document is a whole
   model.
@@ -1194,10 +1349,10 @@ problems that are the ones the change introduces).
 | `schema` | `map TARGET TERM`, `unmap TARGET [--custom]`, `suggest OBJ [--type T] [-n N]` |
 | `machine` | `add OBJ[#name] [--field] [--description]`, `list [--context] [--object]`, `show M`, `edit M [--field] [--description]`, `analyze M`, `simulate M [--from S] [--event E[=PAYLOAD]]… [--object PAYLOAD] [--flow FLOW [--instance NAME] [--interrupt WHEN]]` |
 | `machine state` | `add M NAME [--initial] [--terminal] [--description]`, `edit M/STATE [--initial] [--terminal] [--description]` |
-| `machine transition` | `add M FROM TO --event E [--command VERB] [--guard CEL] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--command] [--guard] [--action …] [--description]` |
+| `machine transition` | `add M FROM TO --event E [--command VERB] [--guard CEL] [--effect FIELD=CEL …] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--command] [--guard] [--effect FIELD=CEL …] [--effects-clear] [--action …] [--description]` (`--effect` repeats and splits at the first `=`; `FIELD=` with nothing after removes that effect; `--effects-clear` removes them all first, so `--effects-clear --effect a=1` replaces them) |
 | `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW` |
 | `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate \| --instance] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--instance] [--event] [--policy]` (setting one of `--aggregate` and `--instance` to a value clears the other), `failure add FLOW/COMMAND --when T [--event] [--compensation]`, `failure rm FLOW/COMMAND WHEN` (its text or number) |
-| `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE]`, `edit FLOW NAME [--aggregate] [--start]` (`--start ''` clears), `rm FLOW NAME` (lists the steps that name it, which become `flow.unknown_instance`) |
+| `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE] [--with FIELD=VALUE …]`, `edit FLOW NAME [--aggregate] [--start] [--with FIELD=VALUE …] [--with-clear]` (`--start ''` clears; `--with` repeats, splits at the first `=`, reads VALUE as a YAML or JSON value, `FIELD=` removes it; `--with-clear` removes them all first), `rm FLOW NAME` (lists the steps that name it, which become `flow.unknown_instance`) |
 | `flow interruption` | `add FLOW --when T [--event] [--compensation]`, `rm FLOW WHEN` (its text or number) |
 | `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `test R [--payload] [--expect] [--expression]` |
 | `rule case` | `add R [--payload P] --expect pass\|fail [--name]` (no payload: `{}`), `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
@@ -1449,7 +1604,7 @@ fragment whatever its line is now. The checks:
 | `model.duplicate_relation` | error | structural | a context has two relations to the same context |
 | `model.invalid_name` | error | structural | a context, object, field, machine, state, flow, step (command) or flow instance name is empty or not an identifier, or a rule has no ID; any name, ID, glossary term or part of a name reference is over 128 bytes. A warning (not structural) for a rule test case named by a number |
 | `model.reserved_name` | error | structural | a context is named `glossary` or `requirements`, or an object is named after a primitive, `ref` or `list` |
-| `model.invalid` | error | structural | a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes |
+| `model.invalid` | error | structural | more than 64 effects on one transition, or an effect key that is not an identifier; a value outside its vocabulary: object kind, relation kind or role, requirement ID or status, rule ID (`R-nnn`), severity or test expectation; a missing project name; a namespace that is not reverse-DNS style (two or more dot-separated labels of letters, digits and hyphens: `com.example.checkout`); text that is not UTF-8 (a field's pattern and format included); a pattern over 4 KiB or a format over 128 bytes |
 | `model.invalid_type` | error | structural | a field type does not parse (`list<`, `ref uuid`, `ref list X`) |
 | `model.unknown_type` | error | semantic | a field type is neither a primitive nor a known object |
 | `model.unknown_context` | error | semantic | a relation or a qualified reference names a missing context |
@@ -1483,6 +1638,11 @@ fragment whatever its line is now. The checks:
 | `machine.wrong_kind` | warning | | a machine on an object that is not an aggregate or entity |
 | `machine.field_type` | warning | | a machine's status field is not text |
 | `machine.shared_field` | warning | | two machines of one object are bound to one field |
+| `machine.effect_unknown_field` | error | semantic | a transition's effect sets a field its object does not have |
+| `machine.effect_status` | error | semantic | an effect sets the status field of one of its object's machines |
+| `machine.effect_identity` | error | semantic | an effect sets an identity field |
+| `machine.effect_type` | error | semantic | an effect's expression does not parse or type-check, or its type is not assignable to the field's (a string literal outside the field's enum included) |
+| `machine.effect_conflict` | error | semantic | two machines of one object set the same field on transitions of one event |
 | `model.unknown_payload_key` | warning | | a rule case's payload sets a key its object does not declare |
 | `rule.type_error` | error | semantic | a rule or guard does not parse, type-check, or give a bool |
 | `rule.test_failed` | error | semantic | a rule's test case is not what it expects, or cannot be evaluated |
@@ -1495,6 +1655,9 @@ fragment whatever its line is now. The checks:
 | `flow.unknown_state` | error | semantic | an instance's `start` is not a state of its aggregate's machine (or, with several machines, not `Machine/State`) |
 | `flow.bad_step` | error (warning when it names neither, or names by `aggregate:` an object the flow declares instances of) | semantic | a step names both an `aggregate` and an `instance` |
 | `flow.failure_unreachable` | warning | | a step has failure paths but its delivery can never be blocked ([the definition](#flows)) |
+| `flow.with_unknown_field` | error | semantic | an instance's `with:` sets a field its aggregate does not have |
+| `flow.with_value` | error | semantic | an instance's `with:` value is not of the field's type, or breaks its `enum`, `min`/`max` or length constraints |
+| `flow.with_status` | error | semantic | an instance's `with:` sets the status field of one of its aggregate's machines |
 | `rule.case_space` | warning | | a rule case's name has white space around it (`unicode.IsSpace`): `rule case edit` and `rm` name a case by its name (exact first, then trimmed, then its number) |
 | `flow.failure_space` | warning | | a failure's or interruption's `when` has white space around it (`unicode.IsSpace`, U+0085 included): `flow failure rm` and `flow interruption rm` name one by that text |
 | `apply.not_in_document` | warning | | `apply`: an element the document leaves out (see [apply and export](#apply-and-export)) |
