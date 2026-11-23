@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ ◆ Ordering.Order           status · 7 ││ PlaceOrder  flow of Ordering · 3 steps · REQ-001 REQ-002                   │
+│  ◆ Payments.Payment         status · 3 ││ A customer checks out and pays for the order.                              │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] States · Order ────────────── 1/7 ╮│       Actor     Command         Aggregate       Event           Policy     │
+│▸ ▸ Draft                       initial ││ ▸   ✖ Customer  PlaceOrder      Order           ↯ OrderPlaced   When an o… │
+│    Placed                              ││   →             └ The order has no lines  → Keep the order in Draft        │
+│    Paid                                ││       Payments  CapturePayment  Payments.Payme… ↯ PaymentRecei… When the … │
+│    Shipped                             ││                 └ The amount received is not the payment's amount  raises… │
+│  ◉ Delivered                  terminal ││       Ordering  MarkPaid        Order           ↯ PaymentRecei… When the … │
+│  ◉ Cancelled                  terminal ││                 └ The amount does not match the order total  raises ↯ Ord… │
+│  ◉ Refunded                   terminal ││    + add a step (n)                                                        │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [3] Transitions · Order ───────── 1/7 ╮│ Run: failed at step 1 (PlaceOrder): lifecycle blocked in Draft: the guard… │
+│▸   Draft → Placed ↯ OrderP… λ 1 action ││ now Ordering.Order Draft · Payments.Payment Pending                        │
+│    Placed → Paid ↯ PaymentReceived   λ ││ n add step · e edit · F add failure · r rename · d delete · x run · p pay… │
+│    Paid → Shipped ↯ OrderShipped       ││                                                                            │
+│    Shipped → Delivered ↯ OrderDelive…  ││                                                                            │
+│    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
+│    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
+│    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                                                                            │
+│▸ PlaceOrder                    3 steps ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ $ domainforge flow simulate Ordering.PlaceOrder                                                                      │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add step  e edit  F add failure  d delete  r rename  x run  p payloads  y copy ref  : palette       ? help 

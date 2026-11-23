@@ -13,7 +13,7 @@
 │  ◉ Cancelled                  terminal ││               └ The amount does not match the order total  raises ↯ Order… │
 │  ◉ Refunded                   terminal ││    + add a step (n)                                                        │
 ╰────────────────────────────────────────╯│                                                                            │
-╭─ [3] Transitions · Order ───────── 1/7 ╮│ n add step · e edit · F add failure · r rename · d delete · y copy         │
+╭─ [3] Transitions · Order ───────── 1/7 ╮│ n add step · e edit · F add failure · r rename · d delete · x run · p pay… │
 │▸   Draft → Placed ↯ OrderP… λ 1 action ││                                                                            │
 │    Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
 │    Paid → Shipped ↯ OrderShipped       ││                                                                            │
@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   n add step  e edit  F add failure  d delete  r rename  y copy ref  : palette                          ? help 
+  NORMAL   n add step  e edit  F add failure  d delete  r rename  x run  p payloads  y copy ref  : palette       ? help 

@@ -4,6 +4,7 @@ package tui
 
 import (
 	"fmt"
+	"slices"
 	"strconv"
 	"strings"
 	"sync/atomic"
@@ -18,7 +19,10 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
-const orderFile = "contexts/ordering/objects/order.yaml"
+const (
+	orderFile      = "contexts/ordering/objects/order.yaml"
+	placeOrderFile = "contexts/ordering/flows/place-order.yaml"
+)
 
 // toFlows opens Flows (g f) and focuses a panel on the item named name.
 func toFlows(h *harness, p int, name string) {
@@ -1220,4 +1224,236 @@ func TestFlows_DeleteFlowCountsInstancesAndInterruptions(t *testing.T) {
 	h.press("d")
 	require.NotNil(t, h.m.confirm)
 	assert.Contains(t, strings.Join(h.m.confirm.lines, "\n"), "1 failure path, 3 instances and 3 interruptions")
+}
+
+// x on a flow runs it end to end (flow simulate, one read): the swimlane
+// marks each step, the line under it says how it ended; p gives the run's
+// payloads in one form and runs again; the log keeps one line, the CLI
+// form; nothing is written.
+func TestFlows_RunFlowMarksTheSwimlane(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	before := h.read("contexts/ordering/flows/place-order.yaml")
+	toFlows(h, fFlows, "Ordering.PlaceOrder")
+	h.press("enter")
+	h.press("x")
+	run := h.m.fw.run
+	require.NotNil(t, run.out)
+	assert.Equal(t, "failed", run.out.End, "no lines given: the guard errs, the first failure path")
+	f := h.frame()
+	assert.Contains(t, f, "Run: failed at step 1 (PlaceOrder)")
+	assert.Contains(t, f, "✖ Customer")
+	assert.Regexp(t, `→ +└ The order has no lines`, f, "the failure path taken is marked in the run column")
+	assert.Equal(t, "domainforge flow simulate Ordering.PlaceOrder", h.lastLog())
+
+	h.press("p")
+	require.NotNil(t, h.m.form)
+	require.Len(t, h.m.form.fields, 5, "Order's and the payment's objects, then each step's payload")
+	assert.Equal(t, "object of Ordering.Order", h.m.form.fields[0].label, "the implicit instance by its qualified object")
+	ten := `{"amount": {"amount": 10, "currency": "EUR"}}`
+	for i, v := range []string{`{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`, ten, "", ten, ten} {
+		if i > 0 {
+			h.press("tab")
+		}
+		h.press("ctrl+u")
+		h.typ(v)
+	}
+	h.press("enter")
+	run = h.m.fw.run
+	require.NotNil(t, run.out)
+	assert.Equal(t, "done", run.out.End)
+	f = h.frame()
+	assert.Contains(t, f, "Run: done")
+	assert.Contains(t, f, "✓ Customer")
+	assert.Contains(t, f, "✓ Payments")
+	assert.Contains(t, f, "now Ordering.Order Paid · Payments.Payment Captured ◉")
+	require.Len(t, h.m.log, 1, "one log line per flow: a run replaces it")
+	assert.Equal(t, `domainforge flow simulate Ordering.PlaceOrder --object 'Ordering.Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}' --object 'Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'MarkPaid={"amount": {"amount": 10, "currency": "EUR"}}'`, h.lastLog())
+	assert.Equal(t, before, h.read("contexts/ordering/flows/place-order.yaml"), "running writes nothing")
+
+	// The step-by-step simulator is still x on a state.
+	toFlows(h, fStates, "Placed")
+	h.press("x")
+	require.NotNil(t, h.m.form, "x on a state opens the event picker")
+	assert.Equal(t, "Next event in Placed", h.m.form.title)
+}
+
+// A run is a read: the latest run's result wins. Held, a first run
+// (no payloads) is overtaken by a second (with them); the first's result,
+// delivered after, is dropped.
+func TestFlows_RunFlowLatestWins(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toFlows(h, fFlows, "Ordering.PlaceOrder")
+	h.press("enter")
+	h.hold()
+	h.press("x")
+	require.True(t, h.m.fw.run.busy())
+	assert.Contains(t, h.frame(), "Running Ordering.PlaceOrder")
+	h.m.fw.run.objects["Ordering.Order"] = `{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`
+	h.press("x")
+	require.Empty(t, h.m.keybuf, "a run never holds the keys")
+	h.release()
+	run := h.m.fw.run
+	require.NotNil(t, run.out)
+	assert.False(t, run.busy())
+	assert.Equal(t, "failed", run.out.End)
+	assert.Equal(t, 2, run.out.At, "the second run's: the order was placed, the payment had no amount")
+	require.Len(t, h.m.log, 1)
+
+	// Another flow shown: its run starts fresh, and the first's marks are
+	// not drawn on it.
+	assert.Nil(t, h.m.flowRunShown(flowEntry{c: h.m.fwFlow().c, f: &model.DocFlow{Name: "Other"}}))
+}
+
+// toPlaceOrderLane opens PlaceOrder's swimlane (the main pane).
+func toPlaceOrderLane(h *harness) {
+	h.t.Helper()
+	toFlows(h, fFlows, "Ordering.PlaceOrder")
+	h.press("enter")
+}
+
+// A write that lands between a run and its result: the result shows, as
+// for an older model ("the model changed since").
+func TestFlows_RunFlowWriteBeforeTheResultIsStale(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toPlaceOrderLane(h)
+	h.hold()
+	h.press("x")
+	h.m.snap.stamp += "-changed" // a write's reload landed first
+	h.release()
+	require.NotNil(t, h.m.fw.run.out)
+	assert.Contains(t, h.frame(), "the model changed since: x runs again")
+}
+
+// Edits under a held run: a renamed step, a removed step and an edited
+// failure's when. The result lands on the same flow (its identity), marks
+// only what it ran (by command and when), and says it is stale.
+func TestFlows_RunFlowEditsUnderAHeldRun(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toPlaceOrderLane(h)
+	h.hold()
+	h.press("x")
+	h.release() // the run's read lands after the edits below are made on disk
+	require.Equal(t, "failed", h.m.fw.run.out.End)
+	// Rename the failure's when: the → mark is by when, so it goes.
+	src := h.read(placeOrderFile)
+	h.write(placeOrderFile, strings.Replace(src, "when: The order has no lines", "when: No lines at all", 1))
+	h.press("R")
+	f := h.frame()
+	assert.NotRegexp(t, `→ +└ No lines at all`, f, "a failure whose when changed is not the one the run took")
+	assert.Contains(t, f, "the model changed since")
+	// Remove the first step: its mark has no row; the others draw.
+	h.write(placeOrderFile, strings.Replace(h.read(placeOrderFile), "  - command: PlaceOrder\n", "  - command: Placed\n", 1))
+	h.press("R")
+	assert.NotContains(t, h.frame(), "✖ Customer", "a renamed step is not the one the run ran")
+}
+
+// A run that errs after a good one clears the good one's marks: they
+// describe other inputs.
+func TestFlows_RunFlowErrorClearsTheMarks(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toPlaceOrderLane(h)
+	h.press("x")
+	require.NotNil(t, h.m.fw.run.out)
+	h.press("p")
+	require.NotNil(t, h.m.form)
+	h.press("ctrl+u")
+	h.typ(`{"total": "ten"}`)
+	h.m.form.cur = len(h.m.form.fields) - 1
+	h.press("enter")
+	run := h.m.fw.run
+	assert.Nil(t, run.out, "the marks go")
+	require.NotEmpty(t, run.err)
+	f := h.frame()
+	assert.NotContains(t, f, "Run: failed")
+	assert.NotContains(t, f, "✖ Customer")
+	assert.Contains(t, f, "✖ the object of the instance Ordering.Order")
+}
+
+// p bumps the run's seq: a run in flight with the inputs before the form
+// is dropped, and busy clears with it.
+func TestFlows_RunFlowPayloadsDropTheRunInFlight(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toPlaceOrderLane(h)
+	h.hold()
+	h.press("x")
+	require.True(t, h.m.fw.run.busy())
+	h.release()
+	before := h.m.fw.run.out
+	require.NotNil(t, before)
+	h.hold()
+	h.press("x")
+	h.m.fw.run.seq++ // what p does as its form opens
+	h.release()
+	assert.False(t, h.m.fw.run.busy(), "the dropped result clears busy")
+	assert.Same(t, before, h.m.fw.run.out, "the dropped result is not shown")
+}
+
+// p submitted after the flow shown changed runs nothing.
+func TestFlows_RunFlowPayloadsAfterTheFlowChanged(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toPlaceOrderLane(h)
+	h.press("p")
+	require.NotNil(t, h.m.form)
+	h.m.fw.run.frag = "another" // another flow's run took the slot
+	h.m.form.cur = len(h.m.form.fields) - 1
+	h.press("enter")
+	assert.Contains(t, h.m.toast, "The flow changed: nothing was run")
+	assert.Empty(t, h.m.log)
+}
+
+// A run is a read: it runs in an archived (read-only) project.
+func TestFlows_RunFlowReadOnly(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.m.pj.hereArchived = true
+	toPlaceOrderLane(h)
+	h.press("x")
+	require.NotNil(t, h.m.fw.run.out)
+	assert.Equal(t, "failed", h.m.fw.run.out.End)
+}
+
+// The form's interruption and failure-path choices reach the ⌁ and →
+// marks: an interruption in place of a step, and a second failure path.
+func TestFlows_RunFlowChoices(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	src := h.read(placeOrderFile)
+	src = strings.Replace(src, "meta:", "interruptions:\n  - when: The customer leaves\n    event: OrderCancelled\nmeta:", 1)
+	src = strings.Replace(src, "        compensation: Keep the order in Draft\n", "        compensation: Keep the order in Draft\n      - when: Out of stock\n", 1)
+	h.write(placeOrderFile, src)
+	h.press("R")
+	toPlaceOrderLane(h)
+	h.press("p")
+	require.NotNil(t, h.m.form)
+	n := len(h.m.form.fields)
+	require.Equal(t, "failure of PlaceOrder", h.m.form.fields[n-3].label)
+	require.Equal(t, "interruption", h.m.form.fields[n-2].label)
+	pickChoice(t, h.m.form.fields[n-3], "Out of stock")
+	pickChoice(t, h.m.form.fields[n-2], "The customer leaves")
+	pickChoice(t, h.m.form.fields[n-1], "CapturePayment")
+	h.m.form.cur = n - 1
+	h.press("enter")
+	run := h.m.fw.run
+	require.NotNil(t, run.out, "%v", run.err)
+	assert.Equal(t, "failed", run.out.End, "PlaceOrder is blocked before the interruption's step")
+	assert.Equal(t, "Out of stock", run.out.Steps[0].Failure.When)
+	assert.Regexp(t, `→ +└ Out of stock`, h.frame())
+	assert.Contains(t, h.lastLog(), "--failure 'PlaceOrder=Out of stock' --interrupt 'The customer leaves' --interrupt-at CapturePayment")
+
+	// With lines, PlaceOrder fires and the interruption takes step 2's place.
+	h.press("p")
+	h.press("ctrl+u")
+	h.typ(`{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`)
+	h.m.form.cur = len(h.m.form.fields) - 1
+	h.press("enter")
+	run = h.m.fw.run
+	require.NotNil(t, run.out, "%v", run.err)
+	assert.Equal(t, "interrupted", run.out.End)
+	assert.Contains(t, h.frame(), "⌁")
+}
+
+// pickChoice chooses v in a choice field.
+func pickChoice(t *testing.T, f *formField, v string) {
+	t.Helper()
+	i := slices.Index(f.choices, v)
+	require.GreaterOrEqual(t, i, 0, "%q not in %v", v, f.choices)
+	f.choice = i
 }

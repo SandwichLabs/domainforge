@@ -1,0 +1,24 @@
+ DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                        
+╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
+│▸ ◆ Ordering.… status · 7 ││ PlaceOrder  flow of Ordering · 3 steps · REQ-001…│
+│  ◆ Payments.… status · 3 ││ A customer checks out and pays for the order.    │
+╰──────────────────────────╯│──────────────────────────────────────────────────│
+╭─ [2] States · Orde…─ 1/7 ╮│       Actor     Command         Aggregate      … │
+│▸ ▸ Draft         initial ││ ▸   ✖ Customer  PlaceOrder      Order          … │
+│    Placed                ││   →             └ The order has no lines  → Kee… │
+│    Paid                  ││       Payments  CapturePayment  Payments.Payme…… │
+│    Shipped               ││                 └ The amount received is not th… │
+│  ◉ Delivered    terminal ││       Ordering  MarkPaid        Order          … │
+╰──────────────────────────╯│                 └ The amount does not match the… │
+╭─ [3] Transitions ·…─ 1/7 ╮│    + add a step (n)                              │
+│▸   Draft → P… λ 1 action ││                                                  │
+│    Placed → Paid ↯ Pa… λ ││ Run: failed at step 1 (PlaceOrder): lifecycle b… │
+│    Paid → Shipped ↯ Or…  ││ now Ordering.Order Draft · Payments.Payment Pen… │
+│    Shipped → Delivered…  ││ n add step · e edit · F add failure · r rename … │
+│    Draft → Cancelled ↯…  ││                                                  │
+╰──────────────────────────╯│                                                  │
+╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
+│▸ PlaceOrder      3 steps ││                                                  │
+╰──────────────────────────╯╰──────────────────────────────────────────────────╯
+  NORMAL   n add step  e edit  F add failure  d delete  r rename  x run  ? help 

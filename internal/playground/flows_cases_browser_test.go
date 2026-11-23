@@ -485,6 +485,12 @@ func TestBrowser_FlowsReadOnly(t *testing.T) {
 	two.submitted()
 	two.fsettled()
 	assert.Equal(t, []string{"blocked"}, two.fw().Sim.Outcomes, "the simulator runs read-only (blocked: the guard reads lines, which no object payload sets)")
+	// Run flow is a read too.
+	two.fkeys("3", kb.Enter)
+	two.keys("x")
+	two.fsettled()
+	require.NotNil(t, two.fw().Run)
+	assert.Equal(t, "failed", two.fw().Run.End, "x on a flow runs read-only")
 	assert.Equal(t, files, two.files())
 }
 
@@ -710,4 +716,137 @@ func TestBrowser_FlowsDiagramOptionsOverBoxes(t *testing.T) {
 		return out;
 	})()`)
 	assert.Empty(t, bad)
+}
+
+// Run flow (issue #47): x on a flow runs it end to end (one read), the
+// Swimlane marks each step and says how it ended; p gives the payloads
+// and runs again; the run's command line run natively ends the same way.
+// While a run is in flight its keys are ignored (no queue), and only the
+// latest reply installs.
+func TestBrowser_FlowsRunFlow(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("runflow")
+	one.flows()
+	one.fkeys("3", kb.Enter)
+	require.Equal(t, "Swimlane", one.fw().Tab)
+	one.keys("x")
+	one.fsettled()
+	run := one.fw().Run
+	require.NotNil(t, run)
+	assert.Equal(t, "failed", run.End, "no lines given: the first step's guard errs")
+	assert.Equal(t, 1, run.At)
+	assert.Equal(t, []string{"✖", " ", " "}, run.Marks)
+	assert.Contains(t, eval[string](one, `document.getElementById("fw-run-end").textContent`), "Run: failed at step 1 (PlaceOrder)")
+	assert.Contains(t, eval[string](one, `document.querySelector("#fw-lane .lane-failure").getAttribute("aria-label")`), "run: taken")
+
+	one.keys("p")
+	one.dialog("Run Ordering.PlaceOrder: payloads")
+	ten := `{"amount": {"amount": 10, "currency": "EUR"}}`
+	one.setText("o0", simObject)
+	one.setText("o1", ten)
+	one.setText("p1", ten)
+	one.setText("p2", ten)
+	one.submitted()
+	one.fsettled()
+	run = one.fw().Run
+	require.NotNil(t, run)
+	assert.Equal(t, "done", run.End)
+	assert.Equal(t, []string{"✓", "✓", "✓"}, run.Marks)
+	assert.Equal(t, []string{"Ordering.Order Paid", "Payments.Payment Captured"}, run.Final)
+	assert.Equal(t, []string{"flow", "simulate", "Ordering.PlaceOrder", "--object", "Ordering.Order=" + simObject, "--object", "Payments.Payment=" + ten,
+		"--payload", "CapturePayment=" + ten, "--payload", "MarkPaid=" + ten}, run.Argv)
+	nat, code := native(t, s.bin, s.env, nativeCheckout(t, s, "runflow"), append(append([]string{}, run.Argv...), "--expect", "done", "--json")...)
+	require.Equal(t, 0, code, nat)
+	assert.Contains(t, eval[string](one, `document.getElementById("output").textContent`), "domainforge flow simulate Ordering.PlaceOrder")
+
+	// Held: a second x while the run is in flight is ignored, nothing
+	// opens; released, the run's reply installs.
+	one.hold()
+	one.press("x")
+	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
+	ignored := one.fw().Ignored
+	one.press("x", "p")
+	assert.False(t, one.dialogOpen(), "p waits while the run is in flight: ignored")
+	assert.Equal(t, "The flow is running… (the key was ignored)", one.fw().Toast)
+	one.release()
+	one.fsettled()
+	run = one.fw().Run
+	assert.False(t, run.Busy)
+	assert.Equal(t, "done", run.End)
+	assert.GreaterOrEqual(t, one.fw().Ignored, ignored)
+
+	// The step-by-step simulator is still x on a state.
+	one.fkeys("2")
+	one.fTo("s:Placed", false)
+	one.keys("x")
+	one.dialog("Next event in Placed")
+	one.escForm()
+}
+
+// Run flow under writes, reloads and flow switches; and its argument caps.
+func TestBrowser_FlowsRunFlowTiming(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("runtiming")
+	ok(t, one.run("flow add Ordering.Second --json"))
+	one.flows()
+	one.fkeys("3", kb.Enter)
+
+	// A reload queued while a run is in flight cancels it, and the run goes
+	// again after it: the result is for the model as it is now.
+	one.hold()
+	one.press("x")
+	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
+	eval[bool](one, `(() => { window.__orig({data: {type: "status", files: "changed"}}); return true })()`)
+	one.release()
+	one.fsettled()
+	run := one.fw().Run
+	require.NotNil(t, run)
+	assert.False(t, run.Busy)
+	assert.Equal(t, "failed", run.End)
+	assert.False(t, run.Stale, "run again after the reload")
+
+	// A write after the run: the marks stay, said to be stale.
+	ok(t, one.run("req add --title Later --json"))
+	one.flows()
+	one.fsettled()
+	assert.True(t, one.fw().Run.Stale)
+	assert.True(t, eval[bool](one, `!!document.getElementById("fw-run-stale")`))
+
+	// Another flow shown while a run is held: the reply is the first
+	// flow's, never marked on the second; back on the first, it shows.
+	one.hold()
+	one.press("x")
+	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
+	one.release()
+	one.fsettled()
+	one.fkeys("3")
+	one.fTo2Flow("Ordering.Second")
+	one.fkeys(kb.Enter)
+	assert.False(t, eval[bool](one, `!!document.getElementById("fw-run-end")`), "no run line on another flow")
+	assert.Empty(t, one.fw().Run.Marks)
+	one.fkeys("3")
+	one.fTo2Flow("Ordering.PlaceOrder")
+	one.fkeys(kb.Enter)
+	assert.Equal(t, []string{"✖", " ", " "}, one.fw().Run.Marks)
+
+	// Caps: one payload over 64 KiB is refused in the form; payloads that
+	// pass the bridge's 64 KiB in all are refused before sending.
+	big := `{"note": "` + strings.Repeat("a", 66<<10) + `"}`
+	one.keys("p")
+	one.dialog("Run Ordering.PlaceOrder: payloads")
+	one.setText("o0", big)
+	one.do(chromedp.Click(`dialog[open] button[type=submit]`))
+	poll[bool](one, `document.querySelector("dialog[open]")?.textContent.includes("over 64 KiB")`, wait)
+	half := `{"note": "` + strings.Repeat("a", 40<<10) + `"}`
+	one.setText("o0", half)
+	one.setText("o1", half)
+	one.submitted()
+	one.fsettled()
+	run = one.fw().Run
+	require.NotEmpty(t, run.Err)
+	assert.Contains(t, run.Err[0], "too long to send here")
 }

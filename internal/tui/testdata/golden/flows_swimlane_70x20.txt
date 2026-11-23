@@ -13,7 +13,7 @@
 │               └ The amount does not match the order total  raises… │
 │    + add a step (n)                                                │
 │                                                                    │
-│ n add step · e edit · F add failure · r rename · d delete · y copy │
+│ n add step · e edit · F add failure · r rename · d delete · x run… │
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯

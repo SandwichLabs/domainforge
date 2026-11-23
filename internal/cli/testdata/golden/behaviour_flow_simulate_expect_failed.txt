@@ -1,0 +1,12 @@
+Ordering.PlaceOrder:
+  Ordering.Order (implicit) starts lifecycle Draft
+  Payments.Payment (implicit) starts lifecycle Pending
+  1 PlaceOrder: OrderPlaced to Ordering.Order: blocked (lifecycle blocked in Draft: the guard of Draft:OrderPlaced:Placed could not be evaluated, so no later transition was tried)
+      lifecycle: blocked in Draft
+          guard of Draft:OrderPlaced:Placed: size(lines) > 0: error: evaluating it failed: the payload does not set a value it reads (CEL: no such attribute(s): lines)
+      failure path 1: The order has no lines (Keep the order in Draft)
+Ended failed at step 1 (PlaceOrder).
+  Ordering.Order: lifecycle Draft {"status":"draft"}
+      rule R-001 not checked: the object leaves out lines, total
+      rule R-002 not checked: the object leaves out lines, total
+  Payments.Payment: lifecycle Pending {"status":"pending"}

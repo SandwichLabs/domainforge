@@ -245,6 +245,21 @@ func TestParity_ProjectOperations(t *testing.T) {
 			map[string]any{"machine": "Ordering.Order#lifecycle", "flow": "PlaceOrder", "instance": "second", "interrupt": "The customer leaves"}},
 		{"simulate an unknown interruption", withInstance, nil, []string{"machine", "simulate", "Ordering.Order#lifecycle", "--flow", "PlaceOrder", "--interrupt", "x"}, "",
 			"machine_simulate", map[string]any{"machine": "Ordering.Order#lifecycle", "flow": "PlaceOrder", "interrupt": "x"}},
+		// A flow run (flow simulate) is machine_simulate with a flow and no machine.
+		{"simulate a flow run", withInstance, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--instance-object", `second={"total": {"amount": 5, "currency": "EUR"}}`,
+			"--payload", `MarkPaid={"amount": {"amount": 5, "currency": "EUR"}}`, "--interrupt", "The customer leaves", "--interrupt-at", "3"}, "", "machine_simulate",
+			map[string]any{"flow": "PlaceOrder", "instance_object": []any{`second={"total": {"amount": 5, "currency": "EUR"}}`},
+				"payload": []any{`MarkPaid={"amount": {"amount": 5, "currency": "EUR"}}`}, "interrupt": "The customer leaves", "interrupt_at": "3"}},
+		{"simulate a flow run that is not what it expects", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--expect", "done"}, "",
+			"machine_simulate", map[string]any{"flow": "PlaceOrder", "expect": "done"}},
+		{"simulate a flow run with a failure path and its payload", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder",
+			"--instance-object", `Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}`, "--instance-object", `Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`,
+			"--payload", `CapturePayment={"amount": {"amount": 9, "currency": "EUR"}}`, "--failure", "CapturePayment=1", "--failure-payload", "CapturePayment={}", "--expect", "failed@2"}, "",
+			"machine_simulate", map[string]any{"flow": "PlaceOrder", "instance_object": []any{`Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}`, `Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`},
+				"payload": []any{`CapturePayment={"amount": {"amount": 9, "currency": "EUR"}}`}, "failure": []any{"CapturePayment=1"}, "failure_payload": []any{"CapturePayment={}"}, "expect": "failed@2"}},
+		{"simulate a flow run with a blank expect", copyExample, nil, []string{"machine", "simulate", "--flow", "PlaceOrder", "--expect", ""}, "",
+			"machine_simulate", map[string]any{"flow": "PlaceOrder", "expect": ""}},
+		{"simulate a flow run with no flow", copyExample, nil, []string{"machine", "simulate"}, "", "machine_simulate", map[string]any{}},
 		{"apply instances", copyExample, nil, []string{"apply", "-f", "-"}, instancesDoc, "model_apply", map[string]any{"document": instancesDoc}},
 		// Effects: simulate shows what they set and the rules that fail
 		// after; apply writes them; rm lists the transitions that set a field.

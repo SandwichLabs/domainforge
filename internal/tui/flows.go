@@ -91,6 +91,7 @@ type flowWS struct {
 	onTr bool
 	an   analysisRun
 	sim  simRun
+	run  flowRun // the swimlane's run of the whole flow (x on a flow)
 }
 
 // analysisRun is the Analysis tab's machine analyze, for one machine and
@@ -400,7 +401,16 @@ func (m *Model) flowsKey(k tea.KeyPressMsg) tea.Cmd {
 	case "c":
 		return m.fwGuard()
 	case "x":
+		// On a flow, x runs it end to end; on a state, the step-by-step
+		// simulator starts from it.
+		if fw.flowShown {
+			return m.runFlow()
+		}
 		return m.simStart()
+	case "p":
+		if fw.flowShown {
+			return m.runInputs()
+		}
 	case "I", "T":
 		return m.fwMark(s == "I")
 	case "d":

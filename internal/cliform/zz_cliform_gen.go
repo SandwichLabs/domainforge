@@ -445,6 +445,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.FlowShowIn, not %T", op, in)
 		}
 		return argsFlowShow(v), nil
+	case "flow.simulate":
+		v, ok := in.(core.FlowSimulateIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowSimulateIn, not %T", op, in)
+		}
+		return argsFlowSimulate(v), nil
 	case "flow.step.add":
 		v, ok := in.(core.FlowStepAddIn)
 		if !ok {
@@ -1439,7 +1445,7 @@ func argsMachineAnalyze(in core.MachineAnalyzeIn) []string {
 // argsMachineSimulate renders a machine.simulate input.
 func argsMachineSimulate(in core.MachineSimulateIn) []string {
 	b := builder{path: []string{"machine", "simulate"}}
-	b.arg(in.Machine)
+	b.optArg(in.Machine)
 	b.str("from", in.From)
 	b.list("event", in.Event, false)
 	b.str("object", in.Object)
@@ -1447,6 +1453,14 @@ func argsMachineSimulate(in core.MachineSimulateIn) []string {
 	b.str("instance", in.Instance)
 	b.str("interrupt", in.Interrupt)
 	b.str("interrupt-payload", in.InterruptPayload)
+	b.list("instance-object", in.InstanceObject, false)
+	b.list("payload", in.Payload, false)
+	b.list("failure", in.Failure, false)
+	b.list("failure-payload", in.FailurePayload, false)
+	b.str("interrupt-at", in.InterruptAt)
+	if in.Expect != nil {
+		b.flag("expect", *in.Expect)
+	}
 	return b.done()
 }
 
@@ -1472,6 +1486,23 @@ func argsFlowList(in core.FlowListIn) []string {
 func argsFlowShow(in core.FlowShowIn) []string {
 	b := builder{path: []string{"flow", "show"}}
 	b.arg(in.Flow)
+	return b.done()
+}
+
+// argsFlowSimulate renders a flow.simulate input.
+func argsFlowSimulate(in core.FlowSimulateIn) []string {
+	b := builder{path: []string{"flow", "simulate"}}
+	b.arg(in.Flow)
+	b.list("object", in.Object, false)
+	b.list("payload", in.Payload, false)
+	b.list("failure", in.Failure, false)
+	b.list("failure-payload", in.FailurePayload, false)
+	b.str("interrupt", in.Interrupt)
+	b.str("interrupt-at", in.InterruptAt)
+	b.str("interrupt-payload", in.InterruptPayload)
+	if in.Expect != nil {
+		b.flag("expect", *in.Expect)
+	}
 	return b.done()
 }
 

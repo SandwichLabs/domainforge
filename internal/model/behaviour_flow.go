@@ -44,6 +44,38 @@ func InstanceStart(o *Object, m *Machine, in *Instance) string {
 	return ""
 }
 
+// InstanceStarts are the start states instance in names for o's
+// machines, by machine name: only those its start names (the others start
+// in their initial states). machine simulate --flow --instance and flow
+// simulate both start an instance here.
+func InstanceStarts(o *Object, in *Instance) map[string]string {
+	out := map[string]string{}
+	for _, mm := range o.Machines {
+		if st := InstanceStart(o, mm, in); st != "" {
+			out[mm.Name] = st
+		}
+	}
+	return out
+}
+
+// InstanceObject is the object instance in starts with: its with: values
+// (copied), under payload, which wins key by key at the top level (a field
+// given there replaces the instance's whole value). Without with: values
+// it is payload as given.
+func InstanceObject(in *Instance, payload map[string]any) map[string]any {
+	if in == nil || len(in.With) == 0 {
+		return payload
+	}
+	obj := map[string]any{}
+	for k, v := range in.With {
+		obj[k] = ClonePayload(v)
+	}
+	for k, v := range payload {
+		obj[k] = v
+	}
+	return obj
+}
+
 // InterruptionIndex finds the interruption ref names, like a failure: its
 // when exactly, else trimmed on either side, else (a plain ASCII number)
 // its position, 1 the first. -1 when none.

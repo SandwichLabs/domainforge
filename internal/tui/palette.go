@@ -545,6 +545,12 @@ func (m *Model) flowsCommands() []palCmd {
 			stepIn.Aggregate, stepIn.Instance = "", "<instance>"
 		}
 		add("Add a step to "+ref, "n", cli("flow.step.add", stepIn))
+		runIn := core.FlowSimulateIn{Flow: ref}
+		if r := &fw.run; r.flow == ref && r.frag == fragment(f.f.Meta) {
+			runIn = r.in(f.c, f.f)
+		}
+		add("Run "+ref+" end to end", "x", cli("flow.simulate", runIn))
+		add("Give the payloads of "+ref+"'s run", "p", "")
 		if fw.focus != focusMain {
 			add("Show the steps of "+ref, "enter", cli("flow.show", core.FlowShowIn{Flow: ref}))
 			add("Delete flow "+ref, "d", cli("rm", core.RmIn{Ref: ref, Kind: "flow", Yes: true}))

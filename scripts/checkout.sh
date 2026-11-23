@@ -153,4 +153,21 @@ diff -r "$ROOT/examples/checkout/gen" "$DIR/gen" >"$WORK/gen.diff" || fail "gen 
 jq -e '.ok and .data.totals.new == 0 and .data.totals.changed == 0 and .data.totals.removed == 0' "$WORK/gen.json" >/dev/null ||
 	fail "a second gen all changed something: $(cat "$WORK/gen.json")"
 
-echo "checkout: built examples/checkout with CRUD commands; validate, apply, export and gen agree"
+# flow simulate: PlaceOrder's happy path and each failure path, as checks
+# (--expect: exit 1 when the run ends otherwise).
+O='Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}'
+P='Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}'
+TEN='{"amount": {"amount": 10, "currency": "EUR"}}'
+NINE='{"amount": {"amount": 9, "currency": "EUR"}}'
+run() {
+	"$BIN" --project "$DIR" flow simulate PlaceOrder "$@" >"$WORK/run.out" 2>&1 || fail "flow simulate $*: $(cat "$WORK/run.out")"
+}
+run --object "$O" --object "$P" --payload "CapturePayment=$TEN" --payload "MarkPaid=$TEN" --expect done
+run --object 'Order={"lines": []}' --expect failed@PlaceOrder
+run --object "$O" --object "$P" --payload "CapturePayment=$NINE" --expect failed@CapturePayment
+run --object "$O" --object "$P" --payload "CapturePayment=$TEN" --payload "MarkPaid=$NINE" --expect failed@MarkPaid
+if "$BIN" --project "$DIR" flow simulate PlaceOrder --expect done >"$WORK/run.out" 2>&1; then
+	fail "flow simulate --expect done passed a run that fails at its first step"
+fi
+
+echo "checkout: built examples/checkout with CRUD commands; validate, apply, export, gen and flow simulate agree"

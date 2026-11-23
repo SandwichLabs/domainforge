@@ -77,6 +77,7 @@ func Operations() []Describer {
 		FlowAdd(),
 		FlowList(),
 		FlowShow(),
+		FlowSimulate(),
 		FlowStepAdd(),
 		FlowStepEdit(),
 		FlowFailureAdd(),

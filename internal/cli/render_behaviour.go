@@ -34,7 +34,12 @@ func renderBehaviour(w io.Writer, data any) (done bool, err error) {
 			return fmt.Sprintf("%s\t%s\t%s\t%s\t%s", printable(r.ID), r.Kind, r.Enforcement, r.Severity, printable(text))
 		})
 	case model.SimOutput:
+		if d.Run != nil {
+			return true, renderFlowRun(w, *d.Run)
+		}
 		return true, renderSimulation(w, d)
+	case model.FlowRunOutput:
+		return true, renderFlowRun(w, d)
 	case core.RuleTestOut:
 		return true, renderRuleTest(w, d)
 	}
@@ -181,4 +186,143 @@ func renderRuleResults(w io.Writer, rule, expr string, results []model.TestResul
 		_, _ = fmt.Fprintln(w, line)
 	}
 	return nil
+}
+
+// renderFlowRun shows a flow run: each instance's start, each step with
+// what each machine did, the failure path or interruption, the end and
+// the final objects.
+func renderFlowRun(w io.Writer, d model.FlowRunOutput) error {
+	_, _ = fmt.Fprintf(w, "%s:\n", printable(d.Flow))
+	for _, in := range d.Instances {
+		line := "  " + printable(in.Instance)
+		if in.Implicit {
+			line += " (implicit)"
+		}
+		line += " starts " + flowStates(in.Machines)
+		if in.Note != "" {
+			line += " (" + printable(in.Note) + ")"
+		}
+		_, _ = fmt.Fprintln(w, line)
+		for _, rr := range in.StartRules {
+			_, _ = fmt.Fprintln(w, "      at the start: "+ruleLine(rr))
+		}
+	}
+	for _, s := range d.Steps {
+		renderFlowStep(w, s)
+	}
+	if it := d.Interruption; it != nil {
+		line := fmt.Sprintf("  interruption %d: %s", it.Number, printable(it.When))
+		if it.Compensation != "" {
+			line += " (" + printable(it.Compensation) + ")"
+		}
+		_, _ = fmt.Fprintln(w, line)
+		for _, dl := range it.Deliveries {
+			renderFlowDelivery(w, "      ", dl)
+		}
+	}
+	if d.Note != "" {
+		_, _ = fmt.Fprintln(w, printable(d.Note)+".")
+	}
+	end := "Ended " + d.End
+	if d.At > 0 {
+		end += fmt.Sprintf(" at step %d (%s)", d.At, printable(d.AtStep))
+	}
+	_, _ = fmt.Fprintln(w, end+".")
+	for _, fo := range d.Final {
+		line := "  " + printable(fo.Instance) + ": " + flowStates(fo.Machines)
+		if fo.Object != nil {
+			line += " " + simValue(fo.Object)
+		}
+		_, _ = fmt.Fprintln(w, line)
+		for _, u := range fo.Unchecked {
+			_, _ = fmt.Fprintf(w, "      rule %s not checked: the object leaves out %s\n", printable(u.Rule), printable(strings.Join(u.Missing, ", ")))
+		}
+	}
+	return nil
+}
+
+// renderFlowStep shows one step of a run and the failure path it took.
+func renderFlowStep(w io.Writer, s model.FlowRunStep) {
+	head := fmt.Sprintf("  %d %s", s.Step, printable(s.Command))
+	if s.Event != "" {
+		head += ": " + printable(s.Event)
+	}
+	if s.Instance != "" {
+		head += " to " + printable(s.Instance)
+	}
+	head += ": " + s.Outcome
+	if s.Note != "" {
+		head += " (" + printable(s.Note) + ")"
+	}
+	_, _ = fmt.Fprintln(w, head)
+	renderFlowMachines(w, "      ", s.Machines, s.Changes, s.Rules)
+	f := s.Failure
+	if f == nil {
+		return
+	}
+	line := fmt.Sprintf("      failure path %d: %s", f.Number, printable(f.When))
+	if f.Compensation != "" {
+		line += " (" + printable(f.Compensation) + ")"
+	}
+	_, _ = fmt.Fprintln(w, line)
+	if f.Delivery != nil {
+		renderFlowDelivery(w, "          ", *f.Delivery)
+	}
+}
+
+// flowStates is machines' states on one line: lifecycle Draft, payment Due.
+func flowStates(ms []model.FlowRunState) string {
+	if len(ms) == 0 {
+		return "with no machine"
+	}
+	parts := make([]string, len(ms))
+	for i, m := range ms {
+		parts[i] = printable(model.MachineName(m.Machine)) + " " + printable(m.State)
+		if m.Terminal {
+			parts[i] += " (terminal)"
+		}
+	}
+	return strings.Join(parts, ", ")
+}
+
+// renderFlowDelivery shows a compensation event delivered to an instance.
+func renderFlowDelivery(w io.Writer, indent string, dl model.FlowRunDelivery) {
+	line := indent + printable(dl.Event) + " to " + printable(dl.Instance)
+	if dl.Note != "" {
+		line += " (" + printable(dl.Note) + ")"
+	}
+	_, _ = fmt.Fprintln(w, line)
+	renderFlowMachines(w, indent+"    ", dl.Machines, dl.Changes, dl.Rules)
+}
+
+// renderFlowMachines shows what each machine did with an event, its
+// guards, then the changes and rules.
+func renderFlowMachines(w io.Writer, indent string, ms []model.FlowRunMachine, changes []model.SimChange, rules []model.SimRuleResult) {
+	for _, m := range ms {
+		line := fmt.Sprintf("%s%s: %s -> %s", indent, printable(model.MachineName(m.Machine)), printable(m.From), printable(m.To))
+		if m.Outcome != model.SimFired {
+			line = fmt.Sprintf("%s%s: %s in %s", indent, printable(model.MachineName(m.Machine)), m.Outcome, printable(m.From))
+		}
+		_, _ = fmt.Fprintln(w, line)
+		for _, c := range m.Candidates {
+			if c.Guard == "" && c.Error == "" {
+				continue
+			}
+			if c.Guard == "" {
+				_, _ = fmt.Fprintf(w, "%s    effects of %s: %s: %s\n", indent, printable(c.Transition), c.Result, printable(c.Error))
+				continue
+			}
+			g := fmt.Sprintf("%s    guard of %s: %s: %s", indent, printable(c.Transition), printable(c.Guard), c.Result)
+			if c.Error != "" {
+				g += ": " + printable(c.Error)
+			}
+			_, _ = fmt.Fprintln(w, g)
+		}
+	}
+	for _, ch := range changes {
+		_, _ = fmt.Fprintf(w, "%sset %s: %s → %s\n", indent, printable(ch.Path), simValue(ch.Before), simValue(ch.After))
+	}
+	for _, rr := range rules {
+		_, _ = fmt.Fprintln(w, indent+ruleLine(rr))
+	}
 }

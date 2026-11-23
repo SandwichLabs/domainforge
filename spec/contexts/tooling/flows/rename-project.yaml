@@ -27,11 +27,6 @@ steps:
     instance: new
     event: MarkerWritten
     policy: When both locks are held, the new directory gets the marker before any file is copied.
-  - command: Commit
-    actor: Worker
-    instance: rename
-    event: CopyCommitted
-    policy: 'When every file is copied, the copy''s marker is removed: the commit point.'
   - command: AdoptCopy
     actor: Worker
     instance: new
@@ -41,6 +36,11 @@ steps:
       - when: A file of the copy could not be written
         event: ImportAbandoned
         compensation: The marked copy is removed; the original is intact
+  - command: Commit
+    actor: Worker
+    instance: rename
+    event: CopyCommitted
+    policy: When every file is copied and the copy's marker is removed (the commit point), the rename is committed.
   - command: MarkOld
     actor: Worker
     instance: old
@@ -70,19 +70,19 @@ meta: # written by DomainForge; do not edit
   steps:
     TakeLocks: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/TakeLocks#01M816ZS016R54WRTZ73J32H7B
     MarkCopy: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/MarkCopy#01M820D6SR66Z5PVBQ2047H6DC
-    Commit: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/Commit#01M820D6VD8E2V70D7PWTEPNX9
     AdoptCopy: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/AdoptCopy#01M820D6X0DFP63ZM68YBNGV8R
-    MarkOld: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/MarkOld#01M820D707NHBW6C6GSXBSFF6B
-    RecordMarked: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/RecordMarked#01M820D71VZ2CGBHE03KSFKPQF
-    RemoveOld: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/RemoveOld#01M820D73F4QXGVGTK1SZQQA93
-    Finish: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/Finish#01M820D754HHH5BYH0NTAKMC56
+    Commit: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/Commit#01M840AF69JCR4SKSE1A16X42F
+    MarkOld: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/MarkOld#01M840AF82NFC8478W1NQ9PZNN
+    RecordMarked: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/RecordMarked#01M840AF9WW1DG5CCSH4SE07SE
+    RemoveOld: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/RemoveOld#01M840AFBQ4JDVQ4X6C35PKS1G
+    Finish: df://dev.sandwichlabs.domainforge/tooling/flow:RenameProject/Finish#01M840AFDDE949WHBEWRE766X1
   refs:
     LocksTaken: df://dev.sandwichlabs.domainforge/tooling/LocksTaken#01M816ZS00PDMGQCC3V6W44S4G
     RenameRefused: df://dev.sandwichlabs.domainforge/tooling/RenameRefused#01M816ZS00SJT9AS3CDDCK9B6P
     MarkerWritten: df://dev.sandwichlabs.domainforge/tooling/MarkerWritten#01M816ZS00WZF96SH3GXB2FYKB
-    CopyCommitted: df://dev.sandwichlabs.domainforge/tooling/CopyCommitted#01M816ZS002VX0AEPPYZ073VR8
     ImportCommitted: df://dev.sandwichlabs.domainforge/tooling/ImportCommitted#01M816ZS00QPA3R48QNCRVD7DK
     ImportAbandoned: df://dev.sandwichlabs.domainforge/tooling/ImportAbandoned#01M816ZS00TADRET9D5JS1CYVQ
+    CopyCommitted: df://dev.sandwichlabs.domainforge/tooling/CopyCommitted#01M816ZS002VX0AEPPYZ073VR8
     OldDirectoryMarked: df://dev.sandwichlabs.domainforge/tooling/OldDirectoryMarked#01M816ZS004KQB33AA2KX5JS97
     DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
     ProjectRename: df://dev.sandwichlabs.domainforge/tooling/ProjectRename#01M816ZS00A21FD0SXP6DE12G8

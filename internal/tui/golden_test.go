@@ -212,6 +212,12 @@ func goldenCases() []goldenCase {
 		{"flows_swimlane_120x36", "checkout", 120, 36, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
 		{"flows_swimlane_80x24", "checkout", 80, 24, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
 		{"flows_swimlane_70x20", "checkout", 70, 20, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "j") }},
+		// Run flow: x marks the steps; the run's lines and the key hint stay
+		// on screen at every size.
+		{"flows_run_120x36", "checkout", 120, 36, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "x") }},
+		{"flows_run_80x24", "checkout", 80, 24, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "x") }},
+		{"flows_run_70x20", "checkout", 70, 20, nil, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "x") }},
+		{"flows_mono_ascii_run_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsASCII)}, func(h *harness) { toFlows(h, fFlows, "Ordering.PlaceOrder"); h.press("enter", "x") }},
 		{"flows_guard_120x36", "checkout", 120, 36, nil, guardTyped},
 		{"flows_guard_80x24", "checkout", 80, 24, nil, guardTyped},
 		{"flows_guard_70x20", "checkout", 70, 20, nil, guardTyped},

@@ -3908,15 +3908,16 @@
     {
       "name": "machine.simulate",
       "command": "machine simulate",
-      "usage": "domainforge machine simulate <machine> [flags]",
+      "usage": "domainforge machine simulate [machine] [flags]",
       "tool": "machine_simulate",
-      "summary": "Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail",
+      "summary": "Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail; with a flow and no machine, run the flow's steps end to end (flow simulate)",
       "read_only": true,
       "destructive": false,
       "args": [
         {
           "name": "machine",
-          "property": "machine"
+          "property": "machine",
+          "optional": true
         }
       ],
       "flags": [
@@ -3943,7 +3944,7 @@
           "name": "flow",
           "property": "flow",
           "type": "string",
-          "usage": "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption; the events are the ones given, never the flow's steps"
+          "usage": "with a machine: simulate in this flow, starting where it starts the machine (an instance's start state), the events the ones given; with no machine: run the flow's steps end to end (flow simulate), the result in run"
         },
         {
           "name": "instance",
@@ -3955,13 +3956,53 @@
           "name": "interrupt",
           "property": "interrupt",
           "type": "string",
-          "usage": "after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted"
+          "usage": "the flow's interruption to deliver (its when text, or its number): after the events (with a machine) or in place of the step interrupt_at names (a flow run); its event is delivered as compensation and the run ends interrupted"
         },
         {
           "name": "interrupt-payload",
           "property": "interrupt_payload",
           "type": "string",
           "usage": "the payload of the interruption's event, as JSON or YAML"
+        },
+        {
+          "name": "instance-object",
+          "property": "instance_object",
+          "type": "strings",
+          "usage": "with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance",
+          "repeatable": true
+        },
+        {
+          "name": "payload",
+          "property": "payload",
+          "type": "strings",
+          "usage": "with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number",
+          "repeatable": true
+        },
+        {
+          "name": "failure",
+          "property": "failure",
+          "type": "strings",
+          "usage": "with flow and no machine: the failure path a blocked step takes (repeat the flag), STEP=WHEN (its when or number; default the first)",
+          "repeatable": true
+        },
+        {
+          "name": "failure-payload",
+          "property": "failure_payload",
+          "type": "strings",
+          "usage": "with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)",
+          "repeatable": true
+        },
+        {
+          "name": "interrupt-at",
+          "property": "interrupt_at",
+          "type": "string",
+          "usage": "with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt"
+        },
+        {
+          "name": "expect",
+          "property": "expect",
+          "type": "string",
+          "usage": "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)"
         }
       ],
       "input_schema": {
@@ -3969,7 +4010,7 @@
         "properties": {
           "machine": {
             "type": "string",
-            "description": "the machine: Ordering.Order#lifecycle"
+            "description": "the machine: Ordering.Order#lifecycle; left out with flow, the run follows the flow's steps instead (flow simulate)"
           },
           "from": {
             "type": "string",
@@ -3991,7 +4032,7 @@
           },
           "flow": {
             "type": "string",
-            "description": "simulate in this flow: start where it starts the machine (an instance's start state), and allow an interruption; the events are the ones given, never the flow's steps"
+            "description": "with a machine: simulate in this flow, starting where it starts the machine (an instance's start state), the events the ones given; with no machine: run the flow's steps end to end (flow simulate), the result in run"
           },
           "instance": {
             "type": "string",
@@ -3999,16 +4040,64 @@
           },
           "interrupt": {
             "type": "string",
-            "description": "after the events, the flow's interruption to deliver (its when text, or its number): its event is delivered as compensation and the run ends interrupted"
+            "description": "the flow's interruption to deliver (its when text, or its number): after the events (with a machine) or in place of the step interrupt_at names (a flow run); its event is delivered as compensation and the run ends interrupted"
           },
           "interrupt_payload": {
             "type": "string",
             "description": "the payload of the interruption's event, as JSON or YAML"
+          },
+          "instance_object": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance"
+          },
+          "payload": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number"
+          },
+          "failure": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "with flow and no machine: the failure path a blocked step takes (repeat the flag), STEP=WHEN (its when or number; default the first)"
+          },
+          "failure_payload": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)"
+          },
+          "interrupt_at": {
+            "type": "string",
+            "description": "with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt"
+          },
+          "expect": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)"
           }
         },
-        "required": [
-          "machine"
-        ],
         "additionalProperties": false
       },
       "output_type": "SimOutput"
@@ -4149,6 +4238,148 @@
         "additionalProperties": false
       },
       "output_type": "FlowShowOut"
+    },
+    {
+      "name": "flow.simulate",
+      "command": "flow simulate",
+      "usage": "domainforge flow simulate <flow> [flags]",
+      "tool": null,
+      "summary": "Run a flow's steps end to end with sample payloads: each step's transitions, failure paths, the end and the final objects",
+      "read_only": true,
+      "destructive": false,
+      "args": [
+        {
+          "name": "flow",
+          "property": "flow"
+        }
+      ],
+      "flags": [
+        {
+          "name": "object",
+          "property": "object",
+          "type": "strings",
+          "usage": "an instance's starting object (repeat the flag): INSTANCE=PAYLOAD, the payload as JSON or YAML over the instance's with: values (key by key at the top level); INSTANCE is a declared instance's name, or an object a step names as aggregate (Order, Payments.Payment) for its implicit instance",
+          "repeatable": true
+        },
+        {
+          "name": "payload",
+          "property": "payload",
+          "type": "strings",
+          "usage": "a step's event payload (repeat the flag): STEP=PAYLOAD, STEP its command or number (1 the first), the payload as JSON or YAML",
+          "repeatable": true
+        },
+        {
+          "name": "failure",
+          "property": "failure",
+          "type": "strings",
+          "usage": "the failure path a step takes when it is blocked (repeat the flag): STEP=WHEN, WHEN the failure's when text or number (default: the step's first)",
+          "repeatable": true
+        },
+        {
+          "name": "failure-payload",
+          "property": "failure_payload",
+          "type": "strings",
+          "usage": "the payload of the event a step's failure path delivers (repeat the flag): STEP=PAYLOAD, as JSON or YAML (default: empty)",
+          "repeatable": true
+        },
+        {
+          "name": "interrupt",
+          "property": "interrupt",
+          "type": "string",
+          "usage": "the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted"
+        },
+        {
+          "name": "interrupt-at",
+          "property": "interrupt_at",
+          "type": "string",
+          "usage": "the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt"
+        },
+        {
+          "name": "interrupt-payload",
+          "property": "interrupt_payload",
+          "type": "string",
+          "usage": "the payload of the interruption's event, as JSON or YAML"
+        },
+        {
+          "name": "expect",
+          "property": "expect",
+          "type": "string",
+          "usage": "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "flow": {
+            "type": "string",
+            "description": "the flow: Ordering.PlaceOrder, a bare name unique across contexts, or a meta URI"
+          },
+          "object": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "an instance's starting object (repeat the flag): INSTANCE=PAYLOAD, the payload as JSON or YAML over the instance's with: values (key by key at the top level); INSTANCE is a declared instance's name, or an object a step names as aggregate (Order, Payments.Payment) for its implicit instance"
+          },
+          "payload": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "a step's event payload (repeat the flag): STEP=PAYLOAD, STEP its command or number (1 the first), the payload as JSON or YAML"
+          },
+          "failure": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "the failure path a step takes when it is blocked (repeat the flag): STEP=WHEN, WHEN the failure's when text or number (default: the step's first)"
+          },
+          "failure_payload": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "the payload of the event a step's failure path delivers (repeat the flag): STEP=PAYLOAD, as JSON or YAML (default: empty)"
+          },
+          "interrupt": {
+            "type": "string",
+            "description": "the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted"
+          },
+          "interrupt_at": {
+            "type": "string",
+            "description": "the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt"
+          },
+          "interrupt_payload": {
+            "type": "string",
+            "description": "the payload of the interruption's event, as JSON or YAML"
+          },
+          "expect": {
+            "type": [
+              "null",
+              "string"
+            ],
+            "description": "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)"
+          }
+        },
+        "required": [
+          "flow"
+        ],
+        "additionalProperties": false
+      },
+      "output_type": "FlowRunOutput"
     },
     {
       "name": "flow.step.add",
@@ -8754,6 +8985,848 @@
       ],
       "additionalProperties": false
     },
+    "FlowRunOutput": {
+      "type": "object",
+      "properties": {
+        "flow": {
+          "type": "string",
+          "description": "the flow: Ordering.PlaceOrder"
+        },
+        "instances": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "instance": {
+                "type": "string",
+                "description": "the instance: a declared instance's name, or the implicit instance's object (Ordering.Order)"
+              },
+              "aggregate": {
+                "type": "string",
+                "description": "its object, as the flow names it"
+              },
+              "implicit": {
+                "type": "boolean",
+                "description": "the implicit instance of the object (a step names it as aggregate)"
+              },
+              "machines": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machine": {
+                      "type": "string",
+                      "description": "the machine: Ordering.Order#lifecycle"
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "its state"
+                    },
+                    "terminal": {
+                      "type": "boolean",
+                      "description": "the state is terminal"
+                    }
+                  },
+                  "required": [
+                    "machine",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "each machine's start state"
+              },
+              "start_rules": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "string",
+                      "description": "the rule's ID: R-001"
+                    },
+                    "result": {
+                      "type": "string",
+                      "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                    },
+                    "was": {
+                      "type": "string",
+                      "description": "its result before the step (pass, fail or error); empty at the start"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "the rule's message"
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "why it could not be evaluated"
+                    }
+                  },
+                  "required": [
+                    "rule",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the object's rules that fail, or cannot be evaluated, on the object as it starts"
+              },
+              "note": {
+                "type": "string",
+                "description": "why the instance drives nothing, when it does not (its aggregate does not resolve, or has no machine)"
+              }
+            },
+            "required": [
+              "instance",
+              "aggregate",
+              "machines"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the instances it drives, as they start: the declared ones, then the implicit ones"
+        },
+        "steps": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "step": {
+                "type": "integer",
+                "description": "its number (1 the first)"
+              },
+              "command": {
+                "type": "string",
+                "description": "the step's command: its name"
+              },
+              "instance": {
+                "type": "string",
+                "description": "the instance it drives; empty when none"
+              },
+              "event": {
+                "type": "string",
+                "description": "its event, as the flow names it"
+              },
+              "outcome": {
+                "type": "string",
+                "description": "fired (the instance's machines took the event), completed (it drives nothing, so it just completes) or blocked"
+              },
+              "machines": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machine": {
+                      "type": "string",
+                      "description": "the machine: Ordering.Order#lifecycle"
+                    },
+                    "from": {
+                      "type": "string",
+                      "description": "its state before the event"
+                    },
+                    "to": {
+                      "type": "string",
+                      "description": "its state after it"
+                    },
+                    "outcome": {
+                      "type": "string",
+                      "description": "fired, rejected (no transition from its state on the event) or blocked (no guard passed, one or an effect could not be evaluated, or another machine of the object could not take it)"
+                    },
+                    "fired": {
+                      "type": "string",
+                      "description": "the transition that fired: From:Event:To"
+                    },
+                    "candidates": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "transition": {
+                            "type": "string",
+                            "description": "the transition: From:Event:To"
+                          },
+                          "to": {
+                            "type": "string",
+                            "description": "the state it leads to"
+                          },
+                          "guard": {
+                            "type": "string",
+                            "description": "its guard, empty when it has none"
+                          },
+                          "result": {
+                            "type": "string",
+                            "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
+                          },
+                          "error": {
+                            "type": "string",
+                            "description": "why the guard or an effect could not be evaluated"
+                          }
+                        },
+                        "required": [
+                          "transition",
+                          "to",
+                          "guard",
+                          "result"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "every transition from its state on the event, in order, with its guard's result; the first that passes fires"
+                    },
+                    "note": {
+                      "type": "string",
+                      "description": "why it did not fire, or anything worth knowing"
+                    }
+                  },
+                  "required": [
+                    "machine",
+                    "from",
+                    "to",
+                    "outcome",
+                    "candidates"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "each machine of the instance with a transition on the event: what it did (they take an event together, or none moves)"
+              },
+              "changes": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "path": {
+                      "type": "string",
+                      "description": "what changed: a field (attempts), or a field of an embedded object (total.amount)"
+                    },
+                    "before": {
+                      "description": "its value before the transition (null when it was absent)"
+                    },
+                    "after": {
+                      "description": "its value after"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "a value was over 256 bytes and is shown cut, as text"
+                    }
+                  },
+                  "required": [
+                    "path",
+                    "before",
+                    "after"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the values the fired transitions' effects changed, by path, before and after (a value over 256 bytes is cut and marked truncated)"
+              },
+              "rules": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "string",
+                      "description": "the rule's ID: R-001"
+                    },
+                    "result": {
+                      "type": "string",
+                      "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                    },
+                    "was": {
+                      "type": "string",
+                      "description": "its result before the step (pass, fail or error); empty at the start"
+                    },
+                    "message": {
+                      "type": "string",
+                      "description": "the rule's message"
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "why it could not be evaluated"
+                    }
+                  },
+                  "required": [
+                    "rule",
+                    "result"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "the instance's rules whose result changed with the step: a report, not a stop"
+              },
+              "note": {
+                "type": "string",
+                "description": "why it was blocked or just completed, or anything worth knowing"
+              },
+              "failure": {
+                "type": [
+                  "null",
+                  "object"
+                ],
+                "properties": {
+                  "when": {
+                    "type": "string",
+                    "description": "the failure path: what went wrong"
+                  },
+                  "number": {
+                    "type": "integer",
+                    "description": "its number among the step's failure paths (1 the first)"
+                  },
+                  "event": {
+                    "type": "string",
+                    "description": "the event it delivers as compensation, as the flow names it; empty when none"
+                  },
+                  "compensation": {
+                    "type": "string",
+                    "description": "the compensation, as prose"
+                  },
+                  "delivery": {
+                    "type": [
+                      "null",
+                      "object"
+                    ],
+                    "properties": {
+                      "instance": {
+                        "type": "string",
+                        "description": "the instance"
+                      },
+                      "event": {
+                        "type": "string",
+                        "description": "the event, as the instance's object names it"
+                      },
+                      "machines": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "machine": {
+                              "type": "string",
+                              "description": "the machine: Ordering.Order#lifecycle"
+                            },
+                            "from": {
+                              "type": "string",
+                              "description": "its state before the event"
+                            },
+                            "to": {
+                              "type": "string",
+                              "description": "its state after it"
+                            },
+                            "outcome": {
+                              "type": "string",
+                              "description": "fired, rejected (no transition from its state on the event) or blocked (no guard passed, one or an effect could not be evaluated, or another machine of the object could not take it)"
+                            },
+                            "fired": {
+                              "type": "string",
+                              "description": "the transition that fired: From:Event:To"
+                            },
+                            "candidates": {
+                              "type": [
+                                "null",
+                                "array"
+                              ],
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transition": {
+                                    "type": "string",
+                                    "description": "the transition: From:Event:To"
+                                  },
+                                  "to": {
+                                    "type": "string",
+                                    "description": "the state it leads to"
+                                  },
+                                  "guard": {
+                                    "type": "string",
+                                    "description": "its guard, empty when it has none"
+                                  },
+                                  "result": {
+                                    "type": "string",
+                                    "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
+                                  },
+                                  "error": {
+                                    "type": "string",
+                                    "description": "why the guard or an effect could not be evaluated"
+                                  }
+                                },
+                                "required": [
+                                  "transition",
+                                  "to",
+                                  "guard",
+                                  "result"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "every transition from its state on the event, in order, with its guard's result; the first that passes fires"
+                            },
+                            "note": {
+                              "type": "string",
+                              "description": "why it did not fire, or anything worth knowing"
+                            }
+                          },
+                          "required": [
+                            "machine",
+                            "from",
+                            "to",
+                            "outcome",
+                            "candidates"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "each machine with a transition on the event: what it did (each moves on its own; one that cannot take it stays)"
+                      },
+                      "changes": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "description": "what changed: a field (attempts), or a field of an embedded object (total.amount)"
+                            },
+                            "before": {
+                              "description": "its value before the transition (null when it was absent)"
+                            },
+                            "after": {
+                              "description": "its value after"
+                            },
+                            "truncated": {
+                              "type": "boolean",
+                              "description": "a value was over 256 bytes and is shown cut, as text"
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "before",
+                            "after"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "the values the fired transitions' effects changed"
+                      },
+                      "rules": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "rule": {
+                              "type": "string",
+                              "description": "the rule's ID: R-001"
+                            },
+                            "result": {
+                              "type": "string",
+                              "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                            },
+                            "was": {
+                              "type": "string",
+                              "description": "its result before the step (pass, fail or error); empty at the start"
+                            },
+                            "message": {
+                              "type": "string",
+                              "description": "the rule's message"
+                            },
+                            "error": {
+                              "type": "string",
+                              "description": "why it could not be evaluated"
+                            }
+                          },
+                          "required": [
+                            "rule",
+                            "result"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "the instance's rules whose result changed"
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "anything worth knowing: no machine takes it, its effects could not be applied"
+                      }
+                    },
+                    "description": "what its event did to the step's instance; absent when it has no event or the event does not resolve",
+                    "required": [
+                      "instance",
+                      "event",
+                      "machines"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "description": "the failure path the blocked step took; absent when it has none (the flow is stuck)",
+                "required": [
+                  "when",
+                  "number"
+                ],
+                "additionalProperties": false
+              }
+            },
+            "required": [
+              "step",
+              "command",
+              "outcome",
+              "machines"
+            ],
+            "additionalProperties": false
+          },
+          "description": "the steps run, in order, up to the one it ended at"
+        },
+        "end": {
+          "type": "string",
+          "description": "done (every step succeeded), failed (a blocked step took a failure path), stuck (a blocked step has none) or interrupted"
+        },
+        "at": {
+          "type": "integer",
+          "description": "the step it ended at (1 the first): the one that failed or was stuck, or whose place the interruption took; absent when done"
+        },
+        "at_step": {
+          "type": "string",
+          "description": "that step's command"
+        },
+        "interruption": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "when": {
+              "type": "string",
+              "description": "the interruption: what happened"
+            },
+            "number": {
+              "type": "integer",
+              "description": "its number among the flow's interruptions (1 the first)"
+            },
+            "event": {
+              "type": "string",
+              "description": "the event it delivers as compensation, as the flow names it; empty when none"
+            },
+            "compensation": {
+              "type": "string",
+              "description": "the compensation, as prose"
+            },
+            "deliveries": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "instance": {
+                    "type": "string",
+                    "description": "the instance"
+                  },
+                  "event": {
+                    "type": "string",
+                    "description": "the event, as the instance's object names it"
+                  },
+                  "machines": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "machine": {
+                          "type": "string",
+                          "description": "the machine: Ordering.Order#lifecycle"
+                        },
+                        "from": {
+                          "type": "string",
+                          "description": "its state before the event"
+                        },
+                        "to": {
+                          "type": "string",
+                          "description": "its state after it"
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "description": "fired, rejected (no transition from its state on the event) or blocked (no guard passed, one or an effect could not be evaluated, or another machine of the object could not take it)"
+                        },
+                        "fired": {
+                          "type": "string",
+                          "description": "the transition that fired: From:Event:To"
+                        },
+                        "candidates": {
+                          "type": [
+                            "null",
+                            "array"
+                          ],
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "transition": {
+                                "type": "string",
+                                "description": "the transition: From:Event:To"
+                              },
+                              "to": {
+                                "type": "string",
+                                "description": "the state it leads to"
+                              },
+                              "guard": {
+                                "type": "string",
+                                "description": "its guard, empty when it has none"
+                              },
+                              "result": {
+                                "type": "string",
+                                "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
+                              },
+                              "error": {
+                                "type": "string",
+                                "description": "why the guard or an effect could not be evaluated"
+                              }
+                            },
+                            "required": [
+                              "transition",
+                              "to",
+                              "guard",
+                              "result"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "every transition from its state on the event, in order, with its guard's result; the first that passes fires"
+                        },
+                        "note": {
+                          "type": "string",
+                          "description": "why it did not fire, or anything worth knowing"
+                        }
+                      },
+                      "required": [
+                        "machine",
+                        "from",
+                        "to",
+                        "outcome",
+                        "candidates"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "each machine with a transition on the event: what it did (each moves on its own; one that cannot take it stays)"
+                  },
+                  "changes": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "description": "what changed: a field (attempts), or a field of an embedded object (total.amount)"
+                        },
+                        "before": {
+                          "description": "its value before the transition (null when it was absent)"
+                        },
+                        "after": {
+                          "description": "its value after"
+                        },
+                        "truncated": {
+                          "type": "boolean",
+                          "description": "a value was over 256 bytes and is shown cut, as text"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "before",
+                        "after"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "the values the fired transitions' effects changed"
+                  },
+                  "rules": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "string",
+                          "description": "the rule's ID: R-001"
+                        },
+                        "result": {
+                          "type": "string",
+                          "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                        },
+                        "was": {
+                          "type": "string",
+                          "description": "its result before the step (pass, fail or error); empty at the start"
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "the rule's message"
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "why it could not be evaluated"
+                        }
+                      },
+                      "required": [
+                        "rule",
+                        "result"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "the instance's rules whose result changed"
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "anything worth knowing: no machine takes it, its effects could not be applied"
+                  }
+                },
+                "required": [
+                  "instance",
+                  "event",
+                  "machines"
+                ],
+                "additionalProperties": false
+              },
+              "description": "what its event did to each instance whose machines have a transition on it"
+            }
+          },
+          "description": "the interruption that ended it, when it did",
+          "required": [
+            "when",
+            "number",
+            "deliveries"
+          ],
+          "additionalProperties": false
+        },
+        "final": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "instance": {
+                "type": "string",
+                "description": "the instance"
+              },
+              "machines": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "machine": {
+                      "type": "string",
+                      "description": "the machine: Ordering.Order#lifecycle"
+                    },
+                    "state": {
+                      "type": "string",
+                      "description": "its state"
+                    },
+                    "terminal": {
+                      "type": "boolean",
+                      "description": "the state is terminal"
+                    }
+                  },
+                  "required": [
+                    "machine",
+                    "state"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "each machine's final state"
+              },
+              "object": {
+                "description": "the object at the end, as a payload: the values given, with: values, the status fields and what effects set; absent when the instance's aggregate does not resolve; once the final objects pass 64 KiB, cut and shown as text (truncated)"
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "the object is cut: the final objects passed 64 KiB"
+              },
+              "unchecked": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "rule": {
+                      "type": "string",
+                      "description": "the rule's ID"
+                    },
+                    "missing": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "string"
+                      },
+                      "description": "the fields it reads that the object leaves out"
+                    }
+                  },
+                  "required": [
+                    "rule",
+                    "missing"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "rules not checked: the object leaves out a field they read"
+              }
+            },
+            "required": [
+              "instance",
+              "machines"
+            ],
+            "additionalProperties": false
+          },
+          "description": "each instance at the end"
+        },
+        "changes_cut": {
+          "type": "boolean",
+          "description": "the changes passed 64 KiB: later ones are not listed"
+        },
+        "note": {
+          "type": "string",
+          "description": "anything worth knowing about the whole run"
+        }
+      },
+      "required": [
+        "flow",
+        "instances",
+        "steps",
+        "end",
+        "final"
+      ],
+      "additionalProperties": false
+    },
     "FlowShowOut": {
       "type": "object",
       "properties": {
@@ -13123,6 +14196,852 @@
         "interrupted": {
           "type": "boolean",
           "description": "the run ended interrupted"
+        },
+        "run": {
+          "type": [
+            "null",
+            "object"
+          ],
+          "properties": {
+            "flow": {
+              "type": "string",
+              "description": "the flow: Ordering.PlaceOrder"
+            },
+            "instances": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "instance": {
+                    "type": "string",
+                    "description": "the instance: a declared instance's name, or the implicit instance's object (Ordering.Order)"
+                  },
+                  "aggregate": {
+                    "type": "string",
+                    "description": "its object, as the flow names it"
+                  },
+                  "implicit": {
+                    "type": "boolean",
+                    "description": "the implicit instance of the object (a step names it as aggregate)"
+                  },
+                  "machines": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "machine": {
+                          "type": "string",
+                          "description": "the machine: Ordering.Order#lifecycle"
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "its state"
+                        },
+                        "terminal": {
+                          "type": "boolean",
+                          "description": "the state is terminal"
+                        }
+                      },
+                      "required": [
+                        "machine",
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "each machine's start state"
+                  },
+                  "start_rules": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "string",
+                          "description": "the rule's ID: R-001"
+                        },
+                        "result": {
+                          "type": "string",
+                          "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                        },
+                        "was": {
+                          "type": "string",
+                          "description": "its result before the step (pass, fail or error); empty at the start"
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "the rule's message"
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "why it could not be evaluated"
+                        }
+                      },
+                      "required": [
+                        "rule",
+                        "result"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "the object's rules that fail, or cannot be evaluated, on the object as it starts"
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "why the instance drives nothing, when it does not (its aggregate does not resolve, or has no machine)"
+                  }
+                },
+                "required": [
+                  "instance",
+                  "aggregate",
+                  "machines"
+                ],
+                "additionalProperties": false
+              },
+              "description": "the instances it drives, as they start: the declared ones, then the implicit ones"
+            },
+            "steps": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "step": {
+                    "type": "integer",
+                    "description": "its number (1 the first)"
+                  },
+                  "command": {
+                    "type": "string",
+                    "description": "the step's command: its name"
+                  },
+                  "instance": {
+                    "type": "string",
+                    "description": "the instance it drives; empty when none"
+                  },
+                  "event": {
+                    "type": "string",
+                    "description": "its event, as the flow names it"
+                  },
+                  "outcome": {
+                    "type": "string",
+                    "description": "fired (the instance's machines took the event), completed (it drives nothing, so it just completes) or blocked"
+                  },
+                  "machines": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "machine": {
+                          "type": "string",
+                          "description": "the machine: Ordering.Order#lifecycle"
+                        },
+                        "from": {
+                          "type": "string",
+                          "description": "its state before the event"
+                        },
+                        "to": {
+                          "type": "string",
+                          "description": "its state after it"
+                        },
+                        "outcome": {
+                          "type": "string",
+                          "description": "fired, rejected (no transition from its state on the event) or blocked (no guard passed, one or an effect could not be evaluated, or another machine of the object could not take it)"
+                        },
+                        "fired": {
+                          "type": "string",
+                          "description": "the transition that fired: From:Event:To"
+                        },
+                        "candidates": {
+                          "type": [
+                            "null",
+                            "array"
+                          ],
+                          "items": {
+                            "type": "object",
+                            "properties": {
+                              "transition": {
+                                "type": "string",
+                                "description": "the transition: From:Event:To"
+                              },
+                              "to": {
+                                "type": "string",
+                                "description": "the state it leads to"
+                              },
+                              "guard": {
+                                "type": "string",
+                                "description": "its guard, empty when it has none"
+                              },
+                              "result": {
+                                "type": "string",
+                                "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
+                              },
+                              "error": {
+                                "type": "string",
+                                "description": "why the guard or an effect could not be evaluated"
+                              }
+                            },
+                            "required": [
+                              "transition",
+                              "to",
+                              "guard",
+                              "result"
+                            ],
+                            "additionalProperties": false
+                          },
+                          "description": "every transition from its state on the event, in order, with its guard's result; the first that passes fires"
+                        },
+                        "note": {
+                          "type": "string",
+                          "description": "why it did not fire, or anything worth knowing"
+                        }
+                      },
+                      "required": [
+                        "machine",
+                        "from",
+                        "to",
+                        "outcome",
+                        "candidates"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "each machine of the instance with a transition on the event: what it did (they take an event together, or none moves)"
+                  },
+                  "changes": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "path": {
+                          "type": "string",
+                          "description": "what changed: a field (attempts), or a field of an embedded object (total.amount)"
+                        },
+                        "before": {
+                          "description": "its value before the transition (null when it was absent)"
+                        },
+                        "after": {
+                          "description": "its value after"
+                        },
+                        "truncated": {
+                          "type": "boolean",
+                          "description": "a value was over 256 bytes and is shown cut, as text"
+                        }
+                      },
+                      "required": [
+                        "path",
+                        "before",
+                        "after"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "the values the fired transitions' effects changed, by path, before and after (a value over 256 bytes is cut and marked truncated)"
+                  },
+                  "rules": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "string",
+                          "description": "the rule's ID: R-001"
+                        },
+                        "result": {
+                          "type": "string",
+                          "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                        },
+                        "was": {
+                          "type": "string",
+                          "description": "its result before the step (pass, fail or error); empty at the start"
+                        },
+                        "message": {
+                          "type": "string",
+                          "description": "the rule's message"
+                        },
+                        "error": {
+                          "type": "string",
+                          "description": "why it could not be evaluated"
+                        }
+                      },
+                      "required": [
+                        "rule",
+                        "result"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "the instance's rules whose result changed with the step: a report, not a stop"
+                  },
+                  "note": {
+                    "type": "string",
+                    "description": "why it was blocked or just completed, or anything worth knowing"
+                  },
+                  "failure": {
+                    "type": [
+                      "null",
+                      "object"
+                    ],
+                    "properties": {
+                      "when": {
+                        "type": "string",
+                        "description": "the failure path: what went wrong"
+                      },
+                      "number": {
+                        "type": "integer",
+                        "description": "its number among the step's failure paths (1 the first)"
+                      },
+                      "event": {
+                        "type": "string",
+                        "description": "the event it delivers as compensation, as the flow names it; empty when none"
+                      },
+                      "compensation": {
+                        "type": "string",
+                        "description": "the compensation, as prose"
+                      },
+                      "delivery": {
+                        "type": [
+                          "null",
+                          "object"
+                        ],
+                        "properties": {
+                          "instance": {
+                            "type": "string",
+                            "description": "the instance"
+                          },
+                          "event": {
+                            "type": "string",
+                            "description": "the event, as the instance's object names it"
+                          },
+                          "machines": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "machine": {
+                                  "type": "string",
+                                  "description": "the machine: Ordering.Order#lifecycle"
+                                },
+                                "from": {
+                                  "type": "string",
+                                  "description": "its state before the event"
+                                },
+                                "to": {
+                                  "type": "string",
+                                  "description": "its state after it"
+                                },
+                                "outcome": {
+                                  "type": "string",
+                                  "description": "fired, rejected (no transition from its state on the event) or blocked (no guard passed, one or an effect could not be evaluated, or another machine of the object could not take it)"
+                                },
+                                "fired": {
+                                  "type": "string",
+                                  "description": "the transition that fired: From:Event:To"
+                                },
+                                "candidates": {
+                                  "type": [
+                                    "null",
+                                    "array"
+                                  ],
+                                  "items": {
+                                    "type": "object",
+                                    "properties": {
+                                      "transition": {
+                                        "type": "string",
+                                        "description": "the transition: From:Event:To"
+                                      },
+                                      "to": {
+                                        "type": "string",
+                                        "description": "the state it leads to"
+                                      },
+                                      "guard": {
+                                        "type": "string",
+                                        "description": "its guard, empty when it has none"
+                                      },
+                                      "result": {
+                                        "type": "string",
+                                        "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
+                                      },
+                                      "error": {
+                                        "type": "string",
+                                        "description": "why the guard or an effect could not be evaluated"
+                                      }
+                                    },
+                                    "required": [
+                                      "transition",
+                                      "to",
+                                      "guard",
+                                      "result"
+                                    ],
+                                    "additionalProperties": false
+                                  },
+                                  "description": "every transition from its state on the event, in order, with its guard's result; the first that passes fires"
+                                },
+                                "note": {
+                                  "type": "string",
+                                  "description": "why it did not fire, or anything worth knowing"
+                                }
+                              },
+                              "required": [
+                                "machine",
+                                "from",
+                                "to",
+                                "outcome",
+                                "candidates"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "each machine with a transition on the event: what it did (each moves on its own; one that cannot take it stays)"
+                          },
+                          "changes": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "path": {
+                                  "type": "string",
+                                  "description": "what changed: a field (attempts), or a field of an embedded object (total.amount)"
+                                },
+                                "before": {
+                                  "description": "its value before the transition (null when it was absent)"
+                                },
+                                "after": {
+                                  "description": "its value after"
+                                },
+                                "truncated": {
+                                  "type": "boolean",
+                                  "description": "a value was over 256 bytes and is shown cut, as text"
+                                }
+                              },
+                              "required": [
+                                "path",
+                                "before",
+                                "after"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "the values the fired transitions' effects changed"
+                          },
+                          "rules": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "rule": {
+                                  "type": "string",
+                                  "description": "the rule's ID: R-001"
+                                },
+                                "result": {
+                                  "type": "string",
+                                  "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                                },
+                                "was": {
+                                  "type": "string",
+                                  "description": "its result before the step (pass, fail or error); empty at the start"
+                                },
+                                "message": {
+                                  "type": "string",
+                                  "description": "the rule's message"
+                                },
+                                "error": {
+                                  "type": "string",
+                                  "description": "why it could not be evaluated"
+                                }
+                              },
+                              "required": [
+                                "rule",
+                                "result"
+                              ],
+                              "additionalProperties": false
+                            },
+                            "description": "the instance's rules whose result changed"
+                          },
+                          "note": {
+                            "type": "string",
+                            "description": "anything worth knowing: no machine takes it, its effects could not be applied"
+                          }
+                        },
+                        "description": "what its event did to the step's instance; absent when it has no event or the event does not resolve",
+                        "required": [
+                          "instance",
+                          "event",
+                          "machines"
+                        ],
+                        "additionalProperties": false
+                      }
+                    },
+                    "description": "the failure path the blocked step took; absent when it has none (the flow is stuck)",
+                    "required": [
+                      "when",
+                      "number"
+                    ],
+                    "additionalProperties": false
+                  }
+                },
+                "required": [
+                  "step",
+                  "command",
+                  "outcome",
+                  "machines"
+                ],
+                "additionalProperties": false
+              },
+              "description": "the steps run, in order, up to the one it ended at"
+            },
+            "end": {
+              "type": "string",
+              "description": "done (every step succeeded), failed (a blocked step took a failure path), stuck (a blocked step has none) or interrupted"
+            },
+            "at": {
+              "type": "integer",
+              "description": "the step it ended at (1 the first): the one that failed or was stuck, or whose place the interruption took; absent when done"
+            },
+            "at_step": {
+              "type": "string",
+              "description": "that step's command"
+            },
+            "interruption": {
+              "type": [
+                "null",
+                "object"
+              ],
+              "properties": {
+                "when": {
+                  "type": "string",
+                  "description": "the interruption: what happened"
+                },
+                "number": {
+                  "type": "integer",
+                  "description": "its number among the flow's interruptions (1 the first)"
+                },
+                "event": {
+                  "type": "string",
+                  "description": "the event it delivers as compensation, as the flow names it; empty when none"
+                },
+                "compensation": {
+                  "type": "string",
+                  "description": "the compensation, as prose"
+                },
+                "deliveries": {
+                  "type": [
+                    "null",
+                    "array"
+                  ],
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "instance": {
+                        "type": "string",
+                        "description": "the instance"
+                      },
+                      "event": {
+                        "type": "string",
+                        "description": "the event, as the instance's object names it"
+                      },
+                      "machines": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "machine": {
+                              "type": "string",
+                              "description": "the machine: Ordering.Order#lifecycle"
+                            },
+                            "from": {
+                              "type": "string",
+                              "description": "its state before the event"
+                            },
+                            "to": {
+                              "type": "string",
+                              "description": "its state after it"
+                            },
+                            "outcome": {
+                              "type": "string",
+                              "description": "fired, rejected (no transition from its state on the event) or blocked (no guard passed, one or an effect could not be evaluated, or another machine of the object could not take it)"
+                            },
+                            "fired": {
+                              "type": "string",
+                              "description": "the transition that fired: From:Event:To"
+                            },
+                            "candidates": {
+                              "type": [
+                                "null",
+                                "array"
+                              ],
+                              "items": {
+                                "type": "object",
+                                "properties": {
+                                  "transition": {
+                                    "type": "string",
+                                    "description": "the transition: From:Event:To"
+                                  },
+                                  "to": {
+                                    "type": "string",
+                                    "description": "the state it leads to"
+                                  },
+                                  "guard": {
+                                    "type": "string",
+                                    "description": "its guard, empty when it has none"
+                                  },
+                                  "result": {
+                                    "type": "string",
+                                    "description": "pass (no guard, or the guard holds), fail, or error (it could not be evaluated, or an effect of it could not)"
+                                  },
+                                  "error": {
+                                    "type": "string",
+                                    "description": "why the guard or an effect could not be evaluated"
+                                  }
+                                },
+                                "required": [
+                                  "transition",
+                                  "to",
+                                  "guard",
+                                  "result"
+                                ],
+                                "additionalProperties": false
+                              },
+                              "description": "every transition from its state on the event, in order, with its guard's result; the first that passes fires"
+                            },
+                            "note": {
+                              "type": "string",
+                              "description": "why it did not fire, or anything worth knowing"
+                            }
+                          },
+                          "required": [
+                            "machine",
+                            "from",
+                            "to",
+                            "outcome",
+                            "candidates"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "each machine with a transition on the event: what it did (each moves on its own; one that cannot take it stays)"
+                      },
+                      "changes": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "path": {
+                              "type": "string",
+                              "description": "what changed: a field (attempts), or a field of an embedded object (total.amount)"
+                            },
+                            "before": {
+                              "description": "its value before the transition (null when it was absent)"
+                            },
+                            "after": {
+                              "description": "its value after"
+                            },
+                            "truncated": {
+                              "type": "boolean",
+                              "description": "a value was over 256 bytes and is shown cut, as text"
+                            }
+                          },
+                          "required": [
+                            "path",
+                            "before",
+                            "after"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "the values the fired transitions' effects changed"
+                      },
+                      "rules": {
+                        "type": [
+                          "null",
+                          "array"
+                        ],
+                        "items": {
+                          "type": "object",
+                          "properties": {
+                            "rule": {
+                              "type": "string",
+                              "description": "the rule's ID: R-001"
+                            },
+                            "result": {
+                              "type": "string",
+                              "description": "pass (it holds again), fail (it does not hold) or error (it could not be evaluated)"
+                            },
+                            "was": {
+                              "type": "string",
+                              "description": "its result before the step (pass, fail or error); empty at the start"
+                            },
+                            "message": {
+                              "type": "string",
+                              "description": "the rule's message"
+                            },
+                            "error": {
+                              "type": "string",
+                              "description": "why it could not be evaluated"
+                            }
+                          },
+                          "required": [
+                            "rule",
+                            "result"
+                          ],
+                          "additionalProperties": false
+                        },
+                        "description": "the instance's rules whose result changed"
+                      },
+                      "note": {
+                        "type": "string",
+                        "description": "anything worth knowing: no machine takes it, its effects could not be applied"
+                      }
+                    },
+                    "required": [
+                      "instance",
+                      "event",
+                      "machines"
+                    ],
+                    "additionalProperties": false
+                  },
+                  "description": "what its event did to each instance whose machines have a transition on it"
+                }
+              },
+              "description": "the interruption that ended it, when it did",
+              "required": [
+                "when",
+                "number",
+                "deliveries"
+              ],
+              "additionalProperties": false
+            },
+            "final": {
+              "type": [
+                "null",
+                "array"
+              ],
+              "items": {
+                "type": "object",
+                "properties": {
+                  "instance": {
+                    "type": "string",
+                    "description": "the instance"
+                  },
+                  "machines": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "machine": {
+                          "type": "string",
+                          "description": "the machine: Ordering.Order#lifecycle"
+                        },
+                        "state": {
+                          "type": "string",
+                          "description": "its state"
+                        },
+                        "terminal": {
+                          "type": "boolean",
+                          "description": "the state is terminal"
+                        }
+                      },
+                      "required": [
+                        "machine",
+                        "state"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "each machine's final state"
+                  },
+                  "object": {
+                    "description": "the object at the end, as a payload: the values given, with: values, the status fields and what effects set; absent when the instance's aggregate does not resolve; once the final objects pass 64 KiB, cut and shown as text (truncated)"
+                  },
+                  "truncated": {
+                    "type": "boolean",
+                    "description": "the object is cut: the final objects passed 64 KiB"
+                  },
+                  "unchecked": {
+                    "type": [
+                      "null",
+                      "array"
+                    ],
+                    "items": {
+                      "type": "object",
+                      "properties": {
+                        "rule": {
+                          "type": "string",
+                          "description": "the rule's ID"
+                        },
+                        "missing": {
+                          "type": [
+                            "null",
+                            "array"
+                          ],
+                          "items": {
+                            "type": "string"
+                          },
+                          "description": "the fields it reads that the object leaves out"
+                        }
+                      },
+                      "required": [
+                        "rule",
+                        "missing"
+                      ],
+                      "additionalProperties": false
+                    },
+                    "description": "rules not checked: the object leaves out a field they read"
+                  }
+                },
+                "required": [
+                  "instance",
+                  "machines"
+                ],
+                "additionalProperties": false
+              },
+              "description": "each instance at the end"
+            },
+            "changes_cut": {
+              "type": "boolean",
+              "description": "the changes passed 64 KiB: later ones are not listed"
+            },
+            "note": {
+              "type": "string",
+              "description": "anything worth knowing about the whole run"
+            }
+          },
+          "description": "with a flow and no machine: the flow run, step by step (flow simulate's output); the fields above are then empty",
+          "required": [
+            "flow",
+            "instances",
+            "steps",
+            "end",
+            "final"
+          ],
+          "additionalProperties": false
         }
       },
       "required": [
