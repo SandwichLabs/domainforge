@@ -970,6 +970,41 @@ worker. `TLA_ACTUAL=FILE` writes what the runs found to `FILE`, in the
 file's format, to update the numbers after a change made on purpose (with
 `go`, its own violated invariants' counts).
 
+**Jobs and scopes.** The runs on one worker (every run listed violated, and
+every run of the generated modules) go `TLA_JOBS` at a time: the default is
+half the cores, capped so that that many JVMs of `TLA_XMX` heap (default
+`1g`, plus about 512 MiB each off the heap) fit in the memory available.
+Each pooled TLC run gets `-Xmx$TLA_XMX` and still one worker, so its counts
+are the serial run's; a pooled Go checker run keeps `TLA_GO_WORKERS`
+(every core by default: giving each cores/`TLA_JOBS` workers was slower,
+the long runs ending on two workers while the pool sat idle). The hand-written specs' runs that
+explore a whole state space on every core run after the pool, one at a
+time and with no `-Xmx`, as before. Every run leaves its result in a file
+of its own; they are collected in the job list's order and compared with
+the file after sorting, so the outcome and what is printed do not depend
+on `TLA_JOBS` (`TLA_JOBS=1` is the old serial run; `task scripts:test`
+checks it with a stand-in checker answering out of order). Each run gets
+a copy of its module's directory (the `.tla` files and its one-check
+`.cfg`), since runs of one module now run at once and TLC writes its trace
+module (`*_TTrace_<seconds>.tla`) next to the module. TLC's own switches
+for that do not do: `-noGenerateSpecTE` changes the count TLC reports at a
+violation, and with `-teSpecOutDir` TLC 1.8.0 fails writing the trace. Measured on 32 cores (16 jobs): G under TLC 233 s serial, 24 s
+pooled; H under TLC 337 s, 272 s (its all-core holds runs are most of it);
+the Go checker 5 s and 2 s on G, 167 s and 164 s on H.
+
+`TLA_SCOPE=auto` is `G`, plus `H` when the change against `TLA_BASE`
+(default `origin/main`; the merge base with `HEAD`, diffed against the
+working tree, untracked files included) touches a file H depends on: the
+specs (`docs/specs/`), the files they model (`web/worker.js`,
+`web/opfs.js`, `web/session.js`, `web/app.js`, `web/projects.js`, and the
+TUI's session switch: `internal/tui/model.go`, `data.go`, `input.go`,
+`projects.go`), the Go checker (`internal/tlacheck/`, `tools/tlacheck/`)
+and the script with its expect file and self-test. A base it cannot read
+means all. `scripts/tla-check.sh --resolve-scope` prints what auto resolves
+to; `scripts/gate.sh full` runs H (gate `tla-h`) only then. The list is
+`H_PATHS` in the script: a spec that starts citing another file adds it
+there. CI keeps `all`.
+
 The Go checker is `go build ./tools/tlacheck` (a front end to
 `internal/tlacheck`, below), or the command in `TLA_GO_CHECKER`, which
 takes the same arguments (to try another checker through an adapter). The
