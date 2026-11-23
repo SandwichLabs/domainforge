@@ -836,8 +836,9 @@ part's size, where today it was the product over the fields.
 unknowns inside). Each group of two rules or more has
 `Satisfiable_Group_<R>` (`~(part = … /\ (R1(self) /\ R2(self) …))`, its
 comment naming the group's rules). `R`, in a part's and a group witness's
-name, is the operator of the group's **smallest rule ID**, so the names do
-not change when rules are reordered or added to another group (a rule
+name, is the operator of the group's **smallest rule ID** (IDs compared by
+prefix, then by their trailing number as a number: `R-9` before `R-10`),
+so the names do not change when rules are reordered or added to another group (a rule
 joining the group with a smaller ID renames it). The module has no
 `Satisfiable_All`: its header says that every rule at once is satisfiable
 exactly when each part's rules are, and **`gen check` derives it**: a row
@@ -846,9 +847,11 @@ group's witness and each one-rule part's and `Part_None`'s rules'
 `Satisfiable_Rnnn`) that is reached when every one of them is (its trace
 their initial states joined, its states their sum), holds when one holds
 (that part's rules cannot all hold), and otherwise takes the first other
-verdict. It is counted in the totals as a witness, its text row says
-`(derived)`, and it adds no finding of its own (the checks it comes from
-have theirs). The checks are otherwise the generator's (`TypeOK` in the
+verdict. With a verdict it is counted in the totals as a witness; without
+one (a check it comes from erred or was not run) it is counted nowhere,
+neither in the totals' errors nor in `tla.unchecked`'s count, since its
+checks already are. Its text row says `(derived)`, and it adds no finding
+of its own (the checks it comes from have theirs). The checks are otherwise the generator's (`TypeOK` in the
 `.cfg`, the witnesses in the `.witness.cfg`); `gen trace` needs nothing
 new (a part's line names its object, a group's witness its object with the
 rules in its comment).
@@ -904,12 +907,28 @@ Its **free positions** are the integer and decimal places of its fields
 that have no `enum`, in one record of a part: a field once per path to
 it, a list's elements `Min2(ListMax, max_length)` times, multiplied along
 nested lists (`lines[i].tags[j]`). `k`, its number of free positions, is
-TLA+ (`1 + ListMax`), and for a class spanning parts the largest part's
-(`Max2(…)`). Its **constants** `C` are every numeral in its atoms' text
+TLA+, a sum of integer coefficients times products of list factors (`1 +
+ListMax`, `64`, `2 * Min2(ListMax, 1) * ListMax`), and for a class
+spanning parts the largest part's (`Max2(…)`). The count is computed per
+object, once (a value object reached along many paths is counted once and
+its count multiplied), so it is linear in the model even where the paths
+are exponential (an object with two fields of one type at every level of
+depth 24 has 2^24 places, one number). Its **constants** `C` are every numeral in its atoms' text
 (literals, `IF` branches, list and `in` elements, the integers a decimal
 literal becomes at the scale, the 1 of `exists_one`, a divisor), the `enum`
 values of its fields in their units, and the `min`/`max` of its free fields
-in their units, rounded inward as their sets are. The class's set is
+in their units, rounded inward as their sets are.
+
+**Narrowing's caps.** `Narrow` costs about `|Ints|² · |C|` once, and `k`
+is written out; past any of these a class stays wide (today's set, so
+still exact, only larger) and the generator says so with `gen.tla_wide`
+(info, located at the object, naming the class's fields and the cap): more
+than 32 constants in the class; an `Ints` that may hold more than 256
+values (the bounds' integers, each kept literal with its neighbours, and
+the numeric enum values in two units); or free positions past 4,096 for
+one product of list factors, or more than 16 distinct products. A class
+wide for arithmetic or a count says nothing: that is the rule, not a cap.
+The class's set is
 
 ```
 Narrow(S, a, n) == {x \in S : x \in a \/ (IF \E s \in a : s < x
@@ -1526,7 +1545,9 @@ rule into a false "unsatisfiable" that no golden would show.
 - **A case** is an object of 1 to 4 fields (integer with or without `min`
   and `max`, integer `enum`, decimal at scale 1, boolean, string with or
   without `enum`, lists of integers, of strings and of an `Item` value
-  object with an integer `v`, one `Item`, one optional integer) and 1 to 3
+  object with an integer `v` (with or without bounds), some with
+  `max_length: 1`, one `Item`, one optional integer), sometimes a `.cfg`
+  that substitutes a larger `IntMax`, and 1 to 3
   rules from a grammar of depth at most 3 (comparisons, arithmetic, `/` and
   `%` by a literal, unary minus, `in`, `size()`, `all`, `exists`,
   `exists_one`, `filter(…).size()`, `map(…).sum()`, numeric and boolean
@@ -1578,12 +1599,21 @@ rule into a false "unsatisfiable" that no golden would show.
   `Ints`, optional reads, `from != to`, two field-less rules, an empty `C`
   (`a < b && b < c`), chains in the top and bottom open gaps, a list of
   objects with a nested integer, a shared pair whose class takes `k` from
-  the larger part, two groups sharing one class, more than 16 literals, and
-  a `.cfg` that substitutes `IntMax`.
+  the larger part, `k` from the largest of three parts along lists (`p:
+  Item`, `xs: list Item` of `max_length: 1`, `ys: list Item`: `ys.exists(a,
+  ys.exists(b, a.v > 10 && a.v < b.v))` needs two values in one gap, its
+  record cap raised to 25,000), two groups sharing one class, more than 16
+  literals, and a `.cfg` that substitutes `IntMax`. A seed may raise its
+  record cap.
 - **The self-test**, `TestTLA_RulesDomainsFuzzerCatchesBrokenNarrowing`,
-  breaks narrowing four ways (`rulesOpts.mutate`: `k` always 1, the bounds
-  not constants, arithmetic narrowed, counts narrowed) and asserts some
-  seed fails under each.
+  breaks narrowing six ways (`rulesOpts.mutate`: `k` always 1, the bounds
+  not constants, arithmetic narrowed, counts narrowed, `k` from one part
+  instead of the largest, a list's elements counted once) and asserts some
+  seed fails under each. The caps and the per-object count have their own
+  tests (`TestTLA_NarrowingIsCapped`, `TestTLA_NarrowingIntsCap`,
+  `TestTLA_NestedPositionsStayLinear`: module size linear in the depth,
+  counted, not timed), as do the names (`TestTLA_PartNamesAreStable`: the
+  same under any order of the rules, `R-9` before `R-10`).
 - **Budget**, as counts, never time: the seeds and 40 random cases from a
   fixed seed (10 under the race detector, a `race` build tag), each
   check capped at 200,000 states, with a guard that the random cases

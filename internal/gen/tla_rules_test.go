@@ -1,8 +1,10 @@
 package gen
 
 import (
+	"fmt"
 	"os"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -141,7 +143,167 @@ contexts:
           - {id: R-002, expression: "m < 2"}
 `)
 	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
-	tla := string(rulesFiles(t, p, rulesOpts{})["C_T_rules.tla"])
+	out := generate(t, p, nil)
+	tla := string(fileNamed(t, out, "C_T_rules.tla"))
 	assert.Contains(t, tla, "Part_R001 == [n : Ints,", "n and e: 40 constants, wide")
 	assert.Contains(t, tla, "Narrow(Ints, {2}, 1)", "m: narrowed")
+	assert.Equal(t, []string{"the rules module of T does not narrow the integers of T.n, T.e (more than 32 constants): they range over Ints, as before narrowing, which is exact but larger"},
+		wideFindings(out))
+
+	// Ints itself past the cap (int_min..int_max 64 values, 70 literals'
+	// neighbours): nothing narrows, each class says why.
+	var rules []string
+	for i := range 70 {
+		rules = append(rules, fmt.Sprintf("          - {id: R-%03d, expression: \"m != %d\"}", i+1, 100+i*10))
+	}
+	p = projectFrom(t, `
+contexts:
+  - name: C
+    objects:
+      - name: T
+        kind: aggregate
+        fields:
+          - {name: m, type: integer, required: true}
+        rules:
+`+strings.Join(rules, "\n")+"\n")
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true), Settings: map[string]string{"int_min": "-30", "int_max": "30"}}}
+	out = generate(t, p, nil)
+	assert.NotContains(t, string(fileNamed(t, out, "C_T_rules.tla")), "Narrow(")
+	assert.Equal(t, []string{"the rules module of T does not narrow the integers of T.m (more than 32 constants): they range over Ints, as before narrowing, which is exact but larger"},
+		wideFindings(out), "the constants' cap is checked first")
+}
+
+func fileNamed(t *testing.T, out *Output, base string) []byte {
+	t.Helper()
+	for _, f := range out.Files {
+		if filepath.Base(f.Path) == base {
+			return f.Data
+		}
+	}
+	require.Failf(t, "no file", "%s", base)
+	return nil
+}
+
+func wideFindings(out *Output) []string {
+	var ws []string
+	for _, f := range out.Findings {
+		if f.Code == CodeTLAWide {
+			assert.Equal(nil, "info", string(f.Severity))
+			ws = append(ws, f.Message)
+		}
+	}
+	return ws
+}
+
+// Ints past its cap (four enums of 40 values join it, in two units each),
+// with few constants in the class: the Ints cap.
+func TestTLA_NarrowingIntsCap(t *testing.T) {
+	var fields, rules []string
+	for i := range 4 {
+		var enum []string
+		for k := range 40 {
+			enum = append(enum, fmt.Sprintf("'%d'", 1000*(i+1)+k))
+		}
+		fields = append(fields, fmt.Sprintf("          - {name: e%d, type: integer, required: true, enum: [%s]}", i, strings.Join(enum, ", ")))
+		rules = append(rules, fmt.Sprintf("          - {id: R-%03d, expression: \"e%d > 1\"}", i+1, i))
+	}
+	p := projectFrom(t, `
+contexts:
+  - name: C
+    objects:
+      - name: T
+        kind: aggregate
+        fields:
+          - {name: m, type: integer, required: true}
+`+strings.Join(fields, "\n")+`
+        rules:
+          - {id: R-009, expression: "m < 2"}
+`+strings.Join(rules, "\n")+"\n")
+	p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true), Settings: map[string]string{"decimal_scale": "1"}}}
+	out := generate(t, p, nil)
+	assert.NotContains(t, string(fileNamed(t, out, "C_T_rules.tla")), "Narrow(")
+	assert.Equal(t, []string{"the rules module of T does not narrow the integers of T.m (Ints may hold more than 256 values): they range over Ints, as before narrowing, which is exact but larger"},
+		wideFindings(out), "only m has free positions")
+}
+
+// Positions are counted per object, not per path: a value object nested
+// along two paths at every level is 2^depth places, a count computed in
+// linear time and written as a number, and past the cap the class stays
+// wide; the module stays linear in the depth.
+func TestTLA_NestedPositionsStayLinear(t *testing.T) {
+	doc := func(depth int) string {
+		var b strings.Builder
+		b.WriteString("contexts:\n  - name: C\n    objects:\n      - name: T\n        kind: aggregate\n        fields:\n")
+		b.WriteString("          - {name: p, type: A0, required: true}\n        rules:\n")
+		x, y := "p", "p"
+		for range depth {
+			x, y = x+".x", y+".y"
+		}
+		fmt.Fprintf(&b, "          - {id: R-001, expression: %q}\n", x+".v < "+y+".v")
+		for i := range depth {
+			fmt.Fprintf(&b, "      - name: A%d\n        kind: value_object\n        fields:\n", i)
+			fmt.Fprintf(&b, "          - {name: x, type: A%d, required: true}\n          - {name: y, type: A%d, required: true}\n", i+1, i+1)
+		}
+		fmt.Fprintf(&b, "      - name: A%d\n        kind: value_object\n        fields:\n          - {name: v, type: integer, required: true}\n", depth)
+		return b.String()
+	}
+	size := map[int]int{}
+	for _, depth := range []int{6, 12, 24, 48} {
+		p := projectFrom(t, doc(depth))
+		p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
+		out := generate(t, p, nil)
+		tla := string(fileNamed(t, out, "C_T_rules.tla"))
+		size[depth] = len(tla)
+		switch depth {
+		case 6:
+			assert.Contains(t, tla, "Narrow(Ints, {}, 64)", "2^6 places, one number")
+			assert.Empty(t, wideFindings(out))
+		case 12:
+			assert.Contains(t, tla, "Narrow(Ints, {}, 4096)")
+		default:
+			assert.NotContains(t, tla, "Narrow(")
+			require.Len(t, wideFindings(out), 1)
+			assert.Contains(t, wideFindings(out)[0], "free positions pass 4096")
+		}
+	}
+	assert.Less(t, size[48], 2*size[24]+4096, "linear in the depth")
+}
+
+// Names do not depend on the rules' order, and IDs order as numbers: a
+// part and its group witness are named by the smallest rule ID.
+func TestTLA_PartNamesAreStable(t *testing.T) {
+	doc := func(rules ...string) string {
+		return `
+contexts:
+  - name: C
+    objects:
+      - name: T
+        kind: aggregate
+        fields:
+          - {name: a, type: integer, required: true}
+          - {name: b, type: integer, required: true}
+        rules:
+` + strings.Join(rules, "\n") + "\n"
+	}
+	r9, r10, r11 := `          - {id: R-9, expression: "a > 1"}`, `          - {id: R-10, expression: "a < 3"}`, `          - {id: R-11, expression: "b > 0"}`
+	var want string
+	for _, order := range [][]string{{r9, r10, r11}, {r11, r10, r9}, {r10, r11, r9}} {
+		p := projectFrom(t, doc(order...))
+		p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
+		tla := string(rulesFiles(t, p, rulesOpts{})["C_T_rules.tla"])
+		assert.Contains(t, tla, "Part_R9 == [a : Ints_1]")
+		assert.Contains(t, tla, "Part_R11 == [b : Ints_2]")
+		assert.Contains(t, tla, "Satisfiable_Group_R9 == ")
+		var names []string
+		for _, l := range strings.Split(tla, "\n") {
+			if strings.HasPrefix(l, "Part_") || strings.HasPrefix(l, "Satisfiable_Group_") {
+				names = append(names, strings.Fields(l)[0])
+			}
+		}
+		slices.Sort(names)
+		if want == "" {
+			want = strings.Join(names, " ")
+		}
+		assert.Equal(t, want, strings.Join(names, " "))
+	}
 }

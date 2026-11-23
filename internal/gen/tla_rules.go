@@ -2,6 +2,7 @@ package gen
 
 import (
 	"cmp"
+	"fmt"
 	"maps"
 	"math/big"
 	"slices"
@@ -12,6 +13,7 @@ import (
 	"cel.dev/cel-go/common/operators"
 	"cel.dev/cel-go/common/types"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -127,6 +129,8 @@ var tlaNarrowPrelude = []string{
 const (
 	tlaNarrowMaxConstants = 32
 	tlaNarrowMaxInts      = 256
+	tlaNarrowMaxPositions = 1 << 12 // a class's free positions in one record, per product of list factors
+	tlaNarrowMaxTerms     = 16      // distinct products of list factors
 )
 
 // rulesPart is one part of a rules module's state space: a group of rules
@@ -168,7 +172,7 @@ func (m *tlaModule) rulesPlan(o *model.Object, atoms [][]tlaAtom, ids []string, 
 			if !p.none {
 				// Named by the group's smallest rule ID: stable when rules
 				// are reordered or added to other groups.
-				first := slices.MinFunc(p.ops, func(a, b int) int { return cmp.Compare(ids[a], ids[b]) })
+				first := slices.MinFunc(p.ops, func(a, b int) int { return cmpRuleIDs(ids[a], ids[b]) })
 				base = opNames[first]
 			}
 			p.name = m.names.take("Part_" + base)
@@ -177,6 +181,25 @@ func (m *tlaModule) rulesPlan(o *model.Object, atoms [][]tlaAtom, ids []string, 
 	}
 	m.classes(o, atoms, parts)
 	return parts
+}
+
+// cmpRuleIDs orders rule IDs by their prefix, then their trailing number
+// as a number (R-9 before R-10), then as written.
+func cmpRuleIDs(a, b string) int {
+	split := func(s string) (string, int64, bool) {
+		i := len(s)
+		for i > 0 && s[i-1] >= '0' && s[i-1] <= '9' {
+			i--
+		}
+		n, err := strconv.ParseInt(s[i:], 10, 64)
+		return s[:i], n, err == nil
+	}
+	pa, na, oka := split(a)
+	pb, nb, okb := split(b)
+	if c := cmp.Compare(pa, pb); c != 0 || !oka || !okb {
+		return cmp.Or(c, cmp.Compare(a, b))
+	}
+	return cmp.Or(cmp.Compare(na, nb), cmp.Compare(a, b))
 }
 
 // groupParts joins the rules that read a common top-level field (top[i],
@@ -226,6 +249,8 @@ type tlaClass struct {
 	wide bool
 	cons map[int64]bool
 	k    []string
+	// tooMany: its free positions in some part pass the cap
+	tooMany bool
 }
 
 // tlaClasses are a module's classes: the fields read, and a union-find
@@ -290,16 +315,30 @@ func (m *tlaModule) classes(o *model.Object, atoms [][]tlaAtom, parts []*rulesPa
 	for i, p := range cs.pairs {
 		m.fieldConstants(cs.of(i), model.FieldNamed(p.o, p.f), mut)
 	}
-	var order []int // classes in the order of their first free field in the records
+	pc := &positionCounter{m: m, cs: cs, mut: mut, memo: map[*model.Object]map[int]tlaPoly{}, busy: map[*model.Object]bool{}}
 	for _, p := range parts {
-		for r, terms := range m.positions(o, p, len(parts) == 1, cs, &order) {
-			cs.cls[r].k = append(cs.cls[r].k, strings.Join(terms, " + "))
+		for r, poly := range pc.part(o, p, len(parts) == 1) {
+			if text, ok := poly.text(); ok {
+				cs.cls[r].k = append(cs.cls[r].k, text)
+			} else {
+				cs.cls[r].tooMany = true
+			}
 		}
 	}
+	m.narrowClasses(o, cs, mut)
+}
+
+// narrowClasses defines each class's narrowed set, in the order its first
+// free field is met, unless it is wide (or a cap keeps it wide: said).
+func (m *tlaModule) narrowClasses(o *model.Object, cs *tlaClasses, mut rulesMutation) {
 	span := m.intsSpan()
-	for _, r := range order {
+	for _, r := range m.classOrder(o, cs) {
 		c := cs.cls[r]
-		if c.wide || len(c.cons) > tlaNarrowMaxConstants || span > tlaNarrowMaxInts {
+		if c.wide {
+			continue
+		}
+		if why := c.capped(span); why != "" {
+			m.wideFinding(o, cs, r, why)
 			continue
 		}
 		name := m.names.take("Ints_" + strconv.Itoa(len(m.narrowDef)+1))
@@ -312,12 +351,45 @@ func (m *tlaModule) classes(o *model.Object, atoms [][]tlaAtom, parts []*rulesPa
 	}
 }
 
+// capped says why a class narrowing would cost too much stays wide, or "".
+func (c *tlaClass) capped(span int64) string {
+	switch {
+	case len(c.cons) > tlaNarrowMaxConstants:
+		return fmt.Sprintf("more than %d constants", tlaNarrowMaxConstants)
+	case span > tlaNarrowMaxInts:
+		return fmt.Sprintf("Ints may hold more than %d values", tlaNarrowMaxInts)
+	case c.tooMany:
+		return fmt.Sprintf("its free positions pass %d (nested objects and lists)", tlaNarrowMaxPositions)
+	}
+	return ""
+}
+
+// wideFinding says that class r stays wide because of a cap (info).
+func (m *tlaModule) wideFinding(o *model.Object, cs *tlaClasses, r int, why string) {
+	var names []string
+	for i, p := range cs.pairs {
+		if cs.uf.find(i) == r {
+			names = append(names, p.o.Name+"."+p.f)
+		}
+	}
+	src := m.g.src.project
+	if c := m.g.r.ContextOf(o); c != nil {
+		src = m.g.src.object(c, o)
+	}
+	m.g.find(CodeTLAWide, contract.SeverityInfo, src, fmt.Sprintf(
+		"the rules module of %s does not narrow the integers of %s (%s): they range over Ints, as before narrowing, which is exact but larger",
+		o.Name, strings.Join(names, ", "), why))
+}
+
 // kText is the class's k as TLA+: the largest part's.
 func (c *tlaClass) kText(mut rulesMutation) string {
 	if mut == mutateKOne {
 		return "1"
 	}
 	k := slices.Compact(slices.Sorted(slices.Values(c.k)))
+	if mut == mutateOnePart {
+		return k[0]
+	}
 	kt := k[0]
 	for _, x := range k[1:] {
 		kt = "Max2(" + kt + ", " + x + ")"
@@ -355,51 +427,165 @@ func (m *tlaModule) fieldConstants(c *tlaClass, f *model.Field, mut rulesMutatio
 	}
 }
 
-// positions are each class's free positions in part p's record (all of
-// o's kept fields when whole): each free field once per place, a list's
-// elements Min2(ListMax, max_length) times, multiplied along nested lists.
-// order collects the classes in the order their first free field is met.
-func (m *tlaModule) positions(o *model.Object, p *rulesPart, whole bool, cs *tlaClasses, order *[]int) map[int][]string {
-	count := map[int][]string{}
-	seen := map[*model.Object]bool{}
-	var visit func(ob *model.Object, f *model.Field, factors []string)
-	visit = func(ob *model.Object, f *model.Field, factors []string) {
-		ft, err := model.ParseType(f.Type)
-		if err != nil {
-			return
+// tlaPoly is a count of free positions: a coefficient per product of
+// list factors (the product's factors sorted and joined, "" for 1).
+type tlaPoly map[string]int64
+
+func (a tlaPoly) add(b tlaPoly) {
+	for k, v := range b {
+		a[k] += v
+	}
+}
+
+// times is a times one more list factor.
+func (a tlaPoly) times(factor string) tlaPoly {
+	out := tlaPoly{}
+	for k, v := range a {
+		fs := []string{factor}
+		if k != "" {
+			fs = append(strings.Split(k, " * "), factor)
 		}
-		if ft.List {
-			factors = append(slices.Clone(factors), listFactor(f))
-		}
-		if i, ok := cs.idx[tlaPair{ob, f.Name}]; ok && m.free(f) {
-			r := cs.uf.find(i)
-			if !slices.Contains(*order, r) {
-				*order = append(*order, r)
-			}
-			term := "1"
-			if len(factors) > 0 {
-				term = strings.Join(factors, " * ")
-			}
-			count[r] = append(count[r], term)
-		}
-		t := m.nested(ob, ft)
-		if t == nil || seen[t] {
-			return
-		}
-		seen[t] = true
-		defer delete(seen, t)
-		for _, tf := range t.Fields {
-			if m.keep[t][tf.Name] {
-				visit(t, tf, factors)
-			}
+		slices.Sort(fs)
+		out[strings.Join(fs, " * ")] += v
+	}
+	return out
+}
+
+// big reports whether the count passes the cap: then it is not written.
+func (a tlaPoly) big() bool {
+	if len(a) > tlaNarrowMaxTerms {
+		return true
+	}
+	for _, v := range a {
+		if v > tlaNarrowMaxPositions {
+			return true
 		}
 	}
+	return false
+}
+
+// text is the count as TLA+ (2 + 3 * ListMax), false past the cap.
+func (a tlaPoly) text() (string, bool) {
+	if a.big() {
+		return "", false
+	}
+	var terms []string
+	for _, k := range slices.Sorted(maps.Keys(a)) {
+		switch {
+		case k == "":
+			terms = append(terms, strconv.FormatInt(a[k], 10))
+		case a[k] == 1:
+			terms = append(terms, k)
+		default:
+			terms = append(terms, strconv.FormatInt(a[k], 10)+" * "+k)
+		}
+	}
+	return strings.Join(terms, " + "), true
+}
+
+// positionCounter counts each class's free positions in a record, once
+// per object (memoised), so a value object nested along many paths costs
+// its fields once, not once per path.
+type positionCounter struct {
+	m    *tlaModule
+	cs   *tlaClasses
+	mut  rulesMutation
+	memo map[*model.Object]map[int]tlaPoly
+	busy map[*model.Object]bool
+}
+
+// part is each class's free positions in part p's record (all of o's
+// kept fields when whole).
+func (pc *positionCounter) part(o *model.Object, p *rulesPart, whole bool) map[int]tlaPoly {
+	out := map[int]tlaPoly{}
 	for _, f := range o.Fields {
-		if m.keep[o][f.Name] && (whole || p.fields[f.Name]) {
-			visit(o, f, nil)
+		if pc.m.keep[o][f.Name] && (whole || p.fields[f.Name]) {
+			pc.field(o, f, out)
 		}
 	}
-	return count
+	return out
+}
+
+// field adds f's free positions (its own, or its nested object's, times
+// its list factor) to out.
+func (pc *positionCounter) field(ob *model.Object, f *model.Field, out map[int]tlaPoly) {
+	ft, err := model.ParseType(f.Type)
+	if err != nil {
+		return
+	}
+	here := map[int]tlaPoly{}
+	if i, ok := pc.cs.idx[tlaPair{ob, f.Name}]; ok && pc.m.free(f) {
+		here[pc.cs.uf.find(i)] = tlaPoly{"": 1}
+	}
+	if t := pc.m.nested(ob, ft); t != nil {
+		for r, poly := range pc.object(t) {
+			if here[r] == nil {
+				here[r] = tlaPoly{}
+			}
+			here[r].add(poly)
+		}
+	}
+	for r, poly := range here {
+		if ft.List && pc.mut != mutateNoListFactor {
+			poly = poly.times(listFactor(f))
+		}
+		if out[r] == nil {
+			out[r] = tlaPoly{}
+		}
+		if !out[r].big() {
+			out[r].add(poly)
+		}
+	}
+}
+
+// object is each class's free positions in one value of t.
+func (pc *positionCounter) object(t *model.Object) map[int]tlaPoly {
+	if got, ok := pc.memo[t]; ok {
+		return got
+	}
+	out := map[int]tlaPoly{}
+	if pc.busy[t] {
+		return out // recursive: not modelled
+	}
+	pc.busy[t] = true
+	for _, tf := range t.Fields {
+		if pc.m.keep[t][tf.Name] {
+			pc.field(t, tf, out)
+		}
+	}
+	delete(pc.busy, t)
+	pc.memo[t] = out
+	return out
+}
+
+// classOrder is the classes in the order their first free field is met,
+// walking o's record depth first, each object once.
+func (m *tlaModule) classOrder(o *model.Object, cs *tlaClasses) []int {
+	var order []int
+	seen := map[*model.Object]bool{o: true}
+	var walk func(ob *model.Object)
+	walk = func(ob *model.Object) {
+		for _, f := range ob.Fields {
+			if !m.keep[ob][f.Name] {
+				continue
+			}
+			if i, ok := cs.idx[tlaPair{ob, f.Name}]; ok && m.free(f) {
+				if r := cs.uf.find(i); !slices.Contains(order, r) {
+					order = append(order, r)
+				}
+			}
+			ft, err := model.ParseType(f.Type)
+			if err != nil {
+				continue
+			}
+			if t := m.nested(ob, ft); t != nil && !seen[t] {
+				seen[t] = true
+				walk(t)
+			}
+		}
+	}
+	walk(o)
+	return order
 }
 
 // nested is the embedded object a field of ob holds, or nil.
@@ -677,7 +863,7 @@ func (rm *rulesModule) rules() {
 // group writes a group's witness, named by its smallest rule ID.
 func (rm *rulesModule) group(p *rulesPart, all []string) string {
 	m := rm.m
-	first := slices.MinFunc(p.ops, func(a, b int) int { return strings.Compare(rm.ops[a].r.ID, rm.ops[b].r.ID) })
+	first := slices.MinFunc(p.ops, func(a, b int) int { return cmpRuleIDs(rm.ops[a].r.ID, rm.ops[b].r.ID) })
 	wn := m.names.take("Satisfiable_Group_" + rm.ops[first].name)
 	var calls, us, rs []string
 	for _, i := range p.ops {

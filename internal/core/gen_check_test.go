@@ -631,9 +631,8 @@ func TestGenCheck_DerivedSatisfiableAll(t *testing.T) {
 	held := b
 	held.Verdict, held.States, held.Trace = "holds", 7, []GenCheckStep{}
 	r = derive(dv, []GenCheckRun{a, held})
-	assert.Equal(t, "holds", r.Verdict)
-	assert.Empty(t, r.Trace)
-	assert.Equal(t, int64(7), r.States)
+	assert.Equal(t, GenCheckRun{Name: "Satisfiable_All", Kind: "invariant", Config: "M.witness.cfg", Expect: "violated", Verdict: "holds",
+		Passed: true, States: 7, Message: "B holds", Trace: []GenCheckStep{}, Loop: -1, Derived: true, Of: []string{"A", "B"}}, r)
 
 	failed := b
 	failed.Verdict, failed.Problem, failed.Message = "error", "tla.too_large", "past the cap"
@@ -644,5 +643,23 @@ func TestGenCheck_DerivedSatisfiableAll(t *testing.T) {
 	assert.Empty(t, r.Trace)
 
 	r = derive(dv, []GenCheckRun{failed, held})
-	assert.Equal(t, "holds", r.Verdict, "a part that cannot hold decides it, whatever the others")
+	assert.Equal(t, GenCheckRun{Name: "Satisfiable_All", Kind: "invariant", Config: "M.witness.cfg", Expect: "violated", Verdict: "holds",
+		Passed: true, States: 7, Message: "B holds", Trace: []GenCheckStep{}, Loop: -1, Derived: true, Of: []string{"A", "B"}}, r,
+		"a part that cannot hold decides it, whatever the others: no stale problem")
+}
+
+// A derived row without a verdict is its checks' error: not counted again
+// in the totals' errors, nor in tla.unchecked's count.
+func TestGenCheck_DerivedErrorIsNotCountedTwice(t *testing.T) {
+	ck := &checker{}
+	failed := GenCheckRun{Name: "A", Verdict: "unchecked", Message: "the time budget"}
+	ck.tally(failed)
+	gm := GenCheckModule{Checks: []GenCheckRun{failed}}
+	ck.addDerived(&gm, []gen.TLADerived{{Name: "Satisfiable_All", Of: []string{"A"}}})
+	require.Len(t, gm.Checks, 2)
+	assert.Equal(t, "unchecked", gm.Checks[1].Verdict)
+	assert.Equal(t, GenCheckTotals{Checks: 1, Errors: 1}, ck.totals)
+	p, ok := uncheckedSummary([]GenCheckModule{gm}, 30)
+	require.True(t, ok)
+	assert.Contains(t, p.Message, "1 check")
 }

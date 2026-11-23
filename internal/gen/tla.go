@@ -33,6 +33,7 @@ const (
 	CodeTLAOutOfRange     = "gen.tla_out_of_range"    // error: a value past TLC's integers (±2^31-1): the module is not written
 	CodeTLAStateCollision = "gen.tla_state_collision" // error: a machine whose states share a status value, or whose status field is not text: its modules are not written
 	CodeTLALiterals       = "gen.tla_literals"        // numeric literals past the cap are not added to Ints
+	CodeTLAWide           = "gen.tla_wide"            // a rules module's class not narrowed for a cap (info)
 )
 
 // Bounds on the tla settings.

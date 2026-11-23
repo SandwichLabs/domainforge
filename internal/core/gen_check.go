@@ -478,11 +478,7 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 			inBounds = r.Verdict == "holds"
 		}
 	}
-	for _, dv := range info.Derived {
-		run := derive(dv, gm.Checks)
-		ck.tally(run)
-		gm.Checks = append(gm.Checks, run)
-	}
+	ck.addDerived(&gm, info.Derived)
 	gm.Trust = "trustworthy"
 	if info.Unknowns > 0 || info.Inexact > 0 || !inBounds {
 		gm.Trust = "optimistic"
@@ -498,6 +494,18 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 		}
 	}
 	return gm
+}
+
+// addDerived appends the derived rows, counted in the totals when they
+// have a verdict (one without is its checks' error, counted there).
+func (ck *checker) addDerived(gm *GenCheckModule, ds []gen.TLADerived) {
+	for _, dv := range ds {
+		run := derive(dv, gm.Checks)
+		if run.Passed {
+			ck.tally(run)
+		}
+		gm.Checks = append(gm.Checks, run)
+	}
 }
 
 // derive is a derived check's run: violated (reached) when every check it
@@ -520,7 +528,7 @@ func derive(dv gen.TLADerived, runs []GenCheckRun) GenCheckRun {
 		switch {
 		case r.Verdict == "holds":
 			run.Verdict, run.States, run.Trace = "holds", r.States, []GenCheckStep{}
-			run.Message = name + " holds"
+			run.Problem, run.Message = "", name+" holds"
 		case r.Verdict != "violated" && run.Verdict == "violated":
 			run.Verdict, run.Problem, run.Message = r.Verdict, r.Problem, name+": "+r.Message
 		}
@@ -784,7 +792,7 @@ func uncheckedSummary(mods []GenCheckModule, timeout int) (contract.Problem, boo
 	n, why := 0, ""
 	for _, m := range mods {
 		for _, c := range m.Checks {
-			if c.Verdict == "unchecked" {
+			if c.Verdict == "unchecked" && !c.Derived {
 				n++
 				if why == "" {
 					why = c.Message

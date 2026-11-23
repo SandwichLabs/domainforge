@@ -125,11 +125,13 @@ type rulesOpts struct {
 type rulesMutation int
 
 const (
-	mutateNone       rulesMutation = iota
-	mutateKOne                     // k is always 1
-	mutateNoBounds                 // the bounds are not constants
-	mutateArithmetic               // arithmetic does not make a class wide
-	mutateCounts                   // a count meeting a field does not make a class wide
+	mutateNone         rulesMutation = iota
+	mutateKOne                       // k is always 1
+	mutateNoBounds                   // the bounds are not constants
+	mutateArithmetic                 // arithmetic does not make a class wide
+	mutateCounts                     // a count meeting a field does not make a class wide
+	mutateOnePart                    // k is one part's, not the largest
+	mutateNoListFactor               // a list's elements count once
 )
 
 func generateWith(p *model.Project, cfgs []*Config, opts rulesOpts) (out *Output, err error) {

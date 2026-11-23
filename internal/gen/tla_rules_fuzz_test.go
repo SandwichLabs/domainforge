@@ -1005,6 +1005,10 @@ func fzSeeds() []fzCase {
 		base("list of objects with a nested integer", []fzField{{name: "items", kind: "items"}, i("a", "", "")}, "items.all(it, it.v > a) && size(items) == 2"),
 		{name: "shared pair, k from the larger part", fields: []fzField{{name: "p", kind: "item"}, {name: "q", kind: "item"}, {name: "items", kind: "items"}},
 			rules: []string{"p.v < 2", "q.v > 3", "items.exists(it, it.v == q.v) && size(items) == 2"}, intMin: -1, intMax: 1, listMax: 2, strs: 1},
+		{name: "k from the largest part, along lists", fields: []fzField{{name: "p", kind: "item"}, {name: "xs", kind: "items", maxLen: 1},
+			{name: "ys", kind: "items"}, {name: "c", kind: "int", lo: "9", hi: "15"}},
+			rules:  []string{"p.v > 10", "xs.all(x, x.v > 10) && size(xs) == 1", "size(ys) == 2 && ys.exists(a, ys.exists(b, a.v > 10 && a.v < b.v))", "c == 11 || c == 14"},
+			itemLo: "9", itemHi: "50", intMin: -2, intMax: 3, listMax: 2, strs: 1, maxRecords: 25_000},
 		base("two groups, one class", []fzField{{name: "p", kind: "item"}, {name: "q", kind: "item"}}, "p.v > 5", "q.v < 3"),
 		base("more than 16 literals", []fzField{i("a", "", ""), i("b", "", "")}, strings.Join(seventeen, " && "), "b < a"),
 		{name: "a .cfg bounds override", fields: []fzField{i("a", "", ""), i("b", "", "")}, rules: []string{"a < b && b < 2", "a > 4"},
@@ -1017,10 +1021,26 @@ func fzSeeds() []fzCase {
 // grammar of depth at most 3.
 func fzRandom(r *rand.Rand) fzCase {
 	c := fzCase{intMin: -1 - r.IntN(2), intMax: 1 + r.IntN(2), listMax: 1 + r.IntN(2), strs: 1 + r.IntN(2)}
-	kinds := []string{"int", "int", "int", "intenum", "dec", "bool", "str", "list", "opt", "items"}
+	kinds := []string{"int", "int", "int", "intenum", "dec", "bool", "str", "strenum", "list", "slist", "opt", "item", "items"}
+	if r.IntN(4) == 0 {
+		c.itemLo = strconv.Itoa(r.IntN(3) - 1)
+	}
+	if r.IntN(4) == 0 {
+		c.itemHi = strconv.Itoa(3 + r.IntN(20))
+	}
+	if r.IntN(6) == 0 {
+		alt := c.intMax + 1 + r.IntN(3) // a .cfg that substitutes IntMax
+		c.cfgIntMax = &alt
+	}
 	n := 1 + r.IntN(4)
 	for k := range n {
 		f := fzField{name: string(rune('a' + k)), kind: kinds[r.IntN(len(kinds))]}
+		if (f.kind == "list" || f.kind == "slist" || f.kind == "items") && r.IntN(3) == 0 {
+			f.maxLen = 1
+		}
+		if f.kind == "strenum" {
+			f.enum = []string{"s1", "x", "y"}[:1+r.IntN(3)]
+		}
 		if (f.kind == "int" || f.kind == "list") && r.IntN(3) == 0 {
 			f.lo = strconv.Itoa(r.IntN(5) - 2)
 		}
@@ -1107,6 +1127,29 @@ func (g fzGrammar) cmp() string {
 	return []string{"<", "<=", ">", ">=", "==", "!="}[g.r.IntN(6)]
 }
 
+// stringAtom compares a string or a string list's size, or is "".
+func (g fzGrammar) stringAtom() string {
+	if s := g.pick("str", "strenum"); s != "" {
+		return []string{s + " == 's1'", s + ".startsWith('a')", s + " != " + cmpOr(g.pick("str", "strenum"), "'x'")}[g.r.IntN(3)]
+	}
+	if l := g.pick("slist"); l != "" {
+		return "size(" + l + " + " + cmpOr(g.pick("slist"), "['x']") + ") " + g.cmp() + " " + g.integer(1)
+	}
+	return ""
+}
+
+// itemAtom reads an Item's v, in a list or not, or is "".
+func (g fzGrammar) itemAtom() string {
+	if it := g.pick("items"); it != "" {
+		return []string{it + ".all(x, x.v " + g.cmp() + " " + g.integer(1) + ")",
+			it + ".exists(x, " + it + ".exists(y, x.v < y.v))"}[g.r.IntN(2)]
+	}
+	if it := g.pick("item"); it != "" {
+		return it + ".v " + g.cmp() + " " + g.integer(1)
+	}
+	return ""
+}
+
 func (g fzGrammar) boolean(depth int) string {
 	if depth > 0 && g.r.IntN(3) == 0 {
 		switch g.r.IntN(4) {
@@ -1141,16 +1184,16 @@ func (g fzGrammar) boolean(depth int) string {
 				return []string{"has(self." + o + ")", o + " > " + g.lit()}[g.r.IntN(2)]
 			}
 		case 7:
-			if s := g.pick("str"); s != "" {
-				return []string{s + " == 's1'", s + ".startsWith('a')", s + " != " + cmpOr(g.pick("str"), "'x'")}[g.r.IntN(3)]
+			if a := g.stringAtom(); a != "" {
+				return a
 			}
 		case 8:
 			if d := g.pick("dec"); d != "" {
 				return []string{d + " > " + []string{"0.5", "1.5", "0.0", "0.25"}[g.r.IntN(4)], "double(" + cmpOr(g.pick("int"), "1") + ") == " + d}[g.r.IntN(2)]
 			}
 		case 9:
-			if it := g.pick("items"); it != "" {
-				return it + ".all(x, x.v " + g.cmp() + " " + g.integer(1) + ")"
+			if a := g.itemAtom(); a != "" {
+				return a
 			}
 		case 10:
 			if l := g.pick("list"); l != "" {
@@ -1203,7 +1246,7 @@ func TestTLA_RulesDomainsSound(t *testing.T) {
 // Each way to break narrowing is caught by some seed: the oracles can
 // see what they are for.
 func TestTLA_RulesDomainsFuzzerCatchesBrokenNarrowing(t *testing.T) {
-	for _, mut := range []rulesMutation{mutateKOne, mutateNoBounds, mutateArithmetic, mutateCounts} {
+	for _, mut := range []rulesMutation{mutateKOne, mutateNoBounds, mutateArithmetic, mutateCounts, mutateOnePart, mutateNoListFactor} {
 		caught := ""
 		for _, c := range fzSeeds() {
 			if res := fzCheck(t, c, rulesOpts{mutate: mut}); len(res.failures) > 0 {
