@@ -700,9 +700,14 @@ checks `TypeOK`; its witnesses are `Satisfiable_R001` (`~R001(self)`:
 violated when some object within the bounds satisfies the rule) and, with
 two rules or more, `Satisfiable_All` (every rule at once). A witness that
 holds is a finding: the rule (or the rules together, with the field
-constraints) cannot be satisfied within the bounds.
+constraints) cannot be satisfied within the bounds. That is the shape of a
+module whose rules all share fields (one *group*); rules that share no
+field are checked over separate parts of the state space, and fields
+compared only with each other and with constants range over fewer values
+(*Rules modules: groups, parts and narrowed integers*, below), with the
+same verdict for every rule and for the rules together.
 
-**Domains.** `Ints` is `IntMin..IntMax` and `Lits`: every numeric
+**Domains.** `Ints` (in a rules module, the set it narrows from, below) is `IntMin..IntMax` and `Lits`: every numeric
 literal of the module's expressions, with a minus folded in (`-5`), with
 its neighbours (±1), and every `enum` value of its `integer`, `number` and
 `decimal` fields in every unit it can meet (as an integer and at the
@@ -760,6 +765,270 @@ and report every invariant as holding, and the
 generator says so first (`gen.tla_empty_domain`, warning: a field whose
 constraints leave no value within the bounds, a machine with no initial
 state).
+
+**Rules modules: groups, parts and narrowed integers** (issue #59, item 1).
+A rules module's state space was the product of every field any rule
+reads, over the one `Ints` (a field compared only with `7` also ranged over
+another rule's `1499..1501`): an object with a few rules over many fields
+passed the checker's caps (`tla.too_large`). A rules module therefore
+factors and narrows, under one requirement: **every verdict is the one the
+product over `Ints` gives** (each `Satisfiable_Rnnn`, and every rule at
+once), unknowns included. Machine and flow modules are unchanged (below).
+
+- **What a rule reads** is what its translated text reads: the `o.f`,
+  `o.f.g` and comprehension ranges in its operator's body. A field the
+  translation reached only inside a part that became an unknown is not
+  read (today such a field can stay in the record: checkout's
+  `Money.amount`, read only by R-001, which is all `u_1`); it is in no
+  record, no group and no class. Literals already work this way (*A
+  literal of a part that became an unknown does not count*). Its set's
+  `ASSUME` stays, with `gen.tla_empty_domain`, so a module refused today
+  for an empty set is refused still. This is rules modules only: a machine
+  or flow module's records keep every field the translation reached, as
+  today.
+- **Atoms.** A rule's text is a propositional skeleton (`/\`, `\/`, `~`,
+  `TRUE`, `FALSE`, the unknowns, and boolean `IF`s, whose conditions are
+  skeletons too) over **atoms**: its maximal subformulas of any other
+  kind (a comparison, an `\in`, `InSeq`, a boolean field read, a whole
+  comprehension, `Cardinality(…) = 1`). An atom is the smallest piece
+  whose truth depends on fields jointly.
+- **Groups** are the connected components of the rules under "reads a
+  common top-level field" (a field of the object itself: `o.lines` and
+  `o.total` are two, though both hold `Money`). Every rule that reads no
+  field (all unknown, or constant) is in one more part, `Part_None`, which
+  has one state and no group witness: its rules share nothing, so each
+  rule's own witness is all there is to know.
+- **Classes** are the connected components of the module's (object,
+  field) pairs under "read in one atom": every field an atom reads, of any
+  type and at any depth, joins one class (`o.a <= o.b`, `o.a + o.b > 7`,
+  `o.a \in {o.b, 3}`, `\A v \in Range(o.xs) : v < o.n`, `Len(o.xs) > o.n`,
+  `(IF o.f THEN o.a ELSE 5) > o.b`). Pairs, not paths, because a nested
+  object's domain is one set wherever it occurs (`D_Ordering_Money` serves
+  `total` and every `lines[i].price`): two paths to one pair share its set,
+  so they share its class, which may then span parts. That only coarsens
+  it, which the argument below allows.
+
+**The state space is one part per group.** A module with one part keeps
+the shape above (`Object`, one `self`, and `Satisfiable_All` with two rules
+or more). With two or more, `Object` gives way to one record set per part,
+`Part_<R>`, each the record of that part's top-level fields with the sets
+they have today (`Part_None == Opaque` for the rules that read nothing),
+and the module has `VARIABLES part, self`:
+
+```
+\* @df object TLC.Mix: rules R-030, R-031
+Part_R030 == [kind : {"caf??~2", "x"}, tag : Strings]
+\* @df object TLC.Mix: rules R-032
+Part_R032 == [level : {7, 9}, n : Ints_1]
+VARIABLES part, self
+TypeOK ==
+  \/ (part = "Part_R030" /\ self \in Part_R030)
+  \/ (part = "Part_R032" /\ self \in Part_R032)
+Init == TypeOK
+Next == UNCHANGED vars
+```
+
+`part` tags each state with its part, by the part's name (`self` has a
+different record shape in each part; every use of `self` is behind `part =
+…`, so no two shapes are compared). States: the sum over the parts of each
+part's size, where today it was the product over the fields.
+`Satisfiable_Rnnn` is `~(part = "<its part>" /\ Rnnn(self))` (`\E` over its
+unknowns inside). Each group of two rules or more has
+`Satisfiable_Group_<R>` (`~(part = … /\ (R1(self) /\ R2(self) …))`, its
+comment naming the group's rules). `R`, in a part's and a group witness's
+name, is the operator of the group's **smallest rule ID**, so the names do
+not change when rules are reordered or added to another group (a rule
+joining the group with a smaller ID renames it). The module has no
+`Satisfiable_All`: its header says that every rule at once is satisfiable
+exactly when each part's rules are, and **`gen check` derives it**: a row
+`Satisfiable_All` (`derived: true`, `of`: the checks it comes from, each
+group's witness and each one-rule part's and `Part_None`'s rules'
+`Satisfiable_Rnnn`) that is reached when every one of them is (its trace
+their initial states joined, its states their sum), holds when one holds
+(that part's rules cannot all hold), and otherwise takes the first other
+verdict. It is counted in the totals as a witness, its text row says
+`(derived)`, and it adds no finding of its own (the checks it comes from
+have theirs). The checks are otherwise the generator's (`TypeOK` in the
+`.cfg`, the witnesses in the `.witness.cfg`); `gen trace` needs nothing
+new (a part's line names its object, a group's witness its object with the
+rules in its comment).
+
+*Why the verdicts are today's.* Today's `Object` is `∏_{f ∈ F} S_f`, each
+`S_f` non-empty (its `ASSUME`). Rule `Ri` reads `F_i` (above) and its
+unknowns are its own operator parameters, unique in the module (named
+through its one set), so `Ri(o, u_i)` depends on `o` only through `o|F_i`
+and on no other rule's unknowns. The parts partition the rules and their
+`F_G = ∪_{i∈G} F_i` are disjoint; every field of `F` is in one. Then `∃ o ∈
+∏S, u : ∧_i Ri(o, u_i)` ⟺ `∧_G ∃ o_G ∈ ∏_{F_G} S_f, u_G : ∧_{i∈G} Ri(o_G,
+u_i)`: the existentials range over disjoint variables, so they distribute
+over the conjunction (in `Part_None`, over its rules one by one). Today's
+`Satisfiable_All` holds exactly when some group's conjunction is
+unsatisfiable, which is the derived row's rule. Likewise `∃ o ∈ ∏_F S, u_i :
+Ri` ⟺ `∃ o ∈ ∏_{F_G} S, u_i : Ri` ⟺ `∃ o ∈ ∏_{F_i} S, u_i : Ri` (the other
+sets are not empty), so evaluating `Ri` on its part is its projection.
+Trust is per module as before: a module with unknowns is optimistic in
+every part.
+
+*Why not a part per rule.* A rule's projection `∏_{F_i}` can be much
+smaller than its group's part (a chain `R1(a, b)`, `R2(b, c)`, `R3(c, d)`
+is one group over `a..d`), but the group's witness needs the group's part
+anyway, every check runs over the module's one state space (a witness that
+holds explores all of it), and a part per rule would add `Σ_i |∏_{F_i}|`
+states without making any check cheaper. A group whose part is past the
+checker's set cap is refused by the checker (`tla.too_large`): every check
+of the module is a `tla.check_fail` row in `gen check`, never absent. A
+fallback (a part per rule for such a group) waits for the pilot's
+measurements (below).
+
+**Narrowed integers.** Each class is **narrowed** or **wide**, decided by
+a whitelist over its atoms' text. A class is narrowed when every operator
+its atoms apply to a value is one of: the comparisons (`=`, `/=`, `<`,
+`<=`, `>`, `>=`), `\in {…}`, `InSeq`, whole-list and whole-record equality,
+record selection, list literals, `\o`, a comprehension's range (`\A`,
+`\E`, `SelectSeq`, `Cardinality(…) = 1`, a map whose body is itself on the
+list), a numeric `IF`, and a count (`Len` of `size()`) that is an operand
+of a comparison whose other operand is a literal or another count. Any
+other operator makes it **wide**: `+`, `-`, `*`, unary minus on anything
+but a literal, `TDiv`, `TMod`, `SumSeq`, and scaling (`* Scale`, which an
+integer compared or combined with a decimal, and `double(i)`, are written
+with; `TDiv(d, Scale)` for `int(d)`). So does a count anywhere else: a
+count that flows to where a field's value flows, through an `IF` branch,
+`in`, a list literal, `\o` or an equality with a field (`(b ? size(xs + ys)
+: 2) == a`, `size(xs + ys) in [a, 3]`, `[size(xs)] == ys`, `Len(o.xs) >
+o.n`), since a count of a concatenation or a list literal can pass
+`ListMax` (`size(xs + ys)` reaches `2 * ListMax`) and no fixed set of
+constants covers it. A wide class's fields keep today's sets, over
+`Ints`. Two units in one atom are no scaling: `(a > 3) == (d > 1.5)`
+compares `a` with 3 and `d` with 15 and is narrowed, with both constants.
+Its **free positions** are the integer and decimal places of its fields
+that have no `enum`, in one record of a part: a field once per path to
+it, a list's elements `Min2(ListMax, max_length)` times, multiplied along
+nested lists (`lines[i].tags[j]`). `k`, its number of free positions, is
+TLA+ (`1 + ListMax`), and for a class spanning parts the largest part's
+(`Max2(…)`). Its **constants** `C` are every numeral in its atoms' text
+(literals, `IF` branches, list and `in` elements, the integers a decimal
+literal becomes at the scale, the 1 of `exists_one`, a divisor), the `enum`
+values of its fields in their units, and the `min`/`max` of its free fields
+in their units, rounded inward as their sets are. The class's set is
+
+```
+Narrow(S, a, n) == {x \in S : x \in a \/ (IF \E s \in a : s < x
+    THEN Cardinality({i \in S : i < x /\ ~(\E s \in a : i <= s /\ s < x)})
+    ELSE Cardinality({i \in S : x < i /\ ~(\E s \in a : x < s /\ s <= i)})) < n}
+Ints_1 == Narrow(Ints, {7, 9}, 1)
+```
+
+(its bound names are the prelude's own), that is, the values of `Ints`
+that are constants, and in each gap between consecutive constants the
+`k` lowest values of `Ints` there (in the gap below every constant, the
+`k` highest: those nearest it). Which `min(k, |gap|)` values of a gap are
+kept does not matter for exactness (the map below works onto any of them);
+these are chosen so the values sit next to the constants. A free field of
+the class ranges over `Ints_1` cut by its bounds and lists over
+`Seqs(Ints_1)`, as today over `Ints` (`WithinOf(Ints_1, 0, 3)`,
+`AtLeastOf`, `AtMostOf`, beside the prelude's). `Narrow`, those three and
+the header line are written only in a module that narrows a class: one
+that narrows none keeps today's prelude and header. `Narrow` is evaluated
+once (a constant definition, in TLC and the Go checker), and `k` is TLA+,
+so a `.cfg` that substitutes other bounds narrows from its own `Ints`
+(*Running TLC*). The classes are `Ints_1`, `Ints_2`… in the order of their
+first free field in the parts' records, through the module's names. A
+field compared only with `7`, at the default bounds, ranges over `{6, 7,
+8}`; with `min: 0`, over `{0, 1, 7, 8}`; `n` in the hostile `Mix`, compared
+only with an enum of 7 and 9, over `{3, 7, 9, 70}`.
+
+*Why narrowing keeps every outcome.* `Ints_K ⊆ Ints`, so no new value
+appears and an outcome reachable over `Ints_K` is reachable today. The
+converse: take any record `x` over today's sets. Atoms of different
+classes read disjoint fields, so the rule's truth is a function of each
+class's atoms' values, and it suffices to find, per narrowed class `K`,
+`x'` over the narrowed sets agreeing with `x` on every field outside `K`
+and on every atom of `K`. An atom of `K` depends on its integer values
+only through their order relations with each other and with `C` (that is
+what the whitelist gives: no operator but comparisons sees a value, and
+the numerals it compares with are in `C`; a count is a function of those
+relations and of the lists' lengths, and meets only literals and counts;
+a fixed field, an enum, is a constant of `C` or not an integer; a length
+is kept). So keep every fixed field and every free position whose value
+is a constant (it is in `Ints` and in `C`, so in `Ints_K`), and map the
+free positions in each gap `(c_i, c_{i+1})` of `C`, order-preservingly,
+onto the values `Ints_K` keeps there: at most `k` distinct values lie
+there, and `x` itself shows that `Ints` has at least that many there, so
+`Ints_K` keeps at least as many. Every relation between positions, and
+between a position and a constant, is kept. Each position stays within its
+own field's bounds, because the bounds are constants, so no gap crosses
+one, and in a gap the sets of all the class's free fields are `Ints` ∩ the
+gap or empty. So `x'` satisfies exactly the atoms `x` does.
+
+Why each part of that is needed (each a seed of the fuzzer, below):
+**multiplicity** `k`: `o.a < o.b /\ o.b < 7` needs two values below 7, and
+`50 < a < b < c < 60` beside an unrelated 55 is satisfiable today and needs
+three in one gap; **the bounds as constants**: with `a.min: 55`, `b.max:
+56`, `a > 50 /\ b < 60 /\ a < b` beside `d == 55` is satisfiable today (55,
+56), but gaps cut only at 50 and 60 keep 51 and 54 there, both below `a`'s
+`min`; **subset of `Ints`**: constants ±`k` instead would make `a > 7 /\ b
+> a` satisfiable at `IntMax 3` (8, 9), which today is not (no verdict may
+change); **arithmetic wide**: `a * 3 == b /\ a > 10` beside `c == 33` is
+satisfiable today only through `c`'s literal, and `a * a == 2500` beside
+`c == 50` likewise, and no closure of a class's own values under its
+arithmetic is finite and exact, so an arithmetic class keeps today's set,
+verbatim, and its verdicts are today's trivially. Results of arithmetic
+are therefore never added to a pool. **counts wide**: `size(xs + ys) == a
+&& size(xs) == 2 && size(ys) == 2` beside `c == 5` (lists of strings) is
+satisfiable today (`a` = 4, from `c`'s literal ±1), and constants
+`0..ListMax` would keep only 3 above them. Fields only under unknowns:
+not read (above), so in no class.
+
+What does not change: `Ints` and `Lits` (the module-wide literals, the
+16-literal cap and `gen.tla_literals`, which stays accurate: a narrowed set
+is a subset of `Ints`, so it lacks the dropped literals too), `Strings`
+(not narrowed), the pools of enum values (a field read only under an
+unknown still pools its enum's values), enums as domains, the `ASSUME`s
+(a narrowed set is empty only where today's is), `gen.tla_out_of_range`,
+the translation's text (the differential module is unchanged), and every
+machine and flow module. **Machine and flow modules keep the module-wide
+pool**: the argument is about one existential over a static product, and
+there fields change (effects, `Havoc_…`, `InBounds`, a payload bound per
+step, `with:` values), `NoDeadEnd` and `NoTrap` quantify over every value,
+and a step reads values earlier steps computed; narrowing them needs a
+simulation argument along traces, another slice.
+
+The effect on the generated fixtures (`scripts/tla-expect.txt`, TLC and
+the Go checker agreeing; no verdict changed, counts are distinct states):
+
+| Module | Parts | Narrowed | Change |
+|---|---|---|---|
+| checkout `Ordering_Order_rules` | `Part_None` {R-001}, {R-002} | none | `Money.amount` leaves the record (only R-001's unknown reads it); `TypeOK` 1884 → 15; `Satisfiable_All` is `gen check`'s, derived (28 checks, 17 reached, as before) |
+| hostile `TLC_Bag_rules` | one | none (`xs`, `k` meet `SumSeq`, `TDiv`; `d` through `int()`) | none: byte for byte |
+| hostile `TLC_IF_rules` | one | `x_DOMAIN`: `Narrow(Ints, {0, 3}, 1)` | `x_DOMAIN` over {0, 1, 3}: `TypeOK` 32 → 24 |
+| hostile `TLC_Mix_rules` | {R-030, R-031}, {R-032} | `n`: {3, 7, 9, 70} | `TypeOK` 200 → 18; `Satisfiable_Group_R030` (violated) |
+| hostile `TLC_Vals_rules` | six | none (`level`, `d`, `d2` meet `Scale`) | `TypeOK` 82944 → 108; `Satisfiable_Group_R040` (holds: R-041 never does), `Satisfiable_Group_R045` (violated) |
+| condo `Condo_CondominiumProject_rules` (the pilot, new) | {R-001, R-002, R-003}, {R-004}, {R-005} | `unitCount`, `reportChargeCents`, `daysBeforeFirstOffering` | 13,045,760 records (past the checker's set cap) → `TypeOK` 10,262, trustworthy |
+| spec `Modelling_Field_rules`, `Tooling_ProjectRename_rules`; effects; differential; every machine and flow module | | | none |
+
+**The pilot** (issue #59; reduced copies in `internal/gen/testdata/tla/`,
+`condo.yaml` and `condo-relocation.yaml`, statute text cut to citations).
+`CondominiumProject` as the pilot first wrote it, five rules over one
+record, now checks in 10,262 states (`TestTLA_CondoPilot`, and
+`tla:check`). `RelocationClaim`, three rules over one record, stays past
+the cap: R-008 multiplies incomes (`householdIncomeDollars * 100 <=
+pmsaMedianIncomeDollars * 120`) and R-010 subtracts rent from the fee, so
+the money fields' classes are wide, and its one group (`isQualifiedTenant`
+and `grossFeeDollars` join the rules) still ranges over 8.2 × 10^10
+records (from 1.5 × 10^12 as one product): every check of it is a
+`tla.check_fail` in `gen check`. That is the measurement the over-cap
+fallback waits for; the pilot's split into child entities remains the way
+to check it today.
+
+*Future work.* **Strings per class**: equality is the only thing a string
+meets, so the same argument narrows `Strings` per class (its literals, its
+enum values and fresh symbolic strings), with one requirement the integers
+do not have: a class needs `Min2(k, string_values)` fresh strings, `k` its
+free string positions, so that as many pairwise-distinct non-constant
+values exist as today's `string_values` give (Vals' 36-string pool is most
+of its 108 states): the next slice. **The literal cap per class**: with
+narrowing, the 16-literal cap could become per class, a larger `Ints` and so
+new witnesses, all real, but a verdict change: deferred.
 
 **CEL to TLA+.** A guard or rule is type-checked by CEL itself, in the
 environment `validate` uses, and its checked AST translated node by node by
@@ -868,7 +1137,9 @@ check a project; TLC still works on the same files (*Running TLC*).
   `bounded` and header `notes`, then per check: `name`, `kind`, `config`,
   `expect` (`holds` or `violated`), `verdict` (`holds`, `violated`, `error`
   or `unchecked`), `passed`, `trust`, its element, `states`, `depth`,
-  `generated`, the checker's `problem` and `message` for an error, and the
+  `generated`, the checker's `problem` and `message` for an error, `derived`
+  and `of` for a row no `.cfg` names (a rules module's `Satisfiable_All`
+  over several parts, *Rules modules*), and the
   `trace`: steps naming the action (empty for the initial state) and its
   line in the module, with the variables the step changed (every one in
   the initial state), each with its `index` in the whole trace; a
@@ -962,7 +1233,7 @@ had got when it stopped, which depends on TLC's successor order: it is
 recorded in the file and compared for TLC, never for the Go checker (the
 script masks it, and `both` reports how many differ). `TLA_SCOPE` picks
 the modules: `all` (the default), `G` (the generated ones: checkout,
-hostile, effects, differential, spec) or `H` (`docs/specs` alone). CI
+hostile, condo, effects, differential, spec) or `H` (`docs/specs` alone). CI
 runs `both` on G and H. The Go checker runs every run on every core
 (`TLA_GO_WORKERS`, default `auto`): its results do not depend on it, a
 violated invariant's count included, while TLC's violated runs stay on one
@@ -1225,6 +1496,8 @@ enable tla` and `gen set tla decimal_scale 2` is the reference output,
 - a hostile fixture (`internal/gen/testdata/tla/hostile.yaml`: names TLA+
   reserves, values its strings cannot hold, every way a flow ends, each
   translated construct);
+- the pilot's wide aggregate (`internal/gen/testdata/tla/condo.yaml`, issue
+  #59: a rules module in parts with narrowed integers);
 - the effects fixture (`internal/gen/testdata/tla/effects.yaml`: an effect
   that may leave the bounds, one that is not TLA+, a `with:` start and a
   later guard reading what earlier effects wrote, two machines with
@@ -1244,6 +1517,80 @@ enable tla` and `gen set tla decimal_scale 2` is the reference output,
   unknowns, `ASSUME \E u : R(v, u) = <CEL's result>` (an unknown may only
   over-approximate); each effect that translates exactly, as `ASSUME
   E(v, ev, st) = <CEL's value>`.
+
+**The rules-domain fuzzer** (`internal/gen/tla_rules_fuzz_test.go`; Go
+only, no Java) checks *Rules modules: groups, parts and narrowed integers*
+on random models, since a domain that loses a value turns a satisfiable
+rule into a false "unsatisfiable" that no golden would show.
+
+- **A case** is an object of 1 to 4 fields (integer with or without `min`
+  and `max`, integer `enum`, decimal at scale 1, boolean, string with or
+  without `enum`, lists of integers, of strings and of an `Item` value
+  object with an integer `v`, one `Item`, one optional integer) and 1 to 3
+  rules from a grammar of depth at most 3 (comparisons, arithmetic, `/` and
+  `%` by a literal, unary minus, `in`, `size()`, `all`, `exists`,
+  `exists_one`, `filter(…).size()`, `map(…).sum()`, numeric and boolean
+  `?:`, `int()`, `double()`, `has(self.f)`, a string function, which is an
+  unknown, `!`, `&&`, `||`), literals from -4..12 and 50, 55, 100, at small
+  bounds (`int_min` -1 or -2, `int_max` 1 or 2, `list_max` 1 or 2,
+  `string_values` 1 or 2). A case comes from a PCG seed, and under
+  `-fuzz` from the fuzzer's two numbers.
+- **The original domain** is today's: each field's set over the plain
+  module's own `Ints` (`IntMin..IntMax` and its `Lits` line) cut by its
+  bounds (rounded inward from their text), or its `enum`; strings over its
+  `Default_Strings`; lists up to `list_max` (or `max_length`); decimals
+  built from their text; an optional field also absent. A field whose set
+  is empty is left out of the records. A case past the record cap (2,000
+  in `go test`, 20,000 under `-fuzz`) or whose rules do not type-check is
+  skipped and another drawn.
+- **Oracle 1, CEL by brute force**: each rule, each group and all the rules
+  at once, evaluated by `internal/expr` (an error is false) on every
+  record, against `internal/tlacheck` on the module: satisfiable by CEL
+  implies the witness is reached, always (unknowns only add); in a module
+  with no unknowns, also the converse, and the witness's record (from the
+  trace, the fields its part lacks given any value) satisfies the rule by
+  CEL.
+- **Oracle 2, before and after**: the plain module (`rulesOpts.plain`, a
+  test-only switch on the generator, never package state, pinned byte for
+  byte to the modules the generator wrote before this change by
+  `TestTLA_PlainRulesModulesArePinned`, `testdata/tla/plain`) against the
+  new one: every `Satisfiable_Rnnn` equal (errors too), each group's
+  witness equal to the same conjunction written over the plain module's
+  operators, and the plain `Satisfiable_All` equal to the derived one; and
+  the new `TypeOK`'s state count **exactly** the sum of its parts' sizes,
+  computed in the test from each field's set (the domain, or `Narrow`'s
+  definition applied to it in Go, `goNarrow`, with the module's `C` and
+  `k`).
+- **Determinism**: every case generated twice, byte for byte.
+- **Seeds**, run before the random cases (each must run): the argument's
+  cases (`days <= 7` beside 1500 and 2500, `a < b && b < 7`, three in one
+  gap, the `min: 55`/`max: 56` gap, `a > 7 && b > a` at `int_max 3`, `a * 3
+  == b` beside 33, `a * a == 2500` beside 50, `a + b > 7`), the count-flow
+  trio (`(b ? size(xs + ys) : 2) == a`, `size(xs + ys) in [a, 3]`,
+  `[size(xs)] == ys`) with `size(xs + ys) == a` and counts meeting counts,
+  the documented forms (`n * 2 == 100`, `n / 2 == 50`, `-n == 100`, `n + 5
+  == 100`, `a / -2`, `a % 3`), the hostile rules' constructs (`exists`,
+  `exists_one`, sums of maps and of a negation, `in` and concatenation,
+  numeric `?:` with `/` and `%`, `int(d)` and a literal finer than the
+  scale, a string function beside `k == 1`, a string against an enum, an
+  integer against an integer enum, a decimal enum and `double(level) ==
+  d`), two units in one atom, `min: 0.15` at scale 1, a bound not in
+  `Ints`, optional reads, `from != to`, two field-less rules, an empty `C`
+  (`a < b && b < c`), chains in the top and bottom open gaps, a list of
+  objects with a nested integer, a shared pair whose class takes `k` from
+  the larger part, two groups sharing one class, more than 16 literals, and
+  a `.cfg` that substitutes `IntMax`.
+- **The self-test**, `TestTLA_RulesDomainsFuzzerCatchesBrokenNarrowing`,
+  breaks narrowing four ways (`rulesOpts.mutate`: `k` always 1, the bounds
+  not constants, arithmetic narrowed, counts narrowed) and asserts some
+  seed fails under each.
+- **Budget**, as counts, never time: the seeds and 40 random cases from a
+  fixed seed (10 under the race detector, a `race` build tag), each
+  check capped at 200,000 states, with a guard that the random cases
+  narrowed, split into parts, had witnesses checked by CEL and had
+  unknowns. `FuzzTLA_RulesDomains` is the open-ended run: `go test
+  ./internal/gen -run '^$' -fuzz FuzzTLA_RulesDomains -fuzztime 10m`; a
+  failure it finds stays in `testdata/fuzz` as a regression case.
 
 Each `INVARIANT` and `PROPERTY` of each `.cfg` runs alone (so none hides
 another; a run stops at its first violation, and one that reports none
@@ -1272,7 +1619,9 @@ its failure path delivers `Payments.PaymentDeclined` to `instances:
 within the bounds. The
 rules module keeps one unknown: R-001 computes with decimals
 (`l.price.amount * double(l.quantity)`, summed), which CEL's binary doubles
-may round (`gen.tla_rounding`). TLC's shortest `failed` trace is the
+may round (`gen.tla_rounding`). R-001 is then all unknown and reads no
+field, so it is in `Part_None` beside R-002's part (`lines`, `total`):
+no `Satisfiable_All` in the module, `gen check`'s derived one instead. TLC's shortest `failed` trace is the
 order with no lines, failing at `PlaceOrder`.
 
 ## Trace

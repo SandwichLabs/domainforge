@@ -1,0 +1,34 @@
+# A reduced copy of a pilot model of Chicago's condominium ordinances
+# (issue #59): CondominiumProject as it was before the pilot split it into
+# child entities, its five rules over one wide record (statute text cut to
+# citations). Before rules-module groups and narrowing its rules module
+# ranged over 13,045,760 records and passed the checker's set cap;
+# scripts/tla-check.sh generates it and checks it with TLC, and
+# TestTLA_CondoPilot checks it in Go.
+contexts:
+  - name: Condo
+    objects:
+      - name: CondominiumProject
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string, required: true, enum: [planning, summary_filed, offering, declaration_recorded, control_transferred]}
+          - {name: isConversion, type: boolean, required: true}
+          - {name: postJan2012, type: boolean, required: true}
+          - {name: unitCount, type: integer, required: true, min: 1, max: 500}
+          - {name: propertyReportPrepared, type: boolean, required: true}
+          - {name: reportChargeCents, type: integer, required: true, min: 0, max: 1000}
+          - {name: disclosureSummaryFiled, type: boolean, required: true}
+          - {name: daysBeforeFirstOffering, type: integer, required: true, min: 0, max: 365}
+          - {name: renovatingForConversion, type: boolean, required: true}
+          - {name: parkingExcavationRequired, type: boolean, required: true}
+          - {name: allParkingEvseReady, type: boolean, required: true}
+          - {name: requiresNonFeeRecFacility, type: boolean, required: true}
+          - {name: waterCertObtained, type: boolean, required: true}
+          - {name: refuseCertObtained, type: boolean, required: true}
+        rules:
+          - {id: R-001, expression: "(!postJan2012 && unitCount <= 6) || (propertyReportPrepared && reportChargeCents <= 200)", message: "MCC 13-72-050(A),(B)"}
+          - {id: R-002, expression: "!postJan2012 || (disclosureSummaryFiled && daysBeforeFirstOffering >= 90)", message: "MCC 13-72-025(B)"}
+          - {id: R-003, expression: "!(isConversion && renovatingForConversion && unitCount >= 5 && !parkingExcavationRequired) || allParkingEvseReady", message: "MCC 13-72-055"}
+          - {id: R-004, expression: "!requiresNonFeeRecFacility", message: "MCC 13-72-070"}
+          - {id: R-005, expression: "status != 'control_transferred' || (waterCertObtained && refuseCertObtained)", message: "MCC 11-12-531, 7-28-235"}

@@ -208,6 +208,18 @@ type tlaModule struct {
 	// presence are the optional fields of each object whose record has
 	// a presence flag (tla_effects.go, presField).
 	presence map[*model.Object]map[string]bool
+	// readHook, while a rules module translates, sees every field read
+	// (tla_rules.go's atoms).
+	readHook func(o *model.Object, name string)
+	// A rules module's groups and narrowing (tla_rules.go): the fields its
+	// records keep (nil: every field used), each narrowed field's set, the
+	// narrowed sets' definitions, each kept field's set as written, and
+	// lines written after the domains.
+	keep      map[*model.Object]map[string]bool
+	intsOf    map[tlaPair]string
+	narrowDef []string
+	fieldText map[*model.Object]map[string]string
+	postDoms  func() []tlaLine
 }
 
 // held is how many unknowns the module's text holds: what its trust
@@ -417,6 +429,9 @@ func (m *tlaModule) objectOf(ty *types.Type) *model.Object {
 
 // recField is the record field of o's field name (and records it read).
 func (m *tlaModule) recField(o *model.Object, name string) string {
+	if m.readHook != nil {
+		m.readHook(o, name)
+	}
 	if !slices.Contains(m.used[o], name) {
 		m.used[o] = append(m.used[o], name)
 	}
@@ -641,9 +656,41 @@ func (m *tlaModule) enumSet(f *model.Field, conv func(string) (string, bool)) st
 // the bound's decimal text, exactly: no float arithmetic), with a finding
 // when no value is left.
 func (m *tlaModule) rangeDom(o *model.Object, f *model.Field, scale int) string {
-	if f.Min == nil && f.Max == nil {
-		return "Ints"
+	base := "Ints"
+	if n := m.intsOf[tlaPair{o, f.Name}]; n != "" {
+		base = n // narrowed (tla_rules.go)
 	}
+	if f.Min == nil && f.Max == nil {
+		return base
+	}
+	lo, hi := m.fieldBounds(f, scale)
+	if !m.within(lo, hi) {
+		m.empty(o, f, fmt.Sprintf("its min and max leave none of the integers %d..%d and the expressions' literals", m.b.intMin, m.b.intMax))
+	}
+	d := base
+	of := func(op string) string {
+		if base == "Ints" {
+			return op + "("
+		}
+		return op + "Of(" + base + ", "
+	}
+	switch {
+	case lo != nil && hi != nil:
+		d = of("Within") + intLit(lo.Int64()) + ", " + intLit(hi.Int64()) + ")"
+	case lo != nil:
+		d = of("AtLeast") + intLit(lo.Int64()) + ")"
+	case hi != nil:
+		d = of("AtMost") + intLit(hi.Int64()) + ")"
+	}
+	if d != base {
+		m.asserts = append(m.asserts, "ASSUME "+d+" /= {}")
+	}
+	return d
+}
+
+// fieldBounds are f's min and max in units of 10^-scale, from the bound's
+// decimal text, rounded inward (nil: none, or not a TLC integer).
+func (m *tlaModule) fieldBounds(f *model.Field, scale int) (lo, hi *big.Int) {
 	unit := new(big.Rat).SetInt(new(big.Int).Exp(big.NewInt(10), big.NewInt(int64(scale)), nil))
 	bound := func(v *float64, up bool) *big.Int {
 		r, ok := decimalRat(*v)
@@ -660,29 +707,13 @@ func (m *tlaModule) rangeDom(o *model.Object, f *model.Field, scale int) string 
 		}
 		return q
 	}
-	var lo, hi *big.Int
 	if f.Min != nil {
 		lo = bound(f.Min, true)
 	}
 	if f.Max != nil {
 		hi = bound(f.Max, false)
 	}
-	if !m.within(lo, hi) {
-		m.empty(o, f, fmt.Sprintf("its min and max leave none of the integers %d..%d and the expressions' literals", m.b.intMin, m.b.intMax))
-	}
-	d := "Ints"
-	switch {
-	case lo != nil && hi != nil:
-		d = "Within(" + intLit(lo.Int64()) + ", " + intLit(hi.Int64()) + ")"
-	case lo != nil:
-		d = "AtLeast(" + intLit(lo.Int64()) + ")"
-	case hi != nil:
-		d = "AtMost(" + intLit(hi.Int64()) + ")"
-	}
-	if d != "Ints" {
-		m.asserts = append(m.asserts, "ASSUME "+d+" /= {}")
-	}
-	return d
+	return lo, hi
 }
 
 // empty records that a field's set is empty within the bounds.
@@ -693,6 +724,30 @@ func (m *tlaModule) empty(o *model.Object, f *model.Field, why string) {
 	}
 	m.g.find(CodeTLAEmptyDomain, contract.SeverityWarning, src,
 		fmt.Sprintf("field %s.%s can take no value in the tla target's bounds: %s; TLC stops at the module's ASSUME rather than check nothing (widen them: gen set tla int_min, int_max or list_max)", o.Name, f.Name, why))
+}
+
+// kept reports whether a rules module's records keep o's field (every
+// field, outside one), and records its set as written.
+func (m *tlaModule) kept(o *model.Object, name, set string) bool {
+	if m.keep != nil && !m.keep[o][name] {
+		return false
+	}
+	if m.fieldText != nil {
+		if m.fieldText[o] == nil {
+			m.fieldText[o] = map[string]string{}
+		}
+		m.fieldText[o][name] = set
+	}
+	return true
+}
+
+// typedSet is the set TypeOK checks a field against: by type for a field
+// an exact effect computes, else its domain d.
+func (m *tlaModule) typedSet(o *model.Object, f *model.Field, d string) string {
+	if m.typed[o][f.Name] {
+		return m.typeSet(o, f)
+	}
+	return d
 }
 
 // domains writes the record domains the module uses, each after those it
@@ -720,12 +775,11 @@ func (m *tlaModule) domains() []tlaLine {
 			if t := m.target(o, f); t != nil && !m.g.recursive[t] {
 				def(t)
 			}
-			parts = append(parts, m.recField(o, f.Name)+" : "+d)
-			if m.typed[o][f.Name] {
-				typed = append(typed, m.recField(o, f.Name)+" : "+m.typeSet(o, f))
-			} else {
-				typed = append(typed, m.recField(o, f.Name)+" : "+d)
+			if !m.kept(o, f.Name, d) {
+				continue // read only under an unknown: in no record, its ASSUME kept
 			}
+			parts = append(parts, m.recField(o, f.Name)+" : "+d)
+			typed = append(typed, m.recField(o, f.Name)+" : "+m.typedSet(o, f, d))
 			if n, ok := m.fieldSets[o][f.Name]; ok {
 				sets = append(sets, tlaLine{nil, n + " == " + d})
 			}
@@ -825,9 +879,22 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	} {
 		e.line(src, "", l)
 	}
+	if len(m.narrowDef) > 0 {
+		for _, l := range tlaNarrowPrelude {
+			e.line(src, "", l)
+		}
+		for _, l := range m.narrowDef {
+			e.line(src, "", l)
+		}
+	}
 	if len(doms) > 0 {
 		e.line(src, "", "")
 		for _, l := range doms {
+			e.line(l.src, "", l.text)
+		}
+	}
+	if m.postDoms != nil {
+		for _, l := range m.postDoms() {
 			e.line(l.src, "", l.text)
 		}
 	}
@@ -862,6 +929,7 @@ func (tm tlaMod) info(name, base string, src *Source, witnesses bool) *TLAModule
 	info.Checks = tlaChecks(tm.checks, base+".cfg", false)
 	if witnesses && len(tm.wit) > 0 {
 		info.Checks = append(info.Checks, tlaChecks(tm.wit, base+".witness.cfg", true)...)
+		info.Derived = tm.derived
 	}
 	return &info
 }
@@ -1040,6 +1108,7 @@ type tlaMod struct {
 	skip        string   // why the module is not written (said as a finding)
 	skipCode    string   // its code (default gen.tla_state_collision)
 	trust       TLAModule
+	derived     []TLADerived // checks gen check derives from others (a rules module's Satisfiable_All)
 }
 
 // skipFinding is the code and severity of a refused module's finding:
@@ -1533,16 +1602,8 @@ func (m *tlaModule) disjunction(name string, src *Source, items []string) {
 func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, name string) tlaMod {
 	m := g.newTLAModule(b)
 	osrc := g.src.object(c, o)
-	self := m.names.take("self")
-	param := m.names.take("o")
-	env := tlaEnv{self: o, selfVar: param, selfText: param}
-	type ruleOp struct {
-		r        *model.Rule
-		name     string
-		unknowns []string
-		text     string
-	}
-	var ops []ruleOp
+	rm := &rulesModule{g: g, m: m, b: b, c: c, o: o, osrc: osrc, self: m.names.take("self"), param: m.names.take("o")}
+	env := tlaEnv{self: o, selfVar: rm.param, selfText: rm.param, atoms: !g.rules.plain}
 	for _, r := range o.Rules {
 		if strings.TrimSpace(r.Expression) == "" {
 			continue
@@ -1550,51 +1611,14 @@ func (g *generator) tlaRules(b tlaBounds, c *model.Context, o *model.Object, nam
 		rsrc := g.src.rule(c, o, r)
 		res := m.translate(model.RuleVars(g.r, c, o), r.Expression, env)
 		g.report(rsrc, "rule "+r.ID, res, b.scale)
-		ops = append(ops, ruleOp{r: r, name: m.names.take(strings.ReplaceAll(r.ID, "-", "")), unknowns: res.unknowns, text: res.text})
+		rm.ops = append(rm.ops, ruleOp{r: r, name: m.names.take(strings.ReplaceAll(r.ID, "-", "")), unknowns: res.unknowns, text: res.text, atoms: res.atoms})
 	}
-	d := m.dom(o)
-	m.line(osrc, "")
-	m.line(osrc, "\\* @df "+tlaComment(osrc.Label))
-	m.line(osrc, "Object == "+d)
-	m.line(osrc, "")
-	m.line(osrc, "VARIABLE "+self)
-	m.line(osrc, "vars == <<"+self+">>")
-	m.line(osrc, "TypeOK == "+self+" \\in Object")
-	m.line(osrc, "Init == "+self+" \\in Object")
-	m.line(osrc, "Next == UNCHANGED "+self)
-	m.line(osrc, "Spec == Init /\\ [][Next]_vars")
-	var wit []tlaLine
-	var all, allUnknowns []string
-	for _, op := range ops {
-		rsrc := g.src.rule(c, o, op.r)
-		m.line(rsrc, "")
-		about := "\\* @df " + tlaComment(rsrc.Label)
-		if strings.TrimSpace(op.r.Message) != "" {
-			about += ": " + tlaComment(op.r.Message)
-		}
-		m.line(rsrc, about)
-		params := append([]string{param}, op.unknowns...)
-		m.line(rsrc, op.name+"("+strings.Join(params, ", ")+") ==")
-		m.line(rsrc, "  "+op.text)
-		call := op.name + "(" + strings.Join(append([]string{self}, op.unknowns...), ", ") + ")"
-		all = append(all, call)
-		allUnknowns = append(allUnknowns, op.unknowns...)
-		if b.witnesses {
-			wn := m.names.take("Satisfiable_" + op.name)
-			m.witness(rsrc, "\\* @df "+tlaComment(rsrc.Label)+": violated when some value satisfies it")
-			m.line(rsrc, wn+" == ~"+quant(unknownBinds(op.unknowns), call))
-			wit = append(wit, tlaLine{rsrc, "INVARIANT " + wn})
-		}
-	}
-	if b.witnesses && len(ops) > 1 {
-		m.line(osrc, "")
-		m.witness(osrc, "\\* @df "+tlaComment(osrc.Label)+": violated when some value satisfies every rule")
-		m.line(osrc, "Satisfiable_All == ~"+quant(unknownBinds(allUnknowns), "("+strings.Join(all, " /\\ ")+")"))
-		wit = append(wit, tlaLine{osrc, "INVARIANT Satisfiable_All"})
-	}
+	rm.plan()
+	rm.head()
+	rm.rules()
 	mod := m.render(name, osrc)
 	if why := m.rangeProblem(osrc); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
 	}
-	return tlaMod{mod: mod, checks: []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit: wit, notes: m.notes(), trust: m.trust()}
+	return tlaMod{mod: mod, checks: []tlaLine{{osrc, "INVARIANT TypeOK"}}, wit: rm.wit, notes: m.notes(), trust: m.trust(), derived: rm.derived}
 }

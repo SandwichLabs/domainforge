@@ -311,3 +311,11 @@ requirements:
     acceptance:
       - A flow can say that a run holds a shared instance (a lock), so another run's step on it is refused and only the holder's interruption releases it.
       - spec/'s RenameProject with two runs sharing the old directory has NeverStuck holding, and scripts/tla-expect.txt says so.
+  - id: REQ-045
+    title: Rules modules a wide aggregate can check
+    status: done
+    body: 'Issue #59 item 1, found by a pilot of Chicago''s condominium ordinances: a rules module ranged over the product of every field its rules read, over one module-wide pool of literals, so an aggregate with a few rules over many fields passed the checker''s set cap (13,045,760 records for CondominiumProject). A rules module now checks rules that share no field in separate parts of its state space (part, self; the sum of the parts'' sizes, not their product), each group of rules over common fields with its own witness, gen check deriving Satisfiable_All from them; and integers compared only with each other and with constants range over Narrow(Ints, C, k), the constants and the k lowest values of Ints in each gap between them, so every verdict is the one today''s product over Ints gives (docs/generation.md). A field read only under an unknown leaves the records. The rules-domain fuzzer checks it against CEL by brute force and against the module before. The pilot''s CondominiumProject checks in 10,262 states; RelocationClaim, whose money fields meet in arithmetic, stays past the cap (an over-cap fallback is future work, as are strings per class).'
+    acceptance:
+      - Rules that share no field are checked in separate parts, and every rule's, group's and all the rules' verdicts are those of the product over Ints.
+      - Integers compared only with each other and with constants are narrowed without changing a verdict, checked by the fuzzer against CEL and the module before.
+      - The pilot's CondominiumProject rules module checks, trustworthy, in tla:check.

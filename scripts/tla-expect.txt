@@ -50,9 +50,8 @@ checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Paid states=433
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Placed states=217 depth=2
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Refunded states=542 depth=4
 checkout/Ordering_Order_lifecycle.witness.cfg violated Reachable_Shipped states=541 depth=4
-checkout/Ordering_Order_rules.cfg holds TypeOK states=1884
-checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_All states=- depth=1  # optimistic: R-001 computes with decimals (price.amount * double(quantity), summed) where CEL's doubles may round: gen.tla_rounding, an unknown
-checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001 states=- depth=1  # optimistic, as above
+checkout/Ordering_Order_rules.cfg holds TypeOK states=15  # two parts (issue #59): R-001 is all unknown and reads no field (Money.amount leaves the record), R-002's lines and total: 1 + 14; 1884 as one product
+checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R001 states=- depth=1  # optimistic: R-001 computes with decimals (price.amount * double(quantity), summed) where CEL's doubles may round: gen.tla_rounding, an unknown; Satisfiable_All is gen check's, derived from R001 and R002
 checkout/Ordering_Order_rules.witness.cfg violated Satisfiable_R002 states=- depth=1  # R-002 itself translates (no unknown of its own); the module stays marked optimistic for R-001
 checkout/Ordering_PlaceOrder.cfg holds NeverStuck states=41616  # CapturePayment's one payment is taken by the payment and the order together, or its failure path declines the payment and cancels the order (REQ-039 G3)
 checkout/Ordering_PlaceOrder.cfg holds TypeOK states=41616
@@ -222,6 +221,13 @@ effects/Fx_Wide_lifecycle.witness.cfg violated Reachable_W13 states=24 depth=2
 
 # The hostile fixture (internal/gen/testdata/tla/hostile.yaml): made to
 # break each property somewhere.
+condo/Condo_CondominiumProject_rules.cfg holds TypeOK states=10262  # the pilot's wide aggregate (issue #59): 13,045,760 records as one product (past the 10M set cap); three parts, unitCount, reportChargeCents and daysBeforeFirstOffering narrowed: 10240 + 2 + 20; trustworthy
+condo/Condo_CondominiumProject_rules.witness.cfg violated Satisfiable_Group_R001 states=- depth=1  # R-001, R-002 and R-003 at once (postJan2012, unitCount)
+condo/Condo_CondominiumProject_rules.witness.cfg violated Satisfiable_R001 states=- depth=1
+condo/Condo_CondominiumProject_rules.witness.cfg violated Satisfiable_R002 states=- depth=1
+condo/Condo_CondominiumProject_rules.witness.cfg violated Satisfiable_R003 states=- depth=1
+condo/Condo_CondominiumProject_rules.witness.cfg violated Satisfiable_R004 states=- depth=1
+condo/Condo_CondominiumProject_rules.witness.cfg violated Satisfiable_R005 states=- depth=1
 hostile/TLC_Bag_rules.cfg holds TypeOK states=864
 hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_All states=- depth=1
 hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R020 states=- depth=1
@@ -244,7 +250,7 @@ hostile/TLC_IF_Next.witness.cfg violated Reachable_CASE states=33 depth=2
 hostile/TLC_IF_Next.witness.cfg violated Reachable_Init states=- depth=1
 hostile/TLC_IF_Next.witness.cfg violated Reachable_WF_x states=37 depth=3
 hostile/TLC_IF_Next.witness.cfg violated Reachable_done_2 states=38 depth=3  # the state done: Reachable_done is a generated name
-hostile/TLC_IF_rules.cfg holds TypeOK states=32
+hostile/TLC_IF_rules.cfg holds TypeOK states=24  # DOMAIN narrowed (compared only with 0 and 3): {0, 1, 3}; 32 over Ints
 hostile/TLC_IF_rules.witness.cfg violated Satisfiable_All states=- depth=1
 hostile/TLC_IF_rules.witness.cfg violated Satisfiable_R010 states=- depth=1
 hostile/TLC_IF_rules.witness.cfg violated Satisfiable_R011 states=- depth=1
@@ -334,8 +340,8 @@ hostile/TLC_Mix_lifecycle.cfg holds NoTrap states=2
 hostile/TLC_Mix_lifecycle.cfg holds TypeOK states=2
 hostile/TLC_Mix_lifecycle.witness.cfg violated Reachable_A states=- depth=1
 hostile/TLC_Mix_lifecycle.witness.cfg violated Reachable_B states=2 depth=2  # event.tag can equal the status: Strings holds the state values
-hostile/TLC_Mix_rules.cfg holds TypeOK states=200
-hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_All states=- depth=1
+hostile/TLC_Mix_rules.cfg holds TypeOK states=18  # two parts (R-030 and R-031 on kind and tag; R-032 on n and level), n narrowed to {3, 7, 9, 70}: 10 + 8; 200 as one product
+hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_Group_R030 states=- depth=1  # R-030 and R-031 at once (today's Satisfiable_All, with R-032)
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R030 states=- depth=1  # a plain string can equal an enum value: Strings holds the enum's values
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R031 states=- depth=1  # the escaped cafe and the literal 'caf??~1' are two values (one pool)
 hostile/TLC_Mix_rules.witness.cfg violated Satisfiable_R032 states=- depth=1  # Ints holds the integer enum's values
@@ -354,10 +360,11 @@ hostile/TLC_Twins.witness.cfg violated Reachable_failed states=4 depth=2
 hostile/TLC_Twins.witness.cfg violated Reachable_interrupted states=5 depth=2  # either interruption, at either step
 hostile/TLC_Twins.witness.cfg violated StepDelivers_interrupted states=2 depth=2  # the step named like the end label takes a numbered label
 # TLC.Shared (two machines on one field) and TLC.Huge (a literal past TLC's integers) are refused: gen.tla_state_collision, gen.tla_out_of_range.
-hostile/TLC_Vals_rules.cfg holds TypeOK states=82944
-hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_All states=82944  # R-041 and R-043 never hold
-hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_R041 states=82944  # no enum value of price is below 0.5 (no unknowns: trustworthy)
-hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_R043 states=82944  # flag is true by its enum
+hostile/TLC_Vals_rules.cfg holds TypeOK states=108  # six parts: 2 + 1 + 1 + 36 + 32 + 36; 82944 as one product
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_Group_R040 states=108  # R-040 and R-041 at once: R-041 never holds (today's Satisfiable_All held for it and R-043)
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_R041 states=108  # no enum value of price is below 0.5 (optimistic: R-042's unknown)
+hostile/TLC_Vals_rules.witness.cfg holds Satisfiable_R043 states=108  # flag is true by its enum
+hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_Group_R045 states=- depth=1  # double(level) == d and == d2 at once: level 7, d and d2 70
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R040 states=- depth=1  # a decimal enum is the domain: price is 1.5
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R042 states=- depth=1  # optimistic: 0.25 is off the scale grid, so the read is an unknown
 hostile/TLC_Vals_rules.witness.cfg violated Satisfiable_R044 states=- depth=1  # the symbolic strings are fresh (s1~2), never the enum value s1

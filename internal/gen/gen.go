@@ -44,6 +44,18 @@ type TLAModule struct {
 	// Checks are the INVARIANTs and PROPERTYs its .cfg and .witness.cfg
 	// name, in their order.
 	Checks []TLACheck
+	// Derived are checks no .cfg names, whose verdict gen check derives
+	// from others (a rules module's Satisfiable_All over several parts).
+	Derived []TLADerived
+}
+
+// TLADerived is a witness reached exactly when every check it is Of is
+// reached: a rules module's Satisfiable_All, every rule at once, over
+// parts with disjoint fields (docs/generation.md).
+type TLADerived struct {
+	Name   string
+	Of     []string
+	Source *Source
 }
 
 // TLACheck is one check a tla module's .cfg names.
@@ -97,6 +109,30 @@ type Output struct {
 // a model with errors still generates, with findings for what it skipped.
 // An error is a bug: two values or two files generated under one name.
 func Generate(p *model.Project, cfgs []*Config) (out *Output, err error) {
+	return generateWith(p, cfgs, rulesOpts{})
+}
+
+// rulesOpts are the tla rules modules' test switches (never package
+// state): plain writes them as before groups and narrowing (the pin of
+// TestTLA_PlainRulesModulesArePinned, and the fuzzer's before), and
+// mutate breaks narrowing one way, for the fuzzer's self-test.
+type rulesOpts struct {
+	plain  bool
+	mutate rulesMutation
+}
+
+// rulesMutation is one way to break narrowing (tests only).
+type rulesMutation int
+
+const (
+	mutateNone       rulesMutation = iota
+	mutateKOne                     // k is always 1
+	mutateNoBounds                 // the bounds are not constants
+	mutateArithmetic               // arithmetic does not make a class wide
+	mutateCounts                   // a count meeting a field does not make a class wide
+)
+
+func generateWith(p *model.Project, cfgs []*Config, opts rulesOpts) (out *Output, err error) {
 	defer func() {
 		if r := recover(); r != nil {
 			k, ok := r.(duplicateKey)
@@ -108,6 +144,7 @@ func Generate(p *model.Project, cfgs []*Config) (out *Output, err error) {
 		}
 	}()
 	g := newGenerator(p)
+	g.rules = opts
 	out = &Output{Configs: cfgs}
 	for _, cfg := range cfgs {
 		out.Files = append(out.Files, cfg.Target.generate(g, cfg)...)
@@ -142,7 +179,8 @@ type generator struct {
 	recursive map[*model.Object]bool
 	// reads are the fields each object's guards read (guardsRead).
 	reads  map[*model.Object]map[string]bool
-	tlaCap int // a module's byte cap (tests); 0 is tlaMaxModule
+	tlaCap int       // a module's byte cap (tests); 0 is tlaMaxModule
+	rules  rulesOpts // the rules modules' test switches
 	// tlaRefused are the tla modules not written, by name.
 	tlaRefused []TLARefusal
 }
