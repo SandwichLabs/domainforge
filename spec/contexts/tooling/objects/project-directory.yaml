@@ -124,6 +124,10 @@ machines:
         to: None
         event: NameReused
         description: 'Names are reused: a removed directory is no directory.'
+      - from: Complete
+        to: Complete
+        event: LocksTaken
+        description: 'A rename takes the directory''s lock: only a complete directory can be renamed (a tab whose old directory another tab has marked or removed is refused).'
 meta: # written by DomainForge; do not edit
   uri: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory#01M816ZS0039HQVPPDA6A4ZHDT
   fields:
@@ -159,6 +163,7 @@ meta: # written by DomainForge; do not edit
         Incomplete:DirectoryRemoved:Removed: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Incomplete:DirectoryRemoved:Removed#01M816ZS00BJRGPG0G4MW4WK5P
         Claimed:InitWritten:Complete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Claimed:InitWritten:Complete#01M81K4EFB1BNS281WJGJY43PW
         Removed:NameReused:None: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Removed:NameReused:None#01M81K4ERK4R5FMQBJ4H7ZVZKT
+        Complete:LocksTaken:Complete: df://dev.sandwichlabs.domainforge/tooling/ProjectDirectory/machine:lifecycle/Complete:LocksTaken:Complete#01M84DTPDC9C5SJ78AWSAKQXFZ
   refs:
     DirectoryClaimed: df://dev.sandwichlabs.domainforge/tooling/DirectoryClaimed#01M816ZS00YMQNGWMMENKGWV77
     MarkerWritten: df://dev.sandwichlabs.domainforge/tooling/MarkerWritten#01M816ZS00WZF96SH3GXB2FYKB
@@ -170,5 +175,6 @@ meta: # written by DomainForge; do not edit
     DirectoryRemoved: df://dev.sandwichlabs.domainforge/tooling/DirectoryRemoved#01M816ZS00P4DSRYWT77F2G88E
     InitWritten: df://dev.sandwichlabs.domainforge/tooling/InitWritten#01M81K3R0CYKB3PCH3JCFKQS5C
     NameReused: df://dev.sandwichlabs.domainforge/tooling/NameReused#01M81K4EDHT52QDGGVBVY5D81A
+    LocksTaken: df://dev.sandwichlabs.domainforge/tooling/LocksTaken#01M816ZS00PDMGQCC3V6W44S4G
     REQ-034: df://dev.sandwichlabs.domainforge/requirements/REQ-034
     REQ-038: df://dev.sandwichlabs.domainforge/requirements/REQ-038

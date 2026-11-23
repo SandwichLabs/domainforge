@@ -506,9 +506,9 @@ func FlowFailureEdit() Op[FlowFailureEditIn, EditOut] {
 				if el, err = resolve(p, in.Step, KindStep); err != nil {
 					return err
 				}
-				i := failureIndex(el.step.Failures, in.Failure)
-				if i < 0 {
-					return notFound(fmt.Sprintf("failure %s of %s", quote(in.Failure), el.label()), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+				i, err := findFailure(el, in.Failure)
+				if err != nil {
+					return err
 				}
 				fl := el.step.Failures[i]
 				taken := func(when string) error {
@@ -554,9 +554,9 @@ func FlowFailureRm() Op[FlowFailureRmIn, EditOut] {
 				if el, err = resolve(p, in.Step, KindStep); err != nil {
 					return err
 				}
-				i := failureIndex(el.step.Failures, in.Failure)
-				if i < 0 {
-					return notFound(fmt.Sprintf("failure %s of %s", quote(in.Failure), el.label()), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+				i, err := findFailure(el, in.Failure)
+				if err != nil {
+					return err
 				}
 				label = fmt.Sprintf("failure %d (%s) of %s", i+1, el.step.Failures[i].When, el.label())
 				el.step.Failures = slices.Delete(el.step.Failures, i, i+1)
@@ -578,21 +578,57 @@ func FlowFailureRm() Op[FlowFailureRmIn, EditOut] {
 // strips it) is never read as an index, and a failure that is named is
 // the one removed. -1 when none.
 func failureIndex(fs []*model.Failure, ref string) int {
-	if i := slices.IndexFunc(fs, func(f *model.Failure) bool { return f.When == ref }); i >= 0 {
-		return i
+	if m := failureMatches(fs, ref); len(m) > 0 {
+		return m[0]
+	}
+	return -1
+}
+
+// failureMatches are the failures ref names, by the first rule that
+// matches any: its when exactly, else trimmed, else (a plain ASCII
+// number) its position. Two or more: the text is ambiguous (two failure
+// paths with one when, flow.duplicate_failure).
+func failureMatches(fs []*model.Failure, ref string) []int {
+	var out []int
+	for i, f := range fs {
+		if f.When == ref {
+			out = append(out, i)
+		}
+	}
+	if len(out) > 0 {
+		return out
 	}
 	t := strings.TrimSpace(ref)
-	if i := slices.IndexFunc(fs, func(f *model.Failure) bool { return f.When == t || strings.TrimSpace(f.When) == t }); i >= 0 {
-		return i
+	for i, f := range fs {
+		if f.When == t || strings.TrimSpace(f.When) == t {
+			out = append(out, i)
+		}
 	}
-	if ref == "" || len(ref) > 9 || strings.Trim(ref, "0123456789") != "" {
-		return -1
+	if len(out) > 0 || ref == "" || len(ref) > 9 || strings.Trim(ref, "0123456789") != "" {
+		return out
 	}
 	n, err := strconv.Atoi(ref)
 	if err != nil || n < 1 || n > len(fs) {
-		return -1
+		return nil
 	}
-	return n - 1
+	return []int{n - 1}
+}
+
+// findFailure is the failure ref names of el's step: not found, or
+// ambiguous (exit 2, listing their numbers) when its text names several.
+func findFailure(el element, ref string) (int, error) {
+	m := failureMatches(el.step.Failures, ref)
+	switch len(m) {
+	case 0:
+		return -1, notFound(fmt.Sprintf("failure %s of %s", quote(ref), el.label()), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+	case 1:
+		return m[0], nil
+	}
+	var nums []string
+	for _, i := range m {
+		nums = append(nums, strconv.Itoa(i+1))
+	}
+	return -1, usage(CodeAmbiguous, fmt.Sprintf("%s names failures %s of %s, which have one when; give its number", quote(ref), strings.Join(nums, " and "), el.label()), "")
 }
 
 // flowEvent settles the event a flow step or failure names (eventIn: an

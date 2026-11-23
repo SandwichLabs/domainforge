@@ -151,7 +151,11 @@ func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
 			what = append(what, "the instances "+strings.Join(s.Instances, ", "))
 			at = "instances"
 		}
-		v.add(CodeFlowBadStep, contract.SeverityError, sloc, "domainforge flow step edit "+sref+" --aggregate ''",
+		clear := "--aggregate ''" // the hint clears the field that must go
+		if s.Aggregate == "" {
+			clear = "--instance ''"
+		}
+		v.add(CodeFlowBadStep, contract.SeverityError, sloc, "domainforge flow step edit "+sref+" "+clear,
 			"step %s of %s names %s; name one", s.Command, f.Name, strings.Join(what, " and "))
 		field(at)
 	case named == 0:
@@ -354,15 +358,7 @@ func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 				continue // it just completes, but nothing is settled about it
 			}
 		}
-		never := true
-		for _, key := range keys[i] {
-			cb := at[key]
-			if cb == nil {
-				cb = v.startCombos(key.o, key.in)
-				at[key] = cb
-			}
-			never = never && v.neverBlocked(key.o, ev, s.Event == "", cb)
-		}
+		never := v.neverBlockedAll(at, keys[i], ev, s.Event == "")
 		if len(s.Failures) > 0 && !unsettled && never {
 			v.add(CodeFlowFailureUnreach, contract.SeverityWarning, stepLoc(c, f, s), "",
 				"step %s of %s has failure paths that are never taken: %s, so the step always succeeds; give a transition a guard that says when it is blocked",
@@ -371,12 +367,32 @@ func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 		}
 		if ev != nil {
 			for _, key := range keys[i] {
-				if later[i][key] {
+				if later[i][key] && at[key] != nil {
 					v.advance(key.o, ev, at[key])
 				}
 			}
 		}
 	}
+}
+
+// neverBlockedAll reports whether a step is provably never blocked at
+// any of its instances (keys), starting each one's combinations as first
+// met. A shared instance settles nothing: another run may move it.
+func (v *validator) neverBlockedAll(at map[instKey]*combos, keys []instKey, ev *Object, noEvent bool) bool {
+	never := true
+	for _, key := range keys {
+		if key.in != nil && key.in.Shared {
+			never = false
+			continue
+		}
+		cb := at[key]
+		if cb == nil {
+			cb = v.startCombos(key.o, key.in)
+			at[key] = cb
+		}
+		never = never && v.neverBlocked(key.o, ev, noEvent, cb)
+	}
+	return never
 }
 
 // stepKeys are each step's instances (keys), whether its target cannot
@@ -606,6 +622,36 @@ func StepsOn(f *Flow, name string) []*Step {
 		}
 	}
 	return out
+}
+
+// RenameInstance renames f's instance from to name and rewrites every
+// instance: and instances: that names it (steps, failure paths,
+// interruptions). It returns the steps it rewrote and the failure paths
+// and interruptions (TargetsOn's labels, under the old name).
+func RenameInstance(f *Flow, in *Instance, name string) (steps []*Step, values []string) {
+	old := in.Name
+	steps, values = StepsOn(f, old), TargetsOn(f, old)
+	rw := func(one *string, several []string) {
+		if *one == old {
+			*one = name
+		}
+		for i, x := range several {
+			if x == old {
+				several[i] = name
+			}
+		}
+	}
+	for _, s := range f.Steps {
+		rw(&s.Instance, s.Instances)
+		for _, fl := range s.Failures {
+			rw(&fl.Instance, fl.Instances)
+		}
+	}
+	for _, it := range f.Interruptions {
+		rw(&it.Instance, it.Instances)
+	}
+	in.Name = name
+	return steps, values
 }
 
 // TargetsOn lists what else of f names the instance called name as

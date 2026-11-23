@@ -277,10 +277,14 @@ func (a runArgs) failure(run model.FlowRunInput, arg string) error {
 		return err
 	}
 	s := a.f.Steps[i]
-	fi := failureIndex(s.Failures, ref)
-	if fi < 0 {
+	m := failureMatches(s.Failures, ref)
+	if len(m) == 0 {
 		return notFound(fmt.Sprintf("failure %s of step %s", quote(clip(ref)), s.Command), a.show)
 	}
+	if len(m) > 1 {
+		return usage(CodeAmbiguous, fmt.Sprintf("failure %s of step %s names %d failure paths with one when; give its number", quote(clip(ref)), s.Command, len(m)), a.show)
+	}
+	fi := m[0]
 	if _, dup := run.Failures[i]; dup {
 		return usage(CodeBadValue, "step "+s.Command+" is given two failure paths", "")
 	}

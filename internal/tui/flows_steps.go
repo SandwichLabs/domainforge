@@ -15,6 +15,7 @@ package tui
 
 import (
 	"slices"
+	"strconv"
 	"strings"
 
 	tea "charm.land/bubbletea/v2"
@@ -35,7 +36,19 @@ func (r stepRow) key() string {
 	case r.step == nil:
 		return "+s"
 	case r.fail >= 0:
-		return "f:" + r.step.Command + "\x00" + r.step.Failures[r.fail].When
+		// A when another failure of the step has before it
+		// (flow.duplicate_failure) takes its occurrence, so each row has
+		// its own key.
+		when, n := r.step.Failures[r.fail].When, 1
+		for _, x := range r.step.Failures[:r.fail] {
+			if x.When == when {
+				n++
+			}
+		}
+		if n > 1 {
+			return "f:" + r.step.Command + "\x00" + when + "\x00#" + strconv.Itoa(n)
+		}
+		return "f:" + r.step.Command + "\x00" + when
 	}
 	return "s:" + r.step.Command
 }
@@ -326,7 +339,7 @@ func (m *Model) editFailure() tea.Cmd {
 		return m.say("Select a failure in the flow (enter on [4]): e edits it")
 	}
 	s, fl := r.step, r.step.Failures[r.fail]
-	ref := f.ref() + "/" + s.Command
+	ref, stamp := f.ref()+"/"+s.Command, m.snap.stamp
 	tgs := failureTargets(fl)
 	shown := strings.Join(tgs, ", ")
 	fields := []*formField{
@@ -365,12 +378,34 @@ func (m *Model) editFailure() tea.Cmd {
 			if in.When != nil {
 				when = *in.When
 			}
-			return runOp(m, core.FlowFailureEdit(), in, opSpec[core.EditOut]{
+			op := core.FlowFailureEdit()
+			if num, byNumber := failureNumber(s, fl); byNumber {
+				in.Failure, op = num, stampGuarded(op, stamp) // named by its number: refuse a stale view
+			}
+			return runOp(m, op, in, opSpec[core.EditOut]{
 				then: m.edited("Updated a failure of "+s.Command, m.stepSelect(failureKey(s.Command, when))),
 				fail: formFail,
 			})
 		}}
 	return nil
+}
+
+// failureNumber is fl's number in s (1 the first), and whether the
+// commands must name it so: its when (trimmed) is another failure's too
+// (flow.duplicate_failure), or is all digits. Named by number, a write
+// holds only while the project is as shown (stampGuarded).
+func failureNumber(s *model.DocStep, fl *model.DocFailure) (string, bool) {
+	at, dup := -1, false
+	w := strings.TrimSpace(fl.When)
+	for i, x := range s.Failures {
+		if x == fl {
+			at = i
+		} else if strings.TrimSpace(x.When) == w {
+			dup = true
+		}
+	}
+	digits := w != "" && strings.Trim(w, "0123456789") == ""
+	return strconv.Itoa(at + 1), at >= 0 && (dup || digits)
 }
 
 // renameStep opens the rename of the step under the cursor.
@@ -406,9 +441,13 @@ func (m *Model) deleteStepRow() tea.Cmd {
 	}
 	ref := f.ref() + "/" + r.step.Command
 	if r.fail >= 0 {
-		when := r.step.Failures[r.fail].When
-		return confirmRemove(m, "failure \""+oneLine(when)+"\" of "+ref, core.FlowFailureRm(),
-			core.FlowFailureRmIn{Step: ref, Failure: when, DryRun: true}, core.FlowFailureRmIn{Step: ref, Failure: when, Yes: true})
+		fl := r.step.Failures[r.fail]
+		name, op := fl.When, core.FlowFailureRm()
+		if num, byNumber := failureNumber(r.step, fl); byNumber {
+			name, op = num, stampGuarded(op, m.snap.stamp) // named by its number: refuse a stale view
+		}
+		return confirmRemove(m, "failure \""+oneLine(fl.When)+"\" of "+ref, op,
+			core.FlowFailureRmIn{Step: ref, Failure: name, DryRun: true}, core.FlowFailureRmIn{Step: ref, Failure: name, Yes: true})
 	}
 	return confirmRemove(m, "step "+ref, core.Rm(), core.RmIn{Ref: ref, Kind: "step", DryRun: true}, core.RmIn{Ref: ref, Kind: "step", Yes: true},
 		plainCount(len(r.step.Failures), "failure path"))

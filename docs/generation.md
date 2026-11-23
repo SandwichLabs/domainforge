@@ -533,8 +533,13 @@ each machine on its own) to `"failed"`, or, with none, goes to `"stuck"`.
 A step with `instances:` binds its payload once for all of them and
 fires when every listening machine of every instance takes it (its
 blocked condition is the negation of all their `Take`s together); the
-12-unknown cap counts every instance's guards, and past it each
-instance's machines collapse as above. A failure path's or an
+12-unknown cap counts every instance's guards (counted apart, taking
+nothing from the module), and past it each instance's machines collapse
+as above. A collapsed machine with no guard keeps one error boolean
+when a transition's effect is not exact (it may still err). A module's
+unknowns (its trust, `gen check`'s `unknowns`) are the ones its text
+holds: those an expression or a delivery past the cap replaced are not
+counted. A failure path's or an
 interruption's event goes to its targets (`instance:`, `instances:`),
 else to the step's instances or, for an interruption, every instance:
 one payload, each target's unknowns in a conjunct of its own.
@@ -659,8 +664,9 @@ it too). Effects follow the soundness rule:
   machines sets it, its record also holds `has_<field>` (named through
   the record's field names), a boolean that says the field is **known
   written**: `FALSE` at the start, `TRUE` when the instance's `with:`
-  sets it, and set `TRUE` by every effect on the field, exact or not (the
-  effect ran); several machines' effects (`anyRecord`) and another
+  sets it to a value the module writes exactly (a `with:` value it cannot
+  write starts the field as any value, so its flag starts `FALSE`), and
+  set `TRUE` by every effect on the field, exact or not (the effect ran); several machines' effects (`anyRecord`) and another
   machine's (`Havoc_…`) leave it as it was. On the boolean spine where
   such a read would become the unknown `u`, the translation is `(IF
   self.has_f THEN <exact> ELSE u)`, and `has(self.f)` is `(IF self.has_f

@@ -128,7 +128,9 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 		t.res.event = false // read only in a part that became an unknown
 	}
 	if len(t.res.unknowns) > tlaMaxUnknowns {
-		// Names it took and literals it pooled stay unused: harmless.
+		// Names it took and literals it pooled stay unused: harmless, and
+		// not counted as the module's.
+		m.unused += len(t.res.unknowns)
 		return m.unknownResult(t.res.reasons...)
 	}
 	for _, n := range t.nums {

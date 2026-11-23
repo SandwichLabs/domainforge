@@ -480,7 +480,8 @@ func (fg *flowGen) deliverOnce(src *Source, fi *flowInst, ev *model.Object, pref
 		d.anyRec, d.rec = fg.anyRecord(fi, ev, writers), fi.rec
 	}
 	if len(unknowns) > tlaMaxUnknowns || collapse && len(unknowns) > 0 {
-		unknowns = fg.collapse(src, fi, ev, byMachine)
+		fg.m.unused += len(unknowns) // replaced: none of them is in the module
+		unknowns = fg.collapse(src, fi, ev, byMachine, len(unknowns) <= tlaMaxUnknowns)
 		// The guards are unknowns now; an effect may still read the event.
 		readsEvent = effectsReadEvent(byMachine)
 	}
@@ -635,15 +636,21 @@ func (fg *flowGen) anyRecord(fi *flowInst, ev *model.Object, writers []*flowMach
 // guards, and returns them: each machine still takes the event or not on
 // its own (a compensation may move one and leave another), and an
 // unguarded transition stays unguarded.
-func (fg *flowGen) collapse(src *Source, fi *flowInst, ev *model.Object, byMachine map[*flowMachine][]alt) []string {
+func (fg *flowGen) collapse(src *Source, fi *flowInst, ev *model.Object, byMachine map[*flowMachine][]alt, together bool) []string {
 	var out []string
 	for _, fm := range fi.machines {
 		alts := byMachine[fm]
-		if !slices.ContainsFunc(alts, func(a alt) bool { return a.guard != "" }) {
+		guarded := slices.ContainsFunc(alts, func(a alt) bool { return a.guard != "" })
+		if !guarded && !slices.ContainsFunc(alts, func(a alt) bool { return a.err != "" }) {
 			continue
 		}
-		u, e := fg.m.unknown(), ""
-		out = append(out, u)
+		// A machine with no guard may still err (an effect that is not
+		// exact): its error boolean stays, one for the machine.
+		u, e := "", ""
+		if guarded {
+			u = fg.m.unknown()
+			out = append(out, u)
+		}
 		if slices.ContainsFunc(alts, func(a alt) bool { return a.err != "" }) {
 			e = fg.m.unknown()
 			out = append(out, e)
@@ -657,8 +664,11 @@ func (fg *flowGen) collapse(src *Source, fi *flowInst, ev *model.Object, byMachi
 			}
 		}
 	}
-	fg.g.find(CodeTLAUntranslated, contract.SeverityWarning, src, fmt.Sprintf(
-		"delivering %s to %s takes more than %d unknown booleans: the tla target checks each machine's guards on it as one", ev.Name, fi.o.Name, tlaMaxUnknowns))
+	msg := fmt.Sprintf("delivering %s to %s takes more than %d unknown booleans: the tla target checks each machine's guards on it as one", ev.Name, fi.o.Name, tlaMaxUnknowns)
+	if together {
+		msg = fmt.Sprintf("the step delivers %s to several instances whose guards take more than %d unknown booleans together: the tla target checks each instance's machines' guards on it as one", ev.Name, tlaMaxUnknowns)
+	}
+	fg.g.find(CodeTLAUntranslated, contract.SeverityWarning, src, msg)
 	return out
 }
 
@@ -795,11 +805,7 @@ func (fg *flowGen) stepDeliveries(ssrc *Source, fis []*flowInst, ev *model.Objec
 	}
 	total := 0
 	for _, fi := range fis {
-		d := &fg.memo(ssrc, fi, ev, false).d
-		total += len(d.formals)
-		if d.event {
-			total--
-		}
+		total += fg.countUnknowns(ssrc, fi, ev)
 	}
 	collapse := total > tlaMaxUnknowns
 	const evArg = "\x00ev\x00" // named once some instance reads it
@@ -820,6 +826,21 @@ func (fg *flowGen) stepDeliveries(ssrc *Source, fis []*flowInst, ev *model.Objec
 		binds = append([]string{name + " \\in " + fg.m.dom(ev)}, binds...)
 	}
 	return ds, binds
+}
+
+// countUnknowns is how many unknowns delivering ev to fi takes, worked
+// out in a scratch module so nothing of it is used in this one (no names
+// or unknowns taken, no trust lowered by text the module does not hold).
+func (fg *flowGen) countUnknowns(src *Source, fi *flowInst, ev *model.Object) int {
+	real := fg.m
+	fg.m = fg.g.newTLAModule(fg.b)
+	defer func() { fg.m = real }()
+	d := fg.deliverOnce(src, fi, ev, fi.base+"_"+ev.Name, false)
+	n := len(d.formals)
+	if d.event {
+		n--
+	}
+	return n
 }
 
 // failures are a blocked step's ways out: each delivers its event, if
@@ -1077,12 +1098,8 @@ func (fg *flowGen) instHeader(fi *flowInst) (typeOK, init, inBounds []string) {
 	}
 	typeOK = append(typeOK, "("+fi.rec+" \\in "+td+")")
 	init = append(init, "("+fi.rec+" \\in "+d+")")
-	init = append(init, m.withInit(fg.c, fg.f, fi.in, fi.o, fi.rec)...)
-	var with map[string]any
-	if fi.in != nil {
-		with = fi.in.With
-	}
-	init = append(init, m.presenceInit(fi.o, fi.rec, with)...)
+	withs, written := m.withInit(fg.c, fg.f, fi.in, fi.o, fi.rec)
+	init = append(append(init, withs...), m.presenceInit(fi.o, fi.rec, written)...)
 	return typeOK, init, []string{"(" + fi.rec + " \\in " + d + ")"}
 }
 

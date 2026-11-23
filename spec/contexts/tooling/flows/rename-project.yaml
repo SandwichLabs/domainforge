@@ -16,12 +16,13 @@ instances:
 steps:
   - command: TakeLocks
     actor: Worker
-    instance: rename
+    instances: [rename, old]
     event: LocksTaken
-    policy: When the old lock and the new name's are held and the identity matches, the copy starts.
+    policy: When the old lock and the new name's are held and the identity matches, the copy starts; the old directory must still be complete.
     failures:
       - when: Another tab holds the old lock, the name is taken or the project changed
         event: RenameRefused
+        instance: rename
         compensation: 'Refused: nothing is written'
   - command: MarkCopy
     actor: Worker

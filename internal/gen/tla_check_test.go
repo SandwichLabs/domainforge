@@ -87,7 +87,7 @@ func TestTLA_GeneratedModulesStayInTheGoCheckersSubset(t *testing.T) {
 			require.NoError(t, err, "%s/%s", proj, name)
 		}
 	}
-	assert.Equal(t, 47, n, "checkout 4, differential 3, hostile 14, effects 14, spec 12")
+	assert.Equal(t, 53, n, "checkout 4, differential 3, hostile 18, effects 16, spec 12")
 }
 
 // expectLine is a line of scripts/tla-expect.txt: "PROJECT/FILE.cfg

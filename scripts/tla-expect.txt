@@ -119,6 +119,17 @@ effects/Fx_PairGo.witness.cfg violated StepDelivers_Start states=37 depth=2
 # violated, a run was cut at the bounds and what holds there is optimistic.
 effects/Fx_Counter_lifecycle.cfg holds InBounds states=238  # Bump's guard keeps count within 0..3: its holds are trustworthy
 effects/Fx_CountToTwo.cfg holds InBounds states=4
+effects/Fx_DocFlow.cfg holds TypeOK states=129
+effects/Fx_DocFlow.cfg violated NeverStuck states=44 depth=2  # Doc's with: items [1, 2, 3, 1, 2] is a list the module cannot write: items starts as any value and its presence flag FALSE, so Close's guard (size(items) <= 2) stays an unknown and the step can be stuck, as the five items make it (REQ-039 G3 review: a TRUE flag there hid this)
+effects/Fx_DocFlow.witness.cfg violated Reachable_done states=45 depth=2
+effects/Fx_DocFlow.witness.cfg violated StepDelivers_CloseIt states=45 depth=2
+effects/Fx_Doc_lifecycle.cfg holds AlwaysTerminates states=88
+effects/Fx_Doc_lifecycle.cfg holds InBounds states=88
+effects/Fx_Doc_lifecycle.cfg holds NoDeadEnd states=88
+effects/Fx_Doc_lifecycle.cfg holds NoTrap states=88
+effects/Fx_Doc_lifecycle.cfg holds TypeOK states=88
+effects/Fx_Doc_lifecycle.witness.cfg violated Reachable_Closed states=45 depth=2
+effects/Fx_Doc_lifecycle.witness.cfg violated Reachable_Open states=- depth=1
 effects/Fx_Pair_a.cfg violated InBounds states=11 depth=2  # x + 1 on an unconstrained x passes int_max: Pair_a's holds are optimistic
 # Leaky1 (repro 1): Tick counts k past its max 3, so k = 5, where Stop
 # (k != 5) cannot fire, is never explored: NoDeadEnd holds only because
@@ -219,6 +230,12 @@ hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R022 states=- depth=1
 hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R023 states=- depth=1
 hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R024 states=- depth=1
 hostile/TLC_Bag_rules.witness.cfg violated Satisfiable_R025 states=- depth=1
+hostile/TLC_Collapsing.cfg holds NeverStuck states=55199  # collapse keeps the error booleans of machines with no guard (Lots#b, Loose: an effect that is not exact may err): the module parses (it named an undeclared u_N before)
+hostile/TLC_Collapsing.cfg holds TypeOK states=55199
+hostile/TLC_Collapsing.witness.cfg violated Reachable_done states=2603 depth=3
+hostile/TLC_Collapsing.witness.cfg violated Reachable_failed states=290 depth=2
+hostile/TLC_Collapsing.witness.cfg violated StepDelivers_lots states=291 depth=2
+hostile/TLC_Collapsing.witness.cfg violated StepDelivers_three states=2603 depth=3
 hostile/TLC_IF_Next.cfg holds TypeOK states=41
 hostile/TLC_IF_Next.cfg violated AlwaysTerminates states=41  # the same run stops short of WF_x
 hostile/TLC_IF_Next.cfg violated NoDeadEnd states=35 depth=2  # CASE with DOMAIN 3 and no matching label: no guard holds
@@ -272,6 +289,30 @@ hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_C states=3 depth=2
 hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_D states=4 depth=2
 hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_E states=5 depth=2
 hostile/TLC_Five_lifecycle.witness.cfg violated Reachable_F states=6 depth=2
+hostile/TLC_Loose_lifecycle.cfg holds AlwaysTerminates states=8
+hostile/TLC_Loose_lifecycle.cfg holds NoDeadEnd states=8
+hostile/TLC_Loose_lifecycle.cfg holds NoTrap states=8
+hostile/TLC_Loose_lifecycle.cfg holds TypeOK states=8
+hostile/TLC_Loose_lifecycle.witness.cfg violated Reachable_X states=- depth=1
+hostile/TLC_Loose_lifecycle.witness.cfg violated Reachable_Y states=5 depth=2
+hostile/TLC_Lots_a.cfg holds AlwaysTerminates states=8
+hostile/TLC_Lots_a.cfg holds NoDeadEnd states=8
+hostile/TLC_Lots_a.cfg holds NoTrap states=8
+hostile/TLC_Lots_a.cfg holds TypeOK states=8
+hostile/TLC_Lots_a.witness.cfg violated Reachable_A states=- depth=1
+hostile/TLC_Lots_a.witness.cfg violated Reachable_B0 states=2 depth=2
+hostile/TLC_Lots_a.witness.cfg violated Reachable_B1 states=3 depth=2
+hostile/TLC_Lots_a.witness.cfg violated Reachable_B2 states=4 depth=2
+hostile/TLC_Lots_a.witness.cfg violated Reachable_B3 states=5 depth=2
+hostile/TLC_Lots_a.witness.cfg violated Reachable_B4 states=6 depth=2
+hostile/TLC_Lots_a.witness.cfg violated Reachable_B5 states=7 depth=2
+hostile/TLC_Lots_a.witness.cfg violated Reachable_B6 states=8 depth=2
+hostile/TLC_Lots_b.cfg holds AlwaysTerminates states=8
+hostile/TLC_Lots_b.cfg holds NoDeadEnd states=8
+hostile/TLC_Lots_b.cfg holds NoTrap states=8
+hostile/TLC_Lots_b.cfg holds TypeOK states=8
+hostile/TLC_Lots_b.witness.cfg violated Reachable_X states=- depth=1
+hostile/TLC_Lots_b.witness.cfg violated Reachable_Y states=5 depth=2
 hostile/TLC_Two_lifecycle.cfg holds AlwaysTerminates states=3
 hostile/TLC_Two_lifecycle.cfg holds NoDeadEnd states=3
 hostile/TLC_Two_lifecycle.cfg holds NoTrap states=3
@@ -414,7 +455,7 @@ spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Requested st
 spec/Tooling_ProjectRename_lifecycle.witness.cfg violated Reachable_Abandoned states=6 depth=3  # a copy that cannot be written: AdoptCopy's failure path names the rename too (REQ-039 G3)
 spec/Tooling_ProjectRename_rules.cfg holds TypeOK states=4
 spec/Tooling_ProjectRename_rules.witness.cfg violated Satisfiable_R090 states=- depth=1
-spec/Tooling_RenameProject.cfg violated NeverStuck states=156 depth=9  # FINDING (two tabs, REQ-044): with runs 2 and old shared, both tabs take the old lock (the model leaves it to LocksTaken's payload, oldLockFree), the first marks old RenamedAway and the second is stuck at MarkOld; the worker's Web Lock (ifAvailable) refuses the second tab, which the model cannot say: a lock is one tab's, and a shared boolean cannot tell whose a closing tab releases
+spec/Tooling_RenameProject.cfg violated NeverStuck states=158 depth=9  # FINDING (two tabs, REQ-044): TakeLocks now goes to the rename and the old directory, which takes it only while Complete, so a tab whose old directory is marked or gone is refused; what remains: both tabs take the locks while old is still Complete (the lock itself is LocksTaken's payload, oldLockFree), the first marks old RenamedAway and the second is stuck at MarkOld. The worker's Web Lock (ifAvailable) refuses the second tab, which the model cannot say: a lock is one tab's, and a shared flag cannot tell whose a closing tab releases
 spec/Tooling_RenameProject.cfg holds TypeOK states=174
 spec/Tooling_RenameProject.witness.cfg violated Reachable_done states=69 depth=6
 spec/Tooling_RenameProject.witness.cfg violated Reachable_failed states=2 depth=2  # refused, or a file of the copy not written

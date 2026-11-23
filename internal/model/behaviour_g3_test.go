@@ -162,6 +162,21 @@ func TestG3_Validate(t *testing.T) {
 
 // A name over the length cap, or more than MaxTargets names, is
 // structural: no write takes it.
+// The hint of a step that names an instance and instances clears the
+// instance (not an aggregate it does not have).
+func TestG3_BadStepHintNamesTheField(t *testing.T) {
+	p, _ := g3Flow(t, func(s string) string {
+		return strings.Replace(s, "    instances: [payment, order]\n", "    instance: order\n    instances: [payment, order]\n", 1)
+	})
+	var hints []string
+	for _, pr := range flowProblems(p) {
+		if pr.Code == CodeFlowBadStep {
+			hints = append(hints, pr.Hint)
+		}
+	}
+	assert.Equal(t, []string{"domainforge flow step edit 'Ordering.PlaceOrder/CapturePayment' --instance ''"}, hints)
+}
+
 func TestG3_StructuralCaps(t *testing.T) {
 	long := strings.Repeat("n", MaxNameLen+1)
 	many := make([]string, MaxTargets+1)

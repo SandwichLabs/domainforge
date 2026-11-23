@@ -808,12 +808,28 @@ func TestBrowser_FlowsRunFlowTiming(t *testing.T) {
 	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
 	eval[bool](one, `(() => { window.__orig({data: {type: "status", files: "changed"}}); return true })()`)
 	one.release()
+	// The cancelled run stays busy until its rerun lands, whether the
+	// cancel won or the run finished first.
+	poll[bool](one, `!dfPage.flows.state.run.busy && !!dfPage.flows.state.run.end`, wait)
 	one.fsettled()
 	run := one.fw().Run
 	require.NotNil(t, run)
 	assert.False(t, run.Busy)
 	assert.Equal(t, "failed", run.End)
 	assert.False(t, run.Stale, "run again after the reload")
+
+	// The run finished before the cancel reached it (its reply is already
+	// on its way when the reload queues): the reply installs nothing, for
+	// the model before the reload, and the run goes again.
+	one.hold()
+	one.press("x")
+	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
+	poll[bool](one, `window.__held.some((e) => e.data && e.data.id === dfPage.flows.state.run.reqId)`, wait)
+	eval[bool](one, `(() => { window.__orig({data: {type: "status", files: "changed"}}); return true })()`)
+	one.release()
+	poll[bool](one, `!dfPage.flows.state.run.busy && !!dfPage.flows.state.run.end`, wait)
+	one.fsettled()
+	assert.False(t, one.fw().Run.Stale, "the reply before the reload is not kept: it ran again")
 
 	// A write after the run: the marks stay, said to be stale.
 	ok(t, one.run("req add --title Later --json"))
@@ -827,11 +843,12 @@ func TestBrowser_FlowsRunFlowTiming(t *testing.T) {
 	one.hold()
 	one.press("x")
 	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
+	one.press("3", "j", kb.Enter) // the reply still held: a run is a read, so navigation goes on
+	poll[bool](one, `dfPage.flows.state.flow === "Ordering.Second"`, wait)
 	one.release()
+	poll[bool](one, `!dfPage.flows.state.run.busy`, wait)
 	one.fsettled()
-	one.fkeys("3")
-	one.fTo2Flow("Ordering.Second")
-	one.fkeys(kb.Enter)
+	require.Equal(t, "Ordering.Second", one.fw().Flow)
 	assert.False(t, eval[bool](one, `!!document.getElementById("fw-run-end")`), "no run line on another flow")
 	assert.Empty(t, one.fw().Run.Marks)
 	one.fkeys("3")

@@ -498,3 +498,66 @@ func TestBrowser_GenerateRunsSetting(t *testing.T) {
 	assert.Equal(t, "domainforge gen set tla runs 2", one.lastLine())
 	assert.Contains(t, one.files()["domainforge.yaml"], `runs: "2"`)
 }
+
+// Two failure paths of one step with one when (flow.duplicate_failure):
+// enter and delete on the second name it by its number, guarded by the
+// stamp it was shown with, so a change behind the view refuses the write.
+func TestBrowser_FlowsDuplicateFailureByNumber(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("fw-dup-fail")
+	const path = "contexts/ordering/flows/place-order.yaml"
+	dup := func() {
+		src := one.files()[path]
+		next := strings.Replace(src, "        compensation: Keep the order in Draft\n",
+			"        compensation: Keep the order in Draft\n      - when: The order has no lines\n        compensation: Again\n", 1)
+		require.NotEqual(t, src, next)
+		one.plant("fw-dup-fail", path, []byte(next))
+		one.ping()
+	}
+	dup()
+	one.flows()
+	one.fkeys("3")
+	one.fTo2Flow("Ordering.PlaceOrder")
+	one.fkeys(kb.Enter)
+	fk := "f:PlaceOrder\x00The order has no lines#2"
+
+	// Edit the second: named 2.
+	one.fTo(fk, true)
+	one.keys(kb.Enter)
+	one.dialog(`Edit failure "The order has no lines"`)
+	one.typeIn("compensation", "Second", true)
+	one.submitted()
+	one.fsettled()
+	assert.Contains(t, one.lastLine(), "flow failure edit Ordering.PlaceOrder/PlaceOrder 2 --compensation Second")
+	y := one.files()[path]
+	assert.Contains(t, y, "compensation: Keep the order in Draft\n")
+	assert.Contains(t, y, "compensation: Second\n")
+
+	// Changed behind the view since it was shown: refused, nothing written.
+	one.fTo(fk, true)
+	one.keys(kb.Enter)
+	one.dialog(`Edit failure "The order has no lines"`)
+	one.plant("fw-dup-fail", path, []byte(strings.Replace(one.files()[path], "Keep the order in Draft", "Kept", 1)))
+	files := one.files()
+	one.typeIn("compensation", "Third", true)
+	one.submit()
+	poll[bool](one, `!!document.querySelector("dialog[open]")?.textContent.includes("changed since")`, wait)
+	one.escForm()
+	one.fsettled()
+	assert.Equal(t, files, one.files(), "nothing written")
+
+	// Delete the second: named 2.
+	one.ping()
+	one.fTo(fk, true)
+	one.keys("d")
+	one.dialog(`Delete failure "The order has no lines" of Ordering.PlaceOrder/PlaceOrder?`)
+	one.click(`dialog[open] [data-action=confirm]`)
+	one.closed()
+	one.fsettled()
+	assert.Contains(t, one.lastLine(), "flow failure rm Ordering.PlaceOrder/PlaceOrder 2 --yes")
+	y = one.files()[path]
+	assert.Contains(t, y, "compensation: Kept\n")
+	assert.NotContains(t, y, "compensation: Second\n")
+}

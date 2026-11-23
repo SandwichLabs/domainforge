@@ -1627,6 +1627,9 @@ func argsFlowInstanceEdit(in core.FlowInstanceEditIn) []string {
 	b := builder{path: []string{"flow", "instance", "edit"}}
 	b.arg(in.Flow)
 	b.arg(in.Name)
+	if in.NewName != nil {
+		b.flag("name", *in.NewName)
+	}
 	if in.Aggregate != nil {
 		b.flag("aggregate", *in.Aggregate)
 	}

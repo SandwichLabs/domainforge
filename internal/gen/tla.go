@@ -165,18 +165,21 @@ type tlaLine struct {
 // tlaModule is one module being written: its names, the record types it
 // models and which of their fields it reads, and its Strings pool.
 type tlaModule struct {
-	g         *generator
-	b         tlaBounds
-	scale     int
-	names     *tlaNames
-	strs      []string
-	used      map[*model.Object][]string // the fields read, in first-read order
-	recs      map[*model.Object]map[string]string
-	recSets   map[*model.Object]*tlaNames
-	doms      map[*model.Object]string
-	domOrd    []*model.Object
-	unknown   func() string
-	unknowns  int // how many unknowns the module has used
+	g        *generator
+	b        tlaBounds
+	scale    int
+	names    *tlaNames
+	strs     []string
+	used     map[*model.Object][]string // the fields read, in first-read order
+	recs     map[*model.Object]map[string]string
+	recSets  map[*model.Object]*tlaNames
+	doms     map[*model.Object]string
+	domOrd   []*model.Object
+	unknown  func() string
+	unknowns int // how many unknowns the module has named
+	// unused are the named unknowns no text of the module holds (an
+	// expression or a delivery past the cap, replaced by fewer).
+	unused    int
 	body      []tlaLine
 	vals      *tlaValues   // enum values: those TLA+ strings cannot hold made writable, and distinct
 	nums      []int64      // numeric literals of its expressions (in their units), at most tlaMaxNums
@@ -206,6 +209,10 @@ type tlaModule struct {
 	// a presence flag (tla_effects.go, presField).
 	presence map[*model.Object]map[string]bool
 }
+
+// held is how many unknowns the module's text holds: what its trust
+// counts.
+func (m *tlaModule) held() int { return m.unknowns - m.unused }
 
 // tlaPreludeParams are the bound names the prelude uses: model names do
 // not take them.
@@ -827,7 +834,7 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	for i, l := range m.body {
 		text := l.text
 		switch {
-		case m.witnesses[i] && m.unknowns > 0:
+		case m.witnesses[i] && m.held() > 0:
 			text += " (optimistic: this module has unknowns)"
 		case m.witnesses[i] && m.inexact > 0:
 			text += " (optimistic: effects here take any value)"
@@ -876,14 +883,14 @@ func tlaChecks(lines []tlaLine, cfg string, witness bool) []TLACheck {
 
 // trust is what the module's results can be trusted for, as data.
 func (m *tlaModule) trust() TLAModule {
-	return TLAModule{Unknowns: m.unknowns, Inexact: m.inexact, Bounded: m.bounded}
+	return TLAModule{Unknowns: m.held(), Inexact: m.inexact, Bounded: m.bounded}
 }
 
 // notes are what the module's header (and its .cfgs') say of it beyond
 // the bounds: its unknowns, and the literals it left out of Ints.
 func (m *tlaModule) notes() []string {
 	out := slices.Clone(m.header)
-	if m.unknowns > 0 {
+	if m.held() > 0 {
 		out = append(out, "This module has unknowns: what holds here may not hold for the model, and its witnesses are optimistic.")
 	} else if m.inexact > 0 {
 		out = append(out, "Effects here that are not exactly TLA+ take any value of their field's domain: what holds here may not hold for the model, and its witnesses are optimistic.")

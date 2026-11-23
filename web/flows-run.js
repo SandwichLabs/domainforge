@@ -165,9 +165,10 @@ export function runOf(host) {
     host.render();
     done.then((res) => {
       const env = envOf(res);
-      if (run === r && r.seq === my && cancelled(env) && r.again) {
+      if (run === r && r.seq === my && r.again) {
         // A write or reload queued (writing): run again after it, busy
-        // meanwhile.
+        // meanwhile, whether the cancel won or the run finished first (its
+        // reply is for the model before the write: it installs nothing).
         r.again = null;
         // After the write or reload has landed (its snapshot installed), so
         // the result is for the model as it is then, not marked stale.
@@ -322,7 +323,7 @@ export function runOf(host) {
     if (!run) return null;
     const fe = host.flow();
     const f = fe && mine(fe) ? fe.f : null;
-    return { ref: run.ref, busy: run.busy, end: run.out ? run.out.end : "", at: run.out ? run.out.at || 0 : 0,
+    return { ref: run.ref, busy: run.busy, reqId: run.reqId, end: run.out ? run.out.end : "", at: run.out ? run.out.at || 0 : 0,
       outcomes: run.out ? (run.out.steps || []).map((s) => s.command + " " + s.outcome) : [],
       final: run.out ? (run.out.final || []).map((fo) => fo.instance + " " + (fo.machines || []).map((m) => m.state).join(",")) : [],
       marks: f ? (f.steps || []).map((s) => { const m = stepMark(fe, s); return m ? m.node.textContent : ""; }) : [],

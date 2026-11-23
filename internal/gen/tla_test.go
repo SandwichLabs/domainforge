@@ -600,7 +600,7 @@ func TestTLA_HostileFixture(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 42, n, "TLC.IF#Next, Many, Two, Trap, Mix and Five lifecycles, TLC.Init, TLC.Erring, TLC.Twins, TLC.Together, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
+	assert.Equal(t, 54, n, "TLC.IF#Next, Many, Two, Trap, Mix, Five, Lots#a, Lots#b and Loose lifecycles, TLC.Init, TLC.Erring, TLC.Twins, TLC.Together, TLC.Collapsing, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
 	var refused []string
 	for _, f := range out.Findings {
 		if f.Code == CodeTLAStateCollision || f.Code == CodeTLAOutOfRange {

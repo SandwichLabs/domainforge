@@ -259,7 +259,9 @@ export function createFlows(ctx, P) {
       const ft = flowCap(fe);
       if (r.kind === "+step") return { kind: "+step", flow: ft, row: "+step" };
       const sc = { kind: "step", flow: ft, el: cap(r.s, r.s.command), row: r.kind };
-      if (r.kind === "failure") return { kind: "failure", flow: ft, step: sc.el, when: r.fl.when, i: r.i, row: "failure" };
+      // The snapshot's stamp as shown: a failure named by its number
+      // (byNumber, below) is written only while the project is as shown.
+      if (r.kind === "failure") return { kind: "failure", flow: ft, step: sc.el, when: r.fl.when, i: r.i, row: "failure", shown: (P.S.snap && P.S.snap.stamp) || "" };
       return sc;
     };
     switch (W.focus === "main" ? mainList() : W.focus) {
@@ -334,14 +336,29 @@ export function createFlows(ctx, P) {
     // it as Go sees it (unicode.IsSpace: U+0085 too; JS's trim keeps it),
     // so core's lookup (exact, then trimmed, then a number as an index)
     // provably lands on this failure.
+    // A when that names no failure alone (another has it,
+    // flow.duplicate_failure) or is all digits: the failure is named by its
+    // number (core's lookup), still
+    // at that number with that when, and written only while the project
+    // is as it was shown (guard: the stamp it was captured with).
     const hits = (s.failures || []).filter((x) => x.when === t.when);
-    if (hits.length > 1) {
-      missed = "ambiguous";
-      return null;
+    if (!t.when || SPACED.test(t.when)) return null; // core would read it trimmed: refused (flow.failure_space)
+    const byNumber = hits.length > 1 || /^[0-9]+$/.test(t.when);
+    if (byNumber) {
+      const fl = (s.failures || [])[t.i];
+      if (!fl || fl.when !== t.when || !t.shown) {
+        missed = hits.length > 1 ? "ambiguous" : missed;
+        return null;
+      }
+      return { ...base, fl, num: t.i + 1, guard: { guard: t.shown, guardShown: true } };
     }
-    if (!hits.length || !t.when || SPACED.test(t.when)) return null;
+    if (!hits.length || !t.when) return null;
     return { ...base, fl: hits[0] };
   }
+
+  // failureArg names a resolved failure on the command line: its when, or
+  // its number when the when names no failure alone (resolve's byNumber).
+  const failureArg = (r) => (r.num ? String(r.num) : r.fl.when);
 
   function label(t) {
     if (!t) return "";
@@ -374,8 +391,8 @@ export function createFlows(ctx, P) {
 
   // edit runs a form's write: closes on success and puts the cursor on
   // what the write names (select), or keeps the form with its problems.
-  async function edit(argv, select) {
-    const r = await write(argv);
+  async function edit(argv, select, opts) {
+    const r = await write(argv, opts || {});
     if (r.refused) return { error: r.refused };
     if (!r.ok) return { problems: r.problems };
     if (select) select(r.data);
@@ -461,7 +478,7 @@ export function createFlows(ctx, P) {
     if (t.kind === "flow") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "flow"], ...f]), (r) => [["failure path", (r.f.steps || []).reduce((a, s) => a + (s.failures || []).length, 0)],
       ["instance", (r.f.instances || []).length], ["interruption", (r.f.interruptions || []).length]]);
     if (t.kind === "step") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "step"], ...f]), (r) => [["failure path", (r.s.failures || []).length]]);
-    if (t.kind === "failure") return removeVia(t, (ref, r, f) => cmd(["flow", "failure", "rm"], [r.ref, r.fl.when], f), () => []);
+    if (t.kind === "failure") return removeVia(t, (ref, r, f) => cmd(["flow", "failure", "rm"], [r.ref, failureArg(r)], f), () => []);
     if ((t.kind === "state" || t.kind === "transition") && t.row === t.kind) return LC.remove(t);
     if (t.kind === "machine" && W.focus === "machines") return LC.remove(t);
     return toast("Select a state, transition, machine ([1]), flow ([3]), step or failure to delete it");
@@ -476,7 +493,7 @@ export function createFlows(ctx, P) {
     const what = label(t);
     // The flags go through cmd, before a "--" (a when that starts with -),
     // so what runs is the palette's CLI form.
-    const dry = await write(argvOf(r.ref, r, [["--dry-run"]]), { dryRun: true });
+    const dry = await write(argvOf(r.ref, r, [["--dry-run"]]), { dryRun: true, ...(r.guard || {}) });
     if (dry.refused) return null;
     if (!dry.ok) return toast("Can't delete " + oneLine(what) + ": " + oneLine(problemText(dry.problems)));
     const { lines, list, after } = removalLines(dry.data, dry.problems, extra(r));
@@ -484,7 +501,7 @@ export function createFlows(ctx, P) {
     if (!yes) return toast("Kept " + oneLine(what));
     const n = resolve(t);
     if (!n) return gone(t);
-    const res = await write(argvOf(n.ref, n, [["--yes"]]));
+    const res = await write(argvOf(n.ref, n, [["--yes"]]), n.guard || {});
     if (res.ok) toast(done("Deleted " + oneLine(what), res.problems));
     else if (!res.refused) toast("Can't delete " + oneLine(what) + ": " + oneLine(problemText(res.problems)));
     render();
@@ -717,7 +734,7 @@ export function createFlows(ctx, P) {
           toast("Nothing changed");
           return true;
         }
-        return edit(cmd(["flow", "failure", "edit"], [n.ref, n.fl.when], flags), () => { W.stepKey = "f:" + n.s.command + "\u0000" + when; });
+        return edit(cmd(["flow", "failure", "edit"], [n.ref, failureArg(n)], flags), () => { W.stepKey = "f:" + n.s.command + "\u0000" + when; }, n.guard);
       } });
   }
 
@@ -1216,7 +1233,7 @@ export function createFlows(ctx, P) {
           : cliOf(cmd(["machine", "state", "add"], [mref, "NAME"]));
     const delCli = kind === "flow" ? cliOf(cmd(["rm"], [ref], [["--kind", "flow"], ["--yes"]]))
       : kind === "step" ? cliOf(cmd(["rm"], [ref], [["--kind", "step"], ["--yes"]]))
-        : kind === "failure" && r ? cliOf(cmd(["flow", "failure", "rm"], [r.ref, r.fl.when], [["--yes"]]))
+        : kind === "failure" && r ? cliOf(cmd(["flow", "failure", "rm"], [r.ref, failureArg(r)], [["--yes"]]))
           : isState || isTr || (kind === "machine" && W.focus === "machines") ? cliOf(cmd(["rm"], [ref], [["--kind", kind], ["--yes"]])) : "";
     const simEv = SIM.cli();
     return [
@@ -1229,7 +1246,7 @@ export function createFlows(ctx, P) {
       act({ id: "rename", key: "r", write: true, toolbar: () => isState || kind === "step" || (kind === "machine" && W.focus === "machines"), title: () => "Rename", cli: () => (isState || kind === "machine" || kind === "step" ? cliOf(cmd(["rename"], [ref, "NEW"], [["--kind", kind]])) : ""), enabled: () => (isState || kind === "step" || (kind === "machine" && W.focus === "machines") ? "" : "Select a state, a machine ([1]) or a step"), run: rename }),
       act({ id: "delete", key: "d", write: true, toolbar: () => !!delCli, title: () => "Delete", cli: () => delCli, enabled: () => (delCli ? "" : "Select a state, transition, machine, flow, step or failure"), run: remove }),
       act({ id: "edit-step", key: "enter", write: true, toolbar: () => lane && kind === "step", title: () => "Edit step", cli: () => (kind === "step" ? cliOf(cmd(["flow", "step", "edit"], [ref], [["--actor", "ACTOR"]])) : ""), enabled: () => (lane && kind === "step" ? "" : "Select a step in the Swimlane"), run: editStep }),
-      act({ id: "edit-failure", key: "enter", write: true, toolbar: () => lane && kind === "failure", title: () => "Edit failure", cli: () => (kind === "failure" && r ? cliOf(cmd(["flow", "failure", "edit"], [r.ref, r.fl.when], [["--compensation", "TEXT"]])) : ""), enabled: () => (lane && kind === "failure" ? "" : "Select a failure in the Swimlane"), run: editStep }),
+      act({ id: "edit-failure", key: "enter", write: true, toolbar: () => lane && kind === "failure", title: () => "Edit failure", cli: () => (kind === "failure" && r ? cliOf(cmd(["flow", "failure", "edit"], [r.ref, failureArg(r)], [["--compensation", "TEXT"]])) : ""), enabled: () => (lane && kind === "failure" ? "" : "Select a failure in the Swimlane"), run: editStep }),
       act({ id: "failure", key: "F", write: true, toolbar: () => lane && (kind === "step" || kind === "failure"), title: () => "+ Failure", cli: () => (r && r.s ? cliOf(cmd(["flow", "failure", "add"], [r.flowRef + "/" + r.s.command], [["--when", "WHEN"]])) : ""), enabled: () => (lane && (kind === "step" || kind === "failure") ? "" : "Select a step in the Swimlane"), run: failureForm }),
       act({ id: "run-flow", key: "x", toolbar: () => onFlow(), title: () => "Run flow", cli: () => RUN.cli(), enabled: () => (onFlow() ? "" : "Select a flow"), run: () => runOr(() => RUN.start()) }),
       act({ id: "run-payloads", key: "p", toolbar: () => onFlow(), title: () => "Run payloads", cli: () => "", enabled: () => (onFlow() ? "" : "Select a flow"), run: () => runOr(() => RUN.payloads()) }),

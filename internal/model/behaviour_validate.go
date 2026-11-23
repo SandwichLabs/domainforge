@@ -49,6 +49,7 @@ const (
 	CodeFlowUnknownState   = "flow.unknown_state"
 	CodeFlowBadStep        = "flow.bad_step"
 	CodeFlowBadTarget      = "flow.bad_target"
+	CodeFlowDupFailure     = "flow.duplicate_failure"
 	CodeFlowFailureUnreach = "flow.failure_unreachable"
 	CodeCaseNameSpace      = "rule.case_space"
 )
@@ -792,6 +793,24 @@ func (v *validator) checkOverlaps(c *Context, o *Object, m *Machine, mref string
 	}
 }
 
+// duplicateFailures warns of two failure paths of a step with one when
+// (trimmed): their text names neither, so the commands and the editors
+// name them by number.
+func (v *validator) duplicateFailures(c *Context, f *Flow, s *Step, sloc string) {
+	first := map[string]int{}
+	for i, fl := range s.Failures {
+		w := strings.TrimFunc(fl.When, unicode.IsSpace)
+		j, dup := first[w]
+		if !dup {
+			first[w] = i
+			continue
+		}
+		v.add(CodeFlowDupFailure, contract.SeverityWarning, sloc, "domainforge flow failure edit "+shellQuote(c.Name+"."+f.Name+"/"+s.Command)+" "+strconv.Itoa(i+1)+" --when <another>",
+			"step %s of %s: failures %d and %d have one when, %q; the commands name them by number", s.Command, f.Name, j+1, i+1, Clip(w))
+		v.probs[len(v.probs)-1].Field = "failures/" + strconv.Itoa(i) + "/when"
+	}
+}
+
 // checkFlow checks the objects a flow's steps name and its requirement
 // links.
 func (v *validator) checkFlow(c *Context, f *Flow) {
@@ -805,6 +824,7 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 		sloc := stepLoc(c, f, s)
 		// A failure is named by its when text (flow failure rm): white space
 		// around it does not survive the command line's trimming.
+		v.duplicateFailures(c, f, s, sloc)
 		for i, fl := range s.Failures {
 			if fl.When != strings.TrimFunc(fl.When, unicode.IsSpace) {
 				v.add(CodeFlowFailureSpace, contract.SeverityWarning, sloc, "",

@@ -304,15 +304,16 @@ func (m *tlaModule) presenceParts(o *model.Object) []string {
 }
 
 // presenceInit is the conjuncts of Init that start each presence flag
-// of o's record rec: TRUE for a field with sets, FALSE for the others.
-func (m *tlaModule) presenceInit(o *model.Object, rec string, with map[string]any) []string {
+// of o's record rec: TRUE for a field whose with: value Init writes
+// exactly (written), FALSE for the others (a with: value the module cannot
+// write starts as any value, so its reads stay unknowns).
+func (m *tlaModule) presenceInit(o *model.Object, rec string, written map[string]bool) []string {
 	var out []string
 	for _, f := range o.Fields {
 		if !m.presence[o][f.Name] {
 			continue
 		}
-		_, set := with[f.Name]
-		out = append(out, "("+rec+"."+m.presField(o, f.Name)+" = "+map[bool]string{true: "TRUE", false: "FALSE"}[set]+")")
+		out = append(out, "("+rec+"."+m.presField(o, f.Name)+" = "+map[bool]string{true: "TRUE", false: "FALSE"}[written[f.Name]]+")")
 	}
 	return out
 }
@@ -402,10 +403,12 @@ func toFloat(v any) float64 {
 }
 
 // withInit is the conjuncts of Init that fix an instance's with: values
-// on its record rec (only the fields the record holds).
-func (m *tlaModule) withInit(c *model.Context, f *model.Flow, in *model.Instance, o *model.Object, rec string) []string {
+// on its record rec (only the fields the record holds), and the fields
+// it writes exactly.
+func (m *tlaModule) withInit(c *model.Context, f *model.Flow, in *model.Instance, o *model.Object, rec string) ([]string, map[string]bool) {
+	written := map[string]bool{}
 	if in == nil || len(in.With) == 0 {
-		return nil
+		return nil, written
 	}
 	keys := make([]string, 0, len(in.With))
 	for k := range in.With {
@@ -426,6 +429,7 @@ func (m *tlaModule) withInit(c *model.Context, f *model.Flow, in *model.Instance
 			continue
 		}
 		out = append(out, "("+rec+"."+m.recField(o, k)+" = "+v+")")
+		written[k] = true
 	}
-	return out
+	return out, written
 }

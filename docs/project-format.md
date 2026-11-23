@@ -880,10 +880,13 @@ A step with `instances:` warns only when each of its instances whose
 aggregate has a machine passes 1 to 4 on its own (any one that could be
 blocked blocks the step); each instance's combinations follow every
 step that names it, alone or in a list. A name that is no instance of
-the flow, or a step that names two targets, settles nothing.
+the flow, or a step that names two targets, settles nothing; nor does a
+step that names a `shared` instance (another run may move it between
+any two steps).
 Interruptions, compensations and other instances' steps never change an
-instance's state before a step (an interruption or a failure ends the
-flow), so they play no part. The warning is about the model as written: a failure that names a
+instance's state before a step in one run (an interruption or a failure
+ends the flow), so they play no part; another run can change a shared
+instance's, which is why a step on one settles nothing. The warning is about the model as written: a failure that names a
 real condition no guard expresses (a declined card the model has no
 field for) warns, and the fix is a guard that says when the step is
 blocked, or a field the guard can read.
@@ -1559,7 +1562,7 @@ problems that are the ones the change introduces).
 | `machine transition` | `add M FROM TO --event E [--command VERB] [--guard CEL] [--effect FIELD=CEL …] [--action …] [--description]`, `edit M/FROM:EVENT:TO [--event] [--command] [--guard] [--effect FIELD=CEL …] [--effects-clear] [--action …] [--description]` (`--effect` repeats and splits at the first `=`; `FIELD=` with nothing after removes that effect; `--effects-clear` removes them all first, so `--effects-clear --effect a=1` replaces them) |
 | `flow` | `add Ctx.Name [--description] [--requirement …]`, `list [--context]`, `show FLOW` |
 | `flow step`, `flow failure` | `step add FLOW COMMAND [--actor] [--aggregate \| --instance \| --instances A,B] [--event] [--policy]`, `step edit FLOW/COMMAND [--actor] [--aggregate] [--instance] [--instances A,B] [--event] [--policy]` (setting one of `--aggregate`, `--instance` and `--instances` to a value clears the others; `--instances` with one name writes `instance:`), `failure add FLOW/COMMAND --when T [--event] [--instance \| --instances A,B] [--compensation]`, `failure edit FLOW/COMMAND WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (an empty value clears; setting `--instance` or `--instances` clears the other), `failure rm FLOW/COMMAND WHEN` (its text or number) |
-| `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE] [--with FIELD=VALUE …] [--shared]`, `edit FLOW NAME [--aggregate] [--start] [--with FIELD=VALUE …] [--with-clear] [--shared=true\|false]` (`--start ''` clears; `--with` repeats, splits at the first `=`, reads VALUE as a YAML or JSON value, `FIELD=` removes it; `--with-clear` removes them all first), `rm FLOW NAME` (lists the steps, failure paths and interruptions that name it, which become `flow.unknown_instance`) |
+| `flow instance` | `add FLOW NAME --aggregate OBJ [--start STATE] [--with FIELD=VALUE …] [--shared]`, `edit FLOW NAME [--name NEW] [--aggregate] [--start] [--with FIELD=VALUE …] [--with-clear] [--shared=true\|false]` (`--name` renames it: every step's, failure path's and interruption's `instance:`/`instances:` that names it follows, listed as rewritten) (`--start ''` clears; `--with` repeats, splits at the first `=`, reads VALUE as a YAML or JSON value, `FIELD=` removes it; `--with-clear` removes them all first), `rm FLOW NAME` (lists the steps, failure paths and interruptions that name it, which become `flow.unknown_instance`) |
 | `flow interruption` | `add FLOW --when T [--event] [--instance \| --instances A,B] [--compensation]`, `edit FLOW WHEN [--when] [--event] [--instance] [--instances A,B] [--compensation]` (as `failure edit`), `rm FLOW WHEN` (its text or number) |
 | `rule` | `add OBJ [--expression CEL] [--message] [--severity] [--requirement …] [--id]`, `list [--context] [--object] [--kind] [--enforcement]`, `show R`, `edit R …`, `test R [--payload] [--expect] [--expression]` |
 | `rule case` | `add R [--payload P] --expect pass\|fail [--name]` (no payload: `{}`), `edit R CASE [--payload] [--expect] [--name]`, `rm R CASE` (CASE: its name or number) |
@@ -1862,6 +1865,7 @@ fragment whatever its line is now. The checks:
 | `flow.unknown_state` | error | semantic | an instance's `start` is not a state of its aggregate's machine (or, with several machines, not `Machine/State`) |
 | `flow.bad_step` | error (warning when it names neither, or names by `aggregate:` an object the flow declares instances of) | semantic | a step names two of `aggregate`, `instance` and `instances`, or repeats a name in `instances` |
 | `flow.bad_target` | error | semantic | a failure path or interruption names both `instance` and `instances`, or repeats a name in `instances` |
+| `flow.duplicate_failure` | warning | | two failure paths of one step have one `when` (compared trimmed): `flow failure edit\|rm` refuse that text as ambiguous (exit 2, listing their numbers) and take the number; the TUI and the playground send the number then |
 | `flow.failure_unreachable` | warning | | a step has failure paths but its delivery can never be blocked ([the definition](#flows)) |
 | `flow.with_unknown_field` | error | semantic | an instance's `with:` sets a field its aggregate does not have |
 | `flow.with_value` | error | semantic | an instance's `with:` value is not of the field's type, or breaks its `enum`, `min`/`max` or length constraints |

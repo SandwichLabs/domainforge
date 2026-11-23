@@ -1574,6 +1574,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	}
 	{ // flow.instance.edit
 		var in core.FlowInstanceEditIn
+		var flagNewName string
 		var flagAggregate string
 		var flagStart string
 		var flagShared bool
@@ -1585,6 +1586,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Flow = args[0]
 				in.Name = args[1]
+				if cmd.Flags().Changed("name") {
+					in.NewName = &flagNewName
+				}
 				if cmd.Flags().Changed("aggregate") {
 					in.Aggregate = &flagAggregate
 				}
@@ -1597,6 +1601,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.FlowInstanceEdit(), in)
 			},
 		}
+		cmd.Flags().StringVar(&flagNewName, "name", "", "rename it: every step, failure path and interruption that names it follows")
 		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object it is an instance of")
 		cmd.Flags().StringVar(&flagStart, "start", "", "the state its machine starts in; empty: the initial state")
 		cmd.Flags().StringArrayVar(&in.With, "with", nil, "a field value it starts with: FIELD=VALUE (repeat the flag for more; FIELD= removes it)")

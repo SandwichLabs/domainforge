@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"regexp"
 	"strings"
 	"testing"
 
@@ -175,4 +176,129 @@ func TestTLA_Presence(t *testing.T) {
 	nf.Instances[0].With = map[string]any{"text": "hi"}
 	with := tlaOf(t, p, nil)["Fx_NoteFlow.tla"]
 	assert.Contains(t, with, "(note.text = \"hi\") /\\ (note.has_text = TRUE) /\\ (note.has_n = FALSE)")
+}
+
+// A with: value the module cannot write (an embedded object, a string
+// over 64 bytes, an integer past TLC's, a decimal off the scale's grid)
+// starts its field as any value, so its presence flag starts FALSE (the
+// read stays an unknown); only a value written exactly starts it TRUE.
+func TestTLA_PresenceOnlyForWithWrittenExactly(t *testing.T) {
+	p := projectFrom(t, `
+contexts:
+  - name: R
+    objects:
+      - name: Money
+        kind: value_object
+        fields: [{name: amount, type: integer, required: true}]
+      - name: Rec
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: m, type: Money}
+          - {name: s, type: string}
+          - {name: n, type: integer}
+          - {name: d, type: decimal}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: A, initial: true}, {name: B, terminal: true}]
+            transitions:
+              - {from: A, to: A, event: Set, effects: {m: "{'amount': 1}", s: "'x'", n: "1", d: "1.5"}}
+              - {from: A, to: B, event: Go, guard: "m.amount > 0 && s == 'x' && n > 0 && d > 1.0"}
+      - {name: Set, kind: event}
+      - {name: Go, kind: event}
+    flows:
+      - name: F
+        instances:
+          - {name: refused, aggregate: Rec, with: {m: {amount: 1}, s: "`+strings.Repeat("y", 70)+`", n: 3000000000, d: 0.001}}
+          - {name: accented, aggregate: Rec, with: {s: "café"}}
+          - {name: exact, aggregate: Rec, with: {s: x, n: 2, d: 1.5}}
+        steps:
+          - {command: GoIt, instance: refused, event: Go}
+          - {command: GoToo, instance: accented, event: Go}
+          - {command: GoExact, instance: exact, event: Go}
+`)
+	mod := tlaOf(t, p, map[string]string{"decimal_scale": "2"})["R_F.tla"]
+	require.NotEmpty(t, mod)
+	for _, want := range []string{
+		"(refused.has_m = FALSE)", "(refused.has_s = FALSE)", "(refused.has_n = FALSE)", "(refused.has_d = FALSE)",
+		// Not printable ASCII, yet written exactly: escaped and kept
+		// distinct from every other string (docs/generation.md, TLA+).
+		"(accented.s = \"caf??~1\") /\\ (accented.has_m = FALSE) /\\ (accented.has_s = TRUE)",
+		"(exact.has_m = FALSE)", "(exact.has_s = TRUE)", "(exact.has_n = TRUE)", "(exact.has_d = TRUE)",
+	} {
+		assert.Contains(t, mod, want)
+	}
+}
+
+// A step on a shared instance is never settled by
+// flow.failure_unreachable: another run may move the instance first, as
+// two runs show (its failure path is reached).
+func TestTLA_SharedTargetsSettleNothing(t *testing.T) {
+	doc := func(shared bool) string {
+		return `
+contexts:
+  - name: D
+    objects:
+      - name: Door
+        kind: aggregate
+        fields: [{name: status, type: string, required: true}]
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Closed, initial: true}, {name: Open, terminal: true}]
+            transitions: [{from: Closed, to: Open, event: Push}]
+      - {name: Push, kind: event}
+    flows:
+      - name: F
+        instances: [{name: d, aggregate: Door, shared: ` + map[bool]string{true: "true", false: "false"}[shared] + `}]
+        steps:
+          - {command: push, instance: d, event: Push, failures: [{when: it is open already}]}
+`
+	}
+	unreachable := func(p *model.Project) bool {
+		for _, pr := range model.Validate(context.Background(), p, model.Options{}) {
+			if pr.Code == model.CodeFlowFailureUnreach {
+				return true
+			}
+		}
+		return false
+	}
+	assert.True(t, unreachable(projectFrom(t, doc(false))), "one run: never blocked")
+	p := projectFrom(t, doc(true))
+	assert.False(t, unreachable(p), "shared: another run may open the door first")
+	files := tlaOf(t, p, map[string]string{"runs": "2"})
+	assert.Equal(t, tlacheck.Violated, check(t, files, "D_F", "D_F.witness.cfg", "Reachable_failed").Verdict, "the failure path is reached")
+}
+
+// A module's trust counts the unknowns its text holds: none taken for
+// text it never writes (counting a step's unknowns across its instances,
+// a delivery or an expression past the cap replaced by fewer).
+func TestTLA_UnknownsCountedAreTheModules(t *testing.T) {
+	for _, fx := range []struct{ name, scale string }{{"hostile", "1"}, {"effects", ""}} {
+		data, err := os.ReadFile(filepath.Join("testdata", "tla", fx.name+".yaml"))
+		require.NoError(t, err)
+		p := projectFrom(t, string(data))
+		settings := map[string]string{}
+		if fx.scale != "" {
+			settings["decimal_scale"] = fx.scale
+		}
+		p.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true), Settings: settings}}
+		for _, f := range generate(t, p, nil).Files {
+			if f.TLA == nil || !strings.HasSuffix(f.Path, ".tla") {
+				continue
+			}
+			names := map[string]bool{}
+			for _, l := range strings.Split(string(f.Data), "\n") {
+				if strings.HasPrefix(l, "\\*") {
+					continue // the header names u_1 as an example
+				}
+				for _, m := range regexp.MustCompile(`\bu_[0-9]+\b`).FindAllString(l, -1) {
+					names[m] = true
+				}
+			}
+			assert.Equal(t, len(names), f.TLA.Unknowns, "%s: the unknowns counted are the ones it holds", f.Path)
+		}
+	}
 }

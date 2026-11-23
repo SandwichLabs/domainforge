@@ -1777,3 +1777,36 @@ func TestFlows_RunShowsEachInstance(t *testing.T) {
 		assert.Contains(t, f, "◇ "+d.Instance+" ↯ "+d.Event+":", "each delivery on its own line")
 	}
 }
+
+// Two failure paths with one when (flow.duplicate_failure): each row has
+// its own key, and an edit or delete names the failure by its number,
+// refused once the project changed since it was shown.
+func TestFlows_DuplicateFailureByNumber(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.write(targetsPath, strings.Replace(targetsFlow, "    event: OrderCancelled\ninterruptions:",
+		"    event: OrderCancelled\n    failures:\n      - when: Dup\n        compensation: one\n      - when: Dup\n        compensation: two\ninterruptions:", 1))
+	h.press("R")
+	toFlows(h, fFlows, "Ordering.Targets")
+	h.press("enter")
+	assert.Contains(t, h.m.stepKeys(), "f:Last\x00Dup")
+	toStepRow(h, "f:Last\x00Dup\x00#2")
+	h.press("d")
+	require.NotNil(t, h.m.confirm)
+	h.press("tab", "enter")
+	assert.Equal(t, "domainforge flow failure rm Ordering.Targets/Last 2 --yes", h.lastLog())
+	y := h.read(targetsPath)
+	assert.Contains(t, y, "compensation: one")
+	assert.NotContains(t, y, "compensation: two")
+
+	// Shown, then changed behind the view: the number may name another
+	// failure now, so the write is refused.
+	h.write(targetsPath, strings.Replace(targetsFlow, "    event: OrderCancelled\ninterruptions:",
+		"    event: OrderCancelled\n    failures:\n      - when: Dup\n        compensation: one\n      - when: Dup\n        compensation: two\ninterruptions:", 1))
+	h.press("R")
+	toStepRow(h, "f:Last\x00Dup\x00#2")
+	h.press("e", "ctrl+u")
+	h.typ("Other")
+	h.write(targetsPath, strings.Replace(h.read(targetsPath), "compensation: one", "compensation: uno", 1))
+	h.press("enter", "enter", "enter", "enter")
+	assert.NotContains(t, h.read(targetsPath), "Other", "refused: the project changed since it was shown")
+}

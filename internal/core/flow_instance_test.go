@@ -3,6 +3,9 @@ package core
 import (
 	"context"
 	"fmt"
+	"os"
+	"path/filepath"
+	"strings"
 	"testing"
 
 	"github.com/stretchr/testify/assert"
@@ -10,6 +13,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
 )
 
 // Flow instances and interruptions through the commands (REQ-039, G1).
@@ -293,4 +297,68 @@ func TestFlowTargets_Ops(t *testing.T) {
 	assert.Contains(t, labels, "step Ordering.PlaceOrder/Both")
 	assert.Contains(t, labels, "flow Ordering.PlaceOrder: the instance payment is still named by step PlaceOrder failure 1 (Empty), step PlaceOrder failure 2 (Second), step CapturePayment failure 1 (The amount received is not the payment's amount or the order's total), interruption 1 (The customer leaves)")
 	assert.True(t, hasProblemCode(res.Problems, model.CodeFlowUnknownInst))
+}
+
+// Two failure paths of one step with one when: validate warns at the
+// step, and the commands refuse the text as ambiguous (exit 2, listing
+// their numbers) and take the number.
+func TestFlowFailure_DuplicateWhen(t *testing.T) {
+	ctx := context.Background()
+	dir, d := checkoutDeps(t, nil)
+	path := filepath.Join(dir, filepath.FromSlash(modeltest.PlaceOrderFile))
+	data, err := os.ReadFile(path)
+	require.NoError(t, err)
+	src := strings.Replace(string(data), "        compensation: Keep the order in Draft\n",
+		"        compensation: Keep the order in Draft\n      - when: The order has no lines\n        compensation: Again\n", 1)
+	require.NotEqual(t, string(data), src)
+	require.NoError(t, os.WriteFile(path, []byte(src), 0o644))
+
+	res, err := FlowShow().Run(ctx, d, FlowShowIn{Flow: "Ordering.PlaceOrder"})
+	require.NoError(t, err)
+	var dup []string
+	for _, pr := range res.Problems {
+		if pr.Code == model.CodeFlowDupFailure {
+			dup = append(dup, pr.Field)
+		}
+	}
+	assert.Equal(t, []string{"failures/1/when"}, dup)
+
+	_, err = FlowFailureEdit().Run(ctx, d, FlowFailureEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: "The order has no lines", Compensation: new("x")})
+	require.Equal(t, contract.ExitUsage, contract.ExitCode(err))
+	assert.Contains(t, err.Error(), "names failures 1 and 2")
+	_, err = FlowFailureRm().Run(ctx, d, FlowFailureRmIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: " The order has no lines ", Yes: true})
+	require.Equal(t, contract.ExitUsage, contract.ExitCode(err))
+	_, err = FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Failure: []string{"PlaceOrder=The order has no lines"}})
+	require.Equal(t, contract.ExitUsage, contract.ExitCode(err))
+
+	_, err = FlowFailureEdit().Run(ctx, d, FlowFailureEditIn{Step: "Ordering.PlaceOrder/PlaceOrder", Failure: "2", When: new("Still none")})
+	require.NoError(t, err)
+	fs := placeOrder(t, d).Steps[0].Failures
+	assert.Equal(t, "The order has no lines", fs[0].When)
+	assert.Equal(t, "Still none", fs[1].When)
+}
+
+// Renaming an instance rewrites every instance: and instances: that names
+// it, and lists them; a name another instance has is refused.
+func TestFlowInstance_Rename(t *testing.T) {
+	ctx := context.Background()
+	_, d := checkoutDeps(t, nil)
+	_, err := FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "Gone", Event: "OrderCancelled", Instances: []string{"payment", "order"}})
+	require.NoError(t, err)
+	_, err = FlowInstanceEdit().Run(ctx, d, FlowInstanceEditIn{Flow: "Ordering.PlaceOrder", Name: "payment", NewName: new("order")})
+	assert.Equal(t, contract.ExitConflict, contract.ExitCode(err))
+	res, err := FlowInstanceEdit().Run(ctx, d, FlowInstanceEditIn{Flow: "Ordering.PlaceOrder", Name: "payment", NewName: new(" pay ")})
+	require.NoError(t, err)
+	f := placeOrder(t, d)
+	assert.Equal(t, "pay", f.Instances[1].Name)
+	assert.Equal(t, []string{"pay", "order"}, f.Steps[1].Instances)
+	assert.Equal(t, []string{"order", "pay"}, f.Steps[1].Failures[0].Instances)
+	assert.Equal(t, []string{"pay", "order"}, f.Interruptions[0].Instances)
+	var labels []string
+	for _, r := range res.Data.AlsoRefs {
+		labels = append(labels, r.Label)
+	}
+	assert.Equal(t, []string{"step Ordering.PlaceOrder/CapturePayment",
+		"flow Ordering.PlaceOrder: step CapturePayment failure 1 (The amount received is not the payment's amount or the order's total), interruption 1 (Gone) now name the instance pay (was payment)"}, labels)
+	assert.False(t, hasProblemCode(res.Problems, model.CodeFlowUnknownInst))
 }

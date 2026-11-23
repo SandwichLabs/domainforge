@@ -117,6 +117,7 @@ func FlowInstanceAdd() Op[FlowInstanceAddIn, EditOut] {
 type FlowInstanceEditIn struct {
 	Flow      string   `json:"flow" arg:"flow" jsonschema:"the flow: Tooling.RenameProject"`
 	Name      string   `json:"name" arg:"name" jsonschema:"the instance: its name"`
+	NewName   *string  `json:"new_name,omitempty" flag:"name" jsonschema:"rename it: every step, failure path and interruption that names it follows"`
 	Aggregate *string  `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object it is an instance of"`
 	Start     *string  `json:"start,omitempty" flag:"start" jsonschema:"the state its machine starts in; empty: the initial state"`
 	With      []string `json:"with,omitempty" flag:"with" jsonschema:"a field value it starts with: FIELD=VALUE (repeat the flag for more; FIELD= removes it)"`
@@ -130,15 +131,9 @@ func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
 	return Op[FlowInstanceEditIn, EditOut]{
 		Meta: Meta{Name: "flow.instance.edit", Path: []string{"flow", "instance", "edit"}, Summary: "Change a flow instance's object, the state it starts in, the field values it starts with or whether runs share it"},
 		Run: func(ctx context.Context, d Deps, in FlowInstanceEditIn) (Result[EditOut], error) {
-			if in.Aggregate == nil && in.Start == nil && in.With == nil && !in.WithClear && in.Shared == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of aggregate, start, with, with_clear, shared", "")
-			}
-			with, err := parseWith(in.With)
+			with, err := instanceEditInput(in)
 			if err != nil {
 				return Result[EditOut]{}, err
-			}
-			if in.Aggregate != nil && strings.TrimSpace(*in.Aggregate) == "" {
-				return Result[EditOut]{}, usage(CodeBadValue, "an instance needs the object it is an instance of", "")
 			}
 			var el element
 			var also []ElementRef
@@ -151,17 +146,16 @@ func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
 				if err != nil {
 					return err
 				}
+				if err := renameInstance(p, el, inst, in.NewName, &also); err != nil {
+					return err
+				}
 				setPtr(&inst.Aggregate, in.Aggregate)
 				setPtr(&inst.Start, in.Start)
 				if in.Shared != nil {
 					inst.Shared = *in.Shared
 				}
 				if in.Aggregate != nil {
-					if dropped := dropForeignWith(p, el.flow, inst); len(dropped) > 0 {
-						ref := el.ref(p)
-						ref.Label = fmt.Sprintf("%s: instance %s no longer starts with %s (not fields of %s)", ref.Label, inst.Name, strings.Join(dropped, ", "), inst.Aggregate)
-						also = append(also, relate(RelChanged, ref)...)
-					}
+					also = append(also, droppedWith(p, el, inst)...)
 				}
 				if len(with) > 0 || in.WithClear {
 					return applyWith(model.Resolve(p).FlowObject(el.flow, inst.Aggregate), inst, with, in.WithClear)
@@ -174,6 +168,57 @@ func FlowInstanceEdit() Op[FlowInstanceEditIn, EditOut] {
 			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), also, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
 		},
 	}
+}
+
+// instanceEditInput checks an instance edit's input and reads its with:
+// values.
+func instanceEditInput(in FlowInstanceEditIn) ([]withArg, error) {
+	if in.NewName == nil && in.Aggregate == nil && in.Start == nil && in.With == nil && !in.WithClear && in.Shared == nil {
+		return nil, usage(CodeNothingToChange, "give at least one of new_name, aggregate, start, with, with_clear, shared", "")
+	}
+	if in.NewName != nil && strings.TrimSpace(*in.NewName) == "" {
+		return nil, usage(CodeBadValue, "an instance needs a name", "")
+	}
+	if in.Aggregate != nil && strings.TrimSpace(*in.Aggregate) == "" {
+		return nil, usage(CodeBadValue, "an instance needs the object it is an instance of", "")
+	}
+	return parseWith(in.With)
+}
+
+// droppedWith drops the with: values inst's (new) aggregate does not
+// have, and lists the change.
+func droppedWith(p *model.Project, el element, inst *model.Instance) []ElementRef {
+	dropped := dropForeignWith(p, el.flow, inst)
+	if len(dropped) == 0 {
+		return nil
+	}
+	ref := el.ref(p)
+	ref.Label = fmt.Sprintf("%s: instance %s no longer starts with %s (not fields of %s)", ref.Label, inst.Name, strings.Join(dropped, ", "), inst.Aggregate)
+	return relate(RelChanged, ref)
+}
+
+// renameInstance renames inst (name given and new) and lists what
+// followed: each step that names it, and the failure paths and
+// interruptions, as rewritten.
+func renameInstance(p *model.Project, el element, inst *model.Instance, name *string, also *[]ElementRef) error {
+	if name == nil || strings.TrimSpace(*name) == inst.Name {
+		return nil
+	}
+	to := strings.TrimSpace(*name)
+	if model.InstanceNamed(el.flow, to) != nil {
+		return exists(instanceLabel(el, to), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+	}
+	from := inst.Name
+	steps, values := model.RenameInstance(el.flow, inst, to)
+	for _, s := range steps {
+		*also = append(*also, relate(RelRewritten, element{kind: KindStep, ctx: el.ctx, flow: el.flow, step: s}.ref(p))...)
+	}
+	if len(values) > 0 {
+		ref := el.ref(p)
+		ref.Label = fmt.Sprintf("%s: %s now name the instance %s (was %s)", ref.Label, strings.Join(values, ", "), to, from)
+		*also = append(*also, relate(RelRewritten, ref)...)
+	}
+	return nil
 }
 
 // instanceNamed is el's flow's instance called name (exact, else
