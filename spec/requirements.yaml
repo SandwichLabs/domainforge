@@ -319,3 +319,12 @@ requirements:
       - Rules that share no field are checked in separate parts, and every rule's, group's and all the rules' verdicts are those of the product over Ints.
       - Integers compared only with each other and with constants are narrowed without changing a verdict, checked by the fuzzer against CEL and the module before.
       - The pilot's CondominiumProject rules module checks, trustworthy, in tla:check.
+  - id: REQ-046
+    title: Batch schema suggest and init creates its directory
+    status: done
+    body: 'Issue #47 item 6b and issue #59 item 6. schema suggest --all (or --context C; MCP schema_suggest''s all and context) returns one flat row per target in one envelope: each unmapped object with its ranked types, each unmapped, non-custom field of a mapped object with its candidates against the object''s mapping, every row exactly what single suggest gives it. The rows are counted and capped (200) before the database is read; mapped objects of one type share one property match, and each unmapped object is one type search; a 30-second budget leaves the rows it does not reach out with one warning. init --project DIR makes DIR and its missing parents when it does not exist (not on --dry-run), checking everything first and removing what it made when the write fails; a missing project directory whose nearest existing name is a symbolic link is refused (project.linked_dir) by every open, dry runs included. The TUI and playground keep their per-object suggest; a batch view there is a later slice.'
+    acceptance:
+      - Every batch row equals the single suggest of its object or field, keyword and hybrid, two objects of one type included.
+      - A batch over 200 rows fails with schema.suggest.too_large before any database call; a spent budget returns the rows reached and one schema.suggest.unfinished warning.
+      - The CLI and MCP agree on batch suggest, its conflicts and no target.
+      - init --project DIR on a missing directory writes the dry run's files, a second init is project.exists, a failed write leaves no directory it made, and a directory under a symbolic link is refused with nothing made.

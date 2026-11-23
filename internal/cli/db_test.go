@@ -13,12 +13,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/assets"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/embed"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
+	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
 // miniJSONLD is resolved at package init, before any test changes directory.
@@ -123,6 +125,10 @@ func TestSchemaSuggest_Golden(t *testing.T) {
 		{"suggest_types_keyword.txt", keywordOnlyDB, []string{"schema", "suggest", "Ordering.OrderPlaced", "-n", "3"}, contract.ExitOK},
 		{"suggest_no_db.json", func(*testing.T) core.SchemaDB { return schemadb.NotInstalled() }, []string{"schema", "suggest", "Ordering.Order", "--json"}, contract.ExitUnavailable},
 		{"suggest_bad_type.json", fixtureDB, []string{"schema", "suggest", "Ordering.Order", "--type", "customer", "--json"}, contract.ExitUsage},
+		{"suggest_batch.json", fixtureDB, []string{"schema", "suggest", "--all", "-n", "2", "--json"}, contract.ExitOK},
+		{"suggest_batch_context.txt", fixtureDB, []string{"schema", "suggest", "--context", "Payments", "-n", "2"}, contract.ExitOK},
+		{"suggest_batch_and_object.json", fixtureDB, []string{"schema", "suggest", "Ordering.Order", "--all", "--json"}, contract.ExitUsage},
+		{"suggest_nothing.json", fixtureDB, []string{"schema", "suggest", "--json"}, contract.ExitUsage},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {
@@ -225,6 +231,55 @@ func TestSchemaSuggest_RealVocabulary(t *testing.T) {
 	}
 }
 
+// Every row of a batch is what single suggest gives its object: an
+// unmapped object's types, a field's candidates against its object's
+// mapping. Two objects share a type (PaymentReceived mapped as Payment is),
+// so their fields go in one call and each must read its own similarities.
+func TestSchemaSuggest_BatchMatchesSingle(t *testing.T) {
+	for name, emb := range map[string]embed.Embedder{"keyword": nil, "hybrid": embed.Fake{Dims: 1024}} {
+		t.Run(name, func(t *testing.T) {
+			p := newProject(t, copyExample(t))
+			p.schema = checkoutVocabDB(t, emb)
+			require.Equal(t, contract.ExitOK, p.run("schema", "map", "Ordering.PaymentReceived", "schema:PayAction").code)
+			r := p.run("schema", "suggest", "--all", "-n", "4", "--json")
+			require.Equal(t, contract.ExitOK, r.code, r.stdout)
+			var batch core.SchemaSuggestOut
+			require.NoError(t, json.Unmarshal(envelope(t, r).Data, &batch))
+			require.True(t, batch.Batch)
+			seen := map[string]bool{}
+			single := map[string]core.SchemaSuggestOut{}
+			for _, row := range batch.Targets {
+				seen[row.Object] = true
+				one, ok := single[row.Object]
+				if !ok {
+					r := p.run("schema", "suggest", row.Object, "-n", "4", "--json")
+					require.Equal(t, contract.ExitOK, r.code, r.stdout)
+					require.NoError(t, json.Unmarshal(envelope(t, r).Data, &one))
+					single[row.Object] = one
+				}
+				assert.Equal(t, one.Mode, row.Mode, row.Target)
+				if row.Kind == "object" {
+					assert.Equal(t, one.Types, row.Types, row.Target)
+					continue
+				}
+				assert.Equal(t, one.Type, row.Type, row.Target)
+				found := false
+				for _, f := range one.Fields {
+					if row.Object+"."+f.Field == row.Target {
+						found = true
+						assert.Empty(t, f.Schema, "only unmapped fields are rows")
+						assert.False(t, f.Custom)
+						assert.Equal(t, f.Candidates, row.Candidates, row.Target)
+					}
+				}
+				assert.True(t, found, row.Target)
+			}
+			assert.True(t, seen["Ordering.PaymentReceived"] && seen["Payments.Payment"], "both PayActions have rows")
+			assert.True(t, seen["Ordering.OrderPlaced"], "an unmapped object is a row")
+		})
+	}
+}
+
 // A field mapped to a property its object's type does not have is a
 // schema.out_of_domain warning, in validate and from schema map; the
 // checkout example has none.
@@ -250,4 +305,31 @@ func TestSchema_OutOfDomain(t *testing.T) {
 		assert.NotContains(t, pr.Location, "(Order.total)")
 	}
 	assert.Contains(t, problemCodes(envelope(t, r).Problems), "schema.out_of_domain")
+}
+
+// The reviewer's repro: no database installed, auto_pull on and a db.url
+// that is a missing local path. A batch whose objects are all mapped
+// fails as single suggest does (it once folded the failed pull into a
+// warning per type and exited 0 with no rows).
+func TestSchemaSuggest_BatchFailedPullFailsLikeSingle(t *testing.T) {
+	base := t.TempDir()
+	cfg := writeFile(t, filepath.Join(base, "config.yaml"),
+		"db:\n  dir: "+filepath.Join(base, "db")+"\n  url: "+filepath.Join(base, "missing")+"\n  auto_pull: true\n")
+	dir := copyExample(t)
+	opts := func() Options {
+		return Options{
+			Seams: SchemaOnly(func(env Env) core.SchemaDB {
+				return assets.New(env.Config, env.Log, assets.Options{Version: "test"}).SchemaDB()
+			}),
+			OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
+			IDs:       seededIDs(9),
+		}
+	}
+	r := runWith(t, opts(), "schema", "map", "Payments.PaymentDeclined", "schema:PayAction", "--project", dir, "--config", cfg, "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	single := runWith(t, opts(), "schema", "suggest", "Payments.Payment", "--project", dir, "--config", cfg, "--json")
+	require.NotEqual(t, contract.ExitOK, single.code, single.stdout)
+	batch := runWith(t, opts(), "schema", "suggest", "--context", "Payments", "--project", dir, "--config", cfg, "--json")
+	assert.Equal(t, single.code, batch.code, "batch: %s\nsingle: %s", batch.stdout, single.stdout)
+	assert.Equal(t, problemCodes(envelope(t, single).Problems), problemCodes(envelope(t, batch).Problems))
 }

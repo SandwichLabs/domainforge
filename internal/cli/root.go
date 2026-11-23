@@ -42,7 +42,8 @@ type Options struct {
 	// platform has no project storage yet (the wasm build, for now).
 	OpenFiles func(dir string) (core.Files, error)
 	// MakeDir makes a directory (and its parents) for a project that is
-	// created elsewhere (project duplicate, the TUI's new project). Nil
+	// created elsewhere (init into a missing directory, project duplicate,
+	// the TUI's new project). Nil
 	// means directories are never made: the target must exist.
 	MakeDir func(dir string) error
 	// RealPath is a directory's canonical name (core.Deps.RealPath): links
@@ -324,6 +325,9 @@ func (a *app) setup(cmd *cobra.Command) error {
 
 // projectFiles opens the project directory for core.Deps.Files.
 func (a *app) projectFiles(dir string) (core.Files, error) {
+	if err := linkedDotDot(dir); err != nil {
+		return nil, err
+	}
 	files, err := a.opts.OpenFiles(dir)
 	var ce *contract.Error
 	if errors.As(err, &ce) {
@@ -332,6 +336,9 @@ func (a *app) projectFiles(dir string) (core.Files, error) {
 		return nil, ce
 	}
 	if err != nil {
+		if lerr := linkedMissing(dir); lerr != nil {
+			return nil, lerr
+		}
 		// The directory itself is missing or unreadable: init would not
 		// help, so there is no hint.
 		return nil, contract.Fail(contract.ExitNotFound, model.CodeProjectNotFound,
@@ -344,19 +351,40 @@ func (a *app) projectFiles(dir string) (core.Files, error) {
 // create; the directories made are removed again on a failed write
 // (madeFiles, core.DirMaker).
 func (a *app) openFiles(dir string, create bool) (core.Files, error) {
-	if !create || a.opts.MakeDir == nil {
-		return a.opts.OpenFiles(dir)
+	if err := linkedDotDot(dir); err != nil {
+		return nil, err
 	}
-	made, err := makeDir(a.opts.MakeDir, dir)
+	if !create || a.opts.MakeDir == nil {
+		files, err := a.opts.OpenFiles(dir)
+		if err != nil {
+			if lerr := linkedMissing(dir); lerr != nil {
+				return nil, lerr
+			}
+		}
+		return files, err
+	}
+	abs, made, err := makeDir(a.opts.MakeDir, dir)
 	if err != nil {
 		return nil, fmt.Errorf("make the directory: %w", err)
 	}
-	files, err := a.opts.OpenFiles(dir)
+	files, err := a.opts.OpenFiles(abs) // the path it made, not dir again
 	if err != nil {
 		removeMade(made)
 		return nil, err
 	}
 	return madeFiles{Files: files, made: made}, nil
+}
+
+// linkedDotDot refuses a directory whose ".." would leave a symbolic link
+// (resolveDir): the OS would open what the name does not say.
+func linkedDotDot(dir string) error {
+	if !hasDotDot(dir) {
+		return nil
+	}
+	if _, err := resolveDir(dir); isLinked(err) {
+		return err
+	}
+	return nil
 }
 
 // usageArgs makes an argument validator's errors usage errors (exit 2).

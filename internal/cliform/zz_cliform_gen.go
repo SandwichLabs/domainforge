@@ -1329,9 +1329,11 @@ func argsSchemaUnmap(in core.SchemaUnmapIn) []string {
 // argsSchemaSuggest renders a schema.suggest input.
 func argsSchemaSuggest(in core.SchemaSuggestIn) []string {
 	b := builder{path: []string{"schema", "suggest"}}
-	b.arg(in.Object)
+	b.optArg(in.Object)
 	b.str("type", in.Type)
 	b.int("limit", in.Limit)
+	b.boolean("all", in.All)
+	b.str("context", in.Context)
 	return b.done()
 }
 

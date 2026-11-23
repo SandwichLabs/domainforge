@@ -1084,17 +1084,21 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	{ // schema.suggest
 		var in core.SchemaSuggestIn
 		cmd := &cobra.Command{
-			Use:         "suggest <object>",
-			Short:       "Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores",
-			Args:        usageArgs(cobra.ExactArgs(1)),
+			Use:         "suggest [object]",
+			Short:       "Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores; or a batch over every unmapped object and field",
+			Args:        usageArgs(cobra.RangeArgs(0, 1)),
 			Annotations: map[string]string{"operation": "schema.suggest", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
-				in.Object = args[0]
+				if len(args) > 0 {
+					in.Object = args[0]
+				}
 				return runOp(cmd, a, core.SchemaSuggest(), in)
 			},
 		}
-		cmd.Flags().StringVar(&in.Type, "type", "", "score the fields against this schema.org type's properties (default: the object's mapping; without one, rank types for the object)")
+		cmd.Flags().StringVar(&in.Type, "type", "", "score the fields against this schema.org type's properties (default: the object's mapping; without one, rank types for the object); one object only")
 		cmd.Flags().IntVarP(&in.Limit, "limit", "n", 0, "candidates per field (default 3) or types (default 10); at most 50")
+		cmd.Flags().BoolVar(&in.All, "all", false, "a batch: every unmapped object (its types) and every unmapped field of a mapped object (its properties), one row each in targets")
+		cmd.Flags().StringVar(&in.Context, "context", "", "a batch, as all, of this context's objects only")
 		group(root, "schema").AddCommand(cmd)
 	}
 	{ // machine.add

@@ -7,6 +7,7 @@ import (
 	"math"
 	"slices"
 	"strings"
+	"time"
 	"unicode"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
@@ -15,9 +16,11 @@ import (
 
 // SchemaSuggestIn is the input to schema suggest.
 type SchemaSuggestIn struct {
-	Object string `json:"object" arg:"object" jsonschema:"the object to map: Context.Object"`
-	Type   string `json:"type,omitempty" flag:"type" jsonschema:"score the fields against this schema.org type's properties (default: the object's mapping; without one, rank types for the object)"`
-	Limit  int    `json:"limit,omitempty" flag:"limit" short:"n" jsonschema:"candidates per field (default 3) or types (default 10); at most 50"`
+	Object  string `json:"object,omitempty" arg:"object" jsonschema:"the object to map: Context.Object (leave it out for all or context)"`
+	Type    string `json:"type,omitempty" flag:"type" jsonschema:"score the fields against this schema.org type's properties (default: the object's mapping; without one, rank types for the object); one object only"`
+	Limit   int    `json:"limit,omitempty" flag:"limit" short:"n" jsonschema:"candidates per field (default 3) or types (default 10); at most 50"`
+	All     bool   `json:"all,omitempty" flag:"all" jsonschema:"a batch: every unmapped object (its types) and every unmapped field of a mapped object (its properties), one row each in targets"`
+	Context string `json:"context,omitempty" flag:"context" jsonschema:"a batch, as all, of this context's objects only"`
 }
 
 // PropertySuggestion is one schema.org property proposed for a field.
@@ -41,27 +44,58 @@ type FieldSuggestion struct {
 	Candidates []PropertySuggestion `json:"candidates" jsonschema:"the best properties, best first"`
 }
 
-// SchemaSuggestOut is the mapping view of an object.
+// SchemaSuggestOut is the mapping view of an object, or a batch's rows.
 type SchemaSuggestOut struct {
-	For    string            `json:"for" jsonschema:"the object: Context.Object"`
-	Schema string            `json:"schema" jsonschema:"the object's current mapping, if any"`
-	Type   string            `json:"type" jsonschema:"the type whose properties the fields were scored against; empty when ranking types"`
-	Mode   string            `json:"mode" jsonschema:"hybrid when embeddings were used, keyword when not"`
-	Types  []SchemaHit       `json:"types" jsonschema:"without a type: schema.org types for the object, best first"`
-	Fields []FieldSuggestion `json:"fields" jsonschema:"with a type: each field's best properties"`
+	For     string            `json:"for" jsonschema:"the object: Context.Object; for a batch, its context (empty for all)"`
+	Schema  string            `json:"schema" jsonschema:"the object's current mapping, if any"`
+	Type    string            `json:"type" jsonschema:"the type whose properties the fields were scored against; empty when ranking types"`
+	Mode    string            `json:"mode" jsonschema:"hybrid when embeddings were used (for a batch: for every row), keyword when not"`
+	Types   []SchemaHit       `json:"types" jsonschema:"without a type: schema.org types for the object, best first"`
+	Fields  []FieldSuggestion `json:"fields" jsonschema:"with a type: each field's best properties"`
+	Batch   bool              `json:"batch" jsonschema:"true for a batch (all or context): the rows are in targets, and types and fields are empty"`
+	Targets []SuggestTarget   `json:"targets" jsonschema:"a batch's rows, in model order: one per unmapped object and per unmapped field of a mapped object"`
+}
+
+// SuggestTarget is one row of a batch suggest: an unmapped object, with
+// the types single suggest ranks for it, or an unmapped, non-custom field
+// of a mapped object, with the candidates single suggest gives it.
+type SuggestTarget struct {
+	Target     string               `json:"target" jsonschema:"the element: Context.Object or Context.Object.field"`
+	Kind       string               `json:"kind" jsonschema:"object (types ranked) or field (properties of its object's type ranked)"`
+	Object     string               `json:"object" jsonschema:"the object: Context.Object"`
+	Type       string               `json:"type" jsonschema:"for a field, its object's mapping, whose properties were scored; empty for an object"`
+	FieldType  string               `json:"field_type" jsonschema:"for a field, its type"`
+	Identity   bool                 `json:"identity" jsonschema:"for a field, the object's identity field: only identifier properties are candidates"`
+	Mode       string               `json:"mode" jsonschema:"hybrid when embeddings were used for this row, keyword when not"`
+	Types      []SchemaHit          `json:"types" jsonschema:"for an object, schema.org types, best first"`
+	Candidates []PropertySuggestion `json:"candidates" jsonschema:"for a field, the best properties, best first"`
 }
 
 const (
 	defaultFieldCandidates = 3
 	defaultTypeCandidates  = 10
 	maxSuggestLimit        = 50
+	// MaxSuggestTargets is the most rows one batch suggest may have; past
+	// it the batch fails before reading the database. It is under the
+	// hosted API's cap on one match's texts (schemaapi.MaxTexts), so one
+	// type's fields always fit one call.
+	MaxSuggestTargets = 200
+	// SuggestBudget bounds a batch suggest's database and embedding
+	// calls; the rows it does not reach are left out, with a warning.
+	SuggestBudget = 30 * time.Second
+)
+
+// Problem codes of a batch suggest.
+const (
+	CodeSuggestTooLarge   = "schema.suggest.too_large"  // a batch of more than MaxSuggestTargets rows (exit 2)
+	CodeSuggestUnfinished = "schema.suggest.unfinished" // warning: the time budget ran out before some rows
 )
 
 // SchemaSuggest proposes schema.org mappings for an object and its fields.
 func SchemaSuggest() Op[SchemaSuggestIn, SchemaSuggestOut] {
 	return Op[SchemaSuggestIn, SchemaSuggestOut]{
 		Meta: Meta{Name: "schema.suggest", Path: []string{"schema", "suggest"}, Tool: "schema_suggest", ReadOnly: true,
-			Summary: "Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores"},
+			Summary: "Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores; or a batch over every unmapped object and field"},
 		Run: runSchemaSuggest,
 	}
 }
@@ -71,9 +105,23 @@ func runSchemaSuggest(ctx context.Context, d Deps, in SchemaSuggestIn) (Result[S
 		return Result[SchemaSuggestOut]{}, usage(CodeSearchBadLimit,
 			fmt.Sprintf("limit must be between 1 and %d, got %d", maxSuggestLimit, in.Limit), "")
 	}
+	batch := in.All || in.Context != ""
+	switch {
+	case in.All && in.Context != "":
+		return Result[SchemaSuggestOut]{}, usage(CodeBadValue, "ask for all objects or one context's, not both", "domainforge schema suggest --all")
+	case batch && in.Object != "":
+		return Result[SchemaSuggestOut]{}, usage(CodeBadValue, "give one object, or ask for a batch (all or a context), not both", "domainforge schema suggest "+quote(in.Object))
+	case batch && in.Type != "":
+		return Result[SchemaSuggestOut]{}, usage(CodeBadValue, "a type applies to one object; a batch scores each mapped object against its own mapping", "domainforge schema suggest --all")
+	case !batch && strings.TrimSpace(in.Object) == "":
+		return Result[SchemaSuggestOut]{}, usage(CodeBadValue, "give the object to map, or ask for a batch (all or a context)", "domainforge schema suggest --all")
+	}
 	p, _, err := loadProject(d)
 	if err != nil {
 		return Result[SchemaSuggestOut]{}, err
+	}
+	if batch {
+		return suggestBatch(ctx, d, p, in)
 	}
 	c, o, err := findObject(p, in.Object)
 	if err != nil {
@@ -83,56 +131,43 @@ func runSchemaSuggest(ctx context.Context, d Deps, in SchemaSuggestIn) (Result[S
 		return Result[SchemaSuggestOut]{}, fmt.Errorf("schema.suggest: no SchemaDB in Deps")
 	}
 	ref := objRef(c, o)
-	out := SchemaSuggestOut{For: ref, Schema: o.Schema, Types: []SchemaHit{}, Fields: []FieldSuggestion{}}
+	out := SchemaSuggestOut{For: ref, Schema: o.Schema, Types: []SchemaHit{}, Fields: []FieldSuggestion{}, Targets: []SuggestTarget{}}
 	typ := in.Type
 	if typ == "" {
 		typ = o.Schema
 	}
 	if typ == "" {
-		return suggestTypes(ctx, d, o, in.Limit, out)
+		types, mode, probs, err := rankTypes(ctx, d, o, in.Limit)
+		if err != nil {
+			return Result[SchemaSuggestOut]{}, err
+		}
+		out.Types, out.Mode = types, mode
+		next := []string{}
+		if len(out.Types) > 0 {
+			top := out.Types[0].ID
+			next = append(next, "domainforge schema suggest "+quote(out.For)+" --type "+top, "domainforge schema map "+quote(out.For)+" "+top)
+		}
+		return Result[SchemaSuggestOut]{Data: out, Problems: probs, Next: next}, nil
 	}
 	if typ, err = TermID(typ); err != nil {
 		return Result[SchemaSuggestOut]{}, err
 	}
-	matcher, ok := d.Schema.(PropertyMatcher)
-	if !ok {
-		return Result[SchemaSuggestOut]{}, contract.Fail(contract.ExitUnavailable, CodeDBUnavailable,
-			"this schema.org source cannot list a type's properties", "use the domainforge CLI")
-	}
-	texts := make([]string, len(o.Fields))
-	for i, f := range o.Fields {
-		texts[i] = fieldText(f)
-	}
-	m, err := matcher.MatchProperties(ctx, PropertyQuery{Type: typ, Texts: texts})
+	matcher, err := propertyMatcher(d)
 	if err != nil {
 		return Result[SchemaSuggestOut]{}, err
 	}
-	if m.Type.Kind == "property" || m.Type.Kind == "member" {
-		return Result[SchemaSuggestOut]{}, usage(CodeWrongKind,
-			fmt.Sprintf("%s is a schema.org %s; give a type", typ, m.Type.Kind), "domainforge schema suggest "+quote(ref))
+	m, err := matcher.MatchProperties(ctx, PropertyQuery{Type: typ, Texts: fieldTexts(o.Fields)})
+	if err != nil {
+		return Result[SchemaSuggestOut]{}, err
 	}
-	out.Type, out.Mode = m.Type.ID, ModeKeyword
-	if m.Similarity != nil {
-		out.Mode = ModeHybrid
+	if err := checkMatchedType(m, typ, ref); err != nil {
+		return Result[SchemaSuggestOut]{}, err
 	}
-	limit := cmp.Or(in.Limit, defaultFieldCandidates)
-	targets := fieldTargets(p, o)
-	owner := append(nameTokens(o.Name), nameTokens(m.Type.Label)...)
-	for i, f := range o.Fields {
-		var sims []float64
-		if m.Similarity != nil {
-			sims = m.Similarity[i]
-		}
-		out.Fields = append(out.Fields, FieldSuggestion{
-			Field: f.Name, Type: f.Type, Schema: f.Schema, Custom: f.Custom, Identity: f.Identity,
-			Candidates: rankProperties(f, fieldContext{target: targets[f].schema, targetWords: targets[f].words, ownerWords: owner}, m.Properties, sims, limit),
-		})
-	}
+	out.Type, out.Mode = m.Type.ID, matchMode(m)
+	out.Fields = scoreFields(model.Resolve(p), o, m, m.Similarity, o.Fields, cmp.Or(in.Limit, defaultFieldCandidates))
 	next := []string{}
 	for _, fs := range out.Fields {
-		// Identity fields are often internal keys: suggest lists identifier
-		// candidates for them, but next does not push a mapping.
-		if fs.Schema == "" && !fs.Custom && !fs.Identity && len(fs.Candidates) > 0 && fs.Candidates[0].Score >= nextFloor {
+		if proposeField(fs.Schema, fs.Custom, fs.Identity, fs.Candidates) {
 			next = append(next, "domainforge schema map "+quote(ref+"."+fs.Field)+" "+fs.Candidates[0].ID)
 			break
 		}
@@ -147,9 +182,70 @@ func runSchemaSuggest(ctx context.Context, d Deps, in SchemaSuggestIn) (Result[S
 	return Result[SchemaSuggestOut]{Data: out, Problems: probs, Next: next}, nil
 }
 
-// suggestTypes ranks schema.org types for an object: a hybrid search on
-// its name, description and field names, keeping types and enumerations.
-func suggestTypes(ctx context.Context, d Deps, o *model.Object, limit int, out SchemaSuggestOut) (Result[SchemaSuggestOut], error) {
+// propertyMatcher is the schema.org seam's PropertyMatcher, or db.unavailable.
+func propertyMatcher(d Deps) (PropertyMatcher, error) {
+	matcher, ok := d.Schema.(PropertyMatcher)
+	if !ok {
+		return nil, contract.Fail(contract.ExitUnavailable, CodeDBUnavailable,
+			"this schema.org source cannot list a type's properties", "use the domainforge CLI")
+	}
+	return matcher, nil
+}
+
+// checkMatchedType refuses a property or enumeration member given as the
+// type to score against.
+func checkMatchedType(m PropertyMatches, typ, ref string) error {
+	if m.Type.Kind == "property" || m.Type.Kind == "member" {
+		return usage(CodeWrongKind,
+			fmt.Sprintf("%s is a schema.org %s; give a type", typ, m.Type.Kind), "domainforge schema suggest "+quote(ref))
+	}
+	return nil
+}
+
+func matchMode(m PropertyMatches) string {
+	if m.Similarity != nil {
+		return ModeHybrid
+	}
+	return ModeKeyword
+}
+
+// proposeField reports whether next proposes mapping a field to its best
+// candidate. Identity fields are often internal keys: suggest lists
+// identifier candidates for them, but next does not push a mapping.
+func proposeField(schema string, custom, identity bool, cands []PropertySuggestion) bool {
+	return schema == "" && !custom && !identity && len(cands) > 0 && cands[0].Score >= nextFloor
+}
+
+func fieldTexts(fields []*model.Field) []string {
+	texts := make([]string, len(fields))
+	for i, f := range fields {
+		texts[i] = fieldText(f)
+	}
+	return texts
+}
+
+// scoreFields ranks m's properties for each of fields (some or all of
+// o's); sims[i], when sims is not nil, is fields[i]'s row of similarities.
+func scoreFields(r *model.Resolution, o *model.Object, m PropertyMatches, sims [][]float64, fields []*model.Field, limit int) []FieldSuggestion {
+	targets := fieldTargets(r, o)
+	owner := append(nameTokens(o.Name), nameTokens(m.Type.Label)...)
+	out := make([]FieldSuggestion, 0, len(fields))
+	for i, f := range fields {
+		var row []float64
+		if sims != nil {
+			row = sims[i]
+		}
+		out = append(out, FieldSuggestion{
+			Field: f.Name, Type: f.Type, Schema: f.Schema, Custom: f.Custom, Identity: f.Identity,
+			Candidates: rankProperties(f, fieldContext{target: targets[f].schema, targetWords: targets[f].words, ownerWords: owner}, m.Properties, row, limit),
+		})
+	}
+	return out
+}
+
+// rankTypes ranks schema.org types for an object: a hybrid search on its
+// name, description and field names, keeping types and enumerations.
+func rankTypes(ctx context.Context, d Deps, o *model.Object, limit int) ([]SchemaHit, string, []contract.Problem, error) {
 	limit = cmp.Or(limit, defaultTypeCandidates)
 	words := []string{splitWords(o.Name)}
 	if o.Description != "" {
@@ -160,24 +256,19 @@ func suggestTypes(ctx context.Context, d Deps, o *model.Object, limit int, out S
 	}
 	res, err := d.Schema.Search(ctx, SearchQuery{Text: strings.Join(words, " "), Limit: min(limit*5, maxSearchLimit), Mode: ModeHybrid, Scope: ScopeType})
 	if err != nil {
-		return Result[SchemaSuggestOut]{}, err
+		return nil, "", nil, err
 	}
-	out.Mode = res.Mode
+	types := []SchemaHit{}
 	for _, h := range res.Hits {
-		if h.Kind != "property" && h.Kind != "member" && len(out.Types) < limit {
-			out.Types = append(out.Types, h)
+		if h.Kind != "property" && h.Kind != "member" && len(types) < limit {
+			types = append(types, h)
 		}
-	}
-	next := []string{}
-	if len(out.Types) > 0 {
-		top := out.Types[0].ID
-		next = append(next, "domainforge schema suggest "+quote(out.For)+" --type "+top, "domainforge schema map "+quote(out.For)+" "+top)
 	}
 	probs := res.Problems
 	if probs == nil {
 		probs = []contract.Problem{}
 	}
-	return Result[SchemaSuggestOut]{Data: out, Problems: probs, Next: next}, nil
+	return types, res.Mode, probs, nil
 }
 
 // fieldText is what a field is embedded as: its name in words, then its
@@ -197,8 +288,7 @@ type heldObject struct {
 
 // fieldTargets maps each field that holds an object (embedded, ref or
 // list) to that object.
-func fieldTargets(p *model.Project, o *model.Object) map[*model.Field]heldObject {
-	r := model.Resolve(p)
+func fieldTargets(r *model.Resolution, o *model.Object) map[*model.Field]heldObject {
 	out := map[*model.Field]heldObject{}
 	for _, f := range o.Fields {
 		t, err := model.ParseType(f.Type)

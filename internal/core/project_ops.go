@@ -93,31 +93,42 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		}
 	}
 
-	files, err := needFiles(d)
-	switch {
-	case err == nil:
-	case in.DryRun && contract.ExitCode(err) == contract.ExitNotFound:
-		files = noFiles{} // the directory does not exist yet: nothing in the way, and a dry run makes nothing
-	default:
-		return Result[InitOut]{}, err
-	}
-	switch existing, err := model.Load(files); {
-	case err == nil:
-		return Result[InitOut]{}, contract.Fail(contract.ExitConflict, CodeProjectExists,
-			fmt.Sprintf("%s already holds the project %s", model.ProjectFile, existing.Name), "domainforge validate")
-	case !isProblem(err, model.CodeProjectNotFound):
-		return Result[InitOut]{}, err
+	// build checks files and writes the project (each run a project and a
+	// template document of its own: writing gives them identities).
+	build := func(dd Deps, files Files, dryRun bool) (*model.Project, []FileChange, error) {
+		switch existing, err := model.Load(files); {
+		case err == nil:
+			return nil, nil, contract.Fail(contract.ExitConflict, CodeProjectExists,
+				fmt.Sprintf("%s already holds the project %s", model.ProjectFile, existing.Name), "domainforge validate")
+		case !isProblem(err, model.CodeProjectNotFound):
+			return nil, nil, err
+		}
+		if probs := strayModelFiles(files); len(probs) > 0 {
+			return nil, nil, contract.Problems(contract.ExitConflict, probs)
+		}
+		p := &model.Project{Name: name, Namespace: ns, SchemaorgVersion: version}
+		doc, err := templateDocument(in.Template)
+		if err != nil {
+			return nil, nil, err
+		}
+		changes, err := createProject(ctx, dd, files, p, doc, dryRun)
+		return p, changes, err
 	}
 
-	if probs := strayModelFiles(files); len(probs) > 0 {
-		return Result[InitOut]{}, contract.Problems(contract.ExitConflict, probs)
+	files, err := needFiles(d)
+	var p *model.Project
+	var changes []FileChange
+	switch {
+	case err == nil:
+		p, changes, err = build(d, files, in.DryRun)
+	case contract.ExitCode(err) != contract.ExitNotFound:
+	case in.DryRun:
+		// The directory does not exist yet: nothing in the way, and a dry
+		// run makes nothing.
+		p, changes, err = build(d, noFiles{}, true)
+	case d.OpenFiles != nil && d.ProjectDir != "":
+		p, changes, err = initMissingDir(d, build)
 	}
-	p := &model.Project{Name: name, Namespace: ns, SchemaorgVersion: version}
-	doc, err := templateDocument(in.Template)
-	if err != nil {
-		return Result[InitOut]{}, err
-	}
-	changes, err := createProject(ctx, d, files, p, doc, in.DryRun)
 	if err != nil {
 		return Result[InitOut]{}, err
 	}
@@ -130,6 +141,39 @@ func runInit(ctx context.Context, d Deps, in InitIn) (Result[InitOut], error) {
 		next = []string{"domainforge init " + quote(name)}
 	}
 	return Result[InitOut]{Data: out, Problems: probs, Next: next}, nil
+}
+
+// initMissingDir is init into a project directory that does not exist:
+// everything is checked first against an empty directory, with no
+// directory made (and identities of its own, so the write mints what a
+// dry run would), then the directory is made (natively never inside a
+// symbolic link: project.linked_dir) and the project written; a write
+// that fails removes the directories it made, when they are empty.
+func initMissingDir(d Deps, build func(Deps, Files, bool) (*model.Project, []FileChange, error)) (*model.Project, []FileChange, error) {
+	check := d
+	check.IDs = model.SystemULIDs()
+	if _, _, err := build(check, noFiles{}, true); err != nil {
+		return nil, nil, err
+	}
+	at, done, err := atDir(d, d.ProjectDir, true)
+	if err != nil {
+		return nil, nil, err
+	}
+	files, err := needFiles(at)
+	var p *model.Project
+	var changes []FileChange
+	if err == nil {
+		p, changes, err = build(d, files, false)
+	}
+	if err != nil {
+		done() // closed first: a directory is removed only once nothing holds it
+		if files != nil {
+			removeMade(files)
+		}
+		return nil, nil, err
+	}
+	done()
+	return p, changes, nil
 }
 
 // createProject writes a new project p, with doc applied to it first (a

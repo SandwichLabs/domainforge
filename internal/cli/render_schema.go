@@ -81,6 +81,9 @@ func trimSchema(ids []string) []string {
 
 func renderSuggest(w io.Writer, d core.SchemaSuggestOut) error {
 	var b strings.Builder
+	if d.Batch {
+		return renderSuggestBatch(w, d)
+	}
 	if d.Type == "" {
 		fmt.Fprintf(&b, "Types for %s (%s):\n", printable(d.For), d.Mode)
 		tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
@@ -103,6 +106,40 @@ func renderSuggest(w io.Writer, d core.SchemaSuggestOut) error {
 			cands[i] = fmt.Sprintf("%s %.2f", c.ID, c.Score)
 		}
 		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\t%s\n", printable(f.Field), printable(f.Type), printable(now), strings.Join(cands, ", "))
+	}
+	_ = tw.Flush()
+	_, err := io.WriteString(w, b.String())
+	return err
+}
+
+// renderSuggestBatch is one line per row: an object's best types, or a
+// field's best properties of its object's type.
+func renderSuggestBatch(w io.Writer, d core.SchemaSuggestOut) error {
+	var b strings.Builder
+	scope := "every object"
+	if d.For != "" {
+		scope = printable(d.For)
+	}
+	rows := "rows"
+	if len(d.Targets) == 1 {
+		rows = "row"
+	}
+	fmt.Fprintf(&b, "Suggestions for %s (%s, %d %s):\n", scope, d.Mode, len(d.Targets), rows)
+	tw := tabwriter.NewWriter(&b, 0, 4, 2, ' ', 0)
+	for _, t := range d.Targets {
+		var cands []string
+		what := "types"
+		if t.Kind == "field" {
+			what = "as " + t.Type
+			for _, c := range t.Candidates {
+				cands = append(cands, fmt.Sprintf("%s %.2f", c.ID, c.Score))
+			}
+		} else {
+			for _, h := range t.Types {
+				cands = append(cands, fmt.Sprintf("%s %.2f", h.ID, h.Score))
+			}
+		}
+		_, _ = fmt.Fprintf(tw, "  %s\t%s\t%s\n", printable(t.Target), printable(what), strings.Join(cands, ", "))
 	}
 	_ = tw.Flush()
 	_, err := io.WriteString(w, b.String())
