@@ -95,6 +95,9 @@ type FlowRunInput struct {
 	// Failures are the failure path a blocked step takes, by step index
 	// (default: its first).
 	Failures map[int]int
+	// FailurePayloads are the payloads of the failure paths' events, by
+	// step index (default empty).
+	FailurePayloads map[int]map[string]any
 	// Interrupt, when set, is the interruption that happens in place of
 	// a step.
 	Interrupt *FlowRunInterrupt
@@ -183,7 +186,8 @@ type FlowRunInterruption struct {
 type FlowRunObject struct {
 	Instance  string             `json:"instance" jsonschema:"the instance"`
 	Machines  []FlowRunState     `json:"machines" jsonschema:"each machine's final state"`
-	Object    any                `json:"object" jsonschema:"the object at the end, as a payload: the values given, with: values, the status fields and what effects set"`
+	Object    any                `json:"object,omitempty" jsonschema:"the object at the end, as a payload: the values given, with: values, the status fields and what effects set; absent when the instance's aggregate does not resolve; once the final objects pass 64 KiB, cut and shown as text (truncated)"`
+	Truncated bool               `json:"truncated,omitempty" jsonschema:"the object is cut: the final objects passed 64 KiB"`
 	Unchecked []SimRuleUnchecked `json:"unchecked,omitempty" jsonschema:"rules not checked: the object leaves out a field they read"`
 }
 
@@ -217,7 +221,14 @@ type runInstance struct {
 // delivers its event to every instance as compensation and ends it
 // interrupted. Payloads are bounded and the run has one deadline
 // (SimTimeout) and one changes budget, whatever its instances.
-func RunFlow(ctx context.Context, p *Project, sc *Scope, c *Context, f *Flow, in FlowRunInput) (out FlowRunOutput, err error) {
+func RunFlow(ctx context.Context, p *Project, sc *Scope, c *Context, f *Flow, in FlowRunInput) (FlowRunOutput, error) {
+	return runFlow(ctx, p, sc, c, f, in, nil)
+}
+
+// runFlow is RunFlow; beforeCompensate, when set, runs as each
+// compensation is delivered (the tests' seam for a deadline that passes
+// there).
+func runFlow(ctx context.Context, p *Project, sc *Scope, c *Context, f *Flow, in FlowRunInput, beforeCompensate func()) (out FlowRunOutput, err error) {
 	out = FlowRunOutput{Flow: c.Name + "." + f.Name, Instances: []FlowRunInstance{}, Steps: []FlowRunStep{}, Final: []FlowRunObject{}}
 	if len(f.Steps) > MaxSimEvents || len(f.Instances) > MaxSimEvents {
 		return out, &LimitError{fmt.Sprintf("a flow run takes at most %d steps and %d instances; this flow has %d steps and %d instances",
@@ -225,7 +236,7 @@ func RunFlow(ctx context.Context, p *Project, sc *Scope, c *Context, f *Flow, in
 	}
 	ctx, cancel := context.WithTimeout(ctx, SimTimeout)
 	defer cancel()
-	run := flowRun{r: Resolve(p), f: f, budget: &simBudget{}}
+	run := flowRun{ctx: ctx, r: Resolve(p), f: f, budget: &simBudget{}, beforeCompensate: beforeCompensate}
 	if out.Instances, err = run.start(ctx, sc, c, in.Objects); err != nil {
 		return out, err
 	}
@@ -239,6 +250,9 @@ func RunFlow(ctx context.Context, p *Project, sc *Scope, c *Context, f *Flow, in
 			if err != nil {
 				return out, err
 			}
+			if ctx.Err() != nil {
+				return out, run.timeout(i)
+			}
 			out.Interruption, out.End, out.At, out.AtStep = ir, FlowInterrupted, i+1, s.Command
 			return out, nil
 		}
@@ -250,8 +264,13 @@ func RunFlow(ctx context.Context, p *Project, sc *Scope, c *Context, f *Flow, in
 			return out, run.timeout(i)
 		}
 		if step.Outcome == FlowStepBlocked {
-			run.blocked(&out, &step, i, s, in)
+			if err := run.blocked(&out, &step, i, s, in); err != nil {
+				return out, err
+			}
 			out.Steps = append(out.Steps, step)
+			if ctx.Err() != nil {
+				return out, run.timeout(i)
+			}
 			return out, nil
 		}
 		out.Steps = append(out.Steps, step)
@@ -290,19 +309,35 @@ func (fr *flowRun) start(ctx context.Context, sc *Scope, c *Context, objects map
 	return out, nil
 }
 
-// finish reports each instance at the end, and the changes cut.
+// MaxRunFinal is the most bytes (as JSON) of a run's final objects
+// listed whole: past it each is cut like a change's value.
+const MaxRunFinal = 64 << 10
+
+// finish reports each instance at the end (the final objects bounded),
+// and the changes cut.
 func (fr *flowRun) finish(out *FlowRunOutput) {
+	shown, cut := 0, false
 	for _, inst := range fr.insts {
 		fo := FlowRunObject{Instance: inst.Name, Machines: []FlowRunState{}}
 		if inst.sim != nil {
 			inst.sim.setStatus(inst.obj)
 			fo.Machines, fo.Object, fo.Unchecked = inst.states(), PayloadValue(inst.obj), inst.sim.uncheckedRules()
+			n := jsonLen(fo.Object)
+			if cut || shown+n > MaxRunFinal {
+				cut = true
+				fo.Object, fo.Truncated = clipValue(fo.Object, false)
+			} else {
+				shown += n
+			}
 		}
 		out.Final = append(out.Final, fo)
 	}
 	out.ChangesCut = fr.budget.cut
 	if fr.budget.cut {
 		out.Note = strings.TrimPrefix(out.Note+"; "+fmt.Sprintf("the changes passed %d KiB; later ones are not listed", MaxSimChanges>>10), "; ")
+	}
+	if cut {
+		out.Note = strings.TrimPrefix(out.Note+"; "+fmt.Sprintf("the final objects passed %d KiB; later ones are cut", MaxRunFinal>>10), "; ")
 	}
 }
 
@@ -312,19 +347,24 @@ func (fr *flowRun) timeout(i int) error {
 
 // blocked ends the run at blocked step i: its failure path (in.Failures,
 // default its first) and failed, or stuck with none.
-func (fr *flowRun) blocked(out *FlowRunOutput, step *FlowRunStep, i int, s *Step, in FlowRunInput) {
+func (fr *flowRun) blocked(out *FlowRunOutput, step *FlowRunStep, i int, s *Step, in FlowRunInput) error {
 	out.End, out.At, out.AtStep = FlowStuck, i+1, s.Command
 	if len(s.Failures) > 0 {
 		fi := in.Failures[i]
 		if fi < 0 || fi >= len(s.Failures) {
 			fi = 0
 		}
-		step.Failure = fr.failure(s, fi)
+		payload := in.FailurePayloads[i]
+		if err := CheckPayload(payload, "the payload of step "+s.Command+"'s failure path"); err != nil {
+			return &LimitError{err.Error()}
+		}
+		step.Failure = fr.failure(s, fi, payload)
 		out.End = FlowFailed
 	}
 	if it := in.Interrupt; it != nil && it.At > i {
 		out.Note = fmt.Sprintf("the flow ended %s at step %d, before the interruption at step %d", out.End, i+1, it.At+1)
 	}
+	return nil
 }
 
 // start makes the instance's simulator: its machines' start states (the
@@ -375,10 +415,14 @@ func (inst *runInstance) states() []FlowRunState {
 
 // flowRun is a run in progress.
 type flowRun struct {
+	ctx    context.Context
 	r      *Resolution
 	f      *Flow
 	insts  []*runInstance
 	budget *simBudget // the changes listed, across the instances
+	// beforeCompensate is the tests' seam: it runs as each compensation
+	// is delivered.
+	beforeCompensate func()
 }
 
 // event is the event a flow names, spelt as inst's object reads it, or
@@ -481,8 +525,11 @@ func runInstances(insts []*runInstance) []RunInstance {
 
 // compensate delivers a compensation event (a failure path's, an
 // interruption's) to inst: each machine that can take it moves on its
-// own. Its payload is empty for a failure path.
-func (inst *runInstance) compensate(ev string, payload map[string]any) FlowRunDelivery {
+// own.
+func (fr *flowRun) compensate(inst *runInstance, ev string, payload map[string]any) FlowRunDelivery {
+	if fr.beforeCompensate != nil {
+		fr.beforeCompensate()
+	}
 	t := inst.sim.compensate(SimEvent{Name: ev, Payload: payload}, inst.obj)
 	d := FlowRunDelivery{Instance: inst.Name, Event: ev, Machines: inst.machines(t.all), Changes: t.changes, Rules: t.rules}
 	switch {
@@ -503,7 +550,7 @@ func (inst *runInstance) compensate(ev string, payload map[string]any) FlowRunDe
 
 // failure takes failure path fi of the blocked step s: its event, if
 // any, goes to the step's instance as compensation.
-func (fr *flowRun) failure(s *Step, fi int) *FlowRunFailure {
+func (fr *flowRun) failure(s *Step, fi int, payload map[string]any) *FlowRunFailure {
 	fp := s.Failures[fi]
 	out := &FlowRunFailure{When: fp.When, Number: fi + 1, Event: fp.Event, Compensation: fp.Compensation}
 	at := RunInstanceOf(fr.r, fr.f, runInstances(fr.insts), s)
@@ -512,7 +559,7 @@ func (fr *flowRun) failure(s *Step, fi int) *FlowRunFailure {
 	}
 	inst := fr.insts[at]
 	if ev := fr.event(inst, fp.Event); ev != "" && inst.sim != nil {
-		d := inst.compensate(ev, nil)
+		d := fr.compensate(inst, ev, payload)
 		out.Delivery = &d
 	}
 	return out
@@ -536,8 +583,11 @@ func (fr *flowRun) interrupt(it *Interruption, index int, payload map[string]any
 		if ev == "" {
 			break // the event does not resolve: it moves nothing anywhere
 		}
-		if d := inst.compensate(ev, payload); len(d.Machines) > 0 {
+		if d := fr.compensate(inst, ev, payload); len(d.Machines) > 0 {
 			out.Deliveries = append(out.Deliveries, d)
+		}
+		if fr.ctx.Err() != nil {
+			return out, &LimitError{fmt.Sprintf("the simulation took longer than %s (delivering the interruption %q)", SimTimeout, it.When)}
 		}
 	}
 	return out, nil

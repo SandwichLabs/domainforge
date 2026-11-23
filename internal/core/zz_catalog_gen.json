@@ -3986,6 +3986,13 @@
           "repeatable": true
         },
         {
+          "name": "failure-payload",
+          "property": "failure_payload",
+          "type": "strings",
+          "usage": "with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)",
+          "repeatable": true
+        },
+        {
           "name": "interrupt-at",
           "property": "interrupt_at",
           "type": "string",
@@ -4069,12 +4076,25 @@
             },
             "description": "with flow and no machine: the failure path a blocked step takes (repeat the flag), STEP=WHEN (its when or number; default the first)"
           },
+          "failure_payload": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)"
+          },
           "interrupt_at": {
             "type": "string",
             "description": "with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt"
           },
           "expect": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "description": "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)"
           }
         },
@@ -4256,6 +4276,13 @@
           "repeatable": true
         },
         {
+          "name": "failure-payload",
+          "property": "failure_payload",
+          "type": "strings",
+          "usage": "the payload of the event a step's failure path delivers (repeat the flag): STEP=PAYLOAD, as JSON or YAML (default: empty)",
+          "repeatable": true
+        },
+        {
           "name": "interrupt",
           "property": "interrupt",
           "type": "string",
@@ -4317,6 +4344,16 @@
             },
             "description": "the failure path a step takes when it is blocked (repeat the flag): STEP=WHEN, WHEN the failure's when text or number (default: the step's first)"
           },
+          "failure_payload": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "the payload of the event a step's failure path delivers (repeat the flag): STEP=PAYLOAD, as JSON or YAML (default: empty)"
+          },
           "interrupt": {
             "type": "string",
             "description": "the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted"
@@ -4330,7 +4367,10 @@
             "description": "the payload of the interruption's event, as JSON or YAML"
           },
           "expect": {
-            "type": "string",
+            "type": [
+              "null",
+              "string"
+            ],
             "description": "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)"
           }
         },
@@ -9723,7 +9763,11 @@
                 "description": "each machine's final state"
               },
               "object": {
-                "description": "the object at the end, as a payload: the values given, with: values, the status fields and what effects set"
+                "description": "the object at the end, as a payload: the values given, with: values, the status fields and what effects set; absent when the instance's aggregate does not resolve; once the final objects pass 64 KiB, cut and shown as text (truncated)"
+              },
+              "truncated": {
+                "type": "boolean",
+                "description": "the object is cut: the final objects passed 64 KiB"
               },
               "unchecked": {
                 "type": [
@@ -9759,8 +9803,7 @@
             },
             "required": [
               "instance",
-              "machines",
-              "object"
+              "machines"
             ],
             "additionalProperties": false
           },
@@ -14935,7 +14978,11 @@
                     "description": "each machine's final state"
                   },
                   "object": {
-                    "description": "the object at the end, as a payload: the values given, with: values, the status fields and what effects set"
+                    "description": "the object at the end, as a payload: the values given, with: values, the status fields and what effects set; absent when the instance's aggregate does not resolve; once the final objects pass 64 KiB, cut and shown as text (truncated)"
+                  },
+                  "truncated": {
+                    "type": "boolean",
+                    "description": "the object is cut: the final objects passed 64 KiB"
                   },
                   "unchecked": {
                     "type": [
@@ -14971,8 +15018,7 @@
                 },
                 "required": [
                   "instance",
-                  "machines",
-                  "object"
+                  "machines"
                 ],
                 "additionalProperties": false
               },

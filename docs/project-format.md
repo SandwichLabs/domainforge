@@ -908,7 +908,10 @@ the initial state), with the object's payload (`--object`, whose status
 field is set to each state as it goes) and each event's payload
 (`--event Name=PAYLOAD`): each `--event` carries its own, so the same
 event given twice is evaluated on each payload in turn (a short payment
-blocked, then the full one taken). For each event every transition from the current
+blocked, then the full one taken). Each event's payload, and the
+interruption's, converts to its event's fields before anything runs (a
+value that does not is `model.bad_value`, exit 2; a key the event does
+not declare, `model.unknown_payload_key`, a warning). For each event every transition from the current
 state on it is a candidate, in order, with its guard's result (`pass`,
 `fail`, or `error` when it cannot be evaluated); the first that passes
 fires. A guard that cannot be evaluated stops the event there (`blocked`:
@@ -1002,12 +1005,19 @@ change). Read-only.
   starting object, over its `with:` values key by key at the top level
   (as `machine simulate --instance`); `INSTANCE` is a declared instance's
   name, else an object a step names as `aggregate` (as the step spells
-  it, or `Context.Name`) for its implicit instance. A key that names no
-  instance of the run is `model.not_found` (exit 3, listing them). Fields
+  it, or `Context.Name`) for its implicit instance; `Context.Name` always
+  means the implicit instance, so a declared instance named like an
+  object never hides it (the TUI and the playground use that key). A key
+  that names no instance of the run is `model.not_found` (exit 3, listing
+  them). Fields
   left out are absent: a guard that reads one errs, which blocks.
 - **Steps run in order.** `--payload STEP=PAYLOAD` (repeatable; `STEP` the
   step's command, or its number, 1 the first) is the step's event payload
-  (empty when not given). A step's event goes to its instance's machines,
+  (empty when not given). Every payload (a step's, a failure path's, the
+  interruption's) is converted to its event's field types before anything
+  runs: a value that does not convert is `model.bad_value` (exit 2), and
+  a key the event does not declare is `model.unknown_payload_key` (a
+  warning), as for an object. A step's event goes to its instance's machines,
   spelt as the instance's object reads it (`PaymentReceived` in Ordering
   is `Ordering.PaymentReceived` to `Payments.Payment`): the step is
   `fired` when they take it, `completed` when it drives nothing (no
@@ -1018,9 +1028,12 @@ change). Read-only.
 - **A blocked step** takes a failure path and the flow ends `failed`:
   its first, or the one `--failure STEP=WHEN` names (its `when`, exact
   first then trimmed, else its number). Its event, if any, goes to the
-  step's instance as compensation, with an empty payload: each machine
-  that can take it moves on its own, one that cannot stays. A blocked
-  step with no failure path ends the flow `stuck`.
+  step's instance as compensation, with the payload `--failure-payload
+  STEP=PAYLOAD` gives (empty when not given; a failure path with no
+  event takes none, `model.bad_value`): each machine that can take it
+  moves on its own, one that cannot stays (a guard that reads a field the
+  payload leaves out errs, so its machine stays). A blocked step with no
+  failure path ends the flow `stuck`.
 - **An interruption** (`--interrupt WHEN`, matched as `machine simulate`
   matches it, with `--interrupt-at STEP`, the step whose place it takes:
   its command or number, 1 before the first step; and `--interrupt-payload`
@@ -1036,20 +1049,30 @@ change). Read-only.
   for a blocked step the `failure` path taken with what its event did),
   the `interruption`, `end` (`done`, `failed`, `stuck` or
   `interrupted`), `at` and `at_step` (the step it ended at), and `final`:
-  each instance's machines' states, object and unchecked rules. Info
-  problems: `flow.step_blocked` per blocked step, `machine.rule_failed`
-  once per instance and rule, `machine.rule_unchecked` per instance.
+  each instance's machines' states, object and unchecked rules (an
+  instance whose aggregate does not resolve has no `object`; once the
+  final objects pass 64 KiB in all, each later one is cut like a change's
+  value, marked `truncated`, and `note` says so). Info problems:
+  `flow.step_blocked` per blocked step, `machine.rule_failed` once per
+  instance and rule, `machine.rule_unchecked` per instance, and
+  `flow.input_ignored` per input the run did not use (an object for an
+  instance whose aggregate does not resolve, a payload for a step that
+  just completes, a failure path or its payload for a step that was not
+  blocked).
 - **A run reports; `--expect` makes it a check.** It exits 0 whatever
   its end, as `machine simulate` does. `--expect END` (`done`, `failed`,
   `stuck` or `interrupted`), or `END@STEP` (`failed@2`,
-  `stuck@MarkPaid`) for the step it ends at, fails with
+  `stuck@MarkPaid`) for the step it ends at (given but blank is
+  `model.bad_value`, never "no check"), fails with
   `flow.unexpected_end` (exit 1) when the run ends otherwise (docs/contract.md,
   Checks): a scenario test for CI, one line per path.
 - **Limits** are `machine simulate`'s: each payload and object 64 KiB,
   1024 items, 32 levels (`model.too_large`, exit 2); at most 1000 of each
   repeatable input; a flow of more than 1000 steps or 1000 declared
   instances is not run (`model.too_large`); ten seconds and 64 KiB of listed changes for the
-  whole run, across its instances. A payload or object given twice for
+  whole run, across its instances, compensations included (a deadline
+  that passes delivering one is `model.too_large` too; a run its caller
+  cancels is `run.cancelled`, as any command). A payload or object given twice for
   one step or instance, a payload for a step with no event, or a value
   that does not convert to its field's type is `model.bad_value` (exit
   2).

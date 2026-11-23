@@ -1456,8 +1456,11 @@ func argsMachineSimulate(in core.MachineSimulateIn) []string {
 	b.list("instance-object", in.InstanceObject, false)
 	b.list("payload", in.Payload, false)
 	b.list("failure", in.Failure, false)
+	b.list("failure-payload", in.FailurePayload, false)
 	b.str("interrupt-at", in.InterruptAt)
-	b.str("expect", in.Expect)
+	if in.Expect != nil {
+		b.flag("expect", *in.Expect)
+	}
 	return b.done()
 }
 
@@ -1493,10 +1496,13 @@ func argsFlowSimulate(in core.FlowSimulateIn) []string {
 	b.list("object", in.Object, false)
 	b.list("payload", in.Payload, false)
 	b.list("failure", in.Failure, false)
+	b.list("failure-payload", in.FailurePayload, false)
 	b.str("interrupt", in.Interrupt)
 	b.str("interrupt-at", in.InterruptAt)
 	b.str("interrupt-payload", in.InterruptPayload)
-	b.str("expect", in.Expect)
+	if in.Expect != nil {
+		b.flag("expect", *in.Expect)
+	}
 	return b.done()
 }
 

@@ -48,6 +48,7 @@ type runState struct {
 	Marks    []string `json:"marks"`
 	Err      []string `json:"err"`
 	Argv     []string `json:"argv"`
+	Stale    bool     `json:"stale"`
 }
 
 type simState struct {

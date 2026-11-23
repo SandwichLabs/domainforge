@@ -547,7 +547,7 @@ func (m *Model) flowsCommands() []palCmd {
 		add("Add a step to "+ref, "n", cli("flow.step.add", stepIn))
 		runIn := core.FlowSimulateIn{Flow: ref}
 		if r := &fw.run; r.flow == ref && r.frag == fragment(f.f.Meta) {
-			runIn = r.in(f.f)
+			runIn = r.in(f.c, f.f)
 		}
 		add("Run "+ref+" end to end", "x", cli("flow.simulate", runIn))
 		add("Give the payloads of "+ref+"'s run", "p", "")

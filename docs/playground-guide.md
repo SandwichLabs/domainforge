@@ -148,9 +148,10 @@ On a flow (the Swimlane, or `[3]` on a flow), `x` runs it end to end
 (`flow simulate`): each step is marked ✓ fired, · completed, ✖ failed
 (→ on the failure path it took), ⊘ stuck or ⌁ where an interruption took
 its place, and the lines under the steps say how the run ended and where
-each instance is. `p` gives the run's payloads in one form (each
-instance's starting object, each step's event payload, as JSON or YAML)
-and runs again. Nothing is written; the Log keeps one entry per flow.
+each instance is. `p` gives the run's inputs in one form (each
+instance's starting object, each step's event payload, as JSON or YAML;
+the failure path of a step with several; an interruption and the step it
+takes the place of) and runs again. Nothing is written; the Log keeps one entry per flow.
 
 ## Rules
 

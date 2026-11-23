@@ -747,8 +747,9 @@ type MachineSimulateIn struct {
 	InstanceObject []string `json:"instance_object,omitempty" flag:"instance-object" jsonschema:"with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance"`
 	Payload        []string `json:"payload,omitempty" flag:"payload" jsonschema:"with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number"`
 	Failure        []string `json:"failure,omitempty" flag:"failure" jsonschema:"with flow and no machine: the failure path a blocked step takes (repeat the flag), STEP=WHEN (its when or number; default the first)"`
+	FailurePayload []string `json:"failure_payload,omitempty" flag:"failure-payload" jsonschema:"with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)"`
 	InterruptAt    string   `json:"interrupt_at,omitempty" flag:"interrupt-at" jsonschema:"with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt"`
-	Expect         string   `json:"expect,omitempty" flag:"expect" jsonschema:"with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)"`
+	Expect         *string  `json:"expect,omitempty" flag:"expect" jsonschema:"with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)"`
 }
 
 // CodeSimRuleFailed is a rule that does not hold on the simulated object
@@ -768,7 +769,7 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			if strings.TrimSpace(in.Machine) == "" {
 				return machineSimulateFlow(ctx, d, in)
 			}
-			if len(in.InstanceObject) > 0 || len(in.Payload) > 0 || len(in.Failure) > 0 || strings.TrimSpace(in.InterruptAt) != "" || strings.TrimSpace(in.Expect) != "" {
+			if len(in.InstanceObject) > 0 || len(in.Payload) > 0 || len(in.Failure) > 0 || len(in.FailurePayload) > 0 || strings.TrimSpace(in.InterruptAt) != "" || in.Expect != nil {
 				return Result[model.SimOutput]{}, usage(CodeBadValue, "instance objects, step payloads, failure paths, the interruption's step and expect are a flow run's: give the flow and no machine", "")
 			}
 			sim := model.SimInput{From: strings.TrimSpace(in.From)}
@@ -777,21 +778,8 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 				return Result[model.SimOutput]{}, err
 			}
 			sim.Object = obj
-			if len(in.Event) > model.MaxSimEvents {
-				return Result[model.SimOutput]{}, usage(model.CodeTooLarge,
-					fmt.Sprintf("a simulation takes at most %d events; this one has %d", model.MaxSimEvents, len(in.Event)), "")
-			}
-			for i, ev := range in.Event {
-				name, text, _ := strings.Cut(ev, "=")
-				name = strings.TrimSpace(name)
-				if name == "" {
-					return Result[model.SimOutput]{}, usage(CodeBadValue, fmt.Sprintf("event %d has no name: give Name or Name=PAYLOAD", i+1), "")
-				}
-				payload, err := payloadMap(text, "event "+name)
-				if err != nil {
-					return Result[model.SimOutput]{}, err
-				}
-				sim.Events = append(sim.Events, model.SimEvent{Name: name, Payload: payload})
+			if sim.Events, err = simEvents(in.Event); err != nil {
+				return Result[model.SimOutput]{}, err
 			}
 			p, _, err := loadProject(d)
 			if err != nil {
@@ -808,16 +796,22 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			if err != nil {
 				return Result[model.SimOutput]{}, err
 			}
+			evWarns, err := simPayloadChecks(sc, model.Resolve(p), el, sim)
+			if err != nil {
+				return Result[model.SimOutput]{}, err
+			}
 			out, err := model.Simulate(ctx, p, sc, el.ctx, el.obj, el.mach, sim)
 			var limit *model.LimitError
 			switch {
+			case err != nil && ctx.Err() != nil:
+				return Result[model.SimOutput]{}, ctx.Err() // run.cancelled, not over the limits
 			case errors.As(err, &limit):
 				return Result[model.SimOutput]{}, usage(model.CodeTooLarge, limit.Msg, "")
 			case err != nil:
 				return Result[model.SimOutput]{}, usage(CodeBadValue, err.Error(), "domainforge machine show "+quote(el.name()))
 			}
 			probs := unknownKeyWarnings(sc, model.ExprType{Kind: model.ExprObject, Object: el.ctx.Name + "." + el.obj.Name}, sim.Object, "object")
-			probs = append(probs, simProblems(el, out)...)
+			probs = append(append(probs, evWarns...), simProblems(el, out)...)
 			next := []string{"domainforge machine show " + quote(el.name())}
 			if len(out.Steps) == 0 {
 				next = []string{"domainforge machine simulate " + quote(el.name()) + " --event <Event>"}
@@ -825,6 +819,50 @@ func MachineSimulate() Op[MachineSimulateIn, model.SimOutput] {
 			return Result[model.SimOutput]{Data: out, Problems: probs, Next: next}, nil
 		},
 	}
+}
+
+// simEvents reads the events given: Name or Name=PAYLOAD each.
+func simEvents(args []string) ([]model.SimEvent, error) {
+	if len(args) > model.MaxSimEvents {
+		return nil, usage(model.CodeTooLarge, fmt.Sprintf("a simulation takes at most %d events; this one has %d", model.MaxSimEvents, len(args)), "")
+	}
+	var out []model.SimEvent
+	for i, ev := range args {
+		name, text, _ := strings.Cut(ev, "=")
+		name = strings.TrimSpace(name)
+		if name == "" {
+			return nil, usage(CodeBadValue, fmt.Sprintf("event %d has no name: give Name or Name=PAYLOAD", i+1), "")
+		}
+		payload, err := payloadMap(text, "event "+name)
+		if err != nil {
+			return nil, err
+		}
+		out = append(out, model.SimEvent{Name: name, Payload: payload})
+	}
+	return out, nil
+}
+
+// simPayloadChecks converts each event's payload, and the
+// interruption's, to its event's fields before anything runs
+// (model.bad_value otherwise); keys an event does not declare are
+// warnings, as for the object.
+func simPayloadChecks(sc *model.Scope, r *model.Resolution, el element, sim model.SimInput) ([]contract.Problem, error) {
+	var warns []contract.Problem
+	for i, ev := range sim.Events {
+		w, err := eventPayloadCheck(sc, r, r.Object(el.obj, ev.Name), ev.Payload, fmt.Sprintf("the payload of event %d (%s)", i+1, ev.Name))
+		if err != nil {
+			return nil, err
+		}
+		warns = append(warns, w...)
+	}
+	if it := sim.Interrupt; it != nil && it.Event.Name != "" {
+		w, err := eventPayloadCheck(sc, r, r.Object(el.obj, it.Event.Name), it.Event.Payload, "the payload of the interruption's event")
+		if err != nil {
+			return nil, err
+		}
+		warns = append(warns, w...)
+	}
+	return warns, nil
 }
 
 // machineSimulateFlow is machine simulate with a flow and no machine: a
@@ -839,7 +877,7 @@ func machineSimulateFlow(ctx context.Context, d Deps, in MachineSimulateIn) (Res
 	wrap := func(out model.FlowRunOutput) model.SimOutput {
 		return model.SimOutput{Steps: []model.SimStep{}, Run: &out}
 	}
-	res, err := runFlow(ctx, d, FlowSimulateIn{Flow: in.Flow, Object: in.InstanceObject, Payload: in.Payload, Failure: in.Failure,
+	res, err := runFlow(ctx, d, FlowSimulateIn{Flow: in.Flow, Object: in.InstanceObject, Payload: in.Payload, Failure: in.Failure, FailurePayload: in.FailurePayload,
 		Interrupt: in.Interrupt, InterruptAt: in.InterruptAt, InterruptPayload: in.InterruptPayload, Expect: in.Expect}, func(out model.FlowRunOutput) any { return wrap(out) })
 	if err != nil {
 		return Result[model.SimOutput]{}, err

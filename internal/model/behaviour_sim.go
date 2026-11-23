@@ -158,7 +158,13 @@ type SimOutput struct {
 // there: later transitions are not tried. The object's payload is bounded
 // and converted once, each event's payload once, and the whole run has
 // one deadline (SimTimeout); more than MaxSimEvents events is an error.
-func Simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object, m *Machine, in SimInput) (out SimOutput, err error) {
+func Simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object, m *Machine, in SimInput) (SimOutput, error) {
+	return simulate(ctx, p, sc, c, o, m, in, nil)
+}
+
+// simulate is Simulate; beforeCompensate, when set, runs as the
+// interruption's event is delivered (the tests' seam).
+func simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object, m *Machine, in SimInput, beforeCompensate func()) (out SimOutput, err error) {
 	out = SimOutput{Machine: c.Name + "." + MachineRef(o, m), Steps: []SimStep{}}
 	if len(in.Events) > MaxSimEvents {
 		return out, &LimitError{fmt.Sprintf("a simulation takes at most %d events; this one has %d", MaxSimEvents, len(in.Events))}
@@ -203,8 +209,14 @@ func Simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object,
 			if err := CheckPayload(it.Event.Payload, "the payload of the interruption's event"); err != nil {
 				return out, &LimitError{err.Error()}
 			}
+			if beforeCompensate != nil {
+				beforeCompensate()
+			}
 			step := sim.compensateStep(it.Event, obj)
 			out.Interruption.Step = &step
+			if ctx.Err() != nil {
+				return out, &LimitError{fmt.Sprintf("the simulation took longer than %s (delivering the interruption %q)", SimTimeout, it.When)}
+			}
 		}
 	}
 	out.Final = sim.states[m]

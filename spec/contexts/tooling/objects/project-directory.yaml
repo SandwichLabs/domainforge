@@ -73,6 +73,8 @@ machines:
         to: Removed
         event: ImportAbandoned
         command: rollback
+        effects:
+          marked: "false"
         description: An import or duplicate that failed removes what it made, under its lock.
       - from: Importing
         to: Incomplete

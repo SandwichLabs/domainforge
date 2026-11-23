@@ -1301,6 +1301,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	}
 	{ // machine.simulate
 		var in core.MachineSimulateIn
+		var flagExpect string
 		cmd := &cobra.Command{
 			Use:         "simulate [machine]",
 			Short:       "Step a state machine through events with sample payloads: which transitions fire and which guards pass or fail; with a flow and no machine, run the flow's steps end to end (flow simulate)",
@@ -1309,6 +1310,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			RunE: func(cmd *cobra.Command, args []string) error {
 				if len(args) > 0 {
 					in.Machine = args[0]
+				}
+				if cmd.Flags().Changed("expect") {
+					in.Expect = &flagExpect
 				}
 				return runOp(cmd, a, core.MachineSimulate(), in)
 			},
@@ -1323,8 +1327,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringArrayVar(&in.InstanceObject, "instance-object", nil, "with flow and no machine: an instance's starting object (repeat the flag), INSTANCE=PAYLOAD over its with: values; INSTANCE a declared instance's name, or an object a step names as aggregate for its implicit instance")
 		cmd.Flags().StringArrayVar(&in.Payload, "payload", nil, "with flow and no machine: a step's event payload (repeat the flag), STEP=PAYLOAD, STEP its command or number")
 		cmd.Flags().StringArrayVar(&in.Failure, "failure", nil, "with flow and no machine: the failure path a blocked step takes (repeat the flag), STEP=WHEN (its when or number; default the first)")
+		cmd.Flags().StringArrayVar(&in.FailurePayload, "failure-payload", nil, "with flow and no machine: the payload of the event a step's failure path delivers (repeat the flag), STEP=PAYLOAD (default empty)")
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "with flow and no machine: the step the interruption takes the place of (its command or number, 1 before the first); needed with interrupt")
-		cmd.Flags().StringVar(&in.Expect, "expect", "", "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)")
+		cmd.Flags().StringVar(&flagExpect, "expect", "", "with flow and no machine: make the run a check, the end it must have (done, failed, stuck or interrupted, optionally @STEP); another end fails (exit 1)")
 		group(root, "machine").AddCommand(cmd)
 	}
 	{ // flow.add
@@ -1375,6 +1380,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 	}
 	{ // flow.simulate
 		var in core.FlowSimulateIn
+		var flagExpect string
 		cmd := &cobra.Command{
 			Use:         "simulate <flow>",
 			Short:       "Run a flow's steps end to end with sample payloads: each step's transitions, failure paths, the end and the final objects",
@@ -1382,16 +1388,20 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			Annotations: map[string]string{"operation": "flow.simulate", "read_only": "true"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Flow = args[0]
+				if cmd.Flags().Changed("expect") {
+					in.Expect = &flagExpect
+				}
 				return runOp(cmd, a, core.FlowSimulate(), in)
 			},
 		}
 		cmd.Flags().StringArrayVar(&in.Object, "object", nil, "an instance's starting object (repeat the flag): INSTANCE=PAYLOAD, the payload as JSON or YAML over the instance's with: values (key by key at the top level); INSTANCE is a declared instance's name, or an object a step names as aggregate (Order, Payments.Payment) for its implicit instance")
 		cmd.Flags().StringArrayVar(&in.Payload, "payload", nil, "a step's event payload (repeat the flag): STEP=PAYLOAD, STEP its command or number (1 the first), the payload as JSON or YAML")
 		cmd.Flags().StringArrayVar(&in.Failure, "failure", nil, "the failure path a step takes when it is blocked (repeat the flag): STEP=WHEN, WHEN the failure's when text or number (default: the step's first)")
+		cmd.Flags().StringArrayVar(&in.FailurePayload, "failure-payload", nil, "the payload of the event a step's failure path delivers (repeat the flag): STEP=PAYLOAD, as JSON or YAML (default: empty)")
 		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted")
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt")
 		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
-		cmd.Flags().StringVar(&in.Expect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)")
+		cmd.Flags().StringVar(&flagExpect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)")
 		group(root, "flow").AddCommand(cmd)
 	}
 	{ // flow.step.add

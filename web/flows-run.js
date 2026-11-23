@@ -11,8 +11,12 @@
 import { h, oneLine, cell } from "./dom.js";
 import { cmd, cliOf, envOf, cancelled, frag } from "./session.js";
 
-// The bridge's per-argument cap and core's payload cap (64 KiB), checked on
-// the whole command line: past it the page says so rather than send it.
+// Core's payload cap (64 KiB) is checked on each payload as the form is
+// submitted; the bridge takes at most 64 KiB of arguments in all
+// (bridge.MaxArgBytes, cliform.MaxLine), a smaller bound than core's, so a
+// run whose command line passes it is refused before it is sent, saying
+// so (the CLI takes core's caps: docs/playground.md, Run flow).
+const MAX_PAYLOAD = 64 << 10;
 const MAX_ARGV = 64 << 10;
 const bytes = (s) => new TextEncoder().encode(s).length;
 const given = (s) => { const t = (s || "").trim(); return t !== "" && t !== "{}"; };
@@ -30,28 +34,39 @@ export function runOf(host) {
     const id = frag(fe.f.meta);
     if (!run || run.id !== id || run.ref !== fe.ref) {
       runs++;
-      run = { id, ref: fe.ref, objects: new Map(), payloads: new Map(), out: null, err: [], probs: [], busy: false, seq: 0, gen: 0, log: "run-" + runs };
+      run = { id, ref: fe.ref, objects: new Map(), payloads: new Map(), failures: new Map(), interrupt: "", interruptAt: "", out: null, err: [], probs: [], busy: false, seq: 0, gen: 0, log: "run-" + runs };
     }
     return run;
   }
   const busy = () => !!run && run.busy;
   const mine = (fe) => !!run && !!fe && run.id === frag(fe.f.meta) && run.ref === fe.ref;
 
-  // keys are the instance keys, as the CLI takes them: each declared
-  // instance's name, then each aggregate a step names for its implicit
-  // instance (as the step spells it).
-  function keys(f) {
+  // keys are the instance keys, as the CLI takes them, one per instance:
+  // each declared instance's name, then each object a step names as
+  // aggregate, qualified (Ordering.Order), for its implicit instance, so a
+  // declared instance named like an object never hides the implicit one.
+  function keys(fe) {
     const out = [];
-    for (const x of f.instances || []) out.push(x.name);
-    for (const s of f.steps || []) if (s.aggregate && !s.instance && !out.includes(s.aggregate)) out.push(s.aggregate);
+    for (const x of fe.f.instances || []) out.push(x.name);
+    for (const s of fe.f.steps || []) {
+      if (!s.aggregate || s.instance) continue;
+      const k = s.aggregate.includes(".") ? s.aggregate : fe.c.name + "." + s.aggregate;
+      if (!out.includes(k)) out.push(k);
+    }
     return out;
   }
 
   // argv is the run as a command line.
-  function argv(r, f) {
+  function argv(r, fe) {
+    const f = fe.f;
     const flags = [];
-    for (const k of keys(f)) if (given(r.objects.get(k))) flags.push(["--object", k + "=" + r.objects.get(k).trim()]);
+    for (const k of keys(fe)) if (given(r.objects.get(k))) flags.push(["--object", k + "=" + r.objects.get(k).trim()]);
     for (const s of f.steps || []) if (s.event && given(r.payloads.get(s.command))) flags.push(["--payload", s.command + "=" + r.payloads.get(s.command).trim()]);
+    for (const s of f.steps || []) {
+      const w = r.failures.get(s.command);
+      if (w !== undefined && (s.failures || []).some((x) => x.when === w)) flags.push(["--failure", s.command + "=" + w]);
+    }
+    if (r.interrupt && (f.interruptions || []).some((x) => x.when === r.interrupt)) flags.push(["--interrupt", r.interrupt], ["--interrupt-at", r.interruptAt]);
     return cmd(["flow", "simulate"], [r.ref], flags);
   }
 
@@ -67,21 +82,40 @@ export function runOf(host) {
     const fe = host.flow();
     if (!fe) return host.toast("Select a flow ([3]): p gives its run's payloads");
     const r = forFlow(fe);
-    const ks = keys(fe.f);
+    const ks = keys(fe);
     const steps = (fe.f.steps || []).filter((s) => s.event).map((s) => s.command);
-    if (!ks.length && !steps.length) return host.toast("This flow has no instance or event to give a payload");
+    // The failure path a step with several takes, and the interruption
+    // (none, or one in place of a step): the → and ⌁ marks.
+    const multi = (fe.f.steps || []).filter((s) => (s.failures || []).length > 1);
+    const ints = fe.f.interruptions || [];
+    const cmds = (fe.f.steps || []).map((s) => s.command);
+    if (!ks.length && !steps.length && !multi.length && !(ints.length && cmds.length)) return host.toast("This flow has no instance or event to give a payload");
     const fields = [
       ...ks.map((k, i) => ({ name: "o" + i, label: "Object of " + oneLine(k), type: "textarea", value: r.objects.get(k) || "{}" })),
       ...steps.map((c, i) => ({ name: "p" + i, label: "Payload of " + oneLine(c), type: "textarea", value: r.payloads.get(c) || "{}" })),
+      ...multi.map((s, i) => ({ name: "f" + i, label: "Failure path of " + oneLine(s.command), type: "select",
+        options: [["", "(its first)"], ...s.failures.map((x) => [x.when, oneLine(x.when)])], value: r.failures.get(s.command) || "" })),
     ];
+    if (ints.length && cmds.length) {
+      fields.push({ name: "int", label: "Interruption", type: "select", options: [["", "(none)"], ...ints.map((x) => [x.when, oneLine(x.when)])], value: r.interrupt || "" },
+        { name: "intAt", label: "In place of step", type: "select", options: cmds.map((c) => [c, oneLine(c)]), value: r.interruptAt || cmds[0] });
+    }
+    // What the form opens on is what the next run uses: a run in flight
+    // with the old inputs is dropped (its reply clears busy).
+    seq++;
+    r.seq = seq;
     return host.openForm({ title: "Run " + oneLine(fe.ref) + ": payloads", submitLabel: "Run", cls: "wide",
       note: "Each instance's starting object and each step's event payload, as JSON or YAML (left {} : not given). Nothing is written.",
       fields,
       onSubmit: (v) => {
         const now = host.flow();
         if (run !== r || !mine(now)) return { error: "The flow changed: nothing was run" };
+        const big = [...ks.map((k, i) => [k, v["o" + i]]), ...steps.map((c, i) => [c, v["p" + i]])].find(([, t]) => bytes((t || "").trim()) > MAX_PAYLOAD);
+        if (big) return { error: "The payload of " + oneLine(big[0]) + " is over 64 KiB, the most a run takes" };
         ks.forEach((k, i) => r.objects.set(k, v["o" + i] || ""));
         steps.forEach((c, i) => r.payloads.set(c, v["p" + i] || ""));
+        multi.forEach((s, i) => { if (v["f" + i]) r.failures.set(s.command, v["f" + i]); else r.failures.delete(s.command); });
+        if (ints.length && cmds.length) [r.interrupt, r.interruptAt] = [v.int || "", v.intAt || ""];
         go(r, now, "");
         return true;
       } });
@@ -92,13 +126,14 @@ export function runOf(host) {
     seq++;
     r.seq = seq;
     const my = seq;
-    const words = argv(r, fe.f);
+    const words = argv(r, fe);
     if (bytes(words.join(" ")) > MAX_ARGV) {
       r.err = [{ severity: "error", message: "The run is too long to send here: its command line is over 64 KiB (the payloads). Shorten them (p)." }];
       host.render();
       return null;
     }
     r.busy = true;
+    r.pending = my;
     r.again = null;
     r.toastText = toast;
     const gen = P.S.gen;
@@ -107,23 +142,32 @@ export function runOf(host) {
     page.busy++;
     host.render();
     done.then((res) => {
-      if (run !== r || r.seq !== my) return; // another flow, or a newer run
       const env = envOf(res);
-      if (cancelled(env)) {
-        // A write or reload queued (writing): run again after it.
-        if (r.again) {
-          r.again = null;
-          setTimeout(() => { const now = host.flow(); if (run === r && r.seq === my && mine(now)) go(r, now, toast); else r.busy = false; }, 0);
-          return;
-        }
-        r.busy = false;
+      if (run === r && r.seq === my && cancelled(env) && r.again) {
+        // A write or reload queued (writing): run again after it, busy
+        // meanwhile.
+        r.again = null;
+        // After the write or reload has landed (its snapshot installed), so
+        // the result is for the model as it is then, not marked stale.
+        const again = () => {
+          if (P.loading || P.S.writing || P.S.hold > 0) return void setTimeout(again, 25);
+          const now = host.flow();
+          if (run === r && r.seq === my && mine(now)) go(r, now, toast);
+          else { r.busy = false; host.render(); }
+        };
+        setTimeout(again, 0);
         return;
       }
+      if (run === r && r.pending === my) r.busy = false; // this run is no longer in flight, kept or not
+      if (run !== r || r.seq !== my || cancelled(env)) return; // another flow, a newer run (or p since), or cancelled
       r.busy = false;
       const shown = String(res.line || "").replace(/^domainforge --json /, "domainforge ");
       const ok = !!env && env.ok === true && res.exit === 0;
       if (res.ok !== false) ctx.logRead(r.log, { shown, exit: res.exit, summary: ok ? summary(env.data) : (env && env.problems && env.problems[0] ? env.problems[0].message : res.error || res.stderr || "it failed") });
       if (!ok) {
+        // The last good run's marks no longer describe the inputs.
+        r.out = null;
+        r.probs = [];
         r.err = (env && env.problems && env.problems.length) ? env.problems : [{ severity: "error", message: res.error || res.stderr || "the run failed" }];
       } else {
         r.out = env.data;
@@ -176,7 +220,9 @@ export function runOf(host) {
     const r = shown(fe);
     if (!r) return null;
     const step = (r.out.steps || []).find((x) => x.command === s.command);
-    const taken = !!(step && step.failure && step.failure.number === i + 1);
+    // By the failure's when, never its number (a failure added or removed
+    // since the run moves the numbers).
+    const taken = !!(step && step.failure && (s.failures || [])[i] && step.failure.when === s.failures[i].when);
     return { node: h("span", { class: "run-mark err-t", "aria-hidden": "true" }, taken ? "→" : " "), label: taken ? "run: taken" : "" };
   }
 
@@ -190,10 +236,10 @@ export function runOf(host) {
     if (!d) return out;
     const bad = d.end === "failed" || d.end === "stuck";
     const last = (d.steps || [])[(d.steps || []).length - 1];
-    out.push(h("p", { class: "mono small", id: "fw-run-end" }, h("span", { class: bad ? "err-t" : d.end === "interrupted" ? "warn-t" : "good" }, "Run: " + d.end),
+    out.push(h("p", { class: "mono small", id: "fw-run-end" }, run.gen !== P.S.gen ? h("span", { class: "warn-t", id: "fw-run-stale" }, "⚠ the model changed since: x runs again · ") : null,
+      h("span", { class: bad ? "err-t" : d.end === "interrupted" ? "warn-t" : "good" }, "Run: " + d.end),
       d.at ? cell(" at step " + d.at + " (" + d.at_step + ")", "", 120) : null,
-      d.at && last && last.command === d.at_step && last.note ? cell(": " + last.note, "dim", 300) : null,
-      run.gen !== P.S.gen ? h("span", { class: "warn-t" }, "  ⚠ the model changed since: x runs again") : null));
+      d.at && last && last.command === d.at_step && last.note ? cell(": " + last.note, "dim", 300) : null));
     const parts = (d.final || []).map((fo) => fo.instance + " " + ((fo.machines || []).map((m) => m.state + (m.terminal ? " ◉" : "")).join(", ") || "—"));
     if (parts.length) out.push(h("p", { class: "mono small", id: "fw-run-final" }, h("span", { class: "dim" }, "now "), cell(parts.join(" · "), "", 400)));
     return out;
@@ -206,7 +252,7 @@ export function runOf(host) {
 
   const cli = (fe = host.flow()) => {
     if (!fe) return "";
-    if (mine(fe)) return cliOf(argv(run, fe.f));
+    if (mine(fe)) return cliOf(argv(run, fe));
     return cliOf(cmd(["flow", "simulate"], [fe.ref]));
   };
 
@@ -218,7 +264,7 @@ export function runOf(host) {
       outcomes: run.out ? (run.out.steps || []).map((s) => s.command + " " + s.outcome) : [],
       final: run.out ? (run.out.final || []).map((fo) => fo.instance + " " + (fo.machines || []).map((m) => m.state).join(",")) : [],
       marks: f ? (f.steps || []).map((s) => { const m = stepMark(fe, s); return m ? m.node.textContent : ""; }) : [],
-      err: run.err.map((p) => p.message), argv: f ? argv(run, f) : [] };
+      err: run.err.map((p) => p.message), argv: f ? argv(run, fe) : [], stale: !!run.out && run.gen !== P.S.gen };
   }
 
   return { start, payloads, busy, writing, reset, stepMark, failureMark, lines, cli, state };

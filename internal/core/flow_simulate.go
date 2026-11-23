@@ -24,16 +24,23 @@ const CodeFlowUnexpectedEnd = "flow.unexpected_end"
 // CodeFlowStepBlocked is a blocked step of a flow run (info: a report).
 const CodeFlowStepBlocked = "flow.step_blocked"
 
+// CodeFlowInputIgnored is an input a flow run did not use (info): an
+// object for an instance whose aggregate does not resolve, a payload for
+// a step that just completes, a failure path for a step that was not
+// blocked.
+const CodeFlowInputIgnored = "flow.input_ignored"
+
 // FlowSimulateIn is a flow run.
 type FlowSimulateIn struct {
 	Flow             string   `json:"flow" arg:"flow" jsonschema:"the flow: Ordering.PlaceOrder, a bare name unique across contexts, or a meta URI"`
 	Object           []string `json:"object,omitempty" flag:"object" jsonschema:"an instance's starting object (repeat the flag): INSTANCE=PAYLOAD, the payload as JSON or YAML over the instance's with: values (key by key at the top level); INSTANCE is a declared instance's name, or an object a step names as aggregate (Order, Payments.Payment) for its implicit instance"`
 	Payload          []string `json:"payload,omitempty" flag:"payload" jsonschema:"a step's event payload (repeat the flag): STEP=PAYLOAD, STEP its command or number (1 the first), the payload as JSON or YAML"`
 	Failure          []string `json:"failure,omitempty" flag:"failure" jsonschema:"the failure path a step takes when it is blocked (repeat the flag): STEP=WHEN, WHEN the failure's when text or number (default: the step's first)"`
+	FailurePayload   []string `json:"failure_payload,omitempty" flag:"failure-payload" jsonschema:"the payload of the event a step's failure path delivers (repeat the flag): STEP=PAYLOAD, as JSON or YAML (default: empty)"`
 	Interrupt        string   `json:"interrupt,omitempty" flag:"interrupt" jsonschema:"the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted"`
 	InterruptAt      string   `json:"interrupt_at,omitempty" flag:"interrupt-at" jsonschema:"the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt"`
 	InterruptPayload string   `json:"interrupt_payload,omitempty" flag:"interrupt-payload" jsonschema:"the payload of the interruption's event, as JSON or YAML"`
-	Expect           string   `json:"expect,omitempty" flag:"expect" jsonschema:"make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)"`
+	Expect           *string  `json:"expect,omitempty" flag:"expect" jsonschema:"make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)"`
 }
 
 // FlowSimulate runs a flow's steps end to end.
@@ -68,7 +75,7 @@ func runFlow(ctx context.Context, d Deps, in FlowSimulateIn, report func(model.F
 	for _, c := range []struct {
 		what string
 		n    int
-	}{{"objects", len(in.Object)}, {"payloads", len(in.Payload)}, {"failure choices", len(in.Failure)}} {
+	}{{"objects", len(in.Object)}, {"payloads", len(in.Payload)}, {"failure choices", len(in.Failure)}, {"failure payloads", len(in.FailurePayload)}} {
 		if c.n > maxRunArgs {
 			return flowRunResult{}, usage(model.CodeTooLarge, fmt.Sprintf("a flow run takes at most %d %s; this one has %d", maxRunArgs, c.what, c.n), "")
 		}
@@ -85,7 +92,11 @@ func runFlow(ctx context.Context, d Deps, in FlowSimulateIn, report func(model.F
 	if err != nil {
 		return flowRunResult{}, err
 	}
-	a := runArgs{f: el.flow, fref: flowRef(el.ctx, el.flow), r: model.Resolve(p)}
+	sc, err := newScope(d, p)
+	if err != nil {
+		return flowRunResult{}, err
+	}
+	a := runArgs{f: el.flow, fref: flowRef(el.ctx, el.flow), r: model.Resolve(p), sc: sc}
 	a.show = "domainforge flow show " + quote(a.fref)
 	a.insts = model.FlowRunInstances(a.r, a.f)
 	run, err := a.input(in)
@@ -99,19 +110,20 @@ func runFlow(ctx context.Context, d Deps, in FlowSimulateIn, report func(model.F
 		}
 		expAt = strconv.Itoa(i + 1)
 	}
-	sc, err := newScope(d, p)
-	if err != nil {
-		return flowRunResult{}, err
-	}
 	out, err := model.RunFlow(ctx, p, sc, el.ctx, a.f, run)
 	var limit *model.LimitError
 	switch {
+	case err != nil && ctx.Err() != nil:
+		// The caller cancelled (a write queued in the worker): run.cancelled,
+		// never a run over the limits.
+		return flowRunResult{}, ctx.Err()
 	case errors.As(err, &limit):
 		return flowRunResult{}, usage(model.CodeTooLarge, limit.Msg, "")
 	case err != nil:
 		return flowRunResult{}, usage(CodeBadValue, err.Error(), a.show)
 	}
-	probs := append(a.objectWarnings(sc, run), flowRunProblems(el, out)...)
+	probs := append(append(a.objectWarnings(sc, run), a.warns...), a.ignored(run, out)...)
+	probs = append(probs, flowRunProblems(el, out)...)
 	next := []string{a.show}
 	if out.End != model.FlowDone && out.At > 0 {
 		next = []string{"domainforge flow show " + quote(a.fref+"/"+out.AtStep)}
@@ -127,13 +139,15 @@ type runArgs struct {
 	f          *model.Flow
 	fref, show string
 	r          *model.Resolution
+	sc         *model.Scope
 	insts      []model.RunInstance
+	warns      []contract.Problem // payload keys the events do not declare
 }
 
 // input is the run's input: objects, payloads, failure paths and the
 // interruption, each checked against the flow.
-func (a runArgs) input(in FlowSimulateIn) (model.FlowRunInput, error) {
-	run := model.FlowRunInput{Objects: map[string]map[string]any{}, Payloads: map[int]map[string]any{}, Failures: map[int]int{}}
+func (a *runArgs) input(in FlowSimulateIn) (model.FlowRunInput, error) {
+	run := model.FlowRunInput{Objects: map[string]map[string]any{}, Payloads: map[int]map[string]any{}, Failures: map[int]int{}, FailurePayloads: map[int]map[string]any{}}
 	for _, arg := range in.Object {
 		if err := a.object(run, arg); err != nil {
 			return run, err
@@ -146,6 +160,11 @@ func (a runArgs) input(in FlowSimulateIn) (model.FlowRunInput, error) {
 	}
 	for _, arg := range in.Failure {
 		if err := a.failure(run, arg); err != nil {
+			return run, err
+		}
+	}
+	for _, arg := range in.FailurePayload {
+		if err := a.failurePayload(run, arg); err != nil {
 			return run, err
 		}
 	}
@@ -180,7 +199,7 @@ func (a runArgs) object(run model.FlowRunInput, arg string) error {
 }
 
 // payload reads STEP=PAYLOAD.
-func (a runArgs) payload(run model.FlowRunInput, arg string) error {
+func (a *runArgs) payload(run model.FlowRunInput, arg string) error {
 	key, text, ok := strings.Cut(arg, "=")
 	if !ok {
 		return usage(CodeBadValue, fmt.Sprintf("the payload %s: give STEP=PAYLOAD", quote(clip(arg))), a.show)
@@ -200,8 +219,51 @@ func (a runArgs) payload(run model.FlowRunInput, arg string) error {
 	if err != nil {
 		return err
 	}
+	if err := a.check(s.Event, payload, "the payload of step "+s.Command); err != nil {
+		return err
+	}
 	run.Payloads[i] = payload
 	return nil
+}
+
+// failurePayload reads STEP=PAYLOAD for the step's failure path's event
+// (the one --failure picks, else its first).
+func (a *runArgs) failurePayload(run model.FlowRunInput, arg string) error {
+	key, text, ok := strings.Cut(arg, "=")
+	if !ok {
+		return usage(CodeBadValue, fmt.Sprintf("the failure payload %s: give STEP=PAYLOAD", quote(clip(arg))), a.show)
+	}
+	i, err := flowStepIndex(a.f, key, a.fref, a.show)
+	if err != nil {
+		return err
+	}
+	s := a.f.Steps[i]
+	if _, dup := run.FailurePayloads[i]; dup {
+		return usage(CodeBadValue, "step "+s.Command+" is given two failure payloads", "")
+	}
+	fi := run.Failures[i]
+	if len(s.Failures) == 0 || s.Failures[fi].Event == "" {
+		return usage(CodeBadValue, "step "+s.Command+"'s failure path has no event to carry a payload", a.show)
+	}
+	what := "the payload of step " + s.Command + "'s failure path"
+	payload, err := payloadMap(text, what)
+	if err != nil {
+		return err
+	}
+	if err := a.check(s.Failures[fi].Event, payload, what); err != nil {
+		return err
+	}
+	run.FailurePayloads[i] = payload
+	return nil
+}
+
+// check converts a payload to the fields of the event the flow names
+// (model.bad_value when a value does not fit) and notes the keys it does
+// not declare (a warning, as for an object).
+func (a *runArgs) check(event string, payload map[string]any, what string) error {
+	probs, err := eventPayloadCheck(a.sc, a.r, a.r.FlowObject(a.f, event), payload, what)
+	a.warns = append(a.warns, probs...)
+	return err
 }
 
 // failure reads STEP=WHEN.
@@ -227,7 +289,7 @@ func (a runArgs) failure(run model.FlowRunInput, arg string) error {
 }
 
 // interrupt reads the interruption, its step and its payload.
-func (a runArgs) interrupt(in FlowSimulateIn) (*model.FlowRunInterrupt, error) {
+func (a *runArgs) interrupt(in FlowSimulateIn) (*model.FlowRunInterrupt, error) {
 	if strings.TrimSpace(in.Interrupt) == "" {
 		if strings.TrimSpace(in.InterruptAt) != "" || strings.TrimSpace(in.InterruptPayload) != "" {
 			return nil, usage(CodeBadValue, "a step or payload for an interruption needs the interruption", a.show)
@@ -251,6 +313,9 @@ func (a runArgs) interrupt(in FlowSimulateIn) (*model.FlowRunInterrupt, error) {
 		if it.Payload, err = payloadMap(in.InterruptPayload, "the interruption's event"); err != nil {
 			return nil, err
 		}
+		if err := a.check(a.f.Interruptions[ii].Event, it.Payload, "the payload of the interruption's event"); err != nil {
+			return nil, err
+		}
 	case strings.TrimSpace(in.InterruptPayload) != "":
 		return nil, usage(CodeBadValue, "the interruption "+quote(clip(a.f.Interruptions[ii].When))+" has no event to carry a payload", a.show)
 	}
@@ -272,6 +337,54 @@ func (a runArgs) objectWarnings(sc *model.Scope, run model.FlowRunInput) []contr
 		}
 	}
 	return probs
+}
+
+// ignored are info problems for the inputs the run did not use.
+func (a runArgs) ignored(run model.FlowRunInput, out model.FlowRunOutput) []contract.Problem {
+	var probs []contract.Problem
+	say := func(msg string) {
+		probs = append(probs, contract.Problem{Code: CodeFlowInputIgnored, Severity: contract.SeverityInfo, Message: msg})
+	}
+	for _, ri := range a.insts {
+		if _, ok := run.Objects[ri.Name]; ok && ri.Object == nil {
+			say("the object given for the instance " + ri.Name + " was not used: its aggregate does not resolve")
+		}
+	}
+	ran := map[int]model.FlowRunStep{}
+	for _, st := range out.Steps {
+		ran[st.Step-1] = st
+	}
+	for i, s := range a.f.Steps {
+		st, reached := ran[i]
+		if _, ok := run.Payloads[i]; ok && reached && st.Outcome == model.FlowStepCompleted {
+			say("the payload given for step " + s.Command + " was not used: the step just completes (" + st.Note + ")")
+		}
+		_, chose := run.Failures[i]
+		_, paid := run.FailurePayloads[i]
+		if (chose || paid) && (!reached || st.Outcome != model.FlowStepBlocked) {
+			say("the failure path given for step " + s.Command + " was not used: the step was not blocked")
+		}
+	}
+	return probs
+}
+
+// eventPayloadCheck converts payload to target's fields (model.bad_value,
+// exit 2, when a value does not fit, as for an object) and warns of the
+// keys target does not declare. A target that does not resolve, or no
+// payload, checks nothing.
+func eventPayloadCheck(sc *model.Scope, r *model.Resolution, target *model.Object, payload map[string]any, what string) ([]contract.Problem, error) {
+	if sc == nil || target == nil || payload == nil || r.ContextOf(target) == nil {
+		return nil, nil
+	}
+	t := model.ExprType{Kind: model.ExprObject, Object: r.ContextOf(target).Name + "." + target.Name}
+	if _, err := sc.Coerce(t, payload, "event"); err != nil {
+		return nil, usage(CodeBadValue, what+": "+err.Error(), "domainforge object show "+quote(t.Object))
+	}
+	probs := unknownKeyWarnings(sc, t, payload, "event")
+	for i := range probs {
+		probs[i].Message = what + ": " + probs[i].Message
+	}
+	return probs, nil
 }
 
 // unexpectedEnd is the check's finding when the run did not end as
@@ -304,11 +417,15 @@ func expectText(end, at string) string {
 	return end + " at step " + at
 }
 
-// parseExpect reads expect: END or END@STEP.
-func parseExpect(s string) (end, at string, err error) {
-	s = strings.TrimSpace(s)
-	if s == "" {
+// parseExpect reads expect: END or END@STEP (nil: no check; given but
+// blank is refused).
+func parseExpect(p *string) (end, at string, err error) {
+	if p == nil {
 		return "", "", nil
+	}
+	s := strings.TrimSpace(*p)
+	if s == "" {
+		return "", "", usage(CodeBadValue, "expect is empty: give done, failed, stuck or interrupted (optionally @STEP), or leave it out", "")
 	}
 	end, at, hasAt := strings.Cut(s, "@")
 	end, at = strings.TrimSpace(end), strings.TrimSpace(at)
