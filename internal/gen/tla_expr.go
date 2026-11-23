@@ -46,6 +46,9 @@ type tlaEnv struct {
 	// name an effect sets ("" for any other field): the record's field
 	// that says it is known written (docs/generation.md, presence).
 	present func(name string) string
+	// atoms asks for the translated text's atoms (a rules module's groups
+	// and classes, tla_rules.go).
+	atoms bool
 }
 
 // tlaResult is one translated expression.
@@ -58,6 +61,8 @@ type tlaResult struct {
 	// fields not known written to the condition (their presence flags)
 	// under which the expression is exact instead.
 	conds map[string]string
+	// atoms are the text's atoms, when env.atoms asks (tla_rules.go).
+	atoms []tlaAtom
 }
 
 // presenceOnly is the condition under which every unknown of r is
@@ -99,6 +104,12 @@ type tlaTr struct {
 	// position. A CEL error under &&, || and ! is absorbed or passed on
 	// like a free boolean; under any other operator it is not.
 	spine bool
+	// The atoms (env.atoms): those translated so far, the one being
+	// translated (nil outside one), and the size() calls a comparison
+	// lets meet only literals and counts.
+	atoms   []tlaAtom
+	cur     *tlaAtom
+	countOK map[int64]bool
 	// nums are the numeric literals translated so far, in the units of
 	// the domains they meet; committed to the module with the result.
 	nums []int64
@@ -121,9 +132,15 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 	if len(iss) > 0 {
 		return m.unknownResult("it does not type-check")
 	}
-	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}, spine: true}
+	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}, spine: true,
+		countOK: map[int64]bool{}}
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
+	if env.atoms {
+		m.readHook = t.onRead
+		defer func() { m.readHook = nil }()
+	}
 	t.res.text, _ = t.boolOf(a.Expr())
+	t.res.atoms = t.atoms
 	if t.res.event && !strings.Contains(t.res.text, env.eventText) {
 		t.res.event = false // read only in a part that became an unknown
 	}
@@ -131,7 +148,7 @@ func (m *tlaModule) translate(vars []model.ExprVar, src string, env tlaEnv) tlaR
 		// Names it took and literals it pooled stay unused: harmless, and
 		// not counted as the module's.
 		m.unused += len(t.res.unknowns)
-		return m.unknownResult(t.res.reasons...)
+		return m.unknownResult(t.res.reasons...) // no atoms: it reads nothing
 	}
 	for _, n := range t.nums {
 		m.number(n)
@@ -158,7 +175,7 @@ func (t *tlaTr) reason(r string) {
 // the failure goes up, and the whole comprehension becomes the unknown at
 // the nearest boolean outside every binder.
 func (t *tlaTr) boolOf(e ast.Expr) (string, string) {
-	mark, pmark := len(t.nums), len(t.present)
+	mark, pmark, amark := len(t.nums), len(t.present), len(t.atoms)
 	s, why := t.tr(e)
 	if t.binders > 0 || !t.spine {
 		return s, why
@@ -182,6 +199,7 @@ func (t *tlaTr) boolOf(e ast.Expr) (string, string) {
 	}
 	t.nums = t.nums[:mark] // literals of a part that is not translated do not count
 	t.present = t.present[:pmark]
+	t.atoms = t.atoms[:amark] // nor its atoms: what it reads is not read
 	t.reason(why)
 	u := t.m.unknown()
 	t.res.unknowns = append(t.res.unknowns, u)
@@ -254,7 +272,23 @@ func paren(s string) string {
 	return "(" + s + ")"
 }
 
+// tr translates e; with env.atoms, a node that is no connective and not
+// already inside an atom is one (tla_rules.go).
 func (t *tlaTr) tr(e ast.Expr) (string, string) {
+	if t.env.atoms && t.cur == nil && !t.connective(e) {
+		a := &tlaAtom{}
+		t.cur = a
+		s, why := t.trNode(e)
+		t.cur = nil
+		if why == "" {
+			t.atoms = append(t.atoms, *a)
+		}
+		return s, why
+	}
+	return t.trNode(e)
+}
+
+func (t *tlaTr) trNode(e ast.Expr) (string, string) {
 	if t.spine && !t.spineOp(e) {
 		t.spine = false
 		defer func() { t.spine = true }()
@@ -318,12 +352,14 @@ func (t *tlaTr) literal(e ast.Expr) (string, string) {
 		return "FALSE", ""
 	case types.Int:
 		t.nums = append(t.nums, int64(v))
+		t.numeral(int64(v))
 		return intLit(int64(v)), ""
 	case types.Uint:
 		if uint64(v) > math.MaxInt64 {
 			return "", whyDyn
 		}
 		t.nums = append(t.nums, int64(v))
+		t.numeral(int64(v))
 		return intLit(int64(v)), ""
 	case types.Double:
 		n, whole, why := t.m.scaleLiteral(float64(v))
@@ -331,6 +367,7 @@ func (t *tlaTr) literal(e ast.Expr) (string, string) {
 			return "", why
 		}
 		t.nums = append(t.nums, n)
+		t.numeral(n)
 		if whole != "" {
 			t.whole[e.ID()] = whole
 		}
@@ -545,6 +582,7 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 	case operators.Equals, operators.NotEquals:
 		return t.equality(args[0], args[1], fn == operators.NotEquals)
 	case operators.Less, operators.LessEquals, operators.Greater, operators.GreaterEquals:
+		t.allowCounts(args[0], args[1])
 		x, y, why := t.numbers(args[0], args[1])
 		if why != "" {
 			return "", why
@@ -559,6 +597,8 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 			return "", whyDivision
 		}
 		d := intLit(k.Num().Int64())
+		t.arithmetic()
+		t.numeral(k.Num().Int64())
 		x, why := t.value(args[0])
 		if why != "" {
 			return "", why
@@ -569,20 +609,7 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 		}
 		return name + "(" + x + ", " + d + ")", ""
 	case operators.Negate:
-		if numKind(t.typeOf(e)) == numNone || numKind(t.typeOf(e)) == numDec && t.m.scale < 0 {
-			return "", whyType(t.typeOf(e))
-		}
-		x, why := t.value(args[0])
-		if why != "" {
-			return "", why
-		}
-		if w, ok := t.whole[args[0].ID()]; ok {
-			t.whole[e.ID()] = "(-" + paren(w) + ")"
-		}
-		if args[0].Kind() == ast.LiteralKind && len(t.nums) > 0 {
-			t.nums[len(t.nums)-1] = -t.nums[len(t.nums)-1] // -5 is the literal, not 5
-		}
-		return "(-" + paren(x) + ")", ""
+		return t.negate(e, args)
 	case operators.In:
 		return t.in(args[0], args[1])
 	case operators.Index, operators.OptIndex, operators.OptSelect:
@@ -591,6 +618,30 @@ func (t *tlaTr) call(e ast.Expr) (string, string) {
 		return t.builtin(e, fn, args)
 	}
 	return t.unsupported(e, fn, args)
+}
+
+// negate is unary minus: of a literal, the literal (-5, a constant); of
+// anything else, arithmetic.
+func (t *tlaTr) negate(e ast.Expr, args []ast.Expr) (string, string) {
+	if numKind(t.typeOf(e)) == numNone || numKind(t.typeOf(e)) == numDec && t.m.scale < 0 {
+		return "", whyType(t.typeOf(e))
+	}
+	x, why := t.value(args[0])
+	if why != "" {
+		return "", why
+	}
+	if w, ok := t.whole[args[0].ID()]; ok {
+		t.whole[e.ID()] = "(-" + paren(w) + ")"
+	}
+	if args[0].Kind() == ast.LiteralKind && len(t.nums) > 0 {
+		t.nums[len(t.nums)-1] = -t.nums[len(t.nums)-1] // -5 is the literal, not 5
+		if t.cur != nil && len(t.cur.nums) > 0 {
+			t.cur.nums[len(t.cur.nums)-1] = -t.cur.nums[len(t.cur.nums)-1]
+		}
+	} else {
+		t.arithmetic()
+	}
+	return "(-" + paren(x) + ")", ""
 }
 
 // conditional is c ? a : b; a boolean branch may become an unknown (when
@@ -645,6 +696,9 @@ func (t *tlaTr) builtin(e ast.Expr, fn string, args []ast.Expr) (string, string)
 		if len(args) != 1 || t.typeOf(args[0]).Kind() != types.ListKind {
 			return "", whyString
 		}
+		if !t.countOK[e.ID()] {
+			t.countMeets()
+		}
 		x, why := t.value(args[0])
 		if why != "" {
 			return "", why
@@ -665,6 +719,7 @@ func (t *tlaTr) builtin(e ast.Expr, fn string, args []ast.Expr) (string, string)
 			if t.m.scale < 0 {
 				return "", whyDecimal
 			}
+			t.arithmetic()
 			return "TDiv(" + x + ", Scale)", ""
 		}
 		return "", whyType(t.typeOf(args[0]))
@@ -679,6 +734,7 @@ func (t *tlaTr) builtin(e ast.Expr, fn string, args []ast.Expr) (string, string)
 		switch numKind(t.typeOf(args[0])) {
 		case numInt:
 			t.whole[e.ID()] = x
+			t.arithmetic()
 			return "(" + paren(x) + " * Scale)", ""
 		case numDec:
 			return x, ""
@@ -709,6 +765,7 @@ func (t *tlaTr) sum(args []ast.Expr) (string, string) {
 	default:
 		return "", whyDyn
 	}
+	t.arithmetic()
 	x, why := t.value(args[0])
 	if why != "" {
 		return "", why
@@ -740,9 +797,11 @@ func (t *tlaTr) numbers(a, b ast.Expr) (string, string, string) {
 	}
 	if ka == numInt && kb == numDec {
 		x = "(" + paren(x) + " * Scale)"
+		t.arithmetic()
 	}
 	if ka == numDec && kb == numInt {
 		y = "(" + paren(y) + " * Scale)"
+		t.arithmetic()
 	}
 	t.meet(a, b)
 	t.meet(b, a)
@@ -862,6 +921,7 @@ func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 	case ty.Kind() == types.UintKind && fn == operators.Subtract:
 		return "", whyUint // CEL errors below zero
 	case numKind(ty) == numInt:
+		t.arithmetic()
 		x, y, why := t.numbers(args[0], args[1])
 		if why != "" {
 			return "", why
@@ -872,6 +932,7 @@ func (t *tlaTr) arith(e ast.Expr, fn string, args []ast.Expr) (string, string) {
 		// nor is 3.0 * 0.1. A sum, difference or product is exact only
 		// when both sides are whole numbers (double(n), 2.0), and is then
 		// one too; any other is an unknown.
+		t.arithmetic()
 		if _, _, why := t.numbers(args[0], args[1]); why != "" {
 			return "", why
 		}
@@ -924,6 +985,7 @@ func (t *tlaTr) equality(a, b ast.Expr, not bool) (string, string) {
 	}
 	ta, tb := t.typeOf(a), t.typeOf(b)
 	if numKind(ta) != numNone && numKind(tb) != numNone {
+		t.allowCounts(a, b)
 		x, y, why := t.numbers(a, b)
 		if why != "" {
 			return "", why
@@ -1062,6 +1124,7 @@ func (t *tlaTr) macro(name, v, r string, nargs int, expanded func(int) ast.Expr)
 		return pred(expanded(1), func(b, p string) string { return "(" + q + " " + b + " \\in Range(" + r + ") : " + p + ")" })
 	case name == operators.ExistsOne && nargs == 2:
 		rs, i := t.m.names.take("rs"), t.m.names.take("i")
+		t.numeral(1)
 		return pred(expanded(1), func(b, p string) string {
 			return "(LET " + rs + " == " + r + " IN (Cardinality({" + i + " \\in DOMAIN " + rs + " : LET " + b + " == " + rs + "[" + i + "] IN " + p + "}) = 1))"
 		})

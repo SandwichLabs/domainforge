@@ -3,7 +3,8 @@
 # checkout example (with tla enabled and decimal_scale 2) and for a
 # hostile fixture (internal/gen/testdata/tla/hostile.yaml: names TLA+
 # reserves, values its strings cannot hold, every flow ending) and the
-# effects fixture (internal/gen/testdata/tla/effects.yaml) into temporary
+# effects fixture (internal/gen/testdata/tla/effects.yaml) and the pilot's
+# wide aggregate (internal/gen/testdata/tla/condo.yaml) into temporary
 # projects, and for spec/ (DomainForge modelled in DomainForge),
 # then run TLC (SANY parses each module first) on every .cfg the target
 # wrote and on the hand-written specs in docs/specs/ (V1), and compare
@@ -47,7 +48,7 @@
 # states= too, are the same at any number of workers (it merges each BFS
 # level in one fixed order), while TLC's violated runs stay on one worker.
 # TLA_SCOPE=G checks only the generated modules (checkout, hostile,
-# effects, differential, spec); TLA_SCOPE=H only the hand-written
+# condo, effects, differential, spec); TLA_SCOPE=H only the hand-written
 # docs/specs; the default, all, checks both. TLA_SCOPE=auto is G, plus H
 # when the change against TLA_BASE (default origin/main: its merge base with
 # HEAD, against the working tree, untracked files included) touches what H
@@ -142,8 +143,8 @@ if [ "$SCOPE" = auto ]; then
 	fi
 fi
 case $SCOPE in
-all) PROJECTS="checkout hostile effects differential spec specs" ;;
-G) PROJECTS="checkout hostile effects differential spec" ;;
+all) PROJECTS="checkout hostile condo effects differential spec specs" ;;
+G) PROJECTS="checkout hostile condo effects differential spec" ;;
 H) PROJECTS="specs" ;;
 *)
 	echo "tla:check: TLA_SCOPE is all, G, H or auto, not $SCOPE" >&2
@@ -228,6 +229,14 @@ step "$WORK/hostile" apply -f "$ROOT/internal/gen/testdata/tla/hostile.yaml"
 step "$WORK/hostile" gen enable tla
 step "$WORK/hostile" gen set tla decimal_scale 1
 step "$WORK/hostile" gen tla
+
+# The pilot's wide aggregate (internal/gen/testdata/tla/condo.yaml, issue
+# #59): a rules module in parts with narrowed integers.
+mkdir "$WORK/condo"
+step "$WORK/condo" init Condo --namespace com.example.condo
+step "$WORK/condo" apply -f "$ROOT/internal/gen/testdata/tla/condo.yaml"
+step "$WORK/condo" gen enable tla
+step "$WORK/condo" gen tla
 
 # The effects fixture (internal/gen/testdata/tla/effects.yaml): effects
 # that may leave the bounds, effects that are not TLA+, with: values and a

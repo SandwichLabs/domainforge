@@ -100,7 +100,11 @@ func renderGenCheck(w io.Writer, d core.GenCheckOut) error {
 			if !c.Passed {
 				mark = "  !"
 			}
-			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s%s\t%d\t%s\t%s\n", printable(m.Module), printable(c.Name), c.Expect, c.Verdict, mark,
+			name := printable(c.Name)
+			if c.Derived {
+				name += " (derived)"
+			}
+			_, _ = fmt.Fprintf(tw, "%s\t%s\t%s\t%s%s\t%d\t%s\t%s\n", printable(m.Module), name, c.Expect, c.Verdict, mark,
 				c.States, depth, c.Trust)
 		}
 	}
@@ -108,6 +112,7 @@ func renderGenCheck(w io.Writer, d core.GenCheckOut) error {
 	for _, m := range d.Modules {
 		for _, c := range m.Checks {
 			switch {
+			case c.Derived:
 			case c.Verdict == "violated" && c.Expect == "holds":
 				fmt.Fprintf(&b, "\n%s of %s (%s) is violated, %s:\n", printable(c.Name), printable(m.Module), printable(c.Source), c.Trust)
 				writeCheckTrace(&b, c)

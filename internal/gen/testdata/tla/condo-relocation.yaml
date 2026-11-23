@@ -1,0 +1,33 @@
+# The pilot's other wide aggregate (issue #59), RelocationClaim as it was
+# before the pilot split it: three rules over one record whose money
+# fields meet in arithmetic (R-008's products, R-010's subtraction), so
+# narrowing leaves them their whole pool and the one group stays past the
+# checker's set cap. TestTLA_CondoPilot records that; tla-check.sh does not
+# run it.
+contexts:
+  - name: Condo
+    objects:
+      - name: RelocationClaim
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: isQualifiedTenant, type: boolean, required: true}
+          - {name: householdIncomeDollars, type: integer, required: true, min: 0, max: 500000}
+          - {name: pmsaMedianIncomeDollars, type: integer, required: true, min: 1, max: 500000}
+          - {name: postJul2012, type: boolean, required: true}
+          - {name: exercisedOption, type: boolean, required: true}
+          - {name: purchasedUnitInProject, type: boolean, required: true}
+          - {name: hasPossessionJudgment, type: boolean, required: true}
+          - {name: incomeProofProvided, type: boolean, required: true}
+          - {name: highestMonthlyRentDollars, type: integer, required: true, min: 0, max: 20000}
+          - {name: grossFeeDollars, type: integer, required: true, min: 0, max: 2500}
+          - {name: lawfulUnpaidRentDollars, type: integer, required: true, min: 0, max: 20000}
+          - {name: damageDeductionDollars, type: integer, required: true, min: 0, max: 20000}
+          - {name: waiverClauseEnforced, type: boolean, required: true}
+          - {name: netPayoutDollars, type: integer, required: true, min: 0, max: 2500}
+          - {name: daysAfterVacationPaid, type: integer, required: true, min: 0, max: 60}
+          - {name: paidByCertifiedOrCashiersCheck, type: boolean, required: true}
+        rules:
+          - {id: R-008, expression: "!isQualifiedTenant || (householdIncomeDollars * 100 <= pmsaMedianIncomeDollars * 120)", message: "MCC 13-72-065(G)(3)"}
+          - {id: R-009, expression: "(!postJul2012 || !isQualifiedTenant || !exercisedOption || purchasedUnitInProject || hasPossessionJudgment || !incomeProofProvided) ? (grossFeeDollars == 0) : (highestMonthlyRentDollars <= 1500 ? (grossFeeDollars == 1500) : (highestMonthlyRentDollars >= 2500 ? (grossFeeDollars == 2500) : (grossFeeDollars == highestMonthlyRentDollars)))", message: "MCC 13-72-065(A),(F)"}
+          - {id: R-010, expression: "damageDeductionDollars == 0 && !waiverClauseEnforced && netPayoutDollars == (grossFeeDollars > lawfulUnpaidRentDollars ? grossFeeDollars - lawfulUnpaidRentDollars : 0) && (grossFeeDollars == 0 || (daysAfterVacationPaid <= 7 && paidByCertifiedOrCashiersCheck))", message: "MCC 13-72-065(B),(D),(E)"}

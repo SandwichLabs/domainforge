@@ -137,6 +137,8 @@ type GenCheckRun struct {
 	Loop      int            `json:"loop" jsonschema:"for a violated property, the step its cycle goes back to (-1 for none)"`
 	Stutter   bool           `json:"stutter" jsonschema:"for a violated property, the last state stutters forever"`
 	Truncated bool           `json:"truncated" jsonschema:"the trace is cut: past MaxTraceSteps states only the first and last are kept (index says which), and a value past MaxTraceValue bytes ends in ..."`
+	Derived   bool           `json:"derived,omitempty" jsonschema:"not run: its verdict is derived from the checks of (a rules module's Satisfiable_All over parts with disjoint fields: reached exactly when each of them is)"`
+	Of        []string       `json:"of,omitempty" jsonschema:"the checks a derived check is derived from"`
 }
 
 // The caps on a trace in a result (the envelope, the CLI's text, the
@@ -476,6 +478,7 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 			inBounds = r.Verdict == "holds"
 		}
 	}
+	ck.addDerived(&gm, info.Derived)
 	gm.Trust = "trustworthy"
 	if info.Unknowns > 0 || info.Inexact > 0 || !inBounds {
 		gm.Trust = "optimistic"
@@ -491,6 +494,66 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 		}
 	}
 	return gm
+}
+
+// addDerived appends the derived rows, counted in the totals when they
+// have a verdict (one without is its checks' error, counted there).
+func (ck *checker) addDerived(gm *GenCheckModule, ds []gen.TLADerived) {
+	for _, dv := range ds {
+		run := derive(dv, gm.Checks)
+		if run.Passed {
+			ck.tally(run)
+		}
+		gm.Checks = append(gm.Checks, run)
+	}
+}
+
+// derive is a derived check's run: violated (reached) when every check it
+// is of is, its trace theirs joined (each part's initial state); holds
+// when one of them holds (that part's rules cannot all hold); otherwise
+// it has the first verdict that is neither.
+func derive(dv gen.TLADerived, runs []GenCheckRun) GenCheckRun {
+	run := GenCheckRun{Name: dv.Name, Kind: "invariant", Expect: "violated", Derived: true, Of: slices.Clone(dv.Of), Trace: []GenCheckStep{}, Loop: -1}
+	if dv.Source != nil {
+		run.Source, run.URI = dv.Source.Label, dv.Source.URI
+	}
+	by := map[string]GenCheckRun{}
+	for _, r := range runs {
+		by[r.Name] = r
+	}
+	run.Verdict = "violated"
+	for _, name := range dv.Of {
+		r := by[name]
+		run.Config = r.Config
+		switch {
+		case r.Verdict == "holds":
+			run.Verdict, run.States, run.Trace = "holds", r.States, []GenCheckStep{}
+			run.Problem, run.Message = "", name+" holds"
+		case r.Verdict != "violated" && run.Verdict == "violated":
+			run.Verdict, run.Problem, run.Message = r.Verdict, r.Problem, name+": "+r.Message
+		}
+		if run.Verdict == "holds" {
+			break
+		}
+		if run.Verdict == "violated" {
+			run.States += r.States
+			for _, st := range r.Trace {
+				st.Index = len(run.Trace) + 1
+				run.Trace = append(run.Trace, st)
+			}
+			run.Truncated = run.Truncated || r.Truncated
+		}
+	}
+	if run.Verdict == "violated" {
+		run.Depth = len(run.Trace)
+	} else {
+		run.Trace, run.Truncated = []GenCheckStep{}, false
+		if run.Verdict != "holds" {
+			run.States = 0
+		}
+	}
+	run.Passed = run.Verdict == "holds" || run.Verdict == "violated"
+	return run
 }
 
 // stopped says why no more checks run ("" while they do): the command was
@@ -698,6 +761,8 @@ func (ck *checker) findings(m GenCheckModule) []contract.Problem {
 	for _, r := range m.Checks {
 		at := r.Config
 		switch {
+		case r.Derived:
+			// what it says, the checks it is derived from said
 		case r.Verdict == "violated" && r.Expect == "holds":
 			msg := fmt.Sprintf("%s of %s is violated%s: %s%s", r.Name, m.Module, depthText(r), actions(r.Trace), optimisticText(r))
 			hint := "domainforge gen check --module " + m.Module + " --report"
@@ -727,7 +792,7 @@ func uncheckedSummary(mods []GenCheckModule, timeout int) (contract.Problem, boo
 	n, why := 0, ""
 	for _, m := range mods {
 		for _, c := range m.Checks {
-			if c.Verdict == "unchecked" {
+			if c.Verdict == "unchecked" && !c.Derived {
 				n++
 				if why == "" {
 					why = c.Message

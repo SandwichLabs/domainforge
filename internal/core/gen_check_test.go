@@ -16,6 +16,7 @@ import (
 	"github.com/stretchr/testify/require"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/gen"
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
 
@@ -93,6 +94,18 @@ func TestGenCheck_CheckoutAgreesWithTLC(t *testing.T) {
 	got := map[string][3]string{}
 	for _, m := range out.Modules {
 		for _, c := range m.Checks {
+			if c.Derived {
+				// No .cfg names it: the rules module's two parts (R-001 reads
+				// no field), every rule at once reached exactly when each is.
+				assert.Equal(t, "Ordering_Order_rules", m.Module)
+				assert.Equal(t, "Satisfiable_All", c.Name)
+				assert.Equal(t, []string{"Satisfiable_R001", "Satisfiable_R002"}, c.Of)
+				assert.Equal(t, "violated", c.Verdict)
+				assert.Len(t, c.Trace, 2, "each part's initial state")
+				assert.Equal(t, []int{1, 2}, []int{c.Trace[0].Index, c.Trace[1].Index})
+				assert.True(t, c.Passed)
+				continue
+			}
 			key := filepath.Base(c.Config) + " " + c.Name
 			states, depth := fmt.Sprint(c.States), ""
 			if c.Verdict == "violated" && c.Kind == "invariant" {
@@ -596,4 +609,57 @@ func TestGenCheck_GroupedRunsEqualRunsAloneOnFailures(t *testing.T) {
 		}
 	}
 	assert.Positive(t, capped)
+}
+
+// A derived Satisfiable_All is reached exactly when every check it is of
+// is (their traces joined), holds when one holds, and otherwise takes the
+// first other verdict, with no trace.
+func TestGenCheck_DerivedSatisfiableAll(t *testing.T) {
+	step := func(v string) GenCheckStep {
+		return GenCheckStep{Index: 1, Changed: []GenCheckVar{{Name: "part", Value: v}}}
+	}
+	a := GenCheckRun{Name: "A", Verdict: "violated", States: 1, Trace: []GenCheckStep{step(`"Part_A"`)}, Config: "M.witness.cfg"}
+	b := GenCheckRun{Name: "B", Verdict: "violated", States: 2, Trace: []GenCheckStep{step(`"Part_B"`)}, Config: "M.witness.cfg"}
+	dv := gen.TLADerived{Name: "Satisfiable_All", Of: []string{"A", "B"}}
+	r := derive(dv, []GenCheckRun{a, b})
+	assert.Equal(t, "violated", r.Verdict)
+	assert.True(t, r.Derived && r.Passed)
+	assert.Equal(t, []int{1, 2}, []int{r.Trace[0].Index, r.Trace[1].Index})
+	assert.Equal(t, 2, r.Depth)
+	assert.Equal(t, int64(3), r.States)
+
+	held := b
+	held.Verdict, held.States, held.Trace = "holds", 7, []GenCheckStep{}
+	r = derive(dv, []GenCheckRun{a, held})
+	assert.Equal(t, GenCheckRun{Name: "Satisfiable_All", Kind: "invariant", Config: "M.witness.cfg", Expect: "violated", Verdict: "holds",
+		Passed: true, States: 7, Message: "B holds", Trace: []GenCheckStep{}, Loop: -1, Derived: true, Of: []string{"A", "B"}}, r)
+
+	failed := b
+	failed.Verdict, failed.Problem, failed.Message = "error", "tla.too_large", "past the cap"
+	r = derive(dv, []GenCheckRun{a, failed})
+	assert.Equal(t, "error", r.Verdict)
+	assert.Equal(t, "tla.too_large", r.Problem)
+	assert.False(t, r.Passed)
+	assert.Empty(t, r.Trace)
+
+	r = derive(dv, []GenCheckRun{failed, held})
+	assert.Equal(t, GenCheckRun{Name: "Satisfiable_All", Kind: "invariant", Config: "M.witness.cfg", Expect: "violated", Verdict: "holds",
+		Passed: true, States: 7, Message: "B holds", Trace: []GenCheckStep{}, Loop: -1, Derived: true, Of: []string{"A", "B"}}, r,
+		"a part that cannot hold decides it, whatever the others: no stale problem")
+}
+
+// A derived row without a verdict is its checks' error: not counted again
+// in the totals' errors, nor in tla.unchecked's count.
+func TestGenCheck_DerivedErrorIsNotCountedTwice(t *testing.T) {
+	ck := &checker{}
+	failed := GenCheckRun{Name: "A", Verdict: "unchecked", Message: "the time budget"}
+	ck.tally(failed)
+	gm := GenCheckModule{Checks: []GenCheckRun{failed}}
+	ck.addDerived(&gm, []gen.TLADerived{{Name: "Satisfiable_All", Of: []string{"A"}}})
+	require.Len(t, gm.Checks, 2)
+	assert.Equal(t, "unchecked", gm.Checks[1].Verdict)
+	assert.Equal(t, GenCheckTotals{Checks: 1, Errors: 1}, ck.totals)
+	p, ok := uncheckedSummary([]GenCheckModule{gm}, 30)
+	require.True(t, ok)
+	assert.Contains(t, p.Message, "1 check")
 }

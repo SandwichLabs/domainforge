@@ -40,7 +40,7 @@ var tlaReserved = func() map[string]bool {
 // the specification's parts): model names never take them.
 var tlaFixed = strings.Fields(`IntMin IntMax Strings ListMax Default_IntMin Default_IntMax Default_Strings Default_ListMax
 	Ints Opaque Seqs SeqsIn Range InSeq SumSeq TDiv TMod Abs Scale vars Init Next Spec TypeOK NoDeadEnd NoTrap
-	States Terminal Labels Lits Within AtLeast AtMost AlwaysTerminates NeverStuck DoneMeansTerminal Object AllRules Satisfiable_All Reachable_done Reachable_failed Reachable_interrupted Reachable_all_done`)
+	States Terminal Labels Lits Within AtLeast AtMost AlwaysTerminates NeverStuck DoneMeansTerminal Object AllRules Satisfiable_All Narrow WithinOf AtLeastOf AtMostOf Reachable_done Reachable_failed Reachable_interrupted Reachable_all_done`)
 
 // tlaIdent escapes name as a TLA+ identifier (not yet allocated).
 func tlaIdent(name string) string {

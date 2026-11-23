@@ -44,7 +44,7 @@ func tlaProjects(t *testing.T) map[string]map[string][]byte {
 	}
 	out["checkout"] = fromDir(filepath.Join("testdata", "tla", "checkout"))
 	out["differential"] = fromDir(filepath.Join("testdata", "tla", "differential"))
-	for _, fx := range []struct{ name, settingScale string }{{"hostile", "1"}, {"effects", ""}} {
+	for _, fx := range []struct{ name, settingScale string }{{"hostile", "1"}, {"condo", ""}, {"effects", ""}} {
 		data, err := os.ReadFile(filepath.Join("testdata", "tla", fx.name+".yaml"))
 		require.NoError(t, err)
 		p := projectFrom(t, string(data))
@@ -87,7 +87,7 @@ func TestTLA_GeneratedModulesStayInTheGoCheckersSubset(t *testing.T) {
 			require.NoError(t, err, "%s/%s", proj, name)
 		}
 	}
-	assert.Equal(t, 53, n, "checkout 4, differential 3, hostile 18, effects 16, spec 12")
+	assert.Equal(t, 54, n, "checkout 4, differential 3, hostile 18, condo 1, effects 16, spec 12")
 }
 
 // expectLine is a line of scripts/tla-expect.txt: "PROJECT/FILE.cfg
