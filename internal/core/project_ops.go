@@ -277,6 +277,9 @@ func Export() Op[EmptyIn, model.Document] {
 type ApplyIn struct {
 	Document string `json:"document" file:"file" short:"f" jsonschema:"the YAML or JSON document to apply"`
 	DryRun   bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"report the changes and problems without writing"`
+	// CheckUnchanged is the gate "the committed model is what the
+	// document says" (docs/contract.md, Checks).
+	CheckUnchanged bool `json:"check_unchanged,omitempty" flag:"check-unchanged" jsonschema:"a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run"`
 }
 
 // ApplyOut reports what apply changed.
@@ -314,6 +317,9 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 	// Only structural errors refuse the write; semantic ones (an unknown
 	// type, say) are reported with the result, so a model can be built up
 	// through incomplete states. validate still exits 1 on them.
+	if in.CheckUnchanged {
+		in.DryRun = true
+	}
 	var res model.ApplyResult
 	opts := editOpts{dryRun: in.DryRun, all: true, extra: func() []contract.Problem { return res.Problems }}
 	e, err := edit(ctx, d, opts, func(p *model.Project) error {
@@ -330,14 +336,54 @@ func runApply(ctx context.Context, d Deps, in ApplyIn) (Result[ApplyOut], error)
 		return Result[ApplyOut]{}, err
 	}
 	probs, changes := e.problems, e.files
+	out := ApplyOut{DryRun: in.DryRun, Created: res.Created, Updated: res.Updated, Files: changes}
+	if in.CheckUnchanged && (len(out.Created) > 0 || len(out.Updated) > 0 || len(out.Files) > 0) {
+		return Result[ApplyOut]{}, checkFailed(out, wouldChange(out), probs)
+	}
 	next := []string{"domainforge validate"}
 	if in.DryRun {
 		next = []string{} // the CLI knows the file; core does not
 	}
-	return Result[ApplyOut]{
-		Data:     ApplyOut{DryRun: in.DryRun, Created: res.Created, Updated: res.Updated, Files: changes},
-		Problems: probs, Next: next,
-	}, nil
+	return Result[ApplyOut]{Data: out, Problems: probs, Next: next}, nil
+}
+
+// CodeApplyWouldChange is apply's check: an element the document would
+// create or update, or a file it would write (exit 1).
+const CodeApplyWouldChange = "apply.would_change"
+
+// wouldChange is apply's check findings: each element the document
+// would create or update, then each file it would write. Files alone
+// (nothing created or updated) are the project's pending normalisation.
+func wouldChange(out ApplyOut) []contract.Problem {
+	var ps []contract.Problem
+	add := func(msg, loc, hint string) {
+		ps = append(ps, contract.Problem{Code: CodeApplyWouldChange, Severity: contract.SeverityError, Message: msg, Location: loc, Hint: hint})
+	}
+	for _, el := range out.Created {
+		add("the document would create "+el, "", "")
+	}
+	for _, el := range out.Updated {
+		add("the document would update "+el, "", "")
+	}
+	hint := ""
+	if len(out.Created)+len(out.Updated) == 0 {
+		hint = "domainforge fmt"
+	}
+	for _, f := range out.Files {
+		verb := "would change"
+		switch f.Op {
+		case model.OpCreate:
+			verb = "would be created"
+		case model.OpDelete:
+			verb = "would be removed"
+		}
+		msg := fmt.Sprintf("%s %s (+%d -%d)", f.Path, verb, f.Added, f.Removed)
+		if f.Op == model.OpMove {
+			msg = fmt.Sprintf("%s would be moved to %s (+%d -%d)", f.From, f.Path, f.Added, f.Removed)
+		}
+		add(msg, f.Path, hint)
+	}
+	return ps
 }
 
 // FmtIn is the input to fmt.

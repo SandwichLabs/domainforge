@@ -1,0 +1,101 @@
+Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
+  ~ gen/openapi.yaml                  +8 -0
+  = gen/schemas/Customer.json         +0 -0
+  = gen/schemas/Money.json            +0 -0
+  ~ gen/schemas/Order.json            +3 -0
+  = gen/schemas/OrderCancelled.json   +0 -0
+  = gen/schemas/OrderDelivered.json   +0 -0
+  = gen/schemas/OrderLine.json        +0 -0
+  = gen/schemas/OrderPlaced.json      +0 -0
+  = gen/schemas/OrderRefunded.json    +0 -0
+  = gen/schemas/OrderShipped.json     +0 -0
+  = gen/schemas/Payment.json          +0 -0
+  = gen/schemas/PaymentDeclined.json  +0 -0
+  = gen/schemas/PaymentReceived.json  +0 -0
+  ~ gen/.manifest                     +2 -2
+
+--- a/gen/openapi.yaml
++++ b/gen/openapi.yaml
+@@ -894,6 +894,8 @@
+           type: string
+           format: date-time
+           x-schema-org: "https://schema.org/orderDate"
++        note:
++          type: string
+       required:
+         - id
+         - customer
+@@ -1107,6 +1109,8 @@
+           type: string
+           format: date-time
+           x-schema-org: "https://schema.org/orderDate"
++        note:
++          type: string
+       required:
+         - customer
+         - lines
+@@ -1135,6 +1139,10 @@
+             - "null"
+           format: date-time
+           x-schema-org: "https://schema.org/orderDate"
++        note:
++          type:
++            - string
++            - "null"
+       additionalProperties: false
+     PaymentPage:
+       title: PaymentPage
+
+--- a/gen/schemas/Order.json
++++ b/gen/schemas/Order.json
+@@ -44,6 +44,9 @@
+       "type": "string",
+       "format": "date-time",
+       "x-schema-org": "https://schema.org/orderDate"
++    },
++    "note": {
++      "type": "string"
+     }
+   },
+   "required": [
+
+--- a/gen/.manifest
++++ b/gen/.manifest
+@@ -5,7 +5,7 @@
+     {
+       "path": "gen/openapi.yaml",
+       "target": "openapi",
+-      "sha256": "7218e2416067a4bd291ebe913dd6149f32cd909c0a635443fb7688fd52c17421"
++      "sha256": "68b0a6bacb9ff25596eb9084f2bf9cf3e07e769285f6016fb71275373234812c"
+     },
+     {
+       "path": "gen/schemas/Customer.json",
+@@ -20,7 +20,7 @@
+     {
+       "path": "gen/schemas/Order.json",
+       "target": "jsonschema",
+-      "sha256": "08bef7fca41193855c1002d3b42b19ce18ea6e08741935b686cbfc04fbae5e20"
++      "sha256": "ebd89ede7036a1e33c8c724fd052c3eff3f26db112391130e4f22d9eefb48d97"
+     },
+     {
+       "path": "gen/schemas/OrderCancelled.json",
+--- stderr
+error: gen/openapi.yaml is out of date: generating would replace it (+8 -0)
+  at:  gen/openapi.yaml
+  fix: domainforge gen all
+error: gen/schemas/Order.json is out of date: generating would replace it (+3 -0)
+  at:  gen/schemas/Order.json
+  fix: domainforge gen all
+error: gen/.manifest is out of date: generating would replace it (+2 -2)
+  at:  gen/.manifest
+  fix: domainforge gen all
+info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
+  at:  contexts/ordering/objects/order.yaml:84 (R-001)
+info: rule R-002 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
+  at:  contexts/ordering/objects/order.yaml:105 (R-002)
+info: the guard of Draft:OrderPlaced:Placed is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
+  at:  contexts/ordering/objects/order.yaml:49 (Ordering.Order#lifecycle/Draft:OrderPlaced:Placed)
+info: the guard of Placed:PaymentReceived:Paid is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
+  at:  contexts/ordering/objects/order.yaml:56 (Ordering.Order#lifecycle/Placed:PaymentReceived:Paid)
+info: the guard of Pending:Ordering.PaymentReceived:Captured is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
+  at:  contexts/payments/objects/payment.yaml:37 (Payments.Payment#lifecycle/Pending:Ordering.PaymentReceived:Captured)

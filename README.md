@@ -210,6 +210,13 @@ domainforge flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggr
 Rules and guards are CEL, type-checked against the model; `validate` runs
 every rule's cases.
 
+In CI, four commands are gates (exit 1 when they do not pass):
+`validate`, `rule test` (with no rule: every rule's cases),
+`gen diff --check` (the committed `gen/` is what the model generates) and
+`apply -f model.yaml --check-unchanged` (applying the document would
+change nothing). [Using DomainForge in CI](docs/contract.md#using-domainforge-in-ci)
+has a GitHub Actions job.
+
 `scripts/checkout.sh` (`task example`) builds the whole checkout example
 this way and checks it against `examples/checkout`. Over MCP, agents add
 and change elements with `model_apply` and use `model_rm`, `model_rename`,

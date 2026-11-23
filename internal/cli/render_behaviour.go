@@ -140,8 +140,33 @@ func simValue(v any) string {
 }
 
 func renderRuleTest(w io.Writer, d core.RuleTestOut) error {
-	_, _ = fmt.Fprintf(w, "%s: %s\n", printable(d.Rule), printable(d.Expression))
-	for i, r := range d.Results {
+	if d.Rule == "" {
+		// Every rule's cases (rule test with no rule).
+		for _, run := range d.Rules {
+			if err := renderRuleResults(w, run.Rule+" ("+run.Object+")", run.Expression, run.Results); err != nil {
+				return err
+			}
+			for _, is := range run.Issues {
+				_, _ = fmt.Fprintf(w, "  does not type-check: %s (line %d, column %d)\n", printable(is.Message), is.Line, is.Column)
+			}
+			if run.Unchecked > 0 {
+				_, _ = fmt.Fprintf(w, "  %d not run\n", run.Unchecked)
+			}
+		}
+		_, err := fmt.Fprintf(w, "%d %s: %d passed, %d failed.\n", len(d.Rules), plural(len(d.Rules), "rule", "rules"), d.Passed, d.Failed)
+		return err
+	}
+	if err := renderRuleResults(w, d.Rule, d.Expression, d.Results); err != nil {
+		return err
+	}
+	_, err := fmt.Fprintf(w, "%d passed, %d failed.\n", d.Passed, d.Failed)
+	return err
+}
+
+// renderRuleResults writes one rule's (or payload's) results.
+func renderRuleResults(w io.Writer, rule, expr string, results []model.TestResult) error {
+	_, _ = fmt.Fprintf(w, "%s: %s\n", printable(rule), printable(expr))
+	for i, r := range results {
 		name := fmt.Sprint(i + 1)
 		if r.Name != "" {
 			name += " " + printable(r.Name)
@@ -155,6 +180,5 @@ func renderRuleTest(w io.Writer, d core.RuleTestOut) error {
 		}
 		_, _ = fmt.Fprintln(w, line)
 	}
-	_, err := fmt.Fprintf(w, "%d passed, %d failed.\n", d.Passed, d.Failed)
-	return err
+	return nil
 }

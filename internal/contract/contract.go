@@ -13,7 +13,7 @@ import (
 // Exit codes are part of the public CLI contract. Never renumber them.
 const (
 	ExitOK          = 0  // success
-	ExitInvalid     = 1  // the model has validation errors
+	ExitInvalid     = 1  // the model has validation errors, or a check did not pass
 	ExitUsage       = 2  // bad flags, arguments or unknown command
 	ExitNotFound    = 3  // a named project, object or schema term does not exist
 	ExitUnavailable = 4  // the schema database or the model is unavailable

@@ -403,6 +403,12 @@
           "property": "dry_run",
           "type": "bool",
           "usage": "report the changes and problems without writing"
+        },
+        {
+          "name": "check-unchanged",
+          "property": "check_unchanged",
+          "type": "bool",
+          "usage": "a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run"
         }
       ],
       "input_schema": {
@@ -415,6 +421,10 @@
           "dry_run": {
             "type": "boolean",
             "description": "report the changes and problems without writing"
+          },
+          "check_unchanged": {
+            "type": "boolean",
+            "description": "a gate: fail (exit 1, apply.would_change per element and file) if applying the document would change anything; always a dry run"
           }
         },
         "required": [
@@ -5449,7 +5459,7 @@
     {
       "name": "rule.test",
       "command": "rule test",
-      "usage": "domainforge rule test <rule> [flags]",
+      "usage": "domainforge rule test [rule] [flags]",
       "tool": "rule_test",
       "summary": "Run a rule's test cases, or evaluate a rule, field constraint, guard or ad-hoc CEL expression on a sample payload",
       "read_only": true,
@@ -5457,7 +5467,8 @@
       "args": [
         {
           "name": "rule",
-          "property": "rule"
+          "property": "rule",
+          "optional": true
         }
       ],
       "flags": [
@@ -5485,7 +5496,7 @@
         "properties": {
           "rule": {
             "type": "string",
-            "description": "the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against"
+            "description": "the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases (a gate: exit 1 if any fails or did not run)"
           },
           "payload": {
             "type": "string",
@@ -5500,9 +5511,6 @@
             "description": "an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's"
           }
         },
-        "required": [
-          "rule"
-        ],
         "additionalProperties": false
       },
       "output_type": "RuleTestOut"
@@ -6024,6 +6032,12 @@
           "property": "yes",
           "type": "bool",
           "usage": "when writing, replace or remove generated files edited by hand since"
+        },
+        {
+          "name": "check",
+          "property": "check",
+          "type": "bool",
+          "usage": "a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run"
         }
       ],
       "input_schema": {
@@ -6049,6 +6063,10 @@
           "yes": {
             "type": "boolean",
             "description": "when writing, replace or remove generated files edited by hand since"
+          },
+          "check": {
+            "type": "boolean",
+            "description": "a gate: fail (exit 1, gen.out_of_date per file) unless a real run would write or remove nothing and the model has no errors; a dry run"
           }
         },
         "additionalProperties": false
@@ -9178,13 +9196,18 @@
             "stale"
           ],
           "additionalProperties": false
+        },
+        "up_to_date": {
+          "type": "boolean",
+          "description": "true when the run wrote, or a real run would write, or remove nothing (every file unchanged or stale)"
         }
       },
       "required": [
         "dry_run",
         "targets",
         "files",
-        "totals"
+        "totals",
+        "up_to_date"
       ],
       "additionalProperties": false
     },
@@ -11364,6 +11387,125 @@
         "failed": {
           "type": "integer",
           "description": "results that are not (rule test then fails, exit 1)"
+        },
+        "rules": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "rule": {
+                "type": "string",
+                "description": "the rule: R-001"
+              },
+              "object": {
+                "type": "string",
+                "description": "its object: Context.Object"
+              },
+              "uri": {
+                "type": "string",
+                "description": "the rule's meta URI"
+              },
+              "expression": {
+                "type": "string",
+                "description": "the expression evaluated"
+              },
+              "results": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string",
+                      "description": "the test's name, if it has one"
+                    },
+                    "expect": {
+                      "type": "string",
+                      "description": "what the test expects: pass or fail (empty for an ad-hoc payload)"
+                    },
+                    "result": {
+                      "type": "string",
+                      "description": "pass (the rule holds), fail (it does not) or error (it could not be evaluated)"
+                    },
+                    "ok": {
+                      "type": "boolean",
+                      "description": "the result is what the test expects (without an expectation: it could be evaluated)"
+                    },
+                    "error": {
+                      "type": "string",
+                      "description": "why it could not be evaluated"
+                    }
+                  },
+                  "required": [
+                    "result",
+                    "ok"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "one per case that ran, in order; empty when it does not type-check"
+              },
+              "passed": {
+                "type": "integer",
+                "description": "cases whose result is what they expect"
+              },
+              "failed": {
+                "type": "integer",
+                "description": "cases whose result is not (an evaluation error is a failure)"
+              },
+              "unchecked": {
+                "type": "integer",
+                "description": "cases not run: the time budget ran out"
+              },
+              "issues": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "message": {
+                      "type": "string",
+                      "description": "what is wrong"
+                    },
+                    "line": {
+                      "type": "integer",
+                      "description": "1-based line within the expression"
+                    },
+                    "column": {
+                      "type": "integer",
+                      "description": "1-based column within the line"
+                    }
+                  },
+                  "required": [
+                    "message",
+                    "line",
+                    "column"
+                  ],
+                  "additionalProperties": false
+                },
+                "description": "why the expression does not type-check (no case ran); empty when it does"
+              }
+            },
+            "required": [
+              "rule",
+              "object",
+              "uri",
+              "expression",
+              "results",
+              "passed",
+              "failed",
+              "unchecked",
+              "issues"
+            ],
+            "additionalProperties": false
+          },
+          "description": "with no rule named: each rule run, in model order, as rule report gives it (rule and expression are then empty, results empty, passed and failed the totals)"
         }
       },
       "required": [

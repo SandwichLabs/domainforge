@@ -437,7 +437,7 @@ func RuleCaseAdd() Op[RuleCaseAddIn, EditOut] {
 
 // RuleTestIn is what rule test evaluates.
 type RuleTestIn struct {
-	Rule       string `json:"rule" arg:"rule" jsonschema:"the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against"`
+	Rule       string `json:"rule,omitempty" arg:"rule" jsonschema:"the rule: R-001 (its cases), a field with constraints, or a transition with a guard; with expression, the object (or transition) to evaluate it against; none: every rule's cases (a gate: exit 1 if any fails or did not run)"`
 	Payload    string `json:"payload,omitempty" flag:"payload" jsonschema:"a sample to evaluate instead of the rule's cases, as JSON or YAML: the object's fields (and, for a guard, event: the event's payload)"`
 	Expect     string `json:"expect,omitempty" flag:"expect" jsonschema:"with payload: pass or fail; a different result is a failure"`
 	Expression string `json:"expression,omitempty" flag:"expression" jsonschema:"an ad-hoc CEL expression to type-check and evaluate on payload, instead of the rule's"`
@@ -450,6 +450,8 @@ type RuleTestOut struct {
 	Results    []model.TestResult `json:"results" jsonschema:"one per case or payload, in order"`
 	Passed     int                `json:"passed" jsonschema:"results that are what was expected"`
 	Failed     int                `json:"failed" jsonschema:"results that are not (rule test then fails, exit 1)"`
+	// Rules is set when no rule was named: every rule's run.
+	Rules []RuleRun `json:"rules,omitempty" jsonschema:"with no rule named: each rule run, in model order, as rule report gives it (rule and expression are then empty, results empty, passed and failed the totals)"`
 }
 
 // RuleTest runs a rule's cases, or evaluates a rule or an ad-hoc expression
@@ -463,6 +465,9 @@ func RuleTest() Op[RuleTestIn, RuleTestOut] {
 }
 
 func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut], error) {
+	if strings.TrimSpace(in.Rule) == "" {
+		return runEveryRuleTest(ctx, d, in)
+	}
 	if in.Expect != "" {
 		if err := oneOf("expect", in.Expect, model.RuleExpectations()); err != nil {
 			return Result[RuleTestOut]{}, err
@@ -543,6 +548,40 @@ func runRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut
 		next = append([]string{"domainforge object show " + quote(objRef(el.ctx, el.obj))}, next...)
 	}
 	return Result[RuleTestOut]{Data: out, Problems: warn, Next: next}, nil
+}
+
+// runEveryRuleTest is rule test with no rule: every rule's cases, as rule
+// report runs them, as a gate (docs/contract.md, Checks): a case that
+// fails, a rule that does not type-check or a case that did not run
+// fails it.
+func runEveryRuleTest(ctx context.Context, d Deps, in RuleTestIn) (Result[RuleTestOut], error) {
+	if in.Payload != "" || in.Expect != "" || strings.TrimSpace(in.Expression) != "" {
+		return Result[RuleTestOut]{}, usage(CodeBadValue, "a payload, an expectation or an expression needs a rule to go with", "domainforge rule test R-001 --payload '{…}'")
+	}
+	p, _, err := loadProject(d)
+	if err != nil {
+		return Result[RuleTestOut]{}, err
+	}
+	rep, probs, err := runRules(ctx, d, p, nil, func(*model.Context, *model.Object) bool { return true })
+	if err != nil {
+		return Result[RuleTestOut]{}, err
+	}
+	out := RuleTestOut{Results: []model.TestResult{}, Rules: rep.Rules, Passed: rep.Passed, Failed: rep.Failed}
+	if rep.Failed > 0 || rep.Broken > 0 || rep.Unchecked > 0 {
+		var findings, others []contract.Problem
+		for _, pr := range probs {
+			if pr.Code == model.CodeRuleUnchecked {
+				pr.Severity = contract.SeverityError
+			}
+			if pr.Severity == contract.SeverityError {
+				findings = append(findings, pr)
+			} else {
+				others = append(others, pr)
+			}
+		}
+		return Result[RuleTestOut]{}, checkFailed(out, findings, others)
+	}
+	return Result[RuleTestOut]{Data: out, Problems: probs, Next: []string{"domainforge rule report"}}, nil
 }
 
 // sameJSONValue compares two payloads as JSON.

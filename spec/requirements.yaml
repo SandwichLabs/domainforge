@@ -269,3 +269,14 @@ requirements:
       - Every machine module's .cfg checks NoTrap beside NoDeadEnd; its comment is marked optimistic in a module with unknowns; flow modules keep NeverStuck.
       - 'The hostile fixture has a state whose only enabled transition is a self loop: NoDeadEnd holds and NoTrap is violated (scripts/tla-expect.txt).'
       - docs/generation.md says what NoDeadEnd and NoTrap each catch; the checkout example's and spec/'s results are in scripts/tla-expect.txt, updated on purpose.
+  - id: REQ-041
+    title: 'CI ergonomics (issue #47)'
+    status: done
+    body: 'Item 4 of issue #47: CI gates with exit codes, no jq. gen diff --check fails (exit 1, gen.out_of_date per file) when a real run would create, replace or remove a generated file, the manifest included, or the model has errors; files under gen/ the manifest does not list are not looked at. apply --check-unchanged dry-runs a document and fails (exit 1, apply.would_change per element and file) if applying it would change anything; it is one-directional, like apply. rule test with no rule runs every rule''s cases and fails (exit 1) on a failing case, a rule that does not type-check or a case not run. A failed check is ok: false with data null like any failure; the CLI''s text output also prints the check''s report (the diff) unless --quiet. Over MCP the existing tools take the same inputs (generate check, model_apply check_unchanged, rule_test without rule); no new tool.'
+    acceptance:
+      - gen diff --check exits 0 on the checkout example and 1 after a model change, a removed or hand-edited generated file, or a file the model no longer generates, with gen.out_of_date per file; hand-added files under gen/ never fail it; with dry_run false it is model.bad_value (exit 2); with model errors gen.blocked (exit 1).
+      - gen diff's data carries up_to_date with or without the check; after gen all the check passes and a second gen all is up to date.
+      - apply --check-unchanged exits 0 on an export of the checkout example and of spec/, and 1 with apply.would_change for a document that creates or updates an element, or a project awaiting fmt; it never writes, whatever --dry-run says.
+      - rule test with no rule runs every rule's cases (rules[], totals) and exits 1 on a failing case, a type error or unrun cases; a payload, expect or expression without a rule is exit 2; rule test R-001 is unchanged.
+      - A failed check's text output prints its report on stdout unless --quiet and its problems on stderr; its JSON is ok false, data null; CLI and MCP agree (parity cases, passing and failing); the envelope property fixtures include failing checks.
+      - docs/contract.md documents exit 1 for a check that did not pass, the Checks table and Using DomainForge in CI with a GitHub Actions job; validate and machine simulate's exit codes are documented there.

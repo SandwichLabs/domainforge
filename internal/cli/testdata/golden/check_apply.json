@@ -1,0 +1,18 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": true,
+    "created": [],
+    "updated": [],
+    "files": []
+  },
+  "problems": [
+    {
+      "code": "model.schema_unchecked",
+      "severity": "warning",
+      "message": "schema.org mappings were not checked: no schema database is installed",
+      "hint": "domainforge db pull"
+    }
+  ],
+  "next": []
+}

@@ -46,6 +46,25 @@ const (
 	CodeAgentBadMarkers       = "agent.bad_markers"         // agent init over a file whose markers do not pair (exit 5)
 )
 
+// CheckFailure is a check that did not pass (gen diff with check, apply
+// with check_unchanged, rule test of every rule; docs/contract.md,
+// Checks): Err is what the envelope reports (exit 1, data null), and
+// Report the result the check made, for a front end in process to show
+// (the CLI's text output prints it). Report is never part of the envelope.
+type CheckFailure struct {
+	Err    *contract.Error
+	Report any
+}
+
+func (f *CheckFailure) Error() string { return f.Err.Error() }
+func (f *CheckFailure) Unwrap() error { return f.Err }
+
+// checkFailed is a failed check with its findings first, then the other
+// problems the run had.
+func checkFailed(report any, findings, others []contract.Problem) error {
+	return &CheckFailure{Err: contract.Problems(contract.ExitInvalid, append(findings, others...)), Report: report}
+}
+
 // usage is a usage error (exit 2) with one problem.
 func usage(code, msg, hint string) error { return contract.Fail(contract.ExitUsage, code, msg, hint) }
 

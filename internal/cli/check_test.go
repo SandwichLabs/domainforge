@@ -1,0 +1,306 @@
+//go:build !js
+
+package cli
+
+import (
+	"encoding/json"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/stretchr/testify/assert"
+	"github.com/stretchr/testify/require"
+
+	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model/modeltest"
+	"github.com/SandwichLabs/domainforge/internal/store"
+)
+
+// The CI checks (docs/contract.md, Checks; REQ-041, issue #47): gen diff
+// --check, apply --check-unchanged and rule test with no rule.
+
+const refundYAML = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
+
+// stale is the example with a field added and gen/ not regenerated.
+var stale = with([]string{"object", "field", "add", "Ordering.Order", "note", "text"})
+
+// failingRule is the example with a case of R-001 that fails.
+var failingRule = with([]string{"rule", "case", "add", "R-001", "--name", "wrong", "--expect", "fail",
+	"--payload", `{"total": {"amount": 10, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`})
+
+// exported is the example with its export on stdin.
+func exported(t *testing.T) *project {
+	p := example(t)
+	r := p.run("export")
+	require.Equal(t, contract.ExitOK, r.code, r.stderr)
+	p.stdin = r.stdout
+	return p
+}
+
+// withStdin gives the case's command document on stdin.
+func withStdin(setup func(*testing.T) *project, document string) func(*testing.T) *project {
+	return func(t *testing.T) *project {
+		p := setup(t)
+		p.stdin = document
+		return p
+	}
+}
+
+// withFile writes name (relative to the project) before the case.
+func withFile(setup func(*testing.T) *project, name, content string) func(*testing.T) *project {
+	return func(t *testing.T) *project {
+		p := setup(t)
+		path := filepath.Join(p.dir, filepath.FromSlash(name))
+		require.NoError(t, os.MkdirAll(filepath.Dir(path), 0o755))
+		require.NoError(t, os.WriteFile(path, []byte(content), 0o644))
+		return p
+	}
+}
+
+func TestCheck_Golden(t *testing.T) {
+	cases := []struct {
+		name     string
+		setup    func(*testing.T) *project
+		args     []string
+		wantCode int
+	}{
+		{"gen_diff.json", example, []string{"gen", "diff", "--check", "--json"}, contract.ExitOK},
+		{"gen_diff_stale.json", stale, []string{"gen", "diff", "--check", "--json"}, contract.ExitInvalid},
+		{"gen_diff_stale.txt", stale, []string{"gen", "diff", "--check"}, contract.ExitInvalid},
+		{"gen_diff_writes.json", example, []string{"gen", "diff", "--check", "--dry-run=false", "--json"}, contract.ExitUsage},
+		{"gen_diff_blocked.json", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}),
+			[]string{"gen", "diff", "--check", "--target", "jsonschema", "--json"}, contract.ExitInvalid},
+		{"apply.json", exported, []string{"apply", "-f", "-", "--check-unchanged", "--json"}, contract.ExitOK},
+		{"apply_changes.json", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged", "--json"}, contract.ExitInvalid},
+		{"apply_changes.txt", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid},
+		{"rule_test.txt", example, []string{"rule", "test"}, contract.ExitOK},
+		{"rule_test.json", example, []string{"rule", "test", "--json"}, contract.ExitOK},
+		{"rule_test_failing.json", failingRule, []string{"rule", "test", "--json"}, contract.ExitInvalid},
+		{"rule_test_failing.txt", failingRule, []string{"rule", "test"}, contract.ExitInvalid},
+		{"rule_test_payload.json", example, []string{"rule", "test", "--payload", "{}", "--json"}, contract.ExitUsage},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := tc.setup(t).run(tc.args...)
+			assert.Equal(t, tc.wantCode, r.code, "stdout: %s\nstderr: %s", r.stdout, r.stderr)
+			out := r.stdout
+			if strings.HasSuffix(tc.name, ".txt") {
+				out += "--- stderr\n" + r.stderr
+			}
+			golden(t, "check_"+tc.name, out)
+		})
+	}
+}
+
+// TestCheck_ExitCodes is each check's exit code, and the first problem
+// that says why, in each state it can find.
+func TestCheck_ExitCodes(t *testing.T) {
+	handEdited := func(t *testing.T) *project {
+		p := example(t)
+		f := filepath.Join(p.dir, "gen", "schemas", "Money.json")
+		data, err := os.ReadFile(f)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(f, append(data, '\n'), 0o644))
+		return p
+	}
+	missing := func(t *testing.T) *project {
+		p := example(t)
+		require.NoError(t, os.Remove(filepath.Join(p.dir, "gen", "schemas", "Money.json")))
+		return p
+	}
+	extra := with([]string{"object", "add", "Ordering.Note", "--kind", "value_object"}, []string{"gen", "all"},
+		[]string{"object", "rm", "Ordering.Note", "--yes"})
+	cases := []struct {
+		name  string
+		setup func(*testing.T) *project
+		args  []string
+		code  int
+		first string // the first problem's code, when it fails
+	}{
+		{"gen up to date", example, []string{"gen", "diff", "--check"}, contract.ExitOK, ""},
+		{"gen out of date", stale, []string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
+		{"gen file missing", missing, []string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
+		{"gen file no longer generated", extra, []string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
+		{"gen file edited by hand", handEdited, []string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenOutOfDate},
+		{"gen unmanaged files are not extra", withFile(withFile(example, "gen/README", "notes\n"), "gen/extra/notes.txt", "x\n"),
+			[]string{"gen", "diff", "--check"}, contract.ExitOK, ""},
+		{"gen unmanaged json beside the schemas", withFile(example, "gen/schemas/Hand.json", "{}\n"), []string{"gen", "diff", "--check"}, contract.ExitOK, ""},
+		{"gen model errors", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}),
+			[]string{"gen", "diff", "--check"}, contract.ExitInvalid, core.CodeGenBlocked},
+		{"gen check that writes", example, []string{"gen", "diff", "--check", "--dry-run=false"}, contract.ExitUsage, core.CodeBadValue},
+		{"gen without the check", stale, []string{"gen", "diff"}, contract.ExitOK, ""},
+		{"apply export", exported, []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitOK, ""},
+		{"apply partial document of what is there", withStdin(example, "contexts:\n  - name: Payments\n    objects:\n      - {name: Payment, kind: aggregate}\n"),
+			[]string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitOK, ""},
+		{"apply new element", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+		{"apply changed element", withStdin(example, "contexts:\n  - name: Payments\n    description: Changed.\n"),
+			[]string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+		{"apply export over a hand edit fmt undoes", func(t *testing.T) *project {
+			p := exported(t)
+			handEdit(t, p.dir)
+			return p
+		}, []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+		{"apply check with dry run", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged", "--dry-run"}, contract.ExitInvalid, core.CodeApplyWouldChange},
+		{"apply bad document", withStdin(example, "contexts: {}\n"), []string{"apply", "-f", "-", "--check-unchanged"}, contract.ExitInvalid, "model.parse_error"},
+		{"rule test every rule", example, []string{"rule", "test"}, contract.ExitOK, ""},
+		{"rule test a failing case", failingRule, []string{"rule", "test"}, contract.ExitInvalid, "rule.test_failed"},
+		{"rule test a rule that does not type-check", with([]string{"rule", "add", "Ordering.Money", "--expression", "amount >= 'zero'"},
+			[]string{"rule", "case", "add", "R-003", "--expect", "pass", "--payload", `{"amount": 1}`}),
+			[]string{"rule", "test"}, contract.ExitInvalid, "rule.type_error"},
+		{"rule test one rule still narrows", failingRule, []string{"rule", "test", "R-002"}, contract.ExitOK, ""},
+		{"rule test with an expectation and no rule", example, []string{"rule", "test", "--expect", "pass", "--payload", "{}"}, contract.ExitUsage, core.CodeBadValue},
+		{"rule test with an expression and no rule", example, []string{"rule", "test", "--expression", "true"}, contract.ExitUsage, core.CodeBadValue},
+		{"validate", example, []string{"validate"}, contract.ExitOK, ""},
+		{"validate errors", with([]string{"object", "field", "add", "Ordering.Order", "coupon", "ref Coupon"}), []string{"validate"}, contract.ExitInvalid, "model.unknown_type"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			r := tc.setup(t).run(append(tc.args, "--json")...)
+			require.Equal(t, tc.code, r.code, r.stdout)
+			env := envelope(t, r)
+			assert.Equal(t, tc.code == contract.ExitOK, env.OK)
+			if tc.first != "" {
+				require.NotEmpty(t, env.Problems)
+				assert.Equal(t, tc.first, env.Problems[0].Code, r.stdout)
+				assert.Equal(t, "null", string(env.Data))
+			}
+		})
+	}
+}
+
+// A failed check never writes, and in text mode prints its report on
+// stdout unless --quiet.
+func TestCheck_FailingCheckWritesNothingAndReportsUnlessQuiet(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(*testing.T) *project
+		args  []string
+		shown string // in the report on stdout
+	}{
+		{"gen", stale, []string{"gen", "diff", "--check"}, "--- a/gen/openapi.yaml"},
+		{"apply", withStdin(example, refundYAML), []string{"apply", "-f", "-", "--check-unchanged"}, "+++ b/contexts/payments/objects/refund.yaml"},
+		{"rule", failingRule, []string{"rule", "test"}, "3 wrong: pass (expected fail)"},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := tc.setup(t)
+			before := treeOf(t, p.dir)
+			r := p.run(tc.args...)
+			require.Equal(t, contract.ExitInvalid, r.code)
+			assert.Contains(t, r.stdout, tc.shown)
+			assert.Contains(t, r.stderr, "error: ")
+			q := p.run(append(tc.args, "--quiet")...)
+			require.Equal(t, contract.ExitInvalid, q.code)
+			assert.Empty(t, q.stdout, "--quiet prints no report")
+			assert.Contains(t, q.stderr, "error: ", "--quiet still prints the errors")
+			assert.Equal(t, before, treeOf(t, p.dir), "a check writes nothing")
+		})
+	}
+}
+
+// Round trips: a check passes after the command it checks ran for real,
+// and a second real run changes nothing; export then apply with the check
+// passes on the example and on the spec.
+func TestCheck_RoundTrips(t *testing.T) {
+	t.Run("gen all then gen diff --check", func(t *testing.T) {
+		p := stale(t)
+		dry := p.run("gen", "diff", "--json")
+		require.Equal(t, contract.ExitOK, dry.code)
+		assert.False(t, genOut(t, dry).UpToDate)
+		real := p.run("gen", "all", "--json")
+		require.Equal(t, contract.ExitOK, real.code, real.stdout)
+		assert.Equal(t, genOut(t, dry).Totals, genOut(t, real).Totals, "the dry run is the real run")
+		assert.False(t, genOut(t, real).UpToDate)
+		again := p.run("gen", "all", "--json")
+		assert.True(t, genOut(t, again).UpToDate, "a second run changes nothing")
+		assert.Equal(t, contract.ExitOK, p.run("gen", "diff", "--check").code)
+	})
+	t.Run("apply then apply --check-unchanged", func(t *testing.T) {
+		p := withStdin(example, refundYAML)(t)
+		require.Equal(t, contract.ExitInvalid, p.run("apply", "-f", "-", "--check-unchanged").code)
+		require.Equal(t, contract.ExitOK, p.run("apply", "-f", "-").code)
+		assert.Equal(t, contract.ExitOK, p.run("apply", "-f", "-", "--check-unchanged").code)
+	})
+	for name, src := range map[string]string{"checkout": exampleDir, "spec": specDir} {
+		t.Run("export then apply --check-unchanged: "+name, func(t *testing.T) {
+			dir := t.TempDir()
+			modeltest.CopyTree(t, src, dir, func(p string) bool { return p != "model.yaml" })
+			p := newProject(t, dir)
+			r := p.run("export")
+			require.Equal(t, contract.ExitOK, r.code, r.stderr)
+			p.stdin = r.stdout
+			before := treeOf(t, dir)
+			c := p.run("apply", "-f", "-", "--check-unchanged", "--json")
+			assert.Equal(t, contract.ExitOK, c.code, c.stdout)
+			assert.Equal(t, before, treeOf(t, dir))
+			if name == "checkout" { // spec/ commits no gen/
+				assert.Equal(t, contract.ExitOK, p.run("gen", "diff", "--check").code, "the committed gen/ is up to date")
+			}
+			assert.Equal(t, contract.ExitOK, p.run("rule", "test").code, "every rule's cases pass")
+		})
+	}
+}
+
+// TestParity_Checks runs each check through the CLI (--json) and MCP,
+// passing and failing, each against its own copy.
+func TestParity_Checks(t *testing.T) {
+	cases := []struct {
+		name    string
+		setup   func(*testing.T) *project
+		cliArgs []string
+		stdin   string
+		tool    string
+		toolIn  map[string]any
+	}{
+		{"gen check passes", example, []string{"gen", "diff", "--check"}, "", "generate", map[string]any{"check": true}},
+		{"gen check fails", stale, []string{"gen", "diff", "--check"}, "", "generate", map[string]any{"check": true}},
+		{"gen check that writes", example, []string{"gen", "diff", "--check", "--dry-run=false"}, "", "generate", map[string]any{"check": true, "dry_run": false}},
+		{"gen dry run carries up_to_date", stale, []string{"gen", "diff", "--target", "openapi"}, "", "generate", map[string]any{"targets": []string{"openapi"}}},
+		{"apply check passes", example, []string{"apply", "-f", "-", "--check-unchanged"}, "contexts:\n  - name: Payments\n",
+			"model_apply", map[string]any{"document": "contexts:\n  - name: Payments\n", "check_unchanged": true}},
+		{"apply check fails", example, []string{"apply", "-f", "-", "--check-unchanged"}, refundYAML,
+			"model_apply", map[string]any{"document": refundYAML, "check_unchanged": true}},
+		{"rule test every rule", example, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
+		{"rule test every rule fails", failingRule, []string{"rule", "test"}, "", "rule_test", map[string]any{}},
+		{"rule test payload without a rule", example, []string{"rule", "test", "--payload", "{}"}, "", "rule_test", map[string]any{"payload": "{}"}},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			p := tc.setup(t)
+			p.ids, p.stdin = seededIDs(9), tc.stdin
+			cli := p.run(append(tc.cliArgs, "--json")...)
+			checkEnvelope(t, "parity", cli)
+
+			m := tc.setup(t)
+			res := callTool(t, core.Deps{Build: testBuild, Log: discard(), IDs: seededIDs(9),
+				Files: func() (core.Files, error) { return store.Open(m.dir) }}, tc.tool, tc.toolIn)
+			got, err := json.Marshal(res.StructuredContent)
+			require.NoError(t, err)
+			assert.JSONEq(t, cli.stdout, string(got))
+			var env struct{ OK bool }
+			require.NoError(t, json.Unmarshal(got, &env))
+			assert.Equal(t, !env.OK, res.IsError, "IsError must be set exactly when ok is false")
+		})
+	}
+}
+
+// treeOf is every file under dir with its bytes.
+func treeOf(t *testing.T, dir string) map[string]string {
+	t.Helper()
+	out := map[string]string{}
+	require.NoError(t, filepath.WalkDir(dir, func(path string, d fs.DirEntry, err error) error {
+		if err != nil || d.IsDir() {
+			return err
+		}
+		data, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		rel, _ := filepath.Rel(dir, path)
+		out[filepath.ToSlash(rel)] = string(data)
+		return nil
+	}))
+	return out
+}

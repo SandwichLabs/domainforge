@@ -62,9 +62,24 @@ func runRuleReport(ctx context.Context, d Deps, in RuleReportIn) (Result[RuleRep
 	if err != nil {
 		return Result[RuleReportOut]{}, err
 	}
-	sc, err := newScope(d, p)
+	out, probs, err := runRules(ctx, d, p, only, keep)
 	if err != nil {
 		return Result[RuleReportOut]{}, err
+	}
+	next := []string{}
+	if out.Failed > 0 || out.Broken > 0 {
+		next = append(next, "domainforge rule test <rule-id>")
+	}
+	return Result[RuleReportOut]{Data: out, Problems: probs, Next: next}, nil
+}
+
+// runRules runs the cases of one rule (only), or of every rule of the
+// objects keep keeps that has an expression and cases, in model order,
+// within the rule budget (rule report, and rule test with no rule).
+func runRules(ctx context.Context, d Deps, p *model.Project, only *model.Rule, keep func(*model.Context, *model.Object) bool) (RuleReportOut, []contract.Problem, error) {
+	sc, err := newScope(d, p)
+	if err != nil {
+		return RuleReportOut{}, nil, err
 	}
 	budget := d.RuleBudget
 	if budget <= 0 {
@@ -108,11 +123,7 @@ func runRuleReport(ctx context.Context, d Deps, in RuleReportIn) (Result[RuleRep
 		probs = append(probs, contract.Problem{Code: model.CodeRuleUnchecked, Severity: contract.SeverityWarning,
 			Message: fmt.Sprintf("%d rule %s not run: %s", out.Unchecked, plural(out.Unchecked, "case", "cases"), why)})
 	}
-	next := []string{}
-	if out.Failed > 0 || out.Broken > 0 {
-		next = append(next, "domainforge rule test <rule-id>")
-	}
-	return Result[RuleReportOut]{Data: out, Problems: probs, Next: next}, nil
+	return out, probs, nil
 }
 
 // reportFilter is what rule report runs: one rule (only), or the rules of

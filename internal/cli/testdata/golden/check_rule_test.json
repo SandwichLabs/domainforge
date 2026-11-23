@@ -1,0 +1,64 @@
+{
+  "ok": true,
+  "data": {
+    "rule": "",
+    "expression": "",
+    "results": [],
+    "passed": 4,
+    "failed": 0,
+    "rules": [
+      {
+        "rule": "R-001",
+        "object": "Ordering.Order",
+        "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA",
+        "expression": "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()",
+        "results": [
+          {
+            "name": "lines add up",
+            "expect": "pass",
+            "result": "pass",
+            "ok": true
+          },
+          {
+            "name": "total too low",
+            "expect": "fail",
+            "result": "fail",
+            "ok": true
+          }
+        ],
+        "passed": 2,
+        "failed": 0,
+        "unchecked": 0,
+        "issues": []
+      },
+      {
+        "rule": "R-002",
+        "object": "Ordering.Order",
+        "uri": "df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH",
+        "expression": "lines.all(l, l.price.currency == total.currency)",
+        "results": [
+          {
+            "name": "one currency",
+            "expect": "pass",
+            "result": "pass",
+            "ok": true
+          },
+          {
+            "name": "mixed currencies",
+            "expect": "fail",
+            "result": "fail",
+            "ok": true
+          }
+        ],
+        "passed": 2,
+        "failed": 0,
+        "unchecked": 0,
+        "issues": []
+      }
+    ]
+  },
+  "problems": [],
+  "next": [
+    "domainforge rule report"
+  ]
+}
