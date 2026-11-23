@@ -144,7 +144,7 @@ func RenameTerm(p *Project, t *Term, name string) error {
 	if !containsPtr(p.Glossary, t) {
 		return notFound("term " + t.Name)
 	}
-	loc := location(orFile(t.Pos, GlossaryFile), t.Name)
+	loc := location(orFile(t.Pos, TermFile(p, t)), t.Name)
 	if strings.TrimSpace(name) == "" {
 		return renameRefused(CodeInvalidName, loc, "a glossary term needs a name")
 	}

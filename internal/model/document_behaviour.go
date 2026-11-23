@@ -22,6 +22,7 @@ type DocMachine struct {
 	Name        string           `json:"name,omitempty"`
 	Field       *string          `json:"field,omitempty"`
 	Description *string          `json:"description,omitempty"`
+	Sources     []Source         `json:"sources,omitempty"`
 	States      []*DocState      `json:"states,omitempty"`
 	Transitions []*DocTransition `json:"transitions,omitempty"`
 	Meta        *DocMeta         `json:"meta,omitempty"`
@@ -50,6 +51,7 @@ type DocTransition struct {
 	Effects     map[string]string `json:"effects,omitempty"`
 	Actions     []string          `json:"actions,omitempty"`
 	Description *string           `json:"description,omitempty"`
+	Sources     []Source          `json:"sources,omitempty"`
 	Meta        *DocMeta          `json:"meta,omitempty"`
 	line        int
 }
@@ -61,6 +63,7 @@ type DocRule struct {
 	Expression   *string        `json:"expression,omitempty"`
 	Message      *string        `json:"message,omitempty"`
 	Requirements []string       `json:"requirements,omitempty"`
+	Sources      []Source       `json:"sources,omitempty"`
 	Tests        []*DocRuleTest `json:"tests,omitempty"`
 	Meta         *DocMeta       `json:"meta,omitempty"`
 	line         int
@@ -78,6 +81,7 @@ type DocFlow struct {
 	Name         string         `json:"name,omitempty"`
 	Description  *string        `json:"description,omitempty"`
 	Requirements []string       `json:"requirements,omitempty"`
+	Sources      []Source       `json:"sources,omitempty"`
 	Instances    []*DocInstance `json:"instances,omitempty"`
 	Steps        []*DocStep     `json:"steps,omitempty"`
 	// Interruptions are values like Instances: a present list replaces the
@@ -107,6 +111,7 @@ type DocStep struct {
 	Instances []string      `json:"instances,omitempty"`
 	Event     *string       `json:"event,omitempty"`
 	Policy    *string       `json:"policy,omitempty"`
+	Sources   []Source      `json:"sources,omitempty"`
 	Failures  []*DocFailure `json:"failures,omitempty"`
 	Meta      *DocMeta      `json:"meta,omitempty"`
 	line      int
@@ -126,14 +131,14 @@ type DocFailure struct {
 func exportMachines(p *Project, c *Context, o *Object) []*DocMachine {
 	var out []*DocMachine
 	for _, m := range o.Machines {
-		dm := &DocMachine{Name: m.Name, Field: opt(m.Field), Description: opt(m.Description), Meta: docMeta(m.ID, MachineURI(p, c, o, m))}
+		dm := &DocMachine{Name: m.Name, Field: opt(m.Field), Description: opt(m.Description), Sources: optSources(m.Sources), Meta: docMeta(m.ID, MachineURI(p, c, o, m))}
 		for _, s := range m.States {
 			dm.States = append(dm.States, &DocState{Name: s.Name, Initial: optTrue(s.Initial), Terminal: optTrue(s.Terminal),
 				Description: opt(s.Description), Meta: docMeta(s.ID, StateURI(p, c, o, m, s))})
 		}
 		for _, t := range m.Transitions {
 			dm.Transitions = append(dm.Transitions, &DocTransition{From: t.From, To: t.To, Event: t.Event, Command: opt(t.Command), Guard: opt(t.Guard),
-				Effects: optStrMap(t.Effects), Actions: optList(t.Actions), Description: opt(t.Description), Meta: docMeta(t.ID, TransitionURI(p, c, o, m, t))})
+				Effects: optStrMap(t.Effects), Actions: optList(t.Actions), Description: opt(t.Description), Sources: optSources(t.Sources), Meta: docMeta(t.ID, TransitionURI(p, c, o, m, t))})
 		}
 		out = append(out, dm)
 	}
@@ -144,7 +149,7 @@ func exportRules(p *Project, c *Context, o *Object) []*DocRule {
 	var out []*DocRule
 	for _, r := range o.Rules {
 		dr := &DocRule{ID: r.ID, Severity: opt(r.Severity), Expression: opt(r.Expression), Message: opt(r.Message),
-			Requirements: optList(r.Requirements), Meta: docMeta(r.UID, RuleURI(p, c, o, r))}
+			Requirements: optList(r.Requirements), Sources: optSources(r.Sources), Meta: docMeta(r.UID, RuleURI(p, c, o, r))}
 		for _, t := range r.Tests {
 			dr.Tests = append(dr.Tests, &DocRuleTest{Name: t.Name, Expect: t.Expect, Payload: clonePayloadMap(t.Payload)})
 		}
@@ -156,7 +161,7 @@ func exportRules(p *Project, c *Context, o *Object) []*DocRule {
 func exportFlows(p *Project, c *Context) []*DocFlow {
 	var out []*DocFlow
 	for _, f := range c.Flows {
-		df := &DocFlow{Name: f.Name, Description: opt(f.Description), Requirements: optList(f.Requirements), Meta: docMeta(f.ID, FlowURI(p, c, f))}
+		df := &DocFlow{Name: f.Name, Description: opt(f.Description), Requirements: optList(f.Requirements), Sources: optSources(f.Sources), Meta: docMeta(f.ID, FlowURI(p, c, f))}
 		for _, in := range f.Instances {
 			df.Instances = append(df.Instances, &DocInstance{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start, With: optPayload(in.With), Shared: in.Shared})
 		}
@@ -165,7 +170,7 @@ func exportFlows(p *Project, c *Context) []*DocFlow {
 		}
 		for _, s := range f.Steps {
 			ds := &DocStep{Command: s.Command, Actor: opt(s.Actor), Aggregate: opt(s.Aggregate), Instance: opt(s.Instance), Instances: optList(s.Instances), Event: opt(s.Event),
-				Policy: opt(s.Policy), Meta: docMeta(s.ID, StepURI(p, c, f, s))}
+				Policy: opt(s.Policy), Sources: optSources(s.Sources), Meta: docMeta(s.ID, StepURI(p, c, f, s))}
 			for _, fl := range s.Failures {
 				ds.Failures = append(ds.Failures, &DocFailure{When: fl.When, Event: fl.Event, Instance: fl.Instance, Instances: slices.Clone(fl.Instances), Compensation: fl.Compensation})
 			}
@@ -190,6 +195,7 @@ func encodeDocMachines(m *yaml.Node, ms []*DocMachine) {
 		putStr(n, "name", dm.Name)
 		putOpt(n, "field", dm.Field)
 		putOpt(n, "description", dm.Description)
+		putDocSources(n, dm.Sources)
 		if dm.States != nil {
 			states := seqNode(len(dm.States) == 0)
 			for _, ds := range dm.States {
@@ -215,6 +221,7 @@ func encodeDocMachines(m *yaml.Node, ms []*DocMachine) {
 				putDocStrMap(tn, "effects", dt.Effects)
 				putList(tn, "actions", dt.Actions, false)
 				putOpt(tn, "description", dt.Description)
+				putDocSources(tn, dt.Sources)
 				putDocMeta(tn, dt.Meta)
 				trans.Content = append(trans.Content, tn)
 			}
@@ -238,6 +245,7 @@ func encodeDocRules(m *yaml.Node, rs []*DocRule) {
 		putOpt(n, "expression", dr.Expression)
 		putOpt(n, "message", dr.Message)
 		putList(n, "requirements", dr.Requirements, true)
+		putDocSources(n, dr.Sources)
 		if dr.Tests != nil {
 			tests := seqNode(len(dr.Tests) == 0)
 			for _, t := range dr.Tests {
@@ -267,6 +275,7 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 		putStr(n, "name", df.Name)
 		putOpt(n, "description", df.Description)
 		putList(n, "requirements", df.Requirements, true)
+		putDocSources(n, df.Sources)
 		if df.Instances != nil {
 			ins := seqNode(len(df.Instances) == 0)
 			for _, in := range df.Instances {
@@ -293,6 +302,7 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 				putList(sn, "instances", ds.Instances, true)
 				putOpt(sn, "event", ds.Event)
 				putOpt(sn, "policy", ds.Policy)
+				putDocSources(sn, ds.Sources)
 				if ds.Failures != nil {
 					fails := seqNode(len(ds.Failures) == 0)
 					for _, fl := range ds.Failures {
@@ -338,8 +348,8 @@ func (d decoder) docMachines(n *yaml.Node) []*DocMachine {
 	}
 	out := []*DocMachine{}
 	for _, mn := range d.seq(n, "machines") {
-		v := d.docMapping(mn, "a machine", "name", "field", "description", "states", "transitions", "meta")
-		dm := &DocMachine{Name: d.str(v["name"], "machine name"), Field: d.optStr(v["field"], "field"),
+		v := d.docMapping(mn, "a machine", "name", "field", "description", "sources", "states", "transitions", "meta")
+		dm := &DocMachine{Name: d.str(v["name"], "machine name"), Field: d.optStr(v["field"], "field"), Sources: d.docSources(v["sources"]),
 			Description: d.optStr(v["description"], "description"), Meta: d.docMeta(v["meta"]), line: mn.Line}
 		if sn := v["states"]; sn != nil {
 			dm.States = []*DocState{}
@@ -353,8 +363,8 @@ func (d decoder) docMachines(n *yaml.Node) []*DocMachine {
 		if tn := v["transitions"]; tn != nil {
 			dm.Transitions = []*DocTransition{}
 			for _, t := range d.seq(tn, "transitions") {
-				tv := d.docMapping(t, "a transition", "from", "to", "event", "command", "guard", "effects", "actions", "description", "meta")
-				dm.Transitions = append(dm.Transitions, &DocTransition{From: d.str(tv["from"], "from"), To: d.str(tv["to"], "to"),
+				tv := d.docMapping(t, "a transition", "from", "to", "event", "command", "guard", "effects", "actions", "description", "sources", "meta")
+				dm.Transitions = append(dm.Transitions, &DocTransition{From: d.str(tv["from"], "from"), To: d.str(tv["to"], "to"), Sources: d.docSources(tv["sources"]),
 					Event: d.str(tv["event"], "event"), Command: d.optStr(tv["command"], "command"), Guard: d.optStr(tv["guard"], "guard"),
 					Effects: d.optStrMap(tv["effects"], "effects"), Actions: d.optStrs(tv["actions"], "actions"),
 					Description: d.optStr(tv["description"], "description"), Meta: d.docMeta(tv["meta"]), line: t.Line})
@@ -371,8 +381,8 @@ func (d decoder) docRules(n *yaml.Node) []*DocRule {
 	}
 	out := []*DocRule{}
 	for _, rn := range d.seq(n, "rules") {
-		v := d.docMapping(rn, "a rule", "id", "severity", "expression", "message", "requirements", "tests", "meta")
-		dr := &DocRule{ID: d.str(v["id"], "rule id"), Severity: d.optStr(v["severity"], "severity"),
+		v := d.docMapping(rn, "a rule", "id", "severity", "expression", "message", "requirements", "sources", "tests", "meta")
+		dr := &DocRule{ID: d.str(v["id"], "rule id"), Severity: d.optStr(v["severity"], "severity"), Sources: d.docSources(v["sources"]),
 			Expression: d.optStr(v["expression"], "expression"), Message: d.optStr(v["message"], "message"),
 			Requirements: d.optStrs(v["requirements"], "requirements"), Meta: d.docMeta(v["meta"]), line: rn.Line}
 		if tn := v["tests"]; tn != nil {
@@ -394,8 +404,8 @@ func (d decoder) docFlows(n *yaml.Node) []*DocFlow {
 	}
 	out := []*DocFlow{}
 	for _, fn := range d.seq(n, "flows") {
-		v := d.docMapping(fn, "a flow", "name", "description", "requirements", "instances", "steps", "interruptions", "meta")
-		df := &DocFlow{Name: d.str(v["name"], "flow name"), Description: d.optStr(v["description"], "description"),
+		v := d.docMapping(fn, "a flow", "name", "description", "requirements", "sources", "instances", "steps", "interruptions", "meta")
+		df := &DocFlow{Name: d.str(v["name"], "flow name"), Description: d.optStr(v["description"], "description"), Sources: d.docSources(v["sources"]),
 			Requirements: d.optStrs(v["requirements"], "requirements"), Meta: d.docMeta(v["meta"]), line: fn.Line}
 		if in := v["instances"]; in != nil {
 			df.Instances = []*DocInstance{}
@@ -416,8 +426,8 @@ func (d decoder) docFlows(n *yaml.Node) []*DocFlow {
 		if sn := v["steps"]; sn != nil {
 			df.Steps = []*DocStep{}
 			for _, s := range d.seq(sn, "steps") {
-				sv := d.docMapping(s, "a step", "command", "actor", "aggregate", "instance", "instances", "event", "policy", "failures", "meta")
-				ds := &DocStep{Command: d.str(sv["command"], "command"), Actor: d.optStr(sv["actor"], "actor"),
+				sv := d.docMapping(s, "a step", "command", "actor", "aggregate", "instance", "instances", "event", "policy", "sources", "failures", "meta")
+				ds := &DocStep{Command: d.str(sv["command"], "command"), Actor: d.optStr(sv["actor"], "actor"), Sources: d.docSources(sv["sources"]),
 					Aggregate: d.optStr(sv["aggregate"], "aggregate"), Instance: d.optStr(sv["instance"], "instance"),
 					Instances: d.optStrs(sv["instances"], "instances"), Event: d.optStr(sv["event"], "event"),
 					Policy: d.optStr(sv["policy"], "policy"), Meta: d.docMeta(sv["meta"]), line: s.Line}
@@ -560,6 +570,7 @@ func (a *applier) machines(c *Context, o *Object, do *DocObject) {
 		seen[m] = true
 		setStr(&m.Field, dm.Field)
 		setStr(&m.Description, dm.Description)
+		a.setSources(&m.Sources, dm.Sources, dm.line, o.Name+"#"+m.Name)
 		a.states(c, o, m, dm)
 		a.transitions(c, o, m, dm)
 	}
@@ -647,6 +658,7 @@ func (a *applier) transitions(c *Context, o *Object, m *Machine, dm *DocMachine)
 		}
 		setList(&t.Actions, dt.Actions)
 		setStr(&t.Description, dt.Description)
+		a.setSources(&t.Sources, dt.Sources, dt.line, MachineRef(o, m)+"/"+key)
 	}
 	if dm.Transitions == nil && !a.whole {
 		return
@@ -689,6 +701,7 @@ func (a *applier) rules(c *Context, o *Object, do *DocObject) {
 		setStr(&r.Expression, dr.Expression)
 		setStr(&r.Message, dr.Message)
 		setList(&r.Requirements, dr.Requirements)
+		a.setSources(&r.Sources, dr.Sources, dr.line, dr.ID)
 		if dr.Tests != nil {
 			r.Tests = nil
 			for _, t := range dr.Tests {
@@ -728,6 +741,7 @@ func (a *applier) flows(c *Context, dc *DocContext) {
 		seen[f] = true
 		setStr(&f.Description, df.Description)
 		setList(&f.Requirements, df.Requirements)
+		a.setSources(&f.Sources, df.Sources, df.line, f.Name)
 		a.flowValues(c, f, df)
 		a.steps(c, f, df)
 	}
@@ -767,6 +781,7 @@ func (a *applier) steps(c *Context, f *Flow, df *DocFlow) {
 		setStr(&s.Instance, ds.Instance)
 		setList(&s.Instances, ds.Instances)
 		setStr(&s.Policy, ds.Policy)
+		a.setSources(&s.Sources, ds.Sources, ds.line, f.Name+"/"+s.Command)
 		a.stepRefs(c, f, s, ds)
 	}
 	if df.Steps == nil && !a.whole {

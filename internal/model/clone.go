@@ -11,6 +11,8 @@ func Clone(p *Project) *Project {
 	q.loaded = maps.Clone(p.loaded)
 	q.notes = slices.Clone(p.notes)
 	q.Gen = slices.Clone(p.Gen)
+	q.GlossaryShards = slices.Clone(p.GlossaryShards)
+	q.RequirementsShards = slices.Clone(p.RequirementsShards)
 	for i, t := range q.Gen {
 		tt := *t
 		tt.Settings = maps.Clone(t.Settings)
@@ -21,6 +23,7 @@ func Clone(p *Project) *Project {
 	for i, c := range p.Contexts {
 		cc := *c
 		cc.Refs = maps.Clone(c.Refs)
+		cc.Sources = cloneSources(c.Sources)
 		cc.Relations = make([]*Relation, len(c.Relations))
 		for j, r := range c.Relations {
 			rr := *r
@@ -31,6 +34,7 @@ func Clone(p *Project) *Project {
 			oo := *o
 			oo.Refs = maps.Clone(o.Refs)
 			oo.Requirements = slices.Clone(o.Requirements)
+			oo.Sources = cloneSources(o.Sources)
 			oo.Fields = make([]*Field, len(o.Fields))
 			for k, f := range o.Fields {
 				oo.Fields[k] = cloneField(f)
@@ -55,12 +59,14 @@ func Clone(p *Project) *Project {
 	for i, t := range p.Glossary {
 		tt := *t
 		tt.Synonyms, tt.Forbidden = slices.Clone(t.Synonyms), slices.Clone(t.Forbidden)
+		tt.Sources = cloneSources(t.Sources)
 		q.Glossary[i] = &tt
 	}
 	q.Requirements = make([]*Requirement, len(p.Requirements))
 	for i, r := range p.Requirements {
 		rr := *r
 		rr.Acceptance = slices.Clone(r.Acceptance)
+		rr.Sources = cloneSources(r.Sources)
 		q.Requirements[i] = &rr
 	}
 	return &q
@@ -71,6 +77,7 @@ func cloneField(f *Field) *Field {
 	ff.Enum = slices.Clone(f.Enum)
 	ff.Min, ff.Max = clonePtr(f.Min), clonePtr(f.Max)
 	ff.MinLength, ff.MaxLength = clonePtr(f.MinLength), clonePtr(f.MaxLength)
+	ff.Sources = cloneSources(f.Sources)
 	return &ff
 }
 
@@ -84,6 +91,7 @@ func clonePtr[T any](v *T) *T {
 
 func cloneMachine(m *Machine) *Machine {
 	mm := *m
+	mm.Sources = cloneSources(m.Sources)
 	mm.States = make([]*State, len(m.States))
 	for i, s := range m.States {
 		ss := *s
@@ -94,6 +102,7 @@ func cloneMachine(m *Machine) *Machine {
 		tt := *t
 		tt.Actions = slices.Clone(t.Actions)
 		tt.Effects = maps.Clone(t.Effects)
+		tt.Sources = cloneSources(t.Sources)
 		mm.Transitions[i] = &tt
 	}
 	return &mm
@@ -102,6 +111,7 @@ func cloneMachine(m *Machine) *Machine {
 func cloneRule(r *Rule) *Rule {
 	rr := *r
 	rr.Requirements = slices.Clone(r.Requirements)
+	rr.Sources = cloneSources(r.Sources)
 	rr.Tests = make([]*RuleTest, len(r.Tests))
 	for i, t := range r.Tests {
 		tt := *t
@@ -115,6 +125,7 @@ func cloneFlow(f *Flow) *Flow {
 	ff := *f
 	ff.Refs = maps.Clone(f.Refs)
 	ff.Requirements = slices.Clone(f.Requirements)
+	ff.Sources = cloneSources(f.Sources)
 	ff.Instances = cloneValues(f.Instances)
 	for _, in := range ff.Instances {
 		in.With = clonePayloadMap(in.With)
@@ -127,6 +138,7 @@ func cloneFlow(f *Flow) *Flow {
 	for i, s := range f.Steps {
 		ss := *s
 		ss.Instances = slices.Clone(s.Instances)
+		ss.Sources = cloneSources(s.Sources)
 		ss.Failures = make([]*Failure, len(s.Failures))
 		for j, fl := range s.Failures {
 			x := *fl

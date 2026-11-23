@@ -36,14 +36,16 @@ const DecimalPattern = `^-?(0|[1-9][0-9]*)(\.[0-9]+)?$`
 type schemaOpts struct {
 	ids     string // model, uuid, ulid, opaque
 	decimal string // number, string
-	refTo   func(o *model.Object) string
+	// sourceKeys are the keys of each source written (source_keys).
+	sourceKeys map[string]bool
+	refTo      func(o *model.Object) string
 	// patchRefTo names the merge-patch schema of an embedded object
 	// (OpenAPI only; nil elsewhere).
 	patchRefTo func(o *model.Object) string
 }
 
 func optsOf(cfg *Config, refTo func(*model.Object) string) schemaOpts {
-	return schemaOpts{ids: cfg.Get("ids"), decimal: cfg.Get("decimal"), refTo: refTo}
+	return schemaOpts{ids: cfg.Get("ids"), decimal: cfg.Get("decimal"), sourceKeys: parseSourceKeys(cfg.Get("source_keys")), refTo: refTo}
 }
 
 // SchemaOrgIRI writes a schema: CURIE as the schema.org IRI.
@@ -145,6 +147,9 @@ func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOp
 		if sh.kind == shapePatch {
 			fs = g.patchField(o, f, fs, opt)
 		}
+		if sh.kind == shapeRead {
+			setCitations(fs, "x-domainforge-sources", f.Sources, opt.sourceKeys, g.src.field(c, o, f))
+		}
 		props.set(f.Name, fs)
 		need := f.Required || (sh.kind == shapeRead && root && (f.Identity || status[f.Name]))
 		if need && sh.kind != shapePatch {
@@ -161,11 +166,15 @@ func (g *generator) objectSchema(c *model.Context, o *model.Object, opt schemaOp
 	if sh.kind != shapeRead {
 		return n
 	}
-	if rules := g.rulesExtension(c, o); rules != nil {
+	if rules := g.rulesExtension(c, o, opt); rules != nil {
 		n.set("x-domainforge-rules", rules)
 	}
-	if lc := g.lifecycleExtension(c, o); lc != nil {
+	if lc := g.lifecycleExtension(c, o, opt); lc != nil {
 		n.set("x-domainforge-lifecycle", lc)
+	}
+	setCitations(n, "x-domainforge-sources", o.Sources, opt.sourceKeys, src)
+	if reqs := g.requirementsExtension(o, opt.sourceKeys); reqs != nil {
+		n.set("x-domainforge-requirements", reqs)
 	}
 	return n
 }
@@ -463,7 +472,7 @@ func re2Only(p string) bool {
 
 // rulesExtension is x-domainforge-rules: o's rules with an expression,
 // which JSON Schema cannot express; only aware tools honour them.
-func (g *generator) rulesExtension(c *model.Context, o *model.Object) *Node {
+func (g *generator) rulesExtension(c *model.Context, o *model.Object, opt schemaOpts) *Node {
 	var out *Node
 	for _, r := range o.Rules {
 		if r.Expression == "" {
@@ -481,6 +490,7 @@ func (g *generator) rulesExtension(c *model.Context, o *model.Object) *Node {
 		if len(r.Requirements) > 0 {
 			e.set("requirements", strs(r.Requirements...))
 		}
+		setCitations(e, "sources", r.Sources, opt.sourceKeys, src)
 		if out == nil {
 			out = list()
 		}
@@ -494,7 +504,7 @@ func (g *generator) rulesExtension(c *model.Context, o *model.Object) *Node {
 // lifecycleExtension is x-domainforge-lifecycle: o's machines, with states
 // as the status field's values (its enum's spellings when it has one) and
 // transitions with their events and guards.
-func (g *generator) lifecycleExtension(c *model.Context, o *model.Object) *Node {
+func (g *generator) lifecycleExtension(c *model.Context, o *model.Object, opt schemaOpts) *Node {
 	if len(o.Machines) == 0 {
 		return nil
 	}
@@ -539,9 +549,11 @@ func (g *generator) lifecycleExtension(c *model.Context, o *model.Object) *Node 
 				}
 				tn.set("effects", eff)
 			}
+			setCitations(tn, "sources", t.Sources, opt.sourceKeys, tsrc)
 			trs.add(tn)
 		}
 		mn.set("transitions", trs)
+		setCitations(mn, "sources", m.Sources, opt.sourceKeys, msrc)
 		out.add(mn)
 	}
 	return out

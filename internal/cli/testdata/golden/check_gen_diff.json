@@ -56,6 +56,11 @@
             "key": "decimal",
             "value": "string",
             "source": "default"
+          },
+          {
+            "key": "source_keys",
+            "value": "ref,url",
+            "source": "default"
           }
         ]
       },
@@ -76,6 +81,11 @@
           {
             "key": "decimal",
             "value": "string",
+            "source": "default"
+          },
+          {
+            "key": "source_keys",
+            "value": "ref,url",
             "source": "default"
           }
         ]

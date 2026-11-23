@@ -55,6 +55,10 @@ req edit                 -                 Change a requirement's title, body, s
 req link                 -                 Link a requirement to the object that realises it
 req unlink               -                 Remove an object's link to a requirement
 req rm                   -                 Remove a requirement and the objects' links to it
+source add               -                 Add sources (citations, code locations) to an element
+source set               -                 Replace an element's sources
+source clear             -                 Remove every source of an element
+source list              -                 List sources: which elements cite a file, a URL or a citation
 schema map               schema_map        Map an object to a schema.org type, or a field to a schema.org property
 schema unmap             schema_unmap      Remove an object's or field's schema.org mapping, optionally marking a field custom (deliberately unmapped)
 schema suggest           schema_suggest    Suggest schema.org mappings: types for an object, or for each field the best properties of a type, with confidence scores; or a batch over every unmapped object and field

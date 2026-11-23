@@ -40,6 +40,9 @@ func IsModelPath(name string) bool {
 	case ProjectFile, GlossaryFile, RequirementsFile:
 		return true
 	}
+	if isShardPath(name) {
+		return true
+	}
 	parts := strings.Split(name, "/")
 	if parts[0] != ContextsDir {
 		return false
@@ -74,6 +77,12 @@ func PlanRestore(fsys fs.FS, files []RestoreFile) (*Changes, error) {
 			bad = append(bad, f.Path+" (twice)")
 		}
 		seen[f.Path] = true
+	}
+	if len(bad) == 0 {
+		var err error
+		if bad, err = shardRestoreFaults(fsys, files); err != nil {
+			return nil, err
+		}
 	}
 	if len(bad) > 0 {
 		return nil, contract.Fail(contract.ExitUsage, CodeInvalid,
@@ -127,6 +136,14 @@ func modelFilesOn(fsys fs.FS) map[string]string {
 	for _, name := range []string{ProjectFile, GlossaryFile, RequirementsFile} {
 		add(name)
 	}
+	for _, dir := range []string{GlossaryDir, RequirementsDir} {
+		entries, _ := fs.ReadDir(fsys, dir)
+		for _, e := range entries {
+			if name := dir + "/" + e.Name(); !e.IsDir() && isShardPath(name) {
+				add(name)
+			}
+		}
+	}
 	_ = fs.WalkDir(fsys, ContextsDir, func(name string, e fs.DirEntry, err error) error {
 		if err == nil && !e.IsDir() && IsModelPath(name) {
 			add(name)
@@ -134,4 +151,62 @@ func modelFilesOn(fsys fs.FS) map[string]string {
 		return nil
 	})
 	return out
+}
+
+// shardRestoreFaults refuses the shard paths of a restore that are not
+// the project's: a shard of a kind domainforge.yaml does not declare dir
+// (on disk, and in the restore's own domainforge.yaml when it has one),
+// and a shard at or under a symbolic link (never written through).
+func shardRestoreFaults(fsys fs.FS, files []RestoreFile) ([]string, error) {
+	var bad []string
+	cur, err := readOptional(fsys, ProjectFile)
+	if err != nil {
+		return nil, err
+	}
+	layouts := []Layout{declaredLayout(cur)}
+	for _, f := range files {
+		if f.Path == ProjectFile && f.Data != nil {
+			layouts = append(layouts, declaredLayout(f.Data))
+		}
+	}
+	for _, f := range files {
+		if !isShardPath(f.Path) {
+			continue
+		}
+		dir := path.Dir(f.Path)
+		for _, l := range layouts {
+			if (dir == GlossaryDir && l.Glossary != LayoutDir) || (dir == RequirementsDir && l.Requirements != LayoutDir) {
+				bad = append(bad, f.Path+" (domainforge.yaml does not declare "+dir+": dir)")
+				break
+			}
+		}
+		link, err := LinkAlong(fsys, f.Path)
+		switch {
+		case err != nil:
+			return nil, unreadable(f.Path, err)
+		case link != "":
+			bad = append(bad, f.Path+" (through the symbolic link "+link+")")
+		}
+	}
+	return slices.Compact(bad), nil
+}
+
+// declaredLayout is the layout: a domainforge.yaml's bytes declare (the
+// default, file, when it does not read).
+func declaredLayout(data []byte) Layout {
+	if data == nil {
+		return Layout{}
+	}
+	var probs []contract.Problem
+	d := decoder{file: ProjectFile, probs: &probs}
+	root := d.parse(data)
+	if root == nil {
+		return Layout{}
+	}
+	top := d.mapping(root, ProjectFile)
+	l := decodeLayout(d, top["layout"])
+	if len(probs) > 0 {
+		return Layout{}
+	}
+	return l
 }

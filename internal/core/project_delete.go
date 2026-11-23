@@ -382,6 +382,9 @@ func (sc *deleteScan) walk(pl *deletePlan, owned map[string]bool) error {
 		}
 	}
 	pl.stage[model.ProjectFile] = stageProject
+	if err := sc.shardDirs(pl, owned); err != nil {
+		return err
+	}
 	for _, root := range []string{model.ContextsDir, "gen"} {
 		if k, ok := sc.kinds[root]; !ok || !k.IsDir() || k&fs.ModeSymlink != 0 {
 			continue
@@ -601,4 +604,44 @@ func (sc *deleteScan) linkAlong(name string) (string, bool) {
 		return "", false
 	}
 	return link, true
+}
+
+// shardDirs scans the declared shard directories (layout: dir): the
+// shards the project loaded go with the glossary and the requirements;
+// anything else there is foreign, a link is a link. An undeclared
+// directory of that name is not the project's and is never looked at.
+func (sc *deleteScan) shardDirs(pl *deletePlan, owned map[string]bool) error {
+	for _, dir := range []string{model.GlossaryDir, model.RequirementsDir} {
+		if (dir == model.GlossaryDir && !sc.p.GlossaryInDir()) || (dir == model.RequirementsDir && !sc.p.RequirementsInDir()) {
+			continue
+		}
+		k, ok := sc.kinds[dir]
+		switch {
+		case !ok:
+			continue
+		case k&fs.ModeSymlink != 0:
+			sc.links = append(sc.links, dir)
+			continue
+		case !k.IsDir():
+			continue
+		}
+		entries, err := fs.ReadDir(sc.files, dir)
+		if err != nil {
+			return contract.Fail(contract.ExitUnavailable, model.CodeUnreadable, "cannot list "+dir+": "+err.Error(), "")
+		}
+		pl.dirs = append(pl.dirs, dir)
+		for _, e := range entries {
+			name := dir + "/" + e.Name()
+			switch {
+			case e.Type()&fs.ModeSymlink != 0:
+				sc.links = append(sc.links, name)
+			case owned[name] && e.Type().IsRegular():
+				sc.present[name] = true
+				pl.stage[name] = stageTop
+			default:
+				sc.foreign = append(sc.foreign, name)
+			}
+		}
+	}
+	return nil
 }

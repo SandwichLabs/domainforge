@@ -26,6 +26,21 @@ type Document struct {
 	Glossary     []*DocTerm        `json:"glossary" jsonschema:"glossary terms"`
 	Requirements []*DocRequirement `json:"requirements" jsonschema:"requirements"`
 	Contexts     []*DocContext     `json:"contexts" jsonschema:"bounded contexts, each with its objects"`
+	// Shard is the default shard for the document's new terms and
+	// requirements (dir layout); Shards lists every shard of each dir
+	// kind, as export writes it (apply reads and ignores it).
+	Shard  *string    `json:"shard,omitempty" jsonschema:"the shard new terms and requirements go to (dir layout)"`
+	Shards *DocShards `json:"shards,omitempty" jsonschema:"every shard of each dir-layout kind (informational)"`
+	// shardsFault says what is wrong with a malformed shards: (apply
+	// refuses it as model.bad_value rather than as a parse error: it is
+	// informational, but must not hide a mistake).
+	shardsFault string
+}
+
+// DocShards lists the shards of the dir-layout kinds.
+type DocShards struct {
+	Glossary     []string `json:"glossary,omitempty"`
+	Requirements []string `json:"requirements,omitempty"`
 }
 
 // DocMeta is an element's identity in a document.
@@ -44,6 +59,7 @@ type DocProject struct {
 type DocContext struct {
 	Name        string         `json:"name,omitempty"`
 	Description *string        `json:"description,omitempty"`
+	Sources     []Source       `json:"sources,omitempty"`
 	Relations   []*DocRelation `json:"relations,omitempty"`
 	Objects     []*DocObject   `json:"objects,omitempty"`
 	Flows       []*DocFlow     `json:"flows,omitempty"`
@@ -69,6 +85,7 @@ type DocObject struct {
 	Description  *string       `json:"description,omitempty"`
 	Schema       *string       `json:"schema,omitempty"`
 	Requirements []string      `json:"requirements,omitempty"`
+	Sources      []Source      `json:"sources,omitempty"`
 	Fields       []*DocField   `json:"fields,omitempty"`
 	Machines     []*DocMachine `json:"machines,omitempty"`
 	Rules        []*DocRule    `json:"rules,omitempty"`
@@ -92,6 +109,7 @@ type DocField struct {
 	MaxLength   *int     `json:"max_length,omitempty"`
 	Pattern     *string  `json:"pattern,omitempty"`
 	Format      *string  `json:"format,omitempty"`
+	Sources     []Source `json:"sources,omitempty"`
 	Meta        *DocMeta `json:"meta,omitempty"`
 	line        int
 }
@@ -102,6 +120,8 @@ type DocTerm struct {
 	Definition *string  `json:"definition,omitempty"`
 	Synonyms   []string `json:"synonyms,omitempty"`
 	Forbidden  []string `json:"forbidden,omitempty"`
+	Sources    []Source `json:"sources,omitempty"`
+	Shard      *string  `json:"shard,omitempty"`
 	Meta       *DocMeta `json:"meta,omitempty"`
 	line       int
 }
@@ -109,10 +129,13 @@ type DocTerm struct {
 // DocRequirement is a requirement; its ID is its identity.
 type DocRequirement struct {
 	ID         string   `json:"id"`
+	ExternalID *string  `json:"external_id,omitempty"`
 	Title      *string  `json:"title,omitempty"`
 	Status     *string  `json:"status,omitempty"`
 	Body       *string  `json:"body,omitempty"`
 	Acceptance []string `json:"acceptance,omitempty"`
+	Sources    []Source `json:"sources,omitempty"`
+	Shard      *string  `json:"shard,omitempty"`
 	line       int
 }
 
@@ -133,18 +156,33 @@ func Export(p *Project) *Document {
 	for _, t := range p.Glossary {
 		doc.Glossary = append(doc.Glossary, &DocTerm{
 			Name: t.Name, Definition: opt(t.Definition),
-			Synonyms: optList(t.Synonyms), Forbidden: optList(t.Forbidden),
+			Synonyms: optList(t.Synonyms), Forbidden: optList(t.Forbidden), Sources: optSources(t.Sources),
 			Meta: docMeta(t.ID, TermURI(p, t)),
 		})
+		if p.GlossaryInDir() {
+			doc.Glossary[len(doc.Glossary)-1].Shard = opt(termShard(p, t))
+		}
 	}
 	for _, q := range p.Requirements {
 		doc.Requirements = append(doc.Requirements, &DocRequirement{
-			ID: q.ID, Title: opt(q.Title), Status: opt(q.Status), Body: opt(q.Body),
-			Acceptance: optList(q.Acceptance),
+			ID: q.ID, ExternalID: opt(q.ExternalID), Title: opt(q.Title), Status: opt(q.Status), Body: opt(q.Body),
+			Acceptance: optList(q.Acceptance), Sources: optSources(q.Sources),
 		})
+		if p.RequirementsInDir() {
+			doc.Requirements[len(doc.Requirements)-1].Shard = opt(reqShard(p, q))
+		}
+	}
+	if p.GlossaryInDir() || p.RequirementsInDir() {
+		doc.Shards = &DocShards{}
+		if p.GlossaryInDir() {
+			doc.Shards.Glossary = ProjectShards(p, GlossaryDir)
+		}
+		if p.RequirementsInDir() {
+			doc.Shards.Requirements = ProjectShards(p, RequirementsDir)
+		}
 	}
 	for _, c := range p.Contexts {
-		dc := &DocContext{Name: c.Name, Description: opt(c.Description), Meta: docMeta(c.ID, ContextURI(p, c))}
+		dc := &DocContext{Name: c.Name, Description: opt(c.Description), Sources: optSources(c.Sources), Meta: docMeta(c.ID, ContextURI(p, c))}
 		for _, r := range c.Relations {
 			dc.Relations = append(dc.Relations, &DocRelation{To: r.To, Kind: opt(r.Kind), Role: opt(r.Role), Note: opt(r.Note)})
 		}
@@ -152,7 +190,7 @@ func Export(p *Project) *Document {
 			do := &DocObject{
 				Name: o.Name, Kind: opt(o.Kind), Aggregate: opt(o.Aggregate),
 				Description: opt(o.Description), Schema: opt(o.Schema),
-				Requirements: optList(o.Requirements), Meta: docMeta(o.ID, ObjectURI(p, c, o)),
+				Requirements: optList(o.Requirements), Sources: optSources(o.Sources), Meta: docMeta(o.ID, ObjectURI(p, c, o)),
 			}
 			for _, f := range o.Fields {
 				do.Fields = append(do.Fields, &DocField{
@@ -160,7 +198,7 @@ func Export(p *Project) *Document {
 					Description: opt(f.Description), Schema: opt(f.Schema), Custom: optTrue(f.Custom),
 					Enum: optList(f.Enum), Min: optCopy(f.Min), Max: optCopy(f.Max), MinLength: optCopy(f.MinLength),
 					MaxLength: optCopy(f.MaxLength), Pattern: opt(f.Pattern), Format: opt(f.Format),
-					Meta: docMeta(f.ID, FieldURI(p, c, o, f)),
+					Sources: optSources(f.Sources), Meta: docMeta(f.ID, FieldURI(p, c, o, f)),
 				})
 			}
 			do.Machines = exportMachines(p, c, o)

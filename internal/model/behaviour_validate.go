@@ -817,7 +817,7 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 	floc := flowLoc(c, f)
 	for _, id := range f.Requirements {
 		if v.r.Requirement(id) == nil {
-			v.add(CodeReqUnknown, contract.SeverityError, floc, "", "flow %s links %s, which is not in %s", f.Name, id, RequirementsFile)
+			v.add(CodeReqUnknown, contract.SeverityError, floc, "", "flow %s links %s, which is not in %s", f.Name, id, RequirementsWhere(v.p))
 		}
 	}
 	for _, s := range f.Steps {
@@ -874,7 +874,7 @@ func (v *validator) checkRuleLinks(c *Context, o *Object) {
 	for _, r := range o.Rules {
 		for _, id := range r.Requirements {
 			if v.r.Requirement(id) == nil {
-				v.add(CodeReqUnknown, contract.SeverityError, ruleLoc(c, o, r), "", "rule %s links %s, which is not in %s", r.ID, id, RequirementsFile)
+				v.add(CodeReqUnknown, contract.SeverityError, ruleLoc(c, o, r), "", "rule %s links %s, which is not in %s", r.ID, id, RequirementsWhere(v.p))
 			}
 		}
 	}

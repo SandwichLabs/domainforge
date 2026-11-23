@@ -95,7 +95,8 @@ func runProjectDuplicate(ctx context.Context, d Deps, in ProjectDuplicateIn) (Re
 		doc := model.Export(src)
 		doc.Project, doc.Meta = nil, nil
 		stripIdentities(reflect.ValueOf(doc))
-		p := &model.Project{Name: name, Namespace: ns, SchemaorgVersion: src.SchemaorgVersion, Gen: model.Clone(src).Gen}
+		p := &model.Project{Name: name, Namespace: ns, SchemaorgVersion: src.SchemaorgVersion, Gen: model.Clone(src).Gen,
+			Layout: src.Layout, SourceBase: src.SourceBase}
 		p.SeedProjectFile(seed)
 		changes, err := createProject(ctx, dd, files, p, doc, dryRun)
 		return p, changes, err

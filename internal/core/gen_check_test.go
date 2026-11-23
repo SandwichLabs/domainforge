@@ -5,8 +5,10 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"maps"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -571,13 +573,15 @@ func TestGenCheck_GroupedRunsEqualRunsAloneOnFailures(t *testing.T) {
 	opts, _, err := checkOptions(d, GenCheckIn{Workers: 2})
 	require.NoError(t, err)
 	broken := ""
+	// The first module by name with a TypeOK, so every run breaks the
+	// same one (a map's order would pick a different module each run).
 	mutate := func(data map[string][]byte) {
-		for name, b := range data {
-			if broken == "" || name == broken {
-				if strings.HasSuffix(name, ".tla") && strings.Contains(string(b), "\nTypeOK ==") {
-					broken = name
-					data[name] = []byte(strings.Replace(string(b), "\nTypeOK ==", "\nTypeOK == (1 \\div 0 = 0) /\\", 1))
-				}
+		for _, name := range slices.Sorted(maps.Keys(data)) {
+			b := data[name]
+			if (broken == "" || name == broken) && strings.HasSuffix(name, ".tla") && strings.Contains(string(b), "\nTypeOK ==") {
+				broken = name
+				data[name] = []byte(strings.Replace(string(b), "\nTypeOK ==", "\nTypeOK == (1 \\div 0 = 0) /\\", 1))
+				return
 			}
 		}
 	}
@@ -585,16 +589,21 @@ func TestGenCheck_GroupedRunsEqualRunsAloneOnFailures(t *testing.T) {
 	alone := runModules(t, d, opts, true, mutate)
 	require.NotEmpty(t, broken)
 	assert.Equal(t, alone, grouped, "an erroring invariant in %s", broken)
-	errs := 0
+	var errsIn []string
+	typeOK := false
 	for _, m := range grouped {
 		for _, c := range m.Checks {
 			if c.Verdict == "error" {
-				errs++
-				assert.Equal(t, "TypeOK", c.Name)
+				errsIn = append(errsIn, m.Module)
+				typeOK = typeOK || c.Name == "TypeOK"
 			}
 		}
 	}
-	assert.Positive(t, errs)
+	require.NotEmpty(t, errsIn)
+	assert.True(t, typeOK, "the broken TypeOK errs")
+	for _, mod := range errsIn {
+		assert.Equal(t, strings.TrimSuffix(broken, ".tla"), mod, "errors sit in the broken module only")
+	}
 
 	opts.MaxStates = 40
 	grouped = runModules(t, d, opts, false, nil)

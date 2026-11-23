@@ -42,7 +42,7 @@ const (
 // ref X before X exists).
 func Structural(code string) bool {
 	switch code {
-	case CodeParseError, CodeInvalidName, CodeReservedName, CodeDuplicateName, CodeDuplicateRelation, CodeInvalid, CodeInvalidType:
+	case CodeParseError, CodeInvalidName, CodeReservedName, CodeDuplicateName, CodeDuplicateRelation, CodeInvalid, CodeInvalidType, CodeTooLarge:
 		return true
 	}
 	return false
@@ -70,10 +70,10 @@ func AnnotateURIs(p *Project, probs []contract.Problem) []contract.Problem {
 	}
 	add(location(orFile(p.Pos, ProjectFile), "project"), p.ID, ProjectURI(p))
 	for _, t := range p.Glossary {
-		add(location(orFile(t.Pos, GlossaryFile), t.Name), t.ID, TermURI(p, t))
+		add(location(orFile(t.Pos, TermFile(p, t)), t.Name), t.ID, TermURI(p, t))
 	}
 	for _, q := range p.Requirements {
-		add(location(orFile(q.Pos, RequirementsFile), q.ID), q.ID, RequirementURI(p, q))
+		add(location(orFile(q.Pos, RequirementFile(p, q)), q.ID), q.ID, RequirementURI(p, q))
 	}
 	for _, c := range p.Contexts {
 		uri := ContextURI(p, c)
@@ -172,6 +172,8 @@ func Validate(ctx context.Context, p *Project, opts Options) []contract.Problem 
 	}
 	v.checkRuleIDs()
 	v.checkGlossary()
+	v.checkSources()
+	v.checkExternalIDs()
 	v.checkExpressions(ctx, opts)
 	v.checkSchema(ctx, opts.Schema)
 	v.probs = append(v.probs, r.Problems()...)
@@ -271,8 +273,10 @@ func blockingProblems(p *Project) []contract.Problem {
 	b.ruleIDs(p)
 	terms := map[string]bool{}
 	for _, t := range p.Glossary {
-		loc := location(orFile(t.Pos, GlossaryFile), t.Name)
+		loc := location(orFile(t.Pos, TermFile(p, t)), t.Name)
 		switch {
+		case t.Shard != "" && !IsShardName(t.Shard):
+			b.add(CodeInvalid, loc, "the term %s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", Clip(t.Name), clipAt(t.Shard, 64), MaxShardName)
 		case strings.TrimSpace(t.Name) == "":
 			b.add(CodeInvalidName, loc, "a glossary term has no name")
 		case len(t.Name) > MaxNameLen:
@@ -285,17 +289,34 @@ func blockingProblems(p *Project) []contract.Problem {
 	}
 	reqs := map[string]bool{}
 	for _, q := range p.Requirements {
-		loc := location(orFile(q.Pos, RequirementsFile), q.ID)
+		loc := location(orFile(q.Pos, RequirementFile(p, q)), q.ID)
+		if why := ExternalIDFault(q.ExternalID); why != "" {
+			b.add(CodeInvalid, loc, "the external ID of %s %s", Clip(q.ID), why)
+		}
 		switch {
+		case q.Shard != "" && !IsShardName(q.Shard):
+			b.add(CodeInvalid, loc, "%s names the shard %q; a shard's name is lower-case letters, digits and hyphens, at most %d", Clip(q.ID), clipAt(q.Shard, 64), MaxShardName)
 		case len(q.ID) > MaxNameLen:
 			b.add(CodeInvalidName, loc, "the requirement ID %s is %d bytes long; an ID has at most %d", Clip(q.ID), len(q.ID), MaxNameLen)
 		case reqs[q.ID]:
 			b.dup(loc, "two requirements have the ID %s", q.ID)
 		}
 		reqs[q.ID] = true
-		b.text(loc, "requirement "+q.ID, append([]string{q.ID, q.Title, q.Status, q.Body}, q.Acceptance...)...)
+		b.text(loc, "requirement "+q.ID, append([]string{q.ID, q.ExternalID, q.Title, q.Status, q.Body}, q.Acceptance...)...)
 	}
 	b.text(location(orFile(p.Pos, ProjectFile), "project"), "the project", p.Name, p.Namespace, p.SchemaorgVersion)
+	if why := SourceBaseFault(p.SourceBase); why != "" {
+		b.add(CodeInvalid, location(orFile(p.Pos, ProjectFile), "project"), "%s", why)
+	}
+	b.sources(p)
+	for _, dir := range []string{GlossaryDir, RequirementsDir} {
+		if (dir == GlossaryDir && !p.GlossaryInDir()) || (dir == RequirementsDir && !p.RequirementsInDir()) {
+			continue
+		}
+		if n := len(ProjectShards(p, dir)); n > MaxShards {
+			b.add(CodeTooLarge, dir, "%s would hold %d shards; the limit is %d", dir, n, MaxShards)
+		}
+	}
 	return b.probs
 }
 
@@ -436,7 +457,7 @@ func (v *validator) checkValues() {
 		}
 	}
 	for _, q := range v.p.Requirements {
-		loc := location(orFile(q.Pos, RequirementsFile), q.ID)
+		loc := location(orFile(q.Pos, RequirementFile(v.p, q)), q.ID)
 		if !IsRequirementID(q.ID) {
 			v.add(CodeInvalid, contract.SeverityError, loc, "", "requirement ID %q must have the form REQ-001", q.ID)
 		}
@@ -608,7 +629,7 @@ func (v *validator) checkRequirementLinks(c *Context, o *Object) {
 		if v.r.Requirement(id) == nil {
 			v.add(CodeReqUnknown, contract.SeverityError, objLoc(c, o),
 				"add "+id+" (apply requirements: [{id: "+id+", title: …}]), or domainforge req unlink "+id+" "+shellQuote(c.Name+"."+o.Name),
-				"%s links %s, which is not in %s", o.Name, id, RequirementsFile)
+				"%s links %s, which is not in %s", o.Name, id, RequirementsWhere(v.p))
 		}
 	}
 }

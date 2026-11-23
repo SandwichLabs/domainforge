@@ -166,7 +166,7 @@ func (t *Target) Check(key, v string) string {
 		return what + " has control characters, a byte order mark or bidirectional controls, or is not UTF-8"
 	}
 	if s.path {
-		if msg := checkOutput(v, t.Dir); msg != "" {
+		if msg := checkConfiguredOutput(v, t.Dir); msg != "" {
 			return fmt.Sprintf("%s %s %s", what, Quoted(v), msg)
 		}
 		return ""
@@ -234,6 +234,7 @@ func Targets() []*Target {
 var schemaSettings = []Setting{
 	{Key: "ids", Doc: "identity schemas (identity fields, ref fields, {id} parameters): model (from the identity field's type), uuid, ulid or opaque (a string)", Values: []string{"model", "uuid", "ulid", "opaque"}, def: fixed("model")},
 	{Key: "decimal", Doc: "decimal fields: string (format decimal, with a pattern: exact, though min and max cannot be keywords) or number (format decimal: code generators read it as a float, which loses money)", Values: []string{"string", "number"}, def: fixed("string")},
+	sourceKeysSetting,
 }
 
 // TargetNamed returns the target called name, or nil.
@@ -374,7 +375,7 @@ func (r *resolver) target(t *Target, pt *model.GenTarget, ov Override) *Config {
 	if ov.Output != "" {
 		cfg.Output, cfg.OutputSource = ov.Output, FromFlag
 	}
-	if msg := checkOutput(cfg.Output, t.Dir); msg != "" {
+	if msg := checkConfiguredOutput(cfg.Output, t.Dir); msg != "" {
 		r.bad(CodeBadConfig, locFor(cfg.OutputSource, loc), fmt.Sprintf("%s output %s %s", t.Name, Quoted(cfg.Output), msg))
 	}
 	for _, s := range t.Settings {
@@ -466,6 +467,23 @@ func checkSetting(s Setting, v string) string {
 	if s.check != nil {
 		if err := s.check(v); err != nil {
 			return fmt.Sprintf("is %s: %v", Quoted(v), err)
+		}
+	}
+	return ""
+}
+
+// checkConfiguredOutput is checkOutput for a configured output (gen set,
+// a run's resolved settings): also never in glossary/ or requirements/,
+// reserved for the dir layout. A manifest entry is vetted by checkOutput
+// alone, so a manifest from before still reads.
+func checkConfiguredOutput(p string, dir bool) string {
+	if msg := checkOutput(p, dir); msg != "" {
+		return msg
+	}
+	lp := strings.ToLower(p)
+	for _, d := range []string{model.GlossaryDir, model.RequirementsDir} {
+		if lp == d || strings.HasPrefix(lp, d+"/") {
+			return "would be in " + d + "/, which is reserved for the glossary's or requirements' shards"
 		}
 	}
 	return ""
@@ -645,7 +663,7 @@ func Inspect(p *model.Project) (views []TargetView, problems []contract.Problem)
 				kv.Value, kv.Source = set, FromProject
 			}
 			if s.path {
-				kv.Problem = checkOutput(kv.Value, t.Dir)
+				kv.Problem = checkConfiguredOutput(kv.Value, t.Dir)
 			} else {
 				kv.Problem = checkSetting(s, kv.Value)
 			}

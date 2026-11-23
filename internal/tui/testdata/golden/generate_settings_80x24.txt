@@ -18,7 +18,7 @@
 │ = gen/schemas/OrderShip… ││   strict_responses  [ ] false            default │
 │ ~ changed + new = unchan…││   ids               model                default │
 ╰──────────────────────────╯│   decimal           string               default │
-╭─ [3] History ────────────╮│                                                  │
-│ git is not available here││ enabled: whether gen all runs it (gen enable,    │
+╭─ [3] History ────────────╮│   source_keys       ref,url              default │
+│ git is not available here││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   enter/e edit  space flip yes/no  x unset  j/k select  u undo  ? help 

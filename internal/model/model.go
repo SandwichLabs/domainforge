@@ -68,7 +68,16 @@ type Project struct {
 	// (the file is edited in place, project: and meta: only); it is not
 	// part of the export document.
 	Gen []*GenTarget `json:"-"`
-	Pos Pos          `json:"-"`
+	// Layout is domainforge.yaml's layout: section (file or dir for the
+	// glossary and the requirements), and SourceBase its sources.base:
+	// both model data, read strictly, never written.
+	Layout     Layout `json:"-"`
+	SourceBase string `json:"-"`
+	// Shards lists each dir-layout kind's shards as loaded (empty ones
+	// too), so a save keeps a shard that is left with no elements.
+	GlossaryShards     []string `json:"-"`
+	RequirementsShards []string `json:"-"`
+	Pos                Pos      `json:"-"`
 
 	// loaded maps each file Load read to the SHA-256 of its bytes: the
 	// baseline Plan checks so it never removes a file it did not load or
@@ -104,6 +113,7 @@ type Context struct {
 	URI         string      `json:"uri,omitempty"` // meta.uri as last written
 	Name        string      `json:"name"`
 	Description string      `json:"description,omitempty"`
+	Sources     []Source    `json:"sources,omitempty"`
 	Relations   []*Relation `json:"relations,omitempty"`
 	Objects     []*Object   `json:"objects"`
 	// Flows are the context's use cases, one file each under flows/.
@@ -133,6 +143,7 @@ type Object struct {
 	Description  string   `json:"description,omitempty"`
 	Schema       string   `json:"schema,omitempty"`
 	Requirements []string `json:"requirements,omitempty"`
+	Sources      []Source `json:"sources,omitempty"`
 	Fields       []*Field `json:"fields,omitempty"`
 	// Machines are the object's state machines (its lifecycle), and Rules
 	// its business rules; both are written in the object's file.
@@ -164,6 +175,7 @@ type Field struct {
 	MaxLength *int     `json:"max_length,omitempty"`
 	Pattern   string   `json:"pattern,omitempty"`
 	Format    string   `json:"format,omitempty"`
+	Sources   []Source `json:"sources,omitempty"`
 	Pos       Pos      `json:"-"`
 }
 
@@ -180,17 +192,26 @@ type Term struct {
 	Definition string   `json:"definition,omitempty"`
 	Synonyms   []string `json:"synonyms,omitempty"`
 	Forbidden  []string `json:"forbidden,omitempty"`
-	Pos        Pos      `json:"-"`
+	Sources    []Source `json:"sources,omitempty"`
+	// Shard is the shard of glossary/ the term is written to (the dir
+	// layout); empty in the file layout.
+	Shard string `json:"shard,omitempty"`
+	Pos   Pos    `json:"-"`
 }
 
 // Requirement is a numbered requirement. Its ID (REQ-001) is its identity.
 type Requirement struct {
 	ID         string   `json:"id"`
+	ExternalID string   `json:"external_id,omitempty"`
 	Title      string   `json:"title"`
 	Status     string   `json:"status"`
 	Body       string   `json:"body,omitempty"`
 	Acceptance []string `json:"acceptance,omitempty"`
-	Pos        Pos      `json:"-"`
+	Sources    []Source `json:"sources,omitempty"`
+	// Shard is the shard of requirements/ the requirement is written to
+	// (the dir layout); empty in the file layout.
+	Shard string `json:"shard,omitempty"`
+	Pos   Pos    `json:"-"`
 }
 
 // Detach forgets the files p was loaded from, as if it had been built in

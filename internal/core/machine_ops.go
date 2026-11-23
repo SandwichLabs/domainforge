@@ -544,6 +544,10 @@ func applyEvents(res model.ApplyResult) error {
 			}
 		}
 	}
+	// What else no command can write: a source the document writes or
+	// changes that is empty or has a bad url, path or line, and a shard
+	// that is not a shard name.
+	probs = append(probs, res.Refused...)
 	if len(probs) > 0 {
 		return contract.Problems(contract.ExitUsage, probs)
 	}

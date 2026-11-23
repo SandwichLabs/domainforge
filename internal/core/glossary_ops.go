@@ -5,16 +5,19 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // TermView is one glossary term.
 type TermView struct {
-	Name       string   `json:"name" jsonschema:"the term"`
-	Definition string   `json:"definition" jsonschema:"what it means in this domain"`
-	Synonyms   []string `json:"synonyms" jsonschema:"other words for it"`
-	Forbidden  []string `json:"forbidden" jsonschema:"words not to use for it; validate flags objects and fields named so"`
-	URI        string   `json:"uri" jsonschema:"its meta URI"`
+	Name       string         `json:"name" jsonschema:"the term"`
+	Definition string         `json:"definition" jsonschema:"what it means in this domain"`
+	Synonyms   []string       `json:"synonyms" jsonschema:"other words for it"`
+	Forbidden  []string       `json:"forbidden" jsonschema:"words not to use for it; validate flags objects and fields named so"`
+	Sources    []model.Source `json:"sources,omitempty" jsonschema:"where it comes from: citations and code locations"`
+	Shard      string         `json:"shard,omitempty" jsonschema:"the shard of glossary/ it is in (dir layout)"`
+	URI        string         `json:"uri" jsonschema:"its meta URI"`
 }
 
 // TermListOut lists the glossary.
@@ -35,7 +38,11 @@ type TermShowOut struct {
 }
 
 func termView(p *model.Project, t *model.Term) TermView {
-	return TermView{Name: t.Name, Definition: t.Definition, Synonyms: nonNilStrings(t.Synonyms), Forbidden: nonNilStrings(t.Forbidden), URI: model.TermURI(p, t)}
+	v := TermView{Name: t.Name, Definition: t.Definition, Synonyms: nonNilStrings(t.Synonyms), Forbidden: nonNilStrings(t.Forbidden), Sources: t.Sources, URI: model.TermURI(p, t)}
+	if p.GlossaryInDir() {
+		v.Shard = t.Shard
+	}
+	return v
 }
 
 // TermAddIn adds a term.
@@ -44,6 +51,7 @@ type TermAddIn struct {
 	Definition  string   `json:"definition,omitempty" flag:"definition" jsonschema:"what it means in this domain"`
 	Synonyms    []string `json:"synonyms,omitempty" flag:"synonym" jsonschema:"another word for it (repeat the flag for more)"`
 	Forbidden   []string `json:"forbidden,omitempty" flag:"forbidden" jsonschema:"a word not to use for it (repeat the flag for more)"`
+	Shard       *string  `json:"shard,omitempty" flag:"shard" jsonschema:"the shard of glossary/ to add it to (dir layout; default the first shard)"`
 	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the term already exists"`
 	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
@@ -58,7 +66,11 @@ func TermAdd() Op[TermAddIn, EditOut] {
 				return Result[EditOut]{}, usage(model.CodeInvalidName, "a glossary term needs a name", "")
 			}
 			var t *model.Term
+			var notes []contract.Problem
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				if err := checkShardFlag(p, model.GlossaryDir, in.Shard); err != nil {
+					return err
+				}
 				if t = model.TermNamed(p, name); t != nil {
 					if in.IfNotExists {
 						return nil
@@ -66,13 +78,17 @@ func TermAdd() Op[TermAddIn, EditOut] {
 					return exists("term "+name, "domainforge term show "+quote(name))
 				}
 				t = &model.Term{Name: name, Definition: strings.TrimSpace(in.Definition), Synonyms: cleanList(in.Synonyms), Forbidden: cleanList(in.Forbidden)}
+				notes = placeNew(p, model.GlossaryDir, "term "+name, in.Shard, &t.Shard)
 				p.Glossary = append(p.Glossary, t)
 				return nil
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
 			}
-			return e.result(in.DryRun, ActionCreated, termEl(t).ref(e.p), nil, []string{"domainforge term list"}), nil
+			r := e.result(in.DryRun, ActionCreated, termEl(t).ref(e.p), nil, []string{"domainforge term list"})
+			r.Problems = append(r.Problems, notes...)
+			r.Data.Totals.Info += len(notes)
+			return r, nil
 		},
 	}
 }
@@ -208,6 +224,7 @@ type TermEditIn struct {
 	Definition *string   `json:"definition,omitempty" flag:"definition" jsonschema:"what it means; empty clears"`
 	Synonyms   *[]string `json:"synonyms,omitempty" flag:"synonym" jsonschema:"replace the synonyms (an empty one clears)"`
 	Forbidden  *[]string `json:"forbidden,omitempty" flag:"forbidden" jsonschema:"replace the forbidden words (an empty one clears)"`
+	Shard      *string   `json:"shard,omitempty" flag:"shard" jsonschema:"move it to this shard of glossary/ (dir layout)"`
 	DryRun     bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
@@ -216,8 +233,8 @@ func TermEdit() Op[TermEditIn, EditOut] {
 	return Op[TermEditIn, EditOut]{
 		Meta: Meta{Name: "term.edit", Path: []string{"term", "edit"}, Summary: "Change a glossary term's definition, synonyms or forbidden words"},
 		Run: func(ctx context.Context, d Deps, in TermEditIn) (Result[EditOut], error) {
-			if in.Definition == nil && in.Synonyms == nil && in.Forbidden == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of definition, synonyms, forbidden", "")
+			if in.Definition == nil && in.Synonyms == nil && in.Forbidden == nil && in.Shard == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of definition, synonyms, forbidden, shard", "")
 			}
 			var t *model.Term
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -232,6 +249,10 @@ func TermEdit() Op[TermEditIn, EditOut] {
 				if in.Forbidden != nil {
 					t.Forbidden = cleanList(*in.Forbidden)
 				}
+				if err := checkShardFlag(p, model.GlossaryDir, in.Shard); err != nil {
+					return err
+				}
+				setPtr(&t.Shard, in.Shard)
 				return nil
 			})
 			if err != nil {

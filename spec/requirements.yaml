@@ -328,3 +328,23 @@ requirements:
       - A batch over 200 rows fails with schema.suggest.too_large before any database call; a spent budget returns the rows reached and one schema.suggest.unfinished warning.
       - The CLI and MCP agree on batch suggest, its conflicts and no target.
       - init --project DIR on a missing directory writes the dry run's files, a second init is project.exists, a failed write leaves no directory it made, and a directory under a symbolic link is refused with nothing made.
+  - id: REQ-047
+    external_id: GH-47-3
+    title: 'Sources, external IDs and sharded glossary and requirements (part A: model, commands, generation)'
+    status: done
+    body: 'Elements carry structured sources (citations and code locations: ref, path, line, symbol, url, note) on requirements, terms, contexts, objects, fields, machines, transitions, rules, flows and steps; requirements may carry an external_id; domainforge.yaml may declare the glossary and requirements a directory of shards (layout:). Sources are emitted as x-domainforge-sources in OpenAPI and JSON Schema and as TLA+ comments; source add|set|clear|list change and find them (issues #47 item 3, #59 items 2 and 3).'
+    acceptance:
+      - A model without sources generates and writes the bytes it did before
+      - export then apply is a no-op with sources, external IDs and shards
+      - 'apply and the commands refuse a source no command can write: an empty source, a URL of another scheme or with user information, a bad path or line'
+    sources:
+      - ref: 'issue #47 item 3'
+        url: https://github.com/SandwichLabs/domainforge/issues/47
+      - ref: 'issue #59 items 2 and 3'
+        url: https://github.com/SandwichLabs/domainforge/issues/59
+  - id: REQ-048
+    title: Sources and shards in the TUI and the playground (part B)
+    status: draft
+    body: The TUI and the playground show each element's sources (a url as a link, the rest as text) and edit them, and their term and requirement forms carry the shard and the external ID; the TUI's data view and the playground's zip import know shard files.
+    acceptance:
+      - Every element's sources are shown and editable in both front ends, with the commands' checks

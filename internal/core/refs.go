@@ -466,6 +466,9 @@ func findTerm(p *model.Project, ref string) (*model.Term, error) {
 }
 
 func findRequirement(p *model.Project, ref string) (*model.Requirement, error) {
+	if q, err, ok := externalIDRequirement(p, strings.TrimSpace(ref)); ok {
+		return q, err
+	}
 	e, err := resolve(p, ref, KindRequirement)
 	return e.req, err
 }
@@ -490,9 +493,9 @@ func (e element) ref(p *model.Project) ElementRef {
 	case KindObject, KindField:
 		r.Paths = []string{model.ObjectFile(e.ctx, e.obj)}
 	case KindTerm:
-		r.Paths = []string{model.GlossaryFile}
+		r.Paths = []string{model.TermFile(p, e.term)}
 	case KindRequirement:
-		r.Paths = []string{model.RequirementsFile}
+		r.Paths = []string{model.RequirementFile(p, e.req)}
 	case KindMachine, KindState, KindTransition, KindRule:
 		r.Paths = []string{model.ObjectFile(e.ctx, e.obj)}
 	case KindFlow, KindStep:

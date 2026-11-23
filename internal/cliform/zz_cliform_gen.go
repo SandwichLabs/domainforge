@@ -349,6 +349,30 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.ReqRmIn, not %T", op, in)
 		}
 		return argsReqRm(v), nil
+	case "source.add":
+		v, ok := in.(core.SourceAddIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.SourceAddIn, not %T", op, in)
+		}
+		return argsSourceAdd(v), nil
+	case "source.set":
+		v, ok := in.(core.SourceEditIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.SourceEditIn, not %T", op, in)
+		}
+		return argsSourceSet(v), nil
+	case "source.clear":
+		v, ok := in.(core.SourceClearIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.SourceClearIn, not %T", op, in)
+		}
+		return argsSourceClear(v), nil
+	case "source.list":
+		v, ok := in.(core.SourceListIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.SourceListIn, not %T", op, in)
+		}
+		return argsSourceList(v), nil
 	case "schema.map":
 		v, ok := in.(core.SchemaMapIn)
 		if !ok {
@@ -1181,6 +1205,9 @@ func argsTermAdd(in core.TermAddIn) []string {
 	b.str("definition", in.Definition)
 	b.list("synonym", in.Synonyms, false)
 	b.list("forbidden", in.Forbidden, false)
+	if in.Shard != nil {
+		b.flag("shard", *in.Shard)
+	}
 	b.boolean("if-not-exists", in.IfNotExists)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
@@ -1213,6 +1240,9 @@ func argsTermEdit(in core.TermEditIn) []string {
 	if in.Forbidden != nil {
 		b.setList("forbidden", *in.Forbidden, false)
 	}
+	if in.Shard != nil {
+		b.flag("shard", *in.Shard)
+	}
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
@@ -1242,6 +1272,10 @@ func argsReqAdd(in core.ReqAddIn) []string {
 	b.str("body", in.Body)
 	b.str("status", in.Status)
 	b.list("acceptance", in.Acceptance, false)
+	b.str("external-id", in.ExternalID)
+	if in.Shard != nil {
+		b.flag("shard", *in.Shard)
+	}
 	b.boolean("if-not-exists", in.IfNotExists)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
@@ -1277,6 +1311,12 @@ func argsReqEdit(in core.ReqEditIn) []string {
 	if in.Acceptance != nil {
 		b.setList("acceptance", *in.Acceptance, false)
 	}
+	if in.ExternalID != nil {
+		b.flag("external-id", *in.ExternalID)
+	}
+	if in.Shard != nil {
+		b.flag("shard", *in.Shard)
+	}
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
@@ -1305,6 +1345,46 @@ func argsReqRm(in core.ReqRmIn) []string {
 	b.arg(in.ID)
 	b.boolean("yes", in.Yes)
 	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsSourceAdd renders a source.add input.
+func argsSourceAdd(in core.SourceAddIn) []string {
+	b := builder{path: []string{"source", "add"}}
+	b.arg(in.Ref)
+	b.str("kind", in.Kind)
+	b.list("source", in.Source, false)
+	b.boolean("if-not-exists", in.IfNotExists)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsSourceSet renders a source.set input.
+func argsSourceSet(in core.SourceEditIn) []string {
+	b := builder{path: []string{"source", "set"}}
+	b.arg(in.Ref)
+	b.str("kind", in.Kind)
+	b.list("source", in.Source, false)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsSourceClear renders a source.clear input.
+func argsSourceClear(in core.SourceClearIn) []string {
+	b := builder{path: []string{"source", "clear"}}
+	b.arg(in.Ref)
+	b.str("kind", in.Kind)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsSourceList renders a source.list input.
+func argsSourceList(in core.SourceListIn) []string {
+	b := builder{path: []string{"source", "list"}}
+	b.str("path", in.Path)
+	b.str("url", in.URL)
+	b.str("ref", in.Ref)
+	b.str("within", in.Within)
 	return b.done()
 }
 

@@ -38,10 +38,20 @@ func Load(fsys fs.FS) (*Project, error) {
 	if err != nil {
 		return nil, err
 	}
-	if p.Glossary, err = l.glossary(); err != nil {
+	if p.GlossaryInDir() {
+		p.Glossary, err = l.glossaryShards(p)
+	} else {
+		p.Glossary, err = l.glossary()
+	}
+	if err != nil {
 		return nil, err
 	}
-	if p.Requirements, err = l.requirements(); err != nil {
+	if p.RequirementsInDir() {
+		p.Requirements, err = l.requirementShards(p)
+	} else {
+		p.Requirements, err = l.requirements()
+	}
+	if err != nil {
 		return nil, err
 	}
 	if p.Contexts, err = l.contexts(); err != nil {
@@ -133,6 +143,8 @@ func decodeProject(d decoder, top map[string]*yaml.Node) *Project {
 	}
 	p.ID = idOf(p.URI)
 	p.Gen = decodeGen(d, top["gen"])
+	p.Layout = decodeLayout(d, top["layout"])
+	p.SourceBase = decodeSourcesSection(d, top["sources"])
 	return p
 }
 
@@ -201,24 +213,40 @@ func (l *loader) glossary() ([]*Term, error) {
 	return decodeGlossary(l.dec(GlossaryFile), root), nil
 }
 
+// cmpOr is a when set, else b.
+func cmpOr(a, b string) string {
+	if a != "" {
+		return a
+	}
+	return b
+}
+
 func decodeGlossary(d decoder, root *yaml.Node) []*Term {
-	top := d.mapping(root, GlossaryFile, "terms", "meta")
+	terms, _ := decodeGlossaryFile(d, root)
+	return terms
+}
+
+// decodeGlossaryFile reads a glossary file (or a shard): its terms, each
+// with its meta.terms URI, and meta.terms itself.
+func decodeGlossaryFile(d decoder, root *yaml.Node) ([]*Term, map[string]string) {
+	top := d.mapping(root, cmpOr(d.file, GlossaryFile), "terms", "meta")
 	uris := d.strMap(d.mapping(top["meta"], "meta", "terms")["terms"], "meta.terms")
 	var terms []*Term
 	for _, n := range d.seq(top["terms"], "terms") {
-		v := d.mapping(n, "a term", "name", "definition", "synonyms", "forbidden")
+		v := d.mapping(n, "a term", "name", "definition", "synonyms", "forbidden", "sources")
 		t := &Term{
 			Name:       d.str(v["name"], "term name"),
 			Definition: d.str(v["definition"], "definition"),
 			Synonyms:   d.strs(v["synonyms"], "synonyms"),
 			Forbidden:  d.strs(v["forbidden"], "forbidden"),
+			Sources:    d.sources(v["sources"]),
 			Pos:        Pos{File: d.file, Line: n.Line},
 		}
 		t.URI = uris[t.Name]
 		t.ID = idOf(t.URI)
 		terms = append(terms, t)
 	}
-	return terms
+	return terms, uris
 }
 
 func (l *loader) requirements() ([]*Requirement, error) {
@@ -230,12 +258,14 @@ func (l *loader) requirements() ([]*Requirement, error) {
 }
 
 func decodeRequirements(d decoder, root *yaml.Node) []*Requirement {
-	top := d.mapping(root, RequirementsFile, "requirements")
+	top := d.mapping(root, cmpOr(d.file, RequirementsFile), "requirements")
 	var reqs []*Requirement
 	for _, n := range d.seq(top["requirements"], "requirements") {
-		v := d.mapping(n, "a requirement", "id", "title", "status", "body", "acceptance")
+		v := d.mapping(n, "a requirement", "id", "external_id", "title", "status", "body", "acceptance", "sources")
 		reqs = append(reqs, &Requirement{
 			ID:         d.str(v["id"], "id"),
+			ExternalID: d.str(v["external_id"], "external_id"),
+			Sources:    d.sources(v["sources"]),
 			Title:      d.str(v["title"], "title"),
 			Status:     d.str(v["status"], "status"),
 			Body:       d.str(v["body"], "body"),
@@ -322,11 +352,12 @@ func (l *loader) context(dir string) (*Context, error) {
 }
 
 func decodeContext(d decoder, root *yaml.Node) (*Context, map[string]*yaml.Node) {
-	top := d.mapping(root, "context.yaml", "name", "description", "relations", "meta")
+	top := d.mapping(root, "context.yaml", "name", "description", "sources", "relations", "meta")
 	mv := d.mapping(top["meta"], "meta", "uri", "refs")
 	c := &Context{
 		Name:        d.str(top["name"], "name"),
 		Description: d.str(top["description"], "description"),
+		Sources:     d.sources(top["sources"]),
 		URI:         d.str(mv["uri"], "meta.uri"),
 		Refs:        d.strMap(mv["refs"], "meta.refs"),
 		Pos:         Pos{File: d.file, Line: lineOf(root)},
@@ -394,7 +425,7 @@ func (l *loader) ignored(name, why string) {
 }
 
 func decodeObject(d decoder, root *yaml.Node) *Object {
-	top := d.mapping(root, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "fields", "machines", "rules", "meta")
+	top := d.mapping(root, "an object", "name", "kind", "aggregate", "description", "schema", "requirements", "sources", "fields", "machines", "rules", "meta")
 	mv := d.mapping(top["meta"], "meta", "uri", "fields", "machines", "rules", "refs")
 	fieldURIs := d.strMap(mv["fields"], "meta.fields")
 	o := &Object{
@@ -404,6 +435,7 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 		Description:  d.str(top["description"], "description"),
 		Schema:       d.str(top["schema"], "schema"),
 		Requirements: d.strs(top["requirements"], "requirements"),
+		Sources:      d.sources(top["sources"]),
 		URI:          d.str(mv["uri"], "meta.uri"),
 		Refs:         d.strMap(mv["refs"], "meta.refs"),
 		Pos:          Pos{File: d.file, Line: lineOf(root)},
@@ -426,6 +458,7 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 			MaxLength:   d.count(v["max_length"], "max_length"),
 			Pattern:     d.str(v["pattern"], "pattern"),
 			Format:      d.str(v["format"], "format"),
+			Sources:     d.sources(v["sources"]),
 			Pos:         Pos{File: d.file, Line: n.Line},
 		}
 		f.URI = fieldURIs[f.Name]
@@ -463,15 +496,16 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 // fieldKeys are a field's keys, in the order they are written.
 func fieldKeys() []string {
 	return []string{"name", "type", "required", "identity", "description", "schema", "custom", "enum",
-		"min", "max", "min_length", "max_length", "pattern", "format"}
+		"min", "max", "min_length", "max_length", "pattern", "format", "sources"}
 }
 
 func decodeMachine(d decoder, n *yaml.Node) *Machine {
-	v := d.mapping(n, "a machine", "name", "field", "description", "states", "transitions")
+	v := d.mapping(n, "a machine", "name", "field", "description", "sources", "states", "transitions")
 	m := &Machine{
 		Name:        d.str(v["name"], "machine name"),
 		Field:       d.str(v["field"], "field"),
 		Description: d.str(v["description"], "description"),
+		Sources:     d.sources(v["sources"]),
 		Pos:         Pos{File: d.file, Line: n.Line},
 	}
 	for _, sn := range d.seq(v["states"], "states") {
@@ -485,7 +519,7 @@ func decodeMachine(d decoder, n *yaml.Node) *Machine {
 		})
 	}
 	for _, tn := range d.seq(v["transitions"], "transitions") {
-		tv := d.mapping(tn, "a transition", "from", "to", "event", "command", "guard", "effects", "actions", "description")
+		tv := d.mapping(tn, "a transition", "from", "to", "event", "command", "guard", "effects", "actions", "description", "sources")
 		m.Transitions = append(m.Transitions, &Transition{
 			From:        d.str(tv["from"], "from"),
 			To:          d.str(tv["to"], "to"),
@@ -495,6 +529,7 @@ func decodeMachine(d decoder, n *yaml.Node) *Machine {
 			Effects:     d.effectsMap(tv["effects"]),
 			Actions:     d.strs(tv["actions"], "actions"),
 			Description: d.str(tv["description"], "description"),
+			Sources:     d.sources(tv["sources"]),
 			Pos:         Pos{File: d.file, Line: tn.Line},
 		})
 	}
@@ -502,13 +537,14 @@ func decodeMachine(d decoder, n *yaml.Node) *Machine {
 }
 
 func decodeRule(d decoder, n *yaml.Node) *Rule {
-	v := d.mapping(n, "a rule", "id", "severity", "expression", "message", "requirements", "tests")
+	v := d.mapping(n, "a rule", "id", "severity", "expression", "message", "requirements", "sources", "tests")
 	r := &Rule{
 		ID:           d.str(v["id"], "rule id"),
 		Severity:     d.str(v["severity"], "severity"),
 		Expression:   d.str(v["expression"], "expression"),
 		Message:      d.str(v["message"], "message"),
 		Requirements: d.strs(v["requirements"], "requirements"),
+		Sources:      d.sources(v["sources"]),
 		Pos:          Pos{File: d.file, Line: n.Line},
 	}
 	for _, tn := range d.seq(v["tests"], "tests") {
@@ -525,13 +561,14 @@ func decodeRule(d decoder, n *yaml.Node) *Rule {
 
 // decodeFlow reads a flow file.
 func decodeFlow(d decoder, root *yaml.Node) *Flow {
-	top := d.mapping(root, "a flow", "name", "description", "requirements", "instances", "steps", "interruptions", "meta")
+	top := d.mapping(root, "a flow", "name", "description", "requirements", "sources", "instances", "steps", "interruptions", "meta")
 	mv := d.mapping(top["meta"], "meta", "uri", "steps", "refs")
 	stepURIs := d.strMap(mv["steps"], "meta.steps")
 	f := &Flow{
 		Name:         d.str(top["name"], "name"),
 		Description:  d.str(top["description"], "description"),
 		Requirements: d.strs(top["requirements"], "requirements"),
+		Sources:      d.sources(top["sources"]),
 		URI:          d.str(mv["uri"], "meta.uri"),
 		Refs:         d.strMap(mv["refs"], "meta.refs"),
 		Pos:          Pos{File: d.file, Line: lineOf(root)},
@@ -558,7 +595,7 @@ func decodeFlow(d decoder, root *yaml.Node) *Flow {
 		})
 	}
 	for _, n := range d.seq(top["steps"], "steps") {
-		v := d.mapping(n, "a step", "command", "actor", "aggregate", "instance", "instances", "event", "policy", "failures")
+		v := d.mapping(n, "a step", "command", "actor", "aggregate", "instance", "instances", "event", "policy", "sources", "failures")
 		s := &Step{
 			Command:   d.str(v["command"], "command"),
 			Actor:     d.str(v["actor"], "actor"),
@@ -567,6 +604,7 @@ func decodeFlow(d decoder, root *yaml.Node) *Flow {
 			Instances: d.strs(v["instances"], "instances"),
 			Event:     d.str(v["event"], "event"),
 			Policy:    d.str(v["policy"], "policy"),
+			Sources:   d.sources(v["sources"]),
 			Pos:       Pos{File: d.file, Line: n.Line},
 		}
 		for _, fn := range d.seq(v["failures"], "failures") {
