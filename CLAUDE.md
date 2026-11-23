@@ -35,8 +35,17 @@ task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI j
 task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
 task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)
 task tla:check:go # the Go checker alone (every core), against the expect file; no java (TLA_SCOPE=G|H for one scope)
+                  # tla:check*: one-worker runs go TLA_JOBS at a time (TLA_XMX heap each), H's all-core runs after;
+                  # TLA_SCOPE=auto is G, plus H when the change touches what docs/specs model
+task test:property # the full property tests; PROPERTY_PARALLEL=8 locally (CI keeps -parallel 2 and GOMEMLIMIT 3GiB)
+task web:smoke:gate # web:smoke once with the flake rule (scripts/web-smoke.sh; flakes in dist/gates/flakes.log)
+task gate:fast    # scripts/gate.sh fast: check, the Go checker on G, go test of touched packages (the builder's gate)
+task gate:full    # scripts/gate.sh full: every gate on the final tree (the lead's; run it gate by gate with --only)
 task hooks        # use .githooks (pre-commit runs the blob check)
 ```
+
+`task check` starts with `blobs`, which also checks unstaged and untracked files and warns at 80 % of the
+512 KiB cap.
 
 ## Architecture
 
@@ -231,8 +240,18 @@ defaults) in the spec or the area's doc before building on them, not in review.
 
 ## Working in this repo (agents)
 
-- Run long commands in the foreground with a timeout. Never poll with a loop like `until ! pgrep -f X`:
-  `pgrep -f` matches the loop's own command line and it never exits.
+- Run long commands in the foreground with a timeout, and no single command over 9 minutes: split it (the
+  gates' `--only`, `TLA_SCOPE`, `-run`). Never poll with a loop like `until ! pgrep -f X`: `pgrep -f`
+  matches the loop's own command line and it never exits. Never end a turn waiting on a background job.
+- Gates come in two tiers (`scripts/gate.sh`). A builder or fix agent runs `task gate:fast` every round
+  (`task check`, the Go checker on G, `go test -race` of the touched packages and their importers). The
+  lead runs the full tier once, on the final tree, one gate a call: `scripts/gate.sh full --only GATE`
+  for check, tla-g, tla-h, property, tui-smoke, web-smoke, wasm-smoke and checkout, then
+  `scripts/gate.sh status`. Results are keyed by the tree (HEAD plus uncommitted changes) in
+  `dist/gates/<key>/`; paste the status table, and trust it for the same key instead of rerunning.
+- web-smoke in the gate runs once and reruns only failed tests (twice at most); a fail-then-pass is a FLAKY
+  line in `dist/gates/flakes.log`, and two flakes of one test in the last 20 runs fail the gate
+  ("investigate a race: TEST"): find the race, don't widen a wait.
 - Don't use `git stash` (it takes staged work with it), and don't switch branches you were not asked to
   switch.
 - Delete only files you created, anywhere, including shared scratch and temp directories.

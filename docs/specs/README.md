@@ -24,7 +24,13 @@ task tla:check          # every module: generated (checkout, hostile, differenti
 TLA_SCOPE=H task tla:check        # these alone, through TLC
 TLA_SCOPE=H task tla:check:both   # these through TLC and the Go checker (CI's step for them)
 TLA_SCOPE=H task tla:check:go     # these through the Go checker alone: no Java
+TLA_SCOPE=auto task tla:check     # these only when the change touches them or what they model
 ```
+
+`TLA_SCOPE=auto` (and `scripts/gate.sh full`'s `tla-h`) decides by the
+files in `H_PATHS` in `scripts/tla-check.sh`: these specs, the files they
+cite, the Go checker and the script. A spec that starts modelling another
+file adds it there (generation.md, *Jobs and scopes*).
 
 The Go checker (`internal/tlacheck`, issue #50) covers them since its phase
 2: every one of the 64 runs agrees with TLC on its verdict, its whole state

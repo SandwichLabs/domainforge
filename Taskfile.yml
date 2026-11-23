@@ -25,6 +25,10 @@ vars:
   CHROME_SHA256: f90329720fb61e5a76da9b6b509b6ad12a484c9c5df0359403e935177c6d153a
   CHROME_DIR:
     sh: echo "$HOME/.cache/domainforge-chrome"
+  # The browser web:smoke runs: DOMAINFORGE_CHROME, else the pinned build
+  # (linux64 only; elsewhere the precondition asks for DOMAINFORGE_CHROME).
+  CHROME_BIN:
+    sh: if [ "$(uname -s)" = Linux ]; then echo "${DOMAINFORGE_CHROME:-{{.CHROME_DIR}}/{{.CHROME_VERSION}}/chrome-headless-shell-linux64/chrome-headless-shell}"; else echo "$DOMAINFORGE_CHROME"; fi
 
 tasks:
   default:
@@ -113,10 +117,20 @@ tasks:
       # whatever DOMAINFORGE_CHROME names (CI sets it the same way) and
       # fails when it is unset or names no binary. The pinned build is
       # linux64; elsewhere the precondition asks for DOMAINFORGE_CHROME.
-      DOMAINFORGE_CHROME:
-        sh: if [ "$(uname -s)" = Linux ]; then echo "${DOMAINFORGE_CHROME:-{{.CHROME_DIR}}/{{.CHROME_VERSION}}/chrome-headless-shell-linux64/chrome-headless-shell}"; else echo "$DOMAINFORGE_CHROME"; fi
+      DOMAINFORGE_CHROME: '{{.CHROME_BIN}}'
     cmds:
       - go test -tags browser -run '^TestBrowser' -count=1 -parallel 4 -timeout 10m ./internal/playground/ {{.CLI_ARGS}}
+
+  web:smoke:gate:
+    desc: "web:smoke once with the flake rule (scripts/web-smoke.sh): failed tests rerun up to twice, a fail-then-pass recorded in dist/gates/flakes.log; two flakes of one test in the last 20 runs fail (gate.sh full's web-smoke)"
+    deps: [web:chrome]
+    preconditions:
+      - sh: '[ "$(uname -s)" = Linux ] || [ -n "$DOMAINFORGE_CHROME" ]'
+        msg: "set DOMAINFORGE_CHROME to a Chrome/Chromium binary (the pinned chrome-headless-shell is linux64 only)"
+    env:
+      DOMAINFORGE_CHROME: '{{.CHROME_BIN}}'
+    cmds:
+      - scripts/web-smoke.sh
 
   wasm:smoke:
     desc: Run `version --json` in the wasm build with a browser-style (no fs) runtime
@@ -130,14 +144,17 @@ tasks:
       - go test -race -timeout 10m {{.CLI_ARGS}} ./...
 
   test:property:
-    desc: "The generic property tests in full: every hostile input on every field, 24 random-edit seeds, links at every written file"
+    desc: "The generic property tests in full: every hostile input on every field, 24 random-edit seeds, links at every written file (PROPERTY_PARALLEL=8 locally; CI's -parallel 2)"
     env:
       DF_PROPERTY: full
       # Hostile inputs allocate hundreds of MiB each; with full parallelism under
-      # -race a CI runner ran out of memory and was shut down. Cap both.
-      GOMEMLIMIT: 3GiB
+      # -race a CI runner ran out of memory and was shut down. Cap both: -parallel 2
+      # and 3GiB are CI's. Locally PROPERTY_PARALLEL=N uses the machine; the limit
+      # then scales (1536MiB a test) unless PROPERTY_GOMEMLIMIT sets it.
+      GOMEMLIMIT:
+        sh: if [ -n "${PROPERTY_GOMEMLIMIT:-}" ]; then echo "$PROPERTY_GOMEMLIMIT"; elif [ -n "${PROPERTY_PARALLEL:-}" ]; then echo "$((PROPERTY_PARALLEL * 1536))MiB"; else echo 3GiB; fi
     cmds:
-      - go test -race -timeout 40m -parallel 2 -run 'TestProperty_' ./internal/cli
+      - go test -race -timeout 40m -parallel ${PROPERTY_PARALLEL:-2} -run 'TestProperty_' ./internal/cli
 
   tui:smoke:
     desc: "The TUI's exit test: the real binary in a pseudo-terminal, driven keyboard-only through the TUI journey at 120x36 and 80x24"
@@ -180,7 +197,7 @@ tasks:
       - scripts/lint-openapi.sh dist/domainforge
 
   tla:check:
-    desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (TLA_CHECKER=tlc|go|both, TLA_SCOPE=all|G|H; needs java; downloads the pinned tla2tools.jar once; not in check)"
+    desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (TLA_CHECKER=tlc|go|both, TLA_SCOPE=all|G|H|auto, TLA_JOBS, TLA_XMX; needs java; downloads the pinned tla2tools.jar once; not in check)"
     deps: [build]
     cmds:
       - scripts/tla-check.sh dist/domainforge
@@ -201,13 +218,29 @@ tasks:
     cmds:
       - scripts/tla-check.sh dist/domainforge
 
+  gate:fast:
+    desc: "The builder's gate, every round (scripts/gate.sh fast): check, the Go checker on G, go test -race of the touched packages; one table in dist/gates/<tree>/"
+    cmds:
+      - scripts/gate.sh fast {{.CLI_ARGS}}
+
+  gate:full:
+    desc: "The lead's gate, once on the final tree (scripts/gate.sh full; over 9 minutes in all: run it gate by gate with -- --only GATE, then scripts/gate.sh status)"
+    cmds:
+      - scripts/gate.sh full {{.CLI_ARGS}}
+
+  scripts:test:
+    desc: "The gate scripts' own tests (scripts/scripts-test.sh): the blob check's working tree, tla-check.sh's pool against a stand-in checker, web-smoke.sh's flake rule"
+    deps: [build]
+    cmds:
+      - scripts/scripts-test.sh
+
   tidy:
     desc: Fail if go.mod/go.sum are not tidy
     cmds:
       - go mod tidy -diff
 
   blobs:
-    desc: Fail if git would carry a binary or a file over 512 KiB (BASE=origin/main also checks the branch's commits)
+    desc: Fail if git would carry a binary or a file over 512 KiB, staged or not (warns at 80 %; BASE=origin/main also checks the branch's commits)
     cmds:
       - scripts/check-blobs.sh
 
