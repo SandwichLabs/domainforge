@@ -91,8 +91,11 @@ func parseSources(texts []string) ([]model.Source, error) {
 		if len(probs) > 0 {
 			return nil, usage(model.CodePayload, what+" does not read: "+probs[0].Message, `domainforge source add REF --source '{ref: "RFC 9457 §3", url: "https://…"}'`)
 		}
-		if why := model.SourceFault(s); why != "" {
+		if why := model.SourceTooLong(s); why != "" {
 			return nil, usage(model.CodeTooLarge, what+": "+why, "")
+		}
+		if why := model.SourceFault(s); why != "" {
+			return nil, usage(CodeBadValue, what+": "+why, "")
 		}
 		for _, is := range model.CheckSource(s) {
 			if is.Code != model.CodeSourceURLToken {

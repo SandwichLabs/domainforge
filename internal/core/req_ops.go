@@ -100,6 +100,7 @@ func ReqAdd() Op[ReqAddIn, EditOut] {
 			r := e.result(in.DryRun, ActionCreated, reqEl(q).ref(e.p), nil,
 				[]string{"domainforge req link " + q.ID + " <Context.Object>"})
 			r.Problems = append(r.Problems, notes...)
+			r.Data.Totals.Info += len(notes)
 			return r, nil
 		},
 	}

@@ -216,8 +216,7 @@ func ParseDocument(data []byte) (*Document, error) {
 		top := d.docMapping(root, "the document", "project", "meta", "glossary", "requirements", "contexts", "shard", "shards")
 		doc.Shard = d.optStr(top["shard"], "shard")
 		if n := top["shards"]; n != nil {
-			v := d.docMapping(n, "shards", "glossary", "requirements")
-			doc.Shards = &DocShards{Glossary: d.optStrs(v["glossary"], "shards.glossary"), Requirements: d.optStrs(v["requirements"], "shards.requirements")}
+			doc.Shards, doc.shardsFault = readDocShards(n)
 		}
 		if n := top["project"]; n != nil {
 			v := d.docMapping(n, "project", "name", "namespace", "schemaorg_version")

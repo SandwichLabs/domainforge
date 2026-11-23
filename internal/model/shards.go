@@ -156,6 +156,9 @@ func SourceBaseFault(base string) string {
 	if base == "" || base == "." {
 		return ""
 	}
+	if len(base) > MaxPath {
+		return fmt.Sprintf("sources.base is %d bytes long; the limit is %d", len(base), MaxPath)
+	}
 	rest := base
 	for {
 		switch {
@@ -167,7 +170,7 @@ func SourceBaseFault(base string) string {
 		}
 		break
 	}
-	if len(base) > MaxPath || !CleanRelPath(rest, false).OK() {
+	if !CleanRelPath(rest, false).OK() {
 		return fmt.Sprintf("sources.base %q is not a relative path of .. segments then names (no leading /, backslash, empty or . segment, or .. after a name)", clipAt(base, 64))
 	}
 	return ""
@@ -362,7 +365,7 @@ func (v *validator) checkExternalIDs() {
 		if q.ExternalID == "" || ExternalIDFault(q.ExternalID) != "" {
 			continue
 		}
-		k := strings.ToLower(q.ExternalID)
+		k := FoldExternalID(q.ExternalID)
 		if first, ok := seen[k]; ok {
 			v.add(CodeDuplicateExternal, contract.SeverityError, location(orFile(q.Pos, RequirementFile(v.p, q)), q.ID), "",
 				"%s has the external ID %s, which %s has too (external IDs are compared ignoring case)", q.ID, q.ExternalID, first)
@@ -378,11 +381,15 @@ func (v *validator) checkExternalIDs() {
 	}
 }
 
+// FoldExternalID is how external IDs are compared: strings.ToLower, as
+// the spec says (not Unicode case folding: "ſ1" is not "s1").
+func FoldExternalID(s string) string { return strings.ToLower(s) }
+
 // ExternalIDOwner returns the requirement with external ID id (ignoring
 // case), other than except, or nil.
 func ExternalIDOwner(p *Project, id string, except *Requirement) *Requirement {
 	for _, q := range p.Requirements {
-		if q != except && q.ExternalID != "" && strings.EqualFold(q.ExternalID, id) {
+		if q != except && q.ExternalID != "" && FoldExternalID(q.ExternalID) == FoldExternalID(id) {
 			return q
 		}
 	}
@@ -413,4 +420,41 @@ func RequirementsWhere(p *Project) string {
 		return RequirementsDir + "/"
 	}
 	return RequirementsFile
+}
+
+// readDocShards reads a document's informational shards: a mapping of
+// glossary and requirements to lists of shard names. Anything else is a
+// fault (apply refuses it, model.bad_value), never a parse error.
+func readDocShards(n *yaml.Node) (*DocShards, string) {
+	n = deref(n)
+	if n.Kind != yaml.MappingNode {
+		return nil, "shards must be a mapping of glossary and requirements to lists of shard names"
+	}
+	out := &DocShards{}
+	for i := 0; i+1 < len(n.Content); i += 2 {
+		k, v := deref(n.Content[i]), deref(n.Content[i+1])
+		var dst *[]string
+		switch k.Value {
+		case "glossary":
+			dst = &out.Glossary
+		case "requirements":
+			dst = &out.Requirements
+		default:
+			return nil, fmt.Sprintf("shards has an unknown key %q (expected glossary or requirements)", clipAt(k.Value, 64))
+		}
+		if isNull(v) {
+			continue
+		}
+		if v.Kind != yaml.SequenceNode {
+			return nil, "shards." + k.Value + " must be a list of shard names"
+		}
+		for _, item := range v.Content {
+			item = deref(item)
+			if item.Kind != yaml.ScalarNode || !IsShardName(item.Value) {
+				return nil, fmt.Sprintf("shards.%s holds %q, which is not a shard name", k.Value, clipAt(item.Value, 64))
+			}
+			*dst = append(*dst, item.Value)
+		}
+	}
+	return out, ""
 }

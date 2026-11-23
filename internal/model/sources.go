@@ -82,6 +82,21 @@ func SourcesEqual(a, b []Source) bool {
 	return slices.EqualFunc(a, b, func(x, y Source) bool { return sameSource(x, y) && x.Note == y.Note })
 }
 
+// SourceTooLong says which field of a source is over its limit, or "".
+func SourceTooLong(s Source) string {
+	for _, f := range []struct {
+		key string
+		n   int
+		max int
+	}{{"ref", len(s.Ref), MaxSourceRef}, {"path", len(s.Path), MaxSourcePath}, {"symbol", len(s.Symbol), MaxSourceSymbol},
+		{"url", len(s.URL), MaxSourceURL}, {"note", len(s.Note), MaxSourceNote}} {
+		if f.n > f.max {
+			return fmt.Sprintf("its %s is %d bytes long; the limit is %d", f.key, f.n, f.max)
+		}
+	}
+	return ""
+}
+
 // SourceFault is one structural fault of a source (model.invalid): a field
 // over its limit, or holding a hidden rune, or not UTF-8.
 func SourceFault(s Source) string {
@@ -157,7 +172,7 @@ func urlFault(raw string) string {
 		return "does not parse"
 	case u.Scheme != "https" && u.Scheme != "http":
 		return "is not an absolute https or http URL"
-	case u.Opaque != "" || u.Host == "":
+	case u.Opaque != "" || u.Hostname() == "":
 		return "has no host"
 	case u.User != nil:
 		return "carries user information (user:password@); a citation must not carry a credential"
@@ -167,23 +182,22 @@ func urlFault(raw string) string {
 
 var tokenNames = []string{"token", "key", "secret", "signature", "sig", "password", "auth", "access_token", "private_token"}
 
+// tokenParam is the first query parameter named like a credential, read
+// from the raw query (split on & and ;, each name unescaped when it can
+// be), so a query that does not parse is still scanned.
 func tokenParam(raw string) string {
-	u, err := url.Parse(raw)
-	if err != nil {
+	_, query, ok := strings.Cut(raw, "?")
+	if !ok {
 		return ""
 	}
-	q, err := url.ParseQuery(u.RawQuery)
-	if err != nil {
-		return ""
-	}
-	names := make([]string, 0, len(q))
-	for k := range q {
-		names = append(names, k)
-	}
-	slices.Sort(names)
-	for _, k := range names {
-		if slices.Contains(tokenNames, strings.ToLower(k)) {
-			return k
+	query, _, _ = strings.Cut(query, "#")
+	for _, pair := range strings.FieldsFunc(query, func(r rune) bool { return r == '&' || r == ';' }) {
+		name, _, _ := strings.Cut(pair, "=")
+		if un, err := url.QueryUnescape(name); err == nil {
+			name = un
+		}
+		if slices.Contains(tokenNames, strings.ToLower(strings.TrimSpace(name))) {
+			return name
 		}
 	}
 	return ""

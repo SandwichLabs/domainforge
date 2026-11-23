@@ -554,3 +554,134 @@ func TestShards_DeletedSinceLoad(t *testing.T) {
 	require.Error(t, err)
 	assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeConflict)
 }
+
+// project restore takes shard paths only for a kind domainforge.yaml
+// declares dir, and never through a link.
+func TestRestore_ShardPaths(t *testing.T) {
+	invalid := func(t *testing.T, err error) {
+		t.Helper()
+		require.Error(t, err)
+		assert.Contains(t, problemCodes(contract.ProblemsOf(err)), CodeInvalid)
+	}
+	t.Run("a foreign requirements/ file in the file layout", func(t *testing.T) {
+		tree := sourcesProject(t)
+		tree["requirements/foo.yaml"] = "theirs\n"
+		fsys := modeltest.NewMemFS(tree)
+		_, err := PlanRestore(fsys, []RestoreFile{{Path: "requirements/foo.yaml", SHA256: hashOf([]byte("theirs\n"))}})
+		invalid(t, err)
+	})
+	t.Run("a shard that is a link", func(t *testing.T) {
+		m := modeltest.NewMemFS(shardTree(t))
+		m.Link("glossary/z.yaml", "a-terms.yaml")
+		a := m.Files["glossary/a-terms.yaml"]
+		_, err := PlanRestore(modeltest.LinkFS{MemFS: m}, []RestoreFile{{Path: "glossary/z.yaml", SHA256: hashOf(a), Data: []byte("terms: []\n")}})
+		invalid(t, err)
+	})
+	t.Run("a shard directory that is a link", func(t *testing.T) {
+		tree := shardTree(t)
+		m := modeltest.NewMemFS(nil)
+		for k, v := range tree {
+			if strings.HasPrefix(k, "glossary/") {
+				k = "realg/" + strings.TrimPrefix(k, "glossary/")
+			}
+			m.Files[k] = []byte(v)
+			m.Dirs["realg"] = true
+		}
+		m.Link("glossary", "realg")
+		a := m.Files["realg/a-terms.yaml"]
+		_, err := PlanRestore(modeltest.LinkFS{MemFS: m}, []RestoreFile{{Path: "glossary/a-terms.yaml", SHA256: hashOf(a), Data: []byte("terms: []\n")}})
+		invalid(t, err)
+	})
+	t.Run("a declared shard restores", func(t *testing.T) {
+		fsys := modeltest.NewMemFS(shardTree(t))
+		a := fsys.Files["glossary/a-terms.yaml"]
+		ch, err := PlanRestore(fsys, []RestoreFile{{Path: "glossary/a-terms.yaml", SHA256: hashOf(a), Data: []byte("terms: []\n")}})
+		require.NoError(t, err)
+		assert.Equal(t, []string{"update glossary/a-terms.yaml"}, ops(ch))
+	})
+}
+
+// External IDs compare by strings.ToLower everywhere: "ſ1" (long s) is
+// not "s1", though Unicode case folding would match them.
+func TestExternalIDs_OneFold(t *testing.T) {
+	tree := sourcesProject(t)
+	tree["requirements.yaml"] = strings.Replace(tree["requirements.yaml"], "external_id: MCC-13-72", "external_id: ſ1", 1) +
+		"  - id: REQ-002\n    external_id: s1\n    title: Two\n    status: draft\n  - id: REQ-003\n    external_id: S1\n    title: Three\n    status: draft\n"
+	p, _ := loadTree(t, tree)
+	var dups []string
+	for _, pr := range Validate(context.Background(), p, Options{}) {
+		if pr.Code == CodeDuplicateExternal {
+			dups = append(dups, pr.Location)
+		}
+	}
+	require.Len(t, dups, 1, "s1 and S1 collide; ſ1 does not")
+	assert.Contains(t, dups[0], "REQ-003")
+	assert.Nil(t, ExternalIDOwner(p, "ſ1", p.Requirements[0]), "s1 and S1 are not ſ1")
+	assert.Equal(t, "REQ-002", ExternalIDOwner(p, "S1", p.Requirements[2]).ID)
+}
+
+func TestSources_URLNits(t *testing.T) {
+	for _, u := range []string{"https://example.org/a?%zz&token=1", "https://example.org/?a=1;sig=2", "https://example.org/?Access_Token"} {
+		codes := []string{}
+		for _, is := range CheckSource(Source{URL: u}) {
+			codes = append(codes, is.Code)
+		}
+		assert.Equal(t, []string{CodeSourceURLToken}, codes, u)
+	}
+	for _, u := range []string{"http://:80/", "https://", "http:///x"} {
+		assert.False(t, SourceURLOK(u), u)
+	}
+	long := strings.Repeat("../", MaxPath)
+	assert.Contains(t, SourceBaseFault(long), "bytes long", "the cap comes before the .. walk")
+}
+
+func TestShards_DocumentShardKeys(t *testing.T) {
+	for name, doc := range map[string]string{
+		"bad top-level shard, unused": "shard: Not_Valid\n",
+		"shards not a mapping":        "shards: [a]\n",
+		"shards unknown key":          "shards: {terms: [a]}\n",
+		"shards bad name":             "shards: {glossary: [Bad_Name]}\n",
+	} {
+		t.Run(name, func(t *testing.T) {
+			p, _ := loadTree(t, shardTree(t))
+			res := applyDoc(t, p, doc)
+			assert.Equal(t, []string{"model.bad_value"}, problemCodes(res.Refused))
+		})
+	}
+}
+
+func FuzzDocumentSources(f *testing.F) {
+	f.Add("glossary:\n  - {name: A, sources: [{ref: x, line: 3, path: a.go}], shard: s}\nshard: d\nshards: {glossary: [a]}\n")
+	f.Add("requirements:\n  - {id: REQ-001, external_id: \"ſ1\", sources: [{url: \"http://:80/?token\"}]}\n")
+	base := shardTree(&testing.T{})
+	f.Fuzz(func(t *testing.T, doc string) {
+		parsed, err := ParseDocument([]byte(doc))
+		if err != nil {
+			return
+		}
+		p, err := Load(modeltest.NewMemFS(base))
+		if err != nil {
+			t.Skip()
+		}
+		if _, err := ApplyDocument(p, parsed); err == nil {
+			_ = Validate(context.Background(), p, Options{})
+		}
+	})
+}
+
+func FuzzSourceBaseExternalIDShardName(f *testing.F) {
+	for _, s := range []string{"..", "../a/b", "REQ-001", "ſ1", "a-b", "-x", "df:1", strings.Repeat("../", 9)} {
+		f.Add(s)
+	}
+	f.Fuzz(func(t *testing.T, s string) {
+		_ = SourceBaseFault(s)
+		if ExternalIDFault(s) == "" && s != "" {
+			assert.False(t, IsRequirementID(strings.ToUpper(s)))
+			assert.LessOrEqual(t, len(s), MaxNameLen)
+		}
+		if IsShardName(s) {
+			assert.True(t, isShardPath(ShardFile(GlossaryDir, s)))
+			assert.LessOrEqual(t, len(s), MaxShardName)
+		}
+	})
+}

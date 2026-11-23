@@ -78,6 +78,15 @@ func ApplyDocument(p *Project, doc *Document) (ApplyResult, error) {
 	}
 	a.snapshot()
 	a.docShard = doc.Shard
+	if doc.Shard != nil && !IsShardName(*doc.Shard) {
+		a.refused = append(a.refused, contract.Problem{Code: "model.bad_value", Severity: contract.SeverityError, Location: DocumentName,
+			Message: fmt.Sprintf("the document's shard %q is not a shard name: lower-case letters, digits and hyphens, at most %d", clipAt(*doc.Shard, 64), MaxShardName)})
+		a.docShard = nil
+	}
+	if doc.shardsFault != "" {
+		a.refused = append(a.refused, contract.Problem{Code: "model.bad_value", Severity: contract.SeverityError, Location: DocumentName,
+			Message: "the document's " + doc.shardsFault})
+	}
 	a.renames(doc)
 	if len(a.errs) == 0 {
 		a.projectMeta(doc.Meta)

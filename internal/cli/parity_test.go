@@ -18,6 +18,7 @@ import (
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/mcp"
+	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/store"
 )
@@ -149,6 +150,18 @@ func TestParity_ProjectOperations(t *testing.T) {
 	const refund = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
 	const lifecycle = "contexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        machines:\n          - name: lifecycle\n            transitions:\n"
 	const newEvent = lifecycle + "              - {from: Paid, to: Refunded, event: RefundIssued}\n"
+	const withShard = "shard: payments\nglossary:\n  - {name: Refund, definition: money back}\n  - {name: Chargeback, shard: disputes}\n  - {name: Order, shard: payments}\n"
+	const badShard = "glossary:\n  - {name: Refund, shard: Not_A_Shard}\n"
+	copySharded := func(t *testing.T) string {
+		dir := copyExample(t)
+		pf := filepath.Join(dir, model.ProjectFile)
+		data, err := os.ReadFile(pf)
+		require.NoError(t, err)
+		require.NoError(t, os.WriteFile(pf, append(data, "layout:\n  glossary: dir\n"...), 0o600))
+		require.NoError(t, os.Mkdir(filepath.Join(dir, "glossary"), 0o755))
+		require.NoError(t, os.Rename(filepath.Join(dir, model.GlossaryFile), filepath.Join(dir, "glossary", "ordering.yaml")))
+		return dir
+	}
 	const withSources = "requirements:\n  - {id: REQ-001, external_id: MCC-13-72, sources: [{ref: \"MCC § 13-72\", url: \"https://example.org/m\"}]}\ncontexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        sources: [{path: app/order.ts, line: 4}]\n"
 	const badSource = "glossary:\n  - {name: Order, sources: [{url: \"javascript:alert(1)\"}]}\n"
 	const badEvent = newEvent + "              - {from: Paid, to: Cancelled, event: Customer}\n              - {from: Paid, to: Cancelled, event: \"x y\"}\n"
@@ -241,6 +254,11 @@ func TestParity_ProjectOperations(t *testing.T) {
 			"model_apply", map[string]any{"document": withSources}},
 		{"apply bad source", copyExample, nil, []string{"apply", "-f", "-"}, badSource,
 			"model_apply", map[string]any{"document": badSource}},
+		{"export sharded", copySharded, nil, []string{"export"}, "", "model_get", map[string]any{}},
+		{"apply shard", copySharded, nil, []string{"apply", "-f", "-"}, withShard,
+			"model_apply", map[string]any{"document": withShard}},
+		{"apply bad shard", copySharded, nil, []string{"apply", "-f", "-"}, badShard,
+			"model_apply", map[string]any{"document": badShard}},
 		{"apply parse error", copyExample, nil, []string{"apply", "-f", "-"}, "contexts: {}\n",
 			"model_apply", map[string]any{"document": "contexts: {}\n"}},
 		{"fmt", copyExample, nil, []string{"fmt", "--dry-run"}, "", "model_fmt", map[string]any{"dry_run": true}},

@@ -31,6 +31,10 @@ type Document struct {
 	// kind, as export writes it (apply reads and ignores it).
 	Shard  *string    `json:"shard,omitempty" jsonschema:"the shard new terms and requirements go to (dir layout)"`
 	Shards *DocShards `json:"shards,omitempty" jsonschema:"every shard of each dir-layout kind (informational)"`
+	// shardsFault says what is wrong with a malformed shards: (apply
+	// refuses it as model.bad_value rather than as a parse error: it is
+	// informational, but must not hide a mistake).
+	shardsFault string
 }
 
 // DocShards lists the shards of the dir-layout kinds.

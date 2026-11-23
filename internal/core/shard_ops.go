@@ -75,7 +75,7 @@ func externalIDRequirement(p *model.Project, ref string) (*model.Requirement, er
 	}
 	var found []*model.Requirement
 	for _, q := range p.Requirements {
-		if q.ExternalID != "" && strings.EqualFold(q.ExternalID, ref) {
+		if q.ExternalID != "" && model.FoldExternalID(q.ExternalID) == model.FoldExternalID(ref) {
 			found = append(found, q)
 		}
 	}

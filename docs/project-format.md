@@ -1255,8 +1255,9 @@ system find it. It is a label, not the identity:
   colons are fine. Any of these is `model.invalid` (structural: a write
   refuses it; from the commands, `model.bad_value`, exit 2). Absent and
   empty are the same (no external ID).
-- **Unique in the project, ignoring case** (across every shard), as names
-  are compared (`strings.ToLower`). `req add --external-id` and `req edit
+- **Unique in the project, ignoring case** (across every shard), compared
+  by `strings.ToLower` (`model.FoldExternalID`) in validate, the commands
+  and the lookup alike: not Unicode case folding, so `ſ1` is not `s1`. `req add --external-id` and `req edit
   --external-id` refuse one another requirement has (`model.exists`,
   exit 5). `apply` checks the model it would write, after every change of
   the document (two requirements may swap their external IDs in one
@@ -1374,7 +1375,9 @@ spec/
   `glossary.yaml` and declare `file`.
 - **Everything that knows the file names follows**: `element_ref.paths`
   and every problem's location name the shard; `project restore` accepts
-  shard files; `project delete` removes the shards it loaded and then the
+  shard files only of a kind `domainforge.yaml` declares `dir` (on disk,
+  and in the restore's own `domainforge.yaml` when it carries one), and
+  never one at or under a symbolic link (`model.invalid`, exit 2); `project delete` removes the shards it loaded and then the
   directory when empty, and refuses (`project.foreign_files`) on any other
   file in a declared shard directory; `init` is unchanged (it writes the
   `file` layout); `project duplicate` copies `layout:` with `gen:`; `gen`
@@ -1387,12 +1390,14 @@ spec/
   and requirement's `shard: <name>` (after its other keys, before `meta:`)
   and, at the top, `shards: {glossary: [...], requirements: [...]}`: every
   shard name of each `dir` kind, empty ones too (a document's `shards:` is
-  informational: `apply` reads and ignores it). The `file` layout writes
+  informational: `apply` reads and ignores it, but one that is not a
+  mapping of `glossary` and `requirements` to lists of shard names is
+  `model.bad_value`, exit 2, not a parse error). The `file` layout writes
   neither, so its documents are as before. In a document, `shard` on a new
   element names its shard (the rules above); on a matched element, a
   present `shard` moves it and an absent or null one keeps it; a `shard`
-  that is not a shard name is `model.bad_value` (exit 2, nothing
-  written). `init` then `apply` of an export reproduces a `dir` project's
+  that is not a shard name, on an element or at the top (even when no
+  new element uses it), is `model.bad_value` (exit 2, nothing written). `init` then `apply` of an export reproduces a `dir` project's
   files once `layout:` is declared in the new project (`project duplicate`
   copies it), except shards that hold nothing.
 
@@ -1477,7 +1482,9 @@ rules:
     and government sites still serve it. **A URL is never fetched** by
     DomainForge. A query parameter whose name looks like a credential
     (`token`, `key`, `secret`, `signature`, `sig`, `password`, `auth`,
-    `access_token`, `private_token`, ignoring case) is `source.url_token`
+    `access_token`, `private_token`, ignoring case; read from the raw
+    query split on `&` and `;`, so one that does not parse is scanned too)
+    is `source.url_token`
     (warning): such a URL would carry the secret into the repository and
     every generated file.
   - `note`: prose, at most 4096 bytes; it may span lines, like a

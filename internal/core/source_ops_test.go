@@ -364,3 +364,36 @@ func TestShards_RestoreAndBundlePaths(t *testing.T) {
 		assert.False(t, model.IsModelPath(p), p)
 	}
 }
+
+// The req lookup folds as validate does: ſ1 does not find s1.
+func TestReq_ExternalIDFold(t *testing.T) {
+	ctx := context.Background()
+	_, d := checkoutDeps(t, nil)
+	_, err := ReqEdit().Run(ctx, d, ReqEditIn{ID: "REQ-001", ExternalID: ptr("s1")})
+	require.NoError(t, err)
+	_, err = ReqShow().Run(ctx, d, ReqShowIn{ID: "ſ1"})
+	assert.Error(t, err)
+	_, err = ReqEdit().Run(ctx, d, ReqEditIn{ID: "REQ-002", ExternalID: ptr("ſ1")})
+	assert.NoError(t, err, "not a duplicate under ToLower")
+	res, err := ReqShow().Run(ctx, d, ReqShowIn{ID: "S1"})
+	require.NoError(t, err)
+	assert.Equal(t, "REQ-001", res.Data.ID)
+}
+
+// A hidden rune in a source is a bad value (exit 2), over a limit too
+// large; the shard_default info counts in totals.
+func TestSourceOps_CodesAndTotals(t *testing.T) {
+	ctx := context.Background()
+	_, d := checkoutDeps(t, nil)
+	_, err := SourceAdd().Run(ctx, d, SourceAddIn{Ref: "Ordering.Order", Source: []string{"{ref: \"a\\x01b\"}"}})
+	assert.Equal(t, CodeBadValue, codeOf(err))
+	_, err = SourceAdd().Run(ctx, d, SourceAddIn{Ref: "Ordering.Order", Source: []string{`{ref: "` + strings.Repeat("a", model.MaxSourceRef+1) + `"}`}})
+	assert.Equal(t, model.CodeTooLarge, codeOf(err))
+
+	_, sd := shardDeps(t)
+	before, err := TermAdd().Run(ctx, sd, TermAddIn{Name: "Named", Shard: ptr("ordering")})
+	require.NoError(t, err)
+	res, err := TermAdd().Run(ctx, sd, TermAddIn{Name: "Fallback"})
+	require.NoError(t, err)
+	assert.Equal(t, before.Data.Totals.Info+1, res.Data.Totals.Info, "the shard_default info is counted")
+}

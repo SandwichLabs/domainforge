@@ -87,6 +87,7 @@ func TermAdd() Op[TermAddIn, EditOut] {
 			}
 			r := e.result(in.DryRun, ActionCreated, termEl(t).ref(e.p), nil, []string{"domainforge term list"})
 			r.Problems = append(r.Problems, notes...)
+			r.Data.Totals.Info += len(notes)
 			return r, nil
 		},
 	}
