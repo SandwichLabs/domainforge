@@ -109,17 +109,18 @@ func (a *app) tuiSession(cmd *cobra.Command, deps core.Deps) func(dir string, cr
 			return tui.Session{}, errors.New("there is no project storage here")
 		}
 		var made []string
+		open := dir
 		if create {
 			if a.opts.MakeDir == nil {
 				return tui.Session{}, errors.New("directories cannot be made here")
 			}
 			var err error
-			if made, err = makeDir(a.opts.MakeDir, dir); err != nil {
+			if open, made, err = makeDir(a.opts.MakeDir, dir); err != nil {
 				return tui.Session{}, fmt.Errorf("make the directory: %w", err)
 			}
 		}
 		discard := func() { removeMade(made) }
-		files, err := a.opts.OpenFiles(dir)
+		files, err := a.opts.OpenFiles(open) // the path makeDir made, when it made one
 		if err != nil {
 			discard()
 			return tui.Session{}, err

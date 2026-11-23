@@ -1808,13 +1808,17 @@ usage error (`model.bad_value`), as is no object and no batch flag.
   object is one type search (the seam has no batch search, so a batch
   makes at most 200). A search that fails (no database, a cancel) fails
   the batch, as it does single suggest.
-- A 30-second budget bounds the calls: past it the rows not reached are
-  left out and one `schema.suggest.unfinished` warning counts them
-  (exit 0).
+- A 30-second budget bounds the calls, as a deadline on their context
+  (so one slow call cannot overrun it) and between them: past it the rows
+  not reached are left out and one `schema.suggest.unfinished` warning
+  counts them (exit 0). The caller's cancel still fails the batch.
 - A mapping the database does not have, or that is not a type, is a
   warning on each object mapped to it (its code, `schema.not_found` or
   `schema.wrong_kind`), and its fields get no rows; the other rows still
-  come. `search.semantic_disabled` is said once.
+  come. Any other error (a failed auto-pull, the hosted API's
+  `api.too_large` or `api.bad_request`, a mapping that is not a schema.org
+  id) fails the batch with single suggest's exit, at the first call.
+  `search.semantic_disabled` is said once.
 - `next` proposes up to 10 mappings in row order: an object's best type,
   a field's best candidate under the same rule as single suggest.
 

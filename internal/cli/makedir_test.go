@@ -25,14 +25,14 @@ func TestMakeDir_PartialFailureCleansUp(t *testing.T) {
 		}
 		return errors.New("no space left")
 	}
-	_, err := makeDir(mk, dir)
+	_, _, err := makeDir(mk, dir)
 	require.Error(t, err)
 	_, err = os.Stat(filepath.Join(base, "kept", "a"))
 	assert.ErrorIs(t, err, os.ErrNotExist, "what it made is gone")
 	_, err = os.Stat(filepath.Join(base, "kept"))
 	assert.NoError(t, err, "what was there stays")
 
-	made, err := makeDir(func(d string) error { return os.MkdirAll(d, 0o755) }, dir)
+	_, made, err := makeDir(func(d string) error { return os.MkdirAll(d, 0o755) }, dir)
 	require.NoError(t, err)
 	assert.Equal(t, []string{dir, filepath.Dir(dir), filepath.Join(base, "kept", "a")}, made, "deepest first")
 	require.NoError(t, os.WriteFile(filepath.Join(filepath.Dir(dir), "x"), nil, 0o644))

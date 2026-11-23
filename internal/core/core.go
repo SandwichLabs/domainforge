@@ -42,6 +42,8 @@ type Deps struct {
 	// suggestClock, when set (tests), is batch schema suggest's clock: its
 	// time budget reads it.
 	suggestClock func() time.Time
+	// suggestBudget, when set (tests), replaces SuggestBudget.
+	suggestBudget time.Duration
 
 	Build buildinfo.Info
 	// Schema is the schema.org database. It opens lazily, so commands that

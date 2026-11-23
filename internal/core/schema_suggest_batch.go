@@ -69,7 +69,15 @@ func suggestBatch(ctx context.Context, d Deps, p *model.Project, in SchemaSugges
 	if d.suggestClock != nil {
 		now = d.suggestClock
 	}
-	b := &batchRun{ctx: ctx, d: d, r: model.Resolve(p), in: in, now: now, deadline: now().Add(SuggestBudget)}
+	budget := SuggestBudget
+	if d.suggestBudget > 0 {
+		budget = d.suggestBudget
+	}
+	// The budget is a deadline on the calls' context too, so one slow call
+	// cannot overrun it; the clock is checked between calls.
+	callCtx, cancel := context.WithTimeout(ctx, budget)
+	defer cancel()
+	b := &batchRun{ctx: callCtx, parent: ctx, d: d, r: model.Resolve(p), in: in, now: now, deadline: now().Add(budget)}
 	if err := b.matchMapped(jobs); err != nil {
 		return Result[SchemaSuggestOut]{}, err
 	}
@@ -80,7 +88,7 @@ func suggestBatch(ctx context.Context, d Deps, p *model.Project, in SchemaSugges
 	if left > 0 {
 		b.probs.add(contract.Problem{
 			Code: CodeSuggestUnfinished, Severity: contract.SeverityWarning,
-			Message: fmt.Sprintf("the %d-second budget ran out: %d of %d rows were not suggested", int(SuggestBudget/time.Second), left, total),
+			Message: fmt.Sprintf("the %s budget ran out: %d of %d rows were not suggested", budget, left, total),
 			Hint:    "narrow the batch to a context or one object",
 		})
 	}
@@ -113,7 +121,8 @@ func suggestJobs(contexts []*model.Context) ([]*suggestJob, int) {
 
 // batchRun is one batch's calls: their budget and their problems.
 type batchRun struct {
-	ctx      context.Context
+	ctx      context.Context // the calls': the caller's, with the budget's deadline
+	parent   context.Context // the caller's: its cancel fails the batch
 	d        Deps
 	r        *model.Resolution
 	in       SchemaSuggestIn
@@ -123,10 +132,25 @@ type batchRun struct {
 	probs    problemSet
 }
 
-// spent reports whether the budget is spent (and stays so once it is).
+// spent reports whether the budget is spent (and stays so once it is):
+// by the clock, or by the calls' deadline.
 func (b *batchRun) spent() bool {
-	b.stopped = b.stopped || !b.now().Before(b.deadline)
+	b.stopped = b.stopped || !b.now().Before(b.deadline) || (b.ctx.Err() != nil && b.parent.Err() == nil)
 	return b.stopped
+}
+
+// failed is what a call's error does to the batch: the caller's cancel
+// and any other error fail it; the budget's deadline only stops it (the
+// call's job is not done, and its rows are counted as left).
+func (b *batchRun) failed(err error) error {
+	if err := b.parent.Err(); err != nil {
+		return err
+	}
+	if b.ctx.Err() != nil {
+		b.stopped = true
+		return nil
+	}
+	return err
 }
 
 // matchMapped scores the mapped objects' fields, grouped by type in model
@@ -151,14 +175,16 @@ func (b *batchRun) matchMapped(jobs []*suggestJob) error {
 	}
 	limit := cmp.Or(b.in.Limit, defaultFieldCandidates)
 	for _, typ := range types {
-		if err := b.ctx.Err(); err != nil {
+		if err := b.parent.Err(); err != nil {
 			return err
 		}
 		if b.spent() {
 			return nil
 		}
 		if err := matchType(b.ctx, matcher, b.r, typ, byType[typ], limit, &b.probs); err != nil {
-			return err
+			if err := b.failed(err); err != nil || b.stopped {
+				return err
+			}
 		}
 	}
 	return nil
@@ -170,7 +196,7 @@ func (b *batchRun) rankUnmapped(jobs []*suggestJob) error {
 		if j.o.Schema != "" {
 			continue
 		}
-		if err := b.ctx.Err(); err != nil {
+		if err := b.parent.Err(); err != nil {
 			return err
 		}
 		if b.spent() {
@@ -178,7 +204,9 @@ func (b *batchRun) rankUnmapped(jobs []*suggestJob) error {
 		}
 		hits, mode, ps, err := rankTypes(b.ctx, b.d, j.o, b.in.Limit)
 		if err != nil {
-			return err
+			if err := b.failed(err); err != nil || b.stopped {
+				return err
+			}
 		}
 		b.probs.add(ps...)
 		ref := objRef(j.c, j.o)
@@ -224,8 +252,11 @@ const maxSuggestNext = 10
 // matchType scores the objects mapped to typ with one MatchProperties
 // call: the texts of every object's fields, in order, and each object's
 // rows of similarities by its offset into them. A mapping the database
-// does not have, or that is not a type, is a warning on each of its
-// objects (validate reports it too), and they get no rows.
+// does not have (schema.not_found) or that is not a type
+// (schema.wrong_kind) is a warning on each of its objects (validate
+// reports it too), and they get no rows; any other error (a failed pull,
+// the hosted API's refusal, a bad stored id) fails the batch, as it fails
+// single suggest, so the first one ends it.
 func matchType(ctx context.Context, matcher PropertyMatcher, r *model.Resolution, typ string, jobs []*suggestJob, limit int, probs *problemSet) error {
 	id, err := TermID(typ)
 	var m PropertyMatches
@@ -240,7 +271,7 @@ func matchType(ctx context.Context, matcher PropertyMatcher, r *model.Resolution
 		}
 	}
 	if err != nil {
-		if code := contract.ExitCode(err); code != contract.ExitNotFound && code != contract.ExitUsage {
+		if !foldable(err) {
 			return err
 		}
 		for _, j := range jobs {
@@ -274,6 +305,21 @@ func matchType(ctx context.Context, matcher PropertyMatcher, r *model.Resolution
 		j.done = true
 	}
 	return nil
+}
+
+// foldable reports whether a type's error is about the mapping itself:
+// only schema.not_found and schema.wrong_kind, alone.
+func foldable(err error) bool {
+	ps := contract.ProblemsOf(err)
+	if len(ps) == 0 {
+		return false
+	}
+	for _, p := range ps {
+		if p.Code != CodeSchemaNotFound && p.Code != CodeWrongKind {
+			return false
+		}
+	}
+	return true
 }
 
 // problemSet keeps problems in order, each said once (a warning every

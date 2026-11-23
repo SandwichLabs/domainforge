@@ -13,12 +13,14 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/assets"
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
 	"github.com/SandwichLabs/domainforge/internal/embed"
 	"github.com/SandwichLabs/domainforge/internal/schemadb"
 	"github.com/SandwichLabs/domainforge/internal/schemadb/schemadbtest"
 	"github.com/SandwichLabs/domainforge/internal/schemaorg"
+	"github.com/SandwichLabs/domainforge/internal/store"
 )
 
 // miniJSONLD is resolved at package init, before any test changes directory.
@@ -303,4 +305,31 @@ func TestSchema_OutOfDomain(t *testing.T) {
 		assert.NotContains(t, pr.Location, "(Order.total)")
 	}
 	assert.Contains(t, problemCodes(envelope(t, r).Problems), "schema.out_of_domain")
+}
+
+// The reviewer's repro: no database installed, auto_pull on and a db.url
+// that is a missing local path. A batch whose objects are all mapped
+// fails as single suggest does (it once folded the failed pull into a
+// warning per type and exited 0 with no rows).
+func TestSchemaSuggest_BatchFailedPullFailsLikeSingle(t *testing.T) {
+	base := t.TempDir()
+	cfg := writeFile(t, filepath.Join(base, "config.yaml"),
+		"db:\n  dir: "+filepath.Join(base, "db")+"\n  url: "+filepath.Join(base, "missing")+"\n  auto_pull: true\n")
+	dir := copyExample(t)
+	opts := func() Options {
+		return Options{
+			Seams: SchemaOnly(func(env Env) core.SchemaDB {
+				return assets.New(env.Config, env.Log, assets.Options{Version: "test"}).SchemaDB()
+			}),
+			OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
+			IDs:       seededIDs(9),
+		}
+	}
+	r := runWith(t, opts(), "schema", "map", "Payments.PaymentDeclined", "schema:PayAction", "--project", dir, "--config", cfg, "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	single := runWith(t, opts(), "schema", "suggest", "Payments.Payment", "--project", dir, "--config", cfg, "--json")
+	require.NotEqual(t, contract.ExitOK, single.code, single.stdout)
+	batch := runWith(t, opts(), "schema", "suggest", "--context", "Payments", "--project", dir, "--config", cfg, "--json")
+	assert.Equal(t, single.code, batch.code, "batch: %s\nsingle: %s", batch.stdout, single.stdout)
+	assert.Equal(t, problemCodes(envelope(t, single).Problems), problemCodes(envelope(t, batch).Problems))
 }

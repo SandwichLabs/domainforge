@@ -23,6 +23,8 @@ type countingMatcher struct {
 	searches, matches *int
 	texts             *[]int // texts per MatchProperties call
 	missing           string // a type the database does not have
+	fail              error  // every MatchProperties call's error, when set
+	block             bool   // Search waits for its context to end
 }
 
 var props = []PropertyCandidate{
@@ -30,14 +32,21 @@ var props = []PropertyCandidate{
 	{ID: "schema:name", Label: "name", Range: []string{"schema:Text"}, From: "schema:Thing"},
 }
 
-func (c countingMatcher) Search(_ context.Context, q SearchQuery) (SearchResult, error) {
+func (c countingMatcher) Search(ctx context.Context, q SearchQuery) (SearchResult, error) {
 	*c.searches++
+	if c.block {
+		<-ctx.Done()
+		return SearchResult{}, ctx.Err()
+	}
 	return SearchResult{Mode: ModeHybrid, Hits: []SchemaHit{{ID: "schema:Thing", Kind: "type", Label: "Thing", Score: 1}}}, nil
 }
 
 func (c countingMatcher) MatchProperties(_ context.Context, q PropertyQuery) (PropertyMatches, error) {
 	*c.matches++
 	*c.texts = append(*c.texts, len(q.Texts))
+	if c.fail != nil {
+		return PropertyMatches{}, c.fail
+	}
 	if q.Type == c.missing {
 		return PropertyMatches{}, contract.Fail(contract.ExitNotFound, CodeSchemaNotFound, q.Type+" is not in the database", "")
 	}
@@ -197,6 +206,50 @@ func TestSuggestBatch_MissingTypeIsAWarning(t *testing.T) {
 	assert.Equal(t, CodeSchemaNotFound, res.Problems[0].Code)
 	assert.Equal(t, contract.SeverityWarning, res.Problems[0].Severity)
 	assert.Contains(t, res.Problems[0].Message, "A.Vendor")
+}
+
+// Only a mapping's own errors become warnings. Anything else (a failed
+// auto-pull, the hosted API refusing a request) fails the batch at the
+// first call, with single suggest's exit, and is not retried per type.
+func TestSuggestBatch_OtherErrorsFailTheBatch(t *testing.T) {
+	for _, fail := range []error{
+		contract.Fail(contract.ExitNotFound, "db.not_found", "no database at the url", ""),
+		contract.Fail(contract.ExitUsage, "api.too_large", "texts (2000) over 1024", ""),
+		contract.Fail(contract.ExitUsage, "api.bad_request", "the body is not valid JSON", ""),
+		contract.Fail(contract.ExitUnavailable, CodeDBUnavailable, "the schema.org database is not installed", ""),
+	} {
+		db, searches, matches, _ := newCounting()
+		db.fail = fail
+		_, err := suggestBatch(context.Background(), Deps{Schema: db}, batchProject(), SchemaSuggestIn{All: true})
+		require.Error(t, err)
+		assert.Equal(t, contract.ExitCode(fail), contract.ExitCode(err))
+		assert.Equal(t, contract.ProblemsOf(fail), contract.ProblemsOf(err))
+		assert.Equal(t, 1, *matches, "the first failure ends the batch")
+		assert.Zero(t, *searches)
+	}
+}
+
+// The budget is also a deadline on the calls' context: a call that hangs
+// past it ends there, and the batch returns what it has, with the
+// warning. The caller's own cancel still fails the batch.
+func TestSuggestBatch_DeadlineStopsASlowCall(t *testing.T) {
+	db, searches, matches, _ := newCounting()
+	db.block = true
+	start := time.Now()
+	d := Deps{Schema: db, suggestBudget: 20 * time.Millisecond, suggestClock: func() time.Time { return start }} // the clock never runs out
+	res, err := suggestBatch(context.Background(), d, batchProject(), SchemaSuggestIn{All: true})
+	require.NoError(t, err)
+	assert.Equal(t, 2, *matches)
+	assert.Equal(t, 1, *searches, "the first search hung until the deadline; no other was made")
+	assert.Equal(t, []string{"A.Customer.email", "A.Customer.name", "A.Vendor.name", "B.Agent.name", "B.Agent.email"}, targets(res.Data))
+	require.Len(t, res.Problems, 1)
+	assert.Equal(t, CodeSuggestUnfinished, res.Problems[0].Code)
+	assert.Contains(t, res.Problems[0].Message, "2 of 7 rows")
+
+	ctx, cancel := context.WithCancel(context.Background())
+	cancel()
+	_, err = suggestBatch(ctx, Deps{Schema: db}, batchProject(), SchemaSuggestIn{All: true})
+	assert.ErrorIs(t, err, context.Canceled)
 }
 
 // Batch and single forms are exclusive, and a type is for one object.

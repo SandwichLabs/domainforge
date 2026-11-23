@@ -41,7 +41,7 @@ func options(build buildinfo.Info) cli.Options {
 			return m.SchemaDB(), m
 		},
 		OpenFiles: func(dir string) (core.Files, error) { return store.Open(dir) },
-		MakeDir:   func(dir string) error { return os.MkdirAll(dir, 0o755) },
+		MakeDir:   store.MakeDir,
 		Projects:  func(cli.Env) core.Projects { return projects.Open(config.DataDir(), nil) },
 		RealPath: func(dir string) string {
 			if c, err := projects.Canon(dir); err == nil {
