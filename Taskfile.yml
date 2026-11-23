@@ -180,8 +180,16 @@ tasks:
       - scripts/lint-openapi.sh dist/domainforge
 
   tla:check:
-    desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt (needs java; downloads the pinned tla2tools.jar once; not in check)"
+    desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (TLA_CHECKER=tlc|go|both; needs java; downloads the pinned tla2tools.jar once; not in check)"
     deps: [build]
+    cmds:
+      - scripts/tla-check.sh dist/domainforge
+
+  tla:check:both:
+    desc: "tla:check through TLC and the Go checker (tools/tlacheck, or TLA_GO_CHECKER) on every run: any difference in verdict or distinct-state count fails (issue #50; needs java)"
+    deps: [build]
+    env:
+      TLA_CHECKER: both
     cmds:
       - scripts/tla-check.sh dist/domainforge
 

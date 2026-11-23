@@ -772,6 +772,90 @@ check a witness alone (a `.cfg` with only its `INVARIANT`) to know it.
 `CHECK_DEADLOCK FALSE` is in every `.cfg`: a terminal state has no action,
 and `NoDeadEnd` and `NoTrap` are the checks that mean something.
 
+**`task tla:check` and the checker seam.** `scripts/tla-check.sh` runs
+every check of every `.cfg` alone and compares the results with
+`scripts/tla-expect.txt`, one line a check: the verdict (`holds` or
+`violated`; `finishes` for a `.cfg` with no check), TLC's distinct-state
+count (`states=N`) and, for a violated invariant, its trace's length
+(`depth=D`). The verdict and the numbers must all match, so a checker that
+reaches the right verdict over the wrong state space fails. What each
+number means (the file's header says it too):
+
+- For a check that holds, a `.cfg` with no check and a violated
+  `PROPERTY`, `states` is the number of reachable states (TLC checks
+  liveness over the whole state space). It does not depend on the order of
+  exploration or the workers. A state that fails a `CONSTRAINT` is not
+  counted: TLC generates it and checks the invariant on it, then drops it
+  (checked on a one-variable module: `x' = x + 1` under `CONSTRAINT x < 3`
+  generates 4 states and finds 3 distinct).
+- For a violated invariant, `states` is how many distinct states TLC had
+  found when its breadth-first search stopped, on one worker. It depends on
+  the order TLC generates successors in, and with several workers it
+  changes from run to run. Measured on the 24 violated runs of
+  `docs/specs/`: two one-worker runs were identical, while two `-workers
+  auto` runs differed in 23 counts and 4 trace lengths, and 5 of their
+  traces were longer than the shortest. So every run the file lists as violated
+  runs on one worker, and the hand-written specs' holding runs on every
+  core. `states=-` is an initial state violating it: TLC prints no count.
+- `depth` is the length in states of the shortest counterexample (TLC's,
+  on one worker; 1 for an initial state). It depends on no order. A
+  property's trace is a lasso and has no depth in the file. TLC's "depth of
+  the complete state graph search" is not recorded: it moved between
+  `-workers auto` runs.
+
+`TLA_CHECKER` picks the checker (issue #50): `tlc`, the default and the
+oracle; `go`, the Go checker alone, needing no Java; or `both`, where each
+run goes through TLC and the Go checker, any difference in verdict or
+numbers fails, and TLC's result is compared with the file (`task
+tla:check:both`). `TLA_ACTUAL=FILE` writes what the runs found to `FILE`,
+in the file's format, to update the numbers after a change made on purpose.
+
+The Go checker is `go build ./tools/tlacheck` (a front end to
+`internal/tlacheck`; until it exists, `go` and `both` stop with
+"internal/tlacheck not built yet"), or the command in `TLA_GO_CHECKER`,
+which takes the same arguments (to try another checker through an
+adapter). The script runs it in the module's directory, once per check:
+
+```
+tlacheck -config FILE.cfg -workers N FILE.tla
+```
+
+- **Input.** `FILE.cfg` names at most one `INVARIANT` or `PROPERTY` (the
+  script splits each `.cfg`). `-workers` is `1` or `auto`; the results must
+  not depend on it.
+- **Output.** One line of JSON on stdout, with these keys:
+
+  ```
+  {"result":"holds","check":"TypeOK","distinct_states":864,"depth":null}
+  {"result":"violated","check":"Reachable_Paid","distinct_states":433,"depth":3}
+  {"result":"error","problem":"tla.unsupported","message":"..."}
+  ```
+
+  - `result` is `holds` (the whole state space was explored and the check
+    holds there, or a `.cfg` with no check had its `ASSUME`s hold), `violated`
+    or `error`.
+  - `check` is the name of the check violated, or the one checked (`""` for
+    none).
+  - `distinct_states` and `depth` are the numbers above. `distinct_states`
+    is `null` when an initial state is the violation. `depth` is the
+    shortest trace's length for a violated invariant (`null` otherwise), so
+    a parallel search must still find a shortest trace.
+  - `error` covers anything that checked nothing trustworthy: a parse error,
+    a false `ASSUME`, a construct outside the subset (refused by name, never
+    checked approximately), and a cap on states, memory or time.
+    `problem` is a problem code.
+  - Anything else may go to stderr.
+- **Exit code.** 0 for `holds`, 1 for `violated`, 2 or more for `error`. The
+  script fails on a result that does not match its exit code.
+
+Matching a violated invariant's `states` needs TLC's successor order. A
+checker that cannot reproduce it can still match every other number. The
+issue's first exit criterion counts those numbers too, so either the Go
+checker follows TLC's order, or the criterion is narrowed to the order-free
+numbers. Both third-party Go checkers follow it: tlago matched every count
+it was measured on, and tla-go missed 5
+([tla-native-feasibility.md](tla-native-feasibility.md#phase-0-third-party-checkers)).
+
 **Reading a counterexample.** TLC names each step of a trace by its action
 and where it is written (`<Placed_PaymentReceived_Paid line 57, col 3 to
 line 59, col 40 of module Ordering_Order_lifecycle>`); every action and

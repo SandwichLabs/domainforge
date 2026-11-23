@@ -25,13 +25,17 @@ task tla:check          # every module: generated (checkout, hostile, differenti
 
 `scripts/tla-check.sh` copies `docs/specs/*.tla` and `*.cfg` into a
 temporary directory and runs TLC once per `INVARIANT` of each `.cfg`, alone
-(on every core for these, one worker for the generated modules: the result
-does not depend on it). A run stops at its check's first violation, and one
-that reports none must have explored its whole state space; a run that
-stops on any other check fails, as does a check line the script does not
-read (its self-test, `scripts/testdata/tla/Vac*`, runs first). The outcome
-is compared with `scripts/tla-expect.txt` (`specs/<cfg> holds|violated
-<name>`). By hand:
+(a check listed as holding on every core, since a whole state space's size
+does not depend on the workers; one listed violated on one worker, as are
+all the generated modules: where a run stops depends on them). A run stops
+at its check's first violation, and one that reports none must have
+explored its whole state space; a run that stops on any other check fails,
+as does a check line the script does not read (its self-test,
+`scripts/testdata/tla/Vac*`, runs first). The outcome is compared with
+`scripts/tla-expect.txt` (`specs/<cfg> holds <name> states=N`, `specs/<cfg>
+violated <name> states=N depth=D`): the verdict and TLC's distinct-state
+count must both match, and a violation's trace length (generation.md,
+*Running TLC*, says what each number is). By hand:
 
 ```
 cd docs/specs
@@ -52,7 +56,8 @@ When you change a protocol, change its spec in the same change: a new
 new message to the TUI's Update loop needs its epoch (or a reason in
 `SessionSwitch.tla` it needs none). Run `task tla:check`; a new violation
 is a finding to fix (with a test that reproduces it) or to list in
-`tla-expect.txt` with its reason. Never weaken an invariant to make it pass
+`tla-expect.txt` with its reason. A change to a spec changes its counts:
+`TLA_ACTUAL=FILE task tla:check` writes the new ones to `FILE`. Never weaken an invariant to make it pass
 without saying so there.
 
 ## Findings (V1)
