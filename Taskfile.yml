@@ -180,16 +180,25 @@ tasks:
       - scripts/lint-openapi.sh dist/domainforge
 
   tla:check:
-    desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (TLA_CHECKER=tlc|go|both; needs java; downloads the pinned tla2tools.jar once; not in check)"
+    desc: "Run TLC on the tla target's output for the checkout example, a hostile fixture and spec/, and on docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (TLA_CHECKER=tlc|go|both, TLA_SCOPE=all|G|H; needs java; downloads the pinned tla2tools.jar once; not in check)"
     deps: [build]
     cmds:
       - scripts/tla-check.sh dist/domainforge
 
   tla:check:both:
-    desc: "tla:check through TLC and the Go checker (tools/tlacheck, or TLA_GO_CHECKER) on every run: any difference in verdict or distinct-state count fails (issue #50; needs java)"
+    desc: "tla:check through TLC and the Go checker (tools/tlacheck, or TLA_GO_CHECKER) on every run: any difference in verdict, whole state space's count or violated invariant's depth fails (issue #50; needs java; TLA_SCOPE=G for the generated modules only, as CI runs it)"
     deps: [build]
     env:
       TLA_CHECKER: both
+    cmds:
+      - scripts/tla-check.sh dist/domainforge
+
+  tla:check:go:
+    desc: "tla:check through the Go checker alone on the generated modules (TLA_SCOPE=G), against scripts/tla-expect.txt; no Java"
+    deps: [build]
+    env:
+      TLA_CHECKER: go
+      TLA_SCOPE: G
     cmds:
       - scripts/tla-check.sh dist/domainforge
 

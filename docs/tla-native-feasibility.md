@@ -1,7 +1,8 @@
 # Checking TLA+ without the JVM: a feasibility study
 
 Status: study, 2026-11-22; phase 0 (the oracle's counts, the checker seam and the third-party measurements) done the
-same day: see *Phase 0: third-party checkers*. `internal/tlacheck` is not built yet.
+same day: see *Phase 0: third-party checkers*. Phase 1, `internal/tlacheck` for the generated modules (G), done: see
+*Phase 1: internal/tlacheck for G*.
 
 **Question.** `task tla:check` and the CI `tla` job run TLC from `tla2tools.jar` (v1.8.0) on Java 11 or later. Users
 who enable the `tla` target are told to run the same jar (generation.md, *Running TLC*). Can DomainForge check its
@@ -190,12 +191,12 @@ completeness.
    projects through the checker seam and were compared with TLC run for run (*Phase 0: third-party checkers*).
    Neither replaces TLC yet: on `docs/specs/` they take 6–13 times TLC's time on one worker and 30–90 times on
    every core, and tla-go misses some violated runs' counts. tlago is a useful second oracle for the generated modules.
-2. **Phase 1: `internal/tlacheck` for G (5–7 weeks).**
+2. **Phase 1: `internal/tlacheck` for G (done; *Phase 1* below).**
    - The parser and `.cfg` first, plus a test that every generated golden parses.
    - Then values, the evaluator, BFS and invariants (most of the 260 checks); then `ENABLED` and the
      `AlwaysTerminates` SCC check.
-   - Then a core operation to run it, and the playground.
-   - Exit: `tla:check` passes for checkout, hostile, spec and differential with no Java.
+   - Exit: `tla:check` passes for checkout, hostile, effects, spec and differential with no Java. The core
+     operation and the playground moved to phase 2, as the issue lists them.
 3. **Phase 2: H (3–5 weeks).** `EXCEPT`, `CASE`, model values, lazy `Seq(S)`, parallel BFS, and speed on
    `OpfsProjects`. Exit: TLC leaves CI. generation.md's *Running TLC* becomes "run `domainforge gen check`; TLC
    still works on the same files".
@@ -277,6 +278,79 @@ What the code shows (read, not run; file references are to the commits above):
 5. **The speed target on H is TLC's, not these ports'.** TLC at 32 workers finishes `SessionSwitch.cfg TypeOK`
    (3.6M states) in 9 s. Neither port came close, so parallel BFS on fingerprints is phase 2's main risk, as §4
    says.
+
+## Phase 1: internal/tlacheck for G
+
+Done 2026-11-22. `internal/tlacheck` (plain Go, `CGO_ENABLED=0`, builds for `js`, no package-level state, modules
+through a `Reader`) and its command line `tools/tlacheck`, the one the checker seam calls (generation.md, *Running
+TLC* and *The Go checker*, which list the subset, the semantics and the caps). Written from TLA+'s and TLC's
+documented semantics and probes of TLC itself; the third-party checkers were read and run as references only.
+
+**Corrections to §2's inventory.** G needs more than §2 listed: record `EXCEPT` (several `!.f` clauses), `Int`
+as a set tested for membership only (`[k : Int]`), `\E` with several bounds, `ENABLED (Next /\ status' /=
+status)`, `CONSTRAINT` (the effects fixture's `InBounds`), and fairness on an action other than `Next`
+(`WF_vars(Move)` beside a `Havoc_` disjunct). The semantics this needed, each settled by a G check:
+
+- A state a `CONSTRAINT` fails is generated and checked against the invariants, then dropped (neither counted nor
+  explored): `effects/Fx_Leaky1_lifecycle.cfg InBounds` is violated at depth 2.
+- `ENABLED`, and the enabledness weak fairness asks about, count every successor, those the constraint drops
+  included, and a successor equal to the state does not count: `Fx_Leaky2 AlwaysTerminates` holds over 4 states
+  (its last state can still step, out of the model, so stuttering there is unfair), `TLC_Trap_lifecycle` is
+  violated.
+- `WF_vars(A)` with `A` not `Next`: a cycle of `Havoc` steps is unfair while `Move` is enabled (`Fx_Thing_b
+  AlwaysTerminates` holds, `Fx_Thing_a` is violated).
+
+**Design.** A Pratt parser with TLA+'s precedence table and the bullet rule (a list's items end at the first token
+at or left of the bullet's column; at the top level a token in column 1 ends a definition). Names resolve to
+frames, so the evaluator never looks a name up by its text; a definition is used only after it is defined, unless
+`RECURSIVE` (as SANY). Values in one canonical form (a function on `1..n` is a tuple, on strings a record), so
+equality and a 64-bit fingerprint need no conversion; lazy sets test membership without enumerating and are
+enumerated only within `MaxSetSize`, computed before anything is built. Constant-level definitions are evaluated
+once. Actions are enumerated in continuation-passing style over a next state assigned in place and undone on the
+way back. Breadth-first search on one worker keeps every state with its parent, for shortest traces; liveness
+runs Tarjan's algorithm over the `~P` states and checks each component's fairness (§2). Successor order is not
+TLC's, which the decision on exit criterion 1 allows.
+
+**Agreement on G** (`TLA_CHECKER=both TLA_SCOPE=G task tla:check`, and `TestTLA_GoCheckerAgreesWithTLC` in `go
+test` against the expect file):
+
+| Project | Runs | Verdicts | Whole-space counts (holds, finishes, violated properties) | Violated invariants' depths | Violated invariants' partial counts (not compared) |
+|---|---|---|---|---|---|
+| checkout | 29 | 29 agree | 11 of 11 | 18 of 18 | 18 equal |
+| hostile | 93 | 93 agree | 32 of 32 | 61 of 61 | 56 equal, 5 differ |
+| effects | 90 | 90 agree | 43 of 43 | 47 of 47 | 47 equal |
+| spec | 88 | 88 agree | 30 of 30 | 58 of 58 | 54 equal, 4 differ |
+| differential | 4 | 4 agree | 2 of 2 | 2 of 2 | 2 differ |
+| **G** | **304** | **304** | **118 of 118** | **186 of 186** | **175 equal, 11 differ** |
+
+(The 3 violated `PROPERTY` runs of G, the `AlwaysTerminates` of `Fx_Thing_a`, `TLC_IF_Next` and
+`TLC_Trap_lifecycle`, count as whole-space runs. An initial state's violation, `states=-`, counts as equal.)
+No construct of G is refused.
+
+**Time on G**, on the 32-core machine of phase 0, wall clock including generation and the self-test: TLC 190 s,
+the Go checker alone (`TLA_CHECKER=go TLA_SCOPE=G`) 7 s (the largest run, 82,944 states, about 1 s), both
+together 195 s. The `go test` differential takes 1.5 s, 10 s under `-race`.
+
+**Caps** (each a problem code, `tla.too_large` unless said; tests bomb each): a module's size, tokens, string
+literals, nesting (expressions, comments, `LET`; a deep nesting fails at the cap, never by the stack), modules,
+definitions; a `.cfg`'s size and nesting; distinct states, the states' memory as counted, a set's or function's
+size, nested calls (`RECURSIVE`), and time (`tla.timeout`, through an injected clock). Fuzz targets: `FuzzLoad`,
+`FuzzConfig`, `FuzzCheck` (which found a definition referring to itself without `RECURSIVE` overflowing the
+stack: now refused, as SANY does).
+
+**H (docs/specs), for phase 2.** Not phase 1's, but the Go checker already loads every hand-written spec, and
+`TLA_CHECKER=go TLA_SCOPE=H` (22 min on the 32-core machine, one worker) gave: 40 of the 64 runs agree with TLC
+exactly (every verdict, whole-space count and depth, all 24 violated invariants among them but one), none
+disagrees, and 24 stop with `tla.too_large` at the counted 8 GiB memory cap: the holding runs of
+`OpfsProjects.cfg` (2,768,774 states), `OpfsProjects.three.cfg` (1,552,347) and `SessionSwitch.cfg`
+(3,619,050), and `OpfsProjects.cfg RenameNoticed` (violated at depth 27, deep in the same space). A profile of
+`SessionSwitch.cfg TypeOK` (3.27M states in 41 s before the cap; TLC does all 3.6M in 9 s on every core) spends
+over half its time in the garbage collector: every state is kept as a tree of Go values for its trace. Phase 2
+needs (1) states stored compactly (a fingerprint set, parent links and a flat encoding of each state, decoded
+only for a trace) so memory is bytes per state, not a value tree; (2) parallel BFS that still finds a shortest
+trace (level-synchronous, merging each level's successors in a fixed order); (3) the rest of TLC's speed:
+interned strings, cached record shapes, fewer allocations per successor. The constructs H uses are all in the
+subset already (`EXCEPT`, `CASE`, model values, `Seq(S)` membership).
 
 ## Baseline
 

@@ -21,7 +21,14 @@ proof.
 
 ```
 task tla:check          # every module: generated (checkout, hostile, differential, spec/) and these
+TLA_SCOPE=H task tla:check   # these alone (CI's step for them)
 ```
+
+They are TLC's alone for now: the Go checker (`internal/tlacheck`, issue
+#50) covers the generated modules, and covering these is its phase 2. It
+already parses and resolves every one (`TestLoad_HandWrittenSpecs`), so a
+construct a new spec takes from outside its subset (generation.md, *The Go
+checker*) shows in `go test`.
 
 `scripts/tla-check.sh` copies `docs/specs/*.tla` and `*.cfg` into a
 temporary directory and runs TLC once per `INVARIANT` of each `.cfg`, alone

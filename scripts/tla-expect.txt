@@ -29,6 +29,10 @@
 #   - depth=D is the length, in states, of a violated invariant's trace: a
 #     BFS's shortest counterexample, so it depends on no order (1 for an
 #     initial state). A property's trace (a lasso) has no depth here.
+# TLC is held to every number here. The Go checker (TLA_CHECKER=go|both)
+# is held to every verdict, whole state space's count and depth, but not
+# to a violated invariant's states= (TLC's successor order; issue #50's
+# decision on exit criterion 1).
 # To update the numbers after a change on purpose: TLA_ACTUAL=FILE task
 # tla:check writes what the runs found, in this format, to FILE.
 
