@@ -4,9 +4,9 @@
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
 │ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ i gen.rule_extension  contexts/orde…ts/order.yaml:84 (R-001)               │
+╰────────────────────────────────────────╯│ i gen.rule_extension  contexts/orde…ts/order.yaml:88 (R-001)               │
 ╭─ [2] Outputs · dry run ────────── 1/14 ╮│   rule R-001 is a CEL expression: the schemas carry it as x-domainforge-r… │
-│▸~ gen/openapi.yaml                  +8 ││ i gen.rule_extension  contexts/orde…s/order.yaml:105 (R-002)               │
+│▸~ gen/openapi.yaml                  +8 ││ i gen.rule_extension  contexts/orde…s/order.yaml:109 (R-002)               │
 │ = gen/schemas/Customer.json            ││   rule R-002 is a CEL expression: the schemas carry it as x-domainforge-r… │
 │ = gen/schemas/Money.json               ││ i gen.rule_extension  contexts/orde…raft:OrderPlaced:Placed)               │
 │ ~ gen/schemas/Order.json            +3 ││   the guard of Draft:OrderPlaced:Placed is a CEL expression: it is carrie… │
@@ -31,6 +31,6 @@
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ $ domainforge gen all --dry-run                                                                                      │
-│ $ domainforge gen trace gen/openapi.yaml:897                                                                         │
+│ $ domainforge gen trace gen/openapi.yaml:939                                                                         │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
   NORMAL   x dry run  w write files  c off: git is not available here  t trace  enter go to element              ? help 

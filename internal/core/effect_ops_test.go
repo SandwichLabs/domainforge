@@ -26,7 +26,7 @@ func paidOf(t *testing.T, d Deps) *model.Transition {
 
 func TestEffects_Ops(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	const tr = "Ordering.Order#lifecycle/Placed:Paid"
 	edit := func(in MachineTransitionEditIn) (Result[EditOut], error) {
 		in.Transition = tr
@@ -107,7 +107,7 @@ func hasProblemCode(ps []contract.Problem, code string) bool {
 
 func TestWith_Ops(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := FlowInstanceAdd().Run(ctx, d, FlowInstanceAddIn{Flow: "Ordering.PlaceOrder", Name: "second", Aggregate: "Order", Start: "Placed",
 		With: []string{`total={"amount": 5, "currency": "EUR"}`, "lines=[]"}})
 	require.NoError(t, err)
@@ -169,7 +169,7 @@ func keys(m map[string]any) []string {
 // out a field the rule reads) is one summary, never a failure per step.
 func TestSimulate_RuleChangesOnly(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Draft", To: "Draft", Event: "OrderShipped"})
 	require.NoError(t, err)
 	events := make([]string, model.MaxSimEvents)
@@ -224,7 +224,7 @@ func TestSimulate_RuleChangesOnly(t *testing.T) {
 // 64 KiB, with a note.
 func TestSimulate_ChangesAreBounded(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Draft", To: "Draft", Event: "OrderShipped",
 		Effect: []string{"lines=lines.size() > 1 ? [lines[1], lines[0]] : lines"}})
 	require.NoError(t, err)
@@ -257,7 +257,7 @@ func TestSimulate_ChangesAreBounded(t *testing.T) {
 // the with: values that are not fields of the new one, and says so.
 func TestEffects_RefusalsAndForeignWith(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := MachineTransitionEdit().Run(ctx, d, MachineTransitionEditIn{Transition: "Ordering.Order#lifecycle/Placed:Paid", Effect: []string{"status='x'"}})
 	require.Error(t, err)
 	assert.Equal(t, "effects/status", contract.ProblemsOf(err)[0].Field)

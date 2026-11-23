@@ -57,7 +57,8 @@ func tlaProjects(t *testing.T) map[string]map[string][]byte {
 	}
 	sp, err := model.Load(os.DirFS(filepath.Join("..", "..", "spec")))
 	require.NoError(t, err)
-	sp.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true)}}
+	// As tla-check.sh: two tabs (runs 2), set in the copy.
+	sp.Gen = []*model.GenTarget{{Name: TargetTLA, Enabled: new(true), Settings: map[string]string{"runs": "2"}}}
 	out["spec"] = fromGen(generate(t, sp, nil))
 	return out
 }
@@ -86,7 +87,7 @@ func TestTLA_GeneratedModulesStayInTheGoCheckersSubset(t *testing.T) {
 			require.NoError(t, err, "%s/%s", proj, name)
 		}
 	}
-	assert.Equal(t, 43, n, "checkout 4, differential 3, hostile 12, effects 12, spec 12")
+	assert.Equal(t, 53, n, "checkout 4, differential 3, hostile 18, effects 16, spec 12")
 }
 
 // expectLine is a line of scripts/tla-expect.txt: "PROJECT/FILE.cfg

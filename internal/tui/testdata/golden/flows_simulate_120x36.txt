@@ -1,7 +1,7 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 ╭─ [1] Machines ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
-│▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 7 transitions        │
+│▸ ◆ Ordering.Order           status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 states · 8 transitions        │
 │  ◆ Payments.Payment         status · 3 ││  Diagram   Table   Simulate   Analysis   Source                            │
 ╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
 ╭─ [2] States · Order ────────────── 2/7 ╮│ from Placed · now Cancelled ◉ terminal                                     │
@@ -15,9 +15,8 @@
 │                                        ││      Cancelled is terminal                                                 │
 │                                        ││                                                                            │
 │                                        ││ enter next event · backspace takes one back · E object payload · x restar… │
-│                                        ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
-╭─ [3] Transitions · Order ───────── 2/7 ╮│                                                                            │
+╭─ [3] Transitions · Order ───────── 2/8 ╮│                                                                            │
 │    Draft → Placed ↯ OrderP… λ 1 action ││                                                                            │
 │▸   Placed → Paid ↯ PaymentReceived   λ ││                                                                            │
 │    Paid → Shipped ↯ OrderShipped       ││                                                                            │
@@ -25,9 +24,10 @@
 │    Draft → Cancelled ↯ OrderCancelled  ││                                                                            │
 │    Placed → Cancelled ↯ OrderCancell…  ││                                                                            │
 │    Paid → Refunded ↯ OrderR…  1 action ││                                                                            │
+│    Placed → Cancelled ↯ Payments.Pay…  ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [4] Flows · Ordering ──────────── 1/1 ╮│                  ╭────────────────────────────────────────────────────────╮│
-│▸ PlaceOrder                    3 steps ││                  │ The object's payload is set: x or enter picks an event ││
+│▸ PlaceOrder                    2 steps ││                  │ The object's payload is set: x or enter picks an event ││
 ╰────────────────────────────────────────╯╰──────────────────╰────────────────────────────────────────────────────────╯╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │ $ domainforge machine simulate 'Ordering.Order#lifecycle' --from Placed --event 'PaymentReceived={"amount":          │

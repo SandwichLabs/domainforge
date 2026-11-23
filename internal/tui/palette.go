@@ -562,7 +562,13 @@ func (m *Model) flowsCommands() []palCmd {
 			return out
 		}
 		sref := ref + "/" + r.step.Command
-		add("Edit step "+sref, "e", cli("flow.step.edit", core.FlowStepEditIn{Step: sref, Policy: strPtr("<text>")}))
+		if r.fail >= 0 {
+			// e on a failure row edits that failure, as the palette says.
+			when := r.step.Failures[r.fail].When
+			add("Edit failure \""+oneLine(when)+"\" of "+sref, "e", cli("flow.failure.edit", core.FlowFailureEditIn{Step: sref, Failure: when, Compensation: strPtr("<text>")}))
+		} else {
+			add("Edit step "+sref, "e", cli("flow.step.edit", core.FlowStepEditIn{Step: sref, Policy: strPtr("<text>")}))
+		}
 		add("Add a failure to "+sref, "F", cli("flow.failure.add", core.FlowFailureAddIn{Step: sref, When: "<what goes wrong>"}))
 		if r.fail >= 0 {
 			when := r.step.Failures[r.fail].When

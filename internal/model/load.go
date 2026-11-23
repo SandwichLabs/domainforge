@@ -538,38 +538,44 @@ func decodeFlow(d decoder, root *yaml.Node) *Flow {
 	}
 	f.ID = idOf(f.URI)
 	for _, n := range d.seq(top["instances"], "instances") {
-		v := d.mapping(n, "an instance", "name", "aggregate", "start", "with")
+		v := d.mapping(n, "an instance", "name", "aggregate", "start", "with", "shared")
 		f.Instances = append(f.Instances, &Instance{
 			Name:      d.str(v["name"], "instance name"),
 			Aggregate: d.str(v["aggregate"], "aggregate"),
 			Start:     d.str(v["start"], "start"),
 			With:      d.payloadMap(v["with"], "with"),
+			Shared:    d.boolean(v["shared"], "shared"),
 		})
 	}
 	for _, n := range d.seq(top["interruptions"], "interruptions") {
-		v := d.mapping(n, "an interruption", "when", "event", "compensation")
+		v := d.mapping(n, "an interruption", "when", "event", "instance", "instances", "compensation")
 		f.Interruptions = append(f.Interruptions, &Interruption{
 			When:         d.str(v["when"], "when"),
 			Event:        d.str(v["event"], "event"),
+			Instance:     d.str(v["instance"], "instance"),
+			Instances:    d.strs(v["instances"], "instances"),
 			Compensation: d.str(v["compensation"], "compensation"),
 		})
 	}
 	for _, n := range d.seq(top["steps"], "steps") {
-		v := d.mapping(n, "a step", "command", "actor", "aggregate", "instance", "event", "policy", "failures")
+		v := d.mapping(n, "a step", "command", "actor", "aggregate", "instance", "instances", "event", "policy", "failures")
 		s := &Step{
 			Command:   d.str(v["command"], "command"),
 			Actor:     d.str(v["actor"], "actor"),
 			Aggregate: d.str(v["aggregate"], "aggregate"),
 			Instance:  d.str(v["instance"], "instance"),
+			Instances: d.strs(v["instances"], "instances"),
 			Event:     d.str(v["event"], "event"),
 			Policy:    d.str(v["policy"], "policy"),
 			Pos:       Pos{File: d.file, Line: n.Line},
 		}
 		for _, fn := range d.seq(v["failures"], "failures") {
-			fv := d.mapping(fn, "a failure", "when", "event", "compensation")
+			fv := d.mapping(fn, "a failure", "when", "event", "instance", "instances", "compensation")
 			s.Failures = append(s.Failures, &Failure{
 				When:         d.str(fv["when"], "when"),
 				Event:        d.str(fv["event"], "event"),
+				Instance:     d.str(fv["instance"], "instance"),
+				Instances:    d.strs(fv["instances"], "instances"),
 				Compensation: d.str(fv["compensation"], "compensation"),
 			})
 		}

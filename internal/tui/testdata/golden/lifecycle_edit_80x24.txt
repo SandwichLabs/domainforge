@@ -4,16 +4,16 @@
 │▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
 ╰──────────────────────────╯│  Info  Fields  Rels  Life  Rules  Trace  Src     │
 ╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
-│  ◆ Customer        ⇄  AR ││   ◉ Refunded  terminal                           │
-│  ○ Money           ⇄  VO ││   + add a state (n)                              │
-│  ↯ OrderCancelled     EV ││ Transitions                                      │
-│  ↯ OrderDelivered     EV ││   Draft → Placed  on OrderPlaced  (place)  λ si… │
-│  ● OrderLine       ⇄   E ││   Placed → Paid  on PaymentReceived  (pay)  λ e… │
-│  ↯ OrderPlaced        EV ││   Paid → Shipped  on OrderShipped  (ship)        │
-│  ↯ OrderRefunded      EV ││   Shipped → Delivered  on OrderDelivered  (deli… │
-│  ↯ OrderShipped       EV ││   Draft → Cancelled  on OrderCancelled  (cancel) │
-│▸ ◆ Order           ⇄  AR ││   Placed → Cancelled  on OrderCancelled  (cance… │
-│  ↯ PaymentReceived    EV ││   Paid → Refunded  on OrderRefunded  (refund)    │
+│  ◆ Customer        ⇄  AR ││   + add a state (n)                              │
+│  ○ Money           ⇄  VO ││ Transitions                                      │
+│  ↯ OrderCancelled     EV ││   Draft → Placed  on OrderPlaced  (place)  λ si… │
+│  ↯ OrderDelivered     EV ││   Placed → Paid  on PaymentReceived  (pay)  λ e… │
+│  ● OrderLine       ⇄   E ││   Paid → Shipped  on OrderShipped  (ship)        │
+│  ↯ OrderPlaced        EV ││   Shipped → Delivered  on OrderDelivered  (deli… │
+│  ↯ OrderRefunded      EV ││   Draft → Cancelled  on OrderCancelled  (cancel) │
+│  ↯ OrderShipped       EV ││   Placed → Cancelled  on OrderCancelled  (cance… │
+│▸ ◆ Order           ⇄  AR ││   Paid → Refunded  on OrderRefunded  (refund)    │
+│  ↯ PaymentReceived    EV ││   Placed → Cancelled  on Payments.PaymentDeclin… │
 ╰──────────────────────────╯│   From Draft  → To choose…                       │
 ╭─ [3] Language ────── 1/3 ╮│   on ‹ OrderRefunded ›  /OrderRe                 │
 │▸ Order           used 1× ││   if                                             │

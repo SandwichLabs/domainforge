@@ -268,7 +268,7 @@ func TestLifecycle_EventPicker(t *testing.T) {
 
 	// The same keys from another transition row give the same form.
 	h.press("esc", "k")
-	require.True(t, strings.HasPrefix(h.m.lcCur.key, "t:lifecycle/Paid:"), h.m.lcCur.key)
+	require.True(t, strings.HasPrefix(h.m.lcCur.key, "t:lifecycle/"), h.m.lcCur.key) // the last transition row
 	h.press("n")
 	require.NotNil(t, h.m.form)
 	assert.Equal(t, vals, h.m.form.values(), "the defaults do not follow the cursor row")

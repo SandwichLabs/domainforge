@@ -129,6 +129,17 @@ var diffRows = append(rules(
 	"has(event.at.geo)", "event.k == 1 || event.j == 1",
 )...)
 
+// presenceRows are guards that read Thing's optional field opt with a
+// presence flag (docs/generation.md, presence of an optional field an
+// effect sets): where the flag holds (opt known written, so there) the
+// translation is exact for every value of its unknowns (\A u: they are
+// unused); where it does not, some value of them gives what CEL gives.
+var presenceRows = []string{
+	"opt > 0", "has(self.opt)", "n > 0 || opt > 0", "opt > 0 ? n > 0 : m > 0", "!(opt > 0) || b",
+	"has(self.opt) && opt == 1", "xs.all(v, v > opt)", "opt > 0 && xs.exists(v, v == opt)", "self.opt + n == 1",
+	"!has(self.opt) || opt >= 0",
+}
+
 // effectRows are effects of Thing's transition: the field each sets and
 // its expression. Each that translates exactly is checked against CEL's
 // value on every sample (E(o, ev, st) = the value); one that does not
@@ -268,6 +279,7 @@ func diffModule(t *testing.T) (rendered, rendered) {
 			}
 		}
 	}
+	diffPresence(t, m, sc, src, c, o, ev, tr, inputs)
 	for i, row := range effectRows {
 		f := model.FieldNamed(o, row.field)
 		vars := model.GuardVars(g.r, c, o, tr)
@@ -305,6 +317,60 @@ func diffModule(t *testing.T) (rendered, rendered) {
 	m.line(src, "Spec == Init /\\ [][Next]_vars")
 	mod := m.render("Differential", src)
 	return mod, g.tlaCfg(b, src, nil, m.notes(), false, false)
+}
+
+// diffPresence writes the presence rows (presenceRows): each input again
+// with opt's flag, written when opt is there.
+func diffPresence(t *testing.T, m *tlaModule, sc *model.Scope, src *Source, c *model.Context, o, ev *model.Object, tr *model.Transition, inputs []map[string]any) {
+	t.Helper()
+	g := m.g
+	m.line(src, "")
+	for k, in := range inputs {
+		rec := diffRecord(m, o, in)
+		_, has := in["opt"]
+		flag := map[bool]string{true: "TRUE", false: "FALSE"}[has]
+		if rec == `[x_none |-> "?"]` {
+			rec = "[has_opt |-> " + flag + "]"
+		} else {
+			rec = strings.TrimSuffix(rec, "]") + ", has_opt |-> " + flag + "]"
+		}
+		m.line(src, fmt.Sprintf("InP_%d == %s", k+1, rec))
+	}
+	for i, row := range presenceRows {
+		vars := model.GuardVars(g.r, c, o, tr)
+		env := tlaEnv{self: o, selfVar: "o", status: map[string]string{"status": "st"}, event: ev, eventText: "ev",
+			present: func(name string) string {
+				if name == "opt" {
+					return "o.has_opt"
+				}
+				return ""
+			}}
+		res := m.translate(vars, row, env)
+		require.NotEmpty(t, res.presenceOnly(), "%s: every unknown stands for opt's read", row)
+		ck, iss := sc.Compile(vars, row)
+		require.Empty(t, iss, row)
+		op := "P" + strconv.Itoa(i+1)
+		m.line(src, "")
+		m.line(src, "\\* with opt's presence flag: "+tlaComment(row))
+		m.line(src, op+"("+strings.Join(append([]string{"o", "ev", "st"}, res.unknowns...), ", ")+") == "+res.text)
+		for k, in := range inputs {
+			vals := model.ObjectVars(withoutEvent(in))
+			vals[model.VarEvent] = in["$event"]
+			got, err := ck.Eval(context.Background(), vals)
+			want := "TRUE"
+			if err != nil || !got {
+				want = "FALSE"
+			}
+			status, _ := in["status"].(string)
+			st, _ := tlaString(status)
+			call := op + "(" + strings.Join(append([]string{fmt.Sprintf("InP_%d, Ev_%d, %s", k+1, k+1, st)}, res.unknowns...), ", ") + ")"
+			q := "\\E "
+			if _, has := in["opt"]; has {
+				q = "\\A " // known written: exact, whatever the unknowns
+			}
+			m.line(src, "ASSUME "+"("+q+strings.Join(unknownBinds(res.unknowns), ", ")+" : ("+call+" = "+want+"))")
+		}
+	}
 }
 
 func withoutEvent(in map[string]any) map[string]any {

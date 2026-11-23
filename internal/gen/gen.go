@@ -140,7 +140,9 @@ type generator struct {
 	// tlaInfo and recursive are the tla target's, built on first use.
 	tlaInfo   *tlaInfo
 	recursive map[*model.Object]bool
-	tlaCap    int // a module's byte cap (tests); 0 is tlaMaxModule
+	// reads are the fields each object's guards read (guardsRead).
+	reads  map[*model.Object]map[string]bool
+	tlaCap int // a module's byte cap (tests); 0 is tlaMaxModule
 	// tlaRefused are the tla modules not written, by name.
 	tlaRefused []TLARefusal
 }

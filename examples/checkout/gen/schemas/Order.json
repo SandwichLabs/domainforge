@@ -147,6 +147,11 @@
           "from": "paid",
           "to": "refunded",
           "event": "OrderRefunded"
+        },
+        {
+          "from": "placed",
+          "to": "cancelled",
+          "event": "Payments.PaymentDeclined"
         }
       ]
     }

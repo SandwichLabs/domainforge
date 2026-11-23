@@ -107,7 +107,7 @@ func TestGenCheck_CheckoutAgreesWithTLC(t *testing.T) {
 	assert.Equal(t, want, got)
 	assert.True(t, out.Passed)
 	assert.True(t, out.Stale, "gen/tla is not written in the copy")
-	assert.Equal(t, GenCheckTotals{Checks: 29, Holds: 11, Reached: 18}, out.Totals)
+	assert.Equal(t, GenCheckTotals{Checks: 28, Holds: 11, Reached: 17}, out.Totals)
 	for _, m := range out.Modules {
 		wantTrust := "trustworthy"
 		if m.Module == "Ordering_Order_rules" {
@@ -497,7 +497,7 @@ func TestGenCheck_Templates(t *testing.T) {
 		checks   int
 		code     string
 	}{
-		{"commerce", true, 29, ""},
+		{"commerce", true, 28, ""},
 		{"booking", true, 10, ""},
 		{"event-sourced", false, 14, CodeTLAViolated},
 		{"crud", true, 0, CodeTLANothing},

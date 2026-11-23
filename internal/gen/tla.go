@@ -46,6 +46,7 @@ const (
 	tlaUnknownAt = "u"
 	tlaMaxModule = 4 << 20 // bytes of one module: past it the module is not written
 	tlaMaxNums   = 16      // numeric literals a module adds (with ±1) to Ints
+	tlaMaxRuns   = 3       // runs of a flow one module interleaves
 )
 
 func tlaTarget() *Target {
@@ -62,6 +63,7 @@ func tlaTarget() *Target {
 			{Key: "flows", Doc: "a module per flow", Values: []string{"false", "true"}, def: fixed("true")},
 			{Key: "witnesses", Doc: "a .witness.cfg per module: one invariant per state (and flow end, and rule) that a check should violate, showing it reachable (satisfiable)", Values: []string{"false", "true"}, def: fixed("true")},
 			{Key: "liveness", Doc: "AlwaysTerminates: under weak fairness every run of a machine with terminal states reaches one (any cycle violates it)", Values: []string{"false", "true"}, def: fixed("true")},
+			{Key: "runs", Doc: "how many runs of each flow its module interleaves (1 to 3); instances marked shared are one aggregate across them", def: fixed("1"), check: checkInt(1, tlaMaxRuns)},
 		},
 		relate:   tlaRelate,
 		generate: genTLA,
@@ -106,6 +108,7 @@ func tlaRelate(get func(string) string) (string, string) {
 type tlaBounds struct {
 	intMin, intMax, strs, listMax, scale int // scale -1: off
 	flows, witnesses, liveness           bool
+	runs                                 int // runs of a flow one module interleaves
 }
 
 func boundsOf(cfg *Config) tlaBounds {
@@ -116,7 +119,7 @@ func boundsOf(cfg *Config) tlaBounds {
 		return def
 	}
 	b := tlaBounds{intMin: atoi("int_min", -2), intMax: atoi("int_max", 3), strs: atoi("string_values", 2),
-		listMax: atoi("list_max", 2), scale: atoi("decimal_scale", -1),
+		listMax: atoi("list_max", 2), scale: atoi("decimal_scale", -1), runs: atoi("runs", 1),
 		flows: cfg.Get("flows") != "false", witnesses: cfg.Get("witnesses") != "false", liveness: cfg.Get("liveness") != "false"}
 	if cfg.Get("decimal_scale") == tlaScaleOff {
 		b.scale = -1
@@ -162,18 +165,21 @@ type tlaLine struct {
 // tlaModule is one module being written: its names, the record types it
 // models and which of their fields it reads, and its Strings pool.
 type tlaModule struct {
-	g         *generator
-	b         tlaBounds
-	scale     int
-	names     *tlaNames
-	strs      []string
-	used      map[*model.Object][]string // the fields read, in first-read order
-	recs      map[*model.Object]map[string]string
-	recSets   map[*model.Object]*tlaNames
-	doms      map[*model.Object]string
-	domOrd    []*model.Object
-	unknown   func() string
-	unknowns  int // how many unknowns the module has used
+	g        *generator
+	b        tlaBounds
+	scale    int
+	names    *tlaNames
+	strs     []string
+	used     map[*model.Object][]string // the fields read, in first-read order
+	recs     map[*model.Object]map[string]string
+	recSets  map[*model.Object]*tlaNames
+	doms     map[*model.Object]string
+	domOrd   []*model.Object
+	unknown  func() string
+	unknowns int // how many unknowns the module has named
+	// unused are the named unknowns no text of the module holds (an
+	// expression or a delivery past the cap, replaced by fewer).
+	unused    int
 	body      []tlaLine
 	vals      *tlaValues   // enum values: those TLA+ strings cannot hold made writable, and distinct
 	nums      []int64      // numeric literals of its expressions (in their units), at most tlaMaxNums
@@ -196,7 +202,17 @@ type tlaModule struct {
 	// holds are body lines that comment a check that should hold: marked
 	// optimistic when exploration stops at the bounds.
 	holds map[int]bool
+	// header are lines the module's header adds after the bounds (a
+	// flow's runs).
+	header []string
+	// presence are the optional fields of each object whose record has
+	// a presence flag (tla_effects.go, presField).
+	presence map[*model.Object]map[string]bool
 }
+
+// held is how many unknowns the module's text holds: what its trust
+// counts.
+func (m *tlaModule) held() int { return m.unknowns - m.unused }
 
 // tlaPreludeParams are the bound names the prelude uses: model names do
 // not take them.
@@ -206,7 +222,8 @@ func (g *generator) newTLAModule(b tlaBounds) *tlaModule {
 	m := &tlaModule{g: g, b: b, scale: b.scale, names: newTLANames(false, append(slices.Clone(tlaFixed), tlaPreludeParams...)...),
 		used: map[*model.Object][]string{}, recs: map[*model.Object]map[string]string{}, recSets: map[*model.Object]*tlaNames{},
 		doms: map[*model.Object]string{}, vals: newTLAValues(),
-		fieldSets: map[*model.Object]map[string]string{}, typed: map[*model.Object]map[string]bool{}, typeDoms: map[*model.Object]string{}}
+		fieldSets: map[*model.Object]map[string]string{}, typed: map[*model.Object]map[string]bool{}, typeDoms: map[*model.Object]string{},
+		presence: map[*model.Object]map[string]bool{}}
 	m.unknown = func() string {
 		m.unknowns++
 		return m.names.take(tlaUnknownAt + "_" + strconv.Itoa(m.unknowns))
@@ -713,6 +730,8 @@ func (m *tlaModule) domains() []tlaLine {
 				sets = append(sets, tlaLine{nil, n + " == " + d})
 			}
 		}
+		flags := m.presenceParts(o)
+		parts, typed = append(parts, flags...), append(typed, flags...)
 		c := m.g.r.ContextOf(o)
 		src := m.g.src.project
 		if c != nil {
@@ -815,7 +834,7 @@ func (m *tlaModule) render(name string, src *Source) rendered {
 	for i, l := range m.body {
 		text := l.text
 		switch {
-		case m.witnesses[i] && m.unknowns > 0:
+		case m.witnesses[i] && m.held() > 0:
 			text += " (optimistic: this module has unknowns)"
 		case m.witnesses[i] && m.inexact > 0:
 			text += " (optimistic: effects here take any value)"
@@ -864,14 +883,14 @@ func tlaChecks(lines []tlaLine, cfg string, witness bool) []TLACheck {
 
 // trust is what the module's results can be trusted for, as data.
 func (m *tlaModule) trust() TLAModule {
-	return TLAModule{Unknowns: m.unknowns, Inexact: m.inexact, Bounded: m.bounded}
+	return TLAModule{Unknowns: m.held(), Inexact: m.inexact, Bounded: m.bounded}
 }
 
 // notes are what the module's header (and its .cfgs') say of it beyond
 // the bounds: its unknowns, and the literals it left out of Ints.
 func (m *tlaModule) notes() []string {
-	var out []string
-	if m.unknowns > 0 {
+	out := slices.Clone(m.header)
+	if m.held() > 0 {
 		out = append(out, "This module has unknowns: what holds here may not hold for the model, and its witnesses are optimistic.")
 	} else if m.inexact > 0 {
 		out = append(out, "Effects here that are not exactly TLA+ take any value of their field's domain: what holds here may not hold for the model, and its witnesses are optimistic.")
@@ -1023,6 +1042,19 @@ type tlaMod struct {
 	trust       TLAModule
 }
 
+// skipFinding is the code and severity of a refused module's finding:
+// gen.tla_state_collision by default (an error); gen.tla_too_large is a
+// warning, as a module over the size cap is.
+func (tm tlaMod) skipFinding() (string, contract.Severity) {
+	switch tm.skipCode {
+	case "":
+		return CodeTLAStateCollision, contract.SeverityError
+	case CodeTLATooLarge:
+		return CodeTLATooLarge, contract.SeverityWarning
+	}
+	return tm.skipCode, contract.SeverityError
+}
+
 // genTLA writes a module per machine, per flow (with flows: true) and per
 // object with expression rules, each with its .cfg (and .witness.cfg).
 func genTLA(g *generator, cfg *Config) []*File {
@@ -1034,11 +1066,8 @@ func genTLA(g *generator, cfg *Config) []*File {
 	emit := func(name string, src *Source, tm tlaMod) {
 		base := cfg.Output + "/" + name
 		if tm.skip != "" {
-			code := tm.skipCode
-			if code == "" {
-				code = CodeTLAStateCollision
-			}
-			g.find(code, contract.SeverityError, src, tm.skip)
+			code, sev := tm.skipFinding()
+			g.find(code, sev, src, tm.skip)
 			g.tlaRefused = append(g.tlaRefused, TLARefusal{Module: name, Source: src, Code: code, Message: tm.skip})
 			return
 		}
@@ -1097,6 +1126,9 @@ func (g *generator) report(src *Source, what string, res tlaResult, scale int) {
 		case whyOptional:
 			g.find(CodeTLAOptional, contract.SeverityWarning, src, fmt.Sprintf(
 				"%s reads a field that is not required (or asks has() of one): a value may leave it out, and reading it then is an error, so the tla target checks that part as an unknown boolean", what))
+		case whyPresence:
+			g.find(CodeTLAOptional, contract.SeverityWarning, src, fmt.Sprintf(
+				"%s reads a field that is not required, which an effect sets: the tla target reads it exactly once an effect (or the instance's with:) has set it, and before that checks that part as an unknown boolean", what))
 		case whyRounding:
 			g.find(CodeTLARounding, contract.SeverityWarning, src, fmt.Sprintf(
 				"%s computes with decimals where CEL's binary doubles may round, or meets a literal or a decimal enum value finer than 10^-%d: the tla target checks that part as an unknown boolean", what, scale))
@@ -1234,7 +1266,7 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 	}
 	status := m.names.take("status")
 	self := m.names.take("self")
-	env := tlaEnv{self: o, selfVar: self, status: statusVars(o, map[*model.Machine]string{mc: status})}
+	env := tlaEnv{self: o, selfVar: self, status: statusVars(o, map[*model.Machine]string{mc: status}), present: m.presentFunc(o, self)}
 	stateVal := func(s string) string { return vals.lit(model.StateValue(o, mc, s)) }
 
 	// The actions first: their guards decide which fields are read.
@@ -1295,7 +1327,7 @@ func (g *generator) tlaMachine(b tlaBounds, c *model.Context, o *model.Object, m
 			td = m.typeDom(o)
 		}
 		typeOK += " /\\ (" + self + " \\in " + td + ")"
-		init += " /\\ (" + self + " \\in " + d + ")"
+		init = strings.Join(append([]string{init, "(" + self + " \\in " + d + ")"}, m.presenceInit(o, self, nil)...), " /\\ ")
 	}
 	m.line(msrc, "TypeOK == "+typeOK)
 	m.line(msrc, "Init == "+init)

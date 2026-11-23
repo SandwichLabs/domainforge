@@ -1,3 +1,3 @@
 MACHINE                     FIELD   INITIAL  STATES  TRANSITIONS
-Ordering.Order#lifecycle    status  Draft    7       7
+Ordering.Order#lifecycle    status  Draft    7       8
 Payments.Payment#lifecycle  status  Pending  3       2

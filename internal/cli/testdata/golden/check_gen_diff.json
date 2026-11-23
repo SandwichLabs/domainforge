@@ -209,14 +209,14 @@
       "code": "gen.rule_extension",
       "severity": "info",
       "message": "rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it",
-      "location": "contexts/ordering/objects/order.yaml:82 (R-001)",
+      "location": "contexts/ordering/objects/order.yaml:86 (R-001)",
       "uri": "df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA"
     },
     {
       "code": "gen.rule_extension",
       "severity": "info",
       "message": "rule R-002 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it",
-      "location": "contexts/ordering/objects/order.yaml:103 (R-002)",
+      "location": "contexts/ordering/objects/order.yaml:107 (R-002)",
       "uri": "df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH"
     },
     {

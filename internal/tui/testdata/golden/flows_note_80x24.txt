@@ -7,18 +7,18 @@
 ╭─ [2] States · Orde…─ 1/7 ╮│ ┏━━━━━━━━━┓                     ╭─────────────╮  │
 │▸ ▸ Draft         initial ││ ┃ ▸ Draft ┃─λ OrderPlaced──────▶│ Placed      ├─λ│
 │    Placed                ││ ┃         ┃─OrderCancelled───┐  │             ├─O│
-│    Paid                  ││ ┗━━━━━━━━━┛                  │  ╰─────────────╯  │
-│    Shipped               ││                              │                   │
-│  ◉ Delivered    terminal ││                              │  ╭─────────────╮  │
-╰──────────────────────────╯│                              └─▶│ ◉ Cancelled │◀─│
-╭─ [3] Transitions ·…─ 1/7 ╮│                                 ╰─────────────╯  │
-│▸   Draft → P… λ 1 action ││ columns 1-49 of 148 · ←→ scroll                  │
-│    Placed → Paid ↯ Pa… λ ││                                                  │
-│    Paid → Shipped ↯ Or…  ││                                                  │
+│    Paid                  ││ ┗━━━━━━━━━┛                  │  │             ├─P│
+│    Shipped               ││                              │  ╰─────────────╯  │
+│  ◉ Delivered    terminal ││                              │                   │
+╰──────────────────────────╯│                              │  ╭─────────────╮  │
+╭─ [3] Transitions ·…─ 1/8 ╮│                              └─▶│ ◉ Cancelled │◀─│
+│▸   Draft → P… λ 1 action ││                                 │             │◀─│
+│    Placed → Paid ↯ Pa… λ ││                                 ╰─────────────╯  │
+│    Paid → Shipped ↯ Or…  ││ columns 1-49 of 150 · ←→ scroll                  │
 │    Shipped → Delivered…  ││                                                  │
 │    Draft → Cancelled ↯…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      3 steps ││                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   n new state  d delete machine  enter diagram  o in Domain     ? help 

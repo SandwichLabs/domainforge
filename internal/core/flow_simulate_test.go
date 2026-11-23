@@ -49,10 +49,15 @@ func finalStates(out model.FlowRunOutput) []string {
 	return got
 }
 
-// The happy path and each failure path of PlaceOrder.
+// The happy path and each failure path of PlaceOrder: CapturePayment
+// delivers one payment to the payment and the order together (all or
+// none), and its failure path declines the payment and cancels the order
+// (instances: [order, payment]).
 func TestFlowSimulate_CheckoutEnds(t *testing.T) {
 	ctx := context.Background()
 	_, d := checkoutDeps(t, nil)
+	order10 := `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`
+	pay := func(n int) string { return fmt.Sprintf(`payment={"amount": {"amount": %d, "currency": "EUR"}}`, n) }
 	cases := []struct {
 		name    string
 		in      FlowSimulateIn
@@ -60,16 +65,18 @@ func TestFlowSimulate_CheckoutEnds(t *testing.T) {
 		states  []string
 		failure string // the failure path taken
 	}{
-		{"happy path", FlowSimulateIn{Object: []string{runOrder10, runPayment10}, Payload: []string{"CapturePayment=" + eur(10), "MarkPaid=" + eur(10)}},
-			"done", []string{"Ordering.Order=Paid", "Payments.Payment=Captured"}, ""},
-		{"no lines: the guard fails", FlowSimulateIn{Object: []string{`Order={"lines": []}`}},
-			"failed@1", []string{"Ordering.Order=Draft", "Payments.Payment=Pending"}, "The order has no lines"},
+		{"happy path", FlowSimulateIn{Object: []string{order10, pay(10)}, Payload: []string{"CapturePayment=" + eur(10)}},
+			"done", []string{"order=Paid", "payment=Captured"}, ""},
+		{"no lines: the guard fails", FlowSimulateIn{Object: []string{`order={"lines": []}`}},
+			"failed@1", []string{"order=Draft", "payment=Pending"}, "The order has no lines"},
 		{"no lines given: the guard errs, which blocks too", FlowSimulateIn{},
-			"failed@1", []string{"Ordering.Order=Draft", "Payments.Payment=Pending"}, "The order has no lines"},
-		{"the payment's amount differs: declined", FlowSimulateIn{Object: []string{runOrder10, runPayment10}, Payload: []string{"2=" + eur(9)}},
-			"failed@2", []string{"Ordering.Order=Placed", "Payments.Payment=Declined"}, "The amount received is not the payment's amount"},
-		{"the order total differs: cancelled", FlowSimulateIn{Object: []string{runOrder10, runPayment10}, Payload: []string{"CapturePayment=" + eur(10), "MarkPaid=" + eur(9)}},
-			"failed@3", []string{"Ordering.Order=Cancelled", "Payments.Payment=Captured"}, "The amount does not match the order total"},
+			"failed@1", []string{"order=Draft", "payment=Pending"}, "The order has no lines"},
+		{"the amount is neither's: both compensated", FlowSimulateIn{Object: []string{order10, pay(10)}, Payload: []string{"2=" + eur(9)}},
+			"failed@2", []string{"order=Cancelled", "payment=Declined"}, "The amount received is not the payment's amount or the order's total"},
+		{"the order would take it, the payment not: none moves, both compensated", FlowSimulateIn{Object: []string{order10, pay(9)}, Payload: []string{"CapturePayment=" + eur(10)}},
+			"failed@2", []string{"order=Cancelled", "payment=Declined"}, "The amount received is not the payment's amount or the order's total"},
+		{"the payment would take it, the order not", FlowSimulateIn{Object: []string{`order={"lines": [{"quantity": 1, "price": {"amount": 9, "currency": "EUR"}}], "total": {"amount": 9, "currency": "EUR"}}`, pay(10)}, Payload: []string{"CapturePayment=" + eur(10)}},
+			"failed@2", []string{"order=Cancelled", "payment=Declined"}, "The amount received is not the payment's amount or the order's total"},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -82,13 +89,26 @@ func TestFlowSimulate_CheckoutEnds(t *testing.T) {
 			last := out.Steps[len(out.Steps)-1]
 			if c.failure == "" {
 				assert.Nil(t, last.Failure)
-				assert.Len(t, out.Steps, 3)
+				assert.Len(t, out.Steps, 2)
+				require.Len(t, last.Instances, 2, "CapturePayment reports each of its instances")
+				assert.Equal(t, "payment", last.Instances[0].Instance)
+				assert.Equal(t, "order", last.Instances[1].Instance)
 				return
 			}
 			require.NotNil(t, last.Failure)
 			assert.Equal(t, c.failure, last.Failure.When)
 			assert.Equal(t, model.FlowStepBlocked, last.Outcome)
 			assert.True(t, hasProblemCode(res.Problems, CodeFlowStepBlocked))
+			if last.Step == 2 {
+				require.Len(t, last.Failure.Deliveries, 2, "its event goes to both instances it names")
+				assert.Equal(t, "order", last.Failure.Deliveries[0].Instance)
+				assert.Equal(t, "payment", last.Failure.Deliveries[1].Instance)
+				for _, si := range last.Instances {
+					for _, m := range si.Machines {
+						assert.NotEqual(t, model.SimFired, m.Outcome, "all or none: %s", si.Instance)
+					}
+				}
+			}
 
 			// The same run as a check: the end it had passes, another fails.
 			in := c.in
@@ -106,7 +126,7 @@ func TestFlowSimulate_CheckoutEnds(t *testing.T) {
 // failure path the flow is stuck; another failure path can be chosen.
 func TestFlowSimulate_FailurePaths(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	res, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Object: []string{runOrder10, runPayment10}, Payload: []string{"CapturePayment=" + eur(9)}})
 	require.NoError(t, err)
 	f := res.Data.Steps[1].Failure
@@ -148,7 +168,7 @@ func TestFlowSimulate_FailurePaths(t *testing.T) {
 // instance as compensation, each machine on its own.
 func TestFlowSimulate_InterruptionAtEachStep(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "The customer leaves", Event: "OrderCancelled", Compensation: "Cancel"})
 	require.NoError(t, err)
 	_, err = FlowInterruptionAdd().Run(ctx, d, FlowInterruptionAddIn{Flow: "Ordering.PlaceOrder", When: "The lights go out"})
@@ -212,7 +232,7 @@ func TestFlowSimulate_InterruptionAtEachStep(t *testing.T) {
 // effect wrote. Instances start from with:, under --object.
 func TestFlowSimulate_EffectsAndInstances(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := MachineTransitionEdit().Run(ctx, d, MachineTransitionEditIn{Transition: "Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
 		Effect: []string{"total={'amount': 7.0, 'currency': 'EUR'}"}})
 	require.NoError(t, err)
@@ -256,7 +276,7 @@ func TestFlowSimulate_EffectsAndInstances(t *testing.T) {
 // machine that cannot take it blocks the step.
 func TestFlowSimulate_MachinesMoveTogether(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := ObjectFieldAdd().Run(ctx, d, FieldAddIn{Object: "Ordering.Order", Name: "billing", Type: "string"})
 	require.NoError(t, err)
 	_, err = MachineAdd().Run(ctx, d, MachineAddIn{Machine: "Ordering.Order#billing", Field: "billing"})
@@ -287,7 +307,7 @@ func TestFlowSimulate_MachinesMoveTogether(t *testing.T) {
 // A step that drives nothing just completes.
 func TestFlowSimulate_StepsThatJustComplete(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := FlowStepAdd().Run(ctx, d, FlowStepAddIn{Flow: "Ordering.PlaceOrder", Command: "Notify", Actor: "Mailer"})
 	require.NoError(t, err)
 	_, err = FlowStepAdd().Run(ctx, d, FlowStepAddIn{Flow: "Ordering.PlaceOrder", Command: "Archive", Aggregate: "Order"})
@@ -310,7 +330,7 @@ func TestFlowSimulate_StepsThatJustComplete(t *testing.T) {
 // text output, and its form is checked before the project loads.
 func TestFlowSimulate_Expect(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	_, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Expect: sp("done")})
 	require.Error(t, err)
 	var cf *CheckFailure
@@ -335,7 +355,7 @@ func TestFlowSimulate_Expect(t *testing.T) {
 // error, never by running long.
 func TestFlowSimulate_Caps(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	big := `MarkPaid={"x": "` + strings.Repeat("a", 70<<10) + `"}`
 	deep := "MarkPaid=" + strings.Repeat("[", 40) + strings.Repeat("]", 40)
 	many := make([]string, model.MaxSimEvents+1)
@@ -377,7 +397,7 @@ func TestFlowSimulate_Caps(t *testing.T) {
 // tool's flow-run mode), and refuses a machine's inputs in that mode.
 func TestMachineSimulate_FlowRunMode(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	objs := []string{runOrder10, runPayment10}
 	pays := []string{"CapturePayment=" + eur(10), "MarkPaid=" + eur(9)}
 	fs, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Object: objs, Payload: pays})
@@ -413,7 +433,7 @@ func TestMachineSimulate_FlowRunMode(t *testing.T) {
 // A run is read-only and deterministic: twice gives the same output.
 func TestFlowSimulate_Deterministic(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	in := FlowSimulateIn{Flow: "PlaceOrder", Object: []string{runOrder10, runPayment10}, Payload: []string{"CapturePayment=" + eur(10), "MarkPaid=" + eur(9)}}
 	a, err := FlowSimulate().Run(ctx, d, in)
 	require.NoError(t, err)
@@ -425,8 +445,9 @@ func TestFlowSimulate_Deterministic(t *testing.T) {
 // The round trip with the tla target: each end the checker reaches in
 // PlaceOrder's module (its witnesses Reachable_done and Reachable_failed
 // are violated, scripts/tla-expect.txt), flow simulate reaches with
-// concrete payloads, by the same steps: done after PlaceOrder,
-// CapturePayment and MarkPaid; failed at the first step, as the checker's
+// concrete payloads, by the same steps: done after PlaceOrder and
+// CapturePayment (one payment to the payment and the order); failed at
+// the first step, as the checker's
 // shortest failure is.
 func TestFlowSimulate_AgreesWithTheChecker(t *testing.T) {
 	ctx := context.Background()
@@ -449,8 +470,8 @@ func TestFlowSimulate_AgreesWithTheChecker(t *testing.T) {
 	require.Len(t, traces, 2)
 	t.Logf("traces: %v", traces)
 
-	happy, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Object: []string{runOrder10, runPayment10},
-		Payload: []string{"CapturePayment=" + eur(10), "MarkPaid=" + eur(10)}, Expect: sp("done")})
+	happy, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Object: []string{strings.Replace(runOrder10, "Order=", "order=", 1),
+		strings.Replace(runPayment10, "Payments.Payment=", "payment=", 1)}, Payload: []string{"CapturePayment=" + eur(10)}, Expect: sp("done")})
 	require.NoError(t, err)
 	var fired []string
 	for _, s := range happy.Data.Steps {
@@ -458,7 +479,7 @@ func TestFlowSimulate_AgreesWithTheChecker(t *testing.T) {
 	}
 	assert.Equal(t, fired, stepsOf(traces["Reachable_done"]), "the checker's way to done takes the same steps")
 
-	failed, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Object: []string{`Order={"lines": []}`}, Expect: sp("failed")})
+	failed, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Object: []string{`order={"lines": []}`}, Expect: sp("failed")})
 	require.NoError(t, err)
 	assert.Len(t, traces["Reachable_failed"], failed.Data.At, "the checker's shortest failure is at the same step")
 }
@@ -480,9 +501,12 @@ func stepsOf(actions []string) []string {
 // Dogfood: spec/'s RenameProject (REQ-034, REQ-038) run end to end. Its
 // happy path ends done with the old directory removed and the copy a
 // complete project; a tab that closes before the copy's commit point
-// (AdoptCopy, the marker removal) leaves the copy incomplete (the next
-// list removes it), after it both directories complete; locks not taken
-// refuse the rename; a copy that cannot be written is removed, unmarked.
+// (AdoptCopy: the marker removal, delivered to the copy and the rename
+// together, REQ-039 G3) leaves the copy incomplete (the next list removes
+// it), after it both directories complete and the rename BothComplete;
+// locks not taken refuse the rename; a copy that cannot be written is
+// removed, unmarked, and the rename abandoned (the failure path names
+// both instances).
 func TestFlowSimulate_SpecRenameProject(t *testing.T) {
 	ctx := context.Background()
 	d := storeDeps(t, filepath.Join("..", "..", "spec"))
@@ -497,12 +521,14 @@ func TestFlowSimulate_SpecRenameProject(t *testing.T) {
 			[]string{"rename=Done", "old=Removed", "new=Complete"}},
 		{"the tab closes before the commit point", FlowSimulateIn{Object: []string{rename}, Payload: []string{locks}, Interrupt: "The tab closes", InterruptAt: "AdoptCopy", Expect: sp("interrupted@AdoptCopy")},
 			[]string{"rename=CopyLeft", "old=Complete", "new=Incomplete"}},
-		{"the tab closes after the commit point", FlowSimulateIn{Object: []string{rename}, Payload: []string{locks, `AdoptCopy={"written": true}`}, Interrupt: "The tab closes", InterruptAt: "Commit", Expect: sp("interrupted@Commit")},
-			[]string{"rename=CopyLeft", "old=Complete", "new=Complete"}},
+		{"the tab closes after the commit point", FlowSimulateIn{Object: []string{rename}, Payload: []string{locks, `AdoptCopy={"written": true}`}, Interrupt: "The tab closes", InterruptAt: "MarkOld", Expect: sp("interrupted@MarkOld")},
+			[]string{"rename=BothComplete", "old=Complete", "new=Complete"}},
+		{"the tab closes after the old marker", FlowSimulateIn{Object: []string{rename}, Payload: []string{locks, `AdoptCopy={"written": true}`}, Interrupt: "The tab closes", InterruptAt: "RemoveOld", Expect: sp("interrupted@RemoveOld")},
+			[]string{"rename=OldLeft", "old=Incomplete", "new=Complete"}},
 		{"the locks are not free", FlowSimulateIn{Object: []string{rename}, Payload: []string{`TakeLocks={"oldLockFree": false, "nameFree": true, "sameIdent": true}`}, Expect: sp("failed@TakeLocks")},
 			[]string{"rename=Refused", "old=Complete", "new=Claimed"}},
 		{"the copy cannot be written", FlowSimulateIn{Object: []string{rename}, Payload: []string{locks, `AdoptCopy={"written": false}`}, Expect: sp("failed@AdoptCopy")},
-			[]string{"rename=Copying", "old=Complete", "new=Removed"}}, // the rename cannot be failed: REQ-039, G3's compensation targeting
+			[]string{"rename=Abandoned", "old=Complete", "new=Removed"}},
 	}
 	for _, c := range cases {
 		t.Run(c.name, func(t *testing.T) {
@@ -530,7 +556,7 @@ func writeFlow(t *testing.T, dir, name, body string) {
 // so. A flow over 1000 steps is not run.
 func TestFlowSimulate_SharedBudgetAndStepCap(t *testing.T) {
 	ctx := context.Background()
-	dir, d := checkoutDeps(t, nil)
+	dir, d := checkoutDepsG2(t)
 	_, err := MachineTransitionAdd().Run(ctx, d, MachineTransitionAddIn{Machine: "Ordering.Order#lifecycle", From: "Draft", To: "Draft", Event: "OrderShipped",
 		Effect: []string{"lines=lines.size() > 1 ? [lines[1], lines[0]] : lines"}})
 	require.NoError(t, err)
@@ -573,7 +599,7 @@ func TestFlowSimulate_SharedBudgetAndStepCap(t *testing.T) {
 // (erring without it, so the payment stays) and its effects set fields.
 func TestFlowSimulate_FailurePayload(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	for _, in := range []FieldAddIn{{Object: "Payments.PaymentDeclined", Name: "reason", Type: "string"}, {Object: "Payments.Payment", Name: "declineReason", Type: "string"}} {
 		_, err := ObjectFieldAdd().Run(ctx, d, in)
 		require.NoError(t, err)
@@ -624,7 +650,7 @@ func TestFlowSimulate_FailurePayload(t *testing.T) {
 // as for an object.
 func TestSimulate_PayloadsConvertBeforeRunning(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	bad := `{"amount": "ten"}`
 	for name, in := range map[string]FlowSimulateIn{
 		"a step's":          {Payload: []string{"MarkPaid=" + bad}},
@@ -657,7 +683,7 @@ func TestSimulate_PayloadsConvertBeforeRunning(t *testing.T) {
 // expect given but blank is refused, not read as no check.
 func TestFlowSimulate_BlankExpect(t *testing.T) {
 	ctx := context.Background()
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	for _, e := range []string{"", "  "} {
 		_, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Expect: sp(e)})
 		assert.Equal(t, contract.ExitUsage, contract.ExitCode(err), "%q", e)
@@ -671,7 +697,7 @@ func TestFlowSimulate_BlankExpect(t *testing.T) {
 // object for an instance whose aggregate does not resolve.
 func TestFlowSimulate_IgnoredInputs(t *testing.T) {
 	ctx := context.Background()
-	dir, d := checkoutDeps(t, nil)
+	dir, d := checkoutDepsG2(t)
 	_, err := FlowStepAdd().Run(ctx, d, FlowStepAddIn{Flow: "Ordering.PlaceOrder", Command: "Record", Aggregate: "Money", Event: "OrderShipped"})
 	require.NoError(t, err)
 	res, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder", Object: []string{runOrder10, runPayment10},
@@ -697,7 +723,7 @@ func TestFlowSimulate_IgnoredInputs(t *testing.T) {
 // A run its caller cancels is a cancellation (run.cancelled), never a
 // run over the limits.
 func TestFlowSimulate_CancelledIsNotTooLarge(t *testing.T) {
-	_, d := checkoutDeps(t, nil)
+	_, d := checkoutDepsG2(t)
 	ctx, cancel := context.WithCancel(context.Background())
 	cancel()
 	_, err := FlowSimulate().Run(ctx, d, FlowSimulateIn{Flow: "PlaceOrder"})

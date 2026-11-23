@@ -7,7 +7,13 @@
 # machine module it may change at any step); two counters that leave their
 # bounds (Leaky1 and Leaky2: their InBounds is violated, so what holds
 # there is optimistic); and a delivery whose guards collapse while an
-# effect reads the event (Wide).
+# effect reads the event (Wide); and an optional field an effect sets,
+# whose later reads are exact once it is known written (Note: its
+# presence flag; NoteFlow's failure path can never be taken, and the
+# witness Reachable_failed holds, which an unknown would hide); and a
+# with: value the module cannot write (Doc's items, a list): its field
+# starts as any value and its flag FALSE, so Close's guard stays an
+# unknown and DocFlow can be stuck, as the five items given make it.
 # scripts/tla-check.sh generates this with the tla target and runs TLC on
 # it; TestTLA_EffectsFixture generates it in Go.
 contexts:
@@ -143,6 +149,42 @@ contexts:
       - name: Spread
         kind: event
         fields: [{name: k, type: integer, required: true}]
+      - name: Note
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: text, type: string, enum: [hi, lo]}
+          - {name: n, type: integer}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Blank, initial: true}, {name: Written}, {name: Read, terminal: true}, {name: Lost, terminal: true}]
+            transitions:
+              - {from: Blank, to: Written, event: Write, effects: {text: event.text, n: "1"}}
+              - {from: Written, to: Read, event: ReadIt, guard: "has(self.text) && text == 'hi' && n > 0"}
+              - {from: Written, to: Lost, event: ReadIt, guard: "text == 'lo'"}
+              - {from: Blank, to: Lost, event: ReadIt, guard: "n > 0"}
+      - name: Write
+        kind: event
+        fields: [{name: text, type: string, required: true, enum: [hi, lo]}]
+      - name: ReadIt
+        kind: event
+      - name: Doc
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string}
+          - {name: items, type: list integer}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: Open, initial: true}, {name: Closed, terminal: true}]
+            transitions:
+              - {from: Open, to: Open, event: Annotate, effects: {items: "[1]"}}
+              - {from: Open, to: Closed, event: Close, guard: "size(items) <= 2"}
+      - name: Annotate
+        kind: event
     flows:
       - name: CountToTwo
         instances:
@@ -166,3 +208,18 @@ contexts:
       - name: SpreadOut
         steps:
           - {command: SpreadIt, aggregate: Wide, event: Spread}
+      - name: NoteFlow
+        instances:
+          - {name: note, aggregate: Note}
+        steps:
+          - {command: WriteIt, instance: note, event: Write}
+          - command: ReadNote
+            instance: note
+            event: ReadIt
+            failures:
+              - {when: The note cannot be read}
+      - name: DocFlow
+        instances:
+          - {name: d, aggregate: Doc, with: {items: [1, 2, 3, 1, 2]}}
+        steps:
+          - {command: CloseIt, instance: d, event: Close}

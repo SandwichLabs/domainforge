@@ -11,6 +11,10 @@ import (
 	"github.com/stretchr/testify/require"
 )
 
+// captureWhen is the when of checkout's CapturePayment failure path (its
+// event goes to the instances order and payment).
+const captureWhen = "The amount received is not the payment's amount or the order's total"
+
 // flowsState is dfPage.flows.state.
 type flowsState struct {
 	Focus   string         `json:"focus"`
@@ -49,6 +53,10 @@ type runState struct {
 	Err      []string `json:"err"`
 	Argv     []string `json:"argv"`
 	Stale    bool     `json:"stale"`
+	// A step with several instances: "Step inst:outcome,…"; a failure's
+	// several deliveries: "Step inst:state,…".
+	Together   []string `json:"together"`
+	Deliveries []string `json:"deliveries"`
 }
 
 type simState struct {

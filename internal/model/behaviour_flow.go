@@ -1,6 +1,7 @@
 package model
 
 import (
+	"fmt"
 	"slices"
 	"strconv"
 	"strings"
@@ -13,22 +14,50 @@ import (
 // interruptions, and What a flow means): which instance a step drives,
 // where an instance starts, and the checks validate makes of them.
 
-// StepInstance is the instance step s of f drives: its declared instance
-// (nil for the implicit instance of its aggregate) and the object, nil
-// when the step names neither, its instance is unknown, or the object does
-// not resolve. A step that names both (flow.bad_step) drives its instance.
-func StepInstance(r *Resolution, f *Flow, s *Step) (*Instance, *Object) {
-	if s.Instance != "" {
-		in := InstanceNamed(f, s.Instance)
-		if in == nil || in.Aggregate == "" {
-			return in, nil
+// StepTarget is one instance a step drives: a declared one (In), or the
+// implicit instance of its aggregate (In nil); O is the instance's
+// object, nil when it does not resolve.
+type StepTarget struct {
+	In *Instance
+	O  *Object
+}
+
+// StepTargets are the instances step s of f drives, in the order it
+// names them: the implicit instance of its aggregate, or each declared
+// instance it names. ok is false when the step names its target badly
+// (two of aggregate, instance and instances; a name the flow does not
+// declare, or names twice): nothing about it can be settled. A step that
+// names nothing drives nothing (none, ok).
+func StepTargets(r *Resolution, f *Flow, s *Step) (out []StepTarget, ok bool) {
+	names := s.Targets()
+	switch {
+	case s.Aggregate != "" && len(names) > 0, s.Instance != "" && len(s.Instances) > 0:
+		return nil, false
+	case s.Aggregate != "":
+		return []StepTarget{{O: r.FlowObject(f, s.Aggregate)}}, true
+	}
+	targets, ok := DeclaredTargets(r, f, names)
+	return targets, ok
+}
+
+// DeclaredTargets are the declared instances names name, in order; ok
+// is false when one is no instance of f or is named twice.
+func DeclaredTargets(r *Resolution, f *Flow, names []string) ([]StepTarget, bool) {
+	var out []StepTarget
+	seen := map[string]bool{}
+	for _, name := range names {
+		in := InstanceNamed(f, name)
+		if in == nil || seen[name] {
+			return nil, false
 		}
-		return in, r.FlowObject(f, in.Aggregate)
+		seen[name] = true
+		t := StepTarget{In: in}
+		if in.Aggregate != "" {
+			t.O = r.FlowObject(f, in.Aggregate)
+		}
+		out = append(out, t)
 	}
-	if s.Aggregate == "" {
-		return nil, nil
-	}
-	return nil, r.FlowObject(f, s.Aggregate)
+	return out, true
 }
 
 // InstanceStart is the state m starts in for instance in (nil: the
@@ -97,29 +126,48 @@ func InterruptionIndex(its []*Interruption, ref string) int {
 	return n - 1
 }
 
-// checkStepTarget checks what a step names as its target: an aggregate
-// or an instance, exactly one.
+// checkStepTarget checks what a step names as its target: an aggregate,
+// an instance or several, exactly one; and its failure paths' targets.
 func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
 	field := func(name string) { v.probs[len(v.probs)-1].Field = name }
+	sref := shellQuote(c.Name + "." + f.Name + "/" + s.Command)
+	named := 0
+	for _, set := range []bool{s.Aggregate != "", s.Instance != "", len(s.Instances) > 0} {
+		if set {
+			named++
+		}
+	}
 	switch {
-	case s.Aggregate != "" && s.Instance != "":
-		v.add(CodeFlowBadStep, contract.SeverityError, sloc, "domainforge flow step edit "+shellQuote(c.Name+"."+f.Name+"/"+s.Command)+" --aggregate ''",
-			"step %s of %s names both the aggregate %s and the instance %s; name one", s.Command, f.Name, s.Aggregate, s.Instance)
-		field("instance")
-	case s.Aggregate == "" && s.Instance == "":
-		v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+shellQuote(c.Name+"."+f.Name+"/"+s.Command)+" --aggregate <Object>",
+	case named > 1:
+		what := []string{}
+		if s.Aggregate != "" {
+			what = append(what, "the aggregate "+s.Aggregate)
+		}
+		if s.Instance != "" {
+			what = append(what, "the instance "+s.Instance)
+		}
+		at := "instance"
+		if len(s.Instances) > 0 {
+			what = append(what, "the instances "+strings.Join(s.Instances, ", "))
+			at = "instances"
+		}
+		clear := "--aggregate ''" // the hint clears the field that must go
+		if s.Aggregate == "" {
+			clear = "--instance ''"
+		}
+		v.add(CodeFlowBadStep, contract.SeverityError, sloc, "domainforge flow step edit "+sref+" "+clear,
+			"step %s of %s names %s; name one", s.Command, f.Name, strings.Join(what, " and "))
+		field(at)
+	case named == 0:
+		v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --aggregate <Object>",
 			"step %s of %s names no aggregate or instance, so it drives nothing and just completes", s.Command, f.Name)
 		field("aggregate")
-	case s.Instance != "":
-		if InstanceNamed(f, s.Instance) == nil {
-			v.add(CodeFlowUnknownInst, contract.SeverityError, sloc, "domainforge flow instance add "+shellQuote(c.Name+"."+f.Name)+" "+shellQuote(s.Instance)+" --aggregate <Object>",
-				"step %s of %s names the instance %s, which the flow does not declare", s.Command, f.Name, s.Instance)
-			field("instance")
-		}
+	case s.Instance != "" || len(s.Instances) > 0:
+		v.checkTargets(c, f, sloc, "step "+s.Command+" of "+f.Name, "", s.Instance, s.Instances, CodeFlowBadStep)
 	default:
 		o := v.r.FlowObject(f, s.Aggregate)
 		if o == nil {
-			return
+			break
 		}
 		var names []string
 		for _, in := range f.Instances {
@@ -128,11 +176,61 @@ func (v *validator) checkStepTarget(c *Context, f *Flow, s *Step, sloc string) {
 			}
 		}
 		if len(names) > 0 {
-			v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+shellQuote(c.Name+"."+f.Name+"/"+s.Command)+" --instance "+shellQuote(names[0]),
+			v.add(CodeFlowBadStep, contract.SeverityWarning, sloc, "domainforge flow step edit "+sref+" --instance "+shellQuote(names[0]),
 				"step %s of %s names the aggregate %s while the flow declares instances of it (%s): the step drives another %s, the flow's implicit one; name the instance instead",
 				s.Command, f.Name, s.Aggregate, strings.Join(names, ", "), o.Name)
 			field("aggregate")
 		}
+	}
+	for i, fl := range s.Failures {
+		v.checkCompTargets(c, f, sloc, fmt.Sprintf("step %s of %s: failure %d", s.Command, f.Name, i+1), "failures/"+strconv.Itoa(i)+"/",
+			"domainforge flow failure edit "+sref+" "+shellQuote(strconv.Itoa(i+1))+" --instance ''", fl.Instance, fl.Instances)
+	}
+}
+
+// checkCompTargets checks where a failure path's or interruption's event
+// goes: one instance or several, not both (flow.bad_target, hint fix),
+// each declared and named once.
+func (v *validator) checkCompTargets(c *Context, f *Flow, loc, what, at, fix, one string, several []string) {
+	if one != "" && len(several) > 0 {
+		v.add(CodeFlowBadTarget, contract.SeverityError, loc, fix,
+			"%s names both the instance %s and the instances %s; name one", what, one, strings.Join(several, ", "))
+		v.probs[len(v.probs)-1].Field = at + "instances"
+		return
+	}
+	v.checkTargets(c, f, loc, what, at, one, several, CodeFlowBadTarget)
+}
+
+// checkTargets checks the instances a step, failure path or
+// interruption names (one, or several): each a declared instance of f,
+// none repeated (dup is the code of a repeat). at prefixes the problems'
+// field.
+func (v *validator) checkTargets(c *Context, f *Flow, loc, what, at, one string, several []string, dup string) {
+	field := func(name string) { v.probs[len(v.probs)-1].Field = at + name }
+	fref := shellQuote(c.Name + "." + f.Name)
+	if one != "" {
+		if InstanceNamed(f, one) == nil {
+			v.add(CodeFlowUnknownInst, contract.SeverityError, loc, "domainforge flow instance add "+fref+" "+shellQuote(one)+" --aggregate <Object>",
+				"%s names the instance %s, which the flow does not declare", what, one)
+			field("instance")
+		}
+		return
+	}
+	seen := map[string]bool{}
+	for j, name := range several {
+		switch {
+		case seen[name]:
+			v.add(dup, contract.SeverityError, loc, "",
+				"%s names the instance %s twice in its instances; each instance takes an event once", what, name)
+		case InstanceNamed(f, name) == nil:
+			v.add(CodeFlowUnknownInst, contract.SeverityError, loc, "domainforge flow instance add "+fref+" "+shellQuote(name)+" --aggregate <Object>",
+				"%s names the instance %s, which the flow does not declare", what, name)
+		default:
+			seen[name] = true
+			continue
+		}
+		field("instances/" + strconv.Itoa(j))
+		seen[name] = true
 	}
 }
 
@@ -190,6 +288,8 @@ func (v *validator) checkInstances(c *Context, f *Flow) {
 	}
 	for i, it := range f.Interruptions {
 		at := "interruptions/" + strconv.Itoa(i)
+		v.checkCompTargets(c, f, floc, fmt.Sprintf("flow %s: interruption %d", f.Name, i+1), at+"/",
+			"domainforge flow interruption edit "+shellQuote(fref)+" "+shellQuote(strconv.Itoa(i+1))+" --instance ''", it.Instance, it.Instances)
 		if it.When != strings.TrimFunc(it.When, unicode.IsSpace) {
 			v.add(CodeFlowFailureSpace, contract.SeverityWarning, floc, "",
 				"flow %s: interruption %d's when %q has white space around it; remove it (in the flow's file) so the interruption can be named", f.Name, i+1, it.When)
@@ -239,38 +339,18 @@ type combos struct {
 // be taken: its delivery can never be blocked (docs/project-format.md, A
 // failure path no guard can take). Anything it cannot settle exactly is
 // left alone. One pass over the steps: each instance's combinations
-// follow the steps that drive it.
+// follow the steps that drive it (alone or among a step's instances).
 func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 	at := map[instKey]*combos{}
-	// later[i]: a step after step i on the same instance has failure
-	// paths, so step i's moves matter (else advancing is skipped).
-	keys := make([]*instKey, len(f.Steps))
-	later := make([]bool, len(f.Steps))
-	pending := map[instKey]bool{}
-	for i := len(f.Steps) - 1; i >= 0; i-- {
-		s := f.Steps[i]
-		in, o := StepInstance(v.r, f, s)
-		if o == nil || (s.Aggregate != "" && s.Instance != "") || (s.Instance != "" && in == nil) {
-			continue
-		}
-		k := instKey{in, o}
-		keys[i], later[i] = &k, pending[k]
-		pending[k] = pending[k] || len(s.Failures) > 0
-	}
+	keys, bad, later := v.stepKeys(f)
 	unsettled := false // an earlier step whose target does not resolve
 	for i, s := range f.Steps {
-		if keys[i] == nil {
-			if s.Aggregate != "" || s.Instance != "" {
-				unsettled = true // it might be any instance's
-			}
+		if bad[i] {
+			unsettled = true // it might be any instance's
 			continue
 		}
-		key := *keys[i]
-		o := key.o
-		cb := at[key]
-		if cb == nil {
-			cb = v.startCombos(o, key.in)
-			at[key] = cb
+		if len(keys[i]) == 0 {
+			continue
 		}
 		var ev *Object
 		if s.Event != "" {
@@ -278,23 +358,84 @@ func (v *validator) checkUnreachableFailures(c *Context, f *Flow) {
 				continue // it just completes, but nothing is settled about it
 			}
 		}
-		if len(s.Failures) > 0 && !unsettled && v.neverBlocked(o, ev, s.Event == "", cb) {
-			why := "it delivers no event"
-			switch {
-			case len(o.Machines) == 0:
-				why = o.Name + " has no machine"
-			case ev != nil:
-				why = "no guard can stop its event, and every state the instance can be in then takes it"
-			}
+		never := v.neverBlockedAll(at, keys[i], ev, s.Event == "")
+		if len(s.Failures) > 0 && !unsettled && never {
 			v.add(CodeFlowFailureUnreach, contract.SeverityWarning, stepLoc(c, f, s), "",
 				"step %s of %s has failure paths that are never taken: %s, so the step always succeeds; give a transition a guard that says when it is blocked",
-				s.Command, f.Name, why)
+				s.Command, f.Name, neverWhy(keys[i], ev))
 			v.probs[len(v.probs)-1].Field = "failures"
 		}
-		if ev != nil && later[i] {
-			v.advance(o, ev, cb)
+		if ev != nil {
+			for _, key := range keys[i] {
+				if later[i][key] && at[key] != nil {
+					v.advance(key.o, ev, at[key])
+				}
+			}
 		}
 	}
+}
+
+// neverBlockedAll reports whether a step is provably never blocked at
+// any of its instances (keys), starting each one's combinations as first
+// met. A shared instance settles nothing: another run may move it.
+func (v *validator) neverBlockedAll(at map[instKey]*combos, keys []instKey, ev *Object, noEvent bool) bool {
+	never := true
+	for _, key := range keys {
+		if key.in != nil && key.in.Shared {
+			never = false
+			continue
+		}
+		cb := at[key]
+		if cb == nil {
+			cb = v.startCombos(key.o, key.in)
+			at[key] = cb
+		}
+		never = never && v.neverBlocked(key.o, ev, noEvent, cb)
+	}
+	return never
+}
+
+// stepKeys are each step's instances (keys), whether its target cannot
+// be settled (bad), and later[i][k]: a step after step i on instance k
+// has failure paths, so step i's moves of k matter (else advancing is
+// skipped).
+func (v *validator) stepKeys(f *Flow) (keys [][]instKey, bad []bool, later []map[instKey]bool) {
+	keys = make([][]instKey, len(f.Steps))
+	bad = make([]bool, len(f.Steps))
+	later = make([]map[instKey]bool, len(f.Steps))
+	pending := map[instKey]bool{}
+	for i := len(f.Steps) - 1; i >= 0; i-- {
+		s := f.Steps[i]
+		targets, ok := StepTargets(v.r, f, s)
+		if !ok || slices.ContainsFunc(targets, func(t StepTarget) bool { return t.O == nil }) {
+			bad[i] = true
+			continue
+		}
+		later[i] = map[instKey]bool{}
+		for _, t := range targets {
+			k := instKey{t.In, t.O}
+			keys[i] = append(keys[i], k)
+			later[i][k] = pending[k]
+		}
+		for _, k := range keys[i] {
+			pending[k] = pending[k] || len(s.Failures) > 0
+		}
+	}
+	return keys, bad, later
+}
+
+// neverWhy says why a step's delivery is never blocked.
+func neverWhy(keys []instKey, ev *Object) string {
+	o := keys[0].o
+	switch {
+	case len(keys) > 1 && ev != nil:
+		return "no guard can stop its event at any of its instances, and every state each can be in then takes it"
+	case len(keys) == 1 && len(o.Machines) == 0:
+		return o.Name + " has no machine"
+	case ev != nil:
+		return "no guard can stop its event, and every state the instance can be in then takes it"
+	}
+	return "it delivers no event"
 }
 
 // startCombos are an instance's combinations before its first step: its
@@ -471,12 +612,63 @@ func StartsIn(p *Project, o *Object, m *Machine, state string) []Reference {
 	return out
 }
 
-// StepsOn lists the steps of f that name the instance called name.
+// StepsOn lists the steps of f that name the instance called name
+// (alone, or among their instances).
 func StepsOn(f *Flow, name string) []*Step {
 	var out []*Step
 	for _, s := range f.Steps {
-		if s.Instance == name {
+		if slices.Contains(s.Targets(), name) {
 			out = append(out, s)
+		}
+	}
+	return out
+}
+
+// RenameInstance renames f's instance from to name and rewrites every
+// instance: and instances: that names it (steps, failure paths,
+// interruptions). It returns the steps it rewrote and the failure paths
+// and interruptions (TargetsOn's labels, under the old name).
+func RenameInstance(f *Flow, in *Instance, name string) (steps []*Step, values []string) {
+	old := in.Name
+	steps, values = StepsOn(f, old), TargetsOn(f, old)
+	rw := func(one *string, several []string) {
+		if *one == old {
+			*one = name
+		}
+		for i, x := range several {
+			if x == old {
+				several[i] = name
+			}
+		}
+	}
+	for _, s := range f.Steps {
+		rw(&s.Instance, s.Instances)
+		for _, fl := range s.Failures {
+			rw(&fl.Instance, fl.Instances)
+		}
+	}
+	for _, it := range f.Interruptions {
+		rw(&it.Instance, it.Instances)
+	}
+	in.Name = name
+	return steps, values
+}
+
+// TargetsOn lists what else of f names the instance called name as
+// where its event goes: "step S failure N (when)" and "interruption N
+// (when)".
+func TargetsOn(f *Flow, name string) []string {
+	var out []string
+	for _, s := range f.Steps {
+		for i, fl := range s.Failures {
+			if slices.Contains(fl.Targets(), name) {
+				out = append(out, fmt.Sprintf("step %s failure %d (%s)", s.Command, i+1, Clip(fl.When)))
+			}
+		}
+	}
+	for i, it := range f.Interruptions {
+		if slices.Contains(it.Targets(), name) {
+			out = append(out, fmt.Sprintf("interruption %d (%s)", i+1, Clip(it.When)))
 		}
 	}
 	return out

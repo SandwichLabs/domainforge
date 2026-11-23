@@ -1,24 +1,24 @@
  DomainForge · Checkout · main ●                                       ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Machines ────── 1/2 ╮╭──────────────────────────────────────────────────╮
-│▸ ◆ Ord╭─ Delete machine Ordering.Order#lifecycle? ───────────────────╮ 7 sta…│
-│  ◆ Pay│                                                              │ource  │
-╰───────│ Removes 7 states and 7 transitions with it.                  │───────│
-╭─ [2] S│ It leaves 2 problems:                                        │────╮  │
-│▸ ▸ Dra│   ⚠ step PlaceOrder of PlaceOrder has failure paths that are │    ├─λ│
-│    Pla│ never taken: Order has no machine, so the step always        │    ├─O│
-│    Pai│ succeeds; give a transition a guard that says when it is     │────╯  │
-│    Shi│ blocked                                                      │       │
-│  ◉ Del│   ⚠ step MarkPaid of PlaceOrder has failure paths that are   │────╮  │
-╰───────│ never taken: Order has no machine, so the step always        │led │◀─│
-╭─ [3] T│ succeeds; give a transition a guard that says when it is     │────╯  │
-│▸   Dra│ blocked                                                      │       │
-│    Pla│                                                              │       │
-│    Pai│ [ Cancel ]  [ Delete ]                                       │       │
-│    Shi│ tab switch · enter choose · esc cancel                       │       │
-│    Dra│                                                              │       │
-╰───────╰──────────────────────────────────────────────────────────────╯       │
+│▸ ◆ Ordering.… status · 7 ││ ◆ Ordering.Order#lifecycle  field status · 7 sta…│
+│  ◆ Payments.… status · 3 ││  Diagram   Table   Simulate   Analysis   Source  │
+╰───────╭─ Delete machine Ordering.Order#lifecycle? ───────────────────╮───────│
+╭─ [2] S│                                                              │────╮  │
+│▸ ▸ Dra│ Removes 7 states and 8 transitions with it.                  │    ├─λ│
+│    Pla│ It leaves 1 problem:                                         │    ├─O│
+│    Pai│   ⚠ step PlaceOrder of PlaceOrder has failure paths that are │    ├─P│
+│    Shi│ never taken: Order has no machine, so the step always        │────╯  │
+│  ◉ Del│ succeeds; give a transition a guard that says when it is     │       │
+╰───────│ blocked                                                      │────╮  │
+╭─ [3] T│                                                              │led │◀─│
+│▸   Dra│ [ Cancel ]  [ Delete ]                                       │    │◀─│
+│    Pla│ tab switch · enter choose · esc cancel                       │────╯  │
+│    Pai│                                                              │       │
+│    Shi╰──────────────────────────────────────────────────────────────╯       │
+│    Draft → Cancelled ↯…  ││                                                  │
+╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      3 steps ││                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   CONFIRM   tab switch  enter choose  esc cancel                         ? help 

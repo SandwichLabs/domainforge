@@ -106,10 +106,10 @@
     ],
     "referenced_by": [
       {
-        "from": "step Ordering.PlaceOrder/CapturePayment",
+        "from": "instance Ordering.PlaceOrder/payment",
         "to": "object Payments.Payment",
         "text": "aggregate: Payments.Payment",
-        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y"
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E"
       }
     ],
     "uri": "df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM",

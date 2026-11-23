@@ -263,6 +263,12 @@ contexts:
                   - Refund the payment
                 meta:
                   uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
+              - from: Placed
+                to: Cancelled
+                event: Payments.PaymentDeclined
+                description: A payment declined for it cancels the order.
+                meta:
+                  uri: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX
             meta:
               uri: df://com.example.checkout/ordering/Order/machine:lifecycle#01M7NQ08KRK4STAD212AECZEH0
         rules:
@@ -331,10 +337,15 @@ contexts:
       - name: PlaceOrder
         description: A customer checks out and pays for the order.
         requirements: [REQ-001, REQ-002]
+        instances:
+          - name: order
+            aggregate: Order
+          - name: payment
+            aggregate: Payments.Payment
         steps:
           - command: PlaceOrder
             actor: Customer
-            aggregate: Order
+            instance: order
             event: OrderPlaced
             policy: When an order is placed, request payment for its total.
             failures:
@@ -344,26 +355,16 @@ contexts:
               uri: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
           - command: CapturePayment
             actor: Payments
-            aggregate: Payments.Payment
+            instances: [payment, order]
             event: PaymentReceived
-            policy: When the payment is received, the order is paid.
+            policy: 'One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment''s amount and the order''s total.'
             failures:
-              - when: The amount received is not the payment's amount
+              - when: The amount received is not the payment's amount or the order's total
                 event: Payments.PaymentDeclined
-                compensation: Decline the payment; the order stays placed (nothing in this flow cancels it yet)
+                instances: [order, payment]
+                compensation: Decline the payment and cancel the order
             meta:
               uri: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
-          - command: MarkPaid
-            actor: Ordering
-            aggregate: Order
-            event: PaymentReceived
-            policy: When the amount received is the order's total, the order is paid.
-            failures:
-              - when: The amount does not match the order total
-                event: OrderCancelled
-                compensation: Cancel the order
-            meta:
-              uri: df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y
         meta:
           uri: df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
     meta:

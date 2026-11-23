@@ -116,6 +116,7 @@ df machine state add Payments.Payment#lifecycle Captured --terminal
 df machine state add Payments.Payment#lifecycle Declined --terminal
 df machine transition add Payments.Payment#lifecycle Pending Captured --event Ordering.PaymentReceived --command capture --guard "event.amount == amount"
 df machine transition add Payments.Payment#lifecycle Pending Declined --event PaymentDeclined --command decline
+df machine transition add Ordering.Order#lifecycle Placed Cancelled --event Payments.PaymentDeclined --description "A payment declined for it cancels the order."
 df rule add Ordering.Order --expression "total.amount == lines.map(l, l.price.amount * double(l.quantity)).sum()" --message "The order total equals the sum of its lines." --requirement REQ-001
 df rule case add R-001 --name "lines add up" --expect pass --payload '{"total": {"amount": 25.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.0, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 5.0, "currency": "EUR"}}]}'
 df rule case add R-001 --name "total too low" --expect fail --payload '{"total": {"amount": 20.0, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 10.5, "currency": "EUR"}}]}'
@@ -123,12 +124,12 @@ df rule add Ordering.Order --expression "lines.all(l, l.price.currency == total.
 df rule case add R-002 --name "one currency" --expect pass --payload '{"total": {"amount": 10.0, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10.0, "currency": "EUR"}}]}'
 df rule case add R-002 --name "mixed currencies" --expect fail --payload '{"total": {"amount": 10.0, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10.0, "currency": "USD"}}]}'
 df flow add Ordering.PlaceOrder --description "A customer checks out and pays for the order." --requirement REQ-001 --requirement REQ-002
-df flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --aggregate Order --event OrderPlaced --policy "When an order is placed, request payment for its total."
+df flow instance add Ordering.PlaceOrder order --aggregate Order
+df flow instance add Ordering.PlaceOrder payment --aggregate Payments.Payment
+df flow step add Ordering.PlaceOrder PlaceOrder --actor Customer --instance order --event OrderPlaced --policy "When an order is placed, request payment for its total."
 df flow failure add Ordering.PlaceOrder/PlaceOrder --when "The order has no lines" --compensation "Keep the order in Draft"
-df flow step add Ordering.PlaceOrder CapturePayment --actor Payments --aggregate Payments.Payment --event PaymentReceived --policy "When the payment is received, the order is paid."
-df flow failure add Ordering.PlaceOrder/CapturePayment --when "The amount received is not the payment's amount" --event Payments.PaymentDeclined --compensation "Decline the payment; the order stays placed (nothing in this flow cancels it yet)"
-df flow step add Ordering.PlaceOrder MarkPaid --actor Ordering --aggregate Order --event PaymentReceived --policy "When the amount received is the order's total, the order is paid."
-df flow failure add Ordering.PlaceOrder/MarkPaid --when "The amount does not match the order total" --event OrderCancelled --compensation "Cancel the order"
+df flow step add Ordering.PlaceOrder CapturePayment --actor Payments --instances payment,order --event PaymentReceived --policy "One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment's amount and the order's total."
+df flow failure add Ordering.PlaceOrder/CapturePayment --when "The amount received is not the payment's amount or the order's total" --event Payments.PaymentDeclined --instances order,payment --compensation "Decline the payment and cancel the order"
 # Phase 5: generate OpenAPI and JSON Schema into gen/.
 df gen all
 # --- end ---
@@ -154,18 +155,22 @@ jq -e '.ok and .data.totals.new == 0 and .data.totals.changed == 0 and .data.tot
 	fail "a second gen all changed something: $(cat "$WORK/gen.json")"
 
 # flow simulate: PlaceOrder's happy path and each failure path, as checks
-# (--expect: exit 1 when the run ends otherwise).
-O='Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}'
-P='Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}'
+# (--expect: exit 1 when the run ends otherwise). CapturePayment delivers
+# one payment to the payment and the order: a payment of the wrong amount,
+# or an order of another total, fails it, and its compensation declines
+# the payment and cancels the order.
+O='order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}'
+P='payment={"amount": {"amount": 10, "currency": "EUR"}}'
+P9='payment={"amount": {"amount": 9, "currency": "EUR"}}'
 TEN='{"amount": {"amount": 10, "currency": "EUR"}}'
 NINE='{"amount": {"amount": 9, "currency": "EUR"}}'
 run() {
 	"$BIN" --project "$DIR" flow simulate PlaceOrder "$@" >"$WORK/run.out" 2>&1 || fail "flow simulate $*: $(cat "$WORK/run.out")"
 }
-run --object "$O" --object "$P" --payload "CapturePayment=$TEN" --payload "MarkPaid=$TEN" --expect done
-run --object 'Order={"lines": []}' --expect failed@PlaceOrder
+run --object "$O" --object "$P" --payload "CapturePayment=$TEN" --expect done
+run --object 'order={"lines": []}' --expect failed@PlaceOrder
 run --object "$O" --object "$P" --payload "CapturePayment=$NINE" --expect failed@CapturePayment
-run --object "$O" --object "$P" --payload "CapturePayment=$TEN" --payload "MarkPaid=$NINE" --expect failed@MarkPaid
+run --object "$O" --object "$P9" --payload "CapturePayment=$TEN" --expect failed@CapturePayment
 if "$BIN" --project "$DIR" flow simulate PlaceOrder --expect done >"$WORK/run.out" 2>&1; then
 	fail "flow simulate --expect done passed a run that fails at its first step"
 fi

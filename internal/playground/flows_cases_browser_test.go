@@ -378,7 +378,7 @@ func TestBrowser_FlowsProblemsJump(t *testing.T) {
 	s := newSession(t)
 	one := s.tab(t, nil)
 	one.checkout("fw-problems")
-	one.behind("rm", "Payments.Payment", "--yes")
+	one.behind("rm", "Ordering.PaymentReceived", "--yes")
 	one.ping()
 	one.flows()
 	one.fkeys("!")
@@ -391,7 +391,7 @@ func TestBrowser_FlowsProblemsJump(t *testing.T) {
 	assert.Equal(t, "Swimlane", st.Tab)
 	assert.Equal(t, "Ordering.PlaceOrder", st.Flow)
 	assert.Equal(t, "s:CapturePayment", st.Step)
-	assert.True(t, eval[bool](one, `!!document.querySelector("#fw-lane [data-key='s:CapturePayment'] .err-t")`), "the broken aggregate is marked")
+	assert.True(t, eval[bool](one, `!!document.querySelector("#fw-lane [data-key='s:CapturePayment'] .err-t")`), "the broken event is marked")
 	// From another workspace, esc goes back there.
 	one.domain()
 	one.do(chromedp.Focus(chromedp.ID("l-contexts")))
@@ -434,10 +434,10 @@ func TestBrowser_FlowsStaleTargets(t *testing.T) {
 
 	// A failure's confirm, the failure removed meanwhile.
 	one.fkeys("3", kb.Enter)
-	one.fTo("f:CapturePayment\x00The amount received is not the payment's amount", true)
+	one.fTo("f:CapturePayment\x00"+captureWhen, true)
 	one.keys("d")
-	one.dialog(`Delete failure "The amount received is not the payment's amount"`)
-	one.behind("flow", "failure", "rm", "Ordering.PlaceOrder/CapturePayment", "The amount received is not the payment's amount", "--yes")
+	one.dialog(`Delete failure "` + captureWhen + `"`)
+	one.behind("flow", "failure", "rm", "Ordering.PlaceOrder/CapturePayment", captureWhen, "--yes")
 	one.ping()
 	files, n = one.files(), sent()
 	one.click(`dialog[open] [data-action=confirm]`)
@@ -657,6 +657,13 @@ func TestBrowser_FlowsBusyLaneAndSim(t *testing.T) {
 			assert.Equal(t, "s:CapturePayment", one.fw().Step)
 		})
 	}
+	// enter on a failure row (its edit form) is ignored too.
+	one.fTo("f:CapturePayment\x00"+captureWhen, true)
+	t.Run("lane-failure-enter", func(t *testing.T) {
+		one := tab{t: t, ctx: one.ctx}
+		check(t, one, kb.Enter)
+		assert.Equal(t, "f:CapturePayment\x00"+captureWhen, one.fw().Step)
+	})
 	// The simulator, one event in.
 	one.fkeys("2")
 	one.fTo("s:Draft", false)
@@ -737,7 +744,7 @@ func TestBrowser_FlowsRunFlow(t *testing.T) {
 	require.NotNil(t, run)
 	assert.Equal(t, "failed", run.End, "no lines given: the first step's guard errs")
 	assert.Equal(t, 1, run.At)
-	assert.Equal(t, []string{"✖", " ", " "}, run.Marks)
+	assert.Equal(t, []string{"✖", " "}, run.Marks)
 	assert.Contains(t, eval[string](one, `document.getElementById("fw-run-end").textContent`), "Run: failed at step 1 (PlaceOrder)")
 	assert.Contains(t, eval[string](one, `document.querySelector("#fw-lane .lane-failure").getAttribute("aria-label")`), "run: taken")
 
@@ -747,16 +754,15 @@ func TestBrowser_FlowsRunFlow(t *testing.T) {
 	one.setText("o0", simObject)
 	one.setText("o1", ten)
 	one.setText("p1", ten)
-	one.setText("p2", ten)
 	one.submitted()
 	one.fsettled()
 	run = one.fw().Run
 	require.NotNil(t, run)
 	assert.Equal(t, "done", run.End)
-	assert.Equal(t, []string{"✓", "✓", "✓"}, run.Marks)
-	assert.Equal(t, []string{"Ordering.Order Paid", "Payments.Payment Captured"}, run.Final)
-	assert.Equal(t, []string{"flow", "simulate", "Ordering.PlaceOrder", "--object", "Ordering.Order=" + simObject, "--object", "Payments.Payment=" + ten,
-		"--payload", "CapturePayment=" + ten, "--payload", "MarkPaid=" + ten}, run.Argv)
+	assert.Equal(t, []string{"✓", "✓"}, run.Marks)
+	assert.Equal(t, []string{"order Paid", "payment Captured"}, run.Final)
+	assert.Equal(t, []string{"flow", "simulate", "Ordering.PlaceOrder", "--object", "order=" + simObject, "--object", "payment=" + ten,
+		"--payload", "CapturePayment=" + ten}, run.Argv)
 	nat, code := native(t, s.bin, s.env, nativeCheckout(t, s, "runflow"), append(append([]string{}, run.Argv...), "--expect", "done", "--json")...)
 	require.Equal(t, 0, code, nat)
 	assert.Contains(t, eval[string](one, `document.getElementById("output").textContent`), "domainforge flow simulate Ordering.PlaceOrder")
@@ -802,12 +808,28 @@ func TestBrowser_FlowsRunFlowTiming(t *testing.T) {
 	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
 	eval[bool](one, `(() => { window.__orig({data: {type: "status", files: "changed"}}); return true })()`)
 	one.release()
+	// The cancelled run stays busy until its rerun lands, whether the
+	// cancel won or the run finished first.
+	poll[bool](one, `!dfPage.flows.state.run.busy && !!dfPage.flows.state.run.end`, wait)
 	one.fsettled()
 	run := one.fw().Run
 	require.NotNil(t, run)
 	assert.False(t, run.Busy)
 	assert.Equal(t, "failed", run.End)
 	assert.False(t, run.Stale, "run again after the reload")
+
+	// The run finished before the cancel reached it (its reply is already
+	// on its way when the reload queues): the reply installs nothing, for
+	// the model before the reload, and the run goes again.
+	one.hold()
+	one.press("x")
+	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
+	poll[bool](one, `window.__held.some((e) => e.data && e.data.id === dfPage.flows.state.run.reqId)`, wait)
+	eval[bool](one, `(() => { window.__orig({data: {type: "status", files: "changed"}}); return true })()`)
+	one.release()
+	poll[bool](one, `!dfPage.flows.state.run.busy && !!dfPage.flows.state.run.end`, wait)
+	one.fsettled()
+	assert.False(t, one.fw().Run.Stale, "the reply before the reload is not kept: it ran again")
 
 	// A write after the run: the marks stay, said to be stale.
 	ok(t, one.run("req add --title Later --json"))
@@ -821,17 +843,18 @@ func TestBrowser_FlowsRunFlowTiming(t *testing.T) {
 	one.hold()
 	one.press("x")
 	poll[bool](one, `dfPage.flows.state.run.busy`, wait)
+	one.press("3", "j", kb.Enter) // the reply still held: a run is a read, so navigation goes on
+	poll[bool](one, `dfPage.flows.state.flow === "Ordering.Second"`, wait)
 	one.release()
+	poll[bool](one, `!dfPage.flows.state.run.busy`, wait)
 	one.fsettled()
-	one.fkeys("3")
-	one.fTo2Flow("Ordering.Second")
-	one.fkeys(kb.Enter)
+	require.Equal(t, "Ordering.Second", one.fw().Flow)
 	assert.False(t, eval[bool](one, `!!document.getElementById("fw-run-end")`), "no run line on another flow")
 	assert.Empty(t, one.fw().Run.Marks)
 	one.fkeys("3")
 	one.fTo2Flow("Ordering.PlaceOrder")
 	one.fkeys(kb.Enter)
-	assert.Equal(t, []string{"✖", " ", " "}, one.fw().Run.Marks)
+	assert.Equal(t, []string{"✖", " "}, one.fw().Run.Marks)
 
 	// Caps: one payload over 64 KiB is refused in the form; payloads that
 	// pass the bridge's 64 KiB in all are refused before sending.

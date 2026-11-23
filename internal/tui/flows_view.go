@@ -1245,6 +1245,10 @@ func (ln lane) instances(f flowEntry, n int) []string {
 		}
 		text := st.accent.Render(g.instance+" ") + st.bold.Render(oneLine(in.Name)) + st.muted.Render(": ") + asty.Render(agg) +
 			st.muted.Render(" (starts ") + ssty.Render(start) + st.muted.Render(")")
+		if in.Shared {
+			// One aggregate every run drives (the tla target's runs).
+			text += st.muted.Render("  ") + st.accent.Render("shared")
+		}
 		body = append(body, "   "+fitStyled(text, ln.iw-4, g.ellipsis))
 	}
 	return append(rows, ln.capRows(body, n-1)...)
@@ -1267,6 +1271,9 @@ func (ln lane) interruptions(f flowEntry, n int) []string {
 		if it.Event != "" {
 			ev, sty := ln.marked(g.event+" "+oneLine(it.Event), st.warning, ln.refMark(nil, at+"/event"))
 			text += st.muted.Render("  raises ") + sty.Render(ev)
+		}
+		if t, sty, ok := ln.targetList(nil, at+"/", it.Instance, it.Instances); ok {
+			text += st.muted.Render(" to ") + sty.Render(t)
 		}
 		if it.Compensation != "" {
 			text += st.muted.Render("  "+g.arrow+" ") + st.text.Render(oneLine(it.Compensation))
@@ -1299,6 +1306,13 @@ func laneWidths(f flowEntry, iw int) []int {
 // stepTarget is what the aggregate column shows: the instance a step
 // names (with its glyph's room), else its aggregate.
 func stepTarget(s *model.DocStep) string {
+	if len(s.Instances) > 0 {
+		names := s.Instances
+		if i := deref(s.Instance); i != "" {
+			names = append([]string{i}, names...)
+		}
+		return "  " + strings.Join(names, ", ")
+	}
 	if i := deref(s.Instance); i != "" {
 		return "  " + i
 	}
@@ -1318,10 +1332,58 @@ type lane struct {
 // others mark the row's lead).
 func laneField(field string) bool {
 	switch field {
-	case "aggregate", "event", "instance":
+	case "aggregate", "event", "instance", "instances":
 		return true
 	}
-	return strings.HasPrefix(field, "failures/") && strings.HasSuffix(field, "/event")
+	if strings.HasPrefix(field, "instances/") {
+		return true
+	}
+	if !strings.HasPrefix(field, "failures/") {
+		return false
+	}
+	return strings.HasSuffix(field, "/event") || strings.HasSuffix(field, "/instance") ||
+		strings.HasSuffix(field, "/instances") || strings.Contains(field, "/instances/")
+}
+
+// targetList is the instances a step, failure path or interruption
+// names (one, then several), each marked by validate's problems on its
+// own field (at+"instance", at+"instances/<j>"), the whole list by
+// at+"instances" (both named, or a step that also names an aggregate);
+// styled by the worst of them. ok is false when it names none.
+func (ln lane) targetList(step *model.DocStep, at, one string, several []string) (string, lipgloss.Style, bool) {
+	st, g := ln.m.st, ln.m.g
+	if one == "" && len(several) == 0 {
+		return "", st.accent, false
+	}
+	var worst contract.Severity
+	note := func(sev contract.Severity) {
+		if sev == contract.SeverityError || (sev == contract.SeverityWarning && worst == "") {
+			worst = sev
+		}
+	}
+	var names []string
+	name := func(n string, sev contract.Severity) {
+		note(sev)
+		t, _ := ln.marked(oneLine(n), st.accent, sev)
+		names = append(names, t)
+	}
+	if one != "" {
+		name(one, ln.refMark(step, at+"instance"))
+	}
+	for j, n := range several {
+		name(n, ln.refMark(step, at+"instances/"+strconv.Itoa(j)))
+	}
+	text := g.instance + " " + strings.Join(names, ", ")
+	whole := ln.refMark(step, at+"instances")
+	note(whole)
+	text, _ = ln.marked(text, st.accent, whole)
+	switch worst {
+	case contract.SeverityError:
+		return text, st.er, true
+	case contract.SeverityWarning:
+		return text, st.warning, true
+	}
+	return text, st.accent, true
 }
 
 // refMark is validate's verdict on one reference drawn in a cell, by the
@@ -1384,11 +1446,18 @@ func (ln lane) step(mk string, s *model.DocStep, cur bool) string {
 	// aggregate; a step that names both (flow.bad_step) shows the instance
 	// with the mark.
 	target, tSev := deref(s.Aggregate), ln.refMark(s, "aggregate")
+	tSty := st.accent
 	if in := deref(s.Instance); in != "" {
 		target = g.instance + " " + oneLine(in)
 		if sv := ln.refMark(s, "instance"); sv != "" {
 			tSev = sv
 		}
+	}
+	if len(s.Instances) > 0 {
+		// Several instances take its one event: each name marked on its
+		// own (instances/<j>), the list by instances.
+		target, tSty, _ = ln.targetList(s, "", deref(s.Instance), s.Instances)
+		tSev = ""
 	}
 	lead := st.on(st.text, cur).Render("  ")
 	// The lead marks the step's problems that no cell of this row shows
@@ -1407,7 +1476,7 @@ func (ln lane) step(mk string, s *model.DocStep, cur bool) string {
 		evText = g.event + " " + ev
 	}
 	line := mk + lead + ln.runMark(ln.run, s, cur) + ln.cell(0, deref(s.Actor), st.text, "", cur) + ln.cell(1, s.Command, st.bold, "", cur) +
-		ln.cell(2, target, st.accent, tSev, cur) + ln.cell(3, evText, st.warning, evSev, cur) + st.on(st.muted, cur).Render(oneLine(deref(s.Policy)))
+		ln.cell(2, target, tSty, tSev, cur) + ln.cell(3, evText, st.warning, evSev, cur) + st.on(st.muted, cur).Render(oneLine(deref(s.Policy)))
 	return " " + m.row(line, "", ln.iw-2, cur)
 }
 
@@ -1419,6 +1488,10 @@ func (ln lane) failure(mk string, s *model.DocStep, i int, cur bool) string {
 	if fl.Event != "" {
 		ev, sty := ln.marked(g.event+" "+oneLine(fl.Event), st.warning, ln.refMark(s, "failures/"+strconv.Itoa(i)+"/event"))
 		text += on(st.muted).Render("  raises ") + on(sty).Render(ev)
+	}
+	if t, sty, ok := ln.targetList(s, "failures/"+strconv.Itoa(i)+"/", fl.Instance, fl.Instances); ok {
+		// Where its event goes, when it names targets (else the step's).
+		text += on(st.muted).Render(" to ") + on(sty).Render(t)
 	}
 	if fl.Compensation != "" {
 		text += on(st.muted).Render("  "+g.arrow+" ") + on(st.text).Render(oneLine(fl.Compensation))
@@ -1492,7 +1565,7 @@ func (m *Model) flowsHelp() []string {
 		{"I / T", "mark the focused state initial / terminal"},
 		{"r", "rename the focused state (transitions follow), or a flow's step"},
 		{"d", "delete what is focused (in Diagram and Table, the highlighted state), after a confirm"},
-		{"e / F / r", "in a flow's steps (enter on [4]): edit the step / add a failure to it / rename it"},
+		{"e / F / r", "in a flow's steps (enter on [4]): edit the step or failure under the cursor (enter too) / add a failure to it / rename it"},
 		{"enter / l", "drill in: the main pane (a flow's steps); esc, h or left come out"},
 		{"o", "open the machine, state or transition in Domain (esc comes back)"},
 		{"E", "Source tab: the object's file in $EDITOR"},

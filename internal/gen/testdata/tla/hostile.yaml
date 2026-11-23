@@ -95,6 +95,66 @@ contexts:
               - {from: A, to: B, event: Poke, guard: "opt > 1"}
               - {from: A, to: Z, event: Poke}
       - {name: Poke, kind: event}
+      # Collapse keeps an error boolean of a machine with no guard: Lots'
+      # machine a has thirteen guards that are not TLA+ (past the cap), and
+      # b, on the same event, an unguarded transition whose effect is not
+      # exact (it may err); Loose alone is that b, for a step that names
+      # it beside two Fives (REQ-039 G3 review).
+      - name: Lots
+        kind: aggregate
+        fields:
+          - {name: name, type: string, required: true}
+          - {name: n, type: integer, required: true}
+          - {name: tag, type: string, required: true}
+          - {name: sa, type: string, required: true}
+          - {name: sb, type: string, required: true}
+        machines:
+          - name: a
+            field: sa
+            states: [{name: A, initial: true}, {name: B0, terminal: true}, {name: B1, terminal: true}, {name: B2, terminal: true}, {name: B3, terminal: true}, {name: B4, terminal: true}, {name: B5, terminal: true}, {name: B6, terminal: true}]
+            transitions:
+              - {from: A, to: B0, event: Poke, guard: "name.startsWith('a')"}
+              - {from: A, to: B1, event: Poke, guard: "name.startsWith('b')"}
+              - {from: A, to: B2, event: Poke, guard: "name.startsWith('c')"}
+              - {from: A, to: B3, event: Poke, guard: "name.startsWith('d')"}
+              - {from: A, to: B4, event: Poke, guard: "name.startsWith('e')"}
+              - {from: A, to: B5, event: Poke, guard: "name.startsWith('f')"}
+              - {from: A, to: B6, event: Poke, guard: "name.startsWith('g')"}
+          - name: b
+            field: sb
+            states: [{name: X, initial: true}, {name: Y, terminal: true}]
+            transitions:
+              - {from: X, to: Y, event: Poke, effects: {tag: "'t' + string(n)"}}
+      - name: Loose
+        kind: aggregate
+        fields:
+          - {name: n, type: integer, required: true}
+          - {name: tag, type: string, required: true}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: X, initial: true}, {name: Y, terminal: true}]
+            transitions:
+              - {from: X, to: Y, event: Poke, effects: {tag: "'t' + string(n)"}}
+      # Five guards that are not TLA+ (an unknown and an error boolean
+      # each: 10, under the cap of 12); two instances of it on one step
+      # pass the cap together, so each one's guards collapse (REQ-039 G3).
+      - name: Five
+        kind: aggregate
+        fields:
+          - {name: name, type: string, required: true}
+          - {name: status, type: string, required: true}
+        machines:
+          - name: lifecycle
+            field: status
+            states: [{name: A, initial: true}, {name: B, terminal: true}, {name: C, terminal: true}, {name: D, terminal: true}, {name: E, terminal: true}, {name: F, terminal: true}]
+            transitions:
+              - {from: A, to: B, event: Poke, guard: "name.startsWith('a')"}
+              - {from: A, to: C, event: Poke, guard: "name.startsWith('b')"}
+              - {from: A, to: D, event: Poke, guard: "name.startsWith('c')"}
+              - {from: A, to: E, event: Poke, guard: "name.startsWith('d')"}
+              - {from: A, to: F, event: Poke, guard: "name.startsWith('e')"}
       # A guard-induced trap: B's way out needs n > 3, which n's bounds
       # never allow, so B's only enabled transition is its self loop.
       # machine.dead_end sees the edge to Z; NoDeadEnd holds (the self loop
@@ -238,3 +298,35 @@ contexts:
         interruptions:
           - {when: the tab closes, event: Poke}
           - {when: "the power fails (*) at once"}
+      # One step delivers one Poke to two instances (one payload, all or
+      # none); a failure path names where its event goes; an interruption
+      # names one instance; two Fives on one step collapse their guards
+      # (REQ-039 G3).
+      - name: Together
+        instances:
+          - {name: x, aggregate: Two}
+          - {name: y, aggregate: Two}
+          - {name: f1, aggregate: Five}
+          - {name: f2, aggregate: Five}
+        steps:
+          - command: both
+            instances: [x, y]
+            event: Poke
+            failures: [{when: one refuses, event: Poke, instance: y}]
+          - command: fives
+            instances: [f1, f2]
+            event: Poke
+            failures: [{when: a name fits no guard, event: Poke, instances: [x, f1]}]
+        interruptions:
+          - {when: the tab closes, event: Poke, instances: [f2]}
+      # Collapse keeps the error booleans of machines with no guard: one
+      # object (Lots: a past the cap, b with an effect that may err), and
+      # one step to [f1, f2, l] whose guards together pass it.
+      - name: Collapsing
+        instances:
+          - {name: f1, aggregate: Five}
+          - {name: f2, aggregate: Five}
+          - {name: l, aggregate: Loose}
+        steps:
+          - {command: lots, aggregate: Lots, event: Poke, failures: [{when: it errs}]}
+          - {command: three, instances: [f1, f2, l], event: Poke, failures: [{when: one refuses}]}

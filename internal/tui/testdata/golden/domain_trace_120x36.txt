@@ -10,7 +10,7 @@
 │  ↯ OrderCancelled                   EV ││ Object                                                                     │
 │  ↯ OrderDelivered                   EV ││   ◆ Ordering.Order  contexts/ordering/objects/order.yaml                   │
 │  ● OrderLine                     ⇄   E ││   →                                                                        │
-│  ↯ OrderPlaced                      EV ││ Spec lines  113 · enter opens one in Generate › Preview                    │
+│  ↯ OrderPlaced                      EV ││ Spec lines  119 · enter opens one in Generate › Preview                    │
 │  ↯ OrderRefunded                    EV ││   gen/openapi.yaml:150-201  /orders:                               object  │
 │  ↯ OrderShipped                     EV ││ ▸ gen/openapi.yaml:202-208  - name: id            field Ordering.Order.id  │
 │▸ ◆ Order                         ⇄  AR ││   gen/openapi.yaml:209-289  get:                                   object  │

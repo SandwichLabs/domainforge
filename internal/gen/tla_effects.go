@@ -41,6 +41,7 @@ func (m *tlaModule) translateValue(vars []model.ExprVar, src string, env tlaEnv,
 	if len(iss) > 0 {
 		return tlaValue{reasons: []string{"it does not type-check"}}
 	}
+	env.present = nil // an effect that reads an optional field is not exact (it errs when the field is absent)
 	t := &tlaTr{m: m, a: a, byID: map[int64]ast.Expr{}, env: env, bound: map[string]string{}, whole: map[int64]string{}}
 	ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) { t.byID[e.ID()] = e }))
 	root := a.Expr()
@@ -167,6 +168,10 @@ func (m *tlaModule) effectsOf(c *model.Context, o *model.Object, mc *model.Machi
 		field := m.recField(o, name)
 		v := m.translateValue(model.GuardVars(g.r, c, o, t), t.Effects[name], env, o, f)
 		what := "the effect on " + name + " of transition " + ref
+		if env.present != nil && m.tracked(o, name) {
+			// The field is written now, whatever value it takes.
+			sets = append(sets, "!."+m.presField(o, name)+" = TRUE")
+		}
 		if v.text == "" {
 			n := m.names.take("n_" + name)
 			u.binds = append(u.binds, n+" \\in "+m.fieldSet(o, f))
@@ -195,6 +200,122 @@ func (m *tlaModule) effectsOf(c *model.Context, o *model.Object, mc *model.Machi
 	u.text = "(" + rec + "' = [" + rec + " EXCEPT " + strings.Join(sets, ", ") + "])"
 	m.hasEffects = true
 	return u
+}
+
+// tracked reports whether o's field name has a presence flag where o's
+// record is a variable: it is optional (not required, nor an identity)
+// and some effect of o's machines sets it.
+func (m *tlaModule) tracked(o *model.Object, name string) bool {
+	if f := model.FieldNamed(o, name); f == nil || required(f) || !m.g.guardsRead(o)[name] {
+		return false
+	}
+	for _, mc := range o.Machines {
+		for _, t := range mc.Transitions {
+			if _, ok := t.Effects[name]; ok {
+				if code, _ := model.EffectTarget(o, name); code == "" {
+					return true
+				}
+			}
+		}
+	}
+	return false
+}
+
+// guardsRead are the fields of o its machines' guards read (by name, or
+// as self.name), from their checked ASTs: only those get a presence
+// flag (one no guard reads would only grow the state space).
+func (g *generator) guardsRead(o *model.Object) map[string]bool {
+	if out, ok := g.reads[o]; ok {
+		return out
+	}
+	out := map[string]bool{}
+	if g.reads == nil {
+		g.reads = map[*model.Object]map[string]bool{}
+	}
+	g.reads[o] = out
+	ck, c := g.checker(), g.r.ContextOf(o)
+	if ck == nil || c == nil {
+		return out
+	}
+	for _, mc := range o.Machines {
+		for _, t := range mc.Transitions {
+			if strings.TrimSpace(t.Guard) == "" {
+				continue
+			}
+			a, iss := ck.Check(model.GuardVars(g.r, c, o, t), t.Guard)
+			if len(iss) > 0 {
+				continue
+			}
+			ast.PreOrderVisit(a.Expr(), ast.NewExprVisitor(func(e ast.Expr) {
+				switch e.Kind() {
+				case ast.IdentKind:
+					out[e.AsIdent()] = true
+				case ast.SelectKind:
+					if op := e.AsSelect().Operand(); op.Kind() == ast.IdentKind && op.AsIdent() == model.VarSelf {
+						out[e.AsSelect().FieldName()] = true
+					}
+				}
+			}))
+		}
+	}
+	return out
+}
+
+// presField is the record field of o's presence flag for its field name
+// (allocated through o's record names, and added to its domain).
+func (m *tlaModule) presField(o *model.Object, name string) string {
+	if m.recs[o] == nil {
+		m.recs[o], m.recSets[o] = map[string]string{}, newTLANames(false)
+	}
+	key := "\x00has\x00" + name
+	if r, ok := m.recs[o][key]; ok {
+		return r
+	}
+	r := m.recSets[o].take("has_" + name)
+	m.recs[o][key] = r
+	if m.presence[o] == nil {
+		m.presence[o] = map[string]bool{}
+	}
+	m.presence[o][name] = true
+	return r
+}
+
+// presentFunc is env.present for o's record rec: the flag of a tracked
+// field, "" for any other.
+func (m *tlaModule) presentFunc(o *model.Object, rec string) func(string) string {
+	return func(name string) string {
+		if !m.tracked(o, name) {
+			return ""
+		}
+		return rec + "." + m.presField(o, name)
+	}
+}
+
+// presenceParts are o's presence flags as parts of its record domain
+// (has_f : BOOLEAN), in field order.
+func (m *tlaModule) presenceParts(o *model.Object) []string {
+	var out []string
+	for _, f := range o.Fields {
+		if m.presence[o][f.Name] {
+			out = append(out, m.presField(o, f.Name)+" : BOOLEAN")
+		}
+	}
+	return out
+}
+
+// presenceInit is the conjuncts of Init that start each presence flag
+// of o's record rec: TRUE for a field whose with: value Init writes
+// exactly (written), FALSE for the others (a with: value the module cannot
+// write starts as any value, so its reads stay unknowns).
+func (m *tlaModule) presenceInit(o *model.Object, rec string, written map[string]bool) []string {
+	var out []string
+	for _, f := range o.Fields {
+		if !m.presence[o][f.Name] {
+			continue
+		}
+		out = append(out, "("+rec+"."+m.presField(o, f.Name)+" = "+map[bool]string{true: "TRUE", false: "FALSE"}[written[f.Name]]+")")
+	}
+	return out
 }
 
 // mayLeave reports whether an exact effect on f can compute a value
@@ -282,10 +403,12 @@ func toFloat(v any) float64 {
 }
 
 // withInit is the conjuncts of Init that fix an instance's with: values
-// on its record rec (only the fields the record holds).
-func (m *tlaModule) withInit(c *model.Context, f *model.Flow, in *model.Instance, o *model.Object, rec string) []string {
+// on its record rec (only the fields the record holds), and the fields
+// it writes exactly.
+func (m *tlaModule) withInit(c *model.Context, f *model.Flow, in *model.Instance, o *model.Object, rec string) ([]string, map[string]bool) {
+	written := map[string]bool{}
 	if in == nil || len(in.With) == 0 {
-		return nil
+		return nil, written
 	}
 	keys := make([]string, 0, len(in.With))
 	for k := range in.With {
@@ -306,6 +429,7 @@ func (m *tlaModule) withInit(c *model.Context, f *model.Flow, in *model.Instance
 			continue
 		}
 		out = append(out, "("+rec+"."+m.recField(o, k)+" = "+v+")")
+		written[k] = true
 	}
-	return out
+	return out, written
 }

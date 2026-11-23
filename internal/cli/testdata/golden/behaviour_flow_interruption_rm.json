@@ -20,12 +20,12 @@
         "op": "update",
         "path": "contexts/ordering/flows/place-order.yaml",
         "added": 0,
-        "removed": 3
+        "removed": 4
       }
     ],
     "totals": {
       "errors": 0,
-      "warnings": 2,
+      "warnings": 1,
       "info": 0
     }
   },

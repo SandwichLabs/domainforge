@@ -17,6 +17,7 @@
       "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
       "transition Ordering.Order#lifecycle/Placed:PaymentReceived:Paid",
       "transition Ordering.Order#lifecycle/Placed:OrderCancelled:Cancelled",
+      "transition Ordering.Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled",
       "instance Ordering.PlaceOrder/second"
     ],
     "also_refs": [
@@ -48,6 +49,15 @@
         "relation": "broken"
       },
       {
+        "kind": "transition",
+        "label": "transition Ordering.Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled",
+        "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX",
+        "paths": [
+          "contexts/ordering/objects/order.yaml"
+        ],
+        "relation": "broken"
+      },
+      {
         "kind": "instance",
         "label": "instance Ordering.PlaceOrder/second",
         "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
@@ -66,8 +76,8 @@
       }
     ],
     "totals": {
-      "errors": 4,
-      "warnings": 7,
+      "errors": 5,
+      "warnings": 6,
       "info": 0
     }
   },
@@ -103,6 +113,14 @@
       "location": "contexts/ordering/objects/order.yaml:71 (Order#lifecycle/Placed:OrderCancelled:Cancelled)",
       "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Placed",
       "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7"
+    },
+    {
+      "code": "machine.unknown_state",
+      "severity": "error",
+      "message": "Placed:Payments.PaymentDeclined:Cancelled: the from state Placed is not a state of Order#lifecycle",
+      "location": "contexts/ordering/objects/order.yaml:81 (Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled)",
+      "hint": "domainforge machine state add 'Ordering.Order#lifecycle' Placed",
+      "uri": "df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX"
     },
     {
       "code": "machine.unreachable_state",
@@ -143,7 +161,7 @@
       "location": "contexts/ordering/flows/place-order.yaml:1 (PlaceOrder)",
       "hint": "domainforge machine show 'Order#lifecycle'",
       "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
-      "field": "instances/0/start"
+      "field": "instances/2/start"
     }
   ],
   "next": [

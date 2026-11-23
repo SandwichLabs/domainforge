@@ -335,7 +335,7 @@ func TestFlows_StepAddEditFailureDelete(t *testing.T) {
 	h.press("tab")
 	h.typ("Order")
 	assert.Equal(t, "Order", h.m.form.fields[2].value())
-	h.press("tab")
+	h.press("tab", "tab", "tab") // past Instance and Instances (PlaceOrder declares instances)
 	h.typ("OrderShipped")
 	h.press("tab")
 	h.typ("Ship it")
@@ -345,7 +345,7 @@ func TestFlows_StepAddEditFailureDelete(t *testing.T) {
 
 	h.press("e")
 	require.NotNil(t, h.m.form)
-	h.press("tab", "tab", "tab", "ctrl+u")
+	h.press("tab", "tab", "tab", "tab", "tab", "ctrl+u") // Actor Aggregate Instance Instances Event: Policy
 	h.typ("Ship the order")
 	h.press("enter")
 	assert.Equal(t, "domainforge flow step edit Ordering.PlaceOrder/ShipOrder --policy 'Ship the order'", h.lastLog())
@@ -353,7 +353,7 @@ func TestFlows_StepAddEditFailureDelete(t *testing.T) {
 	h.press("F")
 	require.NotNil(t, h.m.form)
 	h.typ("Out of stock")
-	h.press("tab", "tab")
+	h.press("tab", "tab", "tab") // Event, Instances: Compensation
 	h.typ("Refund")
 	h.press("enter")
 	assert.Equal(t, "domainforge flow failure add Ordering.PlaceOrder/ShipOrder --when 'Out of stock' --compensation Refund", h.lastLog())
@@ -382,15 +382,19 @@ func TestFlows_StepAddEditFailureDelete(t *testing.T) {
 func TestFlows_BrokenStepReferenceIsMarkedInline(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	path := "contexts/ordering/flows/place-order.yaml"
-	y := strings.Replace(h.read(path), "aggregate: Order\n", "aggregate: Nope\n", 1)
-	h.write(path, strings.Replace(y, "    event: PaymentReceived\n", "    event: Gone\n", 1))
+	y0 := h.read(path)
+	y := strings.Replace(y0, "    instance: order\n", "    aggregate: Nope\n", 1) // the step's, not the declared instance's
+	y = strings.Replace(y, "    event: PaymentReceived\n", "    event: Gone\n", 1)
+	require.Contains(t, y0, "    instance: order\n")
+	require.Contains(t, y0, "    event: PaymentReceived\n")
+	h.write(path, y)
 	h.press("R")
 	toFlows(h, fFlows, "Ordering.PlaceOrder")
 	h.press("enter")
 	f := h.frame()
 	assert.Contains(t, f, "✖ Nope")
 	assert.Contains(t, f, "✖ ↯ Gone")
-	assert.Contains(t, f, "3 steps ✖", "the Flows list marks it too")
+	assert.Contains(t, f, "2 steps ✖", "the Flows list marks it too")
 }
 
 // Domain's f opens the object's machine in Flows; esc comes back (h and
@@ -725,10 +729,10 @@ func TestFlows_DeleteSaysWhatGoesWithIt(t *testing.T) {
 	h.press("g", "f", "1", "d")
 	require.NotNil(t, h.m.confirm)
 	assert.Equal(t, "Delete machine Ordering.Order#lifecycle?", h.m.confirm.title)
-	assert.Equal(t, "Removes 7 states and 7 transitions with it.", h.m.confirm.lines[0])
+	assert.Equal(t, "Removes 7 states and 8 transitions with it.", h.m.confirm.lines[0])
 	h.press("esc", "4", "d")
 	require.NotNil(t, h.m.confirm)
-	assert.Equal(t, "Removes 3 steps and 3 failure paths with it.", h.m.confirm.lines[0])
+	assert.Equal(t, "Removes 2 steps, 2 failure paths and 2 instances with it.", h.m.confirm.lines[0])
 	h.press("esc", "enter")
 	require.True(t, h.m.fw.flowShown)
 	h.press("d")
@@ -878,9 +882,11 @@ func TestFlows_SimulateGuardErrorIsWrapped(t *testing.T) {
 func TestFlows_SwimlaneMarksByCodeAndField(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
 	path := "contexts/ordering/flows/place-order.yaml"
-	y := h.read(path)
-	y = strings.Replace(y, "    event: OrderPlaced\n", "    event: Order\n", 1) // an aggregate, not an event
-	y = strings.Replace(y, "        event: OrderCancelled\n", "        event: Gone\n", 1)
+	y0 := h.read(path)
+	y := strings.Replace(y0, "    event: OrderPlaced\n", "    event: Order\n", 1) // an aggregate, not an event
+	y1 := strings.Replace(y, "        event: Payments.PaymentDeclined\n", "        event: Gone\n", 1)
+	y = strings.Replace(y1, "The amount received is not the payment's amount or the order's total", "Declined", 1)
+	require.NotEqual(t, y0, y1, "the fixture has these lines")
 	h.write(path, y)
 	h.press("R")
 	var fields []string
@@ -894,7 +900,7 @@ func TestFlows_SwimlaneMarksByCodeAndField(t *testing.T) {
 	h.press("enter")
 	f := h.frame()
 	assert.Contains(t, f, "⚠ ↯ Order ")
-	assert.Contains(t, f, "raises ✖ ↯ Gon") // MarkPaid's long when cuts the name
+	assert.Contains(t, f, "raises ✖ ↯ Gone to ◇ order, payment")
 	assert.Contains(t, f, "↯ PaymentReceived", "the step's own event is fine")
 	assert.NotContains(t, f, "✖ ↯ PaymentReceived")
 }
@@ -925,10 +931,10 @@ func TestFlows_StepWritesHoldTheKeys(t *testing.T) {
 	toFlows(h, fFlows, "Ordering.PlaceOrder")
 	h.press("enter", ">", "n")
 	h.typ("ShipOrder")
-	h.press("tab", "tab", "tab", "tab") // to the last field: enter submits
+	h.press("tab", "tab", "tab", "tab", "tab", "tab") // to the last field: enter submits
 	h.hold()
 	h.press("enter") // the step add, in flight
-	h.press("e", "tab", "tab", "tab", "ctrl+u")
+	h.press("e", "tab", "tab", "tab", "tab", "tab", "ctrl+u")
 	h.typ("Ship it")
 	h.press("enter")
 	h.release()
@@ -942,7 +948,7 @@ func TestFlows_StepWritesHoldTheKeys(t *testing.T) {
 	h.typ("Ship")
 	h.press("enter", "F")
 	h.typ("Lost")
-	h.press("tab", "tab", "enter", "d", "tab", "enter")
+	h.press("tab", "tab", "tab", "enter", "d", "tab", "enter")
 	h.release()
 	assert.Empty(t, h.m.keybuf)
 	n := len(h.m.log)
@@ -1122,10 +1128,11 @@ func TestFlows_InstanceStepEditSendsOnlyWhatChanged(t *testing.T) {
 	for _, fl := range h.m.form.fields {
 		labels = append(labels, fl.label)
 	}
-	assert.Equal(t, []string{"Actor", "Aggregate", "Instance", "Event", "Policy"}, labels)
+	assert.Equal(t, []string{"Actor", "Aggregate", "Instance", "Instances", "Event", "Policy"}, labels)
 	assert.Equal(t, "", h.m.form.fields[1].value(), "the aggregate stays empty")
 	assert.Equal(t, "old", h.m.form.fields[2].value())
-	h.press("tab", "tab", "tab", "tab") // to Policy
+	assert.Equal(t, "", h.m.form.fields[3].value(), "it names one instance, not several")
+	h.press("tab", "tab", "tab", "tab", "tab") // to Policy
 	h.typ("Refund it")
 	h.press("enter")
 	require.Nil(t, h.m.form)
@@ -1145,7 +1152,7 @@ func TestFlows_InstanceStepEditSendsOnlyWhatChanged(t *testing.T) {
 	// Pick the other instance: only --instance is sent.
 	h.press("e", "tab", "tab") // to Instance
 	h.typ("new")
-	h.press("enter", "enter", "enter") // Instance, Event, Policy: submits
+	h.press("enter", "enter", "enter", "enter") // Instance, Instances, Event, Policy: submits
 	require.Nil(t, h.m.form)
 	assert.Equal(t, "domainforge flow step edit Ordering.Refund/CancelOld --instance new", h.lastLog())
 	y = h.read(refundPath)
@@ -1160,7 +1167,7 @@ func TestFlows_InstanceStepEditSendsOnlyWhatChanged(t *testing.T) {
 	h.press("e")
 	require.NotNil(t, h.m.form)
 	assert.Equal(t, "ghost", h.m.form.fields[2].value())
-	h.press("tab", "tab", "tab", "tab")
+	h.press("tab", "tab", "tab", "tab", "tab")
 	h.typ("x")
 	h.press("enter")
 	assert.Equal(t, "domainforge flow step edit Ordering.Refund/Ghost --policy x", h.lastLog())
@@ -1173,12 +1180,13 @@ func TestFlows_NewStepOnAnInstance(t *testing.T) {
 	toRefund(h, refundFlow)
 	h.press("n")
 	require.NotNil(t, h.m.form)
-	require.Len(t, h.m.form.fields, 6)
+	require.Len(t, h.m.form.fields, 7)
 	assert.Equal(t, "Instance", h.m.form.fields[3].label)
+	assert.Equal(t, "Instances", h.m.form.fields[4].label)
 	h.typ("Finish")
 	h.press("tab", "tab", "tab")
 	h.typ("new")
-	h.press("enter", "enter", "enter") // Instance, Event, Policy: submits
+	h.press("enter", "enter", "enter", "enter") // Instance, Instances, Event, Policy: submits
 	require.Nil(t, h.m.form, "%v", h.m.form)
 	assert.Equal(t, "domainforge flow step add Ordering.Refund Finish --instance new", h.lastLog())
 	assert.Contains(t, h.read(refundPath), "  - command: Finish\n    instance: new\n")
@@ -1193,7 +1201,9 @@ func TestFlows_HostileInstancesAndInterruptions(t *testing.T) {
 	for i := range 40 {
 		fmt.Fprintf(&b, "  - name: i%d\n    aggregate: Order\n", i)
 	}
-	b.WriteString("steps:\n  - command: One\n    instance: i0\n  - command: Two\n    instance: \"bad\\nname\\u001b[2J\"\ninterruptions:\n")
+	b.WriteString("steps:\n  - command: One\n    instance: i0\n  - command: Two\n    instance: \"bad\\nname\\u001b[2J\"\n")
+	b.WriteString("  - command: Three\n    instances: [\"bad\\nname\\u001b[2J\", i1]\n    event: OrderPlaced\n    failures:\n      - when: x\n        event: OrderCancelled\n        instances: [\"i\\u0007\\r\", i2]\n")
+	b.WriteString("interruptions:\n")
 	for i := range 200 {
 		fmt.Fprintf(&b, "  - when: \"Stop %d\\r\\nnow\\u001b]0;x\\u0007\"\n    event: OrderCancelled\n", i)
 	}
@@ -1214,6 +1224,16 @@ func TestFlows_HostileInstancesAndInterruptions(t *testing.T) {
 	assert.Contains(t, f, "more")
 	assert.Contains(t, f, "One", "the steps keep their rows")
 	assert.Contains(t, f, "Two")
+	// Several hostile targets, and what a run did at each.
+	h.press("x")
+	require.NotNil(t, h.m.fw.run.out)
+	for _, key := range []string{"s:Three", "f:Three\x00x"} {
+		toStepRow(h, key)
+		f = h.frame()
+		assert.NotContains(t, f, "\x1b", key)
+		assert.NotContains(t, f, "\a", key)
+		assert.NotContains(t, f, "\r", key)
+	}
 }
 
 // Deleting a flow counts its instances and interruptions with it.
@@ -1247,10 +1267,11 @@ func TestFlows_RunFlowMarksTheSwimlane(t *testing.T) {
 
 	h.press("p")
 	require.NotNil(t, h.m.form)
-	require.Len(t, h.m.form.fields, 5, "Order's and the payment's objects, then each step's payload")
-	assert.Equal(t, "object of Ordering.Order", h.m.form.fields[0].label, "the implicit instance by its qualified object")
+	require.Len(t, h.m.form.fields, 4, "the order's and the payment's objects, then each step's payload")
+	assert.Equal(t, "object of order", h.m.form.fields[0].label, "a declared instance by its name")
+	assert.Equal(t, "object of payment", h.m.form.fields[1].label)
 	ten := `{"amount": {"amount": 10, "currency": "EUR"}}`
-	for i, v := range []string{`{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`, ten, "", ten, ten} {
+	for i, v := range []string{`{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`, ten, "", ten} {
 		if i > 0 {
 			h.press("tab")
 		}
@@ -1265,9 +1286,9 @@ func TestFlows_RunFlowMarksTheSwimlane(t *testing.T) {
 	assert.Contains(t, f, "Run: done")
 	assert.Contains(t, f, "✓ Customer")
 	assert.Contains(t, f, "✓ Payments")
-	assert.Contains(t, f, "now Ordering.Order Paid · Payments.Payment Captured ◉")
+	assert.Contains(t, f, "now order Paid · payment Captured ◉")
 	require.Len(t, h.m.log, 1, "one log line per flow: a run replaces it")
-	assert.Equal(t, `domainforge flow simulate Ordering.PlaceOrder --object 'Ordering.Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}' --object 'Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'MarkPaid={"amount": {"amount": 10, "currency": "EUR"}}'`, h.lastLog())
+	assert.Equal(t, `domainforge flow simulate Ordering.PlaceOrder --object 'order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}' --object 'payment={"amount": {"amount": 10, "currency": "EUR"}}' --payload 'CapturePayment={"amount": {"amount": 10, "currency": "EUR"}}'`, h.lastLog())
 	assert.Equal(t, before, h.read("contexts/ordering/flows/place-order.yaml"), "running writes nothing")
 
 	// The step-by-step simulator is still x on a state.
@@ -1288,7 +1309,7 @@ func TestFlows_RunFlowLatestWins(t *testing.T) {
 	h.press("x")
 	require.True(t, h.m.fw.run.busy())
 	assert.Contains(t, h.frame(), "Running Ordering.PlaceOrder")
-	h.m.fw.run.objects["Ordering.Order"] = `{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`
+	h.m.fw.run.objects["order"] = `{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`
 	h.press("x")
 	require.Empty(t, h.m.keybuf, "a run never holds the keys")
 	h.release()
@@ -1366,7 +1387,7 @@ func TestFlows_RunFlowErrorClearsTheMarks(t *testing.T) {
 	f := h.frame()
 	assert.NotContains(t, f, "Run: failed")
 	assert.NotContains(t, f, "✖ Customer")
-	assert.Contains(t, f, "✖ the object of the instance Ordering.Order")
+	assert.Contains(t, f, "✖ the object of the instance order")
 }
 
 // p bumps the run's seq: a run in flight with the inputs before the form
@@ -1456,4 +1477,336 @@ func pickChoice(t *testing.T, f *formField, v string) {
 	i := slices.Index(f.choices, v)
 	require.GreaterOrEqual(t, i, 0, "%q not in %v", v, f.choices)
 	f.choice = i
+}
+
+// targetsFlow names several instances: a step's, a failure path's and an
+// interruption's, some of them unknown, and a failure that names both
+// instance and instances (flow.bad_target).
+const targetsFlow = `name: Targets
+instances:
+  - name: a
+    aggregate: Order
+    shared: true
+  - name: b
+    aggregate: Order
+steps:
+  - command: Both
+    instances: [a, zed]
+    event: OrderPlaced
+    failures:
+      - when: No
+        event: OrderCancelled
+        instances: [b, nope]
+      - when: Twice
+        instance: a
+        instances: [b]
+  - command: Last
+    instance: b
+    event: OrderCancelled
+interruptions:
+  - when: Stop
+    event: OrderCancelled
+    instances: [a, gone]
+`
+
+const targetsPath = "contexts/ordering/flows/targets.yaml"
+
+// toTargets writes targetsFlow and opens its swimlane.
+func toTargets(h *harness) {
+	h.t.Helper()
+	h.write(targetsPath, targetsFlow)
+	h.press("R")
+	toFlows(h, fFlows, "Ordering.Targets")
+	h.press("enter")
+}
+
+// toStepRow moves the swimlane's cursor to the row key.
+func toStepRow(h *harness, key string) {
+	h.t.Helper()
+	h.press("<")
+	for range 20 {
+		if h.m.fw.stepCur.key == key {
+			return
+		}
+		h.press("j")
+	}
+	h.t.Fatalf("no row %q: %v", key, h.m.stepKeys())
+}
+
+// The swimlane shows the instances a step, a failure path and an
+// interruption name, each name marked by its own field (instances/<j>),
+// the whole list by instances (flow.bad_target), and a shared instance.
+func TestFlows_SwimlaneShowsTargets(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toTargets(h)
+	fields := map[string]bool{}
+	for _, p := range h.m.snap.problems {
+		if strings.Contains(p.Location, "targets.yaml") {
+			fields[p.Code+" "+p.Field] = true
+		}
+	}
+	for _, want := range []string{"flow.unknown_instance instances/1", "flow.unknown_instance failures/0/instances/1",
+		"flow.bad_target failures/1/instances", "flow.unknown_instance interruptions/0/instances/1"} {
+		assert.True(t, fields[want], "validate reports %s (got %v)", want, fields)
+	}
+	f := h.frame()
+	assert.Contains(t, f, "◇ a: Order (starts initial)  shared")
+	assert.NotContains(t, f, "◇ b: Order (starts initial)  shared")
+	assert.Contains(t, f, "◇ a, ✖ zed", "each name marked on its own")
+	assert.Contains(t, f, "└ No  raises ↯ OrderCancelled to ◇ b, ✖ nope")
+	assert.Contains(t, f, "└ Twice to ✖ ◇ a, b", "both named: the list is marked")
+	assert.Contains(t, f, "raises ↯ OrderCancelled to ◇ a, ✖ gone", "an interruption's targets")
+	// The marks on cells and failure rows are not repeated on the step's
+	// lead (a row lead marks only what no cell shows).
+	for _, p := range h.m.flowElemProblems(*h.m.fwFlow(), h.m.fwFlow().f.Steps[0]) {
+		if p.Code == "flow.unknown_instance" || p.Code == "flow.bad_target" {
+			assert.True(t, laneField(p.Field), "%s %s is drawn in its cell", p.Code, p.Field)
+		}
+	}
+
+	h2 := newHarness(t, "checkout", 120, 36, withTheme(ThemeMono, GlyphsASCII))
+	toTargets(h2)
+	f2 := h2.frame()
+	assert.Contains(t, f2, "o a, x zed")
+	for _, r := range f2 {
+		require.Less(t, r, rune(128), "ASCII mode drew %q", r)
+	}
+	for _, sz := range [][2]int{{70, 20}, {80, 24}} {
+		h.send(tea.WindowSizeMsg{Width: sz[0], Height: sz[1]})
+		f := h.frame() // w×h
+		assert.Contains(t, f, "◇ a, ✖ zed", "%v: the mark is not cut away", sz)
+	}
+}
+
+// A step names several instances through the Instances field (comma-
+// separated): sent only when it changed, in order; emptied, it clears.
+func TestFlows_StepInstancesField(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toTargets(h)
+	toStepRow(h, "s:Both")
+	h.press("e")
+	require.NotNil(t, h.m.form)
+	require.Equal(t, "Instances", h.m.form.fields[3].label)
+	assert.Equal(t, "a, zed", h.m.form.fields[3].value())
+	assert.Equal(t, "", h.m.form.fields[2].value(), "no single instance")
+	// The same names, typed again: nothing changed.
+	h.press("tab", "tab", "tab", "ctrl+u")
+	h.typ("a,zed")
+	h.press("enter", "enter", "enter")
+	require.Nil(t, h.m.form)
+	assert.Equal(t, "Nothing changed", h.m.toast)
+
+	h.press("e", "tab", "tab", "tab", "ctrl+u")
+	h.typ("b, a")
+	h.press("enter", "enter", "enter")
+	require.Nil(t, h.m.form, "%v", h.m.form)
+	assert.Equal(t, "domainforge flow step edit Ordering.Targets/Both --instances b,a", h.lastLog(), "order matters")
+	assert.Contains(t, h.read(targetsPath), "instances: [b, a]")
+	assert.Equal(t, "s:Both", h.m.fw.stepCur.key)
+
+	h.press("e", "tab", "tab", "tab", "ctrl+u")
+	h.press("enter", "enter", "enter")
+	assert.Equal(t, "domainforge flow step edit Ordering.Targets/Both --instances ''", h.lastLog(), "emptied: cleared")
+	assert.NotContains(t, h.read(targetsPath), "instances: [b, a]")
+
+	// Both a single instance and several: core refuses, on the form.
+	h.press("e", "tab", "tab")
+	h.typ("a")
+	h.press("tab", "ctrl+u")
+	h.typ("a, b")
+	h.press("enter", "enter", "enter")
+	require.NotNil(t, h.m.form, "refused: the form stays")
+	assert.Contains(t, h.m.form.err, "not both")
+	h.press("esc")
+
+	// An aggregate picked: core clears the instances.
+	h.press("e", "ctrl+u", "tab")
+	h.typ("Order")
+	h.press("tab", "tab", "tab", "tab", "enter")
+	require.Nil(t, h.m.form, "%v", h.m.form)
+	assert.Equal(t, "domainforge flow step edit Ordering.Targets/Both --aggregate Order", h.lastLog())
+	y := h.read(targetsPath)
+	assert.Contains(t, y, "  - command: Both\n    aggregate: Order\n    event: OrderPlaced\n", "no instance or instances left")
+
+	// A new step names several.
+	toStepRow(h, "+s")
+	h.press("n")
+	require.NotNil(t, h.m.form)
+	require.Equal(t, "Instances", h.m.form.fields[4].label)
+	h.typ("Pair")
+	h.press("tab", "tab", "tab", "tab")
+	h.typ("a, b")
+	h.press("enter", "enter", "enter")
+	require.Nil(t, h.m.form, "%v", h.m.form)
+	assert.Equal(t, "domainforge flow step add Ordering.Targets Pair --instances a,b", h.lastLog())
+	assert.Equal(t, "s:Pair", h.m.fw.stepCur.key)
+}
+
+// F names where a failure path's event goes; e (or enter) on a failure
+// row edits it with flow failure edit, sending only what changed, and the
+// cursor follows the failure by its new when text.
+func TestFlows_FailureTargetsAndEdit(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toTargets(h)
+	toStepRow(h, "s:Last")
+	h.press("F")
+	require.NotNil(t, h.m.form)
+	require.Len(t, h.m.form.fields, 4)
+	assert.Equal(t, "Instances", h.m.form.fields[2].label)
+	h.typ("Lost")
+	h.press("tab", "tab")
+	h.typ("a, b")
+	h.press("enter", "enter")
+	require.Nil(t, h.m.form, "%v", h.m.form)
+	assert.Equal(t, "domainforge flow failure add Ordering.Targets/Last --when Lost --instances a,b", h.lastLog())
+	assert.Equal(t, "f:Last\x00Lost", h.m.fw.stepCur.key)
+
+	// e on a failure row edits the failure (not its step); the palette says so.
+	toStepRow(h, "f:Both\x00No")
+	var labels []string
+	for _, c := range h.m.paletteCommands() {
+		labels = append(labels, c.label)
+	}
+	assert.Contains(t, labels, `Edit failure "No" of Ordering.Targets/Both`)
+	assert.NotContains(t, labels, "Edit step Ordering.Targets/Both")
+	h.press("e")
+	require.NotNil(t, h.m.form)
+	assert.Equal(t, `Edit failure "No" of Ordering.Targets/Both`, h.m.form.title)
+	assert.Equal(t, []string{"No", "OrderCancelled", "b, nope", ""}, h.m.form.values())
+	h.press("enter", "enter", "enter", "enter")
+	require.Nil(t, h.m.form)
+	assert.Equal(t, "Nothing changed", h.m.toast)
+
+	h.press("enter") // enter edits too
+	require.NotNil(t, h.m.form)
+	h.press("ctrl+u")
+	h.typ("Not at all")
+	h.press("tab", "tab", "ctrl+u")
+	h.typ("a")
+	h.press("enter", "enter")
+	require.Nil(t, h.m.form, "%v", h.m.form)
+	assert.Equal(t, "domainforge flow failure edit Ordering.Targets/Both No --when 'Not at all' --instances a", h.lastLog())
+	assert.Equal(t, "f:Both\x00Not at all", h.m.fw.stepCur.key, "the cursor follows the failure by its new when")
+	y := h.read(targetsPath)
+	assert.Contains(t, y, "      - when: Not at all\n        event: OrderCancelled\n        instance: a\n")
+
+	// Emptied: its event goes to the step's instances again.
+	h.press("e", "tab", "tab", "ctrl+u")
+	h.press("enter", "enter")
+	assert.Equal(t, "domainforge flow failure edit Ordering.Targets/Both 'Not at all' --instances ''", h.lastLog())
+	assert.Contains(t, h.read(targetsPath), "      - when: Not at all\n        event: OrderCancelled\n      - when: Twice\n")
+
+	// The step row still edits the step.
+	toStepRow(h, "s:Both")
+	h.press("e")
+	require.NotNil(t, h.m.form)
+	assert.Equal(t, "Edit step Ordering.Targets/Both", h.m.form.title)
+}
+
+// A failure edit in flight holds the keys typed after it; its result
+// closes only the form it started from, and the keys replay against the
+// failure as it now is. A refused edit annotates only its own form.
+func TestFlows_FailureEditHoldRelease(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toTargets(h)
+	toStepRow(h, "f:Both\x00No")
+	h.press("e")
+	require.NotNil(t, h.m.form)
+	first := h.m.form.id
+	h.press("ctrl+u")
+	h.typ("Gone")
+	h.press("tab", "tab", "tab")
+	h.typ("Retry")
+	h.hold()
+	h.press("enter") // the edit, in flight
+	h.press("e", "tab", "tab", "tab", "ctrl+u")
+	h.typ("Later")
+	require.NotEmpty(t, h.m.keybuf, "held behind the write")
+	h.release()
+	require.NotNil(t, h.m.form, "the replayed e opened a new form")
+	assert.NotEqual(t, first, h.m.form.id)
+	assert.Empty(t, h.m.form.err, "the first result did not touch the second form")
+	assert.Equal(t, `Edit failure "Gone" of Ordering.Targets/Both`, h.m.form.title, "e acted on the failure as the write left it")
+	assert.Equal(t, "Later", h.m.form.values()[3])
+	assert.Equal(t, "domainforge flow failure edit Ordering.Targets/Both No --when Gone --compensation Retry", h.lastLog())
+
+	// Refused: a when another failure of the step has.
+	h.press("shift+tab", "shift+tab", "shift+tab", "ctrl+u") // to When
+	h.typ("Twice")
+	second := h.m.form.id
+	h.hold()
+	h.press("enter", "enter", "enter", "enter") // submits on the last
+	h.press("x")                                // typed while it is in flight: waits
+	require.NotEmpty(t, h.m.keybuf)
+	h.release()
+	require.NotNil(t, h.m.form, "refused: the form stays")
+	assert.Equal(t, second, h.m.form.id)
+	assert.NotEmpty(t, h.m.form.err)
+	assert.Equal(t, "Laterx", h.m.form.values()[3], "the held key went to the form it was typed in")
+	assert.Contains(t, h.read(targetsPath), "      - when: Gone\n")
+}
+
+// The run shows, on the row under the cursor, what a step with several
+// instances did at each, and where a failure path's event went.
+func TestFlows_RunShowsEachInstance(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	toPlaceOrderLane(h)
+	r := h.m.runFor(*h.m.fwFlow())
+	r.objects["order"] = `{"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`
+	r.objects["payment"] = `{"amount": {"amount": 10, "currency": "EUR"}}`
+	r.payloads["CapturePayment"] = `{"amount": {"amount": 10, "currency": "EUR"}}`
+	h.press("x")
+	require.NotNil(t, h.m.fw.run.out)
+	require.Equal(t, "done", h.m.fw.run.out.End)
+	toStepRow(h, "s:CapturePayment")
+	f := h.frame()
+	assert.Contains(t, f, "◇ payment ↯ Ordering.PaymentReceived: lifecycle Pending → Captured")
+	assert.Contains(t, f, "◇ order ↯ PaymentReceived: lifecycle Placed → Paid")
+
+	// A wrong amount: the step is blocked, its failure path's event goes
+	// to both instances.
+	h.m.fw.run.payloads["CapturePayment"] = `{"amount": {"amount": 3, "currency": "EUR"}}`
+	h.press("x")
+	require.Equal(t, "failed", h.m.fw.run.out.End)
+	step := h.m.fw.run.out.Steps[1]
+	require.NotNil(t, step.Failure)
+	require.Len(t, step.Failure.Deliveries, 2)
+	toStepRow(h, "f:CapturePayment\x00"+h.m.fwFlow().f.Steps[1].Failures[0].When)
+	f = h.frame()
+	for _, d := range step.Failure.Deliveries {
+		assert.Contains(t, f, "◇ "+d.Instance+" ↯ "+d.Event+":", "each delivery on its own line")
+	}
+}
+
+// Two failure paths with one when (flow.duplicate_failure): each row has
+// its own key, and an edit or delete names the failure by its number,
+// refused once the project changed since it was shown.
+func TestFlows_DuplicateFailureByNumber(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.write(targetsPath, strings.Replace(targetsFlow, "    event: OrderCancelled\ninterruptions:",
+		"    event: OrderCancelled\n    failures:\n      - when: Dup\n        compensation: one\n      - when: Dup\n        compensation: two\ninterruptions:", 1))
+	h.press("R")
+	toFlows(h, fFlows, "Ordering.Targets")
+	h.press("enter")
+	assert.Contains(t, h.m.stepKeys(), "f:Last\x00Dup")
+	toStepRow(h, "f:Last\x00Dup\x00#2")
+	h.press("d")
+	require.NotNil(t, h.m.confirm)
+	h.press("tab", "enter")
+	assert.Equal(t, "domainforge flow failure rm Ordering.Targets/Last 2 --yes", h.lastLog())
+	y := h.read(targetsPath)
+	assert.Contains(t, y, "compensation: one")
+	assert.NotContains(t, y, "compensation: two")
+
+	// Shown, then changed behind the view: the number may name another
+	// failure now, so the write is refused.
+	h.write(targetsPath, strings.Replace(targetsFlow, "    event: OrderCancelled\ninterruptions:",
+		"    event: OrderCancelled\n    failures:\n      - when: Dup\n        compensation: one\n      - when: Dup\n        compensation: two\ninterruptions:", 1))
+	h.press("R")
+	toStepRow(h, "f:Last\x00Dup\x00#2")
+	h.press("e", "ctrl+u")
+	h.typ("Other")
+	h.write(targetsPath, strings.Replace(h.read(targetsPath), "compensation: one", "compensation: uno", 1))
+	h.press("enter", "enter", "enter", "enter")
+	assert.NotContains(t, h.read(targetsPath), "Other", "refused: the project changed since it was shown")
 }

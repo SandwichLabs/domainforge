@@ -94,6 +94,11 @@ Paid_OrderRefunded_Refunded ==
   (status = "paid") /\
   (status' = "refunded") /\ UNCHANGED self
 
+\* @df transition Ordering.Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled
+Placed_Payments_PaymentDeclined_Cancelled ==
+  (status = "placed") /\
+  (status' = "cancelled") /\ UNCHANGED self
+
 \* @df machine Ordering.Order#lifecycle
 Next ==
   Draft_OrderPlaced_Placed \/
@@ -102,7 +107,8 @@ Next ==
   Shipped_OrderDelivered_Delivered \/
   Draft_OrderCancelled_Cancelled \/
   Placed_OrderCancelled_Cancelled \/
-  Paid_OrderRefunded_Refunded
+  Paid_OrderRefunded_Refunded \/
+  Placed_Payments_PaymentDeclined_Cancelled
 Spec == Init /\ [][Next]_vars /\ WF_vars(Next)
 
 \* A state that is not terminal can always fire a transition (NoDeadEnd), and one to another state (NoTrap: a self loop is no way out).

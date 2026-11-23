@@ -146,11 +146,17 @@ rejection, so there is no ✗), `→ To` fires, `λ→ To` fires when its guard
 holds), Simulate (a guard that cannot be evaluated shows the engine's
 message whole), Analysis (`machine analyze`'s findings; `enter` goes to
 the state or transition) and Source (the machine's YAML, read-only; `E`
-opens the file). A flow shows as a swimlane: one row per step (actor,
-command, aggregate, event, policy), each failure and its compensation
-indented under it, a reference to no object marked ✖ in its cell (a
-failure's event on the failure's row), one to an object of the wrong kind
-⚠. `enter` (or `l`) drills into the main pane, on a flow its steps; `o`
+opens the file). A flow shows as a swimlane: its declared instances
+above the steps (name, aggregate, start state; `shared` for one aggregate
+every run drives when the `tla` target interleaves several runs), one row
+per step (actor, command, aggregate or instances, event, policy: a step
+that names several instances shows them all, `◇ payment, order`), each
+failure and its compensation indented under it (with `to ◇ order,
+payment` when it names where its event goes, else it goes to the step's
+instances), its interruptions below (with the instances they name), a
+reference to no object or no declared instance marked ✖ in its cell, name
+by name (a failure's event and instances on the failure's row), one to an
+object of the wrong kind ⚠. `enter` (or `l`) drills into the main pane, on a flow its steps; `o`
 opens the machine, state or transition in Domain's Lifecycle tab (`esc`
 comes back). In the main pane's Diagram and Table, `j`/`k` move the
 highlighted state and the verbs act on it; arriving from `[3]`, its
@@ -158,15 +164,15 @@ transition stays highlighted (and `c`, `d` act on it) until `j`/`k`.
 
 | Flows key | Action |
 |---|---|
-| `n` | a new state (`[1]`, `[2]`) or transition (`[3]`); in a flow, a new step (its aggregate and event are picked from the model's objects) |
+| `n` | a new state (`[1]`, `[2]`) or transition (`[3]`); in a flow, a new step (its aggregate and event are picked from the model's objects; in a flow that declares instances, one instance is picked, or several typed in Instances, comma-separated, to take its one event together) |
 | `a` | a transition from the focused state |
 | `c` | edit the highlighted transition's guard: it is type-checked against the object and the event's payload as you type (`rule check`; for a new transition on a new event, against the event the add creates, which has no fields), its problem shown under it |
-| `x` | simulate from the focused state: pick an event allowed now and its payload (inline JSON); each step shows its outcome and every guard's pass or fail; `enter` the next event, `backspace` takes one back, `E` edits the object's payload in `$EDITOR`; nothing is written. On a flow, `x` runs it end to end (`flow simulate`): each step on the swimlane is marked ✓ fired, · completed, ✖ failed (its failure path taken marked →), ⊘ stuck or ⌁ where the interruption took its place, and a line under it says how the run ended and where each instance is; nothing is written |
-| `p` | on a flow: the run's inputs, one form (each instance's starting object, each step's event payload, as JSON or YAML; the failure path of a step with several; an interruption and the step it takes the place of), then run it |
+| `x` | simulate from the focused state: pick an event allowed now and its payload (inline JSON); each step shows its outcome and every guard's pass or fail; `enter` the next event, `backspace` takes one back, `E` edits the object's payload in `$EDITOR`; nothing is written. On a flow, `x` runs it end to end (`flow simulate`): each step on the swimlane is marked ✓ fired, · completed, ✖ failed (its failure path taken marked →), ⊘ stuck or ⌁ where the interruption took its place, and a line under it says how the run ended and where each instance is, then what the run did at the row under the cursor: each instance of the step (every one of a step with several) or, on the failure path taken, each instance its event went to; nothing is written |
+| `p` | on a flow: the run's inputs, one form (each instance's starting object, a declared instance by its name, an implicit one by its object, each step's event payload, as JSON or YAML; the failure path of a step with several; an interruption and the step it takes the place of), then run it |
 | `I`, `T`, `r`, `d` | mark the focused state initial or terminal, rename it (transitions follow), delete the state, transition, machine or flow (asks first, saying what goes with it: a machine's states and transitions, a flow's steps and failure paths) |
 | `o` | open the machine, state or transition in Domain (`esc` comes back) |
-| `e` | edit the highlighted transition's effects (the Lifecycle tab's editor); in a flow's steps (the main pane), edit the step under the cursor; elsewhere it says to select a transition |
-| `F`, `d`, `r` | in a flow's steps: add a failure to the step, delete the step or the failure, rename the step |
+| `e` | edit the highlighted transition's effects (the Lifecycle tab's editor); in a flow's steps (the main pane), edit the step or the failure under the cursor (`enter` too): a step's Instances field names several, comma-separated (emptied, it clears them); a failure's when, event, Instances (where its event goes; empty: the step's) and compensation, only what changed sent (`flow failure edit`); elsewhere it says to select a transition |
+| `F`, `d`, `r` | in a flow's steps: add a failure to the step (in a flow that declares instances, Instances names where its event goes), delete the step or the failure, rename the step |
 
 ## Rules
 

@@ -1,21 +1,25 @@
 Ordering.PlaceOrder:
+  order starts lifecycle Draft
+  payment starts lifecycle Pending
   second starts lifecycle Placed
-  Ordering.Order (implicit) starts lifecycle Draft
-  Payments.Payment (implicit) starts lifecycle Pending
-  1 PlaceOrder: OrderPlaced to Ordering.Order: fired
+  1 PlaceOrder: OrderPlaced to order: fired
       lifecycle: Draft -> Placed
           guard of Draft:OrderPlaced:Placed: size(lines) > 0: pass
-  2 CapturePayment: PaymentReceived to Payments.Payment: fired (lifecycle: Captured is terminal)
-      lifecycle: Pending -> Captured
-          guard of Pending:Ordering.PaymentReceived:Captured: event.amount == amount: pass
+  2 CapturePayment: PaymentReceived to payment and order: fired (payment: lifecycle: Captured is terminal)
+      payment:
+          lifecycle: Pending -> Captured
+              guard of Pending:Ordering.PaymentReceived:Captured: event.amount == amount: pass
+      order:
+          lifecycle: Placed -> Paid
+              guard of Placed:PaymentReceived:Paid: event.amount == total: pass
   interruption 1: The customer leaves
+      OrderCancelled to order (no machine can take it now: nothing moves)
+          lifecycle: rejected in Paid
       OrderCancelled to second
           lifecycle: Placed -> Cancelled
-      OrderCancelled to Ordering.Order
-          lifecycle: Placed -> Cancelled
-Ended interrupted at step 3 (MarkPaid).
+Ended interrupted at step 3 (Settle).
+  order: lifecycle Paid {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity":1}],"status":"paid","total":{"amount":10,"currency":"EUR"}}
+  payment: lifecycle Captured (terminal) {"amount":{"amount":10,"currency":"EUR"},"status":"captured"}
   second: lifecycle Cancelled (terminal) {"status":"cancelled","total":{"amount":10,"currency":"EUR"}}
       rule R-001 not checked: the object leaves out lines
       rule R-002 not checked: the object leaves out lines
-  Ordering.Order: lifecycle Cancelled (terminal) {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity":1}],"status":"cancelled","total":{"amount":10,"currency":"EUR"}}
-  Payments.Payment: lifecycle Captured (terminal) {"amount":{"amount":10,"currency":"EUR"},"status":"captured"}

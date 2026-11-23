@@ -9,24 +9,41 @@
     ],
     "instances": [
       {
+        "name": "order",
+        "aggregate": "Order",
+        "start": "",
+        "with": [],
+        "shared": false
+      },
+      {
+        "name": "payment",
+        "aggregate": "Payments.Payment",
+        "start": "",
+        "with": [],
+        "shared": false
+      },
+      {
         "name": "second",
         "aggregate": "Order",
         "start": "Placed",
-        "with": []
+        "with": [],
+        "shared": false
       }
     ],
     "steps": [
       {
         "command": "PlaceOrder",
         "actor": "Customer",
-        "aggregate": "Order",
-        "instance": "",
+        "aggregate": "",
+        "instance": "order",
+        "instances": [],
         "event": "OrderPlaced",
         "policy": "When an order is placed, request payment for its total.",
         "failures": [
           {
             "when": "The order has no lines",
             "event": "",
+            "instances": [],
             "compensation": "Keep the order in Draft"
           }
         ],
@@ -35,57 +52,51 @@
       {
         "command": "CapturePayment",
         "actor": "Payments",
-        "aggregate": "Payments.Payment",
+        "aggregate": "",
         "instance": "",
+        "instances": [
+          "payment",
+          "order"
+        ],
         "event": "PaymentReceived",
-        "policy": "When the payment is received, the order is paid.",
+        "policy": "One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment's amount and the order's total.",
         "failures": [
           {
-            "when": "The amount received is not the payment's amount",
+            "when": "The amount received is not the payment's amount or the order's total",
             "event": "Payments.PaymentDeclined",
-            "compensation": "Decline the payment; the order stays placed (nothing in this flow cancels it yet)"
+            "instances": [
+              "order",
+              "payment"
+            ],
+            "compensation": "Decline the payment and cancel the order"
           }
         ],
         "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y"
       },
       {
-        "command": "MarkPaid",
+        "command": "Settle",
         "actor": "Ordering",
         "aggregate": "",
         "instance": "second",
+        "instances": [],
         "event": "PaymentReceived",
-        "policy": "When the amount received is the order's total, the order is paid.",
-        "failures": [
-          {
-            "when": "The amount does not match the order total",
-            "event": "OrderCancelled",
-            "compensation": "Cancel the order"
-          }
-        ],
-        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y"
+        "policy": "",
+        "failures": [],
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/Settle#01M3250V001S1D9JQ8GS4GHR5R"
       }
     ],
     "interruptions": [
       {
         "when": "The customer leaves",
         "event": "OrderCancelled",
+        "instances": [],
         "compensation": ""
       }
     ],
     "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
     "file": "contexts/ordering/flows/place-order.yaml"
   },
-  "problems": [
-    {
-      "code": "flow.bad_step",
-      "severity": "warning",
-      "message": "step PlaceOrder of PlaceOrder names the aggregate Order while the flow declares instances of it (second): the step drives another Order, the flow's implicit one; name the instance instead",
-      "location": "contexts/ordering/flows/place-order.yaml:9 (PlaceOrder/PlaceOrder)",
-      "hint": "domainforge flow step edit 'Ordering.PlaceOrder/PlaceOrder' --instance second",
-      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9",
-      "field": "aggregate"
-    }
-  ],
+  "problems": [],
   "next": [
     "domainforge flow step add Ordering.PlaceOrder <Command> --aggregate <Object> --event <Event>"
   ]

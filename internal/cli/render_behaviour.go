@@ -247,7 +247,14 @@ func renderFlowStep(w io.Writer, s model.FlowRunStep) {
 	if s.Event != "" {
 		head += ": " + printable(s.Event)
 	}
-	if s.Instance != "" {
+	switch {
+	case len(s.Instances) > 0:
+		names := make([]string, len(s.Instances))
+		for i, si := range s.Instances {
+			names[i] = printable(si.Instance)
+		}
+		head += " to " + strings.Join(names, " and ")
+	case s.Instance != "":
 		head += " to " + printable(s.Instance)
 	}
 	head += ": " + s.Outcome
@@ -255,7 +262,14 @@ func renderFlowStep(w io.Writer, s model.FlowRunStep) {
 		head += " (" + printable(s.Note) + ")"
 	}
 	_, _ = fmt.Fprintln(w, head)
-	renderFlowMachines(w, "      ", s.Machines, s.Changes, s.Rules)
+	if len(s.Instances) > 0 {
+		for _, si := range s.Instances {
+			_, _ = fmt.Fprintln(w, "      "+printable(si.Instance)+":")
+			renderFlowMachines(w, "          ", si.Machines, si.Changes, si.Rules)
+		}
+	} else {
+		renderFlowMachines(w, "      ", s.Machines, s.Changes, s.Rules)
+	}
 	f := s.Failure
 	if f == nil {
 		return
@@ -265,7 +279,12 @@ func renderFlowStep(w io.Writer, s model.FlowRunStep) {
 		line += " (" + printable(f.Compensation) + ")"
 	}
 	_, _ = fmt.Fprintln(w, line)
-	if f.Delivery != nil {
+	switch {
+	case len(f.Deliveries) > 0:
+		for _, dl := range f.Deliveries {
+			renderFlowDelivery(w, "          ", dl)
+		}
+	case f.Delivery != nil:
 		renderFlowDelivery(w, "          ", *f.Delivery)
 	}
 }

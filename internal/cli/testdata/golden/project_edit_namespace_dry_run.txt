@@ -1,7 +1,7 @@
 Would update project Checkout.
 Would write 17 files:
   update  contexts/ordering/context.yaml                   +2 -2
-  update  contexts/ordering/flows/place-order.yaml         +12 -12
+  update  contexts/ordering/flows/place-order.yaml         +10 -10
   update  contexts/ordering/objects/customer.yaml          +4 -4
   update  contexts/ordering/objects/money.yaml             +3 -3
   update  contexts/ordering/objects/order-cancelled.yaml   +1 -1
@@ -10,7 +10,7 @@ Would write 17 files:
   update  contexts/ordering/objects/order-placed.yaml      +6 -6
   update  contexts/ordering/objects/order-refunded.yaml    +1 -1
   update  contexts/ordering/objects/order-shipped.yaml     +1 -1
-  update  contexts/ordering/objects/order.yaml             +34 -34
+  update  contexts/ordering/objects/order.yaml             +36 -36
   update  contexts/ordering/objects/payment-received.yaml  +5 -5
   update  contexts/payments/context.yaml                   +2 -2
   update  contexts/payments/objects/payment-declined.yaml  +1 -1
@@ -32,34 +32,30 @@ Would write 17 files:
 
 --- a/contexts/ordering/flows/place-order.yaml
 +++ b/contexts/ordering/flows/place-order.yaml
-@@ -29,17 +29,17 @@
-         event: OrderCancelled
-         compensation: Cancel the order
+@@ -26,15 +26,15 @@
+         instances: [order, payment]
+         compensation: Decline the payment and cancel the order
  meta: # written by DomainForge; do not edit
 -  uri: df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
 +  uri: df://org.acme.shop/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E
    steps:
 -    PlaceOrder: df://com.example.checkout/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
 -    CapturePayment: df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
--    MarkPaid: df://com.example.checkout/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y
 +    PlaceOrder: df://org.acme.shop/ordering/flow:PlaceOrder/PlaceOrder#01M7NQ08W3S2SGX45WV7XPWYM9
 +    CapturePayment: df://org.acme.shop/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y
-+    MarkPaid: df://org.acme.shop/ordering/flow:PlaceOrder/MarkPaid#01M80SYWV1XK8ZXP0SMKXC1F3Y
    refs:
--    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 -    OrderPlaced: df://com.example.checkout/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
--    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 -    PaymentReceived: df://com.example.checkout/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
 -    Payments.PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
--    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
+-    Order: df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
+-    Payments.Payment: df://com.example.checkout/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 -    REQ-001: df://com.example.checkout/requirements/REQ-001
 -    REQ-002: df://com.example.checkout/requirements/REQ-002
-+    Order: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
 +    OrderPlaced: df://org.acme.shop/ordering/OrderPlaced#01M7N59SS6Z0X4FRJ078NBF6DW
-+    Payments.Payment: df://org.acme.shop/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 +    PaymentReceived: df://org.acme.shop/ordering/PaymentReceived#01M7NQ08P5BZ2VHB78PYDFBRGN
 +    Payments.PaymentDeclined: df://org.acme.shop/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
-+    OrderCancelled: df://org.acme.shop/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
++    Order: df://org.acme.shop/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3
++    Payments.Payment: df://org.acme.shop/payments/Payment#01M7N59SS6VSJ5YJARWGS5BSAM
 +    REQ-001: df://org.acme.shop/requirements/REQ-001
 +    REQ-002: df://org.acme.shop/requirements/REQ-002
 
@@ -175,7 +171,7 @@ Would write 17 files:
 
 --- a/contexts/ordering/objects/order.yaml
 +++ b/contexts/ordering/objects/order.yaml
-@@ -120,44 +120,44 @@
+@@ -124,46 +124,46 @@
                quantity: 1
            total: {amount: 10, currency: EUR}
  meta: # written by DomainForge; do not edit
@@ -221,6 +217,7 @@ Would write 17 files:
 -        Draft:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
 -        Placed:OrderCancelled:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
 -        Paid:OrderRefunded:Refunded: df://com.example.checkout/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
+-        Placed:Payments.PaymentDeclined:Cancelled: df://com.example.checkout/ordering/Order/machine:lifecycle/Placed:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX
 +        Draft:OrderPlaced:Placed: df://org.acme.shop/ordering/Order/machine:lifecycle/Draft:OrderPlaced:Placed#01M7NQ08NW4VPH54XDJG7EXAB0
 +        Placed:PaymentReceived:Paid: df://org.acme.shop/ordering/Order/machine:lifecycle/Placed:PaymentReceived:Paid#01M7NQ08P5BT5P13Q7R411YDG0
 +        Paid:OrderShipped:Shipped: df://org.acme.shop/ordering/Order/machine:lifecycle/Paid:OrderShipped:Shipped#01M7NQ08Q75DC1D7SB2ZKSBQQB
@@ -228,6 +225,7 @@ Would write 17 files:
 +        Draft:OrderCancelled:Cancelled: df://org.acme.shop/ordering/Order/machine:lifecycle/Draft:OrderCancelled:Cancelled#01M7NQ08R0XCJC1RJNBX53C2X8
 +        Placed:OrderCancelled:Cancelled: df://org.acme.shop/ordering/Order/machine:lifecycle/Placed:OrderCancelled:Cancelled#01M7NQ08RBKTJGY8T59W3R5FV7
 +        Paid:OrderRefunded:Refunded: df://org.acme.shop/ordering/Order/machine:lifecycle/Paid:OrderRefunded:Refunded#01M7NQ08RQHYHZM7993XNQMPE0
++        Placed:Payments.PaymentDeclined:Cancelled: df://org.acme.shop/ordering/Order/machine:lifecycle/Placed:Payments.PaymentDeclined:Cancelled#01M846110XF1G3T99CVAQTDHZX
    rules:
 -    R-001: df://com.example.checkout/ordering/Order/rule:R-001#01M7NQ08S4RNXJPKS0VYP8EZSA
 -    R-002: df://com.example.checkout/ordering/Order/rule:R-002#01M7NQ08TBEDACEFWH7A1M54VH
@@ -243,6 +241,7 @@ Would write 17 files:
 -    OrderDelivered: df://com.example.checkout/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
 -    OrderCancelled: df://com.example.checkout/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
 -    OrderRefunded: df://com.example.checkout/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
+-    Payments.PaymentDeclined: df://com.example.checkout/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 -    REQ-001: df://com.example.checkout/requirements/REQ-001
 +    Customer: df://org.acme.shop/ordering/Customer#01M7N59SS61J86K35R45YFVYD2
 +    OrderLine: df://org.acme.shop/ordering/OrderLine#01M7N59SS6BJ10CYTBRYPWDSXN
@@ -253,6 +252,7 @@ Would write 17 files:
 +    OrderDelivered: df://org.acme.shop/ordering/OrderDelivered#01M7NQ08QMJV5XCWCGN4E4EFA7
 +    OrderCancelled: df://org.acme.shop/ordering/OrderCancelled#01M7NQ08R0XHPVRPPM5K1N2AN2
 +    OrderRefunded: df://org.acme.shop/ordering/OrderRefunded#01M7NQ08RQS7NSC0GVW71J3RDW
++    Payments.PaymentDeclined: df://org.acme.shop/payments/PaymentDeclined#01M823KSEH3ZZ2A544F4P11TG5
 +    REQ-001: df://org.acme.shop/requirements/REQ-001
 
 --- a/contexts/ordering/objects/payment-received.yaml

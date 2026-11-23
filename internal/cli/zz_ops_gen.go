@@ -1401,7 +1401,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Interrupt, "interrupt", "", "the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted")
 		cmd.Flags().StringVar(&in.InterruptAt, "interrupt-at", "", "the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt")
 		cmd.Flags().StringVar(&in.InterruptPayload, "interrupt-payload", "", "the payload of the interruption's event, as JSON or YAML")
-		cmd.Flags().StringVar(&flagExpect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)")
+		cmd.Flags().StringVar(&flagExpect, "expect", "", "make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1)")
 		group(root, "flow").AddCommand(cmd)
 	}
 	{ // flow.step.add
@@ -1420,6 +1420,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Actor, "actor", "", "who or what sends the command: Customer")
 		cmd.Flags().StringVar(&in.Aggregate, "aggregate", "", "the object that handles it: an aggregate of the flow's context, or Context.Name")
 		cmd.Flags().StringVar(&in.Instance, "instance", "", "or the flow's instance that handles it (flow instance add), instead of aggregate")
+		cmd.Flags().StringSliceVar(&in.Instances, "instances", nil, "or several of the flow's instances that take its one event together, comma-separated: payment,order")
 		cmd.Flags().StringVar(&in.Event, "event", "", "the event that results: an event object, or Context.Name")
 		cmd.Flags().StringVar(&in.Policy, "policy", "", "what happens next, as prose: when an order is placed, request payment")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has a step with this command")
@@ -1431,6 +1432,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var flagActor string
 		var flagAggregate string
 		var flagInstance string
+		var flagInstances []string
 		var flagEvent string
 		var flagPolicy string
 		cmd := &cobra.Command{
@@ -1449,6 +1451,9 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				if cmd.Flags().Changed("instance") {
 					in.Instance = &flagInstance
 				}
+				if cmd.Flags().Changed("instances") {
+					in.Instances = &flagInstances
+				}
 				if cmd.Flags().Changed("event") {
 					in.Event = &flagEvent
 				}
@@ -1460,7 +1465,8 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&flagActor, "actor", "", "who or what sends the command; empty clears")
 		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object that handles it (clears instance); empty clears")
-		cmd.Flags().StringVar(&flagInstance, "instance", "", "the flow's instance that handles it (clears aggregate); empty clears")
+		cmd.Flags().StringVar(&flagInstance, "instance", "", "the flow's instance that handles it (clears aggregate and instances); empty clears")
+		cmd.Flags().StringSliceVar(&flagInstances, "instances", nil, "several of the flow's instances that take its event together, comma-separated (clears aggregate and instance); empty clears")
 		cmd.Flags().StringVar(&flagEvent, "event", "", "the event that results; empty clears")
 		cmd.Flags().StringVar(&flagPolicy, "policy", "", "what happens next; empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
@@ -1480,8 +1486,51 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		cmd.Flags().StringVar(&in.When, "when", "", "what goes wrong: The card is declined")
 		cmd.Flags().StringVar(&in.Event, "event", "", "the event raised when it does, if any: an event object, or Context.Name")
+		cmd.Flags().StringVar(&in.Instance, "instance", "", "the instance its event goes to (default: the step's instances)")
+		cmd.Flags().StringSliceVar(&in.Instances, "instances", nil, "or several instances its event goes to, comma-separated: order,payment")
 		cmd.Flags().StringVar(&in.Compensation, "compensation", "", "how it is put right: Cancel the order")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the step already has a failure with this when")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "failure").AddCommand(cmd)
+	}
+	{ // flow.failure.edit
+		var in core.FlowFailureEditIn
+		var flagWhen string
+		var flagEvent string
+		var flagInstance string
+		var flagInstances []string
+		var flagCompensation string
+		cmd := &cobra.Command{
+			Use:         "edit <step> <failure>",
+			Short:       "Change a failure path of a flow step: what goes wrong, its event, where the event goes, the compensation",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "flow.failure.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Step = args[0]
+				in.Failure = args[1]
+				if cmd.Flags().Changed("when") {
+					in.When = &flagWhen
+				}
+				if cmd.Flags().Changed("event") {
+					in.Event = &flagEvent
+				}
+				if cmd.Flags().Changed("instance") {
+					in.Instance = &flagInstance
+				}
+				if cmd.Flags().Changed("instances") {
+					in.Instances = &flagInstances
+				}
+				if cmd.Flags().Changed("compensation") {
+					in.Compensation = &flagCompensation
+				}
+				return runOp(cmd, a, core.FlowFailureEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagWhen, "when", "", "what goes wrong (it names the failure)")
+		cmd.Flags().StringVar(&flagEvent, "event", "", "the event raised; empty clears")
+		cmd.Flags().StringVar(&flagInstance, "instance", "", "the instance its event goes to (clears instances); empty: the step's")
+		cmd.Flags().StringSliceVar(&flagInstances, "instances", nil, "several instances its event goes to, comma-separated (clears instance); empty: the step's")
+		cmd.Flags().StringVar(&flagCompensation, "compensation", "", "how it is put right; empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "flow", "failure").AddCommand(cmd)
 	}
@@ -1518,35 +1567,46 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		cmd.Flags().StringVar(&in.Aggregate, "aggregate", "", "the object it is an instance of: an aggregate of the flow's context, or Context.Name")
 		cmd.Flags().StringVar(&in.Start, "start", "", "the state its machine starts in (Machine/State when the object has several machines); default: the initial state")
 		cmd.Flags().StringArrayVar(&in.With, "with", nil, "a field value it starts with: FIELD=VALUE, VALUE a YAML or JSON value (repeat the flag for more): conflicts=0")
+		cmd.Flags().BoolVar(&in.Shared, "shared", false, "one aggregate every run of the flow drives when several runs are checked together (the tla target's runs): two tabs on one directory")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has an instance with this name")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "flow", "instance").AddCommand(cmd)
 	}
 	{ // flow.instance.edit
 		var in core.FlowInstanceEditIn
+		var flagNewName string
 		var flagAggregate string
 		var flagStart string
+		var flagShared bool
 		cmd := &cobra.Command{
 			Use:         "edit <flow> <name>",
-			Short:       "Change a flow instance's object, the state it starts in or the field values it starts with",
+			Short:       "Change a flow instance's object, the state it starts in, the field values it starts with or whether runs share it",
 			Args:        usageArgs(cobra.ExactArgs(2)),
 			Annotations: map[string]string{"operation": "flow.instance.edit", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
 				in.Flow = args[0]
 				in.Name = args[1]
+				if cmd.Flags().Changed("name") {
+					in.NewName = &flagNewName
+				}
 				if cmd.Flags().Changed("aggregate") {
 					in.Aggregate = &flagAggregate
 				}
 				if cmd.Flags().Changed("start") {
 					in.Start = &flagStart
 				}
+				if cmd.Flags().Changed("shared") {
+					in.Shared = &flagShared
+				}
 				return runOp(cmd, a, core.FlowInstanceEdit(), in)
 			},
 		}
+		cmd.Flags().StringVar(&flagNewName, "name", "", "rename it: every step, failure path and interruption that names it follows")
 		cmd.Flags().StringVar(&flagAggregate, "aggregate", "", "the object it is an instance of")
 		cmd.Flags().StringVar(&flagStart, "start", "", "the state its machine starts in; empty: the initial state")
 		cmd.Flags().StringArrayVar(&in.With, "with", nil, "a field value it starts with: FIELD=VALUE (repeat the flag for more; FIELD= removes it)")
 		cmd.Flags().BoolVar(&in.WithClear, "with-clear", false, "remove every with value first (with --with: replace them)")
+		cmd.Flags().BoolVar(&flagShared, "shared", false, "one aggregate every run of the flow drives (true), or each run's own (false)")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "flow", "instance").AddCommand(cmd)
 	}
@@ -1554,7 +1614,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.FlowInstanceRmIn
 		cmd := &cobra.Command{
 			Use:         "rm <flow> <name>",
-			Short:       "Remove an instance from a flow (the steps that name it are left and reported)",
+			Short:       "Remove an instance from a flow (the steps, failure paths and interruptions that name it are left and reported)",
 			Args:        usageArgs(cobra.ExactArgs(2)),
 			Annotations: map[string]string{"operation": "flow.instance.rm", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1571,7 +1631,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		var in core.FlowInterruptionAddIn
 		cmd := &cobra.Command{
 			Use:         "add <flow>",
-			Short:       "Add an interruption to a flow: what may happen at any step, and the event delivered to every instance",
+			Short:       "Add an interruption to a flow: what may happen at any step, and the event delivered to its instances",
 			Args:        usageArgs(cobra.ExactArgs(1)),
 			Annotations: map[string]string{"operation": "flow.interruption.add", "read_only": "false"},
 			RunE: func(cmd *cobra.Command, args []string) error {
@@ -1580,9 +1640,52 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 			},
 		}
 		cmd.Flags().StringVar(&in.When, "when", "", "what happens, at any step: The tab closes")
-		cmd.Flags().StringVar(&in.Event, "event", "", "the event delivered to every instance as compensation, if any: an event object, or Context.Name")
+		cmd.Flags().StringVar(&in.Event, "event", "", "the event delivered as compensation, if any: an event object, or Context.Name")
+		cmd.Flags().StringVar(&in.Instance, "instance", "", "the instance its event goes to (default: every instance)")
+		cmd.Flags().StringSliceVar(&in.Instances, "instances", nil, "or several instances its event goes to, comma-separated: old,new")
 		cmd.Flags().StringVar(&in.Compensation, "compensation", "", "what is left, and how it is put right")
 		cmd.Flags().BoolVar(&in.IfNotExists, "if-not-exists", false, "succeed without changes when the flow already has an interruption with this when")
+		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
+		group(root, "flow", "interruption").AddCommand(cmd)
+	}
+	{ // flow.interruption.edit
+		var in core.FlowInterruptionEditIn
+		var flagWhen string
+		var flagEvent string
+		var flagInstance string
+		var flagInstances []string
+		var flagCompensation string
+		cmd := &cobra.Command{
+			Use:         "edit <flow> <interruption>",
+			Short:       "Change an interruption of a flow: what happens, its event, where the event goes, the compensation",
+			Args:        usageArgs(cobra.ExactArgs(2)),
+			Annotations: map[string]string{"operation": "flow.interruption.edit", "read_only": "false"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				in.Flow = args[0]
+				in.Interruption = args[1]
+				if cmd.Flags().Changed("when") {
+					in.When = &flagWhen
+				}
+				if cmd.Flags().Changed("event") {
+					in.Event = &flagEvent
+				}
+				if cmd.Flags().Changed("instance") {
+					in.Instance = &flagInstance
+				}
+				if cmd.Flags().Changed("instances") {
+					in.Instances = &flagInstances
+				}
+				if cmd.Flags().Changed("compensation") {
+					in.Compensation = &flagCompensation
+				}
+				return runOp(cmd, a, core.FlowInterruptionEdit(), in)
+			},
+		}
+		cmd.Flags().StringVar(&flagWhen, "when", "", "what happens (it names the interruption)")
+		cmd.Flags().StringVar(&flagEvent, "event", "", "the event delivered as compensation; empty clears")
+		cmd.Flags().StringVar(&flagInstance, "instance", "", "the instance its event goes to (clears instances); empty: every instance")
+		cmd.Flags().StringSliceVar(&flagInstances, "instances", nil, "several instances its event goes to, comma-separated (clears instance); empty: every instance")
+		cmd.Flags().StringVar(&flagCompensation, "compensation", "", "what is left, and how it is put right; empty clears")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "flow", "interruption").AddCommand(cmd)
 	}

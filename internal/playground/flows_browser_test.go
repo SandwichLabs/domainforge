@@ -106,7 +106,7 @@ func TestBrowser_FlowsJourney(t *testing.T) {
 	st = one.fw()
 	assert.Equal(t, "Swimlane", st.Tab)
 	assert.Equal(t, "main", st.Focus)
-	assert.Equal(t, []string{"s:PlaceOrder", "f:PlaceOrder\x00The order has no lines", "s:CapturePayment", "f:CapturePayment\x00The amount received is not the payment's amount", "s:MarkPaid", "f:MarkPaid\x00The amount does not match the order total", "+s"}, st.Steps)
+	assert.Equal(t, []string{"s:PlaceOrder", "f:PlaceOrder\x00The order has no lines", "s:CapturePayment", "f:CapturePayment\x00" + captureWhen, "+s"}, st.Steps)
 	one.fTo("+s", true)
 	one.keys("n")
 	one.dialog("New step of Ordering.PlaceOrder")

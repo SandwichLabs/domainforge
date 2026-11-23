@@ -587,3 +587,26 @@ func TestGenSettings_ClashingKeysHaveTheirOwnRows(t *testing.T) {
 	assert.Equal(t, orig+"gen:\n  openapi:\n    output: gen/api.yaml\n    settings:\n      version: \"2.0\"\n", h.read("domainforge.yaml"))
 	assert.Equal(t, "gen/api.yaml", setRowOf(h, "output").value, "the target's own output stays")
 }
+
+// The tla target's runs setting (how many runs of each flow its module
+// interleaves) is a setting like any other: the Settings tab lists it.
+func TestGenSettings_TLARuns(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	h.press("g", "o", "1", "<")
+	for range 10 {
+		if tg := h.m.genTarget(); tg != nil && tg.Name == "tla" {
+			break
+		}
+		h.press("j")
+	}
+	require.Equal(t, "tla", h.m.genTarget().Name)
+	h.press("enter")
+	for h.m.gw.tab != tabSettings {
+		h.press("]")
+	}
+	tg := h.m.genSetTarget()
+	require.NotNil(t, tg)
+	require.Equal(t, "tla", tg.Name)
+	assert.Equal(t, "runs", setRowOf(h, "runs").key)
+	assert.Contains(t, h.frame(), "runs")
+}

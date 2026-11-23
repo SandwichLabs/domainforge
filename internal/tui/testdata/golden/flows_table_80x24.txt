@@ -13,12 +13,12 @@
 │  ◉ Cancelled    terminal ││ ◉ Delivered                                      │
 │  ◉ Refunded     terminal ││ ◉ Cancelled                                      │
 ╰──────────────────────────╯│ ◉ Refunded                                       │
-╭─ [3] Transitions ·…─ 2/7 ╮│                                                  │
+╭─ [3] Transitions ·…─ 2/8 ╮│                                                  │
 │    Draft → P… λ 1 action ││ blank: not allowed (no transition takes the      │
 │▸   Placed → Paid ↯ Pa… λ ││ event there) · → To: fires · λ→ To: fires when   │
 │    Paid → Shipped ↯ Or…  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      3 steps ││                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   n new state  a add transition  x simulate                     ? help 

@@ -1,15 +1,16 @@
 Ordering.PlaceOrder:
-  Ordering.Order (implicit) starts lifecycle Draft
-  Payments.Payment (implicit) starts lifecycle Pending
-  1 PlaceOrder: OrderPlaced to Ordering.Order: fired
+  order starts lifecycle Draft
+  payment starts lifecycle Pending
+  1 PlaceOrder: OrderPlaced to order: fired
       lifecycle: Draft -> Placed
           guard of Draft:OrderPlaced:Placed: size(lines) > 0: pass
-  2 CapturePayment: PaymentReceived to Payments.Payment: fired (lifecycle: Captured is terminal)
-      lifecycle: Pending -> Captured
-          guard of Pending:Ordering.PaymentReceived:Captured: event.amount == amount: pass
-  3 MarkPaid: PaymentReceived to Ordering.Order: fired
-      lifecycle: Placed -> Paid
-          guard of Placed:PaymentReceived:Paid: event.amount == total: pass
+  2 CapturePayment: PaymentReceived to payment and order: fired (payment: lifecycle: Captured is terminal)
+      payment:
+          lifecycle: Pending -> Captured
+              guard of Pending:Ordering.PaymentReceived:Captured: event.amount == amount: pass
+      order:
+          lifecycle: Placed -> Paid
+              guard of Placed:PaymentReceived:Paid: event.amount == total: pass
 Ended done.
-  Ordering.Order: lifecycle Paid {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity":1}],"status":"paid","total":{"amount":10,"currency":"EUR"}}
-  Payments.Payment: lifecycle Captured (terminal) {"amount":{"amount":10,"currency":"EUR"},"status":"captured"}
+  order: lifecycle Paid {"lines":[{"price":{"amount":10,"currency":"EUR"},"quantity":1}],"status":"paid","total":{"amount":10,"currency":"EUR"}}
+  payment: lifecycle Captured (terminal) {"amount":{"amount":10,"currency":"EUR"},"status":"captured"}

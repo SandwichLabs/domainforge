@@ -404,7 +404,7 @@ func TestTLA_CheckoutGolden(t *testing.T) {
 	// Order.total is required, so the guard and R-002 translate; R-001
 	// computes with decimals, which CEL's doubles may round.
 	assert.Equal(t, []string{
-		"gen.tla_rounding contexts/ordering/objects/order.yaml:82 (R-001)",
+		"gen.tla_rounding contexts/ordering/objects/order.yaml:86 (R-001)",
 	}, codes)
 }
 
@@ -600,7 +600,7 @@ func TestTLA_HostileFixture(t *testing.T) {
 			}
 		}
 	}
-	assert.Equal(t, 36, n, "TLC.IF#Next, Many, Two, Trap and Mix lifecycles, TLC.Init, TLC.Erring, TLC.Twins, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
+	assert.Equal(t, 54, n, "TLC.IF#Next, Many, Two, Trap, Mix, Five, Lots#a, Lots#b and Loose lifecycles, TLC.Init, TLC.Erring, TLC.Twins, TLC.Together, TLC.Collapsing, TLC.IF's, Bag's, Mix's and Vals' rules: .tla, .cfg, .witness.cfg each; Clash, Counted, Shared and Huge refused")
 	var refused []string
 	for _, f := range out.Findings {
 		if f.Code == CodeTLAStateCollision || f.Code == CodeTLAOutOfRange {

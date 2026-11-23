@@ -4,11 +4,11 @@
 │ [x] OpenAPI 3.1 · gen/openap… ⚠ edited ││ ~ gen/openapi.yaml  openapi  +0 −1  ⚠ edited by hand                       │
 │ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ @@ -1290,4 +1290,3 @@  project Checkout                                    │
-╭─ [2] Outputs · dry run ────────── 1/14 ╮│  1290           application/problem+json:                                  │
-│ ~⚠gen/openapi.yaml                  −1 ││  1291             schema:                                                  │
-│ = gen/schemas/Customer.json            ││  1292               $ref: "#/components/schemas/Problem"                   │
-│ = gen/schemas/Money.json               ││  1293 − # my note                                                          │
+╰────────────────────────────────────────╯│ @@ -1335,4 +1335,3 @@  project Checkout                                    │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│  1335           application/problem+json:                                  │
+│ ~⚠gen/openapi.yaml                  −1 ││  1336             schema:                                                  │
+│ = gen/schemas/Customer.json            ││  1337               $ref: "#/components/schemas/Problem"                   │
+│ = gen/schemas/Money.json               ││  1338 − # my note                                                          │
 │ = gen/schemas/Order.json               ││                                                                            │
 │ = gen/schemas/OrderCancell╭─ Overwrite hand edits? ──────────────────────────────────────╮                           │
 │ = gen/schemas/OrderDeliver│                                                              │                           │

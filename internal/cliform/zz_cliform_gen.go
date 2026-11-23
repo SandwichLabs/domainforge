@@ -469,6 +469,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.FlowFailureAddIn, not %T", op, in)
 		}
 		return argsFlowFailureAdd(v), nil
+	case "flow.failure.edit":
+		v, ok := in.(core.FlowFailureEditIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowFailureEditIn, not %T", op, in)
+		}
+		return argsFlowFailureEdit(v), nil
 	case "flow.failure.rm":
 		v, ok := in.(core.FlowFailureRmIn)
 		if !ok {
@@ -499,6 +505,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.FlowInterruptionAddIn, not %T", op, in)
 		}
 		return argsFlowInterruptionAdd(v), nil
+	case "flow.interruption.edit":
+		v, ok := in.(core.FlowInterruptionEditIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.FlowInterruptionEditIn, not %T", op, in)
+		}
+		return argsFlowInterruptionEdit(v), nil
 	case "flow.interruption.rm":
 		v, ok := in.(core.FlowInterruptionRmIn)
 		if !ok {
@@ -1514,6 +1526,7 @@ func argsFlowStepAdd(in core.FlowStepAddIn) []string {
 	b.str("actor", in.Actor)
 	b.str("aggregate", in.Aggregate)
 	b.str("instance", in.Instance)
+	b.list("instances", in.Instances, true)
 	b.str("event", in.Event)
 	b.str("policy", in.Policy)
 	b.boolean("if-not-exists", in.IfNotExists)
@@ -1534,6 +1547,9 @@ func argsFlowStepEdit(in core.FlowStepEditIn) []string {
 	if in.Instance != nil {
 		b.flag("instance", *in.Instance)
 	}
+	if in.Instances != nil {
+		b.setList("instances", *in.Instances, true)
+	}
 	if in.Event != nil {
 		b.flag("event", *in.Event)
 	}
@@ -1550,8 +1566,34 @@ func argsFlowFailureAdd(in core.FlowFailureAddIn) []string {
 	b.arg(in.Step)
 	b.str("when", in.When)
 	b.str("event", in.Event)
+	b.str("instance", in.Instance)
+	b.list("instances", in.Instances, true)
 	b.str("compensation", in.Compensation)
 	b.boolean("if-not-exists", in.IfNotExists)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsFlowFailureEdit renders a flow.failure.edit input.
+func argsFlowFailureEdit(in core.FlowFailureEditIn) []string {
+	b := builder{path: []string{"flow", "failure", "edit"}}
+	b.arg(in.Step)
+	b.arg(in.Failure)
+	if in.When != nil {
+		b.flag("when", *in.When)
+	}
+	if in.Event != nil {
+		b.flag("event", *in.Event)
+	}
+	if in.Instance != nil {
+		b.flag("instance", *in.Instance)
+	}
+	if in.Instances != nil {
+		b.setList("instances", *in.Instances, true)
+	}
+	if in.Compensation != nil {
+		b.flag("compensation", *in.Compensation)
+	}
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
@@ -1574,6 +1616,7 @@ func argsFlowInstanceAdd(in core.FlowInstanceAddIn) []string {
 	b.str("aggregate", in.Aggregate)
 	b.str("start", in.Start)
 	b.list("with", in.With, false)
+	b.boolean("shared", in.Shared)
 	b.boolean("if-not-exists", in.IfNotExists)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
@@ -1584,6 +1627,9 @@ func argsFlowInstanceEdit(in core.FlowInstanceEditIn) []string {
 	b := builder{path: []string{"flow", "instance", "edit"}}
 	b.arg(in.Flow)
 	b.arg(in.Name)
+	if in.NewName != nil {
+		b.flag("name", *in.NewName)
+	}
 	if in.Aggregate != nil {
 		b.flag("aggregate", *in.Aggregate)
 	}
@@ -1592,6 +1638,9 @@ func argsFlowInstanceEdit(in core.FlowInstanceEditIn) []string {
 	}
 	b.list("with", in.With, false)
 	b.boolean("with-clear", in.WithClear)
+	if in.Shared != nil {
+		b.setBool("shared", *in.Shared)
+	}
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
@@ -1612,8 +1661,34 @@ func argsFlowInterruptionAdd(in core.FlowInterruptionAddIn) []string {
 	b.arg(in.Flow)
 	b.str("when", in.When)
 	b.str("event", in.Event)
+	b.str("instance", in.Instance)
+	b.list("instances", in.Instances, true)
 	b.str("compensation", in.Compensation)
 	b.boolean("if-not-exists", in.IfNotExists)
+	b.boolean("dry-run", in.DryRun)
+	return b.done()
+}
+
+// argsFlowInterruptionEdit renders a flow.interruption.edit input.
+func argsFlowInterruptionEdit(in core.FlowInterruptionEditIn) []string {
+	b := builder{path: []string{"flow", "interruption", "edit"}}
+	b.arg(in.Flow)
+	b.arg(in.Interruption)
+	if in.When != nil {
+		b.flag("when", *in.When)
+	}
+	if in.Event != nil {
+		b.flag("event", *in.Event)
+	}
+	if in.Instance != nil {
+		b.flag("instance", *in.Instance)
+	}
+	if in.Instances != nil {
+		b.setList("instances", *in.Instances, true)
+	}
+	if in.Compensation != nil {
+		b.flag("compensation", *in.Compensation)
+	}
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }

@@ -7,7 +7,7 @@
 │  Payments              1 ││──────────────────────────────────────────────────│
 │    ◆ Payment           1 ││ Where R-001 appears in the generated files · en… │
 ╰──────────────────────────╯│ gen/openapi.yaml  openapi                        │
-╭─ [2] Rules · Order…─ 2/5 ╮│   904-909   x-domainforge-rules entry  - id: R-… │
+╭─ [2] Rules · Order…─ 2/5 ╮│   946-951   x-domainforge-rules entry  - id: R-… │
 │  ✓ OrderLine.qua…  error ││ gen/schemas/Order.json  jsonschema               │
 │▸ ~ R-001 Order to… error ││ ▸ 58-66     x-domainforge-rules entry  {         │
 │  ~ R-002 Order … warning ││                                                  │

@@ -77,11 +77,14 @@ func TestBrowser_FlowsDuplicateRows(t *testing.T) {
 	require.Contains(t, steps, "f:PlaceOrder\x00The order has no lines#2", "%q", steps)
 	one.fTo("s:CapturePayment", true)
 	assert.Equal(t, "s:CapturePayment", one.fw().Step, "j moved past the duplicate")
+	// A failure with another's when is named by its number
+	// (flow.duplicate_failure; TestBrowser_FlowsDuplicateFailureByNumber).
 	one.fTo("f:PlaceOrder\x00The order has no lines#2", true)
 	files := one.files()
 	one.keys("d")
-	assert.False(t, one.dialogOpen())
-	assert.Contains(t, one.fw().Toast, "several failures with that text")
+	one.dialog(`Delete failure "The order has no lines" of Ordering.PlaceOrder/PlaceOrder?`)
+	one.escForm()
+	one.fsettled()
 	assert.Equal(t, files, one.files())
 
 	// Two transitions with one From:Event:To in the object's file.

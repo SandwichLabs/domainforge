@@ -259,7 +259,9 @@ export function createFlows(ctx, P) {
       const ft = flowCap(fe);
       if (r.kind === "+step") return { kind: "+step", flow: ft, row: "+step" };
       const sc = { kind: "step", flow: ft, el: cap(r.s, r.s.command), row: r.kind };
-      if (r.kind === "failure") return { kind: "failure", flow: ft, step: sc.el, when: r.fl.when, i: r.i, row: "failure" };
+      // The snapshot's stamp as shown: a failure named by its number
+      // (byNumber, below) is written only while the project is as shown.
+      if (r.kind === "failure") return { kind: "failure", flow: ft, step: sc.el, when: r.fl.when, i: r.i, row: "failure", shown: (P.S.snap && P.S.snap.stamp) || "" };
       return sc;
     };
     switch (W.focus === "main" ? mainList() : W.focus) {
@@ -334,14 +336,29 @@ export function createFlows(ctx, P) {
     // it as Go sees it (unicode.IsSpace: U+0085 too; JS's trim keeps it),
     // so core's lookup (exact, then trimmed, then a number as an index)
     // provably lands on this failure.
+    // A when that names no failure alone (another has it,
+    // flow.duplicate_failure) or is all digits: the failure is named by its
+    // number (core's lookup), still
+    // at that number with that when, and written only while the project
+    // is as it was shown (guard: the stamp it was captured with).
     const hits = (s.failures || []).filter((x) => x.when === t.when);
-    if (hits.length > 1) {
-      missed = "ambiguous";
-      return null;
+    if (!t.when || SPACED.test(t.when)) return null; // core would read it trimmed: refused (flow.failure_space)
+    const byNumber = hits.length > 1 || /^[0-9]+$/.test(t.when);
+    if (byNumber) {
+      const fl = (s.failures || [])[t.i];
+      if (!fl || fl.when !== t.when || !t.shown) {
+        missed = hits.length > 1 ? "ambiguous" : missed;
+        return null;
+      }
+      return { ...base, fl, num: t.i + 1, guard: { guard: t.shown, guardShown: true } };
     }
-    if (!hits.length || !t.when || SPACED.test(t.when)) return null;
+    if (!hits.length || !t.when) return null;
     return { ...base, fl: hits[0] };
   }
+
+  // failureArg names a resolved failure on the command line: its when, or
+  // its number when the when names no failure alone (resolve's byNumber).
+  const failureArg = (r) => (r.num ? String(r.num) : r.fl.when);
 
   function label(t) {
     if (!t) return "";
@@ -374,8 +391,8 @@ export function createFlows(ctx, P) {
 
   // edit runs a form's write: closes on success and puts the cursor on
   // what the write names (select), or keeps the form with its problems.
-  async function edit(argv, select) {
-    const r = await write(argv);
+  async function edit(argv, select, opts) {
+    const r = await write(argv, opts || {});
     if (r.refused) return { error: r.refused };
     if (!r.ok) return { problems: r.problems };
     if (select) select(r.data);
@@ -461,7 +478,7 @@ export function createFlows(ctx, P) {
     if (t.kind === "flow") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "flow"], ...f]), (r) => [["failure path", (r.f.steps || []).reduce((a, s) => a + (s.failures || []).length, 0)],
       ["instance", (r.f.instances || []).length], ["interruption", (r.f.interruptions || []).length]]);
     if (t.kind === "step") return removeVia(t, (ref, r, f) => cmd(["rm"], [ref], [["--kind", "step"], ...f]), (r) => [["failure path", (r.s.failures || []).length]]);
-    if (t.kind === "failure") return removeVia(t, (ref, r, f) => cmd(["flow", "failure", "rm"], [r.ref, r.fl.when], f), () => []);
+    if (t.kind === "failure") return removeVia(t, (ref, r, f) => cmd(["flow", "failure", "rm"], [r.ref, failureArg(r)], f), () => []);
     if ((t.kind === "state" || t.kind === "transition") && t.row === t.kind) return LC.remove(t);
     if (t.kind === "machine" && W.focus === "machines") return LC.remove(t);
     return toast("Select a state, transition, machine ([1]), flow ([3]), step or failure to delete it");
@@ -476,7 +493,7 @@ export function createFlows(ctx, P) {
     const what = label(t);
     // The flags go through cmd, before a "--" (a when that starts with -),
     // so what runs is the palette's CLI form.
-    const dry = await write(argvOf(r.ref, r, [["--dry-run"]]), { dryRun: true });
+    const dry = await write(argvOf(r.ref, r, [["--dry-run"]]), { dryRun: true, ...(r.guard || {}) });
     if (dry.refused) return null;
     if (!dry.ok) return toast("Can't delete " + oneLine(what) + ": " + oneLine(problemText(dry.problems)));
     const { lines, list, after } = removalLines(dry.data, dry.problems, extra(r));
@@ -484,7 +501,7 @@ export function createFlows(ctx, P) {
     if (!yes) return toast("Kept " + oneLine(what));
     const n = resolve(t);
     if (!n) return gone(t);
-    const res = await write(argvOf(n.ref, n, [["--yes"]]));
+    const res = await write(argvOf(n.ref, n, [["--yes"]]), n.guard || {});
     if (res.ok) toast(done("Deleted " + oneLine(what), res.problems));
     else if (!res.refused) toast("Can't delete " + oneLine(what) + ": " + oneLine(problemText(res.problems)));
     render();
@@ -511,6 +528,25 @@ export function createFlows(ctx, P) {
   }
   const optPicker = (what, choices, cur) => picker({ what, choices, create: false, value: cur || NONE, lead: "" });
   const optValue = (v) => (v === NONE ? "" : v);
+
+  // Instance targets (a step's, a failure path's): instance: is one name,
+  // instances: several, in the order named (the order of delivery). A
+  // form field holds them comma-separated; --instances takes them as one
+  // CSV value (pflag's), so a name with a quote is quoted there.
+  const targetsOf = (x) => ((x.instances || []).length ? [...x.instances] : x.instance ? [x.instance] : []);
+  const namesIn = (v) => String(v || "").split(",").map((n) => n.trim()).filter(Boolean);
+  const csvOf = (names) => names.map((n) => (/[",]/.test(n) ? '"' + n.replaceAll('"', '""') + '"' : n)).join(",");
+  const sameNames = (a, b) => a.length === b.length && a.every((n, i) => n === b[i]);
+  // twice is the first name a list repeats (core refuses it), or "".
+  const twice = (names) => names.find((n, i) => names.indexOf(n) !== i) || "";
+  // targetsField is the form's Instances field when the flow declares
+  // instances (or the element already names some): the names it takes.
+  function targetsField(f, cur, label, hint) {
+    const declared = (f.instances || []).map((x) => x.name);
+    if (!declared.length && !cur.length) return null;
+    return { name: "instances", label, value: cur.join(", "),
+      hint: hint + (declared.length ? " (the flow's: " + oneLine(declared.slice(0, 12).join(", "), 200) + (declared.length > 12 ? ", …" : "") + ")" : "") };
+  }
 
   // flowForm is n in [3]: flow add Ctx.Name, the context the machine's (or
   // the flow row's), captured by identity.
@@ -549,11 +585,14 @@ export function createFlows(ctx, P) {
     const ft = flowCap(fe);
     const agg = optPicker("aggregate", objectChoices(fe.c, "aggregate", ""), "");
     const ev = optPicker("event", objectChoices(fe.c, "event", ""), "");
+    const tf = targetsField(fe.f, [], "Instances", "or the flow's instances that take the event, comma-separated, instead of an aggregate: payment, order");
     return openForm({ title: "New step of " + oneLine(fe.ref), submitLabel: "Add", cls: "wide",
-      note: "The command names the step; the aggregate and the event are objects of the model (type to filter; flow step add creates none).",
+      note: "The command names the step; the aggregate and the event are objects of the model (type to filter; flow step add creates none)." +
+        (tf ? " A step names an aggregate or the flow's instances: several take its one event together (all or none)." : ""),
       fields: [{ name: "command", label: "Command", required: true, hint: "an identifier: PlaceOrder" },
         { name: "actor", label: "Actor", hint: "who or what sends it: Customer" },
         { name: "aggregate", label: "Aggregate", type: "custom", widget: agg },
+        ...(tf ? [tf] : []),
         { name: "event", label: "Resulting event", type: "custom", widget: ev },
         { name: "policy", label: "Policy", hint: "what happens next, as prose" }],
       onSubmit: (v) => {
@@ -561,9 +600,13 @@ export function createFlows(ctx, P) {
         if (!n) return gone(ft);
         const command = v.command.trim();
         if (!command) return { error: "give the step its command: PlaceOrder" };
+        const names = namesIn(v.instances);
+        if (twice(names)) return { error: "the instance " + oneLine(twice(names), 60) + " is named twice: each takes the event once" };
+        if (names.length && optValue(v.aggregate)) return { error: "a step names its aggregate or its instances, not both: clear one" };
         const flags = [];
         if (v.actor.trim()) flags.push(["--actor", v.actor.trim()]);
         if (optValue(v.aggregate)) flags.push(["--aggregate", optValue(v.aggregate)]);
+        if (names.length) flags.push(["--instances", csvOf(names)]);
         if (optValue(v.event)) flags.push(["--event", optValue(v.event)]);
         if (v.policy.trim()) flags.push(["--policy", v.policy.trim()]);
         return edit(cmd(["flow", "step", "add"], [n.ref, command], flags), () => { W.stepKey = "s:" + command; });
@@ -575,31 +618,45 @@ export function createFlows(ctx, P) {
   function editStep() {
     const t = target();
     if (t && t.row === "+step") return stepForm();
-    if (!t || t.kind !== "step") return toast("Select a step in the Swimlane: enter edits it");
+    if (t && t.kind === "failure") return editFailure(t);
+    if (!t || t.kind !== "step") return toast("Select a step or a failure in the Swimlane: enter edits it");
     const r = resolve(t);
     if (!r) return gone(t);
-    // instance is not a field of the form (read-only here) but part of
-    // what the form was filled from: a step whose instance changed since
-    // is refused like any other field. An untouched Aggregate sends
-    // nothing, so a step on an instance keeps it.
-    const was = { actor: r.s.actor || "", aggregate: r.s.aggregate || "", instance: r.s.instance || "", event: r.s.event || "", policy: r.s.policy || "" };
+    // The targets (instance: or instances:) are one field, comma-separated;
+    // an untouched field sends nothing, so a step on an instance keeps it.
+    // What the form was filled from is checked again at submit: a step
+    // that changed since is refused, nothing sent.
+    const stepNow = (s) => ({ actor: s.actor || "", aggregate: s.aggregate || "", instances: targetsOf(s).join(", "), event: s.event || "", policy: s.policy || "" });
+    const was = stepNow(r.s);
+    const wasT = targetsOf(r.s);
     const agg = optPicker("aggregate", objectChoices(r.c, "aggregate", was.aggregate), was.aggregate);
     const ev = optPicker("event", objectChoices(r.c, "event", was.event), was.event);
-    const note = "Empty, or (none), clears." + (was.instance ? " This step drives the flow's instance " + oneLine(was.instance, 60) + ": choosing an aggregate replaces it (flow step edit --instance in the command bar changes the instance)." : "");
+    const tf = targetsField(r.f, wasT, "Instances", "the flow's instances that take the event, comma-separated, in order; empty clears");
+    const note = "Empty, or (none), clears." + (wasT.length === 1 ? " This step drives the flow's instance " + oneLine(wasT[0], 60) + "." : wasT.length ? " This step drives the flow's instances " + oneLine(wasT.join(", "), 200) + " together (one event to each, all or none)." : "") +
+      (tf ? " Choosing an aggregate replaces the instances; naming instances replaces the aggregate." : "");
     return openForm({ title: "Edit step " + oneLine(r.ref), submitLabel: "Save", cls: "wide", note,
       fields: [{ name: "actor", label: "Actor", value: was.actor },
         { name: "aggregate", label: "Aggregate", type: "custom", widget: agg },
+        ...(tf ? [tf] : []),
         { name: "event", label: "Resulting event", type: "custom", widget: ev },
         { name: "policy", label: "Policy", value: was.policy }],
       onSubmit: (v, { initial }) => {
         const n = resolve(t);
         if (!n) return gone(t);
-        const now = { actor: n.s.actor || "", aggregate: n.s.aggregate || "", instance: n.s.instance || "", event: n.s.event || "", policy: n.s.policy || "" };
+        const now = stepNow(n.s);
         const moved = Object.keys(was).find((k) => now[k] !== was[k]);
         if (moved) return { error: "The step's " + moved + " changed since the form opened (it is " + (oneLine(now[moved]) || "empty") + " now): Cancel and edit it again" };
+        // Untouched, the field sends nothing (a hand-written name it cannot
+        // say back, with a comma or white space, is kept as it is).
+        const names = tf && v.instances !== initial.instances ? namesIn(v.instances) : wasT;
+        const tChanged = !sameNames(names, wasT);
+        const aChanged = optValue(v.aggregate) !== was.aggregate;
+        if (tChanged && twice(names)) return { error: "the instance " + oneLine(twice(names), 60) + " is named twice: each takes the event once" };
+        if (tChanged && aChanged && names.length && optValue(v.aggregate)) return { error: "a step names its aggregate or its instances, not both: clear one" };
         const flags = [];
         for (const k of ["actor", "policy"]) if (v[k] !== initial[k]) flags.push(["--" + k, v[k].trim()]);
         for (const k of ["aggregate", "event"]) if (optValue(v[k]) !== was[k]) flags.push(["--" + k, optValue(v[k])]);
+        if (tChanged) flags.push(["--instances", csvOf(names)]);
         if (!flags.length) {
           toast("Nothing changed");
           return true;
@@ -616,19 +673,68 @@ export function createFlows(ctx, P) {
     const r = resolve(st);
     if (!r) return gone(st);
     const ev = optPicker("event", objectChoices(r.c, "event", ""), "");
+    const tf = targetsField(r.f, [], "Delivered to", "the instances its event goes to, comma-separated, in order; empty: the step's");
     return openForm({ title: "New failure of " + oneLine(r.ref), submitLabel: "Add", cls: "wide",
       fields: [{ name: "when", label: "When", required: true, hint: "what goes wrong: The card is declined" },
         { name: "event", label: "Event raised", type: "custom", widget: ev },
+        ...(tf ? [tf] : []),
         { name: "compensation", label: "Compensation", hint: "how it is put right: Cancel the order" }],
       onSubmit: (v) => {
         const n = resolve(st);
         if (!n) return gone(st);
         const when = v.when.trim();
         if (!when) return { error: "say what goes wrong (When)" };
+        const names = namesIn(v.instances);
+        if (twice(names)) return { error: "the instance " + oneLine(twice(names), 60) + " is named twice: its event goes to each once" };
         const flags = [["--when", when]];
         if (optValue(v.event)) flags.push(["--event", optValue(v.event)]);
+        if (names.length) flags.push(["--instances", csvOf(names)]);
         if (v.compensation.trim()) flags.push(["--compensation", v.compensation.trim()]);
         return edit(cmd(["flow", "failure", "add"], [n.ref], flags), () => { W.stepKey = "f:" + n.s.command + "\u0000" + when; });
+      } });
+  }
+
+  // editFailure is enter on a failure row: flow failure edit STEP WHEN
+  // with only what changed. The failure is captured as its step and its
+  // when (it has no identity) and re-resolved at submit: gone, ambiguous
+  // or changed since the form opened is refused, nothing sent. The cursor
+  // follows the failure by its (new) when.
+  function editFailure(t) {
+    const r = resolve(t);
+    if (!r) return gone(t);
+    const valueNow = (fl) => ({ when: fl.when, event: fl.event || "", instances: targetsOf(fl).join(", "), compensation: fl.compensation || "" });
+    const was = valueNow(r.fl);
+    const wasT = targetsOf(r.fl);
+    const ev = optPicker("event", objectChoices(r.c, "event", was.event), was.event);
+    const tf = targetsField(r.f, wasT, "Delivered to", "the instances its event goes to, comma-separated, in order; empty: the step's");
+    return openForm({ title: "Edit failure \"" + oneLine(r.fl.when, 80) + "\" of " + oneLine(r.ref), submitLabel: "Save", cls: "wide",
+      note: "Empty, or (none), clears." + (tf ? " Left empty, Delivered to is the step's instances." : ""),
+      fields: [{ name: "when", label: "When", value: was.when, required: true },
+        { name: "event", label: "Event raised", type: "custom", widget: ev },
+        ...(tf ? [tf] : []),
+        { name: "compensation", label: "Compensation", value: was.compensation }],
+      onSubmit: (v, { initial }) => {
+        const n = resolve(t);
+        if (!n) return gone(t);
+        const now = valueNow(n.fl);
+        const moved = Object.keys(was).find((k) => now[k] !== was[k]);
+        if (moved) return { error: "The failure's " + (moved === "instances" ? "targets" : moved) + " changed since the form opened (it is " + (oneLine(now[moved]) || "empty") + " now): Cancel and edit it again" };
+        const when = v.when.trim();
+        if (!when) return { error: "say what goes wrong (When)" };
+        if (when !== was.when && (n.s.failures || []).some((x) => x !== n.fl && x.when === when)) return { error: "the step has a failure \"" + oneLine(when, 80) + "\" already" };
+        const names = tf && v.instances !== initial.instances ? namesIn(v.instances) : wasT;
+        const tChanged = !sameNames(names, wasT);
+        if (tChanged && twice(names)) return { error: "the instance " + oneLine(twice(names), 60) + " is named twice: its event goes to each once" };
+        const flags = [];
+        if (v.when !== initial.when && when !== was.when) flags.push(["--when", when]);
+        if (optValue(v.event) !== was.event) flags.push(["--event", optValue(v.event)]);
+        if (tChanged) flags.push(["--instances", csvOf(names)]);
+        if (v.compensation !== initial.compensation && v.compensation.trim() !== was.compensation) flags.push(["--compensation", v.compensation.trim()]);
+        if (!flags.length) {
+          toast("Nothing changed");
+          return true;
+        }
+        return edit(cmd(["flow", "failure", "edit"], [n.ref, failureArg(n)], flags), () => { W.stepKey = "f:" + n.s.command + "\u0000" + when; }, n.guard);
       } });
   }
 
@@ -1102,7 +1208,7 @@ export function createFlows(ctx, P) {
     ["j k ↑ ↓  < >", "move (Diagram and Table: the states)"], ["[ ]", "tabs: Diagram, Table, Swimlane, Simulate, Analysis, Source"],
     ["n", "new: a state or transition ([2]), a flow ([3]), a step (Swimlane)"], ["a", "a transition from the focused state"], ["c", "the transition's guard (live check)"], ["e", "the transition's effects: the fields it sets (anywhere else: select a transition)"],
     ["I T", "mark the state initial, terminal"], ["r", "rename a state, the machine ([1]) or a step"], ["d", "delete a state, transition, machine, flow, step or failure (after a confirm)"],
-    ["enter", "Swimlane: edit the step"], ["F", "Swimlane: add a failure path to the step"],
+    ["enter", "Swimlane: edit the step, or the failure path (its when, event, the instances it goes to, compensation)"], ["F", "Swimlane: add a failure path to the step"],
     ["x", "simulate from the focused state; on a flow (Swimlane, [3]), run it end to end"], ["p", "on a flow: its run's payloads (instance objects, step events), then run it"], ["n enter", "Simulate: the next event (with its payload)"], ["backspace", "Simulate: take the last event back"], ["E", "Simulate: the object's payload"],
     ["o", "open the machine, state or transition in Domain (esc comes back)"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g o g l", "the workspaces"], ["?", "this help"],
@@ -1127,7 +1233,7 @@ export function createFlows(ctx, P) {
           : cliOf(cmd(["machine", "state", "add"], [mref, "NAME"]));
     const delCli = kind === "flow" ? cliOf(cmd(["rm"], [ref], [["--kind", "flow"], ["--yes"]]))
       : kind === "step" ? cliOf(cmd(["rm"], [ref], [["--kind", "step"], ["--yes"]]))
-        : kind === "failure" && r ? cliOf(cmd(["flow", "failure", "rm"], [r.ref, r.fl.when], [["--yes"]]))
+        : kind === "failure" && r ? cliOf(cmd(["flow", "failure", "rm"], [r.ref, failureArg(r)], [["--yes"]]))
           : isState || isTr || (kind === "machine" && W.focus === "machines") ? cliOf(cmd(["rm"], [ref], [["--kind", kind], ["--yes"]])) : "";
     const simEv = SIM.cli();
     return [
@@ -1140,6 +1246,7 @@ export function createFlows(ctx, P) {
       act({ id: "rename", key: "r", write: true, toolbar: () => isState || kind === "step" || (kind === "machine" && W.focus === "machines"), title: () => "Rename", cli: () => (isState || kind === "machine" || kind === "step" ? cliOf(cmd(["rename"], [ref, "NEW"], [["--kind", kind]])) : ""), enabled: () => (isState || kind === "step" || (kind === "machine" && W.focus === "machines") ? "" : "Select a state, a machine ([1]) or a step"), run: rename }),
       act({ id: "delete", key: "d", write: true, toolbar: () => !!delCli, title: () => "Delete", cli: () => delCli, enabled: () => (delCli ? "" : "Select a state, transition, machine, flow, step or failure"), run: remove }),
       act({ id: "edit-step", key: "enter", write: true, toolbar: () => lane && kind === "step", title: () => "Edit step", cli: () => (kind === "step" ? cliOf(cmd(["flow", "step", "edit"], [ref], [["--actor", "ACTOR"]])) : ""), enabled: () => (lane && kind === "step" ? "" : "Select a step in the Swimlane"), run: editStep }),
+      act({ id: "edit-failure", key: "enter", write: true, toolbar: () => lane && kind === "failure", title: () => "Edit failure", cli: () => (kind === "failure" && r ? cliOf(cmd(["flow", "failure", "edit"], [r.ref, failureArg(r)], [["--compensation", "TEXT"]])) : ""), enabled: () => (lane && kind === "failure" ? "" : "Select a failure in the Swimlane"), run: editStep }),
       act({ id: "failure", key: "F", write: true, toolbar: () => lane && (kind === "step" || kind === "failure"), title: () => "+ Failure", cli: () => (r && r.s ? cliOf(cmd(["flow", "failure", "add"], [r.flowRef + "/" + r.s.command], [["--when", "WHEN"]])) : ""), enabled: () => (lane && (kind === "step" || kind === "failure") ? "" : "Select a step in the Swimlane"), run: failureForm }),
       act({ id: "run-flow", key: "x", toolbar: () => onFlow(), title: () => "Run flow", cli: () => RUN.cli(), enabled: () => (onFlow() ? "" : "Select a flow"), run: () => runOr(() => RUN.start()) }),
       act({ id: "run-payloads", key: "p", toolbar: () => onFlow(), title: () => "Run payloads", cli: () => "", enabled: () => (onFlow() ? "" : "Select a flow"), run: () => runOr(() => RUN.payloads()) }),

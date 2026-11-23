@@ -5,7 +5,7 @@
     {
       "code": "model.not_found",
       "severity": "error",
-      "message": "instance nobody is not one flow Ordering.PlaceOrder drives (it drives Ordering.Order, Payments.Payment)",
+      "message": "instance nobody is not one flow Ordering.PlaceOrder drives (it drives order, payment)",
       "hint": "domainforge flow show Ordering.PlaceOrder"
     }
   ],

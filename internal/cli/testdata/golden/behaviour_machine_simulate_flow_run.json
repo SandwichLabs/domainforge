@@ -12,7 +12,7 @@
     {
       "code": "flow.step_blocked",
       "severity": "info",
-      "message": "step 2 (CapturePayment) is blocked: lifecycle blocked in Pending: the guard of Pending:Ordering.PaymentReceived:Captured could not be evaluated, so no later transition was tried; it takes the failure path 'The amount received is not the payment'\\''s amount'",
+      "message": "step 2 (CapturePayment) is blocked: payment: lifecycle blocked in Pending: the guard of Pending:Ordering.PaymentReceived:Captured could not be evaluated, so no later transition was tried; it takes the failure path 'The amount received is not the payment'\\''s amount or the order'\\''s total'",
       "location": "contexts/ordering/flows/place-order.yaml"
     }
   ],

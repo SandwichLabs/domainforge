@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "flow.bad_target",
+      "severity": "error",
+      "message": "name one instance or several, not both"
+    }
+  ],
+  "next": []
+}

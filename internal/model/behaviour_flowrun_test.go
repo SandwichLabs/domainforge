@@ -69,7 +69,7 @@ func TestRunFlow_DeadlineInCompensation(t *testing.T) {
 // cut like a change's value, marked, and the run says so. An instance
 // whose aggregate does not resolve has no object.
 func TestRunFlow_FinalIsBounded(t *testing.T) {
-	p, _ := loadExample(t)
+	p, _ := loadExampleG2(t)
 	c, f := placeOrderOf(t, p)
 	f.Instances = append(f.Instances, &Instance{Name: "ghost", Aggregate: "Nope"})
 	big := map[string]any{"note": strings.Repeat("a", 40<<10)}

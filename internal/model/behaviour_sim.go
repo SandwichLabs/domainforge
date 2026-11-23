@@ -40,6 +40,9 @@ type SimInput struct {
 type SimInterrupt struct {
 	When  string
 	Event SimEvent
+	// Note says why its event is not delivered (it names other
+	// instances), when it is not.
+	Note string
 }
 
 // SimInterruption is what an interruption did at the end of a simulation.
@@ -47,6 +50,7 @@ type SimInterruption struct {
 	When  string   `json:"when" jsonschema:"the interruption: what happened"`
 	Event string   `json:"event" jsonschema:"the event it delivered as compensation; empty when it has none"`
 	Step  *SimStep `json:"step,omitempty" jsonschema:"what its event did to the machine (one that cannot take it stays); absent when it has no event"`
+	Note  string   `json:"note,omitempty" jsonschema:"why its event was not delivered: the interruption names other instances"`
 }
 
 // Simulation outcomes of one event.
@@ -204,7 +208,7 @@ func simulate(ctx context.Context, p *Project, sc *Scope, c *Context, o *Object,
 	}
 	out.Completed = !slices.ContainsFunc(out.Steps, func(s SimStep) bool { return s.Outcome != SimFired })
 	if it := in.Interrupt; it != nil {
-		out.Interruption, out.Interrupted = &SimInterruption{When: it.When, Event: it.Event.Name}, true
+		out.Interruption, out.Interrupted = &SimInterruption{When: it.When, Event: it.Event.Name, Note: it.Note}, true
 		if it.Event.Name != "" {
 			if err := CheckPayload(it.Event.Payload, "the payload of the interruption's event"); err != nil {
 				return out, &LimitError{err.Error()}
@@ -564,6 +568,35 @@ type taking struct {
 // transition on it must take it, else none moves; then every fired
 // transition's effects apply at once, from the values before the event.
 func (s *simulator) event(ev SimEvent, obj map[string]any) taking {
+	t, ok := s.decide(ev, obj)
+	if !ok {
+		return t
+	}
+	pre, why := s.prepare(t.all, obj, ev.Name)
+	if why != "" {
+		t.block(why)
+		return t
+	}
+	t.changes, t.rules = s.commit(pre, obj)
+	t.taken = true
+	return t
+}
+
+// block marks every machine of t that fired as blocked, for why.
+func (t *taking) block(why string) {
+	t.why = why
+	for i := range t.all {
+		if t.all[i].step.Outcome == SimFired {
+			t.all[i].step.Outcome, t.all[i].step.To, t.all[i].step.Fired, t.all[i].step.Note = SimBlocked, t.all[i].step.From, "", why
+		}
+	}
+}
+
+// decide works out what every machine of the object does with ev, on the
+// object before it, applying nothing: ok when they take it together
+// (some machine fires and none with a transition on it refuses); else
+// the machines that would have fired are marked blocked.
+func (s *simulator) decide(ev SimEvent, obj map[string]any) (taking, bool) {
 	s.events = nil // a new delivery: its payload is bound afresh
 	all := s.deliverAll(ev, obj)
 	refuser := -1 // the first machine with a transition on the event that does not take it
@@ -584,19 +617,7 @@ func (s *simulator) event(ev SimEvent, obj map[string]any) taking {
 			}
 		}
 	}
-	if refuser >= 0 || !anyFired {
-		return taking{all: all}
-	}
-	t := taking{all: all}
-	t.changes, t.rules, t.why = s.apply(all, obj, ev.Name)
-	if t.why != "" {
-		for i := range all {
-			all[i].step.Outcome, all[i].step.To, all[i].step.Fired, all[i].step.Note = SimBlocked, all[i].step.From, "", t.why
-		}
-		return t
-	}
-	t.taken = true
-	return t
+	return taking{all: all}, refuser < 0 && anyFired
 }
 
 // step is one event of machine simulate: the simulated machine's part,
@@ -642,6 +663,26 @@ func (s *simulator) other(d delivery) SimOther {
 // returns why the event cannot be taken (the object would pass the payload
 // limits), else "".
 func (s *simulator) apply(ds []delivery, obj map[string]any, event string) ([]SimChange, []SimRuleResult, string) {
+	pre, why := s.prepare(ds, obj, event)
+	if why != "" {
+		return nil, nil, why
+	}
+	changes, rules := s.commit(pre, obj)
+	return changes, rules, ""
+}
+
+// prepared is an event's fired transitions, worked out and checked, not
+// yet applied.
+type prepared struct {
+	ds    []delivery
+	next  map[string]any
+	moved map[*Machine]string
+}
+
+// prepare works out the object after the fired transitions of ds (their
+// effects at once, the status fields) and checks it against the payload
+// limits: why the event cannot be taken when it would pass them.
+func (s *simulator) prepare(ds []delivery, obj map[string]any, event string) (*prepared, string) {
 	next := make(map[string]any, len(obj))
 	for k, v := range obj {
 		next[k] = v
@@ -662,8 +703,15 @@ func (s *simulator) apply(ds []delivery, obj map[string]any, event string) ([]Si
 		}
 	}
 	if err := CheckPayload(PayloadValue(next), "the object after the effects"); err != nil {
-		return nil, nil, "the effects of " + event + " cannot be applied: " + err.Error()
+		return nil, "the effects of " + event + " cannot be applied: " + err.Error()
 	}
+	return &prepared{ds: ds, next: next, moved: moved}, ""
+}
+
+// commit applies a prepared event to obj and the machines' states, and
+// lists the changes and the rules whose result changed.
+func (s *simulator) commit(pre *prepared, obj map[string]any) ([]SimChange, []SimRuleResult) {
+	ds, next, moved := pre.ds, pre.next, pre.moved
 	changed := map[string]bool{}
 	for k, v := range next {
 		if !sameValueJSON(PayloadValue(obj[k]), PayloadValue(v)) {
@@ -683,7 +731,7 @@ func (s *simulator) apply(ds []delivery, obj map[string]any, event string) ([]Si
 	for mm, to := range moved {
 		s.states[mm] = to
 	}
-	return changes, s.ruleChanges(obj, changed), ""
+	return changes, s.ruleChanges(obj, changed)
 }
 
 // changes lists what the effects changed (only the fields they set),

@@ -23,16 +23,19 @@ func TestBehaviour_Golden(t *testing.T) {
 	onHold := with([]string{"machine", "state", "add", machine, "OnHold"})
 	withSecond := with(
 		[]string{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed"},
-		[]string{"flow", "step", "edit", "Ordering.PlaceOrder/MarkPaid", "--instance", "second"},
+		[]string{"flow", "step", "add", "Ordering.PlaceOrder", "Settle", "--actor", "Ordering", "--instance", "second", "--event", "PaymentReceived"},
 		[]string{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "OrderCancelled"})
+	interruptOrder := with(
+		[]string{"flow", "instance", "add", "Ordering.PlaceOrder", "second", "--aggregate", "Order", "--start", "Placed"},
+		[]string{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "OrderCancelled", "--instance", "order"})
 	failingCase := with([]string{"rule", "case", "add", "R-001", "--name", "wrong", "--expect", "fail",
 		"--payload", `{"total": {"amount": 10, "currency": "EUR"}, "lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}]}`})
 	const (
-		runOrder   = `Order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`
-		runPayment = `Payments.Payment={"amount": {"amount": 10, "currency": "EUR"}}`
+		runOrder   = `order={"lines": [{"quantity": 1, "price": {"amount": 10, "currency": "EUR"}}], "total": {"amount": 10, "currency": "EUR"}}`
+		runPayment = `payment={"amount": {"amount": 10, "currency": "EUR"}}`
 		runPaid    = `{"amount": {"amount": 10, "currency": "EUR"}}`
 	)
-	happyRun := []string{"--object", runOrder, "--object", runPayment, "--payload", "CapturePayment=" + runPaid, "--payload", "MarkPaid=" + runPaid, "--expect", "done"}
+	happyRun := []string{"--object", runOrder, "--object", runPayment, "--payload", "CapturePayment=" + runPaid, "--expect", "done"}
 	cases := []struct {
 		name     string
 		setup    func(t *testing.T) *project
@@ -90,7 +93,17 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"flow_instance_edit.json", withSecond, []string{"flow", "instance", "edit", "Ordering.PlaceOrder", "second", "--start", "", "--json"}, contract.ExitOK},
 		{"flow_instance_rm_needs_yes.json", withSecond, []string{"flow", "instance", "rm", "Ordering.PlaceOrder", "second", "--json"}, contract.ExitUsage},
 		{"flow_instance_rm.json", withSecond, []string{"flow", "instance", "rm", "Ordering.PlaceOrder", "second", "--yes", "--json"}, contract.ExitOK},
-		{"flow_step_edit_instance.json", withSecond, []string{"flow", "step", "edit", "Ordering.PlaceOrder/MarkPaid", "--aggregate", "Order", "--json"}, contract.ExitOK},
+		{"flow_step_edit_instance.json", withSecond, []string{"flow", "step", "edit", "Ordering.PlaceOrder/Settle", "--aggregate", "Order", "--json"}, contract.ExitOK},
+		// G3: several instances, compensation targets, shared instances.
+		{"flow_step_edit_instances.json", example, []string{"flow", "step", "edit", "Ordering.PlaceOrder/PlaceOrder", "--instances", "order,payment", "--json"}, contract.ExitOK},
+		{"flow_step_edit_instances_repeated.json", example, []string{"flow", "step", "edit", "Ordering.PlaceOrder/PlaceOrder", "--instances", "order,order", "--json"}, contract.ExitUsage},
+		{"flow_failure_edit.json", example, []string{"flow", "failure", "edit", "Ordering.PlaceOrder/PlaceOrder", "1", "--event", "OrderCancelled", "--instance", "order", "--json"}, contract.ExitOK},
+		{"flow_failure_edit_both.json", example, []string{"flow", "failure", "edit", "Ordering.PlaceOrder/PlaceOrder", "1", "--instance", "order", "--instances", "order,payment", "--json"}, contract.ExitUsage},
+		{"flow_failure_add_unknown_instance.json", example, []string{"flow", "failure", "add", "Ordering.PlaceOrder/PlaceOrder", "--when", "The customer leaves",
+			"--event", "OrderCancelled", "--instances", "order,nobody", "--json"}, contract.ExitOK},
+		{"flow_interruption_edit.json", withSecond, []string{"flow", "interruption", "edit", "Ordering.PlaceOrder", "1", "--instances", "second,order", "--json"}, contract.ExitOK},
+		{"flow_instance_edit_shared.json", example, []string{"flow", "instance", "edit", "Ordering.PlaceOrder", "order", "--shared", "--json"}, contract.ExitOK},
+		{"flow_instance_rm_targeted.json", example, []string{"flow", "instance", "rm", "Ordering.PlaceOrder", "payment", "--yes", "--json"}, contract.ExitOK},
 		{"flow_step_add_both.json", example, []string{"flow", "step", "add", "Ordering.PlaceOrder", "Ship", "--aggregate", "Order", "--instance", "second", "--json"}, contract.ExitUsage},
 		{"flow_interruption_add.json", example, []string{"flow", "interruption", "add", "Ordering.PlaceOrder", "--when", "The customer leaves", "--event", "OrderCancelled",
 			"--compensation", "Cancel the order", "--json"}, contract.ExitOK},
@@ -98,15 +111,17 @@ func TestBehaviour_Golden(t *testing.T) {
 		{"flow_interruption_rm.json", withSecond, []string{"flow", "interruption", "rm", "Ordering.PlaceOrder", "1", "--yes", "--json"}, contract.ExitOK},
 		{"flow_show_instances.json", withSecond, []string{"flow", "show", "PlaceOrder", "--json"}, contract.ExitOK},
 		{"machine_simulate_flow.json", withSecond, []string{"machine", "simulate", machine, "--flow", "PlaceOrder", "--instance", "second", "--interrupt", "The customer leaves", "--json"}, contract.ExitOK},
+		{"machine_simulate_flow_interrupt_elsewhere.json", interruptOrder, []string{"machine", "simulate", machine, "--flow", "PlaceOrder", "--instance", "second", "--interrupt", "1", "--json"}, contract.ExitOK},
+		{"machine_simulate_flow_interrupt_here.json", interruptOrder, []string{"machine", "simulate", machine, "--flow", "PlaceOrder", "--instance", "order", "--interrupt", "1", "--json"}, contract.ExitOK},
 		{"machine_simulate_flow_wrong_instance.json", withSecond, []string{"machine", "simulate", machine, "--flow", "PlaceOrder", "--instance", "nobody", "--json"}, contract.ExitNotFound},
 		{"machine_simulate_interrupt_no_flow.json", example, []string{"machine", "simulate", machine, "--interrupt", "1", "--json"}, contract.ExitUsage},
 		// flow simulate: a flow run end to end (issue #47).
 		{"flow_simulate.txt", example, append([]string{"flow", "simulate", "PlaceOrder"}, happyRun...), contract.ExitOK},
 		{"flow_simulate_failed.json", example, []string{"flow", "simulate", "PlaceOrder", "--object", runOrder, "--object", runPayment,
-			"--payload", "CapturePayment=" + runPaid, "--payload", `MarkPaid={"amount": {"amount": 9, "currency": "EUR"}}`, "--expect", "failed@MarkPaid", "--json"}, contract.ExitOK},
+			"--payload", `CapturePayment={"amount": {"amount": 9, "currency": "EUR"}}`, "--expect", "failed@CapturePayment", "--json"}, contract.ExitOK},
 		{"flow_simulate_expect_failed.txt", example, []string{"flow", "simulate", "PlaceOrder", "--expect", "done"}, contract.ExitInvalid},
 		{"flow_simulate_expect_failed.json", example, []string{"flow", "simulate", "PlaceOrder", "--expect", "done", "--json"}, contract.ExitInvalid},
-		{"flow_simulate_interrupted.txt", withSecond, append([]string{"flow", "simulate", "PlaceOrder", "--interrupt", "The customer leaves", "--interrupt-at", "MarkPaid",
+		{"flow_simulate_interrupted.txt", withSecond, append([]string{"flow", "simulate", "PlaceOrder", "--interrupt", "The customer leaves", "--interrupt-at", "Settle",
 			"--object", `second={"total": {"amount": 10, "currency": "EUR"}}`}, happyRun[:6]...), contract.ExitOK},
 		{"flow_simulate_unknown_instance.json", example, []string{"flow", "simulate", "PlaceOrder", "--object", "nobody={}", "--json"}, contract.ExitNotFound},
 		{"machine_simulate_flow_run.json", example, []string{"machine", "simulate", "--flow", "PlaceOrder", "--instance-object", runOrder,
@@ -379,8 +394,8 @@ func TestMachineAdd_SecondMachineQualifiesBareStarts(t *testing.T) {
 	assert.Equal(t, "instance Ordering.PlaceOrder/second", out.AlsoRefs[0].Label)
 	var flow core.FlowShowOut
 	require.NoError(t, json.Unmarshal(p.ok(t, "flow", "show", "PlaceOrder").Data, &flow))
-	assert.Equal(t, "lifecycle/Placed", flow.Instances[0].Start)
-	assert.Equal(t, "lifecycle/Paid", flow.Instances[1].Start)
+	assert.Equal(t, "lifecycle/Placed", flow.Instances[2].Start) // after checkout's order and payment
+	assert.Equal(t, "lifecycle/Paid", flow.Instances[3].Start)
 	// A third machine changes nothing more.
 	r = p.run("machine", "add", "Ordering.Order#extra", "--field", "status", "--json")
 	require.Equal(t, contract.ExitOK, r.code, r.stdout)

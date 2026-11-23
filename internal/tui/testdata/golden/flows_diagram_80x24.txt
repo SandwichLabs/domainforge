@@ -6,19 +6,19 @@
 ╰──────────────────────────╯│──────────────────────────────────────────────────│
 ╭─ [2] States · Orde…─ 1/7 ╮│            ╭─────────────╮                       │
 │▸ ▸ Draft         initial ││ aced──────▶│ Placed      ┣━λ PaymentReceived━━━━━│
-│    Placed                ││ elled───┐  │             ├─OrderCancelled──────┐ │
-│    Paid                  ││         │  ╰─────────────╯                     │ │
-╰──────────────────────────╯│         │                                      │ │
-╭─ [3] Transitions ·…─ 2/7 ╮│         │  ╭─────────────╮                     │ │
-│    Draft → P… λ 1 action ││         └─▶│ ◉ Cancelled │◀────────────────────┘ │
-│▸   Placed → Paid ↯ Pa… λ ││            ╰─────────────╯                       │
-│    Paid → Shipped ↯ Or…  ││ columns 22-70 of 148 · ←→ scroll                 │
-│    Shipped → Delivered…  ││                                                  │
-│    Draft → Cancelled ↯…  ││                                                  │
-│    Placed → Cancelled …  ││                                                  │
+│    Placed                ││ elled───┐  │             ├─OrderCancelled───────┐│
+╰──────────────────────────╯│         │  │             ├─Payments.PaymentD…───┼│
+╭─ [3] Transitions ·…─ 2/8 ╮│         │  ╰─────────────╯                      ││
+│    Draft → P… λ 1 action ││         │                                       ││
+│▸   Placed → Paid ↯ Pa… λ ││         │  ╭─────────────╮                      ││
+│    Paid → Shipped ↯ Or…  ││         └─▶│ ◉ Cancelled │◀─────────────────────┘│
+│    Shipped → Delivered…  ││            │             │◀──────────────────────│
+│    Draft → Cancelled ↯…  ││            ╰─────────────╯                       │
+│    Placed → Cancelled …  ││ columns 22-70 of 150 · ←→ scroll                 │
 │    Paid → Ref…  1 action ││                                                  │
+│    Placed → Cancelled …  ││                                                  │
 ╰──────────────────────────╯│                                                  │
 ╭─ [4] Flows · Order…─ 1/1 ╮│                                                  │
-│▸ PlaceOrder      3 steps ││                                                  │
+│▸ PlaceOrder      2 steps ││                                                  │
 ╰──────────────────────────╯╰──────────────────────────────────────────────────╯
   NORMAL   n new transition  c edit guard  e effects  d delete           ? help 

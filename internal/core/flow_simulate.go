@@ -40,7 +40,7 @@ type FlowSimulateIn struct {
 	Interrupt        string   `json:"interrupt,omitempty" flag:"interrupt" jsonschema:"the flow's interruption that happens (its when text, or its number), in place of the step interrupt_at names: its event is delivered as compensation to every instance and the run ends interrupted"`
 	InterruptAt      string   `json:"interrupt_at,omitempty" flag:"interrupt-at" jsonschema:"the step the interruption takes the place of: its command or number (1: before the first step); needed with interrupt"`
 	InterruptPayload string   `json:"interrupt_payload,omitempty" flag:"interrupt-payload" jsonschema:"the payload of the interruption's event, as JSON or YAML"`
-	Expect           *string  `json:"expect,omitempty" flag:"expect" jsonschema:"make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@MarkPaid) for the step it ends at; another end fails (exit 1)"`
+	Expect           *string  `json:"expect,omitempty" flag:"expect" jsonschema:"make the run a check: the end it must have, done, failed, stuck or interrupted, optionally @STEP (failed@2, stuck@CapturePayment) for the step it ends at; another end fails (exit 1)"`
 }
 
 // FlowSimulate runs a flow's steps end to end.
@@ -277,10 +277,14 @@ func (a runArgs) failure(run model.FlowRunInput, arg string) error {
 		return err
 	}
 	s := a.f.Steps[i]
-	fi := failureIndex(s.Failures, ref)
-	if fi < 0 {
+	m := failureMatches(s.Failures, ref)
+	if len(m) == 0 {
 		return notFound(fmt.Sprintf("failure %s of step %s", quote(clip(ref)), s.Command), a.show)
 	}
+	if len(m) > 1 {
+		return usage(CodeAmbiguous, fmt.Sprintf("failure %s of step %s names %d failure paths with one when; give its number", quote(clip(ref)), s.Command, len(m)), a.show)
+	}
+	fi := m[0]
 	if _, dup := run.Failures[i]; dup {
 		return usage(CodeBadValue, "step "+s.Command+" is given two failure paths", "")
 	}
@@ -473,7 +477,7 @@ func runInstanceNamed(r *model.Resolution, f *model.Flow, insts []model.RunInsta
 			return ri.Name, nil
 		}
 		for _, s := range f.Steps {
-			if s.Instance == "" && s.Aggregate == key && r.FlowObject(f, s.Aggregate) == ri.Object {
+			if len(s.Targets()) == 0 && s.Aggregate == key && r.FlowObject(f, s.Aggregate) == ri.Object {
 				return ri.Name, nil
 			}
 		}
@@ -520,9 +524,21 @@ func flowRunProblems(el element, out model.FlowRunOutput) []contract.Problem {
 			rp.probs = append(rp.probs, contract.Problem{Code: CodeFlowStepBlocked, Severity: contract.SeverityInfo,
 				Message: fmt.Sprintf("step %d (%s) is blocked: %s; %s", s.Step, s.Command, s.Note, then), Location: at})
 		}
-		rp.rules(s.Instance, "step "+s.Command, s.Rules)
-		if s.Failure != nil && s.Failure.Delivery != nil {
-			rp.rules(s.Instance, "the failure path of "+s.Command, s.Failure.Delivery.Rules)
+		if len(s.Instances) > 0 {
+			for _, si := range s.Instances {
+				rp.rules(si.Instance, "step "+s.Command, si.Rules)
+			}
+		} else {
+			rp.rules(s.Instance, "step "+s.Command, s.Rules)
+		}
+		if s.Failure != nil {
+			ds := s.Failure.Deliveries
+			if len(ds) == 0 && s.Failure.Delivery != nil {
+				ds = []model.FlowRunDelivery{*s.Failure.Delivery}
+			}
+			for _, d := range ds {
+				rp.rules(d.Instance, "the failure path of "+s.Command, d.Rules)
+			}
 		}
 	}
 	if out.Interruption != nil {

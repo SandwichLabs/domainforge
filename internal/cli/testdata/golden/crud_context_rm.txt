@@ -1,12 +1,14 @@
-Removed context Payments, with 3 errors to resolve (shown above).
+Removed context Payments, with 4 errors to resolve (shown above).
   also object Payments.PaymentDeclined (removed)
   also object Payments.Payment (removed)
   also relation Ordering -> Payments (broken)
+  also transition Ordering.Order#lifecycle/Placed:Payments.PaymentDeclined:Cancelled (broken)
+  also instance Ordering.PlaceOrder/payment (broken)
   also step Ordering.PlaceOrder/CapturePayment (broken)
-  also step Ordering.PlaceOrder/CapturePayment (broken)
-Wrote 5 files:
+Wrote 6 files:
   update  contexts/ordering/context.yaml                   +0 -2
   update  contexts/ordering/flows/place-order.yaml         +0 -2
+  update  contexts/ordering/objects/order.yaml             +0 -1
   delete  contexts/payments/context.yaml                   +0 -11
   delete  contexts/payments/objects/payment-declined.yaml  +0 -4
   delete  contexts/payments/objects/payment.yaml           +0 -69

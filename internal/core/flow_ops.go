@@ -31,9 +31,10 @@ type FlowListOut struct {
 
 // FailureView is what can go wrong at a step.
 type FailureView struct {
-	When         string `json:"when" jsonschema:"what goes wrong"`
-	Event        string `json:"event" jsonschema:"the event raised, if any"`
-	Compensation string `json:"compensation" jsonschema:"how it is put right"`
+	When         string   `json:"when" jsonschema:"what goes wrong"`
+	Event        string   `json:"event" jsonschema:"the event raised, if any"`
+	Instances    []string `json:"instances" jsonschema:"the instances its event goes to (instance: or instances:); empty: the step's"`
+	Compensation string   `json:"compensation" jsonschema:"how it is put right"`
 }
 
 // StepView is one step of a flow.
@@ -42,6 +43,7 @@ type StepView struct {
 	Actor     string        `json:"actor" jsonschema:"who or what sends it"`
 	Aggregate string        `json:"aggregate" jsonschema:"the object that handles it"`
 	Instance  string        `json:"instance" jsonschema:"or the flow's instance that does"`
+	Instances []string      `json:"instances" jsonschema:"or the flow's instances that take its event together (instances:)"`
 	Event     string        `json:"event" jsonschema:"the event that results"`
 	Policy    string        `json:"policy" jsonschema:"what happens next"`
 	Failures  []FailureView `json:"failures" jsonschema:"what can go wrong, and the compensation"`
@@ -175,16 +177,16 @@ func FlowShow() Op[FlowShowIn, FlowShowOut] {
 			out := FlowShowOut{Flow: el.name(), Description: f.Description, Requirements: nonNilStrings(f.Requirements),
 				Instances: []InstanceView{}, Steps: []StepView{}, Interruptions: []InterruptionView{}, URI: model.FlowURI(p, el.ctx, f), File: model.FlowFile(el.ctx, f)}
 			for _, in := range f.Instances {
-				out.Instances = append(out.Instances, InstanceView{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start, With: withViews(in)})
+				out.Instances = append(out.Instances, InstanceView{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start, With: withViews(in), Shared: in.Shared})
 			}
 			for _, it := range f.Interruptions {
-				out.Interruptions = append(out.Interruptions, InterruptionView{When: it.When, Event: it.Event, Compensation: it.Compensation})
+				out.Interruptions = append(out.Interruptions, InterruptionView{When: it.When, Event: it.Event, Instances: nonNilStrings(it.Targets()), Compensation: it.Compensation})
 			}
 			for _, s := range f.Steps {
-				sv := StepView{Command: s.Command, Actor: s.Actor, Aggregate: s.Aggregate, Instance: s.Instance, Event: s.Event, Policy: s.Policy,
+				sv := StepView{Command: s.Command, Actor: s.Actor, Aggregate: s.Aggregate, Instance: s.Instance, Instances: nonNilStrings(s.Instances), Event: s.Event, Policy: s.Policy,
 					Failures: []FailureView{}, URI: model.StepURI(p, el.ctx, f, s)}
 				for _, fl := range s.Failures {
-					sv.Failures = append(sv.Failures, FailureView{When: fl.When, Event: fl.Event, Compensation: fl.Compensation})
+					sv.Failures = append(sv.Failures, FailureView{When: fl.When, Event: fl.Event, Instances: nonNilStrings(fl.Targets()), Compensation: fl.Compensation})
 				}
 				out.Steps = append(out.Steps, sv)
 			}
@@ -197,15 +199,16 @@ func FlowShow() Op[FlowShowIn, FlowShowOut] {
 
 // FlowStepAddIn adds a step.
 type FlowStepAddIn struct {
-	Flow        string `json:"flow" arg:"flow" jsonschema:"the flow: Ordering.PlaceOrder"`
-	Command     string `json:"command" arg:"command" jsonschema:"the command, an identifier that names the step: PlaceOrder"`
-	Actor       string `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command: Customer"`
-	Aggregate   string `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it: an aggregate of the flow's context, or Context.Name"`
-	Instance    string `json:"instance,omitempty" flag:"instance" jsonschema:"or the flow's instance that handles it (flow instance add), instead of aggregate"`
-	Event       string `json:"event,omitempty" flag:"event" jsonschema:"the event that results: an event object, or Context.Name"`
-	Policy      string `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next, as prose: when an order is placed, request payment"`
-	IfNotExists bool   `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has a step with this command"`
-	DryRun      bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	Flow        string   `json:"flow" arg:"flow" jsonschema:"the flow: Ordering.PlaceOrder"`
+	Command     string   `json:"command" arg:"command" jsonschema:"the command, an identifier that names the step: PlaceOrder"`
+	Actor       string   `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command: Customer"`
+	Aggregate   string   `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it: an aggregate of the flow's context, or Context.Name"`
+	Instance    string   `json:"instance,omitempty" flag:"instance" jsonschema:"or the flow's instance that handles it (flow instance add), instead of aggregate"`
+	Instances   []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several of the flow's instances that take its one event together, comma-separated: payment,order"`
+	Event       string   `json:"event,omitempty" flag:"event" jsonschema:"the event that results: an event object, or Context.Name"`
+	Policy      string   `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next, as prose: when an order is placed, request payment"`
+	IfNotExists bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the flow already has a step with this command"`
+	DryRun      bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
 // FlowStepAdd appends a step to a flow.
@@ -214,8 +217,12 @@ func FlowStepAdd() Op[FlowStepAddIn, EditOut] {
 		Meta: Meta{Name: "flow.step.add", Path: []string{"flow", "step", "add"}, Summary: "Add a step to a flow: actor, command, aggregate, resulting event and policy"},
 		Run: func(ctx context.Context, d Deps, in FlowStepAddIn) (Result[EditOut], error) {
 			cmd := strings.TrimSpace(in.Command)
-			if strings.TrimSpace(in.Aggregate) != "" && strings.TrimSpace(in.Instance) != "" {
-				return Result[EditOut]{}, usage(model.CodeFlowBadStep, "a step names its aggregate or its instance, not both", "")
+			one, several, err := targetArgs(in.Instance, in.Instances, model.CodeFlowBadStep)
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			if strings.TrimSpace(in.Aggregate) != "" && (one != "" || len(several) > 0) {
+				return Result[EditOut]{}, usage(model.CodeFlowBadStep, "a step names its aggregate or its instances, not both", "")
 			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -235,7 +242,7 @@ func FlowStepAdd() Op[FlowStepAddIn, EditOut] {
 					return err
 				}
 				el.step = &model.Step{Command: cmd, Actor: strings.TrimSpace(in.Actor), Aggregate: strings.TrimSpace(in.Aggregate),
-					Instance: strings.TrimSpace(in.Instance), Event: ev, Policy: strings.TrimSpace(in.Policy)}
+					Instance: one, Instances: several, Event: ev, Policy: strings.TrimSpace(in.Policy)}
 				el.flow.Steps = append(el.flow.Steps, el.step)
 				return nil
 			})
@@ -250,12 +257,14 @@ func FlowStepAdd() Op[FlowStepAddIn, EditOut] {
 
 // FlowFailureAddIn adds a failure path to a step.
 type FlowFailureAddIn struct {
-	Step         string `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/CapturePayment"`
-	When         string `json:"when" flag:"when" jsonschema:"what goes wrong: The card is declined"`
-	Event        string `json:"event,omitempty" flag:"event" jsonschema:"the event raised when it does, if any: an event object, or Context.Name"`
-	Compensation string `json:"compensation,omitempty" flag:"compensation" jsonschema:"how it is put right: Cancel the order"`
-	IfNotExists  bool   `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the step already has a failure with this when"`
-	DryRun       bool   `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	Step         string   `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/CapturePayment"`
+	When         string   `json:"when" flag:"when" jsonschema:"what goes wrong: The card is declined"`
+	Event        string   `json:"event,omitempty" flag:"event" jsonschema:"the event raised when it does, if any: an event object, or Context.Name"`
+	Instance     string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (default: the step's instances)"`
+	Instances    []string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"or several instances its event goes to, comma-separated: order,payment"`
+	Compensation string   `json:"compensation,omitempty" flag:"compensation" jsonschema:"how it is put right: Cancel the order"`
+	IfNotExists  bool     `json:"if_not_exists,omitempty" flag:"if-not-exists" jsonschema:"succeed without changes when the step already has a failure with this when"`
+	DryRun       bool     `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
 // FlowFailureAdd adds what can go wrong at a step and its compensation.
@@ -266,6 +275,10 @@ func FlowFailureAdd() Op[FlowFailureAddIn, EditOut] {
 			when := strings.TrimSpace(in.When)
 			if when == "" {
 				return Result[EditOut]{}, usage(CodeBadValue, "a failure needs to say what goes wrong", "domainforge flow failure add "+quote(in.Step)+" --when '…'")
+			}
+			one, several, err := targetArgs(in.Instance, in.Instances, model.CodeFlowBadTarget)
+			if err != nil {
+				return Result[EditOut]{}, err
 			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -285,7 +298,7 @@ func FlowFailureAdd() Op[FlowFailureAddIn, EditOut] {
 				if err != nil {
 					return err
 				}
-				el.step.Failures = append(el.step.Failures, &model.Failure{When: when, Event: ev,
+				el.step.Failures = append(el.step.Failures, &model.Failure{When: when, Event: ev, Instance: one, Instances: several,
 					Compensation: strings.TrimSpace(in.Compensation)})
 				return nil
 			})
@@ -300,13 +313,14 @@ func FlowFailureAdd() Op[FlowFailureAddIn, EditOut] {
 
 // FlowStepEditIn changes a step.
 type FlowStepEditIn struct {
-	Step      string  `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/PlaceOrder"`
-	Actor     *string `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command; empty clears"`
-	Aggregate *string `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it (clears instance); empty clears"`
-	Instance  *string `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance that handles it (clears aggregate); empty clears"`
-	Event     *string `json:"event,omitempty" flag:"event" jsonschema:"the event that results; empty clears"`
-	Policy    *string `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next; empty clears"`
-	DryRun    bool    `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+	Step      string    `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/PlaceOrder"`
+	Actor     *string   `json:"actor,omitempty" flag:"actor" jsonschema:"who or what sends the command; empty clears"`
+	Aggregate *string   `json:"aggregate,omitempty" flag:"aggregate" jsonschema:"the object that handles it (clears instance); empty clears"`
+	Instance  *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the flow's instance that handles it (clears aggregate and instances); empty clears"`
+	Instances *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several of the flow's instances that take its event together, comma-separated (clears aggregate and instance); empty clears"`
+	Event     *string   `json:"event,omitempty" flag:"event" jsonschema:"the event that results; empty clears"`
+	Policy    *string   `json:"policy,omitempty" flag:"policy" jsonschema:"what happens next; empty clears"`
+	DryRun    bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
 }
 
 // FlowStepEdit changes a step's actor, aggregate, event or policy.
@@ -314,11 +328,15 @@ func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
 	return Op[FlowStepEditIn, EditOut]{
 		Meta: Meta{Name: "flow.step.edit", Path: []string{"flow", "step", "edit"}, Summary: "Change a flow step's actor, aggregate or instance, event or policy"},
 		Run: func(ctx context.Context, d Deps, in FlowStepEditIn) (Result[EditOut], error) {
-			if in.Actor == nil && in.Aggregate == nil && in.Instance == nil && in.Event == nil && in.Policy == nil {
-				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of actor, aggregate, instance, event, policy", "")
+			if in.Actor == nil && in.Aggregate == nil && in.Instance == nil && in.Instances == nil && in.Event == nil && in.Policy == nil {
+				return Result[EditOut]{}, usage(CodeNothingToChange, "give at least one of actor, aggregate, instance, instances, event, policy", "")
 			}
-			if in.Aggregate != nil && in.Instance != nil && strings.TrimSpace(*in.Aggregate) != "" && strings.TrimSpace(*in.Instance) != "" {
-				return Result[EditOut]{}, usage(model.CodeFlowBadStep, "a step names its aggregate or its instance, not both", "")
+			tg, err := targetEdit(in.Instance, in.Instances, model.CodeFlowBadStep)
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			if in.Aggregate != nil && strings.TrimSpace(*in.Aggregate) != "" && tg.names() {
+				return Result[EditOut]{}, usage(model.CodeFlowBadStep, "a step names its aggregate or its instances, not both", "")
 			}
 			var el element
 			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
@@ -328,12 +346,12 @@ func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
 				}
 				setPtr(&el.step.Actor, in.Actor)
 				setPtr(&el.step.Aggregate, in.Aggregate)
-				setPtr(&el.step.Instance, in.Instance)
-				// Naming one clears the other, so no command writes both.
+				tg.apply(&el.step.Instance, &el.step.Instances)
+				// Naming one clears the others, so no command writes two.
 				if in.Aggregate != nil && el.step.Aggregate != "" {
-					el.step.Instance = ""
+					el.step.Instance, el.step.Instances = "", nil
 				}
-				if in.Instance != nil && el.step.Instance != "" {
+				if tg.names() {
 					el.step.Aggregate = ""
 				}
 				if in.Event != nil {
@@ -345,6 +363,163 @@ func FlowStepEdit() Op[FlowStepEditIn, EditOut] {
 				}
 				setPtr(&el.step.Policy, in.Policy)
 				return nil
+			})
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			return e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, []string{"domainforge flow show " + quote(flowRef(el.ctx, el.flow))}), nil
+		},
+	}
+}
+
+// targetArgs reads the instances a new step, failure path or
+// interruption names: one (instance), or several (instances; one there
+// is written as instance), never both; a name given twice is code.
+func targetArgs(instance string, instances []string, code string) (string, []string, error) {
+	one := strings.TrimSpace(instance)
+	var several []string
+	for _, n := range instances {
+		if n = strings.TrimSpace(n); n != "" {
+			several = append(several, n)
+		}
+	}
+	if one != "" && len(several) > 0 {
+		return "", nil, usage(code, "name one instance or several, not both", "")
+	}
+	for i, n := range several {
+		if slices.Contains(several[:i], n) {
+			return "", nil, usage(code, "the instance "+n+" is named twice", "")
+		}
+	}
+	if len(several) > model.MaxTargets {
+		return "", nil, usage(model.CodeTooLarge, fmt.Sprintf("at most %d instances", model.MaxTargets), "")
+	}
+	if len(several) == 1 {
+		return several[0], nil, nil
+	}
+	return one, several, nil
+}
+
+// targetChange is an edit of what a step, failure path or interruption
+// names: set says it changes, and to one or several (none: cleared).
+type targetChange struct {
+	set     bool
+	one     string
+	several []string
+}
+
+// names reports whether the edit names some instance.
+func (t targetChange) names() bool { return t.one != "" || len(t.several) > 0 }
+
+// apply writes the edit (instance and instances: one of them, or
+// neither).
+func (t targetChange) apply(instance *string, instances *[]string) {
+	if t.set {
+		*instance, *instances = t.one, t.several
+	}
+}
+
+// targetEdit reads an edit's instance and instances (pointers: given or
+// not); given empty, each clears both.
+func targetEdit(instance *string, instances *[]string, code string) (targetChange, error) {
+	if instance == nil && instances == nil {
+		return targetChange{}, nil
+	}
+	one, list := "", []string(nil)
+	if instance != nil {
+		one = *instance
+	}
+	if instances != nil {
+		list = *instances
+	}
+	o, s, err := targetArgs(one, list, code)
+	return targetChange{set: true, one: o, several: s}, err
+}
+
+// valueEdit is an edit of a failure path or an interruption: each field
+// given changes (when trimmed, never empty; event resolved; targets one
+// or several; compensation).
+type valueEdit struct {
+	when, event, comp *string
+	tg                targetChange
+}
+
+// newValueEdit checks an edit's input: something to change, a when that
+// is not empty (empty says), targets that are one or several.
+func newValueEdit(when, event, instance *string, instances *[]string, comp *string, empty string) (valueEdit, error) {
+	if when == nil && event == nil && instance == nil && instances == nil && comp == nil {
+		return valueEdit{}, usage(CodeNothingToChange, "give at least one of when, event, instance, instances, compensation", "")
+	}
+	if when != nil && strings.TrimSpace(*when) == "" {
+		return valueEdit{}, usage(CodeBadValue, empty, "")
+	}
+	tg, err := targetEdit(instance, instances, model.CodeFlowBadTarget)
+	return valueEdit{when: when, event: event, comp: comp, tg: tg}, err
+}
+
+// apply writes the edit; taken refuses a when another value has.
+func (ve valueEdit) apply(p *model.Project, el element, taken func(string) error, when, event, instance *string, instances *[]string, comp *string) error {
+	if ve.when != nil {
+		w := strings.TrimSpace(*ve.when)
+		if err := taken(w); err != nil {
+			return err
+		}
+		*when = w
+	}
+	if ve.event != nil {
+		ev, err := flowEvent(p, el, *ve.event)
+		if err != nil {
+			return err
+		}
+		*event = ev
+	}
+	ve.tg.apply(instance, instances)
+	setPtr(comp, ve.comp)
+	return nil
+}
+
+// FlowFailureEditIn changes a failure path.
+type FlowFailureEditIn struct {
+	Step         string    `json:"step" arg:"step" jsonschema:"the step: Ordering.PlaceOrder/CapturePayment"`
+	Failure      string    `json:"failure" arg:"failure" jsonschema:"the failure: its when text, or its number (1 is the first)"`
+	When         *string   `json:"when,omitempty" flag:"when" jsonschema:"what goes wrong (it names the failure)"`
+	Event        *string   `json:"event,omitempty" flag:"event" jsonschema:"the event raised; empty clears"`
+	Instance     *string   `json:"instance,omitempty" flag:"instance" jsonschema:"the instance its event goes to (clears instances); empty: the step's"`
+	Instances    *[]string `json:"instances,omitempty" flag:"instances" split:"," jsonschema:"several instances its event goes to, comma-separated (clears instance); empty: the step's"`
+	Compensation *string   `json:"compensation,omitempty" flag:"compensation" jsonschema:"how it is put right; empty clears"`
+	DryRun       bool      `json:"dry_run,omitempty" flag:"dry-run" jsonschema:"show the changes without writing"`
+}
+
+// FlowFailureEdit changes a failure path of a step.
+func FlowFailureEdit() Op[FlowFailureEditIn, EditOut] {
+	return Op[FlowFailureEditIn, EditOut]{
+		Meta: Meta{Name: "flow.failure.edit", Path: []string{"flow", "failure", "edit"},
+			Summary: "Change a failure path of a flow step: what goes wrong, its event, where the event goes, the compensation"},
+		Run: func(ctx context.Context, d Deps, in FlowFailureEditIn) (Result[EditOut], error) {
+			ve, err := newValueEdit(in.When, in.Event, in.Instance, in.Instances, in.Compensation, "a failure needs to say what goes wrong")
+			if err != nil {
+				return Result[EditOut]{}, err
+			}
+			var el element
+			e, err := edit(ctx, d, editOpts{dryRun: in.DryRun}, func(p *model.Project) error {
+				var err error
+				if el, err = resolve(p, in.Step, KindStep); err != nil {
+					return err
+				}
+				i, err := findFailure(el, in.Failure)
+				if err != nil {
+					return err
+				}
+				fl := el.step.Failures[i]
+				taken := func(when string) error {
+					for k, other := range el.step.Failures {
+						if k != i && other.When == when {
+							return exists("the failure "+quote(when)+" of "+el.label(), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+						}
+					}
+					return nil
+				}
+				return ve.apply(p, el, taken, &fl.When, &fl.Event, &fl.Instance, &fl.Instances, &fl.Compensation)
 			})
 			if err != nil {
 				return Result[EditOut]{}, err
@@ -379,9 +554,9 @@ func FlowFailureRm() Op[FlowFailureRmIn, EditOut] {
 				if el, err = resolve(p, in.Step, KindStep); err != nil {
 					return err
 				}
-				i := failureIndex(el.step.Failures, in.Failure)
-				if i < 0 {
-					return notFound(fmt.Sprintf("failure %s of %s", quote(in.Failure), el.label()), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+				i, err := findFailure(el, in.Failure)
+				if err != nil {
+					return err
 				}
 				label = fmt.Sprintf("failure %d (%s) of %s", i+1, el.step.Failures[i].When, el.label())
 				el.step.Failures = slices.Delete(el.step.Failures, i, i+1)
@@ -403,21 +578,57 @@ func FlowFailureRm() Op[FlowFailureRmIn, EditOut] {
 // strips it) is never read as an index, and a failure that is named is
 // the one removed. -1 when none.
 func failureIndex(fs []*model.Failure, ref string) int {
-	if i := slices.IndexFunc(fs, func(f *model.Failure) bool { return f.When == ref }); i >= 0 {
-		return i
+	if m := failureMatches(fs, ref); len(m) > 0 {
+		return m[0]
+	}
+	return -1
+}
+
+// failureMatches are the failures ref names, by the first rule that
+// matches any: its when exactly, else trimmed, else (a plain ASCII
+// number) its position. Two or more: the text is ambiguous (two failure
+// paths with one when, flow.duplicate_failure).
+func failureMatches(fs []*model.Failure, ref string) []int {
+	var out []int
+	for i, f := range fs {
+		if f.When == ref {
+			out = append(out, i)
+		}
+	}
+	if len(out) > 0 {
+		return out
 	}
 	t := strings.TrimSpace(ref)
-	if i := slices.IndexFunc(fs, func(f *model.Failure) bool { return f.When == t || strings.TrimSpace(f.When) == t }); i >= 0 {
-		return i
+	for i, f := range fs {
+		if f.When == t || strings.TrimSpace(f.When) == t {
+			out = append(out, i)
+		}
 	}
-	if ref == "" || len(ref) > 9 || strings.Trim(ref, "0123456789") != "" {
-		return -1
+	if len(out) > 0 || ref == "" || len(ref) > 9 || strings.Trim(ref, "0123456789") != "" {
+		return out
 	}
 	n, err := strconv.Atoi(ref)
 	if err != nil || n < 1 || n > len(fs) {
-		return -1
+		return nil
 	}
-	return n - 1
+	return []int{n - 1}
+}
+
+// findFailure is the failure ref names of el's step: not found, or
+// ambiguous (exit 2, listing their numbers) when its text names several.
+func findFailure(el element, ref string) (int, error) {
+	m := failureMatches(el.step.Failures, ref)
+	switch len(m) {
+	case 0:
+		return -1, notFound(fmt.Sprintf("failure %s of %s", quote(ref), el.label()), "domainforge flow show "+quote(flowRef(el.ctx, el.flow)))
+	case 1:
+		return m[0], nil
+	}
+	var nums []string
+	for _, i := range m {
+		nums = append(nums, strconv.Itoa(i+1))
+	}
+	return -1, usage(CodeAmbiguous, fmt.Sprintf("%s names failures %s of %s, which have one when; give its number", quote(ref), strings.Join(nums, " and "), el.label()), "")
 }
 
 // flowEvent settles the event a flow step or failure names (eventIn: an

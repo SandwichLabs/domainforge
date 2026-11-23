@@ -4,9 +4,8 @@
     "flow": "Ordering.PlaceOrder",
     "instances": [
       {
-        "instance": "Ordering.Order",
+        "instance": "order",
         "aggregate": "Order",
-        "implicit": true,
         "machines": [
           {
             "machine": "Ordering.Order#lifecycle",
@@ -15,9 +14,8 @@
         ]
       },
       {
-        "instance": "Payments.Payment",
+        "instance": "payment",
         "aggregate": "Payments.Payment",
-        "implicit": true,
         "machines": [
           {
             "machine": "Payments.Payment#lifecycle",
@@ -30,7 +28,7 @@
       {
         "step": 1,
         "command": "PlaceOrder",
-        "instance": "Ordering.Order",
+        "instance": "order",
         "event": "OrderPlaced",
         "outcome": "fired",
         "machines": [
@@ -54,71 +52,45 @@
       {
         "step": 2,
         "command": "CapturePayment",
-        "instance": "Payments.Payment",
+        "instance": "payment",
         "event": "PaymentReceived",
-        "outcome": "fired",
+        "outcome": "blocked",
         "machines": [
           {
             "machine": "Payments.Payment#lifecycle",
             "from": "Pending",
-            "to": "Captured",
-            "outcome": "fired",
-            "fired": "Pending:Ordering.PaymentReceived:Captured",
+            "to": "Pending",
+            "outcome": "blocked",
             "candidates": [
               {
                 "transition": "Pending:Ordering.PaymentReceived:Captured",
                 "to": "Captured",
                 "guard": "event.amount == amount",
-                "result": "pass"
-              }
-            ],
-            "note": "Captured is terminal"
-          }
-        ],
-        "note": "lifecycle: Captured is terminal"
-      },
-      {
-        "step": 3,
-        "command": "MarkPaid",
-        "instance": "Ordering.Order",
-        "event": "PaymentReceived",
-        "outcome": "blocked",
-        "machines": [
-          {
-            "machine": "Ordering.Order#lifecycle",
-            "from": "Placed",
-            "to": "Placed",
-            "outcome": "blocked",
-            "candidates": [
-              {
-                "transition": "Placed:PaymentReceived:Paid",
-                "to": "Paid",
-                "guard": "event.amount == total",
                 "result": "fail"
               }
             ],
             "note": "no guard passed"
           }
         ],
-        "note": "lifecycle blocked in Placed: no guard passed",
+        "note": "payment: lifecycle blocked in Pending: no guard passed",
         "failure": {
-          "when": "The amount does not match the order total",
+          "when": "The amount received is not the payment's amount or the order's total",
           "number": 1,
-          "event": "OrderCancelled",
-          "compensation": "Cancel the order",
+          "event": "Payments.PaymentDeclined",
+          "compensation": "Decline the payment and cancel the order",
           "delivery": {
-            "instance": "Ordering.Order",
-            "event": "OrderCancelled",
+            "instance": "order",
+            "event": "Payments.PaymentDeclined",
             "machines": [
               {
                 "machine": "Ordering.Order#lifecycle",
                 "from": "Placed",
                 "to": "Cancelled",
                 "outcome": "fired",
-                "fired": "Placed:OrderCancelled:Cancelled",
+                "fired": "Placed:Payments.PaymentDeclined:Cancelled",
                 "candidates": [
                   {
-                    "transition": "Placed:OrderCancelled:Cancelled",
+                    "transition": "Placed:Payments.PaymentDeclined:Cancelled",
                     "to": "Cancelled",
                     "guard": "",
                     "result": "pass"
@@ -127,16 +99,108 @@
                 "note": "Cancelled is terminal"
               }
             ]
+          },
+          "deliveries": [
+            {
+              "instance": "order",
+              "event": "Payments.PaymentDeclined",
+              "machines": [
+                {
+                  "machine": "Ordering.Order#lifecycle",
+                  "from": "Placed",
+                  "to": "Cancelled",
+                  "outcome": "fired",
+                  "fired": "Placed:Payments.PaymentDeclined:Cancelled",
+                  "candidates": [
+                    {
+                      "transition": "Placed:Payments.PaymentDeclined:Cancelled",
+                      "to": "Cancelled",
+                      "guard": "",
+                      "result": "pass"
+                    }
+                  ],
+                  "note": "Cancelled is terminal"
+                }
+              ]
+            },
+            {
+              "instance": "payment",
+              "event": "PaymentDeclined",
+              "machines": [
+                {
+                  "machine": "Payments.Payment#lifecycle",
+                  "from": "Pending",
+                  "to": "Declined",
+                  "outcome": "fired",
+                  "fired": "Pending:PaymentDeclined:Declined",
+                  "candidates": [
+                    {
+                      "transition": "Pending:PaymentDeclined:Declined",
+                      "to": "Declined",
+                      "guard": "",
+                      "result": "pass"
+                    }
+                  ],
+                  "note": "Declined is terminal"
+                }
+              ]
+            }
+          ]
+        },
+        "instances": [
+          {
+            "instance": "payment",
+            "event": "Ordering.PaymentReceived",
+            "machines": [
+              {
+                "machine": "Payments.Payment#lifecycle",
+                "from": "Pending",
+                "to": "Pending",
+                "outcome": "blocked",
+                "candidates": [
+                  {
+                    "transition": "Pending:Ordering.PaymentReceived:Captured",
+                    "to": "Captured",
+                    "guard": "event.amount == amount",
+                    "result": "fail"
+                  }
+                ],
+                "note": "no guard passed"
+              }
+            ],
+            "note": "lifecycle blocked in Pending: no guard passed"
+          },
+          {
+            "instance": "order",
+            "event": "PaymentReceived",
+            "machines": [
+              {
+                "machine": "Ordering.Order#lifecycle",
+                "from": "Placed",
+                "to": "Placed",
+                "outcome": "blocked",
+                "candidates": [
+                  {
+                    "transition": "Placed:PaymentReceived:Paid",
+                    "to": "Paid",
+                    "guard": "event.amount == total",
+                    "result": "fail"
+                  }
+                ],
+                "note": "no guard passed"
+              }
+            ],
+            "note": "the instance payment does not take Ordering.PaymentReceived: the instances of a step take its event together, so none moves"
           }
-        }
+        ]
       }
     ],
     "end": "failed",
-    "at": 3,
-    "at_step": "MarkPaid",
+    "at": 2,
+    "at_step": "CapturePayment",
     "final": [
       {
-        "instance": "Ordering.Order",
+        "instance": "order",
         "machines": [
           {
             "machine": "Ordering.Order#lifecycle",
@@ -162,11 +226,11 @@
         }
       },
       {
-        "instance": "Payments.Payment",
+        "instance": "payment",
         "machines": [
           {
             "machine": "Payments.Payment#lifecycle",
-            "state": "Captured",
+            "state": "Declined",
             "terminal": true
           }
         ],
@@ -175,7 +239,7 @@
             "amount": 10,
             "currency": "EUR"
           },
-          "status": "captured"
+          "status": "declined"
         }
       }
     ]
@@ -184,11 +248,11 @@
     {
       "code": "flow.step_blocked",
       "severity": "info",
-      "message": "step 3 (MarkPaid) is blocked: lifecycle blocked in Placed: no guard passed; it takes the failure path 'The amount does not match the order total'",
+      "message": "step 2 (CapturePayment) is blocked: payment: lifecycle blocked in Pending: no guard passed; it takes the failure path 'The amount received is not the payment'\\''s amount or the order'\\''s total'",
       "location": "contexts/ordering/flows/place-order.yaml"
     }
   ],
   "next": [
-    "domainforge flow show 'Ordering.PlaceOrder/MarkPaid'"
+    "domainforge flow show 'Ordering.PlaceOrder/CapturePayment'"
   ]
 }

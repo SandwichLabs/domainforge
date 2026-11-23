@@ -1,0 +1,77 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "flow Ordering.PlaceOrder",
+    "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+    "element_ref": {
+      "kind": "flow",
+      "label": "flow Ordering.PlaceOrder",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+      "paths": [
+        "contexts/ordering/flows/place-order.yaml"
+      ]
+    },
+    "also": [
+      "step Ordering.PlaceOrder/CapturePayment",
+      "flow Ordering.PlaceOrder: the instance payment is still named by step CapturePayment failure 1 (The amount received is not the payment's amount or the order's total)"
+    ],
+    "also_refs": [
+      {
+        "kind": "step",
+        "label": "step Ordering.PlaceOrder/CapturePayment",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
+        ],
+        "relation": "broken"
+      },
+      {
+        "kind": "flow",
+        "label": "flow Ordering.PlaceOrder: the instance payment is still named by step CapturePayment failure 1 (The amount received is not the payment's amount or the order's total)",
+        "uri": "df://com.example.checkout/ordering/flow:PlaceOrder#01M7NQ08VME1X3F75SZ4GY6N3E",
+        "paths": [
+          "contexts/ordering/flows/place-order.yaml"
+        ],
+        "relation": "broken"
+      }
+    ],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/flows/place-order.yaml",
+        "added": 0,
+        "removed": 3
+      }
+    ],
+    "totals": {
+      "errors": 2,
+      "warnings": 1,
+      "info": 0
+    }
+  },
+  "problems": [
+    {
+      "code": "flow.unknown_instance",
+      "severity": "error",
+      "message": "step CapturePayment of PlaceOrder names the instance payment, which the flow does not declare",
+      "location": "contexts/ordering/flows/place-order.yaml:18 (PlaceOrder/CapturePayment)",
+      "hint": "domainforge flow instance add Ordering.PlaceOrder payment --aggregate <Object>",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y",
+      "field": "instances/0"
+    },
+    {
+      "code": "flow.unknown_instance",
+      "severity": "error",
+      "message": "step CapturePayment of PlaceOrder: failure 1 names the instance payment, which the flow does not declare",
+      "location": "contexts/ordering/flows/place-order.yaml:18 (PlaceOrder/CapturePayment)",
+      "hint": "domainforge flow instance add Ordering.PlaceOrder payment --aggregate <Object>",
+      "uri": "df://com.example.checkout/ordering/flow:PlaceOrder/CapturePayment#01M7NQ08WZV7BV3S3RTXC59M2Y",
+      "field": "failures/0/instances/1"
+    }
+  ],
+  "next": [
+    "domainforge flow show Ordering.PlaceOrder"
+  ]
+}

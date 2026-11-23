@@ -48,6 +48,8 @@ const (
 	CodeFlowUnknownInst    = "flow.unknown_instance"
 	CodeFlowUnknownState   = "flow.unknown_state"
 	CodeFlowBadStep        = "flow.bad_step"
+	CodeFlowBadTarget      = "flow.bad_target"
+	CodeFlowDupFailure     = "flow.duplicate_failure"
 	CodeFlowFailureUnreach = "flow.failure_unreachable"
 	CodeCaseNameSpace      = "rule.case_space"
 )
@@ -171,7 +173,8 @@ func (b *blocker) flows(c *Context) {
 		for i, it := range f.Interruptions {
 			what := fmt.Sprintf("interruption %d of %s", i+1, f.Name)
 			b.long(floc, what, it.Event)
-			b.text(floc, what, it.When, it.Event, it.Compensation)
+			b.text(floc, what, append([]string{it.When, it.Event, it.Compensation, it.Instance}, it.Instances...)...)
+			b.instanceNames(floc, what, it.Instance, it.Instances)
 		}
 		cmds := map[string]bool{}
 		for _, s := range f.Steps {
@@ -182,20 +185,39 @@ func (b *blocker) flows(c *Context) {
 				b.dup(sloc, "%s has two steps with the command %s; a step is named by its command", f.Name, s.Command)
 			}
 			cmds[s.Command] = true
-			vals := []string{s.Command, s.Actor, s.Aggregate, s.Instance, s.Event, s.Policy}
+			vals := append([]string{s.Command, s.Actor, s.Aggregate, s.Instance, s.Event, s.Policy}, s.Instances...)
 			refs := []string{s.Aggregate, s.Event}
-			if len(s.Instance) > MaxNameLen {
-				b.add(CodeInvalidName, sloc, "step %s names the instance %s, %d bytes long; a name has at most %d", Clip(s.Command), Clip(s.Instance), len(s.Instance), MaxNameLen)
-			}
-			for _, fl := range s.Failures {
-				vals = append(vals, fl.When, fl.Event, fl.Compensation)
+			b.instanceNames(sloc, "step "+Clip(s.Command), s.Instance, s.Instances)
+			for i, fl := range s.Failures {
+				vals = append(append(vals, fl.When, fl.Event, fl.Compensation, fl.Instance), fl.Instances...)
 				refs = append(refs, fl.Event)
+				b.instanceNames(sloc, fmt.Sprintf("step %s's failure %d", Clip(s.Command), i+1), fl.Instance, fl.Instances)
 			}
 			b.long(sloc, "step "+Clip(s.Command), refs...)
 			b.text(sloc, "step "+s.Command, vals...)
 		}
 	}
 }
+
+// instanceNames refuses an instance name a step, failure path or
+// interruption names that is over MaxNameLen, and an instances list
+// longer than MaxTargets.
+func (b *blocker) instanceNames(loc, what, one string, several []string) {
+	if len(several) > MaxTargets {
+		b.add(CodeInvalidName, loc, "%s names %d instances; at most %d", what, len(several), MaxTargets)
+		return
+	}
+	for _, name := range append([]string{one}, several...) {
+		if len(name) > MaxNameLen {
+			b.add(CodeInvalidName, loc, "%s names the instance %s, %d bytes long; a name has at most %d", what, Clip(name), len(name), MaxNameLen)
+			return
+		}
+	}
+}
+
+// MaxTargets is the most instances one step, failure path or
+// interruption may name.
+const MaxTargets = 64
 
 // ruleIDs reports a rule ID used twice in one object: meta.rules is keyed
 // by it. The same ID on two objects (a copied file) is semantic; see
@@ -771,6 +793,24 @@ func (v *validator) checkOverlaps(c *Context, o *Object, m *Machine, mref string
 	}
 }
 
+// duplicateFailures warns of two failure paths of a step with one when
+// (trimmed): their text names neither, so the commands and the editors
+// name them by number.
+func (v *validator) duplicateFailures(c *Context, f *Flow, s *Step, sloc string) {
+	first := map[string]int{}
+	for i, fl := range s.Failures {
+		w := strings.TrimFunc(fl.When, unicode.IsSpace)
+		j, dup := first[w]
+		if !dup {
+			first[w] = i
+			continue
+		}
+		v.add(CodeFlowDupFailure, contract.SeverityWarning, sloc, "domainforge flow failure edit "+shellQuote(c.Name+"."+f.Name+"/"+s.Command)+" "+strconv.Itoa(i+1)+" --when <another>",
+			"step %s of %s: failures %d and %d have one when, %q; the commands name them by number", s.Command, f.Name, j+1, i+1, Clip(w))
+		v.probs[len(v.probs)-1].Field = "failures/" + strconv.Itoa(i) + "/when"
+	}
+}
+
 // checkFlow checks the objects a flow's steps name and its requirement
 // links.
 func (v *validator) checkFlow(c *Context, f *Flow) {
@@ -784,6 +824,7 @@ func (v *validator) checkFlow(c *Context, f *Flow) {
 		sloc := stepLoc(c, f, s)
 		// A failure is named by its when text (flow failure rm): white space
 		// around it does not survive the command line's trimming.
+		v.duplicateFailures(c, f, s, sloc)
 		for i, fl := range s.Failures {
 			if fl.When != strings.TrimFunc(fl.When, unicode.IsSpace) {
 				v.add(CodeFlowFailureSpace, contract.SeverityWarning, sloc, "",

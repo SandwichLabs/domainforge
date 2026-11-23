@@ -121,14 +121,22 @@ Edits are the Lifecycle tab's: `n` adds a state or a transition, `a` a
 transition from the focused state, `c` edits a guard (checked as you
 type), `e` a transition's effects, `I`/`T` mark a state, `r` renames, `d` deletes after a confirm. In
 [3] `n` adds a flow; in the Swimlane `n` adds a step (its aggregate and
-event picked from the model's objects, `(none)` for none), `enter` edits it (`e` is a transition's effects everywhere, never a step), `F`
-adds what can go wrong at it, `r` renames it and `d` deletes a step or a
+event picked from the model's objects, `(none)` for none; or, in a flow
+that declares instances, the instances that take its event, comma-separated:
+`payment, order`), `enter` edits it (`e` is a transition's effects everywhere, never a step), `F`
+adds what can go wrong at it (and, optionally, the instances its event is
+delivered to), `enter` on a failure path edits it (what goes wrong, its
+event, where the event goes, the compensation), `r` renames a step and `d` deletes a step or a
 failure path. Each edit is one command on the "Last:" line, undoable. A
 flow that declares the instances it drives lists them above the steps
-(◇ name, its aggregate and the state it starts in), a step on one shows
-it, and what may interrupt the flow at any step is listed under them;
-both are read-only here (`flow instance …` and `flow interruption …` in the
-command bar), and a failure path no guard can take is marked.
+(◇ name, its aggregate and the state it starts in, and `shared` for one
+every run drives), a step on one shows it, a step on several lists them
+(`◇ payment, order`: one event to each, all or none), a failure path shows
+where its event goes (`to ◇ order, payment`), and what may interrupt the
+flow at any step is listed under them with where its event goes;
+instances and interruptions are read-only here (`flow instance …` and `flow interruption …` in the
+command bar). A name the flow does not declare, or one named twice, is
+marked ✖ where it is written, and a failure path no guard can take is marked.
 
 `x` simulates from the focused state: `n` (or enter) picks the next event
 allowed and its payload, `backspace` takes one back, `E` sets the object's
@@ -148,7 +156,9 @@ On a flow (the Swimlane, or `[3]` on a flow), `x` runs it end to end
 (`flow simulate`): each step is marked ✓ fired, · completed, ✖ failed
 (→ on the failure path it took), ⊘ stuck or ⌁ where an interruption took
 its place, and the lines under the steps say how the run ended and where
-each instance is. `p` gives the run's inputs in one form (each
+each instance is; a step on several instances lists what its event did to
+each (✓ moved, ✖ could not, so none moved), and a failure path whose event
+went to several lists each delivery. `p` gives the run's inputs in one form (each
 instance's starting object, each step's event payload, as JSON or YAML;
 the failure path of a step with several; an interruption and the step it
 takes the place of) and runs again. Nothing is written; the Log keeps one entry per flow.
@@ -248,7 +258,7 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 | `n`, `e`, `r`, `d`, `m`, `L`, `/` | add, edit, rename, delete, move, link, filter (Domain) |
 | `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
 | `f`, `s` | an object's lifecycle in Flows; its schema.org type in Schema (Domain) |
-| `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate (on a flow: run it end to end; `p` its payloads), failure path, open in Domain; `enter` in the Swimlane edits the step |
+| `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate (on a flow: run it end to end; `p` its payloads), failure path, open in Domain; `enter` in the Swimlane edits the step or the failure path |
 | `c` | Domain's Lifecycle tab: a transition's guard |
 | `e` | a transition's effects (Domain's Lifecycle tab and Flows, the Swimlane too); on anything else "Select a transition" |
 | `n`, `e`, `c`, `d`, `t`/`T`, `S`/`a`, `L` | Rules: new rule, edit, new case, delete, test one/all, scaffold/accept, link |

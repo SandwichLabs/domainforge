@@ -16,7 +16,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
 
 --- a/gen/openapi.yaml
 +++ b/gen/openapi.yaml
-@@ -894,6 +894,8 @@
+@@ -936,6 +936,8 @@
            type: string
            format: date-time
            x-schema-org: "https://schema.org/orderDate"
@@ -25,7 +25,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
        required:
          - id
          - customer
-@@ -1107,6 +1109,8 @@
+@@ -1152,6 +1154,8 @@
            type: string
            format: date-time
            x-schema-org: "https://schema.org/orderDate"
@@ -34,7 +34,7 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
        required:
          - customer
          - lines
-@@ -1135,6 +1139,10 @@
+@@ -1180,6 +1184,10 @@
              - "null"
            format: date-time
            x-schema-org: "https://schema.org/orderDate"
@@ -65,8 +65,8 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
      {
        "path": "gen/openapi.yaml",
        "target": "openapi",
--      "sha256": "7218e2416067a4bd291ebe913dd6149f32cd909c0a635443fb7688fd52c17421"
-+      "sha256": "68b0a6bacb9ff25596eb9084f2bf9cf3e07e769285f6016fb71275373234812c"
+-      "sha256": "bf4122a7be3be566000b3f92194edd93f1ce4254dd23c7d1c3330346531dfe04"
++      "sha256": "185e4135fcff2e576813a17c3dc767d9dcf75a3c9c1a92324bcc72f6b645d823"
      },
      {
        "path": "gen/schemas/Customer.json",
@@ -74,8 +74,8 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
      {
        "path": "gen/schemas/Order.json",
        "target": "jsonschema",
--      "sha256": "08bef7fca41193855c1002d3b42b19ce18ea6e08741935b686cbfc04fbae5e20"
-+      "sha256": "ebd89ede7036a1e33c8c724fd052c3eff3f26db112391130e4f22d9eefb48d97"
+-      "sha256": "5c4188f4c01ba8a34d8d33a615ec74ad68322a91f48be76f72a50505705567f1"
++      "sha256": "c19d9d87897401499214042378d8ac343c319dcbf2c441ac80ce84f6197516f8"
      },
      {
        "path": "gen/schemas/OrderCancelled.json",
@@ -90,9 +90,9 @@ error: gen/.manifest is out of date: generating would replace it (+2 -2)
   at:  gen/.manifest
   fix: domainforge gen all
 info: rule R-001 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
-  at:  contexts/ordering/objects/order.yaml:84 (R-001)
+  at:  contexts/ordering/objects/order.yaml:88 (R-001)
 info: rule R-002 is a CEL expression: the schemas carry it as x-domainforge-rules, which JSON Schema validators ignore; only aware tools enforce it
-  at:  contexts/ordering/objects/order.yaml:105 (R-002)
+  at:  contexts/ordering/objects/order.yaml:109 (R-002)
 info: the guard of Draft:OrderPlaced:Placed is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce
   at:  contexts/ordering/objects/order.yaml:49 (Ordering.Order#lifecycle/Draft:OrderPlaced:Placed)
 info: the guard of Placed:PaymentReceived:Paid is a CEL expression: it is carried in x-domainforge-lifecycle, which only aware tools enforce

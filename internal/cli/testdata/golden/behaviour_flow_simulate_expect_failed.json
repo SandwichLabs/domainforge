@@ -18,7 +18,7 @@
     {
       "code": "machine.rule_unchecked",
       "severity": "info",
-      "message": "the instance Ordering.Order: 2 rules not checked (R-001, R-002): the object leaves out lines, total; give them in its object",
+      "message": "the instance order: 2 rules not checked (R-001, R-002): the object leaves out lines, total; give them in its object",
       "location": "contexts/ordering/flows/place-order.yaml"
     }
   ],

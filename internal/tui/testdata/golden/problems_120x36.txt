@@ -7,7 +7,7 @@
 │  ✖ model.unknown_type  contexts/…l:18 (Order.total) Order.total: type Money is neither a primitive nor an object in …│
 │  ✖ model.unknown_type  contexts/…ntReceived.amount) PaymentReceived.amount: type Money is neither a primitive nor an…│
 │  ✖ model.unknown_type  contexts/…2 (Payment.amount) Payment.amount: type Ordering.Money is neither a primitive nor a…│
-│  ✖ rule.test_failed    contexts/…er.yaml:82 (R-001) rule R-001: test 1 (lines add up) expects pass but it could not …│
+│  ✖ rule.test_failed    contexts/…er.yaml:86 (R-001) rule R-001: test 1 (lines add up) expects pass but it could not …│
 │                                                                                                                      │
 │                                                                                                                      │
 │                                                                                                                      │

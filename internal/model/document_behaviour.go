@@ -93,14 +93,18 @@ type DocInstance struct {
 	Aggregate string         `json:"aggregate,omitempty"`
 	Start     string         `json:"start,omitempty"`
 	With      map[string]any `json:"with,omitempty"`
+	Shared    bool           `json:"shared,omitempty"`
 }
 
 // DocStep is one step of a flow.
 type DocStep struct {
-	Command   string        `json:"command,omitempty"`
-	Actor     *string       `json:"actor,omitempty"`
-	Aggregate *string       `json:"aggregate,omitempty"`
-	Instance  *string       `json:"instance,omitempty"`
+	Command   string  `json:"command,omitempty"`
+	Actor     *string `json:"actor,omitempty"`
+	Aggregate *string `json:"aggregate,omitempty"`
+	Instance  *string `json:"instance,omitempty"`
+	// Instances is like Instance: nil (absent) keeps the step's, empty
+	// (null or []) clears them, a list replaces them.
+	Instances []string      `json:"instances,omitempty"`
 	Event     *string       `json:"event,omitempty"`
 	Policy    *string       `json:"policy,omitempty"`
 	Failures  []*DocFailure `json:"failures,omitempty"`
@@ -110,9 +114,11 @@ type DocStep struct {
 
 // DocFailure is what can go wrong at a step.
 type DocFailure struct {
-	When         string `json:"when"`
-	Event        string `json:"event,omitempty"`
-	Compensation string `json:"compensation,omitempty"`
+	When         string   `json:"when"`
+	Event        string   `json:"event,omitempty"`
+	Instance     string   `json:"instance,omitempty"`
+	Instances    []string `json:"instances,omitempty"`
+	Compensation string   `json:"compensation,omitempty"`
 }
 
 // Export.
@@ -152,16 +158,16 @@ func exportFlows(p *Project, c *Context) []*DocFlow {
 	for _, f := range c.Flows {
 		df := &DocFlow{Name: f.Name, Description: opt(f.Description), Requirements: optList(f.Requirements), Meta: docMeta(f.ID, FlowURI(p, c, f))}
 		for _, in := range f.Instances {
-			df.Instances = append(df.Instances, &DocInstance{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start, With: optPayload(in.With)})
+			df.Instances = append(df.Instances, &DocInstance{Name: in.Name, Aggregate: in.Aggregate, Start: in.Start, With: optPayload(in.With), Shared: in.Shared})
 		}
 		for _, it := range f.Interruptions {
-			df.Interruptions = append(df.Interruptions, &DocFailure{When: it.When, Event: it.Event, Compensation: it.Compensation})
+			df.Interruptions = append(df.Interruptions, &DocFailure{When: it.When, Event: it.Event, Instance: it.Instance, Instances: slices.Clone(it.Instances), Compensation: it.Compensation})
 		}
 		for _, s := range f.Steps {
-			ds := &DocStep{Command: s.Command, Actor: opt(s.Actor), Aggregate: opt(s.Aggregate), Instance: opt(s.Instance), Event: opt(s.Event),
+			ds := &DocStep{Command: s.Command, Actor: opt(s.Actor), Aggregate: opt(s.Aggregate), Instance: opt(s.Instance), Instances: optList(s.Instances), Event: opt(s.Event),
 				Policy: opt(s.Policy), Meta: docMeta(s.ID, StepURI(p, c, f, s))}
 			for _, fl := range s.Failures {
-				ds.Failures = append(ds.Failures, &DocFailure{When: fl.When, Event: fl.Event, Compensation: fl.Compensation})
+				ds.Failures = append(ds.Failures, &DocFailure{When: fl.When, Event: fl.Event, Instance: fl.Instance, Instances: slices.Clone(fl.Instances), Compensation: fl.Compensation})
 			}
 			df.Steps = append(df.Steps, ds)
 		}
@@ -271,6 +277,7 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 				if in.With != nil {
 					put(in2, "with", payloadNode(in.With))
 				}
+				putTrue(in2, "shared", in.Shared)
 				ins.Content = append(ins.Content, in2)
 			}
 			put(n, "instances", ins)
@@ -283,6 +290,7 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 				putOpt(sn, "actor", ds.Actor)
 				putOpt(sn, "aggregate", ds.Aggregate)
 				putOpt(sn, "instance", ds.Instance)
+				putList(sn, "instances", ds.Instances, true)
 				putOpt(sn, "event", ds.Event)
 				putOpt(sn, "policy", ds.Policy)
 				if ds.Failures != nil {
@@ -291,6 +299,8 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 						fn := mapNode()
 						putStr(fn, "when", fl.When)
 						putStr(fn, "event", fl.Event)
+						putStr(fn, "instance", fl.Instance)
+						putStrs(fn, "instances", fl.Instances, true)
 						putStr(fn, "compensation", fl.Compensation)
 						fails.Content = append(fails.Content, fn)
 					}
@@ -307,6 +317,8 @@ func encodeDocFlows(m *yaml.Node, fs []*DocFlow) {
 				fn := mapNode()
 				putStr(fn, "when", it.When)
 				putStr(fn, "event", it.Event)
+				putStr(fn, "instance", it.Instance)
+				putStrs(fn, "instances", it.Instances, true)
 				putStr(fn, "compensation", it.Compensation)
 				ints.Content = append(ints.Content, fn)
 			}
@@ -388,32 +400,33 @@ func (d decoder) docFlows(n *yaml.Node) []*DocFlow {
 		if in := v["instances"]; in != nil {
 			df.Instances = []*DocInstance{}
 			for _, x := range d.seq(in, "instances") {
-				xv := d.docMapping(x, "an instance", "name", "aggregate", "start", "with")
+				xv := d.docMapping(x, "an instance", "name", "aggregate", "start", "with", "shared")
 				df.Instances = append(df.Instances, &DocInstance{Name: d.str(xv["name"], "instance name"), Aggregate: d.str(xv["aggregate"], "aggregate"),
-					Start: d.str(xv["start"], "start"), With: d.optPayloadMap(xv["with"], "with")})
+					Start: d.str(xv["start"], "start"), With: d.optPayloadMap(xv["with"], "with"), Shared: d.boolean(xv["shared"], "shared")})
 			}
 		}
 		if it := v["interruptions"]; it != nil {
 			df.Interruptions = []*DocFailure{}
 			for _, x := range d.seq(it, "interruptions") {
-				xv := d.docMapping(x, "an interruption", "when", "event", "compensation")
+				xv := d.docMapping(x, "an interruption", "when", "event", "instance", "instances", "compensation")
 				df.Interruptions = append(df.Interruptions, &DocFailure{When: d.str(xv["when"], "when"), Event: d.str(xv["event"], "event"),
-					Compensation: d.str(xv["compensation"], "compensation")})
+					Instance: d.str(xv["instance"], "instance"), Instances: d.strs(xv["instances"], "instances"), Compensation: d.str(xv["compensation"], "compensation")})
 			}
 		}
 		if sn := v["steps"]; sn != nil {
 			df.Steps = []*DocStep{}
 			for _, s := range d.seq(sn, "steps") {
-				sv := d.docMapping(s, "a step", "command", "actor", "aggregate", "instance", "event", "policy", "failures", "meta")
+				sv := d.docMapping(s, "a step", "command", "actor", "aggregate", "instance", "instances", "event", "policy", "failures", "meta")
 				ds := &DocStep{Command: d.str(sv["command"], "command"), Actor: d.optStr(sv["actor"], "actor"),
-					Aggregate: d.optStr(sv["aggregate"], "aggregate"), Instance: d.optStr(sv["instance"], "instance"), Event: d.optStr(sv["event"], "event"),
+					Aggregate: d.optStr(sv["aggregate"], "aggregate"), Instance: d.optStr(sv["instance"], "instance"),
+					Instances: d.optStrs(sv["instances"], "instances"), Event: d.optStr(sv["event"], "event"),
 					Policy: d.optStr(sv["policy"], "policy"), Meta: d.docMeta(sv["meta"]), line: s.Line}
 				if fl := sv["failures"]; fl != nil {
 					ds.Failures = []*DocFailure{}
 					for _, f := range d.seq(fl, "failures") {
-						fv := d.docMapping(f, "a failure", "when", "event", "compensation")
+						fv := d.docMapping(f, "a failure", "when", "event", "instance", "instances", "compensation")
 						ds.Failures = append(ds.Failures, &DocFailure{When: d.str(fv["when"], "when"), Event: d.str(fv["event"], "event"),
-							Compensation: d.str(fv["compensation"], "compensation")})
+							Instance: d.str(fv["instance"], "instance"), Instances: d.strs(fv["instances"], "instances"), Compensation: d.str(fv["compensation"], "compensation")})
 					}
 				}
 				df.Steps = append(df.Steps, ds)
@@ -752,6 +765,7 @@ func (a *applier) steps(c *Context, f *Flow, df *DocFlow) {
 		seen[s] = true
 		setStr(&s.Actor, ds.Actor)
 		setStr(&s.Instance, ds.Instance)
+		setList(&s.Instances, ds.Instances)
 		setStr(&s.Policy, ds.Policy)
 		a.stepRefs(c, f, s, ds)
 	}
@@ -799,7 +813,7 @@ func (a *applier) stepRefs(c *Context, f *Flow, s *Step, ds *DocStep) {
 		}
 		s.Failures = nil
 		for _, dfl := range ds.Failures {
-			fl := &Failure{When: dfl.When, Event: dfl.Event, Compensation: dfl.Compensation}
+			fl := &Failure{When: dfl.When, Event: dfl.Event, Instance: dfl.Instance, Instances: slices.Clone(dfl.Instances), Compensation: dfl.Compensation}
 			s.Failures = append(s.Failures, fl)
 			if fl.Event != "" {
 				line := ds.line
@@ -823,7 +837,7 @@ func (a *applier) flowValues(c *Context, f *Flow, df *DocFlow) {
 	if df.Instances != nil {
 		f.Instances = nil
 		for _, di := range df.Instances {
-			in := &Instance{Name: di.Name, Aggregate: di.Aggregate, Start: di.Start, With: optPayload(di.With)}
+			in := &Instance{Name: di.Name, Aggregate: di.Aggregate, Start: di.Start, With: optPayload(di.With), Shared: di.Shared}
 			f.Instances = append(f.Instances, in)
 			if in.Aggregate == "" {
 				continue
@@ -838,7 +852,7 @@ func (a *applier) flowValues(c *Context, f *Flow, df *DocFlow) {
 		}
 		f.Interruptions = nil
 		for _, dit := range df.Interruptions {
-			it := &Interruption{When: dit.When, Event: dit.Event, Compensation: dit.Compensation}
+			it := &Interruption{When: dit.When, Event: dit.Event, Instance: dit.Instance, Instances: slices.Clone(dit.Instances), Compensation: dit.Compensation}
 			f.Interruptions = append(f.Interruptions, it)
 			if it.Event != "" {
 				line := df.line

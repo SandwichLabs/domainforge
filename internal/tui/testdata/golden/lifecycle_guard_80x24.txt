@@ -4,14 +4,14 @@
 │▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
 ╰──────────────────────────╯│  Info  Fields  Rels  Life  Rules  Trace  Src     │
 ╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
-│  ◆ Customer        ⇄  AR ││ Transitions                                      │
-│  ○ Money           ⇄  VO ││   Draft → Placed  on OrderPlaced  (place)  λ si… │
-│  ↯ OrderCancelled     EV ││   Placed → Paid  on PaymentReceived  (pay)  λ e… │
-│  ↯ OrderDelivered     EV ││   Paid → Shipped  on OrderShipped  (ship)        │
-│  ● OrderLine       ⇄   E ││   Shipped → Delivered  on OrderDelivered  (deli… │
-│  ↯ OrderPlaced        EV ││   Draft → Cancelled  on OrderCancelled  (cancel) │
-│  ↯ OrderRefunded      EV ││   Placed → Cancelled  on OrderCancelled  (cance… │
-│  ↯ OrderShipped       EV ││   Paid → Refunded  on OrderRefunded  (refund)    │
+│  ◆ Customer        ⇄  AR ││   Draft → Placed  on OrderPlaced  (place)  λ si… │
+│  ○ Money           ⇄  VO ││   Placed → Paid  on PaymentReceived  (pay)  λ e… │
+│  ↯ OrderCancelled     EV ││   Paid → Shipped  on OrderShipped  (ship)        │
+│  ↯ OrderDelivered     EV ││   Shipped → Delivered  on OrderDelivered  (deli… │
+│  ● OrderLine       ⇄   E ││   Draft → Cancelled  on OrderCancelled  (cancel) │
+│  ↯ OrderPlaced        EV ││   Placed → Cancelled  on OrderCancelled  (cance… │
+│  ↯ OrderRefunded      EV ││   Paid → Refunded  on OrderRefunded  (refund)    │
+│  ↯ OrderShipped       EV ││   Placed → Cancelled  on Payments.PaymentDeclin… │
 │▸ ◆ Order           ⇄  AR ││   From Draft  → To Placed  on OrderPlaced        │
 │  ↯ PaymentReceived    EV ││   if total.amount > 0                            │
 ╰──────────────────────────╯│   ✖ transition                                   │
