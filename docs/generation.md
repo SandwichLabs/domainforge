@@ -804,25 +804,38 @@ number means (the file's header says it too):
   `-workers auto` runs.
 
 `TLA_CHECKER` picks the checker (issue #50): `tlc`, the default and the
-oracle; `go`, the Go checker alone, needing no Java; or `both`, where each
-run goes through TLC and the Go checker, any difference in verdict or
-numbers fails, and TLC's result is compared with the file (`task
-tla:check:both`). `TLA_ACTUAL=FILE` writes what the runs found to `FILE`,
-in the file's format, to update the numbers after a change made on purpose.
+oracle; `go`, the Go checker alone, needing no Java (`task tla:check:go`);
+or `both`, where each run goes through TLC and the Go checker, any
+disagreement fails, and TLC's result is compared with the file (`task
+tla:check:both`). **What the Go checker must match** (issue #50, exit
+criterion 1): every verdict, every whole state space's count (a check that
+holds, a `.cfg` with no check, a violated `PROPERTY`) and every violated
+invariant's `depth`. A violated invariant's `states=` is how far TLC's BFS
+had got when it stopped, which depends on TLC's successor order: it is
+recorded in the file and compared for TLC, never for the Go checker (the
+script masks it, and `both` reports how many differ). `TLA_SCOPE` picks
+the modules: `all` (the default), `G` (the generated ones: checkout,
+hostile, effects, differential, spec; the Go checker's scope) or `H`
+(`docs/specs` alone, which the Go checker does not cover yet: phase 2). CI
+runs `both` on G and TLC on H. `TLA_ACTUAL=FILE` writes what the runs
+found to `FILE`, in the file's format, to update the numbers after a
+change made on purpose (with `go`, its own violated invariants' counts).
 
 The Go checker is `go build ./tools/tlacheck` (a front end to
-`internal/tlacheck`; until it exists, `go` and `both` stop with
-"internal/tlacheck not built yet"), or the command in `TLA_GO_CHECKER`,
-which takes the same arguments (to try another checker through an
-adapter). The script runs it in the module's directory, once per check:
+`internal/tlacheck`, below), or the command in `TLA_GO_CHECKER`, which
+takes the same arguments (to try another checker through an adapter). The
+script runs it in the module's directory, once per check:
 
 ```
 tlacheck -config FILE.cfg -workers N FILE.tla
 ```
 
 - **Input.** `FILE.cfg` names at most one `INVARIANT` or `PROPERTY` (the
-  script splits each `.cfg`). `-workers` is `1` or `auto`; the results must
-  not depend on it.
+  script splits each `.cfg`). `-workers` is `1`, `N` or `auto`; the results
+  must not depend on it (the Go checker searches on one worker). The Go
+  checker also takes `-timeout` (default 30m), `-max-states`,
+  `-max-memory` and `-trace` (the counterexample in the JSON); a module it
+  `EXTENDS` is read from the same directory.
 - **Output.** One line of JSON on stdout, with these keys:
 
   ```
@@ -844,17 +857,87 @@ tlacheck -config FILE.cfg -workers N FILE.tla
     a false `ASSUME`, a construct outside the subset (refused by name, never
     checked approximately), and a cap on states, memory or time.
     `problem` is a problem code.
-  - Anything else may go to stderr.
+  - Anything else may go to stderr (the Go checker prints a violation's
+    trace there, TLC-style).
 - **Exit code.** 0 for `holds`, 1 for `violated`, 2 or more for `error`. The
   script fails on a result that does not match its exit code.
 
-Matching a violated invariant's `states` needs TLC's successor order. A
-checker that cannot reproduce it can still match every other number. The
-issue's first exit criterion counts those numbers too, so either the Go
-checker follows TLC's order, or the criterion is narrowed to the order-free
-numbers. Both third-party Go checkers follow it: tlago matched every count
-it was measured on, and tla-go missed 5
+Both third-party Go checkers also follow TLC's successor order: tlago
+matched every count it was measured on, and tla-go missed 5
 ([tla-native-feasibility.md](tla-native-feasibility.md#phase-0-third-party-checkers)).
+`internal/tlacheck` does not copy it (11 of G's 186 violated invariants
+stop at another count), which the criterion allows.
+
+**The Go checker (`internal/tlacheck`).** Plain Go (`CGO_ENABLED=0`,
+builds for `js`, no package-level state), written for the TLA+ the tla
+target emits (scope G) and checked against TLC on all of it
+(`TestTLA_GoCheckerAgreesWithTLC` in `internal/gen` runs every check of
+every generated module against `scripts/tla-expect.txt` in `go test`, with
+no Java; `TestTLA_GeneratedModulesStayInTheGoCheckersSubset` loads every
+one). `Load` parses and resolves a module and the user modules it
+`EXTENDS` through a `Reader` (no filesystem of its own), `ParseConfig`
+reads a `.cfg`, `Check` runs the search and returns the verdict, the
+counts and a trace whose steps are named by action, with the line of the
+action's definition.
+
+- **The subset.** Modules: `EXTENDS` of Naturals, Integers, Sequences,
+  FiniteSets, TLC (none of TLC's operators may be used) and user modules.
+  `CONSTANT(S)`, `VARIABLE(S)`, `ASSUME`, definitions with parameters,
+  function definitions `f[x \in S] == e`, `RECURSIVE` (with arguments),
+  `LET`, `IF`, `CASE`/`OTHER`, `\A`/`\E` over bounds, `LAMBDA` as
+  `SelectSeq`'s test, sets (`{}`, filters, maps, `\cup`, `\cap`, `\`,
+  `\subseteq`, `UNION`, `..`, `Int`, `Nat`, `BOOLEAN`, `STRING`, `Seq(S)`,
+  `[S -> T]`, `[a : S]`), functions, records, tuples, `EXCEPT` with `@`,
+  `DOMAIN`, primes of variables, `UNCHANGED` of variables and tuples of
+  them, `ENABLED`, aligned `/\` and `\/` lists. `.cfg`: `CONSTANT(S)` with
+  `=` (integers, strings, booleans, model values, sets of them) and `<-`,
+  `SPECIFICATION` or `INIT` and `NEXT`, `INVARIANT(S)`, `PROPERTY(IES)`,
+  `CONSTRAINT(S)`, `CHECK_DEADLOCK` (on by default, as in TLC). The
+  specification is `Init /\ [][Next]_vars /\ WF_vars(A) /\ ...` with
+  `vars` every variable; a property is `<>P`, `P` a state predicate.
+- **Refused by name** (`tla.unsupported`), never checked approximately:
+  `CHOOSE`, `SUBSET`, `INSTANCE`, `LOCAL`, theorems and proofs, `\X`,
+  unbounded quantifiers, tuples of bound names, user-defined infix
+  operators, operators as parameters, real numbers, `SF_`, `~>`, `\AA`,
+  `\EE`, any other temporal formula, a subscript that is not every
+  variable, `SYMMETRY`, `VIEW`, `ALIAS`, `ACTION_CONSTRAINT`,
+  `POSTCONDITION`, and a definition used before it is defined (as SANY).
+  One rule is stricter than SANY's: at the top level a token in column 1
+  ends a definition (so a definition never runs into the next), and an
+  expression continued in column 1 is a parse error, never another
+  parse.
+- **Semantics, as TLC's.** Integers are 32 bits (past them is
+  `tla.overflow`); `\div` floors and `%` is in `0..b-1`; records and
+  sequences are functions, so equal values have one form and one 64-bit
+  fingerprint; `=` and `\in` between values of different kinds are an
+  error, as in TLC (a model value equals only itself); `EXCEPT` outside
+  the domain changes nothing. Lazy sets (`Int`,
+  `Seq(S)`, `[S -> T]`, `[a : S]`, constant-level filters, `UNION`) test
+  membership without enumerating. Actions: conjuncts left to right, the
+  first `x' = e` of an unassigned `x'` assigns and later ones compare,
+  `x' \in S` branches, a successor must give every variable a value.
+  `CONSTRAINT`: a state it fails is generated and checked against the
+  invariants, then dropped (neither counted nor explored). `ENABLED`, and
+  the enabledness fairness asks about, count every successor, those the
+  constraint drops included. Breadth-first search on one worker: a
+  violated invariant's trace is a shortest one.
+- **Liveness, with no tableau.** `<>P` under `WF_vars(A)`: violated when
+  a strongly connected component of the `~P` states reachable from an
+  initial state through `~P` states (Tarjan; a lone state counts by
+  stuttering) has a fair cycle: one of its states has no `A` step that
+  changes the variables (counting successors the constraint drops), or
+  one of its edges is such a step. Only TLC's graph is searched: states
+  and edges in the model.
+- **Caps** (`Limits`, each `tla.too_large` unless said): a module's size
+  (16 MiB), tokens (4M), a string (64 KiB), nesting (256), modules (64),
+  definitions (65536); a `.cfg`'s size (1 MiB); distinct states (50M),
+  the states' memory as counted (8 GiB), one set's or function's size
+  (10M elements, computed before it is built), nested operator calls
+  (5000), nested evaluation of any kind (100,000: the stack's bound, calls
+  times nesting), and the run's time (`tla.timeout`; `-timeout`). Other codes:
+  `tla.parse`, `tla.config`, `tla.module_not_found`, `tla.assume_false`,
+  `tla.eval` (an error TLC would stop on), `tla.deadlock`,
+  `tla.no_initial_state` (a check would hold vacuously).
 
 **Reading a counterexample.** TLC names each step of a trace by its action
 and where it is written (`<Placed_PaymentReceived_Paid line 57, col 3 to

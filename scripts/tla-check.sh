@@ -29,15 +29,26 @@
 # against its pinned SHA-256 before every run.
 #
 # The checker (docs/generation.md, Running TLC):
-#   TLA_CHECKER=tlc    TLC alone (the default; the oracle);
+#   TLA_CHECKER=tlc    TLC alone (the default; the oracle): every number in
+#                      the file must match;
 #   TLA_CHECKER=go     the Go checker alone (no java), against the file;
-#   TLA_CHECKER=both   each run through both: any disagreement in verdict or
-#                      count fails, and TLC's result is compared with the
-#                      file (`task tla:check:both`; needs java).
-# The Go checker is `go build ./tools/tlacheck` (internal/tlacheck, phase 1
-# of issue #50), or TLA_GO_CHECKER, a command taking the same arguments
-# (to try another checker through an adapter). TLA_ACTUAL=FILE writes what
-# the runs found, in the file's format, to FILE (to update the counts).
+#   TLA_CHECKER=both   each run through both: any disagreement fails, and
+#                      TLC's result is compared with the file (`task
+#                      tla:check:both`; needs java).
+# The Go checker must match TLC (issue #50, exit criterion 1) on every
+# verdict, every whole state space's count (a check that holds, a .cfg with
+# no check, a violated PROPERTY) and every violated invariant's depth; a
+# violated invariant's states= (how far TLC's BFS got, which depends on its
+# successor order) is recorded but not compared for the Go checker.
+# The Go checker is `go build ./tools/tlacheck` (internal/tlacheck), or
+# TLA_GO_CHECKER, a command taking the same arguments (to try another
+# checker through an adapter). TLA_SCOPE=G checks only the generated
+# modules (checkout, hostile, effects, differential, spec), the Go
+# checker's scope; TLA_SCOPE=H only the hand-written docs/specs, which the
+# Go checker does not cover yet (phase 2 of issue #50); the default, all,
+# checks both. CI runs both checkers on G and TLC on H. TLA_ACTUAL=FILE
+# writes what the runs found, in the file's format, to FILE (to update the
+# counts; with go, its own violated invariants' states=).
 set -eu
 
 # tla2tools.jar of the TLA+ v1.8.0 release (TLC2 2026.11.19, rev bc1b506).
@@ -59,10 +70,16 @@ tlc | go | both) ;;
 	;;
 esac
 
-if [ "$CHECKER" != tlc ] && [ -z "${TLA_GO_CHECKER:-}" ] && [ ! -d "$ROOT/tools/tlacheck" ]; then
-	echo "tla:check: TLA_CHECKER=$CHECKER: internal/tlacheck not built yet (there is no tools/tlacheck; TLA_GO_CHECKER names another checker command)" >&2
-	exit 1
-fi
+SCOPE=${TLA_SCOPE:-all}
+case $SCOPE in
+all) PROJECTS="checkout hostile effects differential spec specs" ;;
+G) PROJECTS="checkout hostile effects differential spec" ;;
+H) PROJECTS="specs" ;;
+*)
+	echo "tla:check: TLA_SCOPE is all, G or H, not $SCOPE" >&2
+	exit 2
+	;;
+esac
 
 if ! command -v java >/dev/null 2>&1; then
 	if [ "$CHECKER" = tlc ]; then
@@ -291,12 +308,23 @@ check() {
 		tlc "$@" || return 1
 		tres=$res
 		gocheck "$@" || return 1
-		if [ "$tres" != "$res" ]; then
+		if [ "$(echo "$tres" | order_free)" != "$(echo "$res" | order_free)" ]; then
 			echo "tla:check: $3: TLC and the Go checker disagree: TLC \"$tres\", Go \"$res\"" >&2
 			return 1
 		fi
+		# A violated invariant's partial count may differ: recorded, not
+		# compared. TLC's line is the run's result, checked against the file.
+		[ "$tres" = "$res" ] || echo "$3: TLC $tres, Go $res" >>"$WORK/partial"
+		res=$tres
 		;;
 	esac
+}
+
+# order_free masks what depends on the checker's successor order: a
+# violated invariant's states= (how many distinct states its BFS had found
+# when it stopped), never states=- (an initial state) nor any other count.
+order_free() {
+	sed 's/^\(.* \)\{0,1\}\(violated [A-Za-z0-9_]* \)states=[0-9][0-9]* depth=/\1\2states=* depth=/'
 }
 
 # checks_of prints a .cfg's checks, one "KIND NAME" a line, and fails on a
@@ -322,6 +350,17 @@ if checks_of "$WORK/vac/Vac.cfg" >/dev/null 2>&1; then
 	exit 1
 fi
 runs=0
+if [ "$CHECKER" != tlc ]; then
+	out="$WORK/vac.go.out"
+	if gocheck "$WORK/vac" Vac.other.cfg vac/Vac.other Vac Holds INVARIANT 2>/dev/null; then
+		echo "tla:check: self-test: a Go checker run of Holds that stopped on Breaks passed" >&2
+		exit 1
+	fi
+	if ! gocheck "$WORK/vac" Vac.holds.cfg vac/Vac.holds Vac Holds INVARIANT; then
+		echo "tla:check: self-test: the Go checker's run of Vac's Holds alone did not pass" >&2
+		exit 1
+	fi
+fi
 if [ "$CHECKER" != go ]; then
 	out="$WORK/vac.out"
 	if tlc "$WORK/vac" Vac.other.cfg vac/Vac.other Vac Holds INVARIANT 2>/dev/null; then
@@ -334,7 +373,7 @@ if [ "$CHECKER" != go ]; then
 	fi
 fi
 
-for project in checkout hostile effects differential spec specs; do
+for project in $PROJECTS; do
 	for cfg in "$WORK/$project"/gen/tla/*.cfg; do
 		dir=$(dirname "$cfg")
 		name=$(basename "$cfg")
@@ -383,7 +422,22 @@ done
 sort -u "$WORK/actual" -o "$WORK/actual"
 [ -z "${TLA_ACTUAL:-}" ] || cp "$WORK/actual" "$TLA_ACTUAL"
 grep -v '^\s*\(#\|$\)' "$EXPECT" | sed 's/[[:space:]]*#.*$//; s/[[:space:]][[:space:]]*/ /g' | sort -u >"$WORK/expected"
-if ! diff -u "$WORK/expected" "$WORK/actual" >"$WORK/diff"; then
+case $SCOPE in
+G) grep -v '^specs/' "$WORK/expected" >"$WORK/expected.scope" || true ;;
+H) grep '^specs/' "$WORK/expected" >"$WORK/expected.scope" || true ;;
+all) cp "$WORK/expected" "$WORK/expected.scope" ;;
+esac
+mv "$WORK/expected.scope" "$WORK/expected"
+# The Go checker alone answers for the order-free numbers only (above);
+# TLC (tlc, and both, whose result is TLC's) for every number.
+if [ "$CHECKER" = go ]; then
+	order_free <"$WORK/expected" >"$WORK/expected.cmp"
+	order_free <"$WORK/actual" >"$WORK/actual.cmp"
+else
+	cp "$WORK/expected" "$WORK/expected.cmp"
+	cp "$WORK/actual" "$WORK/actual.cmp"
+fi
+if ! diff -u "$WORK/expected.cmp" "$WORK/actual.cmp" >"$WORK/diff"; then
 	echo "tla:check: what the runs report is not scripts/tla-expect.txt (- listed, + found; the verdict and the counts must both match):" >&2
 	cat "$WORK/diff" >&2
 	fail=1
@@ -391,7 +445,15 @@ fi
 [ "$fail" = 0 ] || exit 1
 case $CHECKER in
 tlc) by="TLC" ;;
-go) by="the Go checker" ;;
-both) by="TLC and the Go checker, which agree on every one" ;;
+go) by="the Go checker (a violated invariant's states= not compared)" ;;
+both)
+	np=0
+	[ ! -s "$WORK/partial" ] || np=$(grep -c . "$WORK/partial")
+	by="TLC and the Go checker, which agree on every verdict, whole-state-space count and depth ($np violated invariants' partial counts differ: recorded, not compared)"
+	;;
+esac
+case $SCOPE in
+G) by="$by, scope G (the generated modules; docs/specs left out)" ;;
+H) by="$by, scope H (docs/specs only)" ;;
 esac
 echo "tla:check: $(grep -c ' violated ' "$WORK/actual") checks violated and $(grep -c ' holds ' "$WORK/actual") holding as listed, with their distinct-state counts, over $runs runs by $by; every module parses and every run explores a state"
