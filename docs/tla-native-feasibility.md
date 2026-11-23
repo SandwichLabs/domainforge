@@ -1,6 +1,7 @@
 # Checking TLA+ without the JVM: a feasibility study
 
-Status: study, 2026-11-22. Nothing here is built yet.
+Status: study, 2026-11-22; phase 0 (the oracle's counts, the checker seam and the third-party measurements) done the
+same day: see *Phase 0: third-party checkers*. `internal/tlacheck` is not built yet.
 
 **Question.** `task tla:check` and the CI `tla` job run TLC from `tla2tools.jar` (v1.8.0) on Java 11 or later. Users
 who enable the `tla` target are told to run the same jar (generation.md, *Running TLC*). Can DomainForge check its
@@ -35,9 +36,9 @@ A full run of `tla:check` in this container took **about 17 minutes** on 4 cores
 the time is the hand-written specs. The generated modules finish in seconds each, and most of that is JVM start-up.
 
 **`tla-expect.txt` already works as an oracle without Java.** It records TLC's verdict for every check, so any
-replacement checker can be validated against it without running Java again. Recording TLC's distinct-state count for
-each run too, once, would make the oracle much stronger: a checker that reaches the right verdict over the wrong
-state space would then fail.
+replacement checker can be validated against it without running Java again. Since phase 0 it also records TLC's
+distinct-state count for each run, and the trace length of each violated invariant, so a checker that reaches the
+right verdict over the wrong state space fails (generation.md, *Running TLC*).
 
 ## 2. The TLA+ we actually need
 
@@ -120,8 +121,8 @@ adapter is likely.
 - **Pass condition:** all 260 verdicts in `tla-expect.txt`, and (once recorded) the same distinct-state counts.
 - **Risk:** correctness rests on a weeks-old codebase of 130–310k lines that we haven't reviewed. Fine as CI tooling
   checked against the oracle. Not something to ship to users as "the checker".
-- **Not done in this session:** building both was allowed, but running the freshly downloaded binaries on our
-  modules was blocked by the session's permission check. This is the first thing to run, with your approval.
+- **Measured in phase 0** (*Phase 0: third-party checkers*): tlago matched every run it finished, but neither
+  finishes `docs/specs/` in TLC's time, so option A cannot retire Java yet.
 
 ### B. Link a third-party Go checker as a library
 
@@ -185,10 +186,10 @@ completeness.
 
 ## 5. Recommended plan
 
-1. **Phase 0: measure the Go candidates (days).** With your approval, run `tla-go` and `tlago`, built from pinned
-   commits, over the five projects. Compare verdicts with `tla-expect.txt` and with TLC's distinct-state counts,
-   recorded in one last Java run. If one matches all 260, CI's `tla` job can switch to it and drop
-   `actions/setup-java` straight away (option A), while phase 1 proceeds.
+1. **Phase 0: measure the Go candidates (done).** `tla-go` and `tlago`, built from pinned commits, ran over the
+   projects through the checker seam and were compared with TLC run for run (*Phase 0: third-party checkers*).
+   Neither replaces TLC yet: on `docs/specs/` they take 6–13 times TLC's time on one worker and 30–90 times on
+   every core, and tla-go misses some violated runs' counts. tlago is a useful second oracle for the generated modules.
 2. **Phase 1: `internal/tlacheck` for G (5–7 weeks).**
    - The parser and `.cfg` first, plus a test that every generated golden parses.
    - Then values, the evaluator, BFS and invariants (most of the 260 checks); then `ENABLED` and the
@@ -201,12 +202,88 @@ completeness.
 4. **Throughout:** the generator's output stays plain TLA+ that TLC accepts unchanged. Users who trust TLC can still
    run it, and the 260 recorded verdicts stay the contract both checkers answer to.
 
+## Phase 0: third-party checkers
+
+Measured 2026-11-22, on a 32-core machine, against `scripts/tla-expect.txt` as phase 0 left it: 368 runs (213
+violated, 154 holding, and `differential/Differential.cfg`, which names no check), each recorded with TLC's
+distinct-state count and, for a violated invariant, its trace length. The file has grown since the 260 above
+(`NoTrap` from issue #47; the effects fixture and `InBounds` from G2). Both checkers were built with `CGO_ENABLED=0` (Go 1.27.3) in a
+scratch directory outside the repo, never added as a dependency. They ran through the checker seam
+(`TLA_CHECKER=both`, `TLA_GO_CHECKER` set to a scratch adapter). Both print TLC's messages, so the adapter reads
+their output with `tla-check.sh`'s own patterns and prints the seam's JSON. Each run is the same one-check `.cfg`
+as TLC's, at `-workers 1`, except the holding runs of `docs/specs/`, which ran at `-workers auto` for both
+checkers.
+
+| | tla-go | tlago |
+|---|---|---|
+| Repository, commit | [upamune/tla-go](https://github.com/upamune/tla-go) `d8cfc226c48b99ec750f69092b0d2136d183f88b` (2026-11-02) | [glycerine/tlago](https://github.com/glycerine/tlago) `2d3d8f713d4ebc8c5c73a164ba5908c2c4d364c6` (2026-11-02) |
+| License | MIT: GitHub detects it from `UPSTREAM-LICENSE`, the MIT license of tla-ts (Aiden Bai), whose semantics it ports. The repo has no license file of its own. | MIT (HP, Microsoft, Linux Foundation: TLC's own) |
+| Size | ~60k lines in `checker/` (40k code, 20k tests), plus evaluator, value, syntax, pcal and cmd | ~141k lines in `tlc/` and ~70k in the root (SANY), not counting tests |
+| Parses every module | yes (G and H) | yes (G and H) |
+| G: 304 runs (checkout, hostile, effects, differential, spec) | 304 verdicts and every trace length agree; 3 violated runs' counts differ (`hostile/TLC_IF_Next.cfg NoDeadEnd` 34 vs TLC's 35; `hostile/TLC_Init.witness.cfg StepDelivers_done` 43 vs 51, `StepDelivers_failed` 67 vs 66) | all 304 agree: verdicts, counts and trace lengths |
+| H sample: 29 of 64 runs (all 24 violated, 5 holding up to 3.6M states) | 27 finished: verdicts and trace lengths agree; 2 violated counts differ (`SessionSwitch.cfg Witness_StaleDropped` 49643 vs 54581, `SessionSwitch.before.cfg KeysSeeTheEditorsFile` 125609 vs 101494); 2 cut at 300 s (`RenameNoticed`, `SessionSwitch.cfg TypeOK`) | 25 finished, all agreeing exactly; 4 cut at 300 s (`RenameNoticed`, `noticeid NoWrongNotice`, `SessionSwitch.cfg TypeOK`, `OpfsProjects.read.cfg TypeOK`) |
+| Time on G (go mode, wall) | 30 s (TLC: 190 s, almost all JVM start-up) | 123 s |
+| Time on H | about 6× TLC on one worker (`OneCompletePerIdentity` 37 s vs 6 s; `noticeid` 174 s vs 24 s), about 30× TLC on every core (`OpfsProjects.read.cfg TypeOK` 120 s vs 4 s; `SessionSwitch.cfg TypeOK`, 3.6M states, not done in 300 s vs 9 s). A run left at 600 s was holding 6.4 GB. | about 13× TLC on one worker (`OneCompletePerIdentity` 81 s vs 6 s); on every core `OpfsProjects.rename.cfg NoTornProject` took 268 s vs TLC's 3 s |
+| Unsupported constructs we hit | none | none |
+
+What the code shows (read, not run; file references are to the commits above):
+
+- **Values.** tla-go has one immutable tagged `Value` struct. Records and tuples are functions with a provenance
+  tag, and lazy sets (`Seq(S)`, `[S -> T]`, record sets, `SUBSET`, intervals, filters) test membership without
+  enumerating (`value/collections.go`, `Contains`). Sets are kept sorted canonically, with a separate iteration
+  order that copies TLC's: strings are ranked by SANY's intern order, from generated tables
+  (`checker/value_order.go`). tlago ports TLC's value classes one for one: `RecordValue`/`TupleValue` convert to
+  functions to compare, sets are normalized lazily, and lazy sets have `Member`. Both use int32 integers with TLC's
+  overflow error.
+- **Fingerprints.** tla-go uses no fingerprints by default. Its seen-set is a `map[string]bool` keyed by an exact
+  canonical encoding of the state: no collisions, but it is what costs it gigabytes on H. It has an FP64 port it
+  uses only in a corner case. tlago ports TLC's FP64 and the FPSet family (heap, disk, off-heap).
+- **Order.** Both enumerate successors in TLC's order on purpose. That is why their violated runs' counts can match
+  TLC's at all. tlago matched every one. tla-go missed 5, all where a run stops in the middle of a BFS level, never
+  in a verdict or a trace length. This confirms the oracle's split: `states` on a violated run measures TLC's
+  order, while `depth` and a whole state space's count measure the model.
+- **`ENABLED`.** tla-go runs its successor generator against the state and stops at the first successor. tlago
+  walks the action over a partial next state, as TLC does (`tlc/tool_enabled.go`).
+- **Liveness.** tla-go sorts properties into about 16 shapes, each with its own checker, and falls back to a
+  tableau. `<>P` under `WF_vars(Next)` is an SCC search over the ¬P states with a fairness check per component
+  (`checker/fair_liveness.go`): the design §2 proposes. tlago ports TLC's tableau and LiveCheck, rewriting WF and
+  SF syntactically.
+- **Actions.** Both implement TLC's rule: the first `x' = e` binds and later ones compare, `x' \in S` branches,
+  and `UNCHANGED` copies.
+- **Parallelism.** tla-go's parallel BFS covers only an allow-listed subset of specs and merges each batch in queue
+  order, so its counts and traces stay deterministic. The holding H runs above got little from 32 cores. tlago's
+  workers share a queue, as TLC's do.
+- **Tests and maturity.** tla-go compares itself with Java TLC 1.7.4 and 1.8.0 jars on fixtures. Its
+  `docs/compatibility.md` lists gaps in SANY's semantic checks, some `INSTANCE` forms, and complex temporal
+  formulas. tlago translated TLC's JUnit tests to Go with their expected counts (1260 of 1269 contexts). Its
+  ALPHA.md says it does not yet have full parity.
+
+**Conclusions for the design.**
+
+1. **Neither can take TLC's place in CI yet.** tlago agrees exactly, but it is 13× slower and more on H. tla-go is
+   fast on G but misses counts and is slow on H's large state spaces. Option A stays a fallback.
+2. **tlago is a second oracle.** It is a direct port, matching TLC run for run on G with no JVM. It can tell a
+   checker-order question from a semantics question while `internal/tlacheck` is built (through the seam, as
+   here). It stays tooling only, never a dependency.
+3. **Matching a violated run's `states` means copying TLC's successor order**, down to the order SANY interns
+   strings in (tla-go's tables), so the exit criterion's "all recorded distinct-state counts" is expensive to meet.
+   Phase 1 should decide early between two options:
+   - take on TLC's order: enumerate disjuncts left to right and `\in` in TLC's set order, as both ports do;
+   - narrow criterion 1 to the order-free numbers (holding runs, properties and `depth`).
+   The seam compares everything either way.
+4. **Ideas to borrow.** Exact canonical keys for small G runs (no collision analysis needed) with a 64-bit
+   fingerprint for H; a canonical sorted set form beside an iteration order; `ENABLED` by finding one successor;
+   `<>P` by SCC with fairness per component.
+5. **The speed target on H is TLC's, not these ports'.** TLC at 32 workers finishes `SessionSwitch.cfg TypeOK`
+   (3.6M states) in 9 s. Neither port came close, so parallel BFS on fingerprints is phase 2's main risk, as §4
+   says.
+
 ## Baseline
 
 `scripts/tla-check.sh` with TLC 1.8.0 on 4 cores, 2026-11-22:
 
-- Result: `160 checks violated and 100 holding as listed, over 261 TLC runs` (the 261st run is the script's
-  self-test).
+- Result: `160 checks violated and 100 holding as listed, over 261 TLC runs` (the 261st run is
+  `differential/Differential.cfg`, which names no check: its `ASSUME`s must hold).
 - Time: 16 min 55 s wall clock, 50 min 11 s user CPU. The `specs` runs use `-workers auto`; all the others use one
   worker.
 

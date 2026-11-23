@@ -280,3 +280,13 @@ requirements:
       - rule test with no rule runs every rule's cases (rules[], totals) and exits 1 on a failing case, a type error or unrun cases; a payload, expect or expression without a rule is exit 2; rule test R-001 is unchanged.
       - A failed check's text output prints its report on stdout unless --quiet and its problems on stderr; its JSON is ok false, data null; CLI and MCP agree (parity cases, passing and failing); the envelope property fixtures include failing checks.
       - docs/contract.md documents exit 1 for a check that did not pass, the Checks table and Using DomainForge in CI with a GitHub Actions job; validate and machine simulate's exit codes are documented there.
+  - id: REQ-042
+    title: 'Native TLA+ checker (issue #50)'
+    status: accepted
+    body: 'Check the tla target''s modules and docs/specs/ with a pure Go checker (internal/tlacheck: plain Go, CGO_ENABLED=0, builds for js), run beside TLC until proven, then retire TLC and Java from CI; the generator''s output stays plain TLA+ that TLC accepts. In progress. Phase 0 is done: scripts/tla-expect.txt records the distinct-state count of every run (and the shortest trace of every violated invariant) beside its verdict, scripts/tla-check.sh fails on either differing and takes TLA_CHECKER=tlc|go|both (the Go checker''s command line and one-line JSON verdict are specified in docs/generation.md, Running TLC), and the third-party Go checkers tla-go and tlago were measured against the file (docs/tla-native-feasibility.md, Phase 0). Next: phase 1, internal/tlacheck for the generated modules.'
+    acceptance:
+      - All verdicts and all recorded distinct-state counts in scripts/tla-expect.txt match TLC, on the generated modules and on docs/specs/.
+      - CI ran both checkers on every PR for an agreed period, with no disagreement.
+      - tlaplus/Examples models that fit the subset are added as extra differential cases and match TLC.
+      - 'Hostile and bomb input fails fast with a problem code: parser fuzzing, and a state, memory and time cap on each run.'
+      - Wall-clock time on docs/specs/ is no worse than TLC's.

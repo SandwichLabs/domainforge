@@ -16,13 +16,28 @@
 #     "holds", and must be exactly that: a new violation is a finding (fix
 #     the model, or list it with its reason), and a check that holds is
 #     listed too, so a vacuous pass shows (a Reachable_ witness that holds
-#     means a state cannot be reached).
+#     means a state cannot be reached);
+#   - each line also carries the run's distinct-state count (and a violated
+#     invariant's trace length), which must be exactly that too: a checker
+#     that reaches the right verdict over the wrong state space fails
+#     (scripts/tla-expect.txt's header says what each number is).
 #
 # Usage: scripts/tla-check.sh [path/to/domainforge]   (default dist/domainforge)
 # `task tla:check` builds the binary and runs this. Needs Java 11 or later;
 # without java it says so and exits 0. tla2tools.jar is downloaded once to
 # data/tla/ (git-ignored; TLA2TOOLS_JAR overrides the path) and checked
 # against its pinned SHA-256 before every run.
+#
+# The checker (docs/generation.md, Running TLC):
+#   TLA_CHECKER=tlc    TLC alone (the default; the oracle);
+#   TLA_CHECKER=go     the Go checker alone (no java), against the file;
+#   TLA_CHECKER=both   each run through both: any disagreement in verdict or
+#                      count fails, and TLC's result is compared with the
+#                      file (`task tla:check:both`; needs java).
+# The Go checker is `go build ./tools/tlacheck` (internal/tlacheck, phase 1
+# of issue #50), or TLA_GO_CHECKER, a command taking the same arguments
+# (to try another checker through an adapter). TLA_ACTUAL=FILE writes what
+# the runs found, in the file's format, to FILE (to update the counts).
 set -eu
 
 # tla2tools.jar of the TLA+ v1.8.0 release (TLC2 2026.11.19, rev bc1b506).
@@ -35,16 +50,36 @@ case $BIN in /*) ;; *) BIN=$PWD/$BIN ;; esac
 EXPECT=$ROOT/scripts/tla-expect.txt
 JAR=${TLA2TOOLS_JAR:-$ROOT/data/tla/tla2tools.jar}
 
+CHECKER=${TLA_CHECKER:-tlc}
+case $CHECKER in
+tlc | go | both) ;;
+*)
+	echo "tla:check: TLA_CHECKER is tlc, go or both, not $CHECKER" >&2
+	exit 2
+	;;
+esac
+
+if [ "$CHECKER" != tlc ] && [ -z "${TLA_GO_CHECKER:-}" ] && [ ! -d "$ROOT/tools/tlacheck" ]; then
+	echo "tla:check: TLA_CHECKER=$CHECKER: internal/tlacheck not built yet (there is no tools/tlacheck; TLA_GO_CHECKER names another checker command)" >&2
+	exit 1
+fi
+
 if ! command -v java >/dev/null 2>&1; then
-	echo "tla:check: skipped: java is not installed (TLC needs Java 11 or later)"
-	exit 0
+	if [ "$CHECKER" = tlc ]; then
+		echo "tla:check: skipped: java is not installed (TLC needs Java 11 or later)"
+		exit 0
+	fi
+	if [ "$CHECKER" = both ]; then
+		echo "tla:check: TLA_CHECKER=both needs java (TLC needs Java 11 or later)" >&2
+		exit 1
+	fi
 fi
 
 sha() {
 	if command -v sha256sum >/dev/null 2>&1; then sha256sum "$1" | cut -d' ' -f1; else shasum -a 256 "$1" | cut -d' ' -f1; fi
 }
 
-if [ ! -f "$JAR" ] || [ "$(sha "$JAR")" != "$JAR_SHA256" ]; then
+if [ "$CHECKER" != go ] && { [ ! -f "$JAR" ] || [ "$(sha "$JAR")" != "$JAR_SHA256" ]; }; then
 	mkdir -p "$(dirname "$JAR")"
 	echo "tla:check: downloading $JAR_URL"
 	TMPJAR=$(mktemp "$(dirname "$JAR")/tla2tools.XXXXXX")
@@ -65,6 +100,17 @@ WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
 export XDG_CONFIG_HOME="$WORK/config" XDG_DATA_HOME="$WORK/data"
 for v in $(env | sed -n 's/^\(DOMAINFORGE_[A-Z_]*\)=.*/\1/p'); do unset "$v"; done
+
+# The Go checker: TLA_GO_CHECKER, or tools/tlacheck built once.
+GOCHECK=${TLA_GO_CHECKER:-}
+if [ "$CHECKER" != tlc ] && [ -z "$GOCHECK" ]; then
+	if ! (cd "$ROOT" && CGO_ENABLED=0 go build -o "$WORK/tlacheck" ./tools/tlacheck) >"$WORK/gobuild.out" 2>&1; then
+		echo "tla:check: cannot build tools/tlacheck:" >&2
+		cat "$WORK/gobuild.out" >&2
+		exit 1
+	fi
+	GOCHECK=$WORK/tlacheck
+fi
 
 step() {
 	dir=$1
@@ -123,23 +169,45 @@ fail=0
 # own results as ASSUMEs; written by a Go test, so it is not regenerated.
 mkdir -p "$WORK/differential/gen/tla"
 cp "$ROOT"/internal/gen/testdata/tla/differential/* "$WORK/differential/gen/tla/"
+
+# result VERDICT NAME KIND STATES DEPTH prints a run's result as a line of
+# scripts/tla-expect.txt has it after the .cfg: "holds NAME states=N",
+# "violated NAME states=N depth=D" for an invariant (D the trace's length
+# in states; states=- when an initial state violates it: TLC prints no
+# count then), "violated NAME states=N" for a property, and "finishes -
+# states=N" for a .cfg with no check.
+result() {
+	case $1 in
+	holds) echo "holds $2 states=$4" ;;
+	finishes) echo "finishes - states=$4" ;;
+	violated)
+		if [ "$3" = INVARIANT ]; then echo "violated $2 states=$4 depth=$5"; else echo "violated $2 states=$4"; fi
+		;;
+	esac
+}
+
 # tlc runs one configuration and checks it finished over a state; its
 # output is in $out. Each run checks one invariant or property ($5, the
-# check's name; "" for a .cfg with none), so TLC stops at its first
-# violation (no -continue: the trace of every violating state of a large
-# hand-written spec would take hours). A run passes when it reports that
-# check violated, or no violation and its whole state space explored; one
-# that stops on any other name (a check line the split below left in) is
-# never a "holds".
+# check's name; "" for a .cfg with none; $6 its kind), so TLC stops at its
+# first violation (no -continue: the trace of every violating state of a
+# large hand-written spec would take hours). A run passes when it reports
+# that check violated, or no violation and its whole state space explored;
+# one that stops on any other name (a check line the split below left in)
+# is never a "holds". It sets $res to the run's result line.
 tlc() {
+	res=
 	(cd "$1" && timeout 600 java -XX:+UseParallelGC -cp "$JAR" tlc2.TLC -config "$2" -workers "${workers:-1}" \
 		-metadir "$WORK/meta-$3" -cleanup "$4.tla") >"$out" 2>&1 || true
 	# Over at least one state: a run with no initial state (an empty
 	# domain) checks nothing and must not pass.
 	stats=$(sed -n 's/^[0-9][0-9]* states generated, \([0-9][0-9]*\) distinct states found, \([0-9][0-9]*\) states left on queue\.$/\1 \2/p' "$out" | tail -1)
 	# An invariant violated by an initial state stops before any count: that
-	# state is the one explored.
-	if [ -z "$stats" ] && grep -Eq '^Error: Invariant [A-Za-z0-9_]+ is violated by the initial state:$' "$out"; then stats="1 1"; fi
+	# state is the one explored, and TLC reports no count (states=-).
+	init=
+	if [ -z "$stats" ] && grep -Eq '^Error: Invariant [A-Za-z0-9_]+ is violated by the initial state:$' "$out"; then
+		stats="1 1"
+		init=1
+	fi
 	states=${stats%% *}
 	left=${stats##* }
 	violated=$(sed -n 's/^Error: Invariant \([A-Za-z0-9_]*\) is violated.*$/\1/p; s/^Error: Temporal property \([A-Za-z0-9_]*\) was violated\.$/\1/p' "$out" | sort -u)
@@ -159,6 +227,76 @@ tlc() {
 		echo "$odd" | sort -u >&2
 		return 1
 	fi
+	[ -z "$init" ] || states=-
+	if [ -z "$5" ]; then
+		res=$(result finishes "" "" "$states")
+	elif [ -n "$violated" ]; then
+		# The trace's length: its last "State N:".
+		depth=$(sed -n 's/^State \([0-9][0-9]*\): .*$/\1/p' "$out" | tail -1)
+		[ -z "$init" ] || depth=1
+		res=$(result violated "$5" "$6" "$states" "${depth:-?}")
+	else
+		res=$(result holds "$5" "$6" "$states")
+	fi
+}
+
+# gocheck runs one configuration through the Go checker (docs/generation.md,
+# Running TLC: `tlacheck -config FILE.cfg -workers N FILE.tla` in the
+# module's directory, printing one line of JSON) and sets $res as tlc does.
+gocheck() {
+	res=
+	rc=0
+	# shellcheck disable=SC2086 # TLA_GO_CHECKER may be a command with arguments
+	(cd "$1" && timeout 600 $GOCHECK -config "$2" -workers "${workers:-1}" "$4.tla") >"$out.go" 2>"$out.go.err" || rc=$?
+	line=$(grep '^{' "$out.go" | tail -1)
+	field() { echo "$line" | sed -n "s/.*\"$1\": *\"\{0,1\}\([A-Za-z0-9_]*\)\"\{0,1\}.*/\1/p"; }
+	gresult=$(field result)
+	gcheck=$(field check)
+	gstates=$(field distinct_states)
+	gdepth=$(field depth)
+	[ "$gstates" != null ] || gstates=-
+	case $gresult:$rc in
+	holds:0 | violated:1) ;;
+	*)
+		echo "tla:check: $3: the Go checker failed (exit $rc, result ${gresult:-none}):" >&2
+		tail -n 20 "$out.go" "$out.go.err" >&2
+		return 1
+		;;
+	esac
+	if [ "$gresult" = violated ] && [ "$gcheck" != "$5" ]; then
+		echo "tla:check: $3: the Go checker stopped on another check than ${5:-none}: $gcheck" >&2
+		return 1
+	fi
+	case $gstates in '' | *[!0-9-]*)
+		echo "tla:check: $3: the Go checker's distinct_states is not a number: $line" >&2
+		return 1
+		;;
+	esac
+	if [ -z "$5" ]; then
+		res=$(result finishes "" "" "$gstates")
+	elif [ "$gresult" = violated ]; then
+		res=$(result violated "$5" "$6" "$gstates" "${gdepth:-?}")
+	else
+		res=$(result holds "$5" "$6" "$gstates")
+	fi
+}
+
+# check runs one configuration through the checker TLA_CHECKER names and
+# sets $res; with both, TLC's and the Go checker's results must be equal.
+check() {
+	case $CHECKER in
+	tlc) tlc "$@" ;;
+	go) gocheck "$@" ;;
+	both)
+		tlc "$@" || return 1
+		tres=$res
+		gocheck "$@" || return 1
+		if [ "$tres" != "$res" ]; then
+			echo "tla:check: $3: TLC and the Go checker disagree: TLC \"$tres\", Go \"$res\"" >&2
+			return 1
+		fi
+		;;
+	esac
 }
 
 # checks_of prints a .cfg's checks, one "KIND NAME" a line, and fails on a
@@ -174,35 +312,37 @@ checks_of() {
 	sed -n 's/^\(INVARIANT\|PROPERTY\) \([A-Za-z0-9_]*\)$/\1 \2/p' "$1"
 }
 
-# Self-test (scripts/testdata/tla/Vac*): a check line the parser does not
-# read is refused, and a run that stops on another invariant than its own
-# fails rather than reading as "holds".
+# Self-test (scripts/testdata/tla/Vac*), of the TLC path: a check line the
+# parser does not read is refused, and a run that stops on another
+# invariant than its own fails rather than reading as "holds".
 mkdir "$WORK/vac"
 cp "$ROOT"/scripts/testdata/tla/Vac* "$WORK/vac/"
 if checks_of "$WORK/vac/Vac.cfg" >/dev/null 2>&1; then
 	echo "tla:check: self-test: Vac.cfg's INVARIANTS line was read as checks" >&2
 	exit 1
 fi
-out="$WORK/vac.out"
-if tlc "$WORK/vac" Vac.other.cfg vac/Vac.other Vac Holds 2>/dev/null; then
-	echo "tla:check: self-test: a run of Holds that stopped on Breaks passed" >&2
-	exit 1
-fi
-if ! tlc "$WORK/vac" Vac.holds.cfg vac/Vac.holds Vac Holds; then
-	echo "tla:check: self-test: Vac's Holds alone did not pass" >&2
-	exit 1
+runs=0
+if [ "$CHECKER" != go ]; then
+	out="$WORK/vac.out"
+	if tlc "$WORK/vac" Vac.other.cfg vac/Vac.other Vac Holds INVARIANT 2>/dev/null; then
+		echo "tla:check: self-test: a run of Holds that stopped on Breaks passed" >&2
+		exit 1
+	fi
+	if ! tlc "$WORK/vac" Vac.holds.cfg vac/Vac.holds Vac Holds INVARIANT; then
+		echo "tla:check: self-test: Vac's Holds alone did not pass" >&2
+		exit 1
+	fi
 fi
 
-runs=0
 for project in checkout hostile effects differential spec specs; do
-	# The hand-written specs' state spaces are millions of states: every
-	# core (TLC's result does not depend on how many workers explore it).
-	workers=1
-	[ "$project" = specs ] && workers=auto
 	for cfg in "$WORK/$project"/gen/tla/*.cfg; do
 		dir=$(dirname "$cfg")
 		name=$(basename "$cfg")
 		module=${name%%.*}
+		# One worker: TLC's counts at a violation, and its traces, depend on
+		# how many workers explore (a run stops at the first violation any
+		# worker finds), so the counts in the file are one worker's.
+		workers=1
 		if ! checks=$(checks_of "$cfg"); then
 			fail=1
 			continue
@@ -210,7 +350,11 @@ for project in checkout hostile effects differential spec specs; do
 		if [ -z "$checks" ]; then
 			out="$WORK/$project-$name.out"
 			runs=$((runs + 1))
-			tlc "$dir" "$name" "$project/$name" "$module" "" || fail=1
+			if check "$dir" "$name" "$project/$name" "$module" "" ""; then
+				echo "$project/$name $res" >>"$WORK/actual"
+			else
+				fail=1
+			fi
 			continue
 		fi
 		# One run per check: TLC reports one violated invariant per state,
@@ -220,26 +364,34 @@ for project in checkout hostile effects differential spec specs; do
 			grep -v '^\(INVARIANT\|PROPERTY\) ' "$cfg" | sed "s/^SPECIFICATION Spec\$/SPECIFICATION Spec\\
 $kind $c/" >"$dir/$one"
 			out="$WORK/$project-$one.out"
-			if ! tlc "$dir" "$one" "$project/$name $c" "$module" "$c"; then
+			# The hand-written specs' state spaces are millions of states: a
+			# check the file lists as holding explores all of it on every
+			# core (the distinct-state count of a whole state space does not
+			# depend on the workers), one listed violated on one worker.
+			workers=1
+			if [ "$project" = specs ] && ! grep -q "^$project/$name violated $c\\( \\|\$\\)" "$EXPECT"; then workers=auto; fi
+			if ! check "$dir" "$one" "$project/$name $c" "$module" "$c" "$kind"; then
 				echo fail >>"$WORK/failed"
 				continue
 			fi
-			if grep -Eq "^Error: (Invariant $c is violated|Temporal property $c was violated)" "$out"; then
-				echo "$project/$name violated $c" >>"$WORK/actual"
-			else
-				echo "$project/$name holds $c" >>"$WORK/actual"
-			fi
+			echo "$project/$name $res" >>"$WORK/actual"
 		done
 		runs=$((runs + $(echo "$checks" | grep -c .)))
 	done
 done
 [ ! -s "$WORK/failed" ] || fail=1
 sort -u "$WORK/actual" -o "$WORK/actual"
-grep -v '^\s*\(#\|$\)' "$EXPECT" | sed 's/[[:space:]]*#.*$//' | sort -u >"$WORK/expected"
+[ -z "${TLA_ACTUAL:-}" ] || cp "$WORK/actual" "$TLA_ACTUAL"
+grep -v '^\s*\(#\|$\)' "$EXPECT" | sed 's/[[:space:]]*#.*$//; s/[[:space:]][[:space:]]*/ /g' | sort -u >"$WORK/expected"
 if ! diff -u "$WORK/expected" "$WORK/actual" >"$WORK/diff"; then
-	echo "tla:check: what TLC reports is not scripts/tla-expect.txt (- listed, + found):" >&2
+	echo "tla:check: what the runs report is not scripts/tla-expect.txt (- listed, + found; the verdict and the counts must both match):" >&2
 	cat "$WORK/diff" >&2
 	fail=1
 fi
 [ "$fail" = 0 ] || exit 1
-echo "tla:check: $(grep -c ' violated ' "$WORK/actual") checks violated and $(grep -c ' holds ' "$WORK/actual") holding as listed, over $runs TLC runs; every module parses and every run explores a state"
+case $CHECKER in
+tlc) by="TLC" ;;
+go) by="the Go checker" ;;
+both) by="TLC and the Go checker, which agree on every one" ;;
+esac
+echo "tla:check: $(grep -c ' violated ' "$WORK/actual") checks violated and $(grep -c ' holds ' "$WORK/actual") holding as listed, with their distinct-state counts, over $runs runs by $by; every module parses and every run explores a state"
