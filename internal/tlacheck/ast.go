@@ -43,8 +43,9 @@ type NumLit struct {
 }
 
 type StrLit struct {
-	P Pos
-	V string
+	P   Pos
+	V   string
+	val Value // Str(V), boxed once by the parser
 }
 
 type BoolLit struct {
@@ -142,6 +143,10 @@ type RecordLit struct {
 	P     Pos
 	Names []string
 	Vals  []Expr
+	// sorted is Names sorted (one slice every record it builds shares),
+	// and slot[j] the position in sorted of Names[j]: set by the parser.
+	sorted []string
+	slot   []int
 }
 
 type RecordSet struct {

@@ -1,7 +1,9 @@
 package tlacheck
 
 import (
+	"context"
 	"slices"
+	"sync"
 	"time"
 )
 
@@ -38,6 +40,13 @@ type Result struct {
 	Stutter bool
 	// Generated counts the successor states computed.
 	Generated int64
+	// Workers is how many workers explored the state space. The result
+	// does not depend on it: each BFS level's successors are merged in one
+	// fixed order.
+	Workers int
+	// Memory is the most memory the stored states took, in bytes, as
+	// counted for Limits.MaxMemory.
+	Memory int64
 }
 
 // Step is one state of a trace and the action that reached it ("" for an
@@ -59,6 +68,15 @@ type Options struct {
 	Limits Limits
 	// Clock is the time source for MaxTime (nil: time.Now).
 	Clock func() time.Time
+	// Workers is how many goroutines expand each BFS level (0 or 1: one).
+	// Every count, verdict and trace is the same at any number.
+	Workers int
+	// Context, when set, stops the run once it is done (CodeCanceled).
+	Context context.Context
+	// Yield, when set, is called about every 50 ms of a run, from its
+	// goroutines: the playground's lets the worker's event loop run, so a
+	// cancel can reach a long check.
+	Yield func()
 }
 
 // action is a disjunct of Next, named as TLC names it: by the definition
@@ -89,14 +107,18 @@ type run struct {
 	properties  []*Def
 	constraints []*Def
 
-	// The states found: values, fingerprints, parent, action, depth.
-	states  [][]Value
-	parent  []int32
-	via     []int16
-	depth   []int32
-	seen    map[uint64]int32
-	memory  int64
+	// The states found (store.go), the first id of each BFS level (an
+	// initial state is at depth 1), and the strings states intern.
+	st      *store
+	levels  []int32
+	strs    *strTable
+	enc     encoder  // the main machine's
+	dec     *decoder // the main machine's
+	workers int
+	peak    int64     // the most memory counted
 	edges   [][]int32 // in-model successors other than the state itself (liveness only)
+	edgeMem int64     // the bytes the edges take, as counted
+	liveMem int64     // the bytes liveness takes beside the edges, as counted
 	moves   []bool    // a successor other than the state itself, in the model or not
 	wantLiv bool
 	res     Result
@@ -108,33 +130,75 @@ func Check(sp *Spec, cfg *Config, opts Options) (res *Result, err error) {
 	clock := opts.Clock
 	if clock == nil {
 		clock = time.Now
+	} else {
+		// The workers read it concurrently; a caller's clock need not be
+		// safe for that.
+		var mu sync.Mutex
+		given := clock
+		clock = func() time.Time {
+			mu.Lock()
+			defer mu.Unlock()
+			return given()
+		}
 	}
-	r := &run{sp: sp, cfg: cfg, lim: lim, m: newMachine(sp, lim, clock), seen: map[uint64]int32{}}
+	r := &run{sp: sp, cfg: cfg, lim: lim, m: newMachine(sp, lim, clock), st: newStore(), workers: max(1, opts.Workers)}
+	r.m.ctx, r.m.yield = opts.Context, opts.Yield
 	defer func() {
 		if x := recover(); x != nil {
-			switch p := x.(type) {
-			case evalPanic:
-				e := p.err
-				if r.m.at != nil && e.Line == 0 {
-					at := r.m.at.pos()
-					e.Module, e.Line, e.Col = at.Module, at.Line, at.Col
-				}
-				res, err = nil, e
-			case bail:
-				res, err = nil, p.err
-			default:
-				panic(x)
-			}
+			res, err = nil, recovered(r.m, x)
 		}
 	}()
 	if err := r.setup(); err != nil {
 		return nil, err
 	}
+	r.strs = newStrTable(r.runStrings())
+	r.enc = encoder{strs: r.strs}
+	r.dec = newDecoder(r.strs)
 	r.assumes()
 	if err := r.search(); err != nil {
 		return nil, err
 	}
 	return &r.res, nil
+}
+
+// recovered turns a panic of the evaluator (evalPanic, bail) on machine m
+// into the error it carries, with m's position when it has none; any other
+// panic is a bug and goes on.
+func recovered(m *machine, x any) error {
+	switch p := x.(type) {
+	case evalPanic:
+		e := p.err
+		if m.at != nil && e.Line == 0 {
+			at := m.at.pos()
+			e.Module, e.Line, e.Col = at.Module, at.Line, at.Col
+		}
+		return e
+	case bail:
+		return p.err
+	}
+	panic(x)
+}
+
+// runStrings are the strings a state may hold: the modules' and the
+// .cfg's.
+func (r *run) runStrings() []string {
+	out := slices.Clone(r.sp.strs)
+	var walk func(v *CfgValue)
+	walk = func(v *CfgValue) {
+		if v == nil {
+			return
+		}
+		if v.Kind == "string" || v.Kind == "model" {
+			out = append(out, v.Str)
+		}
+		for _, e := range v.Elems {
+			walk(e)
+		}
+	}
+	for _, c := range r.cfg.Constants {
+		walk(c.Value)
+	}
+	return out
 }
 
 func (r *run) def(name, what string, at Pos) *Def {
@@ -150,7 +214,7 @@ func cfgPos(name string) Pos { return Pos{Module: name + ".cfg", Line: 1, Col: 1
 func (r *run) setup() error {
 	sp, cfg := r.sp, r.cfg
 	at := cfgPos(sp.Main)
-	if err := r.bindConstants(); err != nil {
+	if err := r.bindConstants(r.m); err != nil {
 		return err
 	}
 	// The behaviour: SPECIFICATION, or INIT and NEXT.
@@ -182,10 +246,10 @@ func (r *run) setup() error {
 	return nil
 }
 
-// bindConstants gives each CONSTANT its value from the .cfg, and records
-// the definitions it replaces (Def <- Other).
-func (r *run) bindConstants() error {
-	sp, m := r.sp, r.m
+// bindConstants gives each CONSTANT its value from the .cfg on machine m,
+// and records the definitions it replaces (Def <- Other).
+func (r *run) bindConstants(m *machine) error {
+	sp := r.sp
 	m.consts = make([]Value, len(sp.consts))
 	m.over = map[*Def]*Def{}
 	subst := make([]*Def, len(sp.consts))
@@ -425,13 +489,13 @@ func (r *run) assumes() {
 }
 
 // holds evaluates a state predicate on the state m.cur.
-func (r *run) holds(d *Def) bool {
-	return r.m.evalBool(d.Body, nil)
+func holds(m *machine, d *Def) bool {
+	return m.evalBool(d.Body, nil)
 }
 
-func (r *run) inModel() bool {
+func (r *run) inModel(m *machine) bool {
 	for _, c := range r.constraints {
-		if !r.holds(c) {
+		if !holds(m, c) {
 			return false
 		}
 	}
@@ -439,189 +503,43 @@ func (r *run) inModel() bool {
 }
 
 // violated returns the first invariant the state m.cur violates.
-func (r *run) violated() *Def {
+func (r *run) violated(m *machine) *Def {
 	for _, inv := range r.invariants {
-		if !r.holds(inv) {
+		if !holds(m, inv) {
 			return inv
 		}
 	}
 	return nil
 }
 
-func (r *run) add(vals []Value, fp uint64, parent int32, via int16, depth int32) int32 {
-	if int64(len(r.states)) >= r.lim.MaxStates {
-		panic(bail{errf(CodeTooLarge, "more than %d distinct states (the cap)", r.lim.MaxStates)})
-	}
-	n := int64(64 + 8*len(vals))
-	for _, v := range vals {
-		n += sizeOf(v)
-	}
-	r.memory += n
-	if r.memory > r.lim.MaxMemory {
-		panic(bail{errf(CodeTooLarge, "the states found take more than %d bytes (the cap), at %d states", r.lim.MaxMemory, len(r.states))})
-	}
-	id := int32(len(r.states))
-	r.states = append(r.states, vals)
-	r.parent = append(r.parent, parent)
-	r.via = append(r.via, via)
-	r.depth = append(r.depth, depth)
-	r.seen[fp] = id
-	if r.wantLiv {
-		r.edges = append(r.edges, nil)
-		r.moves = append(r.moves, false)
-	}
-	return id
+// state is state id's values, decoded.
+func (r *run) state(id int32) []Value {
+	return r.dec.state(r.st.enc(id), nil)
 }
 
-func (r *run) search() error {
-	if stop, state := r.initial(); stop != nil {
-		r.res = Result{Verdict: Violated, Check: stop.Name, Kind: "invariant", Initial: true, Depth: 1,
-			Distinct: int64(len(r.states)), Trace: []Step{r.step("", 0, state)}}
-		return nil
+// depthOf is state id's BFS depth (an initial state's is 1).
+func (r *run) depthOf(id int32) int {
+	lv, found := slices.BinarySearch(r.levels, id)
+	if !found {
+		lv--
 	}
-	if len(r.states) == 0 {
-		return errf(CodeNoState, "the specification has no initial state in the model: a check would hold vacuously")
-	}
-	// Breadth first: the first violation found is at the least depth.
-	next := make([]Value, len(r.sp.vars))
-	for head := 0; head < len(r.states); head++ {
-		if done, err := r.expand(int32(head), next); done || err != nil {
-			return err
-		}
-	}
-	r.res.Distinct = int64(len(r.states))
-	r.res.Verdict = Holds
-	if len(r.cfg.Invariants)+len(r.cfg.Properties) == 1 {
-		if len(r.cfg.Invariants) == 1 {
-			r.res.Check, r.res.Kind = r.cfg.Invariants[0], "invariant"
-		} else {
-			r.res.Check, r.res.Kind = r.cfg.Properties[0], "property"
-		}
-	}
-	for _, p := range r.properties {
-		if r.liveness(p) {
-			return nil
-		}
-	}
-	return nil
-}
-
-// initial generates the initial states, checking each new one (and each a
-// CONSTRAINT drops) against the invariants, as TLC does.
-func (r *run) initial() (stop *Def, state []Value) {
-	m := r.m
-	m.cur, m.next, m.initMode = nil, make([]Value, len(r.sp.vars)), true
-	defer func() { m.next, m.initMode = nil, false }()
-	m.act(r.init, nil, func() bool {
-		if i := slices.Index(m.next, nil); i >= 0 {
-			throw(CodeEval, "an initial state does not give the variable %s a value", m.varName(i))
-		}
-		vals := slices.Clone(m.next)
-		saveNext := m.next
-		m.cur, m.next, m.initMode = vals, nil, false
-		defer func() { m.cur, m.next, m.initMode = nil, saveNext, true }()
-		fresh := true
-		if r.inModel() {
-			fp := fingerprint(vals)
-			if _, ok := r.seen[fp]; ok {
-				fresh = false
-			} else {
-				r.add(vals, fp, -1, -1, 1)
-			}
-		}
-		if fresh {
-			if inv := r.violated(); inv != nil {
-				stop, state = inv, vals
-				return true
-			}
-		}
-		return false
-	})
-	return stop, state
-}
-
-// expand generates the successors of state head, action by action. done is
-// true when an invariant is violated (r.res says which).
-func (r *run) expand(head int32, next []Value) (done bool, err error) {
-	m := r.m
-	cur := r.states[head]
-	curFP := uint64(0)
-	if r.wantLiv {
-		curFP = fingerprint(cur)
-	}
-	any := false
-	for ai, a := range r.actions {
-		var stop *Def
-		var stopState []Value
-		clear(next)
-		m.cur, m.next = cur, next
-		m.act(a.expr, a.env, func() bool {
-			if i := slices.Index(next, nil); i >= 0 {
-				throw(CodeEval, "a successor state of %s does not give the variable %s a value", a.name, m.varName(i))
-			}
-			any = true
-			r.res.Generated++
-			// The candidate is evaluated in place, and copied only to be kept.
-			m.cur, m.next = next, nil
-			defer func() { m.cur, m.next = cur, next }()
-			fp := fingerprint(next)
-			fresh := r.successor(head, curFP, fp, next, int16(ai))
-			if fresh {
-				if inv := r.violated(); inv != nil {
-					stop, stopState = inv, slices.Clone(next)
-					return true
-				}
-			}
-			return false
-		})
-		if stop != nil {
-			trace := append(r.path(head), r.step(a.name, a.line, stopState))
-			r.res = Result{Verdict: Violated, Check: stop.Name, Kind: "invariant", Depth: int(r.depth[head]) + 1,
-				Distinct: int64(len(r.states)), Trace: trace, Generated: r.res.Generated}
-			return true, nil
-		}
-	}
-	if !any && r.cfg.CheckDeadlock {
-		return true, &Error{Code: CodeDeadlock, Message: "a state with no successor (a deadlock; CHECK_DEADLOCK FALSE turns the check off)"}
-	}
-	return false, nil
-}
-
-// successor records a successor of head (m.cur): kept when it is new and
-// in the model, an edge for liveness. fresh is whether its invariants are
-// to be checked: a state seen before was checked when it was found; one a
-// CONSTRAINT drops is checked every time it is generated, as in TLC.
-func (r *run) successor(head int32, curFP, fp uint64, next []Value, via int16) (fresh bool) {
-	if r.wantLiv && fp != curFP {
-		r.moves[head] = true
-	}
-	if !r.inModel() {
-		return true
-	}
-	id, ok := r.seen[fp]
-	if !ok {
-		id = r.add(slices.Clone(next), fp, head, via, r.depth[head]+1)
-	}
-	if r.wantLiv && fp != curFP {
-		r.edges[head] = append(r.edges[head], id)
-	}
-	return !ok
+	return lv + 1
 }
 
 // path is the trace from an initial state to state id.
 func (r *run) path(id int32) []Step {
 	var ids []int32
-	for i := id; i >= 0; i = r.parent[i] {
+	for i := id; i >= 0; i = r.st.parent[i] {
 		ids = append(ids, i)
 	}
 	slices.Reverse(ids)
 	out := make([]Step, len(ids))
 	for k, i := range ids {
 		name, line := "", 0
-		if v := r.via[i]; v >= 0 {
+		if v := r.st.via[i]; v >= 0 {
 			name, line = r.actions[v].name, r.actions[v].line
 		}
-		out[k] = r.step(name, line, r.states[i])
+		out[k] = r.step(name, line, r.state(i))
 	}
 	return out
 }

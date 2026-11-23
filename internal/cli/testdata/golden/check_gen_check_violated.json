@@ -1,0 +1,38 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "tla.violated",
+      "severity": "error",
+      "message": "NoDeadEnd of Payments_Payment_lifecycle is violated at depth 2: Init -> Pending_PaymentStuck_Stuck",
+      "location": "gen/tla/Payments_Payment_lifecycle.cfg",
+      "hint": "domainforge gen check --module Payments_Payment_lifecycle --report",
+      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK"
+    },
+    {
+      "code": "tla.violated",
+      "severity": "error",
+      "message": "NoTrap of Payments_Payment_lifecycle is violated at depth 2: Init -> Pending_PaymentStuck_Stuck",
+      "location": "gen/tla/Payments_Payment_lifecycle.cfg",
+      "hint": "domainforge gen check --module Payments_Payment_lifecycle --report",
+      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK"
+    },
+    {
+      "code": "tla.violated",
+      "severity": "error",
+      "message": "AlwaysTerminates of Payments_Payment_lifecycle is violated (the behaviour stutters forever): Init -> Pending_PaymentStuck_Stuck; a cycle may be intended (the lifecycle need not end): then turn the liveness check off",
+      "location": "gen/tla/Payments_Payment_lifecycle.cfg",
+      "hint": "domainforge gen set tla liveness false",
+      "uri": "df://com.example.checkout/payments/Payment/machine:lifecycle#01M823KSBQ6TEYHYE4M37EF3SK"
+    },
+    {
+      "code": "tla.stale",
+      "severity": "warning",
+      "message": "gen/tla is not what the model generates now: what it generates was checked",
+      "location": "gen/tla",
+      "hint": "domainforge gen tla"
+    }
+  ],
+  "next": []
+}

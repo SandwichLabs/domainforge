@@ -753,6 +753,89 @@ comprehension is the unknown. An expression with more than 12 unknowns,
 or one that does not type-check, is one unknown. Integers are unbounded
 in TLA+, so CEL's int64 overflow errors are not modelled.
 
+**Checking the TLA+: `gen check`.** `domainforge gen check` (CLI only,
+below) runs the built-in checker (`internal/tlacheck`) on every check of
+every module the tla target generates, with no Java, and is the way to
+check a project; TLC still works on the same files (*Running TLC*).
+
+- **What it checks.** What the model generates now, in memory (as `gen
+  trace` does): the target must be enabled (`tla.disabled`, exit 2, hint
+  `gen enable tla`), and the model must have no errors (`gen.blocked`, exit
+  1: what it generates then is not the model's). When `gen/tla` on disk is
+  not what the model generates (a file differs or is missing, or a `.tla`
+  or `.cfg` there is one the target would not write, named), the result
+  says so (`stale: true` and a `tla.stale` warning, hint `gen tla`) and the
+  model's modules are what is checked, never the files. It never pulls a database and reads only
+  through `Files`.
+- **How.** The checks are the generator's (each module's `.cfg` and
+  `.witness.cfg`, in their order). A `.cfg`'s invariants run together;
+  when the run stops on one, that one has its verdict and the rest run
+  again without it. The first state violating any of them is the first
+  violating the one named (an earlier one would have stopped the run), so
+  each verdict, count, depth and trace is what a run of it alone gives
+  (`TestGenCheck_GroupedRunsEqualRunsAlone`); a run that fails runs each of
+  the rest alone. A property runs alone.
+- **The verdict.** A check in the `.cfg` should hold: violated, it is a
+  finding (`tla.violated`, an error naming the check, its depth and its
+  actions, located at the `.cfg`, with the element's URI; for
+  `AlwaysTerminates` it adds that a cycle may be intended, hint `gen set
+  tla liveness false`). A witness (the
+  `.witness.cfg`) should be violated: reached is expected and never fails;
+  a witness that holds is a `tla.unreached` warning (its state, step, end
+  or rule is never reached within the bounds). A check the checker could
+  not finish (a cap, an evaluation error) is `tla.check_fail`; the checks
+  the time budget left are one `tla.unchecked` naming `--timeout`'s value
+  (verdict `unchecked` each); and a module the generator refused
+  (`gen.tla_state_collision`, `gen.tla_out_of_range`, `gen.tla_too_large`)
+  is `tla.unchecked` naming it and why, `--module` naming it included: all
+  errors, since a gate never passes on what it did not check. A canceled
+  command is `run.cancelled` (exit 4), as any other: no result for what it
+  did not finish (`tla.canceled` is the checker's own code, seen from
+  `tools/tlacheck`). A model with no machine, flow or
+  rule checks nothing (`tla.nothing`, info) and passes.
+- **Gate or report.** It is a gate (docs/contract.md, Checks): exit 1 and
+  data null when any finding is an error, the findings first; text output
+  prints the result too. `--report` returns the result as data at exit 0
+  whatever it found (`passed` says it), as `rule report` is to `rule test`:
+  the way to read the traces as JSON.
+- **The result.** `passed`, `stale`, `totals` (checks, holds, violated,
+  reached and unreached witnesses, errors), `limits`, and per module its
+  file, element (`source`, `uri`), `trust`, `unknowns`, `inexact`,
+  `bounded` and header `notes`, then per check: `name`, `kind`, `config`,
+  `expect` (`holds` or `violated`), `verdict` (`holds`, `violated`, `error`
+  or `unchecked`), `passed`, `trust`, its element, `states`, `depth`,
+  `generated`, the checker's `problem` and `message` for an error, and the
+  `trace`: steps naming the action (empty for the initial state) and its
+  line in the module, with the variables the step changed (every one in
+  the initial state), each with its `index` in the whole trace; a
+  property's trace is a lasso (`loop`, the step its cycle returns to;
+  `stutter`, the last state stutters forever). A trace is capped (core's
+  `MaxTraceSteps`, `MaxTraceValue`): over 200 states only the first and
+  last 100 are kept, a value over 1 KiB is cut on a rune boundary and ends
+  in `...`, and `truncated` says so (the CLI's text and the playground show
+  the gap).
+- **Trust** (the rule of *The rule the translation keeps*, as data): a
+  module is `trustworthy` when it has no unknowns and no inexact effects
+  and, if its effects may leave the bounds (`bounded`), its `InBounds`
+  holds; otherwise `optimistic`, and so is every check of it: what holds
+  may not hold for the model, a witness reached may not be reachable
+  there, and a violation's behaviour may not be the model's. A check with
+  no verdict (`error`, `unchecked`) is `unknown`. `InBounds`
+  itself is trustworthy when the module has no unknowns and no inexact
+  effects. A violated `InBounds` is a finding like any should-hold check
+  (the effects leave the bounds), and makes the module's other results
+  optimistic.
+- **Options and caps.** `--module NAME` (repeatable or comma-separated;
+  an unknown one is `tla.no_module`, exit 3, listing them), `--max-states`
+  (per check, default 5,000,000), `--max-memory-mb` (per check, the stored
+  states as counted, default 2048), `--timeout` (the whole run, seconds,
+  default 300) and `--workers` (default every CPU; results do not depend on
+  it). Each is capped by the platform (`core.Deps.CheckCaps`: natively
+  50M states, 8 GiB, an hour; in the playground one worker, 128 MiB, a
+  million states, a minute, and also a million elements in one set or
+  function and evaluation nested 20,000 deep, which are the platform's only); a value given over a cap is clamped, with a
+  `tla.clamped` info. A canceled command stops the checker (`tla.canceled`).
+
 **Running TLC.** Each `.cfg` sets the bounds by substitution (`IntMin <-
 Default_IntMin`: TLC's configuration files cannot write a negative
 number), so a check with other bounds is a copy of the `.cfg` with
@@ -815,11 +898,13 @@ had got when it stopped, which depends on TLC's successor order: it is
 recorded in the file and compared for TLC, never for the Go checker (the
 script masks it, and `both` reports how many differ). `TLA_SCOPE` picks
 the modules: `all` (the default), `G` (the generated ones: checkout,
-hostile, effects, differential, spec; the Go checker's scope) or `H`
-(`docs/specs` alone, which the Go checker does not cover yet: phase 2). CI
-runs `both` on G and TLC on H. `TLA_ACTUAL=FILE` writes what the runs
-found to `FILE`, in the file's format, to update the numbers after a
-change made on purpose (with `go`, its own violated invariants' counts).
+hostile, effects, differential, spec) or `H` (`docs/specs` alone). CI
+runs `both` on G and H. The Go checker runs every run on every core
+(`TLA_GO_WORKERS`, default `auto`): its results do not depend on it, a
+violated invariant's count included, while TLC's violated runs stay on one
+worker. `TLA_ACTUAL=FILE` writes what the runs found to `FILE`, in the
+file's format, to update the numbers after a change made on purpose (with
+`go`, its own violated invariants' counts).
 
 The Go checker is `go build ./tools/tlacheck` (a front end to
 `internal/tlacheck`, below), or the command in `TLA_GO_CHECKER`, which
@@ -831,16 +916,16 @@ tlacheck -config FILE.cfg -workers N FILE.tla
 ```
 
 - **Input.** `FILE.cfg` names at most one `INVARIANT` or `PROPERTY` (the
-  script splits each `.cfg`). `-workers` is `1`, `N` or `auto`; the results
-  must not depend on it (the Go checker searches on one worker). The Go
-  checker also takes `-timeout` (default 30m), `-max-states`,
-  `-max-memory` and `-trace` (the counterexample in the JSON); a module it
-  `EXTENDS` is read from the same directory.
+  script splits each `.cfg`). `-workers` is `1`, `N` or `auto` (every
+  CPU); the results must not depend on it. The Go checker also takes
+  `-timeout` (default 30m), `-max-states`, `-max-memory`, `-trace` (the
+  counterexample in the JSON), `-cpuprofile` and `-memprofile` (pprof); a
+  module it `EXTENDS` is read from the same directory.
 - **Output.** One line of JSON on stdout, with these keys:
 
   ```
-  {"result":"holds","check":"TypeOK","distinct_states":864,"depth":null}
-  {"result":"violated","check":"Reachable_Paid","distinct_states":433,"depth":3}
+  {"result":"holds","check":"TypeOK","distinct_states":864,"depth":null,"generated":2268,"workers":1,"memory_bytes":1066232,"collision_probability":0}
+  {"result":"violated","check":"Reachable_Paid","distinct_states":433,"depth":3,...}
   {"result":"error","problem":"tla.unsupported","message":"..."}
   ```
 
@@ -857,6 +942,11 @@ tlacheck -config FILE.cfg -workers N FILE.tla
     a false `ASSUME`, a construct outside the subset (refused by name, never
     checked approximately), and a cap on states, memory or time.
     `problem` is a problem code.
+  - The Go checker adds `generated` (successors computed), `workers`,
+    `memory_bytes` (the most the stored states took, as counted for
+    `-max-memory`) and `collision_probability`, always 0 (*Fingerprints*,
+    below). No key's name ends in another's: the script reads them with
+    `sed`.
   - Anything else may go to stderr (the Go checker prints a violation's
     trace there, TLC-style).
 - **Exit code.** 0 for `holds`, 1 for `violated`, 2 or more for `error`. The
@@ -866,15 +956,17 @@ Both third-party Go checkers also follow TLC's successor order: tlago
 matched every count it was measured on, and tla-go missed 5
 ([tla-native-feasibility.md](tla-native-feasibility.md#phase-0-third-party-checkers)).
 `internal/tlacheck` does not copy it (11 of G's 186 violated invariants
-stop at another count), which the criterion allows.
+and 21 of H's 24 stop at another count), which the criterion allows.
 
 **The Go checker (`internal/tlacheck`).** Plain Go (`CGO_ENABLED=0`,
 builds for `js`, no package-level state), written for the TLA+ the tla
-target emits (scope G) and checked against TLC on all of it
-(`TestTLA_GoCheckerAgreesWithTLC` in `internal/gen` runs every check of
-every generated module against `scripts/tla-expect.txt` in `go test`, with
-no Java; `TestTLA_GeneratedModulesStayInTheGoCheckersSubset` loads every
-one). `Load` parses and resolves a module and the user modules it
+target emits (scope G) and the hand-written `docs/specs` (H), and checked
+against TLC on all of it (`TestTLA_GoCheckerAgreesWithTLC` in
+`internal/gen` runs every check of every generated module against
+`scripts/tla-expect.txt` in `go test`, with no Java;
+`TestCheck_SmallHandWrittenSpecsAgreeWithTLC` the small runs of H, the
+large ones are `tla-check.sh`'s; `TestTLA_GeneratedModulesStayInTheGoCheckersSubset`
+loads every generated one). `Load` parses and resolves a module and the user modules it
 `EXTENDS` through a `Reader` (no filesystem of its own), `ParseConfig`
 reads a `.cfg`, `Check` runs the search and returns the verdict, the
 counts and a trace whose steps are named by action, with the line of the
@@ -919,8 +1011,58 @@ action's definition.
   `CONSTRAINT`: a state it fails is generated and checked against the
   invariants, then dropped (neither counted nor explored). `ENABLED`, and
   the enabledness fairness asks about, count every successor, those the
-  constraint drops included. Breadth-first search on one worker: a
-  violated invariant's trace is a shortest one.
+  constraint drops included.
+- **The search** (`store.go`, `bfs.go`). Breadth first and level
+  synchronous: a level's states are expanded in rounds; workers
+  (`Options.Workers`, each with its own machine, constants, decoder and
+  encoder: they share nothing mutable) take chunks of 16 consecutive
+  states, generate their successors, drop those already stored (the store
+  is read-only while they run), check the rest's invariants, and write
+  candidates in the order they were generated; the round's chunks are then
+  merged in chunk order, one at a time, which assigns ids exactly as a
+  one-worker FIFO search does. So ids, parents, counts (a violated
+  invariant's included), the violation found, its trace and `Generated`
+  are the same at any number of workers (`TestCheck_ParallelIsDeterministic`,
+  and every G check on three workers in `TestTLA_GoCheckerAgreesWithTLC`),
+  and a violated invariant's trace is a shortest one. An event (a
+  violation, an evaluation error, a deadlock) belongs to a state: the
+  earliest state's wins, as on one worker.
+- **The memory cap, near it.** A round is a constant 256 chunks of 16
+  states (never a function of the workers), and its new successors (each
+  64 bytes as counted, plus its encoding) may take what the cap leaves
+  beside the states stored when the round starts. The effective cap on
+  the stored states is therefore below `--max-memory` (`-max-memory`,
+  `--max-memory-mb`) by up to one round's new successors: a level whose
+  4096 states have many new successors each stops earlier than its
+  store alone would. Workers count into the round's budget as they keep
+  candidates; past it the round stops and, on several workers, runs again
+  on one against the same budget, so the candidate that crosses it, and
+  the error, are the same at any number of workers (the cap cases of
+  `TestCheck_ParallelIsDeterministic`; `TestGenCheck_MemoryCapDoesNotDependOnWorkers`).
+  Candidate memory is counted by length, never by the buffers' capacity.
+- **Storage.** A state is one canonical byte encoding of its values
+  (strings and model values by their index in the run's table of every
+  string the modules and the `.cfg` spell, records' names before their
+  values, sets normalised), kept in a chunked arena (1 MiB chunks: no
+  doubling copy) with its parent and action; a level boundary list gives
+  depths. Values are decoded only to expand a state, evaluate liveness or
+  print a trace, so memory is bytes per state, not a tree of Go values (on
+  `OpfsProjects.cfg`, 2.77M states: 1.37 GB counted, 2.7 GB resident).
+  A successor reuses the bytes of the variables it leaves as they were,
+  record literals share one sorted shape, string literals are boxed once.
+- **Fingerprints.** The seen-set is an open-addressing table from a
+  64-bit hash of a state's encoding to its id, and every match is
+  confirmed by comparing the encodings, so no collision can merge two
+  distinct states: the probability TLC prints after a run (on
+  `SessionSwitch.cfg TypeOK`, 3.6M states and 9.2M generated, TLC 1.8.0
+  says "calculated (optimistic): 1.1E-6, based on the actual
+  fingerprints: 2.8E-6": the chance that two distinct states shared a
+  fingerprint, so one was never explored) is 0 here, and `tlacheck`
+  prints `collision_probability: 0`. Liveness's fairness bookkeeping
+  compares encodings too, and its arrays and fairness cache count against
+  the memory cap with the store. The price is the arena: TLC keeps 8 bytes a
+  state and its queue on disk, the Go checker keeps every state's
+  encoding (about 450 bytes a state on `docs/specs`).
 - **Liveness, with no tableau.** `<>P` under `WF_vars(A)`: violated when
   a strongly connected component of the `~P` states reachable from an
   initial state through `~P` states (Tarjan; a lone state counts by
@@ -931,10 +1073,15 @@ action's definition.
 - **Caps** (`Limits`, each `tla.too_large` unless said): a module's size
   (16 MiB), tokens (4M), a string (64 KiB), nesting (256), modules (64),
   definitions (65536); a `.cfg`'s size (1 MiB); distinct states (50M),
-  the states' memory as counted (8 GiB), one set's or function's size
+  the states' memory as counted (8 GiB: the arena, the table, the per-state
+  arrays, liveness's edges and the round's candidates), one set's or function's size
   (10M elements, computed before it is built), nested operator calls
   (5000), nested evaluation of any kind (100,000: the stack's bound, calls
-  times nesting), and the run's time (`tla.timeout`; `-timeout`). Other codes:
+  times nesting), and the run's time (`tla.timeout`; `-timeout`). A run
+  stops on its `Options.Context` (`tla.canceled`), and `Options.Yield`, when
+  set, is called about every 50 ms of a run (the playground's sleeps a
+  millisecond, so the worker's event loop runs: a cancel, a lock callback
+  or a broadcast is handled during a long check). Other codes:
   `tla.parse`, `tla.config`, `tla.module_not_found`, `tla.assume_false`,
   `tla.eval` (an error TLC would stop on), `tla.deadlock`,
   `tla.no_initial_state` (a check would hold vacuously).

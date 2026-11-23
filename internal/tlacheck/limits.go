@@ -61,6 +61,8 @@ func (l Limits) withDefaults() Limits {
 	if l.MaxStates <= 0 {
 		l.MaxStates = d.MaxStates
 	}
+	// State ids are int32: no cap beyond them.
+	l.MaxStates = min(l.MaxStates, 1<<31-1)
 	if l.MaxMemory <= 0 {
 		l.MaxMemory = d.MaxMemory
 	}

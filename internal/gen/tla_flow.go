@@ -151,7 +151,7 @@ func (g *generator) tlaFlow(b tlaBounds, c *model.Context, f *model.Flow, name s
 	if why := fg.m.rangeProblem(g.src.flow(c, f)); why != "" {
 		return tlaMod{skip: why, skipCode: CodeTLAOutOfRange}
 	}
-	return tlaMod{mod: mod, checks: cw[0], wit: cw[1], notes: fg.m.notes(), effects: fg.m.hasEffects}
+	return tlaMod{mod: mod, checks: cw[0], wit: cw[1], notes: fg.m.notes(), effects: fg.m.hasEffects, trust: fg.m.trust()}
 }
 
 // ends are the flow's end labels: done, failed and stuck, and

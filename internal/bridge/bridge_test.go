@@ -497,3 +497,104 @@ func snapshotMem(t *testing.T, mem *store.MemBackend, dir string) map[string]str
 	}))
 	return out
 }
+
+// gen check in a tab runs under the browser's caps (BrowserCheckCaps):
+// options over them are clamped, with an info, and a check over its state
+// cap stops with tla.too_large (a reply, never a dead worker). A read: a
+// read-only tab checks too.
+func TestRun_GenCheckUnderBrowserCaps(t *testing.T) {
+	b, _ := project(t)
+	at := Request{Project: "/projects/x", Writable: true}
+	doc := `contexts:
+  - name: Shop
+    objects:
+      - name: Cart
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string, enum: [open, paid]}
+        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Open, initial: true}
+              - {name: Paid, terminal: true}
+            transitions:
+              - {from: Open, to: Paid, event: CartPaid}
+      - {name: CartPaid, kind: event}
+`
+	r := with(at, "apply", "-f", "-")
+	r.Stdin = doc
+	require.Equal(t, 0, b.Run(r)["exit"], "apply")
+	require.Equal(t, 0, b.Run(with(at, "gen", "enable", "tla"))["exit"])
+
+	res := b.Run(with(Request{Project: "/projects/x"}, "gen", "check", "--report", "--workers", "8", "--max-memory-mb", "4096", "--json"))
+	require.Equal(t, 0, res["exit"], res["stdout"])
+	env := envelope(t, res)
+	var out core.GenCheckOut
+	require.NotNil(t, env.Data)
+	require.NoError(t, json.Unmarshal(*env.Data, &out))
+	assert.Equal(t, core.GenCheckLimits{MaxStates: 1_000_000, MaxMemoryMB: 128, Timeout: 60, Workers: 1}, out.Limits)
+	assert.True(t, out.Passed, string(*env.Data))
+	assert.NotEmpty(t, out.Modules)
+	clamped := 0
+	for _, p := range env.Problems {
+		if p.Code == core.CodeTLAClamped {
+			clamped++
+		}
+	}
+	assert.Equal(t, 2, clamped)
+
+	res = b.Run(with(at, "gen", "check", "--report", "--max-states", "1", "--json"))
+	require.Equal(t, 0, res["exit"], res["stdout"])
+	require.NoError(t, json.Unmarshal(*envelope(t, res).Data, &out))
+	assert.False(t, out.Passed)
+	assert.Equal(t, "tla.too_large", out.Modules[0].Checks[0].Problem)
+
+	res = b.Run(with(at, "gen", "check", "--max-states", "1", "--json"))
+	assert.Equal(t, contract.ExitInvalid, res["exit"], "the gate fails")
+}
+
+// The browser's set-size cap: a machine module whose record domain has
+// 6^8 elements (eight enum fields of six values) stops with tla.too_large
+// in a tab, before building a million value trees the store would not
+// count.
+func TestRun_GenCheckSetSizeCapInTheBrowser(t *testing.T) {
+	b, _ := project(t)
+	at := Request{Project: "/projects/x", Writable: true}
+	var fields strings.Builder
+	for _, f := range []string{"a", "b", "c", "d", "e", "f", "g", "h"} {
+		fields.WriteString("          - {name: " + f + ", type: string, required: true, enum: [v1, v2, v3, v4, v5, v6]}\n")
+	}
+	doc := `contexts:
+  - name: Shop
+    objects:
+      - name: Cart
+        kind: aggregate
+        fields:
+          - {name: id, type: uuid, identity: true}
+          - {name: status, type: string, enum: [open, paid]}
+` + fields.String() + `        machines:
+          - name: lifecycle
+            field: status
+            states:
+              - {name: Open, initial: true}
+              - {name: Paid, terminal: true}
+            transitions:
+              - {from: Open, to: Paid, event: CartPaid, guard: "a == 'v1' && b == 'v1' && c == 'v1' && d == 'v1' && e == 'v1' && f == 'v1' && g == 'v1' && h == 'v1'"}
+      - {name: CartPaid, kind: event}
+`
+	r := with(at, "apply", "-f", "-")
+	r.Stdin = doc
+	require.Equal(t, 0, b.Run(r)["exit"], "apply")
+	require.Equal(t, 0, b.Run(with(at, "gen", "enable", "tla"))["exit"])
+	res := b.Run(with(at, "gen", "check", "--report", "--json"))
+	require.Equal(t, 0, res["exit"], res["stdout"])
+	var out core.GenCheckOut
+	require.NoError(t, json.Unmarshal(*envelope(t, res).Data, &out))
+	require.NotEmpty(t, out.Modules)
+	c := out.Modules[0].Checks[0]
+	assert.Equal(t, "error", c.Verdict)
+	assert.Equal(t, "tla.too_large", c.Problem)
+	assert.Contains(t, c.Message, "1000000")
+}

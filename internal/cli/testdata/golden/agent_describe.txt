@@ -106,6 +106,7 @@ gen disable              -                 Make gen all skip a target (gen.<targ
 gen set                  -                 Set a target's output or setting (gen.<target>.output or .settings.<key> in domainforge.yaml)
 gen unset                -                 Return a target's output or setting to its default (remove it from domainforge.yaml)
 gen locate               -                 List the generated lines an element is the source of (gen trace the other way round)
+gen check                -                 Model-check the tla target's modules with the built-in checker: each check's verdict, states and trace; a gate unless --report
 rename                   model_rename      Rename a context, object, field, term, machine, state, rule, flow or step (or move an object to another context), keeping its identity and rewriting references
 rm                       model_rm          Remove a context, object, field, term, requirement, relation, machine, state, transition, rule, flow or step by reference; needs yes
 agent describe           -                 Describe every command for agents: usage, flags, schemas, exit codes

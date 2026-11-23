@@ -6357,6 +6357,92 @@
       "output_type": "GenLocateOut"
     },
     {
+      "name": "gen.check",
+      "command": "gen check",
+      "usage": "domainforge gen check [flags]",
+      "tool": null,
+      "summary": "Model-check the tla target's modules with the built-in checker: each check's verdict, states and trace; a gate unless --report",
+      "read_only": true,
+      "destructive": false,
+      "args": [],
+      "flags": [
+        {
+          "name": "module",
+          "property": "modules",
+          "type": "strings",
+          "usage": "only these modules, by name as gen/tla names them (default every one)",
+          "comma_separated": true
+        },
+        {
+          "name": "report",
+          "property": "report",
+          "type": "bool",
+          "usage": "report every result as data at exit 0 (passed says the verdict) instead of a gate that fails on a violation"
+        },
+        {
+          "name": "max-states",
+          "property": "max_states",
+          "type": "int",
+          "usage": "the cap on one check's distinct states (default 5000000)"
+        },
+        {
+          "name": "max-memory-mb",
+          "property": "max_memory_mb",
+          "type": "int",
+          "usage": "the cap on one check's stored states, in MiB as counted (default 2048)"
+        },
+        {
+          "name": "timeout",
+          "property": "timeout",
+          "type": "int",
+          "usage": "the cap on the whole run's time, in seconds (default 300)"
+        },
+        {
+          "name": "workers",
+          "property": "workers",
+          "type": "int",
+          "usage": "the goroutines each check's search uses (default every CPU); results do not depend on it"
+        }
+      ],
+      "input_schema": {
+        "type": "object",
+        "properties": {
+          "modules": {
+            "type": [
+              "null",
+              "array"
+            ],
+            "items": {
+              "type": "string"
+            },
+            "description": "only these modules, by name as gen/tla names them (default every one)"
+          },
+          "report": {
+            "type": "boolean",
+            "description": "report every result as data at exit 0 (passed says the verdict) instead of a gate that fails on a violation"
+          },
+          "max_states": {
+            "type": "integer",
+            "description": "the cap on one check's distinct states (default 5000000)"
+          },
+          "max_memory_mb": {
+            "type": "integer",
+            "description": "the cap on one check's stored states, in MiB as counted (default 2048)"
+          },
+          "timeout": {
+            "type": "integer",
+            "description": "the cap on the whole run's time, in seconds (default 300)"
+          },
+          "workers": {
+            "type": "integer",
+            "description": "the goroutines each check's search uses (default every CPU); results do not depend on it"
+          }
+        },
+        "additionalProperties": false
+      },
+      "output_type": "GenCheckOut"
+    },
+    {
       "name": "rename",
       "command": "rename",
       "usage": "domainforge rename <ref> <new-name> [flags]",
@@ -8935,6 +9021,305 @@
         "dry_run",
         "renamed",
         "files"
+      ],
+      "additionalProperties": false
+    },
+    "GenCheckOut": {
+      "type": "object",
+      "properties": {
+        "passed": {
+          "type": "boolean",
+          "description": "no check that should hold is violated, every check ran to its end, and nothing was left unchecked"
+        },
+        "stale": {
+          "type": "boolean",
+          "description": "gen/tla on disk is not what the model generates now; what it generates was checked"
+        },
+        "modules": {
+          "type": [
+            "null",
+            "array"
+          ],
+          "items": {
+            "type": "object",
+            "properties": {
+              "module": {
+                "type": "string",
+                "description": "the module's name"
+              },
+              "file": {
+                "type": "string",
+                "description": "its path under gen/tla"
+              },
+              "source": {
+                "type": "string",
+                "description": "the element it models, as the edit commands name it"
+              },
+              "uri": {
+                "type": "string",
+                "description": "that element's meta URI"
+              },
+              "trust": {
+                "type": "string",
+                "description": "trustworthy, or optimistic: the module has unknowns or inexact effects, or its effects leave the bounds (InBounds violated or not checked)"
+              },
+              "unknowns": {
+                "type": "integer",
+                "description": "unknown booleans standing for what is not translated"
+              },
+              "inexact": {
+                "type": "integer",
+                "description": "effects not exactly TLA+, taking any value of their field's domain"
+              },
+              "bounded": {
+                "type": "boolean",
+                "description": "effects may leave the bounds: checks are trustworthy only if InBounds holds"
+              },
+              "notes": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "string"
+                },
+                "description": "what the module's header says of its results"
+              },
+              "checks": {
+                "type": [
+                  "null",
+                  "array"
+                ],
+                "items": {
+                  "type": "object",
+                  "properties": {
+                    "name": {
+                      "type": "string"
+                    },
+                    "kind": {
+                      "type": "string",
+                      "description": "invariant or property"
+                    },
+                    "config": {
+                      "type": "string",
+                      "description": "the .cfg that names it"
+                    },
+                    "expect": {
+                      "type": "string",
+                      "description": "holds, or violated for a witness (its violation is the trace reaching the state)"
+                    },
+                    "verdict": {
+                      "type": "string",
+                      "description": "holds, violated, error (the checker could not finish) or unchecked (the time budget ran out first)"
+                    },
+                    "passed": {
+                      "type": "boolean",
+                      "description": "the verdict is not a failure: a should-hold check holds, a witness either way"
+                    },
+                    "trust": {
+                      "type": "string",
+                      "description": "trustworthy or optimistic (the module's trust, for this check)"
+                    },
+                    "source": {
+                      "type": "string",
+                      "description": "the element it checks"
+                    },
+                    "uri": {
+                      "type": "string"
+                    },
+                    "states": {
+                      "type": "integer",
+                      "description": "distinct states found: the whole state space when it holds"
+                    },
+                    "depth": {
+                      "type": "integer",
+                      "description": "a violated invariant's trace's length in states (the shortest); 0 otherwise"
+                    },
+                    "generated": {
+                      "type": "integer",
+                      "description": "successor states computed"
+                    },
+                    "problem": {
+                      "type": "string",
+                      "description": "the checker's problem code when the verdict is error"
+                    },
+                    "message": {
+                      "type": "string"
+                    },
+                    "trace": {
+                      "type": [
+                        "null",
+                        "array"
+                      ],
+                      "items": {
+                        "type": "object",
+                        "properties": {
+                          "index": {
+                            "type": "integer",
+                            "description": "the state's number in the whole trace, from 1"
+                          },
+                          "action": {
+                            "type": "string"
+                          },
+                          "line": {
+                            "type": "integer",
+                            "description": "the action's line in the module; 0 for the initial state"
+                          },
+                          "changed": {
+                            "type": [
+                              "null",
+                              "array"
+                            ],
+                            "items": {
+                              "type": "object",
+                              "properties": {
+                                "name": {
+                                  "type": "string"
+                                },
+                                "value": {
+                                  "type": "string"
+                                }
+                              },
+                              "required": [
+                                "name",
+                                "value"
+                              ],
+                              "additionalProperties": false
+                            }
+                          }
+                        },
+                        "required": [
+                          "index",
+                          "action",
+                          "line",
+                          "changed"
+                        ],
+                        "additionalProperties": false
+                      },
+                      "description": "a violation's behaviour, step by step: empty when it holds"
+                    },
+                    "loop": {
+                      "type": "integer",
+                      "description": "for a violated property, the step its cycle goes back to (-1 for none)"
+                    },
+                    "stutter": {
+                      "type": "boolean",
+                      "description": "for a violated property, the last state stutters forever"
+                    },
+                    "truncated": {
+                      "type": "boolean",
+                      "description": "the trace is cut: past MaxTraceSteps states only the first and last are kept (index says which), and a value past MaxTraceValue bytes ends in ..."
+                    }
+                  },
+                  "required": [
+                    "name",
+                    "kind",
+                    "config",
+                    "expect",
+                    "verdict",
+                    "passed",
+                    "trust",
+                    "source",
+                    "uri",
+                    "states",
+                    "depth",
+                    "generated",
+                    "trace",
+                    "loop",
+                    "stutter",
+                    "truncated"
+                  ],
+                  "additionalProperties": false
+                }
+              }
+            },
+            "required": [
+              "module",
+              "file",
+              "source",
+              "uri",
+              "trust",
+              "unknowns",
+              "inexact",
+              "bounded",
+              "notes",
+              "checks"
+            ],
+            "additionalProperties": false
+          },
+          "description": "each module checked, in generation order"
+        },
+        "totals": {
+          "type": "object",
+          "properties": {
+            "checks": {
+              "type": "integer",
+              "description": "checks run or left unchecked"
+            },
+            "holds": {
+              "type": "integer",
+              "description": "checks that should hold and hold"
+            },
+            "violated": {
+              "type": "integer",
+              "description": "checks that should hold and are violated: the gate's failures"
+            },
+            "reached": {
+              "type": "integer",
+              "description": "witnesses violated, as they should be: the state is reachable"
+            },
+            "unreached": {
+              "type": "integer",
+              "description": "witnesses that hold: the state is never reached within the bounds"
+            },
+            "errors": {
+              "type": "integer",
+              "description": "checks the checker could not finish (a cap, an evaluation error) or that were not run"
+            }
+          },
+          "required": [
+            "checks",
+            "holds",
+            "violated",
+            "reached",
+            "unreached",
+            "errors"
+          ],
+          "additionalProperties": false
+        },
+        "limits": {
+          "type": "object",
+          "properties": {
+            "max_states": {
+              "type": "integer"
+            },
+            "max_memory_mb": {
+              "type": "integer"
+            },
+            "timeout": {
+              "type": "integer",
+              "description": "the whole run's, in seconds"
+            },
+            "workers": {
+              "type": "integer"
+            }
+          },
+          "description": "the caps each check ran under",
+          "required": [
+            "max_states",
+            "max_memory_mb",
+            "timeout",
+            "workers"
+          ],
+          "additionalProperties": false
+        }
+      },
+      "required": [
+        "passed",
+        "stale",
+        "modules",
+        "totals",
+        "limits"
       ],
       "additionalProperties": false
     },

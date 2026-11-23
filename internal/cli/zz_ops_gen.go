@@ -2023,6 +2023,25 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 		}
 		group(root, "gen").AddCommand(cmd)
 	}
+	{ // gen.check
+		var in core.GenCheckIn
+		cmd := &cobra.Command{
+			Use:         "check",
+			Short:       "Model-check the tla target's modules with the built-in checker: each check's verdict, states and trace; a gate unless --report",
+			Args:        usageArgs(cobra.ExactArgs(0)),
+			Annotations: map[string]string{"operation": "gen.check", "read_only": "true"},
+			RunE: func(cmd *cobra.Command, args []string) error {
+				return runOp(cmd, a, core.GenCheck(), in)
+			},
+		}
+		cmd.Flags().StringSliceVar(&in.Modules, "module", nil, "only these modules, by name as gen/tla names them (default every one)")
+		cmd.Flags().BoolVar(&in.Report, "report", false, "report every result as data at exit 0 (passed says the verdict) instead of a gate that fails on a violation")
+		cmd.Flags().IntVar(&in.MaxStates, "max-states", 0, "the cap on one check's distinct states (default 5000000)")
+		cmd.Flags().IntVar(&in.MaxMemoryMB, "max-memory-mb", 0, "the cap on one check's stored states, in MiB as counted (default 2048)")
+		cmd.Flags().IntVar(&in.Timeout, "timeout", 0, "the cap on the whole run's time, in seconds (default 300)")
+		cmd.Flags().IntVar(&in.Workers, "workers", 0, "the goroutines each check's search uses (default every CPU); results do not depend on it")
+		group(root, "gen").AddCommand(cmd)
+	}
 	{ // rename
 		var in core.RenameIn
 		cmd := &cobra.Command{

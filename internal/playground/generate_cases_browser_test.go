@@ -8,6 +8,7 @@ package playground
 // phone, accessibility basics.
 
 import (
+	"encoding/json"
 	"fmt"
 	"strings"
 	"testing"
@@ -520,4 +521,155 @@ func TestBrowser_Guards(t *testing.T) {
 	require.Len(t, stamp, 64)
 	assert.Equal(t, 0, eval[int](one, `dfPage.send("run", {argv: ["--json", "gen", "openapi"], guard: `+fmt.Sprintf("%q", stamp)+`}).then(r => r.exit)`))
 	assert.Contains(t, one.files(), "gen/openapi.yaml")
+}
+
+// C is gen check --report through the worker: without the tla target it
+// says how to turn it on; with it, every check and the trace of the one
+// under the cursor. A read like the dry run: the latest wins (a second C
+// cancels the first, and only its reply installs), a write cancels it and
+// says so, a model change marks the result stale; a read-only tab checks
+// too.
+func TestBrowser_GenerateCheck(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.generated("check")
+	one.gkeys("C")
+	st := one.gen()
+	assert.Equal(t, "Check", st.Tab)
+	assert.Contains(t, st.Check.Error, "gen enable tla")
+
+	// Enable tla in [1]: the last target, space.
+	one.gkeys("1", ">", " ")
+	require.True(t, one.gen().Targets[2].Enabled)
+	writes := one.actions()
+	started := one.gen().Check.Checks
+
+	// Latest wins: two Cs while the first is held; only the second's
+	// reply installs.
+	one.hold()
+	one.press("C")
+	poll[bool](one, `dfPage.generate.state.check.running`, wait)
+	one.press("C")
+	st = one.gen()
+	assert.Equal(t, started+2, st.Check.Checks)
+	assert.Contains(t, st.Check.Error, "gen enable tla", "the old result stays until the reply")
+	one.release()
+	one.genSettled()
+	st = one.gen()
+	require.Empty(t, st.Check.Error)
+	assert.True(t, st.Check.Passed)
+	assert.Equal(t, 29, st.Check.Totals["checks"])
+	assert.Len(t, st.Check.Rows, 29)
+	assert.Equal(t, "main", st.Focus)
+	assert.Equal(t, 0, st.Check.Row)
+	assert.Equal(t, writes, one.actions(), "a check writes nothing")
+
+	// The cursor walks the checks; the trace follows: Reachable_Paid is
+	// reached in three steps.
+	paid := -1
+	for i, r := range st.Check.Rows {
+		if r.Name == "Reachable_Paid" {
+			paid = i
+		}
+	}
+	require.Positive(t, paid)
+	for range paid {
+		one.gkeys("j")
+	}
+	st = one.gen()
+	require.Equal(t, paid, st.Check.Row)
+	assert.Equal(t, "violated", st.Check.Rows[paid].Verdict)
+	assert.Equal(t, "violated", st.Check.Rows[paid].Expect)
+	assert.Equal(t, []string{"", "Draft_OrderPlaced_Placed", "Placed_PaymentReceived_Paid"}, st.Check.Trace)
+	assert.Contains(t, eval[string](one, `document.getElementById("g-check-trace").textContent`), "Placed_PaymentReceived_Paid")
+
+	// A write while a check runs cancels it (held, so it is in flight when
+	// the write queues), and says so; the result shown stays, now stale.
+	one.hold()
+	one.press("C")
+	poll[bool](one, `dfPage.generate.state.check.running`, wait)
+	one.press("1", "<", " ") // disable openapi: a write
+	poll[bool](one, `dfPage.generate.state.writing || !dfPage.generate.state.check.running`, wait)
+	assert.False(t, one.gen().Check.Running, "the write cancelled the check")
+	assert.Contains(t, one.gen().Toast, "cancelled by a write")
+	one.release()
+	one.genSettled()
+	st = one.gen()
+	assert.True(t, st.Check.Passed, "the last result stays")
+	assert.NotEqual(t, st.Gen, st.Check.Gen, "and is the old snapshot's")
+	one.gkeys(" ") // openapi back on
+	one.gkeys("]")
+	for one.gen().Tab != "Check" {
+		one.gkeys("]")
+	}
+	assert.Contains(t, eval[string](one, `document.getElementById("g-body").textContent`), "The model changed since this check")
+
+	// Any later read stops a check in flight (a read: the latest wins),
+	// and the tab says by what: here a dry run (X).
+	one.hold()
+	one.press("C")
+	poll[bool](one, `dfPage.generate.state.check.running`, wait)
+	one.press("X")
+	poll[bool](one, `!dfPage.generate.state.check.running`, wait)
+	assert.Contains(t, one.gen().Check.Stopped, "stopped by gen all --dry-run")
+	one.release()
+	one.genSettled()
+	assert.Contains(t, one.gen().Check.Stopped, "gen all --dry-run", "the stopped check's reply installs nothing")
+	assert.Contains(t, eval[string](one, `document.getElementById("g-check-stopped").textContent`), "C checks again")
+
+	// A read-only tab checks too.
+	two := s.tab(t, one.ctx)
+	poll[bool](two, `dfPage.project === "check" && !dfPage.writable && dfPage.busy === 0`, wait)
+	two.generateWS()
+	two.gkeys("C")
+	st = two.gen()
+	assert.True(t, st.Check.Passed, st.Check.Error)
+	assert.Len(t, st.Check.Rows, 29)
+}
+
+// A cancel reaches a long check in the worker: the bridge's Yield lets
+// the worker's event loop run during it (about every 50 ms), so a cancel
+// sent once the run is known in flight (the worker's testRunning) stops it
+// at once, with the contract's run.cancelled (exit 4), as a cancel of a
+// queued run is (docs/contract.md, the worker protocol). A short check
+// passes alongside; checkout's flow at decimal_scale 2 takes seconds, so
+// its cancel lands mid-run.
+func TestBrowser_GenerateCheckCancelLands(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.testTab(t, nil)
+	one.example("commerce", "long")
+	one.behind("gen", "enable", "tla")
+	one.behind("gen", "set", "tla", "decimal_scale", "2")
+	got := eval[string](one, `(async () => {
+		const b = dfPage.bridge;
+		const short = await b.start("run", {argv: ["--json", "gen", "check", "--report", "--module", "Payments_Payment_lifecycle"], files: {}}).done;
+		const r = b.start("run", {argv: ["--json", "gen", "check", "--report", "--module", "Ordering_PlaceOrder"], files: {}});
+		for (let i = 0; i < 400; i++) {
+			const st = await b.send("testRunning", {});
+			if (st.running === r.id) break;
+			await new Promise((ok) => setTimeout(ok, 5));
+		}
+		const t0 = performance.now();
+		const c = await b.send("cancel", {target: r.id});
+		const res = await r.done;
+		const env = JSON.parse(res.stdout);
+		return JSON.stringify({shortPassed: JSON.parse(short.stdout).data.passed, inFlight: c.cancelled, ms: performance.now() - t0,
+			exit: res.exit, codes: env.problems.map((p) => p.code)});
+	})()`)
+	var r struct {
+		ShortPassed bool     `json:"shortPassed"`
+		InFlight    bool     `json:"inFlight"`
+		Ms          float64  `json:"ms"`
+		Exit        int      `json:"exit"`
+		Codes       []string `json:"codes"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(got), &r))
+	t.Logf("the cancel's reply came %.0f ms after it was sent", r.Ms)
+	assert.True(t, r.ShortPassed)
+	assert.True(t, r.InFlight)
+	assert.Equal(t, 4, r.Exit)
+	assert.Equal(t, []string{"run.cancelled"}, r.Codes)
+	assert.Less(t, r.Ms, 2000.0, "the cancel landed mid-run (the whole check takes about 21 s)")
 }

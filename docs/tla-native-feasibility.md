@@ -2,7 +2,8 @@
 
 Status: study, 2026-11-22; phase 0 (the oracle's counts, the checker seam and the third-party measurements) done the
 same day: see *Phase 0: third-party checkers*. Phase 1, `internal/tlacheck` for the generated modules (G), done: see
-*Phase 1: internal/tlacheck for G*.
+*Phase 1: internal/tlacheck for G*. Phase 2, H at TLC's speed and the product (`gen check`, the playground's
+check), done: see *Phase 2*.
 
 **Question.** `task tla:check` and the CI `tla` job run TLC from `tla2tools.jar` (v1.8.0) on Java 11 or later. Users
 who enable the `tla` target are told to run the same jar (generation.md, *Running TLC*). Can DomainForge check its
@@ -351,6 +352,69 @@ only for a trace) so memory is bytes per state, not a value tree; (2) parallel B
 trace (level-synchronous, merging each level's successors in a fixed order); (3) the rest of TLC's speed:
 interned strings, cached record shapes, fewer allocations per successor. The constructs H uses are all in the
 subset already (`EXCEPT`, `CASE`, model values, `Seq(S)` membership).
+
+## Phase 2: H, and the product
+
+Done 2026-11-23, on the 32-core machine of phases 0 and 1.
+
+**Design** (generation.md, *The Go checker*: *The search*, *Storage*, *Fingerprints*).
+
+- **Storage.** A state is one canonical byte encoding (strings by their index in the run's table) in a chunked
+  arena. It is found by an open-addressing table from a 64-bit hash to its id, and every match is confirmed by
+  comparing bytes, so no collision can merge two states (`collision_probability: 0`; TLC reports 1.1E-6 calculated
+  and 2.8E-6 observed on `SessionSwitch.cfg TypeOK`). Values are decoded only to expand a state, for liveness or
+  for a trace.
+- **Search.** Level synchronous. Each worker has its own machine and constants, takes chunks of 16 states, and
+  filters successors against the read-only store. The chunks are merged in order, so the ids are a one-worker
+  FIFO search's. Every count, a violated invariant's partial count included, and every trace is the same at any
+  number of workers, and identical to phase 1's on G. Each chunk has a share of the memory cap, so a fan-out bomb
+  stops at the cap.
+- **Fewer allocations.** A successor reuses the bytes of unchanged variables. String ids are memoised by address.
+  Record literals share a sorted shape. String literals and one-value frames are boxed once. Single-threaded:
+  13.8 allocations per state on the regression test; `OneCompletePerIdentity` takes 6.8 s against TLC's 6.0 s.
+
+**Agreement on H** (`TLA_CHECKER=both TLA_SCOPE=H`, and the per-run harness below): 64 of 64 runs agree on the
+verdict, all 40 whole-space counts and all 24 violated invariants' depths. No run hits a cap. 21 of the 24 partial
+counts differ from TLC's (not compared, as on G).
+
+**Wall clock on docs/specs**, measured back to back on the same quiet machine and the same 64 one-check runs. TLC
+used the script's workers: `auto` for runs that hold, 1 for violated runs, whose counts need it. Times in seconds:
+
+| `.cfg` | runs | TLC | Go, every core | Go, the script's workers | Go peak RSS |
+|---|---|---|---|---|---|
+| OpfsProjects.cfg | 14 | 154.4 | 86.9 | 163.8 | 2.6 GB |
+| OpfsProjects.three.cfg | 9 | 42.1 | 32.4 | 34.6 | 1.7 GB |
+| SessionSwitch.cfg | 10 | 61.2 | 24.9 | 25.2 | 1.4 GB |
+| OpfsProjects.noticeid.cfg | 1 | 24.8 | 2.9 | 30.2 | 1.0 GB |
+| OpfsProjects.read.cfg | 6 | 20.2 | 10.4 | 10.4 | 0.8 GB |
+| the other 9 | 24 | 35.6 | 7.3 | 18.1 | ≤ 1.1 GB |
+| **all** | **64** | **338** (5:39 wall) | **165** (2:45) | **282** (4:43) | |
+
+Criterion 5 holds either way. With the script's worker counts, the same as TLC's, the Go checker takes 4:43
+against TLC's 5:39. The Go checker's results do not depend on its workers, so the script runs it on every core for
+every run (`TLA_GO_WORKERS`, default `auto`), which takes 2:45. TLC cannot do that for its violated runs without
+changing its counts.
+
+Memory: the most counted was 1.37 GB, on `OpfsProjects.cfg` (2.77M states, about 490 bytes a state). Resident
+memory was 2.0 times the count there on 32 workers. On a 33 MB run (checkout's flow at `decimal_scale 2`) it was
+2.1 times the count on one worker and 2.9 times on 32 (Go's heap target, and each worker's buffers). The caps are 8 GiB.
+
+**The product.**
+
+- `domainforge gen check` is CLI only. It is a gate; `--report` returns the data.
+- It runs every check of the model's tla output, as it is generated now. A `.cfg`'s invariants run together and are
+  re-run on a violation, which gives the same results as each alone.
+- Each result carries its module's trust.
+- Its caps come from `Deps.CheckCaps`.
+- The playground's Generate workspace runs it in the worker (the `C` key, the Check tab). The browser's caps are one
+  worker, 128 MiB, a million states and a minute, and the check yields to the event loop so a cancel lands.
+
+**What remains of the exit criteria:**
+
+- Criterion 2: the agreed CI period with both checkers. CI's tla job now runs both on G and H.
+- Criterion 3: tlaplus/Examples models as extra differential cases.
+
+Criteria 1, 4 and 5 hold.
 
 ## Baseline
 

@@ -60,6 +60,17 @@ func withFile(setup func(*testing.T) *project, name, content string) func(*testi
 	}
 }
 
+// tlaOn is the example with the tla target on, written (gen tla), as
+// tla-check.sh sets it up; deadEnd adds a state Payment cannot leave.
+var (
+	tlaOn   = with([]string{"gen", "enable", "tla"}, []string{"gen", "set", "tla", "decimal_scale", "2"}, []string{"gen", "tla"})
+	deadEnd = with([]string{"gen", "enable", "tla"}, []string{"gen", "set", "tla", "decimal_scale", "2"},
+		[]string{"machine", "state", "add", "Payments.Payment#lifecycle", "Stuck"},
+		[]string{"object", "field", "edit", "Payments.Payment.status", "--enum", "pending,captured,declined,stuck"},
+		[]string{"machine", "transition", "add", "Payments.Payment#lifecycle", "Pending", "Stuck", "--event", "PaymentStuck"},
+		[]string{"machine", "transition", "add", "Payments.Payment#lifecycle", "Stuck", "Captured", "--event", "PaymentUnstuck", "--guard", "false"})
+)
+
 func TestCheck_Golden(t *testing.T) {
 	cases := []struct {
 		name     string
@@ -81,6 +92,11 @@ func TestCheck_Golden(t *testing.T) {
 		{"rule_test_failing.json", failingRule, []string{"rule", "test", "--json"}, contract.ExitInvalid},
 		{"rule_test_failing.txt", failingRule, []string{"rule", "test"}, contract.ExitInvalid},
 		{"rule_test_payload.json", example, []string{"rule", "test", "--payload", "{}", "--json"}, contract.ExitUsage},
+		{"gen_check.txt", tlaOn, []string{"gen", "check", "--workers", "1"}, contract.ExitOK},
+		{"gen_check_disabled.json", example, []string{"gen", "check", "--json"}, contract.ExitUsage},
+		{"gen_check_violated.json", deadEnd, []string{"gen", "check", "--module", "Payments_Payment_lifecycle", "--json"}, contract.ExitInvalid},
+		{"gen_check_violated.txt", deadEnd, []string{"gen", "check", "--module", "Payments_Payment_lifecycle"}, contract.ExitInvalid},
+		{"gen_check_unknown_module.json", tlaOn, []string{"gen", "check", "--module", "Nope", "--json"}, contract.ExitNotFound},
 	}
 	for _, tc := range cases {
 		t.Run(tc.name, func(t *testing.T) {

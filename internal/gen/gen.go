@@ -23,7 +23,36 @@ type File struct {
 	Path   string
 	Target string
 	Data   []byte
-	r      rendered
+	// TLA is set on the tla target's modules and .cfgs: the model element
+	// the module comes from and what its results can be trusted for.
+	TLA *TLAModule
+	r   rendered
+}
+
+// TLAModule is what a tla module's header says of its results, as data
+// (docs/generation.md, TLA+): a check that holds is trustworthy only in a
+// module with no unknowns and no inexact effects, and, when Bounded, only
+// if its INVARIANT InBounds holds; witnesses and liveness there are
+// optimistic.
+type TLAModule struct {
+	Module   string  // the module's name (the file's base name)
+	Source   *Source // the machine, flow or object it models
+	Unknowns int     // unknown booleans standing for what is not translated
+	Inexact  int     // effects not exactly TLA+, taking any value of their field's domain
+	Bounded  bool    // effects may leave the bounds: CONSTRAINT InBounds
+	Notes    []string
+	// Checks are the INVARIANTs and PROPERTYs its .cfg and .witness.cfg
+	// name, in their order.
+	Checks []TLACheck
+}
+
+// TLACheck is one check a tla module's .cfg names.
+type TLACheck struct {
+	Name    string  // TypeOK, Reachable_Paid
+	Kind    string  // invariant or property
+	Witness bool    // in the .witness.cfg: a check that should be violated, showing a state reachable
+	Config  string  // the .cfg's path
+	Source  *Source // the element it checks
 }
 
 // Lines is how many lines the file has.
@@ -58,6 +87,9 @@ type Output struct {
 	// Configs are the targets as they ran: PlanRun removes a stale file
 	// only where its target writes now.
 	Configs []*Config
+	// TLARefused are the tla modules the target does not write (gen check
+	// reports each as not checked).
+	TLARefused []TLARefusal
 }
 
 // Generate runs each configured target on p (all of them, enabled or not:
@@ -91,6 +123,7 @@ func Generate(p *model.Project, cfgs []*Config) (out *Output, err error) {
 		}
 	}
 	out.Findings = g.findings
+	out.TLARefused = g.tlaRefused
 	return out, nil
 }
 
@@ -108,6 +141,17 @@ type generator struct {
 	tlaInfo   *tlaInfo
 	recursive map[*model.Object]bool
 	tlaCap    int // a module's byte cap (tests); 0 is tlaMaxModule
+	// tlaRefused are the tla modules not written, by name.
+	tlaRefused []TLARefusal
+}
+
+// TLARefusal is a tla module the target does not write: its name, the
+// element, and the finding that says why.
+type TLARefusal struct {
+	Module  string
+	Source  *Source
+	Code    string
+	Message string
 }
 
 type objRef struct {

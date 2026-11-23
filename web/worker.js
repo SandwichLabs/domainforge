@@ -856,6 +856,12 @@ self.onmessage = (e) => {
     postMessage({ id: msg.id, ok: true, cancelled });
     return;
   }
+  // testRunning is the id of the run in flight (0 for none): not queued,
+  // and only with ?dftest (a test cancels a run it knows has started).
+  if (msg.type === "testRunning") {
+    postMessage(TESTING ? { id: msg.id, ok: true, running: state.running } : { id: msg.id, ok: false, error: "test pauses are off (no ?dftest)" });
+    return;
+  }
   // The test pauses (above): not queued, and only with ?dftest.
   if (msg.type === "testArm" || msg.type === "testWait" || msg.type === "testResume") {
     const point = String(msg.point ?? "");

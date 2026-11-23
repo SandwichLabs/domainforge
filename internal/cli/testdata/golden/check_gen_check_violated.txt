@@ -1,0 +1,46 @@
+Failed: 8 checks in 1 module: 1 holds, 4 witnesses reached, 3 violated, 0 unreached, 0 not finished.
+(gen/tla on disk is not what the model generates now: what it generates was checked.)
+MODULE                      CHECK               EXPECT    VERDICT      STATES  DEPTH  TRUST
+Payments_Payment_lifecycle  TypeOK              holds     holds        144     -      trustworthy
+Payments_Payment_lifecycle  NoDeadEnd           holds     violated  !  39      2      trustworthy
+Payments_Payment_lifecycle  NoTrap              holds     violated  !  39      2      trustworthy
+Payments_Payment_lifecycle  AlwaysTerminates    holds     violated  !  144     -      trustworthy
+Payments_Payment_lifecycle  Reachable_Pending   violated  violated     1       1      trustworthy
+Payments_Payment_lifecycle  Reachable_Captured  violated  violated     37      2      trustworthy
+Payments_Payment_lifecycle  Reachable_Declined  violated  violated     38      2      trustworthy
+Payments_Payment_lifecycle  Reachable_Stuck     violated  violated     39      2      trustworthy
+
+NoDeadEnd of Payments_Payment_lifecycle (machine Payments.Payment#lifecycle) is violated, trustworthy:
+  1. Init
+       status = "pending"
+       self = [amount |-> [amount |-> -2, currency |-> "captured"]]
+  2. Pending_PaymentStuck_Stuck (line 70)
+       status = "stuck"
+
+NoTrap of Payments_Payment_lifecycle (machine Payments.Payment#lifecycle) is violated, trustworthy:
+  1. Init
+       status = "pending"
+       self = [amount |-> [amount |-> -2, currency |-> "captured"]]
+  2. Pending_PaymentStuck_Stuck (line 70)
+       status = "stuck"
+
+AlwaysTerminates of Payments_Payment_lifecycle (machine Payments.Payment#lifecycle) is violated, trustworthy:
+  1. Init
+       status = "pending"
+       self = [amount |-> [amount |-> -2, currency |-> "captured"]]
+  2. Pending_PaymentStuck_Stuck (line 70)
+       status = "stuck"
+  then stutters forever
+--- stderr
+error: NoDeadEnd of Payments_Payment_lifecycle is violated at depth 2: Init -> Pending_PaymentStuck_Stuck
+  at:  gen/tla/Payments_Payment_lifecycle.cfg
+  fix: domainforge gen check --module Payments_Payment_lifecycle --report
+error: NoTrap of Payments_Payment_lifecycle is violated at depth 2: Init -> Pending_PaymentStuck_Stuck
+  at:  gen/tla/Payments_Payment_lifecycle.cfg
+  fix: domainforge gen check --module Payments_Payment_lifecycle --report
+error: AlwaysTerminates of Payments_Payment_lifecycle is violated (the behaviour stutters forever): Init -> Pending_PaymentStuck_Stuck; a cycle may be intended (the lifecycle need not end): then turn the liveness check off
+  at:  gen/tla/Payments_Payment_lifecycle.cfg
+  fix: domainforge gen set tla liveness false
+warning: gen/tla is not what the model generates now: what it generates was checked
+  at:  gen/tla
+  fix: domainforge gen tla

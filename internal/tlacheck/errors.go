@@ -33,6 +33,8 @@ const (
 	CodeTooLarge = "tla.too_large"
 	// CodeTimeout: the run's time cap was reached.
 	CodeTimeout = "tla.timeout"
+	// CodeCanceled: the run's context was canceled (Options.Context).
+	CodeCanceled = "tla.canceled"
 	// CodeDeadlock: a reachable state with no successor while the .cfg
 	// checks deadlock (TLC's default; CHECK_DEADLOCK FALSE turns it off).
 	CodeDeadlock = "tla.deadlock"

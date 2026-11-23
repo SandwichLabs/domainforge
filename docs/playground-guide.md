@@ -192,6 +192,19 @@ again) when the model or the outputs changed since. Domain's Trace tab opens
 a generated line here. There is no git in the browser, so no history or
 commit: export the zip and commit from the CLI.
 
+`C` (or the toolbar's Check TLA+) model-checks the tla target's modules
+with the built-in checker (`gen check --report`), in the tab: the Check tab
+lists every check of every module (what it should be, what it is, its
+states and depth, and whether it is trustworthy or optimistic) and, below,
+the trace of the one under the cursor (`j`/`k`): each step's action and what
+it changed. With the target off it says to enable it (`space` on tla in
+[1]). In the browser a check runs on one worker under 128 MiB, a million
+states and a minute; past them a check says so (`tla.too_large`,
+`tla.timeout`). It works in a read-only tab too. A change of the model
+leaves the result marked stale until the next `C`; anything else the page
+runs while a check runs (a dry run, a read, a write) stops it, and the tab
+says by what. A long trace shows its first and last 100 states.
+
 ## Export and import
 
 Export .zip (header) downloads the open project as a zip that opens

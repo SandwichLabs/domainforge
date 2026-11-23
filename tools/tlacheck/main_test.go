@@ -23,7 +23,7 @@ func TestRun_Contract(t *testing.T) {
 		want map[string]any
 	}{
 		{"holds", []string{"-config", filepath.Join(dir, "Vac.holds.cfg"), "-workers", "auto", tla}, 0,
-			map[string]any{"result": "holds", "check": "Holds", "distinct_states": 1.0, "depth": nil}},
+			map[string]any{"result": "holds", "check": "Holds", "distinct_states": 1.0, "depth": nil, "collision_probability": 0.0}},
 		{"violated by an initial state", []string{"-config", filepath.Join(dir, "Vac.other.cfg"), "-workers", "1", tla}, 1,
 			map[string]any{"result": "violated", "check": "Breaks", "distinct_states": nil, "depth": 1.0}},
 		{"INVARIANTS, read as TLC reads it", []string{"-config", filepath.Join(dir, "Vac.cfg"), tla}, 1,
@@ -83,10 +83,25 @@ Done == <>(x = 9)
 	out.Reset()
 	code = run([]string{"-config", cfg("live.cfg", "PROPERTY Done\n"), filepath.Join(dir, "Count.tla")}, &out, &errOut)
 	assert.Equal(t, 1, code)
-	assert.JSONEq(t, `{"result":"violated","check":"Done","distinct_states":6,"depth":null}`, out.String())
+	var live map[string]any
+	require.NoError(t, json.Unmarshal(out.Bytes(), &live))
+	assert.Greater(t, live["memory_bytes"], 0.0, "the store's memory is reported")
+	delete(live, "memory_bytes")
+	assert.Equal(t, map[string]any{"result": "violated", "check": "Done", "distinct_states": 6.0, "depth": nil,
+		"generated": 5.0, "workers": 1.0, "collision_probability": 0.0}, live)
 
 	out.Reset()
 	code = run([]string{"-config", cfg("all.cfg", ""), "-max-states", "2", filepath.Join(dir, "Count.tla")}, &out, &errOut)
 	assert.Equal(t, 2, code)
 	assert.Contains(t, out.String(), `"problem":"tla.too_large"`)
+}
+
+// Caps past the checker's widths are clamped, not overflowed: a state cap
+// past int32's ids runs as the most there can be.
+func TestRun_CapsClamped(t *testing.T) {
+	dir := filepath.Join("..", "..", "scripts", "testdata", "tla")
+	var out, errOut bytes.Buffer
+	code := run([]string{"-config", filepath.Join(dir, "Vac.holds.cfg"), "-max-states", "99999999999", "-max-memory", "8000000G", filepath.Join(dir, "Vac.tla")}, &out, &errOut)
+	assert.Equal(t, 0, code, out.String())
+	assert.Contains(t, out.String(), `"result":"holds"`)
 }

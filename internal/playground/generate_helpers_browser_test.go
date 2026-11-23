@@ -68,6 +68,26 @@ type genState struct {
 	Redo    int    `json:"redo"`
 	Writing bool   `json:"writing"`
 	Hold    int    `json:"hold"`
+	Check   struct {
+		Running bool           `json:"running"`
+		Checks  int            `json:"checks"`
+		Stopped string         `json:"stopped"`
+		Gen     int            `json:"gen"`
+		Passed  bool           `json:"passed"`
+		Error   string         `json:"error"`
+		Totals  map[string]int `json:"totals"`
+		Rows    []struct {
+			Module  string `json:"module"`
+			Name    string `json:"name"`
+			Expect  string `json:"expect"`
+			Verdict string `json:"verdict"`
+			States  int    `json:"states"`
+			Depth   int    `json:"depth"`
+			Trust   string `json:"trust"`
+		} `json:"rows"`
+		Row   int      `json:"row"`
+		Trace []string `json:"trace"`
+	} `json:"check"`
 }
 
 func (b tab) gen() genState {

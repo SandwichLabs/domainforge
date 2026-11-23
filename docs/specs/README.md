@@ -21,14 +21,28 @@ proof.
 
 ```
 task tla:check          # every module: generated (checkout, hostile, differential, spec/) and these
-TLA_SCOPE=H task tla:check   # these alone (CI's step for them)
+TLA_SCOPE=H task tla:check        # these alone, through TLC
+TLA_SCOPE=H task tla:check:both   # these through TLC and the Go checker (CI's step for them)
+TLA_SCOPE=H task tla:check:go     # these through the Go checker alone: no Java
 ```
 
-They are TLC's alone for now: the Go checker (`internal/tlacheck`, issue
-#50) covers the generated modules, and covering these is its phase 2. It
-already parses and resolves every one (`TestLoad_HandWrittenSpecs`), so a
+The Go checker (`internal/tlacheck`, issue #50) covers them since its phase
+2: every one of the 64 runs agrees with TLC on its verdict, its whole state
+space's count and its violated invariants' depth, with every core on every
+run (its counts do not depend on the workers), in about half TLC's wall
+clock on 32 cores (tla-native-feasibility.md, *Phase 2*). Its small runs
+are also in `go test` (`TestCheck_SmallHandWrittenSpecsAgreeWithTLC`), and
+it parses and resolves every one (`TestLoad_HandWrittenSpecs`), so a
 construct a new spec takes from outside its subset (generation.md, *The Go
 checker*) shows in `go test`.
+
+The playground's `gen check` (generation.md, *Checking the TLA+*) adds no
+step to `OpfsProjects.tla`: it is a read-only run in the worker's queue
+like `validate`, reading the project once as any command does. A long one
+yields to the worker's event loop about every 50 ms
+(`tlacheck.Options.Yield`), so a lock callback, a broadcast or a cancel is
+handled during it, as between any two of the spec's steps; a write queued
+behind it cancels it first (`web/generate.js`).
 
 `scripts/tla-check.sh` copies `docs/specs/*.tla` and `*.cfg` into a
 temporary directory and runs TLC once per `INVARIANT` of each `.cfg`, alone
