@@ -21,6 +21,7 @@ import (
 //	await domainforge.exportZip({project, specsOnly}), checkZip(bytes), importZip(bytes, {project})
 //	domainforge.exprLex(text, cursor)
 //	domainforge.diagram(machineJSON)    // {layout: JSON} or {error}
+//	domainforge.complete(line, cursor)  // completions and the dry run's argv
 //
 // run and the zip calls return a Promise: each runs in its own goroutine,
 // because anything that awaits a promise (fetch for the schema API, OPFS)
@@ -55,6 +56,7 @@ func Expose(b *Bridge) {
 	api.Set("split", js.FuncOf(func(_ js.Value, args []js.Value) any { return Split(values(args)) }))
 	api.Set("line", js.FuncOf(func(_ js.Value, args []js.Value) any { return Line(values(args)) }))
 	api.Set("exprLex", js.FuncOf(func(_ js.Value, args []js.Value) any { return ExprLex(values(args)) }))
+	api.Set("complete", js.FuncOf(func(_ js.Value, args []js.Value) any { return b.Complete(values(args)) }))
 	api.Set("diagram", js.FuncOf(func(_ js.Value, args []js.Value) any { return Diagram(values(args)) }))
 	for k, v := range Constants() {
 		api.Set(k, v)

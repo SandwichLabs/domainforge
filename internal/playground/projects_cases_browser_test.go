@@ -296,7 +296,12 @@ func TestBrowser_ProjectsPhone(t *testing.T) {
 	b.create("phone")
 	b.do(chromedp.EmulateViewport(390, 844))
 	b.projectsWS()
-	b.pick("phone")
+	// A phone is Simplified: the project cards; ··· › Details shows the
+	// main pane (docs/playground.md, Simplified layout: Projects).
+	b.click(`#pc-list article[data-project="phone"] button[aria-label^="More actions"]`)
+	b.click("#pc-details")
+	b.pjSettled()
+	require.Equal(t, "phone", b.pj().Sel)
 	for _, tab := range []string{"Overview", "Settings", "Files"} {
 		b.pTab(tab)
 		assert.LessOrEqual(t, eval[int](b, `document.documentElement.scrollWidth`), 390, tab)

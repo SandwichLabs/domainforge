@@ -35,6 +35,7 @@ import { fieldsOf } from "./domain-fields.js";
 import { lifecycleOf } from "./domain-lifecycle.js";
 import { formsOf, kindLabel, KIND_LABEL } from "./domain-forms.js";
 import { problemsOf } from "./problems.js";
+import { simpleOf, simple } from "./domain-simple.js";
 import { sourcesEditor, sourcesBlock, carriesSources } from "./sources.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
@@ -101,6 +102,9 @@ export function createDomain(ctx, P) {
   const FM = formsOf(D);
   const PR = problemsOf(D);
   Object.assign(D, FL, LT, FM, PR);
+  // The Simplified layout's drawing of this workspace (domain-simple.js).
+  const SM = simpleOf(D);
+  D.SM = SM;
   const { syncField, fieldsTable, editField, toggleRequired, toggleCustom, moveField } = FL;
   const { lcRows, lcRowNow, syncLc, lcTarget, lifecycle, lcNew, lcMark, lcGuard, lcEffects, lcRename, lcRemove, lcActions } = LT;
   const { newItem, editItem, renameItem, deleteItem, moveObject, linkReq, findSchema, newObjectFrom } = FM;
@@ -259,8 +263,7 @@ export function createDomain(ctx, P) {
   function curTab() {
     const k = selKind();
     if (!k) return "";
-    const t = Math.min(S.tab[k], TABS[k].length - 1);
-    return TABS[k][t];
+    return SM.tabName(k);
   }
   const inFields = () => S.focus === "main" && selKind() === "object" && curTab() === "Fields";
   const inLc = () => S.focus === "main" && selKind() === "object" && curTab() === "Lifecycle";
@@ -433,6 +436,7 @@ export function createDomain(ctx, P) {
 
   function render() {
     if (!$("ws-domain")) return;
+    SM.sync();
     for (const p of LISTS) renderList(p);
     renderMain();
     chrome();
@@ -493,7 +497,9 @@ export function createDomain(ctx, P) {
         put(li, h("span", { class: "glyph", "aria-hidden": "true" }, g), cell(x.name, "grow strong"),
           sev ? h("span", { class: sev === "error" ? "err-t" : "warn-t", title: sev }, sev === "error" ? "✖" : "⚠") : null,
           x.schema ? h("span", { class: "map", title: "mapped to " + oneLine(x.schema) }, "⇄") : null,
-          h("span", { class: "dim code" }, code));
+          h("span", { class: "dim code" }, code),
+          // Simplified's second line (hidden in Advanced).
+          h("span", { class: "row-meta", "aria-hidden": "true" }, kindLabel(x.kind) + " · " + plural((x.fields || []).length, "field") + ((x.machines || []).length ? " · lifecycle" : "")));
         li.setAttribute("aria-label", oneLine(x.name) + ", " + kindLabel(x.kind).toLowerCase() + (x.schema ? ", mapped to " + oneLine(x.schema) : "") + (sev ? ", has " + sev + "s" : ""));
         break;
       }
@@ -528,6 +534,7 @@ export function createDomain(ctx, P) {
     record();
     render();
     quietFocus($("l-" + p));
+    SM.clicked(p); // Simplified: a context opens its objects, else the detail
   }
 
   function renderMain() {
@@ -599,8 +606,8 @@ export function createDomain(ctx, P) {
     } else {
       put(chips, h("span", { class: "chip kind" }, k === "context" ? "Bounded context" : "Glossary term"));
     }
-    const names = TABS[k];
-    const t = Math.min(S.tab[k], names.length - 1);
+    const names = SM.tabNames(k);
+    const t = Math.max(names.indexOf(SM.tabName(k)), 0);
     fill(tabs, names.map((name, i) => {
       const b = tabButton(i);
       b.textContent = name;
@@ -608,7 +615,7 @@ export function createDomain(ctx, P) {
       b.setAttribute("tabindex", i === t ? "0" : "-1");
       b.className = i === t ? "on" : "";
       b.onclick = () => {
-        S.tab[k] = i;
+        SM.setTab(k, name);
         render();
         $("t-" + i)?.focus(); // the activated tab keeps the focus
       };
@@ -631,6 +638,8 @@ export function createDomain(ctx, P) {
 
 
   function tabBody(k, tab, x) {
+    const sb = SM.body(k, tab, x); // Simplified's Fields cards, Rules, Sources
+    if (sb) return sb;
     const d = doc();
     if (k === "context") {
       if (tab === "Overview") {
@@ -868,7 +877,7 @@ export function createDomain(ctx, P) {
   function action(k, el) {
     const onButton = el instanceof HTMLButtonElement;
     const writes = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, w: editSources, u: () => undoRedo(false), U: () => undoRedo(true) };
-    if (inFields()) Object.assign(writes, { " ": toggleRequired, ".": toggleCustom, J: () => moveField(1), K: () => moveField(-1), Enter: editField });
+    if (inFields()) Object.assign(writes, { " ": toggleRequired, ".": toggleCustom, J: () => moveField(1), K: () => moveField(-1), Enter: simple() ? SM.fieldSheet : editField });
     if (inLc()) {
       // The Lifecycle tab's verbs (the TUI's lifecycleTabKey): n adds what the
       // row asks for, enter on a state (or an add row) starts a transition
@@ -901,8 +910,11 @@ export function createDomain(ctx, P) {
         return { run: () => {
           const kk = selKind();
           if (!kk) return;
-          const n = TABS[kk].length;
-          S.tab[kk] = (Math.min(S.tab[kk], n - 1) + (k === "]" ? 1 : n - 1)) % n;
+          if (simple()) SM.cycle(kk, k === "]" ? 1 : -1);
+          else {
+            const n = TABS[kk].length;
+            S.tab[kk] = (Math.min(S.tab[kk], n - 1) + (k === "]" ? 1 : n - 1)) % n;
+          }
           render();
         } };
       case "/": return { run: () => startFilter() };
@@ -1049,10 +1061,13 @@ export function createDomain(ctx, P) {
   $("d-tabs").addEventListener("keydown", (ev) => {
     if (ev.key !== "ArrowRight" && ev.key !== "ArrowLeft") return;
     const kk = selKind();
-    const n = TABS[kk].length;
-    S.tab[kk] = (Math.min(S.tab[kk], n - 1) + (ev.key === "ArrowRight" ? 1 : n - 1)) % n;
+    if (simple()) SM.cycle(kk, ev.key === "ArrowRight" ? 1 : -1);
+    else {
+      const n = TABS[kk].length;
+      S.tab[kk] = (Math.min(S.tab[kk], n - 1) + (ev.key === "ArrowRight" ? 1 : n - 1)) % n;
+    }
     render();
-    $("t-" + S.tab[kk])?.focus();
+    $("t-" + Math.max(SM.tabNames(kk).indexOf(SM.tabName(kk)), 0))?.focus();
     ev.preventDefault();
     ev.stopPropagation();
   });
@@ -1100,12 +1115,13 @@ export function createDomain(ctx, P) {
   Object.assign(D, {
     doc, items, selected, selObject, objKey, shared, selKind, curTab, inFields, inLc, target, resolve, label, gone,
     blocked, write, edit, toast, render, renderMain, restore, record, worst, problemsFor, openForm,
-    focusMain, quietFocus, focusSelection,
+    focusMain, quietFocus, focusSelection, focusPanel, findSchema, newItem, editSources, sourcesBlock,
   });
 
   const api = {
     view,
     render,
+    focusSelection,
     newObjectFrom,
     toast,
     // jump selects an object (Schema's Used by): its context, then it.

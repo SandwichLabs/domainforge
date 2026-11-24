@@ -897,6 +897,21 @@ self.onmessage = (e) => {
     }).catch((err) => postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) }));
     return;
   }
+  // complete is not queued either: the command sheet's completion and its
+  // dry run's argv (internal/bridge's Complete over the generated catalog;
+  // pure Go, no project, no OPFS), so typing never waits behind a run.
+  // {line, cursor} -> {start, end, items, command, usage, summary,
+  // read_only, dry_run, preview?} or {error}.
+  if (msg.type === "complete") {
+    engine.then((df) => {
+      try {
+        postMessage({ id: msg.id, ok: true, ...df.complete(String(msg.line ?? ""), Number(msg.cursor) || 0) });
+      } catch (err) {
+        postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) });
+      }
+    }).catch((err) => postMessage({ id: msg.id, ok: false, error: String((err && err.message) || err) }));
+    return;
+  }
   // diagram is not queued either: the Flows Diagram's layout
   // (internal/diagram, pure Go over the machine the page sends, no project).
   // {machine: JSON} -> {layout: JSON} or {error}.

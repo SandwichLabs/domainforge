@@ -20,11 +20,12 @@ export function createShell(ctx) {
   const root = document.documentElement;
   const wideQ = matchMedia("(min-width: " + window.dfLayout.WIDE + "px)");
   const deskQ = matchMedia("(min-width: " + window.dfLayout.DESK + "px)");
+  const splitQ = matchMedia("(min-width: " + window.dfLayout.SPLIT + "px)");
   // The choice: what the store held at start-up, then what the toggle set
   // (kept here too, so a store that throws keeps it for the page's life).
   let choice = ctx.store.get("layout", null);
   if (choice !== "simple" && choice !== "advanced") choice = null;
-  const state = { mode: "", nav: "", choice, wide: false, deferred: 0 };
+  const state = { mode: "", nav: "", pane: "", choice, wide: false, deferred: 0 };
   ctx.page.layout = state;
 
   const bar = document.querySelector(".bar");
@@ -72,6 +73,11 @@ export function createShell(ctx) {
     $("layout-advanced").setAttribute("aria-pressed", String(m === "advanced"));
     root.dataset.nav = nav;
     state.nav = nav;
+    const pane = splitQ.matches ? "split" : "drill";
+    const paneChanged = pane !== state.pane;
+    root.dataset.pane = pane;
+    state.pane = pane;
+    const modeChanged = m !== state.mode;
     if (m !== state.mode) {
       const had = state.mode ? held() : null;
       if (m === "advanced") {
@@ -98,6 +104,9 @@ export function createShell(ctx) {
       }
     }
     sync();
+    // The workspaces drawn differently in Simplified (Domain's cards,
+    // Projects' cards) render again.
+    if ((modeChanged || paneChanged) && ctx.changed) ctx.changed();
   }
 
   // choose is the toggle: the viewer's choice, stored (in memory when the
@@ -111,6 +120,7 @@ export function createShell(ctx) {
   $("layout-advanced").addEventListener("click", () => choose("advanced"));
   wideQ.addEventListener("change", apply);
   deskQ.addEventListener("change", apply);
+  splitQ.addEventListener("change", apply);
 
   // sync marks More current while a workspace it holds is shown (switchTo
   // and showStatus call it).
@@ -147,6 +157,7 @@ export function createShell(ctx) {
       b.addEventListener("click", () => {
         $("cmd").value = line;
         $("cmd").focus();
+        if (ctx.lineSet) ctx.lineSet(); // the preview of the line before goes
       });
       return h("li", {}, b);
     }));
@@ -159,6 +170,7 @@ export function createShell(ctx) {
     recent();
     if (!sheet.open) sheet.showModal();
     $("cmd").focus();
+    if (ctx.opened) ctx.opened(); // the completions for what the bar holds
   }
   $("cmd-open").addEventListener("click", openCommand);
   $("cmd-sheet-close").addEventListener("click", () => sheet.close());

@@ -45,6 +45,17 @@
 <div class="banner alert" id="notice" hidden><span id="notice-text" role="status"></span> <button type="button" id="notice-reload" class="btn plain" hidden>Reload the page</button></div>
 
 <main class="work projects" id="ws-projects" aria-label="Projects workspace" hidden>
+  <section class="pcards" id="pc" aria-labelledby="pc-title">
+    <h1 id="pc-title">Projects</h1>
+    <p class="muted">Stored in this browser. Export a project to keep it or to open it in the CLI.</p>
+    <div class="pc-actions"><button type="button" class="btn primary" id="pc-new">+ New project</button><button type="button" class="btn" id="pc-import">Import</button></div>
+    <ul class="cards" id="pc-list" aria-label="Projects in this browser"></ul>
+    <section class="assist-box" aria-labelledby="pc-ex-h">
+      <div class="assist-head" id="pc-ex-h">Start from an example</div>
+      <ul class="list" id="pc-examples"></ul>
+    </section>
+  </section>
+  <button type="button" class="btn plain crumb" id="pc-back" hidden>‹ Projects</button>
   <div class="stack">
     <section class="panel list-panel" id="s-projects" aria-labelledby="h-projects">
       <div class="panel-head"><span class="grow" id="h-projects">1 · Projects in this browser</span><span id="n-projects"></span></div>
@@ -72,6 +83,7 @@
 </main>
 
 <main class="work domain" id="ws-domain" aria-label="Domain workspace" hidden>
+  <nav id="d-crumbs" class="crumbs" aria-label="Back" hidden></nav>
   <div class="stack">
     <section class="panel list-panel" id="s-contexts" aria-labelledby="h-contexts">
       <div class="panel-head"><span class="grow" id="h-contexts">1 · Contexts</span><span id="n-contexts"></span></div>
@@ -105,7 +117,12 @@
       <ul class="rows" role="listbox" id="l-reqs" tabindex="0" aria-labelledby="h-reqs"></ul>
       <button type="button" class="btn plain more" id="m-reqs" hidden></button>
     </section>
+    <div class="d-entries" id="d-entries">
+      <button type="button" class="btn" id="d-to-terms">Language</button>
+      <button type="button" class="btn" id="d-to-reqs">Requirements</button>
+    </div>
   </div>
+  <button type="button" class="btn primary fab" id="d-new" hidden>+ New</button>
   <section class="panel mainpane" id="d-main" aria-labelledby="d-title">
     <div class="d-head">
       <h1 id="d-title">Domain</h1>
@@ -285,6 +302,18 @@
     <textarea id="stdin" rows="6" spellcheck="false"></textarea>
     <div class="files-row"><label for="attach">Attach files</label> <input id="attach" type="file" multiple aria-describedby="attach-error"> <span id="attached" class="muted"></span></div>
     <div id="attach-error" class="error-text"></div>
+  </div>
+  <div id="cmd-assist" class="cmd-assist">
+    <div id="cmd-usage" class="mono muted small"></div>
+    <section id="cmd-complete" class="assist-box" aria-labelledby="cmd-complete-kind" hidden>
+      <div class="assist-head"><span class="grow" id="cmd-complete-kind">Commands</span><span>tap to add</span></div>
+      <ul id="cmd-items" class="list"></ul>
+    </section>
+    <section id="cmd-preview" class="assist-box preview-box" aria-labelledby="cmd-preview-head" hidden>
+      <div class="assist-head dark"><span class="grow" id="cmd-preview-head">Dry run</span></div>
+      <div id="cmd-preview-body"></div>
+      <div id="cmd-preview-foot" class="mono small"></div>
+    </section>
   </div>
   <div class="last mono muted">Every command runs the real CLI in this tab, and every edit shows its command here. Last: <span id="last" class="ink">none yet</span></div>
 </div>

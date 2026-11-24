@@ -306,10 +306,14 @@ func TestBrowser_DomainHostileNames(t *testing.T) {
 	assert.Contains(t, def, "<b>bold</b>")
 	assert.NotContains(t, def, "\x07")
 	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), eval[int](one, `window.innerWidth`), "no horizontal page scroll")
-	// Phone width: the panels stack, and still no horizontal scroll.
+	// Phone width: Simplified's drill-down (docs/playground.md, Simplified
+	// layout: Domain), one screen at a time, and still no horizontal scroll.
 	one.do(chromedp.EmulateViewport(375, 800))
+	poll[bool](one, `dfPage.layout.mode === "simple" && document.documentElement.dataset.pane === "drill"`, wait)
 	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), 375)
-	assert.Greater(t, eval[int](one, `document.getElementById("d-main").getBoundingClientRect().top`), eval[int](one, `document.getElementById("s-reqs").getBoundingClientRect().top`), "the main pane is below the stack")
+	one.click(`#l-terms [role=option]`)
+	assert.True(t, eval[bool](one, `document.getElementById("d-main").getClientRects().length > 0 && document.getElementById("s-terms").getClientRects().length === 0`), "the detail, alone")
+	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), 375)
 }
 
 // contrast is the WCAG ratio of every visible text element against its
