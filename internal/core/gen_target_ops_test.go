@@ -296,6 +296,10 @@ func TestGenTLA_OffUnlessEnabled(t *testing.T) {
 	tg, err := GenTargets().Run(ctx, d, EmptyIn{})
 	require.NoError(t, err)
 	for _, ti := range tg.Data.Targets {
+		if ti.Name == gen.TargetDocs {
+			assert.Equal(t, StateNever, ti.State, "docs is off and never ran")
+			continue
+		}
 		assert.Equal(t, StateUpToDate, ti.State, ti.Name)
 	}
 
@@ -387,4 +391,77 @@ func TestGenTLA_OffCostsNothing(t *testing.T) {
 			assert.Positive(t, ti.Changes)
 		}
 	}
+}
+
+// docs is off unless enabled, like tla: gen all and gen diff --check
+// ignore it, gen locate sees none of it; once enabled, gen diff --check
+// fails until gen all writes it, a second run changes nothing, its lines
+// trace and locate, and disabling it writes enabled: false and nothing
+// else.
+func TestGenDocs_EnableRoundTrip(t *testing.T) {
+	ctx := context.Background()
+	dir := copyTree(t)
+	d := storeDeps(t, dir)
+	path := filepath.Join(dir, model.ProjectFile)
+	orig, err := os.ReadFile(path)
+	require.NoError(t, err)
+
+	chk, err := GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	require.NoError(t, err, "the committed example is current with docs off")
+	assert.True(t, chk.Data.UpToDate)
+	loc, err := GenLocate().Run(ctx, d, GenLocateIn{Element: "Ordering.Order"})
+	require.NoError(t, err)
+	assert.False(t, slices.ContainsFunc(loc.Data.Locations, func(l GenLocation) bool { return l.Target == gen.TargetDocs }))
+	one, err := GenDocs().Run(ctx, d, GenTargetIn{DryRun: true})
+	require.NoError(t, err, "gen docs runs while disabled")
+	assert.True(t, slices.ContainsFunc(one.Data.Files, func(f GenFile) bool { return f.Path == "gen/docs/ordering.md" }))
+
+	res, err := GenEnable().Run(ctx, d, GenToggleIn{Target: gen.TargetDocs})
+	require.NoError(t, err)
+	assert.Equal(t, ActionUpdated, res.Data.Action)
+	_, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	require.Error(t, err, "stale until generated")
+	assert.Equal(t, CodeGenOutOfDate, contract.ProblemsOf(err)[0].Code)
+
+	run, err := GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	assert.Equal(t, 5, run.Data.Totals.New)
+	again, err := GenAll().Run(ctx, d, GenAllIn{})
+	require.NoError(t, err)
+	assert.Zero(t, again.Data.Totals.New+again.Data.Totals.Changed+again.Data.Totals.Removed, "a second run changes nothing")
+	chk, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	require.NoError(t, err)
+	assert.True(t, chk.Data.UpToDate)
+
+	data, err := os.ReadFile(filepath.Join(dir, "gen", "docs", "ordering.md"))
+	require.NoError(t, err)
+	line := slices.IndexFunc(strings.Split(string(data), "\n"), func(l string) bool { return strings.HasPrefix(l, "| <code>lines</code> |") }) + 1
+	require.Positive(t, line)
+	tr, err := GenTrace().Run(ctx, d, TraceIn{Location: fmt.Sprintf("gen/docs/ordering.md:%d", line)})
+	require.NoError(t, err)
+	assert.Equal(t, "field Ordering.Order.lines", tr.Data.Sources[0].Label)
+	_, err = GenTrace().Run(ctx, d, TraceIn{Location: "gen/docs/ordering.md#/x"})
+	require.Error(t, err, "a page has no JSON pointer")
+	assert.Equal(t, "gen.bad_location", contract.ProblemsOf(err)[0].Code)
+	loc, err = GenLocate().Run(ctx, d, GenLocateIn{Element: "Ordering.Order"})
+	require.NoError(t, err)
+	assert.True(t, slices.ContainsFunc(loc.Data.Locations, func(l GenLocation) bool { return l.File == "gen/docs/ordering.md" && l.Direct }))
+
+	// A hand edit of a page is not overwritten without yes.
+	require.NoError(t, os.WriteFile(filepath.Join(dir, "gen", "docs", "README.md"), []byte("edited\n"), 0o644))
+	_, err = GenDocs().Run(ctx, d, GenTargetIn{})
+	require.Error(t, err)
+	assert.Equal(t, CodeConfirmRequired, contract.ProblemsOf(err)[0].Code)
+	_, err = GenDocs().Run(ctx, d, GenTargetIn{Yes: true})
+	require.NoError(t, err)
+
+	res, err = GenDisable().Run(ctx, d, GenToggleIn{Target: gen.TargetDocs})
+	require.NoError(t, err)
+	assert.Equal(t, ActionUpdated, res.Data.Action)
+	got, err := os.ReadFile(path)
+	require.NoError(t, err)
+	assert.Equal(t, string(orig)+"gen:\n  docs:\n    enabled: false\n", string(got), "disabled: enabled: false, nothing else changed")
+	chk, err = GenDiff().Run(ctx, d, GenerateIn{Check: true})
+	require.NoError(t, err, "a disabled target's pages are not stale")
+	assert.True(t, chk.Data.UpToDate)
 }

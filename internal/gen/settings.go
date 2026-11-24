@@ -20,6 +20,7 @@ const (
 	TargetOpenAPI    = "openapi"
 	TargetJSONSchema = "jsonschema"
 	TargetTLA        = "tla"
+	TargetDocs       = "docs"
 )
 
 // ManifestFile records every file the generators wrote, with its hash, so a
@@ -227,6 +228,7 @@ func Targets() []*Target {
 			generate: genJSONSchema,
 		},
 		tlaTarget(),
+		docsTarget(),
 	}
 }
 

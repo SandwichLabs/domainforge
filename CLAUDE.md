@@ -87,7 +87,7 @@ internal/
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
   textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
-  gen/                OpenAPI 3.1, JSON Schema 2020-12 and TLA+ (tla, off unless enabled) generators, their trace, gen/.manifest; plain Go
+  gen/                OpenAPI 3.1, JSON Schema 2020-12, TLA+ and Markdown docs (tla and docs, off unless enabled) generators, their trace, gen/.manifest; plain Go
   tlacheck/           the Go TLA+ model checker (issue #50): parser, values, evaluator, a parallel level-synchronous BFS
                       over a compact exact store, liveness by SCC; plain Go, builds for js; behind gen check and tools/tlacheck
   tlacheck/           the Go model checker for the TLA+ the tla target emits (issue #50): lexer, parser, .cfg, values, actions,

@@ -8,7 +8,7 @@
 │                                        ││ Name         Checkout                                                      │
 │                                        ││ Namespace    com.example.checkout                                          │
 │                                        ││ Schema.org   30.1                                                          │
-│                                        ││ Generators   ✓ openapi  ✓ jsonschema  — tla                                │
+│                                        ││ Generators   ✓ openapi  ✓ jsonschema  — tla  — docs                        │
 │                                        ││                                                                            │
 │                                        ││ e edits name, namespace and schema.org (project edit); a new namespace     │
 │                                        ││ rewrites every meta URI. Generators, their output and settings: Generate's │

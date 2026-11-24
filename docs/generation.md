@@ -8,14 +8,14 @@ problem codes are in [contract.md](contract.md#problems).
 DomainForge generates **OpenAPI 3.1** and **JSON Schema 2020-12** from the
 model (`internal/gen`, plain Go, also in the browser build), and, when
 enabled, **TLA+** modules for bounded model checking with TLC
-([TLA+](#tla)). AsyncAPI and
-documentation targets are later; a target is one entry in `gen.Targets()`
+([TLA+](#tla)) and **Markdown + Mermaid** documentation
+([The docs target](#the-docs-target)). AsyncAPI is later; a target is one entry in `gen.Targets()`
 (a name, a default output, its settings and a function from the model to
 files), so adding one changes nothing else.
 
 | CLI | MCP tool | What it does |
 |---|---|---|
-| `gen openapi`, `gen jsonschema`, `gen tla` | (CLI only) | Generate one target (`gen tla` runs even while tla is disabled); `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
+| `gen openapi`, `gen jsonschema`, `gen tla`, `gen docs` | (CLI only) | Generate one target (`gen tla` and `gen docs` run even while disabled); `--dry-run` shows each file's diff, `--output` and `--set KEY=VALUE` (repeat) override `domainforge.yaml` for this run |
 | `gen all` | (CLI only) | Generate every enabled target |
 | `gen diff [--target T,…] [--check]` | `generate` | What generating would change, as diffs: a dry run unless `--dry-run=false` (`dry_run: false`), which writes. `up_to_date` says whether a real run would write or remove nothing. `--check` (`check: true`) is the CI gate: exit 1, `gen.out_of_date` per file, when a real run would create, replace or remove any file (the manifest included) or the model has errors ([contract.md](contract.md#checks)) |
 | `gen trace FILE[:LINE\|#POINTER]` | `trace` | The model element a generated line or JSON pointer comes from |
@@ -32,6 +32,8 @@ gen/
   tla/<Module>.tla           the tla target (off unless enabled): a module per machine,
   tla/<Module>.cfg           flow and object with rules, each with its TLC configuration
   tla/<Module>.witness.cfg   and its witnesses
+  docs/README.md             the docs target (off unless enabled): the index,
+  docs/<context>.md          a page per context, glossary.md and requirements.md
   .manifest                  every file the generators wrote, with its SHA-256
 ```
 
@@ -61,7 +63,7 @@ a clean path (no empty, `.` or `..` segment, no drive at its start), not a
 model file, nor inside one
 (`glossary.yaml/x.yaml`), and, against the files, no symbolic link on its
 way or at it, no file where a directory must be, and a directory for
-`jsonschema` and `tla` or a file for `openapi` if something is already there. It
+`jsonschema`, `tla` and `docs` or a file for `openapi` if something is already there. It
 refuses a change after which `gen:` would not resolve (two outputs
 overlapping) or `gen targets` would fail (every target generates and
 plans against the files); problems a hand edit left are not its to
@@ -112,7 +114,7 @@ gen:
 | both | `ids` | `model`, `uuid`, `ulid`, `opaque` | identity schemas (identity fields, `ref` fields, `{id}`): the identity field's own type, or `format: uuid`, a ULID pattern, or a plain string |
 | both | `decimal` | `string`, `number` | `decimal` fields: `type: string` with a pattern and `x-domainforge-decimal: true`, no `format` (openapi-generator turns `format: decimal` into a float even on a string) (exact: `"10.50"`; `min` and `max` then cannot be keywords: `gen.constraint_dropped`), or `type: number, format: decimal`. The default is a string because code generators read a JSON number as a binary float (`float64`, `double`), which cannot hold `0.1` and loses money |
 | openapi | `strict_responses` | `false`, `true` | read schemas, the roots' and the objects they embed (`OrderLine`, `Money`), open (a server may add members, such as links) or `additionalProperties: false`; request schemas (`…Input`, `…Patch`, event bodies) are always closed, though an input's embedded objects refer to the read schemas |
-| both | `source_keys` | `ref,url`; any of `ref`, `path`, `line`, `symbol`, `url`, `note` | which keys of each source `x-domainforge-sources` and `x-domainforge-requirements` write ([Sources](#sources)) |
+| openapi, jsonschema, docs | `source_keys` | `ref,url`; any of `ref`, `path`, `line`, `symbol`, `url`, `note` | which keys of each source `x-domainforge-sources` and `x-domainforge-requirements` write, and the docs pages ([Sources](#sources)) |
 | jsonschema | `base_uri` | `https://` + the namespace reversed + `/schemas/` | each schema's `$id` is this and its file name |
 | tla | `int_min`, `int_max` | `-2`, `3`; whole numbers from -1000 to 1000, `int_min` ≤ `int_max` ≤ `int_min` + 64 | the integers a check tries |
 | tla | `string_values` | `2`; 1 to 8 | how many symbolic strings (`"s1"`, `"s2"`…) a check tries, beside the string literals the expressions use |
@@ -169,7 +171,7 @@ knows which files are its own:
 - a file the manifest does not list is never removed, and neither is a
   listed file outside where its target writes now (its output file, or a
   file with one of its extensions directly in its output directory: `.json`
-  for `jsonschema`, `.tla` and `.cfg` for `tla`): after an output moves
+  for `jsonschema`, `.tla` and `.cfg` for `tla`, `.md` for `docs`): after an output moves
   (`gen set <target> output …`), or a one-off `--output`, the old file
   stays, still listed. After the configured output moves, every run of
   that target lists its old files as `stale` (one `gen.stale_output` info
@@ -467,6 +469,155 @@ the cap without them is refused, as before. Comments change no name (the
 used-set, `tlaNames`, never sees them), no definition and no check: the
 `.cfg`s, the differential module and `scripts/tla-expect.txt` are
 unaffected, and a module without sources has its bytes of today.
+
+## The docs target
+
+The `docs` target writes the model as **Markdown with Mermaid diagrams**:
+documentation of the domain for people (engineers, support, auditors)
+that is as current as the model, because it is generated from it. It
+covers what OpenAPI and JSON Schema leave out: the glossary,
+requirements with their external IDs and status, flows, and the
+behaviour of machines and rules. It is **off unless enabled** (`gen
+enable docs`), like `tla`, so no project's outputs (nor its `gen diff
+--check`) change until it asks; `gen docs` runs it either way.
+
+**Files** (default output `gen/docs/`; flat, as a directory target owns
+only the files directly in its output, extension `.md`):
+
+| File | What it is |
+|---|---|
+| `README.md` | the index: the project (name, namespace, schema.org version), a table of the contexts (objects, machines, rules, flows, description), links to the glossary and the requirements |
+| `<context>.md` | one page per context, named by its kebab name (`ordering.md`): its description, sources and relations, a table of its objects, then each object (below) and each flow |
+| `glossary.md` | the terms, when there are any: definition, synonyms, forbidden words (shown as "Avoid"), sources |
+| `requirements.md` | the requirements, when there are any: a table (ID, title, status, external ID), then each one with its body, acceptance criteria, sources and the elements that link it ("Linked from": objects, rules, flows, each a link) |
+
+Page names are allocated through one set, compared ignoring case and
+seeded with `readme`, `glossary` and `requirements`: a context whose kebab
+name is taken (or empty, or over 200 bytes, on a model with errors) takes
+`context`, then a number (`ordering-2.md`).
+
+**An object** is a heading with its kind (and the aggregate an entity
+belongs to), its schema.org mapping (a link to `https://schema.org/<Term>`
+when it is `schema:<identifier>`, else code), the requirements it links
+(links into `requirements.md`), its description and sources, then:
+
+- **Fields**, a table: field (the identity marked), type (an embedded,
+  `ref` or `list` object type is a link to that object, on its page),
+  required, constraints (`enum`, `min`, `max`, `min_length`, `max_length`,
+  `pattern`, `format`: the native rules), schema.org, description. Fields'
+  sources follow the table, a list by field.
+- **Each machine**: its status field, description and sources, a Mermaid
+  `stateDiagram-v2` (`[*]` into the initial state and out of each terminal
+  one; each transition one edge labelled with its event, `[guard]` and
+  `/ field = effect, …`, cut at 160 bytes), then a table of states
+  (initial, terminal, description) and one of transitions (from, to,
+  event, command, guard, effects, actions, description), whose sources
+  follow it. The tables are the whole truth; the diagram is a picture of
+  them.
+- **Rules**, a table: ID (an anchor), severity, enforcement (`extension`
+  for an expression, `docs` for prose; field constraints are in the
+  fields table), the CEL expression, message, requirements, and **cases**:
+  how many the rule declares and what they expect (`2: 1 pass, 1 fail`).
+  Generation evaluates nothing: no case is run and no check's result is
+  written (`rule test` and `gen check` do that), so the pages depend on
+  the model alone. Rules' sources follow the table.
+
+**A flow** is a heading with its description, requirements and sources,
+a table of its instances (name, aggregate, start, `with` as compact JSON,
+shared), a Mermaid `sequenceDiagram`, then a table of steps (step, actor,
+handled by: its instances or aggregate, event, policy) and, per step with
+failure paths, a list: when, the event and where it goes, the
+compensation; then a table of interruptions (when, event, where,
+compensation). In the diagram the participants are the actors (in step
+order; a step with no actor comes from the flow itself, a participant
+named after it) and then the instances (or aggregates); a step is the
+command from its actor to each instance it names and its event back; a
+failure path is an `opt Failure: <when>` block delivering its event to
+its instances, with the compensation as a note; an interruption is an
+`opt Interruption (any step): <when>` block after the steps. Steps'
+sources follow their table.
+
+**Sources** are written where their element is, as a list: `ref` (a link
+when the source has a `url`), `path` (code, with `:line`), `symbol`
+(code), `url` (a link), `note`, joined by ` · `. Which keys are written is
+the `source_keys` setting (default `ref,url`, as for OpenAPI and JSON
+Schema, [Sources](#sources)): a documentation site is published too, and
+the paths of a reverse-engineered code base often should not be; `gen
+set docs source_keys ref,path,line,symbol,url,note` widens it. A `path`
+is text, never a link (it is relative to the source base, not to the
+page); a `url` is a link only when `validate` accepts it (`http` or
+`https`, `model.SourceURLOK`), else it is left out. A source with none of
+the chosen keys is left out; an element with none left writes nothing.
+External IDs are written beside their requirement (its table and its
+section). No generator fetches a URL.
+
+**Links and anchors.** Each linked element has an explicit anchor, `<a
+id="…"></a>` before its heading (rules: in their row), from its kind and
+its name, never its ULID (generated bytes hold no identities:
+`scripts/checkout.sh` rebuilds the example with new ones and diffs
+`gen/`): `object-<kebab>`, `machine-<object>-<machine>`, `rule-<id>`,
+`flow-<kebab>` on a context page, `term-<slug>` and `req-<nnn>` on theirs
+(a slug is lowercase ASCII letters and digits joined by `-`). Anchors are
+allocated through one set per page, so two that would be alike take a
+number. A rename moves an anchor (the pages are regenerated together, so
+links between them follow; a link from outside to the old name breaks).
+Every page links back to `README.md`.
+
+**Escaping.** Model text is untrusted (it comes with a clone) and every
+string reaches the page through exactly one escaper for where it goes:
+
+| Where | Escaper | What it does |
+|---|---|---|
+| a heading, a table cell, a list item, a line of prose | `mdText` | one line (line breaks become spaces; control characters dropped and Unicode format characters shown as `‮`, `textsafe.OneLine`), then a backslash before each of `` \ ` * _ [ ] < > \| # ~ & $ ! `` (no HTML, no entity, no Markdown link or image, no emphasis, no math, no cell break; GFM may still autolink a bare `https://` or `www.` in the text, to the text itself), and before a `+`, `-` or `=` that starts the text, or the `.` or `)` after the digits that start it (no list, no setext heading) |
+| a description, a requirement's body | `mdBlock` | each line through `mdText` with its leading space trimmed (no indented code block); blank lines kept as paragraph breaks, runs of them one |
+| an expression, a type, a path, a symbol, an enum value | `mdCode` | `<code>` and `mdText`'s escape and `</code>` (a backtick code span would show a backslash before an escaped `\|`, and GFM splits a cell at an unescaped one even inside a span) |
+| a link's target | `mdURL` | only a URL `model.SourceURLOK` accepts, or one the generator builds (schema.org, a page and anchor), in `<…>` with `<`, `>`, `\`, space and `\|` percent-encoded |
+| a Mermaid label (a state, an edge, a participant, a message, a note, an `opt` block) | `mmdText` | an allowlist: letters, digits, space and `_ . , ( ) ' + * / = ! ?` stay; every other character is a Mermaid entity code (`#62;` for `>`, `#35;` for `#`, `#59;` for `;`), so no label can end its line, start a comment (`%%`), an arrow (`-->`, `->>`), a block, a directive or HTML; cut at 160 bytes before escaping |
+| an anchor | `slug` | lowercase ASCII letters and digits joined by `-` |
+
+Mermaid names are never model text: states are `s1`, `s2`… (`state "…"
+as s1`), participants `p1`, `p2`… (`participant p1 as …`), so a state
+named `end` or `[*]` is a label like any other. The header is an HTML
+comment (`<!-- Generated by DomainForge from the model df://… Do not
+edit: … -->`), with any `--` in it broken up.
+
+**Caps.** A page grows linearly with its context (each element writes a
+bounded number of lines of its own text). A diagram is left out, with a
+note in its place and `gen.docs_diagram_omitted` (info), when it would
+pass what Mermaid renders by default: more than 100 states or 200 edges
+for a machine, more than 50 participants or 400 messages for a flow, or
+40,000 bytes (Mermaid 11's defaults are `maxTextSize` 50,000 characters
+and `maxEdges` 500; it decodes `#62;`-style entity codes in a diagram's
+text before it parses it, which `mmdText` relies on); the tables are written whatever the size. A page over 4 MiB is
+written as a stub (its title, the index link and a note saying it is
+over the cap) with `gen.docs_too_large` (warning), so the index never
+links to a missing page.
+
+**Deterministic.** Pages, sections and rows are in model order (effects
+by field name, `with` keys sorted), with no timestamps, ULIDs or build
+information, so a second run is all `unchanged`, like every target.
+**Totality**: a model with errors still generates on a dry run (a type
+naming no object is code, not a link; an unknown event or instance is
+written as it is spelled).
+
+**Trace.** Every line traces to its element (`gen trace
+gen/docs/ordering.md:42`): a field's row to the field, an edge and a
+transition's row to the transition, a state's row to the state, a step's
+row and its messages to the step, a term's section to the term, a
+requirement's to the requirement, headings and structural lines to the
+enclosing element, the header to the project; `gen locate` finds them
+(but a requirement's: its URI has no fragment, so `gen locate REQ-nnn`
+finds no lines in any target, though `gen trace` of its section names it).
+Pages have no JSON pointer (`FILE#POINTER` is `gen.bad_location`).
+
+The checkout example keeps docs off (its committed `gen/` and
+`scripts/checkout.sh` are unchanged); its pages are the golden
+`internal/gen/testdata/docs/checkout` (`TestDocs_CheckoutGolden`, `go
+test ./internal/gen -update`). `spec/` is checked structurally on every
+run (`TestDocs_Spec`: it generates with no findings beyond diagram
+notes, twice alike, every Mermaid block in the grammar above) but not
+committed as a golden: every slice changes a requirement's status, and
+a golden would turn each into a regeneration chore.
 
 ## TLA+
 
@@ -1774,6 +1925,7 @@ gen/schemas/Order.json:20  "lines": {
 
 - `internal/gen` is plain Go (builds for js) and never touches the filesystem: `Resolve` (settings: flag > `gen:` in `domainforge.yaml` > default), `Generate` (files in memory with their trace), `PlanRun` (compare with the files and `gen/.manifest`), `Apply` (write). The ops are in `internal/core/gen_ops.go`; a new target is one entry in `gen.Targets()` (a `Dir` target lists its file extensions in `Exts`, which the manifest check and removals use; `Off` makes it disabled by default; `relate` checks its settings together, in `Resolve` and `Inspect`).
 - The tla target (`tla.go`, `tla_flow.go`, `tla_expr.go`, `tla_names.go`) writes modules line by line (`tlaModule`, each line with its `Source`), translating guards and rules from CEL's checked AST (`expr.Checker`, the environment `validate` uses, with macro calls recorded), never from text. Every name in a module goes through its used-set (`tlaNames`), seeded with TLA+'s keywords and standard operators and the generator's fixed names; a record domain is built at the end from the fields the translations read. A target that is off unless enabled, and is not (`Config.Idle`), is not generated by `gen targets`, `gen locate` or `project delete`, and `gen trace FILE` generates only the target that writes FILE (`Deps.generated` lets tests count it); the target must still stay total (no initial state, unknown states or events, a model with errors) and linear in the model. A new construct is translated only with a case in the differential module (`tla_diff_test.go`), which CEL itself decides.
+- The docs target (`docs.go`, its escapers in `docs_escape.go`) writes pages line by line through the emitter, each line with its `Source`; page names and anchors are planned first (`docs.plan`), so pages link to each other, and every model string goes through one escaper for its position. A new kind of text on a page takes one of those escapers, and `TestDocs_HostileText` sets it.
 - One JSON Schema mapping (`schema.go`) serves both targets; they differ in how a schema names another (`refTo`). Documents are `Node` trees emitted by `node.go`, never through map iteration, so output is deterministic, and every line records its source element: that is the trace, recomputed by generating again.
 - Generated bytes hold no ULIDs, timestamps or build info: `examples/checkout/gen/` is committed and must regenerate byte for byte (`go test ./internal/gen -update` rewrites it; `scripts/checkout.sh` diffs it).
 - A write refuses on any validation error (`gen.blocked`, exit 1), and replacing or removing a file the manifest does not vouch for needs `yes` (`confirm.required`). The manifest is untrusted input (it comes with a clone): entries are checked like outputs, and a run removes only files where its target writes now.

@@ -130,3 +130,10 @@ func (s *sources) requirement(q *model.Requirement) *Source {
 		return &Source{Kind: "requirement", Label: "requirement " + q.ID, URI: model.RequirementURI(s.p, q), File: f, Line: l, Parent: s.project}
 	})
 }
+
+func (s *sources) term(t *model.Term) *Source {
+	return s.memo(t, func() *Source {
+		f, l := posOr(t.Pos, model.TermFile(s.p, t))
+		return &Source{Kind: "term", Label: "term " + t.Name, URI: model.TermURI(s.p, t), File: f, Line: l, Parent: s.project}
+	})
+}

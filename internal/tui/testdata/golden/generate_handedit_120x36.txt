@@ -1,26 +1,26 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Targets ─────────────── 2 of 3 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openap… ⚠ edited ││ ~ gen/openapi.yaml  openapi  +0 −1  ⚠ edited by hand                       │
 │ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ @@ -1335,4 +1335,3 @@  project Checkout                                    │
-╭─ [2] Outputs · dry run ────────── 1/14 ╮│  1335           application/problem+json:                                  │
-│ ~⚠gen/openapi.yaml                  −1 ││  1336             schema:                                                  │
-│ = gen/schemas/Customer.json            ││  1337               $ref: "#/components/schemas/Problem"                   │
-│ = gen/schemas/Money.json               ││  1338 − # my note                                                          │
-│ = gen/schemas/Order.json               ││                                                                            │
-│ = gen/schemas/OrderCancell╭─ Overwrite hand edits? ──────────────────────────────────────╮                           │
-│ = gen/schemas/OrderDeliver│                                                              │                           │
-│ = gen/schemas/OrderLine.js│ 1 generated file changed by hand since the last run:         │                           │
-│ = gen/schemas/OrderPlaced.│   ⚠ gen/openapi.yaml                                         │                           │
-│ = gen/schemas/OrderRefunde│ Writing replaces the hand edits with what the model          │                           │
-│ = gen/schemas/OrderShipped│ generates.                                                   │                           │
-│ = gen/schemas/Payment.json│                                                              │                           │
-│ = gen/schemas/PaymentDecli│ [ Cancel ]  [ Overwrite ]                                    │                           │
-│ = gen/schemas/PaymentRecei│ tab switch · enter choose · esc cancel                       │                           │
-│ = gen/.manifest           │                                                              │                           │
-│                           ╰──────────────────────────────────────────────────────────────╯                           │
+│ [ ] Markdown docs · gen/docs     never ││ @@ -1335,4 +1335,3 @@  project Checkout                                    │
+╰────────────────────────────────────────╯│  1335           application/problem+json:                                  │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│  1336             schema:                                                  │
+│ ~⚠gen/openapi.yaml                  −1 ││  1337               $ref: "#/components/schemas/Problem"                   │
+│ = gen/schemas/Customer.json            ││  1338 − # my note                                                          │
+│ = gen/schemas/Money.json               ││                                                                            │
+│ = gen/schemas/Order.json  ╭─ Overwrite hand edits? ──────────────────────────────────────╮                           │
+│ = gen/schemas/OrderCancell│                                                              │                           │
+│ = gen/schemas/OrderDeliver│ 1 generated file changed by hand since the last run:         │                           │
+│ = gen/schemas/OrderLine.js│   ⚠ gen/openapi.yaml                                         │                           │
+│ = gen/schemas/OrderPlaced.│ Writing replaces the hand edits with what the model          │                           │
+│ = gen/schemas/OrderRefunde│ generates.                                                   │                           │
+│ = gen/schemas/OrderShipped│                                                              │                           │
+│ = gen/schemas/Payment.json│ [ Cancel ]  [ Overwrite ]                                    │                           │
+│ = gen/schemas/PaymentDecli│ tab switch · enter choose · esc cancel                       │                           │
+│ = gen/schemas/PaymentRecei│                                                              │                           │
+│ = gen/.manifest           ╰──────────────────────────────────────────────────────────────╯                           │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

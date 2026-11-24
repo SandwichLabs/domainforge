@@ -1,26 +1,26 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 2 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Targets ─────────────── 2 of 3 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +0 −6                                         │
 │ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ ✖ Writing is off: 2 errors — press ! to view                               │
-╭─ [2] Outputs · dry run ────────── 1/14 ╮│ @@ -849,9 +849,6 @@  field Ordering.Money.amount                           │
-│ ~ gen/openapi.yaml                  −6 ││   849         x-schema-org: "https://schema.org/MonetaryAmount"            │
-│ = gen/schemas/Customer.json            ││   850         properties:                                                  │
-│ ~ gen/schemas/Money.json            −3 ││   851           amount:                                                    │
-│ = gen/schemas/Order.json               ││   852 −           type: string                                             │
-│ = gen/schemas/OrderCancelled.json      ││   853 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"               │
-│ = gen/schemas/OrderDelivered.json      ││   854 −           x-domainforge-decimal: true                              │
-│ = gen/schemas/OrderLine.json           ││   852             x-schema-org: "https://schema.org/value"                 │
-│ = gen/schemas/OrderPlaced.json         ││   853           currency:                                                  │
-│ = gen/schemas/OrderRefunded.json       ││   854             type: string                                             │
-│ = gen/schemas/OrderShipped.json        ││ @@ -1241,9 +1238,6 @@  field Ordering.Money.amount                         │
-│ = gen/schemas/Payment.json             ││  1238         type: object                                                 │
-│ = gen/schemas/PaymentDeclined.json     ││  1239         properties:                                                  │
-│ = gen/schemas/PaymentReceived.json     ││  1240           amount:                                                    │
-│ ~ gen/.manifest                  +2 −2 ││  1244 −           type: string                                             │
-│                                        ││  1245 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"               │
+│ [ ] Markdown docs · gen/docs     never ││ ✖ Writing is off: 2 errors — press ! to view                               │
+╰────────────────────────────────────────╯│ @@ -849,9 +849,6 @@  field Ordering.Money.amount                           │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│   849         x-schema-org: "https://schema.org/MonetaryAmount"            │
+│ ~ gen/openapi.yaml                  −6 ││   850         properties:                                                  │
+│ = gen/schemas/Customer.json            ││   851           amount:                                                    │
+│ ~ gen/schemas/Money.json            −3 ││   852 −           type: string                                             │
+│ = gen/schemas/Order.json               ││   853 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"               │
+│ = gen/schemas/OrderCancelled.json      ││   854 −           x-domainforge-decimal: true                              │
+│ = gen/schemas/OrderDelivered.json      ││   852             x-schema-org: "https://schema.org/value"                 │
+│ = gen/schemas/OrderLine.json           ││   853           currency:                                                  │
+│ = gen/schemas/OrderPlaced.json         ││   854             type: string                                             │
+│ = gen/schemas/OrderRefunded.json       ││ @@ -1241,9 +1238,6 @@  field Ordering.Money.amount                         │
+│ = gen/schemas/OrderShipped.json        ││  1238         type: object                                                 │
+│ = gen/schemas/Payment.json             ││  1239         properties:                                                  │
+│ = gen/schemas/PaymentDeclined.json     ││  1240           amount:                                                    │
+│ = gen/schemas/PaymentReceived.json     ││  1244 −           type: string                                             │
+│ ~ gen/.manifest                  +2 −2 ││  1245 −           pattern: "^-?(0|[1-9][0-9]*)(\\.[0-9]+)?$"               │
 │                                        ││  1246 −           x-domainforge-decimal: true                              │
 │                                        ││  1241             x-schema-org: "https://schema.org/value"                 │
 │                                        ││  1242           currency:                                                  │

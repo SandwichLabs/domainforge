@@ -637,6 +637,12 @@ func Args(op string, in any) ([]string, error) {
 			return nil, fmt.Errorf("operation %s takes core.GenTargetIn, not %T", op, in)
 		}
 		return argsGenTla(v), nil
+	case "gen.docs":
+		v, ok := in.(core.GenTargetIn)
+		if !ok {
+			return nil, fmt.Errorf("operation %s takes core.GenTargetIn, not %T", op, in)
+		}
+		return argsGenDocs(v), nil
 	case "gen.all":
 		v, ok := in.(core.GenAllIn)
 		if !ok {
@@ -1955,6 +1961,16 @@ func argsGenJsonschema(in core.GenTargetIn) []string {
 // argsGenTla renders a gen.tla input.
 func argsGenTla(in core.GenTargetIn) []string {
 	b := builder{path: []string{"gen", "tla"}}
+	b.str("output", in.Output)
+	b.list("set", in.Set, false)
+	b.boolean("dry-run", in.DryRun)
+	b.boolean("yes", in.Yes)
+	return b.done()
+}
+
+// argsGenDocs renders a gen.docs input.
+func argsGenDocs(in core.GenTargetIn) []string {
+	b := builder{path: []string{"gen", "docs"}}
 	b.str("output", in.Output)
 	b.list("set", in.Set, false)
 	b.boolean("dry-run", in.DryRun)

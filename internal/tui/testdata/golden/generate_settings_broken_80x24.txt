@@ -4,13 +4,13 @@
 │ [x] OpenAPI … ✖ settings ││ Settings of openapi                              │
 │ [x] JSON Schema 2020-12  ││  Diff   Preview   Trace   Lint   Settings        │
 │ [ ] TLA+                 ││──────────────────────────────────────────────────│
-│ ✖ openapi setting versi… ││ openapi  OpenAPI 3.1: schemas, and paths for ev… │
-╰──────────────────────────╯│ ✖ domainforge.yaml sets 3 keys openapi does not… │
-╭─ [2] Outputs ────────────╮│                                                  │
-│ ✖ openapi setting        ││ ▸ enabled           [✓] true                     │
-│ version is "2.0", not    ││   output            gen/api.yaml            file │
-│ one of 3.1.0, 3.1.1      ││   version           2.0                     file │
-│                          ││                     ✖ is "2.0", not one of       │
+│ [ ] Markdown docs        ││ openapi  OpenAPI 3.1: schemas, and paths for ev… │
+│ ✖ openapi setting versi… ││ ✖ domainforge.yaml sets 3 keys openapi does not… │
+╰──────────────────────────╯│                                                  │
+╭─ [2] Outputs ────────────╮│ ▸ enabled           [✓] true                     │
+│ ✖ openapi setting        ││   output            gen/api.yaml            file │
+│ version is "2.0", not    ││   version           2.0                     file │
+│ one of 3.1.0, 3.1.1      ││                     ✖ is "2.0", not one of       │
 │                          ││                     3.1.0, 3.1.1                 │
 │                          ││   api_version       0.1.0                default │
 │                          ││   server            https://checkout.ex… default │

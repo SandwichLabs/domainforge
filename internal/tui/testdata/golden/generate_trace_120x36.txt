@@ -1,18 +1,19 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Targets ─────────────── 2 of 3 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ ~ gen/openapi.yaml  openapi  +8 −0                                         │
 │ [x] JSON Schema 2020-12 · gen/s… stale ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ gen/openapi.yaml:938  x-schema-org: "https://schema.org/orderDate"         │
-╭─ [2] Outputs · dry run ────────── 1/14 ╮│ #/components/schemas/Order/properties/placedAt/x-schema-org                │
-│▸~ gen/openapi.yaml                  +8 ││ ⚠ not written yet: this is the line as the model generates it now          │
-│ = gen/schemas/Customer.json            ││                                                                            │
-│ = gen/schemas/Money.json               ││ comes from (enter goes to it in Domain):                                   │
-│ ~ gen/schemas/Order.json            +3 ││ ▸ field Ordering.Order.placedAt   contexts/ordering/objects/order.yaml:26  │
-│ = gen/schemas/OrderCancelled.json      ││     object Ordering.Order          contexts/ordering/objects/order.yaml:1  │
-│ = gen/schemas/OrderDelivered.json      ││       context Ordering                   contexts/ordering/context.yaml:1  │
-│ = gen/schemas/OrderLine.json           ││         project Checkout                               domainforge.yaml:2  │
+│ [ ] Markdown docs · gen/docs     never ││ gen/openapi.yaml:938  x-schema-org: "https://schema.org/orderDate"         │
+╰────────────────────────────────────────╯│ #/components/schemas/Order/properties/placedAt/x-schema-org                │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│ ⚠ not written yet: this is the line as the model generates it now          │
+│▸~ gen/openapi.yaml                  +8 ││                                                                            │
+│ = gen/schemas/Customer.json            ││ comes from (enter goes to it in Domain):                                   │
+│ = gen/schemas/Money.json               ││ ▸ field Ordering.Order.placedAt   contexts/ordering/objects/order.yaml:26  │
+│ ~ gen/schemas/Order.json            +3 ││     object Ordering.Order          contexts/ordering/objects/order.yaml:1  │
+│ = gen/schemas/OrderCancelled.json      ││       context Ordering                   contexts/ordering/context.yaml:1  │
+│ = gen/schemas/OrderDelivered.json      ││         project Checkout                               domainforge.yaml:2  │
+│ = gen/schemas/OrderLine.json           ││                                                                            │
 │ = gen/schemas/OrderPlaced.json         ││                                                                            │
 │ = gen/schemas/OrderRefunded.json       ││                                                                            │
 │ = gen/schemas/OrderShipped.json        ││                                                                            │
@@ -20,7 +21,6 @@
 │ = gen/schemas/PaymentDeclined.json     ││                                                                            │
 │ = gen/schemas/PaymentReceived.json     ││                                                                            │
 │ ~ gen/.manifest                  +2 −2 ││                                                                            │
-│                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │
 │                                        ││                                                                            │

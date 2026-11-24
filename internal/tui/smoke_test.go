@@ -558,7 +558,7 @@ func journey(t *testing.T, s *screen, dir string) {
 	s.press("g", "o")
 	s.waitText("[1] Targets", "+ gen/openapi.yaml", "dry run", "never")
 	s.press("w")
-	// Every enabled target written: only tla, off, is still never.
+	// Every enabled target written: only tla and docs, off, are still never.
 	s.waitFor("the enabled targets written", func(scr string) bool { return !lineWith("[x]", "never")(scr) })
 	s.waitText("up to date", "= gen/openapi.yaml")
 

@@ -1,26 +1,26 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Targets ─────────────── 2 of 3 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/openapi.y… stale ││ Settings of openapi                                                        │
 │ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
-╭─ [2] Outputs · dry run ────────── 1/14 ╮│                                                                            │
-│▸~ gen/openapi.yaml               +1 −1 ││   enabled           [✓] true                                               │
-│ = gen/schemas/Customer.json            ││   output            gen/openapi.yaml                               default │
-│ = gen/schemas/Money.json               ││   version           3.1.0                                          default │
-│ = gen/schemas/Order.json               ││   api_version       0.1.0                                          default │
-│ = gen/schemas/OrderCancelled.json      ││   server            https://checkout.example.com                   default │
-│ = gen/schemas/OrderDelivered.json      ││   path_style        snake                                             file │
-│ = gen/schemas/OrderLine.json           ││   errors            problem                                        default │
-│ = gen/schemas/OrderPlaced.json         ││ ▸ pagination        cursor                                         default │
-│ = gen/schemas/OrderRefunded.json       ││   transitions       actions                                        default │
-│ = gen/schemas/OrderShipped.json        ││   strict_responses  [ ] false                                      default │
-│ = gen/schemas/Payment.json             ││   ids               model                                          default │
-│ = gen/schemas/PaymentDeclined.json     ││   decimal           string                                         default │
-│ = gen/schemas/PaymentReceived.json     ││   source_keys       ref,url                                        default │
-│ ~ gen/.manifest                  +1 −1 ││                                                                            │
-│                                        ││ pagination: how list operations page: cursor (cursor, limit; next_cursor)  │
+│ [ ] Markdown docs · gen/docs     never ││ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│   enabled           [✓] true                                               │
+│▸~ gen/openapi.yaml               +1 −1 ││   output            gen/openapi.yaml                               default │
+│ = gen/schemas/Customer.json            ││   version           3.1.0                                          default │
+│ = gen/schemas/Money.json               ││   api_version       0.1.0                                          default │
+│ = gen/schemas/Order.json               ││   server            https://checkout.example.com                   default │
+│ = gen/schemas/OrderCancelled.json      ││   path_style        snake                                             file │
+│ = gen/schemas/OrderDelivered.json      ││   errors            problem                                        default │
+│ = gen/schemas/OrderLine.json           ││ ▸ pagination        cursor                                         default │
+│ = gen/schemas/OrderPlaced.json         ││   transitions       actions                                        default │
+│ = gen/schemas/OrderRefunded.json       ││   strict_responses  [ ] false                                      default │
+│ = gen/schemas/OrderShipped.json        ││   ids               model                                          default │
+│ = gen/schemas/Payment.json             ││   decimal           string                                         default │
+│ = gen/schemas/PaymentDeclined.json     ││   source_keys       ref,url                                        default │
+│ = gen/schemas/PaymentReceived.json     ││                                                                            │
+│ ~ gen/.manifest                  +1 −1 ││ pagination: how list operations page: cursor (cursor, limit; next_cursor)  │
 │                                        ││ or offset (offset, limit; total)                                           │
 │                                        ││ enter or e edits · space flips yes/no · x unsets (back to the default)     │
 │                                        ││                                                                            │
