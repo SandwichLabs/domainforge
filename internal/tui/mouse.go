@@ -140,6 +140,11 @@ func (m *Model) mainWheel(d int) tea.Cmd {
 		_, o := m.selObject()
 		m.fieldCur.row = moveRow(m.fieldCur.row, d, len(o.Fields))
 		m.syncField()
+	case m.inSources():
+		p := m.domainSources()
+		rows := srcKeys(sourceRows(p.holders))
+		p.cur.row = moveRow(p.cur.row, d, len(rows))
+		p.cur.sync(rows)
 	case m.inTab("Lifecycle"):
 		m.lcCur.row = moveRow(m.lcCur.row, d, len(m.lcRows()))
 		m.syncBehaviour()
@@ -157,6 +162,29 @@ func (m *Model) mainWheel(d int) tea.Cmd {
 		m.scroll = max(m.scroll+d, 0)
 	}
 	return nil
+}
+
+// schemaMainWheel scrolls Schema's main pane: the batch view's or the
+// mapping view's cursor, else the focused term's text.
+func (m *Model) schemaMainWheel(d int) tea.Cmd {
+	down := tea.KeyPressMsg{Code: 'j', Text: "j"}
+	if d < 0 {
+		down = tea.KeyPressMsg{Code: 'k', Text: "k"}
+	}
+	switch {
+	case m.sch.batch.on:
+		m.sch.focus = focusMain
+		cmd, _ := m.batchKey(down)
+		return cmd
+	case m.sch.mapv.on:
+		m.sch.focus = focusMain
+		cmd, _ := m.mappingKey(down)
+		return cmd
+	case m.focusTerm() == "":
+		return nil
+	}
+	m.sch.focus = focusMain
+	return m.schemaMove(d)
 }
 
 // schemaHits records Schema's boxes: Search (its result rows), Hierarchy,
@@ -198,28 +226,13 @@ func (m *Model) schemaHits() {
 	r := m.rects[focusMain]
 	m.addHit(hit{r: r,
 		click: func(m *Model, _, _ int) tea.Cmd {
-			if m.focusTerm() == "" && !m.sch.mapv.on {
+			if m.focusTerm() == "" && !m.sch.mapv.on && !m.sch.batch.on {
 				return nil
 			}
 			return m.schemaFocus(focusMain)
 		},
-		wheel: func(m *Model, d int) tea.Cmd {
-			if m.sch.mapv.on {
-				m.sch.focus = focusMain
-				k := tea.KeyPressMsg{Code: tea.KeyDown}
-				if d < 0 {
-					k = tea.KeyPressMsg{Code: tea.KeyUp}
-				}
-				cmd, _ := m.mappingKey(k)
-				return cmd
-			}
-			if m.focusTerm() == "" {
-				return nil
-			}
-			m.sch.focus = focusMain
-			return m.schemaMove(d)
-		}})
-	if !s.mapv.on && m.focusTerm() != "" && m.form == nil {
+		wheel: (*Model).schemaMainWheel})
+	if !s.mapv.on && !s.batch.on && m.focusTerm() != "" && m.form == nil {
 		m.addTabHits(r.x+2, r.y+3, m.tabSpans, r, func(m *Model, i int) tea.Cmd {
 			tabs := m.schemaTabs()
 			if i >= len(tabs) {
@@ -280,7 +293,7 @@ func (m *Model) schemaSelect(p, i int) tea.Cmd {
 		s.pCursor = i
 		s.last = sProject
 	}
-	s.mapv.on = false
+	s.mapv.on, s.batch.on = false, false
 	s.scroll = 0
 	return m.termCmd(m.focusTerm())
 }

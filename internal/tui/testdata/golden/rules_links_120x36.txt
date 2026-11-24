@@ -3,11 +3,11 @@
 ╭─ [1] Rule sets ─────────────────── 1/5 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                            5 ││ ~ R-001  rule of Ordering.Order · error                                    │
 │    ● OrderLine                       1 ││ ~ extension: only x-domainforge aware generators enforce it                │
-│    ◆ Order                           4 ││  Editor   Tests   Output   Links                                           │
+│    ◆ Order                           4 ││  Editor   Tests   Output   Links   Sources                                 │
 │  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
-│    ◆ Payment                         1 ││ Requirements R-001 satisfies · L links one · d unlinks                     │
-╰────────────────────────────────────────╯│ ▸ REQ-001  Place an order                                        accepted  │
-╭─ [2] Rules · Ordering ──────────── 2/5 ╮│                                                                            │
+│    ◆ Payment                         1 ││ No sources yet — where the rule comes from: a statute, a ticket, a file in…│
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Rules · Ordering ──────────── 2/5 ╮│ n adds one (ref, path:line, symbol, url, note)                             │
 │  ✓ OrderLine.quantity qua… error field ││                                                                            │
 │▸ ~ R-001 Order total.am… error 2 cases ││                                                                            │
 │  ~ R-002 Order lines.… warning 2 cases ││                                                                            │
@@ -33,4 +33,4 @@
 │ Every change shows its CLI command here.                                                                             │
 │                                                                                                                      │
 ╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
-  NORMAL   L link req  d unlink  j/k select  [ ] tabs  esc back                                                  ? help 
+  NORMAL   n add  e edit  E note  d delete  x clear  o open url  j/k select  [ ] tabs  esc back                  ? help 

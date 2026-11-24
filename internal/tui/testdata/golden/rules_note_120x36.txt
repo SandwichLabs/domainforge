@@ -3,7 +3,7 @@
 ╭─ [1] Rule sets ─────────────────── 1/6 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                          6 ✖ ││ ~ R-002  rule of Ordering.Order · warning  ✖ 1                             │
 │    ○ Money                         1 ✖ ││ ~ extension: only x-domainforge aware generators enforce it                │
-│    ● OrderLine                       1 ││  Editor   Tests   Output   Links                                           │
+│    ● OrderLine                       1 ││  Editor   Tests   Output   Links   Sources                                 │
 │    ◆ Order                         4 ✖ ││────────────────────────────────────────────────────────────────────────────│
 │  Payments                            1 ││ Expression                                                                 │
 │    ◆ Payment                         1 ││   lines.all(l, l.price.currency == total.currency)                         │

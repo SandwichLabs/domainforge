@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
 +- [1] Contexts -------------------- 1/2 ++============================================================================+
 |> Ordering                           10 || Order  A Aggregate root  ~> schema:Order                                   |
-|  Payments                            2 ||  Overview   Fields   Relations   Lifecycle   Rules   Trace   Source        |
+|  Payments                            2 ||  Info  Fields  Rels  Life  Rules  Trace  Srcs  Src                         |
 +----------------------------------------+|----------------------------------------------------------------------------|
 +- [2] Objects - Ordering --------- 9/10 +| Field            Type             Req  Card  schema.org              Rules |
 |  A Customer                     ~>  AR || -------------------------------------------------------------------------- |

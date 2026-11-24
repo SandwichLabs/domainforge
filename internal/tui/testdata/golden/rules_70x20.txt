@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
 │ Order  ◆ Aggregate root  ⇄ schema:Order                            │
-│  Info   Fields   Rels   Life   Rules   Trace   Src                 │
+│  Info   Fields   Rels   Life   Rules   Trace   Srcs   Src          │
 │────────────────────────────────────────────────────────────────────│
 │   ~ R-001 total.amount == lines.map(l, l.price.am… error  2 cases  │
 │        The order total equals the sum of its lines.                │

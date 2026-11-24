@@ -3,7 +3,7 @@
 +- [1] Rule sets ----- 1/5 ++--------------------------------------------------+
 |> Ordering              5 || ~ R-001  rule of Ordering.Order - error          |
 |    E OrderLine         1 || ~ extension: only x-domainforge aware generato...|
-|    A Order             4 ||  Editor   Tests   Output   Links                 |
+|    A Order             4 ||  Editor   Tests   Output   Links   Sources       |
 |  Payments              1 ||--------------------------------------------------|
 |    A Payment           1 || Edit rule R-001 of Ordering.Order                |
 +--------------------------+|                                                  |

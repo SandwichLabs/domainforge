@@ -487,7 +487,11 @@ func (rc rowCtx) reqs(w int) []string {
 	for i, q := range rc.m.reqList() {
 		mk, cur := rc.mark(i)
 		right := rc.m.statusGlyph(deref(q.Status), cur) + st.on(st.text, cur).Render(" ")
-		out = append(out, rc.m.row(mk+st.on(st.muted, cur).Render(q.ID+" ")+rc.name(deref(q.Title), i, cur), right, w, cur))
+		id := q.ID + " "
+		if ext := oneLine(deref(q.ExternalID)); ext != "" {
+			id += fit(ext, min(width(ext), 12), rc.m.g.ellipsis) + " " // the title keeps its room
+		}
+		out = append(out, rc.m.row(mk+st.on(st.muted, cur).Render(id)+rc.name(deref(q.Title), i, cur), right, w, cur))
 	}
 	return out
 }
@@ -590,7 +594,7 @@ func (m *Model) mainPane(w, h int) []string {
 
 // mainHeader is the main pane's first two rows: the item (name, kind,
 // mapping), then its tabs: full labels from 120 columns, short ones below,
-// collapsed to the active tab only when even those do not fit.
+// cut to the run around the active tab (tabWindow) when even those do not fit.
 func (m *Model) mainHeader(kind string, iw int) (string, string) {
 	st, g := m.st, m.g
 	var left, compact string
@@ -643,11 +647,9 @@ func (m *Model) mainHeader(kind string, iw int) (string, string) {
 		m.tabSpans = spans(0, tabs, 0)
 	}
 	if width(row)+2 > iw {
-		// Overflow tabs collapse: keep the active one.
-		row = st.muted.Render(g.ellipsis) + tabs[m.curTab()] + st.muted.Render(g.ellipsis)
-		m.tabSpans = make([][2]int, len(tabs))
-		e := width(g.ellipsis)
-		m.tabSpans[m.curTab()] = [2]int{e, e + width(tabs[m.curTab()])}
+		// Overflow tabs collapse to the run around the active one that
+		// fits, an ellipsis for each side cut.
+		row, m.tabSpans = tabWindow(tabs, m.curTab(), iw-2, st.muted.Render(g.ellipsis))
 	}
 	return " " + fitStyled(left, iw-1, g.ellipsis), " " + row
 }
@@ -758,6 +760,10 @@ func (m *Model) tabContent(kind string, iw, ih int) []string {
 		lines = m.reqLinks()
 	case "req/Coverage":
 		lines = m.reqCoverage()
+	case "context/Sources", "object/Sources", "term/Sources", "req/Sources":
+		what := map[string]string{kindContext: "the context, its flows and steps", kindObject: "the object, its fields, machines, transitions and rules",
+			kindTerm: "the term", kindReq: "the requirement"}[kind]
+		return m.sourcesLines(m.domainSources(), m.inSources(), what, iw, ih)
 	default:
 		text = false
 	}
@@ -774,3 +780,46 @@ func (m *Model) kv(label, val string) string {
 }
 
 func (m *Model) detailFor() detail { return m.details[m.selKey()] }
+
+// tabWindow is the widest run of tabs around cur that fits w cells, with
+// ell where tabs are left out, and the spans of those shown (zero for the
+// others, so the mouse only hits what is drawn).
+func tabWindow(tabs []string, cur, w int, ell string) (string, [][2]int) {
+	from, to := cur, cur+1
+	fits := func(a, b int) bool {
+		n := 0
+		for _, t := range tabs[a:b] {
+			n += width(t)
+		}
+		if a > 0 {
+			n += width(ell)
+		}
+		if b < len(tabs) {
+			n += width(ell)
+		}
+		return n <= w
+	}
+	for grew := true; grew; {
+		grew = false
+		if to < len(tabs) && fits(from, to+1) {
+			to, grew = to+1, true
+		}
+		if from > 0 && fits(from-1, to) {
+			from, grew = from-1, true
+		}
+	}
+	sp := make([][2]int, len(tabs))
+	row, x := "", 0
+	if from > 0 {
+		row, x = ell, width(ell)
+	}
+	for i := from; i < to; i++ {
+		sp[i] = [2]int{x, x + width(tabs[i])}
+		row += tabs[i]
+		x += width(tabs[i])
+	}
+	if to < len(tabs) {
+		row += ell
+	}
+	return row, sp
+}

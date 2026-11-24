@@ -181,7 +181,8 @@ type domainWS struct {
 	// The Lifecycle and Rules tabs' cursors, on their rows by identity
 	// (lcRow.key, ruleKey).
 	lcCur, ruleCur cursor[string]
-	trace          locateState // the object's Trace tab (gen locate)
+	srcCur         cursor[string] // Domain's Sources tab, by source key
+	trace          locateState    // the object's Trace tab (gen locate)
 }
 
 // Model is the TUI's state. It is a tea.Model.
@@ -691,6 +692,7 @@ func (m *Model) onSnapshot(s snapshot) tea.Cmd {
 	m.restoreSelection()
 	m.restoreFlows()
 	m.restoreRules()
+	m.restoreSources()
 	m.schemaReanchor()
 	return tea.Batch(m.detailCmd(m.selKey()), register, m.replay(), toast)
 }

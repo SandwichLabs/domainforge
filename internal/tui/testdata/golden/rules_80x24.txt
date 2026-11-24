@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
 │▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
-╰──────────────────────────╯│  Info  Fields  Rels  Life  Rules  Trace  Src     │
+╰──────────────────────────╯│ … Fields  Rels  Life  Rules  Trace  Srcs  Src    │
 ╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
 │  ◆ Customer        ⇄  AR ││   ~ R-001 total.amount == lines… error  2 cases  │
 │  ○ Money           ⇄  VO ││        The order total equals the sum of its li… │

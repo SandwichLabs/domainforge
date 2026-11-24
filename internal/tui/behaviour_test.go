@@ -153,7 +153,7 @@ func TestNewContextObjectTermAndRequirement(t *testing.T) {
 
 	h.press("4", "n")
 	h.typ("Track a parcel")
-	h.press("enter", "right", "enter", "enter") // status accepted
+	h.press("enter", "right", "enter", "enter", "enter") // status accepted, no body, no external ID
 	assert.Contains(t, h.read("requirements.yaml"), "Track a parcel")
 	assert.Equal(t, "domainforge req add --title 'Track a parcel' --status accepted", h.lastLog())
 	assert.Equal(t, "REQ-003", h.m.selReq().ID)

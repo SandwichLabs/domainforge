@@ -70,7 +70,7 @@ func TestMouse_Domain(t *testing.T) {
 	h.click(" Rules ", 3)
 	assert.Equal(t, "Rules", h.m.curTabName())
 	assert.Equal(t, focusMain, h.m.focus)
-	h.click(" Lifecycle ", 3)
+	h.click(" Life ", 3)
 	require.True(t, h.m.inTab("Lifecycle"))
 	h.wheel("Draft", 5, true)
 	assert.Equal(t, 1, h.m.lcCur.row, "the wheel moves the lifecycle's cursor")
@@ -85,8 +85,9 @@ func TestMouse_Domain(t *testing.T) {
 	orderFields(h)
 	h.click(" Life ", 3)
 	assert.Equal(t, "Lifecycle", h.m.curTabName())
-	h.click(" Src ", 3)
-	assert.Equal(t, "Source", h.m.curTabName())
+	// Eight tabs do not fit: the row shows the run around the active one.
+	h.click(" Srcs ", 3)
+	assert.Equal(t, "Sources", h.m.curTabName())
 }
 
 func TestMouse_Schema(t *testing.T) {

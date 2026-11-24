@@ -132,6 +132,9 @@ type schemaWS struct {
 	loading map[string]int // show and tree reads in flight per term
 
 	mapv mappingView
+	// batch is the batch suggest view (b); batchCancel its read.
+	batch       batchView
+	batchCancel context.CancelFunc
 	// cellSugg are property suggestions for the Domain Fields table's
 	// schema.org cell, per object and snapshot.
 	cellSugg map[string][]core.FieldSuggestion
@@ -191,7 +194,7 @@ func (m *Model) schemaFor(ref, query string) tea.Cmd {
 	}
 	s.query, s.prefilled = newInput(query), query
 	s.editing, s.why, s.focus, s.last = false, false, sSearch, sSearch
-	s.mapv.on = false
+	s.mapv.on, s.batch.on = false, false
 	s.res, s.ran, s.err, s.cursor, s.offset, s.sel = nil, "", nil, 0, 0, ""
 	if !s.entered {
 		s.wantSearch = true
@@ -345,7 +348,7 @@ func (m *Model) cancelProjectReads() {
 	m.cancelExprChecks()
 	m.cancelProjShows()
 	s := &m.sch
-	for _, c := range []*context.CancelFunc{&s.mapCancel, &s.cellCancel} {
+	for _, c := range []*context.CancelFunc{&s.mapCancel, &s.cellCancel, &s.batchCancel} {
 		if *c != nil {
 			(*c)()
 			*c = nil
@@ -751,6 +754,11 @@ func (m *Model) objectByRef(ref string) (*model.DocContext, *model.DocObject) {
 func (m *Model) schemaKey(k tea.KeyPressMsg) tea.Cmd {
 	s := &m.sch
 	km := m.keys
+	if s.focus == focusMain && s.batch.on {
+		if cmd, ok := m.batchKey(k); ok {
+			return cmd
+		}
+	}
 	if s.focus == focusMain && s.mapv.on {
 		if cmd, ok := m.mappingKey(k); ok {
 			return cmd
@@ -835,6 +843,8 @@ func (m *Model) schemaVerb(key string) tea.Cmd {
 		return m.mapToType()
 	case "c":
 		return m.createFromType()
+	case "b":
+		return m.batchScopeForm()
 	}
 	return nil
 }
@@ -866,7 +876,7 @@ func (m *Model) schemaFocus(p int) tea.Cmd {
 	s.focus = p
 	if p != focusMain && p != s.last {
 		s.last = p
-		s.mapv.on = false
+		s.mapv.on, s.batch.on = false, false
 		s.scroll = 0
 	}
 	return m.termCmd(m.focusTerm())
@@ -904,7 +914,7 @@ func (m *Model) schemaMove(d int) tea.Cmd {
 		s.pCursor = clamp(s.pCursor, len(m.projectRows()))
 		s.last = sProject
 	}
-	s.mapv.on = false
+	s.mapv.on, s.batch.on = false, false
 	s.scroll = 0
 	return m.termCmd(m.focusTerm())
 }
@@ -947,7 +957,7 @@ func (m *Model) queryLineKey(k tea.KeyPressMsg) tea.Cmd {
 // backToDomain returns to the object Schema was opened for.
 func (m *Model) backToDomain() tea.Cmd {
 	s := &m.sch
-	s.mapv.on, s.editing, s.focus = false, false, sSearch
+	s.mapv.on, s.batch.on, s.editing, s.focus = false, false, false, sSearch
 	m.ws = wsDomain
 	c, o := m.objectByRef(s.forRef)
 	if o == nil {
@@ -968,7 +978,11 @@ func (m *Model) openTerm(id string) tea.Cmd {
 	if id == "" {
 		return m.say("Nothing to open: search for a term first")
 	}
-	url := "https://schema.org/" + strings.TrimPrefix(id, "schema:")
+	return m.openLink("https://schema.org/" + strings.TrimPrefix(id, "schema:"))
+}
+
+// openLink opens url in the browser (Options.Open), off the Update loop.
+func (m *Model) openLink(url string) tea.Cmd {
 	open, epoch := m.o.Open, m.epoch
 	m.reading++
 	return func() tea.Msg {

@@ -3,7 +3,7 @@
 +- [1] Rule sets ------------------- 1/6 ++----------------------------------------------------------------------------+
 |> Ordering                          6 x || ~ R-002  rule of Ordering.Order - warning  x 1                             |
 |    V Money                         1 x || ~ extension: only x-domainforge aware generators enforce it                |
-|    E OrderLine                       1 ||  Editor   Tests   Output   Links                                           |
+|    E OrderLine                       1 ||  Editor   Tests   Output   Links   Sources                                 |
 |    A Order                         4 x ||----------------------------------------------------------------------------|
 |  Payments                            1 || Expression                                                                 |
 |    A Payment                         1 ||   lines.all(l, l.price.currency == total.currency)                         |

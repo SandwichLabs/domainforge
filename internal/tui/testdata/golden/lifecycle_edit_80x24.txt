@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] Contexts ────── 1/2 ╮╭──────────────────────────────────────────────────╮
 │▸ Ordering             10 ││ Order  ◆ Aggregate root  ⇄ schema:Order          │
-╰──────────────────────────╯│  Info  Fields  Rels  Life  Rules  Trace  Src     │
+╰──────────────────────────╯│  Info  Fields  Rels  Life  Rules  Trace  Srcs …  │
 ╭─ [2] Objects · Or…─ 9/10 ╮│──────────────────────────────────────────────────│
 │  ◆ Customer        ⇄  AR ││   + add a state (n)                              │
 │  ○ Money           ⇄  VO ││ Transitions                                      │

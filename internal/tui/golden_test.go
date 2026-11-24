@@ -149,6 +149,10 @@ func goldenCases() []goldenCase {
 		}},
 		{"mono_ascii_120x36", "checkout", 120, 36, []opt{withTheme(ThemeMono, GlyphsASCII)}, orderFields},
 		{"mono_unicode_80x24", "checkout", 80, 24, []opt{withTheme(ThemeMono, GlyphsUnicode)}, orderFields},
+		{"sources_120x36", "checkout", 120, 36, nil, sourcesShown},
+		{"sources_80x24", "checkout", 80, 24, nil, sourcesShown},
+		{"sources_70x20", "checkout", 70, 20, nil, sourcesShown},
+		{"sources_form_80x24", "checkout", 80, 24, nil, func(h *harness) { sourcesShown(h); h.press("e") }},
 		{"lifecycle_120x36", "checkout", 120, 36, nil, func(h *harness) {
 			orderFields(h)
 			h.press("]", "]")
@@ -406,4 +410,18 @@ func TestGolden_DarkThemeEscapes(t *testing.T) {
 		orderFields(h)
 		golden(t, "checkout_fields_80x24_"+theme+".ansi", strings.ReplaceAll(h.m.Render(), "\x1b", `\e`))
 	}
+}
+
+// sourcesShown is the Order's Sources tab with a source on the object and
+// one on a field, the first focused.
+func sourcesShown(h *harness) {
+	h.selectObject("Ordering", "Order")
+	toSources(h)
+	h.press("n")
+	fillSource(h, "MCC 13-72-065(A)", "app/src/order.ts", "42", "Order.place", "https://example.org/mcc")
+	h.press("n", "ctrl+u")
+	h.typ("total")
+	fillSource(h, "RFC 9457")
+	h.press("k")
+	h.send(toastMsg{seq: h.m.toastSeq})
 }

@@ -4,9 +4,12 @@ package tui
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"hash/fnv"
+	"io"
 	"io/fs"
+	"slices"
 	"strings"
 	"sync"
 
@@ -467,6 +470,12 @@ func fingerprint(d core.Deps) (string, map[string]string) {
 	}
 	stat(model.GlossaryFile)
 	stat(model.RequirementsFile)
+	// The shard directories (a dir layout): their files directly, never
+	// through a link, and at most a cap of entries (the load refuses more
+	// than model.MaxShards anyway).
+	for _, dir := range []string{model.GlossaryDir, model.RequirementsDir} {
+		shardStamps(files, dir, h, each)
+	}
 	_ = fs.WalkDir(files, "contexts", func(p string, e fs.DirEntry, err error) error {
 		switch {
 		case err != nil:
@@ -481,6 +490,68 @@ func fingerprint(d core.Deps) (string, map[string]string) {
 		return nil
 	})
 	return fmt.Sprintf("%016x", h.Sum64()), each
+}
+
+// maxShardEntries caps the entries fingerprint reads from one shard
+// directory: past model.MaxShards the project does not load, so more only
+// costs time.
+const maxShardEntries = model.MaxShards + 64
+
+// shardStamps adds the shard directory dir's YAML files to the
+// fingerprint: each file's size and time as the listing has them (a link
+// is recorded as one, never followed), so a hand edit, an added or a
+// removed shard is a change on disk like any model file's.
+func shardStamps(files fs.FS, dir string, h io.Writer, each map[string]string) {
+	info, err := fs.Stat(files, dir)
+	if err != nil || !info.IsDir() {
+		return
+	}
+	es, over := readDirCapped(files, dir, maxShardEntries)
+	if over {
+		_, _ = fmt.Fprintf(h, "%s/… over %d\n", dir, maxShardEntries)
+	}
+	for _, e := range es {
+		name := e.Name()
+		low := strings.ToLower(name)
+		if e.IsDir() || !(strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, ".yml")) {
+			continue
+		}
+		p := dir + "/" + name
+		one := "link"
+		if e.Type()&fs.ModeSymlink == 0 {
+			fi, err := e.Info()
+			if err != nil {
+				continue
+			}
+			one = fmt.Sprintf("%d %d", fi.Size(), fi.ModTime().UnixNano())
+		}
+		each[p] = one
+		_, _ = fmt.Fprintf(h, "%s %s\n", p, one)
+	}
+}
+
+// readDirCapped lists at most limit entries of dir, by name, without
+// reading the rest of a huge directory; over reports that it has more.
+func readDirCapped(files fs.FS, dir string, limit int) ([]fs.DirEntry, bool) {
+	f, err := files.Open(dir)
+	if err != nil {
+		return nil, false
+	}
+	defer func() { _ = f.Close() }()
+	rd, ok := f.(fs.ReadDirFile)
+	if !ok {
+		return nil, false
+	}
+	es, err := rd.ReadDir(limit + 1)
+	if err != nil && !errors.Is(err, io.EOF) {
+		return nil, false
+	}
+	over := len(es) > limit
+	if over {
+		es = es[:limit]
+	}
+	slices.SortFunc(es, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	return es, over
 }
 
 type stampMsg struct {
@@ -612,6 +683,8 @@ func (m *Model) wants() tea.Cmd {
 		return m.fwWants()
 	case wsRules:
 		return m.rwWants()
+	case wsSchema:
+		return m.batchWants()
 	case wsDomain:
 		// A jump (trace, Lint, the palette) selects without loading the
 		// detail; detailCmd is a no-op when it is loaded or on its way.

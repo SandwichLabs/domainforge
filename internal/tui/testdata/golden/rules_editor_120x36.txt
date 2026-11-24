@@ -3,7 +3,7 @@
 ╭─ [1] Rule sets ─────────────────── 1/5 ╮╭────────────────────────────────────────────────────────────────────────────╮
 │▸ Ordering                            5 ││ ~ R-001  rule of Ordering.Order · error                                    │
 │    ● OrderLine                       1 ││ ~ extension: only x-domainforge aware generators enforce it                │
-│    ◆ Order                           4 ││  Editor   Tests   Output   Links                                           │
+│    ◆ Order                           4 ││  Editor   Tests   Output   Links   Sources                                 │
 │  Payments                            1 ││────────────────────────────────────────────────────────────────────────────│
 │    ◆ Payment                         1 ││ Edit rule R-001 of Ordering.Order                                          │
 ╰────────────────────────────────────────╯│                                                                            │

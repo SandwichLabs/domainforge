@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate                        
 ╭─ [1] C╭─ Delete object Ordering.Money? ──────────────────────────────╮───────╮
 │▸ Order│                                                              │ount   │
-╰───────│ Also changes: field Ordering.OrderLine.price, field          │rc     │
+╰───────│ Also changes: field Ordering.OrderLine.price, field          │rcs …  │
 ╭─ [2] O│ Ordering.OrderPlaced.total, field Ordering.Order.total, and  │───────│
 │  ◆ Cus│ 2 more.                                                      │ Rules │
 │▸ ○ Mon│ It leaves 6 problems:                                        │────── │

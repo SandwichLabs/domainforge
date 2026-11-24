@@ -205,7 +205,11 @@ func (m *Model) termDefinition(iw int) []string {
 	if len(t.Forbidden) > 0 {
 		forb = st.warning.Render(oneLine(strings.Join(t.Forbidden, ", ")))
 	}
-	return append(lines, m.kv("Synonyms", syn), m.kv("Forbidden", forb))
+	lines = append(lines, m.kv("Synonyms", syn), m.kv("Forbidden", forb))
+	if sh := deref(t.Shard); sh != "" {
+		lines = append(lines, m.kv("Shard", st.text.Render(oneLine(sh))+st.muted.Render("  "+model.ShardFile(model.GlossaryDir, oneLine(sh)))))
+	}
+	return append(lines, m.sourcesSummary(t.Sources)...)
 }
 
 func (m *Model) termUsage() []string {
@@ -234,6 +238,15 @@ func (m *Model) reqBody(iw int) []string {
 	st, g := m.st, m.g
 	q := m.selReq()
 	var lines []string
+	if ext := deref(q.ExternalID); ext != "" {
+		lines = append(lines, m.kv("External ID", st.text.Render(oneLine(ext))))
+	}
+	if sh := deref(q.Shard); sh != "" {
+		lines = append(lines, m.kv("Shard", st.text.Render(oneLine(sh))+st.muted.Render("  "+model.ShardFile(model.RequirementsDir, oneLine(sh)))))
+	}
+	if len(lines) > 0 {
+		lines = append(lines, "")
+	}
 	body := deref(q.Body)
 	if body == "" {
 		lines = append(lines, " "+st.muted.Render("No body "+g.dash+" E writes it in $EDITOR (When "+g.ellipsis+" the system shall "+g.ellipsis+")."))

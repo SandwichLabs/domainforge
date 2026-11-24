@@ -446,6 +446,19 @@ func journey(t *testing.T, s *screen, dir string) {
 	s.press("esc")
 	s.waitText("[1] Contexts", "⇄ schema:Order")
 
+	// Sources: the object's tab (prev tab from Fields: Overview, Source,
+	// Sources), a source added with its ref, one write.
+	s.press("enter")
+	s.waitText("+ add field (n)")
+	s.press("[", "[", "[")
+	s.waitText("No sources yet")
+	s.press("n")
+	s.waitText("New source")
+	s.press("tab")
+	s.typ("RFC 9457")
+	s.press("enter", "enter", "enter", "enter", "enter", "enter")
+	s.waitText("object Ordering.Order  1 source", "RFC 9457")
+
 	// The lifecycle: f, n on each add row; the second state and the
 	// transition in one burst.
 	s.press("f")

@@ -3,11 +3,11 @@
 ╭────────────────────────────────────────────────────────────────────╮
 │ ~ R-001  rule of Ordering.Order · error                            │
 │ ~ extension: only x-domainforge aware generators enforce it        │
-│  Editor   Tests   Output   Links                                   │
+│  Editor   Tests   Output   Links   Sources                         │
 │────────────────────────────────────────────────────────────────────│
-│ Requirements R-001 satisfies · L links one · d unlinks             │
-│ ▸ REQ-001  Place an order                                accepted  │
+│ No sources yet — where the rule comes from: a statute, a ticket, a…│
 │                                                                    │
+│ n adds one (ref, path:line, symbol, url, note)                     │
 │                                                                    │
 │                                                                    │
 │                                                                    │
@@ -17,4 +17,4 @@
 │                                                                    │
 │                                                                    │
 ╰────────────────────────────────────────────────────────────────────╯
-  NORMAL   L link req  d unlink  j/k select  [ ] tabs          ? help 
+  NORMAL   n add  e edit  E note  d delete  x clear            ? help 

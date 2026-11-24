@@ -484,6 +484,9 @@ func (m *Model) schemaMain(w, h int) []string {
 		}
 		return panel{lines: lines, focused: true}.render(st, g, w, h)
 	}
+	if s.batch.on {
+		return panel{lines: m.batchLines(iw, ih), focused: focused}.render(st, g, w, h)
+	}
 	if s.mapv.on {
 		return panel{lines: m.mappingLines(iw, ih), focused: focused}.render(st, g, w, h)
 	}
@@ -1062,6 +1065,8 @@ func (m *Model) schemaBack() string {
 func (m *Model) schemaHints() []hint {
 	s := &m.sch
 	switch {
+	case s.focus == focusMain && s.batch.on:
+		return []hint{{key: "space", label: "map", write: true}, {key: m.g.text("←→"), label: "candidate"}, {key: "j/k", label: "select"}, {key: "b", label: "scope"}, {key: "y", label: "copy ref"}, {key: "esc", label: "back"}}
 	case s.focus == focusMain && s.mapv.on:
 		return []hint{{key: "space", label: "accept", write: true}, {key: "a", label: "accept all", write: true}, {key: ".", label: "custom", write: true}, {key: m.g.text("←→"), label: "candidate"}, {key: "r", label: "relate", write: true}, {key: "esc", label: m.schemaBack()}}
 	case s.focus == focusMain:
@@ -1071,7 +1076,7 @@ func (m *Model) schemaHints() []hint {
 		}
 		return append(h, hint{key: "esc", label: "back"})
 	}
-	h := []hint{{key: "/", label: "query"}, {key: "enter", label: "open"}, {key: "m", label: "map", write: true}, {key: "w", label: "why matched"}, {key: "c", label: "create object", write: true}, {key: "p", label: "pending"}, {key: "o", label: "schema.org"}}
+	h := []hint{{key: "/", label: "query"}, {key: "enter", label: "open"}, {key: "m", label: "map", write: true}, {key: "w", label: "why matched"}, {key: "c", label: "create object", write: true}, {key: "b", label: "suggest all"}, {key: "p", label: "pending"}, {key: "o", label: "schema.org"}}
 	if s.forRef != "" && s.back {
 		h = append(h, hint{key: "esc", label: "back to " + s.forRef})
 	}
@@ -1090,6 +1095,7 @@ func (m *Model) schemaHelp() []string {
 		{"p", "include pending terms"},
 		{"m", "map the object to the type, then its fields"},
 		{"c", "create a domain object from the type"},
+		{"b", "suggest mappings for a context or every one (space maps a row)"},
 		{"o", "open the term on schema.org"},
 		{"space a . r", "mapping view: accept, accept all, custom, relate"},
 	} {

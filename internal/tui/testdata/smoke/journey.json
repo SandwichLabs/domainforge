@@ -92,7 +92,12 @@
               ]
             }
           ],
-          "schema": "schema:Order"
+          "schema": "schema:Order",
+          "sources": [
+            {
+              "ref": "RFC 9457"
+            }
+          ]
         }
       ]
     }

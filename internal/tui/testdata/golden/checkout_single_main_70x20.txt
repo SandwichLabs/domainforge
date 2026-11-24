@@ -2,7 +2,7 @@
    Projects   Domain   Schema   Flows   Rules   Generate              
 ╭────────────────────────────────────────────────────────────────────╮
 │ Order  ◆ Aggregate root  ⇄ schema:Order                            │
-│  Info   Fields   Rels   Life   Rules   Trace   Src                 │
+│  Info   Fields   Rels   Life   Rules   Trace   Srcs   Src          │
 │────────────────────────────────────────────────────────────────────│
 │ Field            Type             Req Card schema.org        Rules │
 │ ────────────────────────────────────────────────────────────────── │
