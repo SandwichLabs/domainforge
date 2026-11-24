@@ -4,7 +4,6 @@ package tui
 
 import (
 	"context"
-	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
@@ -492,31 +491,39 @@ func fingerprint(d core.Deps) (string, map[string]string) {
 	return fmt.Sprintf("%016x", h.Sum64()), each
 }
 
-// maxShardEntries caps the entries fingerprint reads from one shard
-// directory: past model.MaxShards the project does not load, so more only
-// costs time.
-const maxShardEntries = model.MaxShards + 64
+// maxShardEntries caps the YAML files fingerprint stamps in one shard
+// directory (past model.MaxShards the project does not load), and
+// maxShardScan the entries it looks at to find them: a directory cluttered
+// with other files still has every shard stamped, and a bomb costs a
+// bounded listing.
+const (
+	maxShardEntries = model.MaxShards + 64
+	maxShardScan    = 1 << 16
+)
 
 // shardStamps adds the shard directory dir's YAML files to the
 // fingerprint: each file's size and time as the listing has them (a link
 // is recorded as one, never followed), so a hand edit, an added or a
-// removed shard is a change on disk like any model file's.
+// removed shard is a change on disk like any model file's. A shard
+// directory that is itself a link is recorded as one and never listed, as
+// the loader refuses it.
 func shardStamps(files fs.FS, dir string, h io.Writer, each map[string]string) {
-	info, err := fs.Stat(files, dir)
-	if err != nil || !info.IsDir() {
+	info, err := model.Lstat(files, dir)
+	switch {
+	case err != nil:
+		return
+	case info.Mode()&fs.ModeSymlink != 0:
+		_, _ = fmt.Fprintf(h, "%s link\n", dir)
+		return
+	case !info.IsDir():
 		return
 	}
-	es, over := readDirCapped(files, dir, maxShardEntries)
+	es, over := yamlEntries(files, dir)
 	if over {
-		_, _ = fmt.Fprintf(h, "%s/… over %d\n", dir, maxShardEntries)
+		_, _ = fmt.Fprintf(h, "%s/… over\n", dir)
 	}
 	for _, e := range es {
-		name := e.Name()
-		low := strings.ToLower(name)
-		if e.IsDir() || !(strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, ".yml")) {
-			continue
-		}
-		p := dir + "/" + name
+		p := dir + "/" + e.Name()
 		one := "link"
 		if e.Type()&fs.ModeSymlink == 0 {
 			fi, err := e.Info()
@@ -530,9 +537,11 @@ func shardStamps(files fs.FS, dir string, h io.Writer, each map[string]string) {
 	}
 }
 
-// readDirCapped lists at most limit entries of dir, by name, without
-// reading the rest of a huge directory; over reports that it has more.
-func readDirCapped(files fs.FS, dir string, limit int) ([]fs.DirEntry, bool) {
+// yamlEntries lists dir's .yaml and .yml entries (any case, not
+// directories), by name, reading the listing in batches: at most
+// maxShardEntries of them, from at most maxShardScan entries; over
+// reports that either cap was reached.
+func yamlEntries(files fs.FS, dir string) ([]fs.DirEntry, bool) {
 	f, err := files.Open(dir)
 	if err != nil {
 		return nil, false
@@ -542,16 +551,30 @@ func readDirCapped(files fs.FS, dir string, limit int) ([]fs.DirEntry, bool) {
 	if !ok {
 		return nil, false
 	}
-	es, err := rd.ReadDir(limit + 1)
-	if err != nil && !errors.Is(err, io.EOF) {
-		return nil, false
+	var out []fs.DirEntry
+	over := false
+	for scanned := 0; ; {
+		batch, err := rd.ReadDir(512)
+		for _, e := range batch {
+			low := strings.ToLower(e.Name())
+			if !e.IsDir() && (strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, ".yml")) {
+				out = append(out, e)
+			}
+		}
+		scanned += len(batch)
+		if len(out) > maxShardEntries || scanned >= maxShardScan {
+			over = true
+			break
+		}
+		if err != nil || len(batch) == 0 {
+			break // io.EOF is the end; after another error what was read stands
+		}
 	}
-	over := len(es) > limit
-	if over {
-		es = es[:limit]
+	slices.SortFunc(out, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
+	if len(out) > maxShardEntries {
+		out = out[:maxShardEntries]
 	}
-	slices.SortFunc(es, func(a, b fs.DirEntry) int { return strings.Compare(a.Name(), b.Name()) })
-	return es, over
+	return out, over
 }
 
 type stampMsg struct {

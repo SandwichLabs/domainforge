@@ -12,6 +12,7 @@ import (
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/core"
+	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
 // The batch suggest view (b in Schema): one schema suggest --all or
@@ -117,7 +118,8 @@ func (m *Model) batchScopeForm() tea.Cmd {
 			}
 			return m.openBatch(scope)
 		}}
-	s.focus = focusMain
+	// The focus moves to the main pane only when the batch opens (esc on
+	// the form leaves Schema where it was).
 	return nil
 }
 
@@ -234,12 +236,97 @@ func (m *Model) batchKey(k tea.KeyPressMsg) (tea.Cmd, bool) {
 // closeBatch leaves the batch view and cancels its read.
 func (m *Model) closeBatch() {
 	s := &m.sch
+	s.stopBatch()
+	s.focus = s.last
+}
+
+// stopBatch closes the batch view and cancels its read: every path that
+// leaves it goes through here.
+func (s *schemaWS) stopBatch() {
 	s.batch.on, s.batch.loading = false, false
 	if s.batchCancel != nil {
 		s.batchCancel()
 		s.batchCancel = nil
 	}
-	s.focus = s.last
+}
+
+// batchIdentity is what a batch row was in the snapshot it was read on:
+// its object by identity and the mapping state that made it a row.
+type batchIdentity struct {
+	objFrag, fieldFrag string
+	objRef, field      string
+	typ                string // a field row's object mapping
+}
+
+// batchRowIdentity finds row r's element in the snapshot (the rows are
+// its own: space waits until they are).
+func (m *Model) batchRowIdentity(r *core.SuggestTarget) (batchIdentity, bool) {
+	c, o := m.objectByRef(r.Object)
+	if o == nil {
+		return batchIdentity{}, false
+	}
+	id := batchIdentity{objFrag: fragment(o.Meta), objRef: objRef(c, o), typ: r.Type}
+	if r.Kind == "field" {
+		id.field = strings.TrimPrefix(r.Target, id.objRef+".")
+		for _, f := range o.Fields {
+			if f.Name == id.field {
+				id.fieldFrag = fragment(f.Meta)
+				return id, true
+			}
+		}
+		return batchIdentity{}, false
+	}
+	return id, true
+}
+
+// batchGuarded is a schema map refused, under the write lock, unless the
+// row's element is still what the row showed: the object by identity
+// under the same reference, unmapped (an object row) or mapped to the
+// row's type with the field unmapped and not custom (a field row).
+func batchGuarded(op core.Op[core.SchemaMapIn, core.EditOut], id batchIdentity) core.Op[core.SchemaMapIn, core.EditOut] {
+	run := op.Run
+	op.Run = func(ctx context.Context, d core.Deps, in core.SchemaMapIn) (core.Result[core.EditOut], error) {
+		exp, err := core.Export().Run(ctx, d, core.EmptyIn{})
+		if err != nil {
+			return core.Result[core.EditOut]{}, err
+		}
+		if why := batchStale(&exp.Data, id); why != "" {
+			return core.Result[core.EditOut]{}, contract.Fail(contract.ExitConflict, codeChangedSinceShown, why+"; nothing was written", "")
+		}
+		return run(ctx, d, in)
+	}
+	return op
+}
+
+// batchStale says why id's element no longer is what its row showed.
+func batchStale(doc *model.Document, id batchIdentity) string {
+	for _, c := range doc.Contexts {
+		for _, o := range c.Objects {
+			if id.objFrag == "" || fragment(o.Meta) != id.objFrag {
+				continue
+			}
+			switch ref := objRef(c, o); {
+			case ref != id.objRef:
+				return id.objRef + " is " + ref + " now"
+			case id.field == "" && deref(o.Schema) != "":
+				return ref + " is mapped since the suggestion was shown"
+			case id.field == "":
+				return ""
+			case deref(o.Schema) != id.typ:
+				return ref + " is not mapped to " + id.typ + " any more"
+			}
+			for _, f := range o.Fields {
+				if fragment(f.Meta) == id.fieldFrag && f.Name == id.field {
+					if deref(f.Schema) != "" || deref(f.Custom) {
+						return id.objRef + "." + id.field + " is mapped or custom since the suggestion was shown"
+					}
+					return ""
+				}
+			}
+			return id.objRef + "." + id.field + " is gone"
+		}
+	}
+	return id.objRef + " is gone"
 }
 
 // batchMap maps the focused row to its shown candidate (schema map): an
@@ -255,7 +342,14 @@ func (m *Model) batchMap() tea.Cmd {
 		return m.say("Nothing suggested for " + oneLine(r.Target))
 	}
 	target, term := r.Target, batchCands(r)[i][0]
-	return runOp(m, core.SchemaMap(), core.SchemaMapIn{Target: target, Term: term}, opSpec[core.EditOut]{
+	id, ok := m.batchRowIdentity(r)
+	if !ok {
+		return m.say(oneLine(target) + " is not in the project any more")
+	}
+	if why := batchStale(&m.snap.doc, id); why != "" {
+		return m.say(oneLine(why))
+	}
+	return runOp(m, batchGuarded(core.SchemaMap(), id), core.SchemaMapIn{Target: target, Term: term}, opSpec[core.EditOut]{
 		then: func(m *Model, _ core.EditOut) tea.Cmd {
 			delete(m.sch.batch.failed, target)
 			return m.say(m.g.check + " " + oneLine(target) + " " + m.g.mapped + " " + term)

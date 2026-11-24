@@ -293,7 +293,8 @@ func (m *Model) schemaSelect(p, i int) tea.Cmd {
 		s.pCursor = i
 		s.last = sProject
 	}
-	s.mapv.on, s.batch.on = false, false
+	s.mapv.on = false
+	s.stopBatch()
 	s.scroll = 0
 	return m.termCmd(m.focusTerm())
 }

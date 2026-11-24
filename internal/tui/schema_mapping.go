@@ -19,7 +19,7 @@ import (
 // openMapping shows the mapping view of obj's fields against typ.
 func (m *Model) openMapping(obj, typ string) tea.Cmd {
 	s := &m.sch
-	s.batch.on = false
+	s.stopBatch()
 	s.mapv = mappingView{on: true, obj: obj, typ: typ, loading: true, choice: map[string]int{}, failed: map[string]string{}, gen: s.mapv.gen}
 	s.focus = focusMain
 	return m.loadMapping(true)

@@ -1,0 +1,36 @@
+ DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
+   Projects   Domain   Schema   Flows   Rules   Generate                                                                
+╭─ [1] Contexts ──────────────────── 1/2 ╮╭────────────────────────────────────────────────────────────────────────────╮
+│▸ Ordering                           10 ││ Order  ◆ Aggregate root  ⇄ schema:Order                                    │
+│  Payments                            2 ││  Info  Fields  Rels  Life  Rules  Trace  Srcs  Src                         │
+╰────────────────────────────────────────╯│────────────────────────────────────────────────────────────────────────────│
+╭─ [2] Objects · Ordering ───────── 9/10 ╮│ object Ordering.Order  14 sources                                          │
+│  ◆ Customer                      ⇄  AR ││   MCC 13-72-001  app/src/order.ts:10                                       │
+│  ○ Money                         ⇄  VO ││   MCC 13-72-002  app/src/order.ts:20                                       │
+│  ↯ OrderCancelled                   EV ││   MCC 13-72-003  app/src/order.ts:30                                       │
+│  ↯ OrderDelivered                   EV ││   MCC 13-72-004  app/src/order.ts:40                                       │
+│  ● OrderLine                     ⇄   E ││   MCC 13-72-005  app/src/order.ts:50                                       │
+│  ↯ OrderPlaced                      EV ││   MCC 13-72-006  app/src/order.ts:60                                       │
+│  ↯ OrderRefunded                    EV ││   MCC 13-72-007  app/src/order.ts:70                                       │
+│  ↯ OrderShipped                     EV ││   MCC 13-72-008  app/src/order.ts:80                                       │
+│▸ ◆ Order                         ⇄  AR ││   MCC 13-72-009  app/src/order.ts:90                                       │
+│  ↯ PaymentReceived                  EV ││   MCC 13-72-010  app/src/order.ts:100                                      │
+│                                        ││   MCC 13-72-011  app/src/order.ts:110                                      │
+│                                        ││ ▸ MCC 13-72-012  app/src/order.ts:120  https://example.org/municipal-code… │
+│                                        ││   MCC 13-72-013  app/src/order.ts:130                                      │
+│                                        ││   MCC 13-72-014  app/src/order.ts:140                                      │
+╰────────────────────────────────────────╯│ ─────────────────────────────────────────────────────────────────────────  │
+╭─ [3] Language ──────────────────── 1/3 ╮│ Ref          MCC 13-72-012                                                 │
+│▸ Order                         used 1× ││ Path         app/src/order.ts:120                                          │
+│  Customer                      used 2× ││ Symbol       —                                                             │
+│  Payment                       used 1× ││ URL          https://example.org/municipal-code/title-13/chapter-72/secti  │
+╰────────────────────────────────────────╯│              on-012?view=full&lang=en                                      │
+╭─ [4] Requirements ──────────────── 1/2 ╮│ Note         The relocation fee is paid within seven days of the tenant    │
+│▸ REQ-001 Place an order              ~ ││              vacating the unit, per the landlord's notice.                 │
+│  REQ-002 Pay for an order            · ││ n add · e edit · E note · d delete · x clear · o open url                  │
+╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
+╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
+│ Every change shows its CLI command here.                                                                             │
+│                                                                                                                      │
+╰──────────────────────────────────────────────────────────────────────────────────────────────────────────────────────╯
+  NORMAL   n add  e edit  E note  d delete  x clear  o open url  j/k select  [ ] tabs  esc back  u undo          ? help 

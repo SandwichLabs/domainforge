@@ -664,16 +664,34 @@ func (m *Model) sourcesLines(p srcPane, focused bool, what string, iw, ih int) [
 		}
 		lines = append(lines, m.sourceRowLine(r, cur, iw))
 	}
-	if r := p.cur.row; focused && r < len(rows) {
-		lines = append(lines, "", " "+st.border.Render(strings.Repeat(g.h, max(iw-3, 1))))
-		lines = append(lines, m.sourceDetail(rows[r], iw)...)
-	}
+	// The footer is pinned: the focused source in full (its problems, the
+	// whole url, the note), then the keys; the rows scroll above it.
 	hint := "enter focuses the tab: n adds, e edits, d deletes"
 	if focused {
 		hint = "n add " + g.dot + " e edit " + g.dot + " E note " + g.dot + " d delete " + g.dot + " x clear " + g.dot + " o open url"
 	}
-	lines = append(lines, "", " "+st.muted.Render(g.text(hint)))
-	return keepInView(lines, cursorAt, ih)
+	var foot []string
+	if r := p.cur.row; focused && r < len(rows) {
+		foot = append(foot, " "+st.border.Render(strings.Repeat(g.h, max(iw-3, 1))))
+		foot = append(foot, m.sourceDetail(rows[r], iw)...)
+	}
+	foot = append(foot, " "+st.muted.Render(fitStyled(g.text(hint), iw-2, g.ellipsis)))
+	if room := max(ih-3, 1); len(foot) > room {
+		// Never more than leaves three rows: the rest of a long note is E's.
+		foot = append(foot[:room-1], " "+st.muted.Render(g.ellipsis+" E shows the whole note"))
+		if room == 1 {
+			foot = foot[len(foot)-1:]
+		}
+	}
+	avail := max(ih-len(foot), 1)
+	lines = keepInView(lines, cursorAt, avail)
+	if len(lines) > avail {
+		lines = lines[:avail]
+	}
+	for len(lines) < avail {
+		lines = append(lines, "")
+	}
+	return append(lines, foot...)
 }
 
 // sourceDetail is a source in full, with its problems.
@@ -687,11 +705,26 @@ func (m *Model) sourceDetail(r srcRow, iw int) []string {
 		}
 		return st.text.Render(fitStyled(oneLine(v), max(iw-16, 4), g.ellipsis))
 	}
-	url := dash
-	if s.URL != "" {
-		url = st.link.Render(fitStyled(oneLine(s.URL), max(iw-16, 4), g.ellipsis))
+	var lines []string
+	for _, p := range m.sourceProblems(r.h, r.i) {
+		gl, sty := g.warn, st.warning
+		if p.Severity == contract.SeverityError {
+			gl, sty = g.errG, st.er
+		}
+		lines = append(lines, " "+sty.Render(fitStyled(oneLine(gl+" "+p.Message), iw-2, g.ellipsis)))
 	}
-	lines := []string{m.kv("Ref", val(s.Ref)), m.kv("Path", val(sourcePath(s))), m.kv("Symbol", val(s.Symbol)), m.kv("URL", url)}
+	lines = append(lines, m.kv("Ref", val(s.Ref)), m.kv("Path", val(sourcePath(s))), m.kv("Symbol", val(s.Symbol)))
+	if s.URL == "" {
+		lines = append(lines, m.kv("URL", dash))
+	}
+	// The url whole, in pieces of the column's width (at most 2048 bytes).
+	for i, piece := range chunks(oneLine(s.URL), max(iw-16, 4)) {
+		label := ""
+		if i == 0 {
+			label = "URL"
+		}
+		lines = append(lines, m.kv(label, st.link.Render(piece)))
+	}
 	if s.Note == "" {
 		lines = append(lines, m.kv("Note", dash))
 	} else {
@@ -703,14 +736,25 @@ func (m *Model) sourceDetail(r srcRow, iw int) []string {
 			lines = append(lines, m.kv(label, st.text.Render(l)))
 		}
 	}
-	for _, p := range m.sourceProblems(r.h, r.i) {
-		gl, sty := g.warn, st.warning
-		if p.Severity == contract.SeverityError {
-			gl, sty = g.errG, st.er
-		}
-		lines = append(lines, " "+sty.Render(fitStyled(oneLine(gl+" "+p.Message), iw-2, g.ellipsis)))
-	}
 	return lines
+}
+
+// chunks cuts s into pieces of at most w cells.
+func chunks(s string, w int) []string {
+	var out []string
+	cur, cw := []rune{}, 0
+	for _, r := range s {
+		rw := max(width(string(r)), 1)
+		if cw+rw > w && len(cur) > 0 {
+			out = append(out, string(cur))
+			cur, cw = cur[:0], 0
+		}
+		cur, cw = append(cur, r), cw+rw
+	}
+	if len(cur) > 0 {
+		out = append(out, string(cur))
+	}
+	return out
 }
 
 // sourcesHints are a focused Sources tab's keys.

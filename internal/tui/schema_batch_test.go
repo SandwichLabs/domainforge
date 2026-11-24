@@ -169,3 +169,55 @@ func TestBatch_Mouse(t *testing.T) {
 	h.m.sch.debouncing = true // a search edit pending
 	assert.False(t, h.m.schWaits(keyMsg("space")), "the batch's rows are current: space acts")
 }
+
+// TestBatch_EscOnTheScopeFormLeavesSchemaAsItWas: b then esc is no
+// empty main pane.
+func TestBatch_EscOnTheScopeFormLeavesSchemaAsItWas(t *testing.T) {
+	h := batchHarness(t, 120, 36)
+	was := h.m.sch.focus
+	h.press("b", "esc")
+	assert.Nil(t, h.m.form)
+	assert.Equal(t, was, h.m.sch.focus)
+	assert.False(t, h.m.sch.batch.on)
+}
+
+// TestBatch_LeavingCancelsTheRead: every way out of the view cancels the
+// batch read in flight, and its reply installs nothing.
+func TestBatch_LeavingCancelsTheRead(t *testing.T) {
+	for _, leave := range [][]string{{"s"}, {"esc"}, {"j", "j"}} {
+		h := batchHarness(t, 120, 36)
+		h.hold()
+		h.press("b", "enter")
+		require.NotNil(t, h.m.sch.batchCancel)
+		switch leave[0] {
+		case "j":
+			h.m.sch.focus = sSearch // moving in [1] shows a term instead
+		}
+		if leave[0] == "s" {
+			h.run(h.m.schemaFor("Ordering.Order", "order")) // Domain's s on an object
+		} else {
+			h.press(leave...)
+		}
+		assert.False(t, h.m.sch.batch.on, "%v", leave)
+		assert.Nil(t, h.m.sch.batchCancel, "%v: the read is cancelled", leave)
+		h.release()
+		assert.Empty(t, h.m.sch.batch.rows, "%v: its reply installs nothing", leave)
+	}
+}
+
+// TestBatch_MapOfAStaleRowIsRefused: a row whose object was mapped
+// behind the TUI's back (no reload yet) is refused under the write lock,
+// never remapped.
+func TestBatch_MapOfAStaleRowIsRefused(t *testing.T) {
+	h := batchHarness(t, 120, 36)
+	h.press("b", "enter")
+	v := &h.m.sch.batch
+	for v.row() == nil || v.row().Target != "Ordering.Order" {
+		h.press("j")
+	}
+	_, err := core.SchemaMap().Run(context.Background(), h.m.o.Deps, core.SchemaMapIn{Target: "Ordering.Order", Term: "schema:Thing"})
+	require.NoError(t, err)
+	h.press("space")
+	assert.True(t, hasCode(h.m.opProbs, codeChangedSinceShown), "%v", h.m.opProbs)
+	assert.Contains(t, h.read("contexts/ordering/objects/order.yaml"), "schema: schema:Thing\n", "the mapping made behind it stands")
+}

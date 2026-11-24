@@ -9,12 +9,12 @@
 │                                                                    │
 │ field Ordering.Order.total  1 source                               │
 │   RFC 9457                                                         │
-│                                                                    │
 │ ─────────────────────────────────────────────────────────────────  │
 │ Ref          MCC 13-72-065(A)                                      │
 │ Path         app/src/order.ts:42                                   │
 │ Symbol       Order.place                                           │
 │ URL          https://example.org/mcc                               │
 │ Note         —                                                     │
+│ n add · e edit · E note · d delete · x clear · o open url          │
 ╰────────────────────────────────────────────────────────────────────╯
   NORMAL   n add  e edit  E note  d delete  x clear            ? help 

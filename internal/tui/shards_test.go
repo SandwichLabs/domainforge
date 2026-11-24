@@ -5,6 +5,7 @@ package tui
 import (
 	"os"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"testing"
 
@@ -144,4 +145,37 @@ func TestShards_AHandEditOfAShardIsAChangeOnDisk(t *testing.T) {
 	_, after := fingerprint(h.m.o.Deps)
 	assert.Equal(t, "link", after["glossary/link.yaml"])
 	assert.NotContains(t, files, "glossary/link.yaml")
+}
+
+// TestShards_ClutteredDirStillStampsEveryShard: 3000 other files in the
+// shard directory never push a shard out of the fingerprint, so a hand
+// edit of it still reloads.
+func TestShards_ClutteredDirStillStampsEveryShard(t *testing.T) {
+	h := shardedHarness(t, 120, 36)
+	dir := filepath.Join(h.dir, "glossary")
+	for i := range 3000 {
+		require.NoError(t, os.WriteFile(filepath.Join(dir, "junk"+strconv.Itoa(i)+".txt"), nil, 0o644))
+	}
+	h.press("R")
+	_, files := fingerprint(h.m.o.Deps)
+	assert.Contains(t, files, "glossary/core.yaml")
+	path := filepath.Join(dir, "core.yaml")
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(b), "terms:\n", "terms:\n  - name: Basket\n", 1)), 0o644))
+	h.send(pollTickMsg{})
+	assert.Contains(t, h.m.names(pTerms), "Basket", "the edit is seen through the clutter")
+}
+
+// TestShards_LinkedShardDirIsNeverListed: a glossary/ that is a link is
+// recorded as one, its contents never stamped (the loader refuses it).
+func TestShards_LinkedShardDirIsNeverListed(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	elsewhere := t.TempDir()
+	require.NoError(t, os.WriteFile(filepath.Join(elsewhere, "x.yaml"), []byte("terms: []\n"), 0o644))
+	require.NoError(t, os.Symlink(elsewhere, filepath.Join(h.dir, "glossary")))
+	_, files := fingerprint(h.m.o.Deps)
+	for p := range files {
+		assert.False(t, strings.HasPrefix(p, "glossary/"), "nothing through the link: %s", p)
+	}
 }

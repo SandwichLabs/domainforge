@@ -10,24 +10,24 @@
 │  ↯ OrderCancelled                   EV ││ field Ordering.Order.total  1 source                                       │
 │  ↯ OrderDelivered                   EV ││   RFC 9457                                                                 │
 │  ● OrderLine                     ⇄   E ││                                                                            │
-│  ↯ OrderPlaced                      EV ││ ─────────────────────────────────────────────────────────────────────────  │
-│  ↯ OrderRefunded                    EV ││ Ref          MCC 13-72-065(A)                                              │
-│  ↯ OrderShipped                     EV ││ Path         app/src/order.ts:42                                           │
-│▸ ◆ Order                         ⇄  AR ││ Symbol       Order.place                                                   │
-│  ↯ PaymentReceived                  EV ││ URL          https://example.org/mcc                                       │
-│                                        ││ Note         —                                                             │
+│  ↯ OrderPlaced                      EV ││                                                                            │
+│  ↯ OrderRefunded                    EV ││                                                                            │
+│  ↯ OrderShipped                     EV ││                                                                            │
+│▸ ◆ Order                         ⇄  AR ││                                                                            │
+│  ↯ PaymentReceived                  EV ││                                                                            │
 │                                        ││                                                                            │
-│                                        ││ n add · e edit · E note · d delete · x clear · o open url                  │
+│                                        ││                                                                            │
+│                                        ││                                                                            │
 │                                        ││                                                                            │
 ╰────────────────────────────────────────╯│                                                                            │
 ╭─ [3] Language ──────────────────── 1/3 ╮│                                                                            │
-│▸ Order                         used 1× ││                                                                            │
-│  Customer                      used 2× ││                                                                            │
-│  Payment                       used 1× ││                                                                            │
-╰────────────────────────────────────────╯│                                                                            │
-╭─ [4] Requirements ──────────────── 1/2 ╮│                                                                            │
-│▸ REQ-001 Place an order              ~ ││                                                                            │
-│  REQ-002 Pay for an order            · ││                                                                            │
+│▸ Order                         used 1× ││ ─────────────────────────────────────────────────────────────────────────  │
+│  Customer                      used 2× ││ Ref          MCC 13-72-065(A)                                              │
+│  Payment                       used 1× ││ Path         app/src/order.ts:42                                           │
+╰────────────────────────────────────────╯│ Symbol       Order.place                                                   │
+╭─ [4] Requirements ──────────────── 1/2 ╮│ URL          https://example.org/mcc                                       │
+│▸ REQ-001 Place an order              ~ ││ Note         —                                                             │
+│  REQ-002 Pay for an order            · ││ n add · e edit · E note · d delete · x clear · o open url                  │
 ╰────────────────────────────────────────╯╰────────────────────────────────────────────────────────────────────────────╯
 ╭─ Command log ────────────────────────────────────────────────────────────────────────────────────────────────────────╮
 │   065(A)","path":"app/src/order.ts","line":42,"symbol":"Order.place","url":"https://example.org/mcc"}'               │

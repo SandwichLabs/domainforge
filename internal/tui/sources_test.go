@@ -199,21 +199,65 @@ func TestSources_HeldKeysLandOnTheRowShown(t *testing.T) {
 // note of several lines survives an edit of the ref.
 func TestSources_HostileValues(t *testing.T) {
 	h := newHarness(t, "checkout", 120, 36)
-	writeObjectSources(t, h, "  - ref: \"evil\\e[31m\"\n    url: \"javascript:alert(1)\"\n    note: \"line one\\nline two\"\n")
+	writeObjectSources(t, h, `  - ref: "evil\e]8;;x\a\e[2J"
+    symbol: "s\e[31m"
+    url: "javascript:alert(1)"
+    note: "line one\nline two"
+`)
 	h.press("R")
 	h.selectObject("Ordering", "Order")
 	toSources(h)
-	f := h.frame()
-	assert.NotContains(t, f, "\x1b[31m")
-	assert.Contains(t, f, "javascript:alert(1)")
+	require.Len(t, h.m.domainSources().holders[0].srcs, 1)
+	noEscapes(t, h)
+	assert.Contains(t, h.frame(), "javascript:alert(1)")
 	h.press("o")
 	assert.Empty(t, h.opened, "not an http(s) link: never opened")
 
+	// The edit form, focused on the hostile ref, the cursor on each of its
+	// characters in turn (before, under and after it all reach the screen).
 	h.press("e")
 	require.NotNil(t, h.m.form)
 	assert.True(t, h.m.form.fields[len(h.m.form.fields)-1].readOnly, "a note of several lines is not flattened")
+	h.press("home")
+	for range 12 {
+		noEscapes(t, h)
+		h.press("right")
+	}
 	fillSource(h, "good")
 	assert.Contains(t, h.read("contexts/ordering/objects/order.yaml"), "line one\\nline two", h.lastLog())
+}
+
+// noEscapes checks the raw frame (escapes kept, not stripped) holds none
+// of the sequences the tests' data carries: an OSC 8 link or OSC 2 title,
+// BEL, a clear-screen, a color only the data asks for.
+func noEscapes(t *testing.T, h *harness) {
+	t.Helper()
+	raw := h.m.Render()
+	for _, bad := range []string{"\x1b]8;;x", "\x07", "\x1b[2J", "s\x1b[31m", "\x1b]2;"} {
+		assert.NotContains(t, raw, bad)
+	}
+}
+
+// TestTermDefinitionEscapesNeverReachTheTerminal: a hand-written
+// definition with escapes, shown and edited in its inline form.
+func TestTermDefinitionEscapesNeverReachTheTerminal(t *testing.T) {
+	h := newHarness(t, "checkout", 120, 36)
+	path := filepath.Join(h.dir, "glossary.yaml")
+	b, err := os.ReadFile(path)
+	require.NoError(t, err)
+	evil := "terms:\n  - name: Evil\n    definition: \"a\\e]2;title\\a\\e[2Jb\"\n"
+	require.NoError(t, os.WriteFile(path, []byte(strings.Replace(string(b), "terms:\n", evil, 1)), 0o644))
+	h.press("R", "3")
+	h.m.lists[pTerms].sel = selection{name: "Evil"}
+	h.m.restoreSelection()
+	require.Equal(t, "Evil", h.m.selTerm().Name)
+	noEscapes(t, h)
+	h.press("e", "home")
+	require.NotNil(t, h.m.form)
+	for range 10 {
+		noEscapes(t, h)
+		h.press("right")
+	}
 }
 
 func TestSources_TermRequirementContextAndRule(t *testing.T) {

@@ -194,7 +194,8 @@ func (m *Model) schemaFor(ref, query string) tea.Cmd {
 	}
 	s.query, s.prefilled = newInput(query), query
 	s.editing, s.why, s.focus, s.last = false, false, sSearch, sSearch
-	s.mapv.on, s.batch.on = false, false
+	s.mapv.on = false
+	s.stopBatch()
 	s.res, s.ran, s.err, s.cursor, s.offset, s.sel = nil, "", nil, 0, 0, ""
 	if !s.entered {
 		s.wantSearch = true
@@ -876,7 +877,8 @@ func (m *Model) schemaFocus(p int) tea.Cmd {
 	s.focus = p
 	if p != focusMain && p != s.last {
 		s.last = p
-		s.mapv.on, s.batch.on = false, false
+		s.mapv.on = false
+		s.stopBatch()
 		s.scroll = 0
 	}
 	return m.termCmd(m.focusTerm())
@@ -914,7 +916,8 @@ func (m *Model) schemaMove(d int) tea.Cmd {
 		s.pCursor = clamp(s.pCursor, len(m.projectRows()))
 		s.last = sProject
 	}
-	s.mapv.on, s.batch.on = false, false
+	s.mapv.on = false
+	s.stopBatch()
 	s.scroll = 0
 	return m.termCmd(m.focusTerm())
 }
@@ -957,7 +960,8 @@ func (m *Model) queryLineKey(k tea.KeyPressMsg) tea.Cmd {
 // backToDomain returns to the object Schema was opened for.
 func (m *Model) backToDomain() tea.Cmd {
 	s := &m.sch
-	s.mapv.on, s.batch.on, s.editing, s.focus = false, false, false, sSearch
+	s.mapv.on, s.editing, s.focus = false, false, sSearch
+	s.stopBatch()
 	m.ws = wsDomain
 	c, o := m.objectByRef(s.forRef)
 	if o == nil {
