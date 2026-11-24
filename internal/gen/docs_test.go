@@ -1,6 +1,8 @@
 package gen
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"fmt"
 	"os"
 	"path/filepath"
@@ -76,10 +78,10 @@ func TestDocs_CheckoutGolden(t *testing.T) {
 	// A field's row traces to the field, an edge to its transition.
 	ordering := fs[2]
 	want := map[string]string{
-		"| <code>lines</code> |":           "field Ordering.Order.lines",
-		"  s1 --> s2 : OrderPlaced":        "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
-		"| <code>CapturePayment</code> |":  "step Ordering.PlaceOrder/CapturePayment",
-		`| <a id="rule-r-001"></a>R-001 |`: "rule R-001",
+		"| <code>lines</code> |":              "field Ordering.Order.lines",
+		"  s1 --> s2 : OrderPlaced":           "transition Ordering.Order#lifecycle/Draft:OrderPlaced:Placed",
+		"| <code>CapturePayment</code> |":     "step Ordering.PlaceOrder/CapturePayment",
+		`| <a id="df-rule-r-001"></a>R-001 |`: "rule R-001",
 	}
 	for i, l := range strings.Split(string(ordering.Data), "\n") {
 		for prefix, label := range want {
@@ -163,7 +165,7 @@ var (
 		regexp.MustCompile(`^  opt (Failure|Interruption #40;any step#41;): ` + mmdLabel + `$`),
 		regexp.MustCompile(`^  end$`),
 	}
-	ownTags   = regexp.MustCompile(`<a id="[a-z0-9-]+"></a>|</?code>|\]\(<[^<>\s]*>\)`)
+	ownTags   = regexp.MustCompile(`<a id="df-[\p{Ll}\p{Lo}\p{N}-]+"></a>|</?code>|<span></span>|\]\(<[^<>\s]*>\)`)
 	headingRe = regexp.MustCompile(`^#{1,4} \S`)
 	headerRe  = regexp.MustCompile(`^<!-- [^<>]* -->$`)
 )
@@ -248,6 +250,7 @@ var hostileText = []string{
 	"&amp; &#60;", "$x$", "*em* _em_", "~~s~~", "a‮b", "a\x1bb", "line\r\nbreak", `\|`, `a\`, "=====", "    indented",
 	"> quote", `<a id="x">`, "s1 --> s2", "participant p9 as x", "Note over p1: x", " - x", "#59; #35;", "a\x00b",
 	"<code>", "</code>", "| --- |", "+ plus", "\t\ttab",
+	"{{ site.x }}", "{% raw %}", "https://evil.example/x", "www.example.com", "a@b.example", "@octocat", ":smile:", "\x01\x02",
 }
 
 // shapeOf counts a page's structure: headings, list items, table rows,
@@ -376,29 +379,70 @@ func TestDocs_HostileText(t *testing.T) {
 	}
 }
 
-// A context whose name is taken (README, glossary, case-insensitively)
-// or has no kebab form gets another page; anchors that would be alike
-// take a number.
+// Page names and anchors: letters and digits of any script (NFC,
+// lowercased); a reserved or shared slug takes a short hash of the full
+// name, the same in any order, so adding an element never moves another's
+// anchor onto it.
 func TestDocs_PageNamesAndAnchors(t *testing.T) {
-	p := projectFrom(t, `
+	doc := func(objects string) string {
+		return `
 contexts:
   - name: Readme
     objects:
-      - {name: Order_Line, kind: entity}
-      - {name: OrderLine, kind: entity}
+` + objects + `
   - name: README_
   - name: "€"
-`)
+  - name: "注文"
+  - name: "Café"
+`
+	}
+	two := "      - {name: Order_Line, kind: entity}\n      - {name: OrderLine, kind: entity}\n      - {name: \"顧客\", kind: entity}\n      - {name: \"Ünïcode\", kind: entity}"
+	p := projectFrom(t, doc(two))
 	fs, _ := docsFiles(t, p, nil)
 	var names []string
 	for _, f := range fs {
 		names = append(names, filepath.Base(f.Path))
 		checkPage(t, f)
 	}
-	assert.Equal(t, []string{"README.md", "context.md", "readme-2.md", "readme-3.md"}, names)
-	page := string(fs[2].Data)
-	assert.Contains(t, page, `<a id="object-order-line"></a>`)
-	assert.Contains(t, page, `<a id="object-order-line-2"></a>`)
+	h := func(s string) string { sum := sha256.Sum256([]byte(s)); return hex.EncodeToString(sum[:4]) }
+	assert.ElementsMatch(t, []string{"README.md", "context.md", "readme-" + h("Readme") + ".md", "readme-" + h("README_") + ".md", "注文.md", "café.md"}, names)
+	var page string
+	for _, f := range fs {
+		if strings.HasSuffix(f.Path, "readme-"+h("Readme")+".md") {
+			page = string(f.Data)
+		}
+	}
+	assert.Contains(t, page, `<a id="df-object-order-line-`+h("Order_Line")+`"></a>`)
+	assert.Contains(t, page, `<a id="df-object-order-line-`+h("OrderLine")+`"></a>`)
+	assert.Contains(t, page, `<a id="df-object-顧客"></a>`)
+	assert.Contains(t, page, `<a id="df-object-ünïcode"></a>`)
+
+	// Order-independent: the same elements in reverse order get the same
+	// anchors, and a new element alike in slug never takes an old anchor.
+	rev := projectFrom(t, doc("      - {name: \"Ünïcode\", kind: entity}\n      - {name: \"顧客\", kind: entity}\n      - {name: OrderLine, kind: entity}\n      - {name: Order_Line, kind: entity}"))
+	d1 := &docs{g: newGenerator(p), pages: map[*model.Context]string{}, anchor: map[any]string{}, page: map[any]string{},
+		terms: map[*model.Term]string{}, reqs: map[string]string{}, linked: map[string][]docsBacklink{}, seenLink: map[docsLinkKey]bool{}}
+	d1.plan()
+	d2 := &docs{g: newGenerator(rev), pages: map[*model.Context]string{}, anchor: map[any]string{}, page: map[any]string{},
+		terms: map[*model.Term]string{}, reqs: map[string]string{}, linked: map[string][]docsBacklink{}, seenLink: map[docsLinkKey]bool{}}
+	d2.plan()
+	byName := func(d *docs, pr *model.Project) map[string]string {
+		out := map[string]string{}
+		for _, o := range pr.Contexts[0].Objects {
+			out[o.Name] = d.anchor[o]
+		}
+		return out
+	}
+	assert.Equal(t, byName(d1, p), byName(d2, rev))
+	alone := projectFrom(t, doc("      - {name: OrderLine, kind: entity}"))
+	d3 := &docs{g: newGenerator(alone), pages: map[*model.Context]string{}, anchor: map[any]string{}, page: map[any]string{},
+		terms: map[*model.Term]string{}, reqs: map[string]string{}, linked: map[string][]docsBacklink{}, seenLink: map[docsLinkKey]bool{}}
+	d3.plan()
+	old := d3.anchor[alone.Contexts[0].Objects[0]]
+	assert.Equal(t, "df-object-order-line", old)
+	for _, a := range byName(d1, p) {
+		assert.NotEqual(t, old, a, "adding Order_Line does not hand OrderLine's old anchor to anyone")
+	}
 }
 
 // Sources write the keys source_keys names (default ref and url), a url
@@ -493,7 +537,7 @@ contexts:
 	small := genDocs(g, cfg)
 	stub := string(small[1].Data)
 	assert.Less(t, len(stub), 1000)
-	assert.Contains(t, stub, "over the 4 MiB cap")
+	assert.Contains(t, stub, "would pass the cap of 1000 bytes")
 	assert.Equal(t, CodeDocsTooLarge, g.findings[len(g.findings)-1].Code)
 	checkPage(t, small[1])
 
@@ -579,4 +623,134 @@ func TestDocs_ManifestAndOwnership(t *testing.T) {
 	}
 	assert.True(t, entryPathOK(TargetNamed(TargetDocs), "gen/docs/ordering.md"))
 	assert.True(t, entryPathOK(TargetNamed(TargetOpenAPI), "gen/openapi.yaml"), "as before")
+}
+
+// A flow whose interruptions and failures reach every instance would be
+// instances × interruptions lines: the diagram stops building at its caps,
+// so what it holds is bounded whatever the product, and the page stays
+// linear in the model (counts, not time).
+func TestDocs_SequenceBomb(t *testing.T) {
+	for _, tc := range []struct {
+		name              string
+		instances, events int
+	}{
+		{"many instances", 2000, 2000},
+		{"instances under the cap", 40, 2000},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			p := projectFrom(t, "contexts:\n  - name: B\n    objects:\n      - {name: A, kind: aggregate}\n")
+			c := p.Contexts[0]
+			f := &model.Flow{Name: "F"}
+			var all []string
+			for i := range tc.instances {
+				f.Instances = append(f.Instances, &model.Instance{Name: fmt.Sprintf("i%d", i), Aggregate: "A"})
+				all = append(all, fmt.Sprintf("i%d", i))
+			}
+			step := &model.Step{Command: "Go", Actor: "X", Instances: all, Event: "E"}
+			for i := range tc.events {
+				f.Interruptions = append(f.Interruptions, &model.Interruption{When: fmt.Sprintf("w%d", i), Event: "E"})
+				step.Failures = append(step.Failures, &model.Failure{When: fmt.Sprintf("f%d", i), Event: "E"})
+			}
+			f.Steps = []*model.Step{step}
+			c.Flows = []*model.Flow{f}
+			cfgs, err := Resolve(p, nil)
+			require.NoError(t, err)
+			g := newGenerator(p)
+			var cfg *Config
+			for _, x := range cfgs {
+				if x.Target.Name == TargetDocs {
+					cfg = x
+				}
+			}
+			d := &docs{g: g, cfg: cfg, keys: parseSourceKeys(DefaultSourceKeys), pages: map[*model.Context]string{}, anchor: map[any]string{},
+				page: map[any]string{}, terms: map[*model.Term]string{}, reqs: map[string]string{}, linked: map[string][]docsBacklink{},
+				seenLink: map[docsLinkKey]bool{}, cap: docsMaxPage}
+			d.plan()
+			q := d.buildSequence(c, f, g.src.flow(c, f))
+			assert.True(t, q.over)
+			assert.LessOrEqual(t, len(q.ids), docsMaxParticipants)
+			assert.LessOrEqual(t, q.messages, docsMaxMessages)
+			assert.LessOrEqual(t, len(q.ls), 1+docsMaxParticipants+docsMaxMessages)
+			pages := genDocs(g, cfg)
+			page := string(pages[1].Data)
+			assert.NotContains(t, page, "```mermaid")
+			assert.Contains(t, page, "The diagram is left out")
+			// The tables: a row per interruption and per failure, the
+			// step's instances once: linear in what the model holds.
+			assert.Less(t, strings.Count(page, "\n"), 3*(tc.instances+2*tc.events)+200)
+		})
+	}
+}
+
+// A 200 KB name and 3000 sources and links: names a label repeats are
+// clipped, so the pages stay linear, and a page past the cap stops being
+// written and is a stub whose title is clipped too.
+func TestDocs_PageBomb(t *testing.T) {
+	big := strings.Repeat("N", 200<<10)
+	p := projectFrom(t, "contexts:\n  - name: B\n    objects:\n      - {name: A, kind: aggregate, fields: [{name: x, type: string}]}\n")
+	o := p.Contexts[0].Objects[0]
+	o.Name = big
+	f := o.Fields[0]
+	f.Name = big
+	for i := range 3000 {
+		f.Sources = append(f.Sources, model.Source{Ref: fmt.Sprintf("r%d", i)})
+		id := fmt.Sprintf("REQ-%04d", i)
+		p.Requirements = append(p.Requirements, &model.Requirement{ID: id, Title: "t", Status: "draft"})
+		o.Requirements = append(o.Requirements, id)
+	}
+	fs, out := docsFiles(t, p, nil)
+	total := 0
+	for _, pg := range fs {
+		total += len(pg.Data)
+	}
+	// The big name a few times (heading, rows), not once per source or link.
+	assert.Less(t, total, 20*len(big)+3000*600)
+	for _, fd := range out.Findings {
+		assert.NotEqual(t, CodeDocsTooLarge, fd.Code)
+	}
+	for _, pg := range fs {
+		if strings.HasSuffix(pg.Path, "/requirements.md") {
+			assert.Equal(t, 3000, strings.Count(string(pg.Data), "- [object B.NNNN"), "a backlink per requirement, clipped")
+		}
+	}
+
+	// Past the cap: the stub, its title clipped.
+	cfgs, err := Resolve(p, nil)
+	require.NoError(t, err)
+	g := newGenerator(p)
+	g.docsCap = 64 << 10
+	var cfg *Config
+	for _, c := range cfgs {
+		if c.Target.Name == TargetDocs {
+			cfg = c
+		}
+	}
+	p.Contexts[0].Name = big
+	small := genDocs(g, cfg)
+	for _, pg := range small {
+		assert.LessOrEqual(t, len(pg.Data), 64<<10, pg.Path)
+	}
+	stub := string(small[1].Data)
+	assert.Contains(t, stub, "would pass the cap of 65536 bytes")
+	assert.Less(t, len(stub), 1000)
+}
+
+// mdText leaves no autolink, mention, emoji or template braces, and a
+// link whose text is all control characters still has text.
+func TestDocs_TextEscapes(t *testing.T) {
+	for in, want := range map[string]string{
+		"see https://x.example": "see https:<span></span>//x.example",
+		"www.example.com":       "w<span></span>ww.example.com",
+		"mail a@b.example":      "mail a@<span></span>b.example",
+		"ping @octocat":         "ping @<span></span>octocat",
+		"so :smile: here":       "so :<span></span>smile: here",
+		"schema:Order":          "schema:Order",
+		"{{ x }}":               "\\{\\{ x \\}\\}",
+		"Status: done":          "Status: done",
+	} {
+		assert.Equal(t, want, mdText(in), in)
+	}
+	assert.Equal(t, "[link](<https://x.example>)", mdLink(mdText("\x01\x02"), "https://x.example"))
+	assert.Equal(t, "café", slug("Cafe\u0301"), "NFC")
+	assert.Equal(t, "注文-履歴", slug("注文 履歴"))
 }

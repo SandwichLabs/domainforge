@@ -25,6 +25,13 @@ vars:
   CHROME_SHA256: f90329720fb61e5a76da9b6b509b6ad12a484c9c5df0359403e935177c6d153a
   CHROME_DIR:
     sh: echo "$HOME/.cache/domainforge-chrome"
+  # Pele (github.com/obsidianmd/pele, MIT, no runtime dependencies), a
+  # Mermaid renderer task docs:diagrams runs the docs target's diagrams
+  # through: the npm tarball, checked by sha256 before it is unpacked into
+  # dist/ (never committed). 1.13.0 was published 2026-10-31.
+  PELE_VERSION: 1.13.0
+  PELE_SHA256: 00f879d86c5a6ece897ef70e18fd228a9952bba338a0cb1293b373900d7414bd
+  PELE_DIR: dist/pele
   # The browser web:smoke runs: DOMAINFORGE_CHROME, else the pinned build
   # (linux64 only; elsewhere the precondition asks for DOMAINFORGE_CHROME).
   CHROME_BIN:
@@ -105,6 +112,29 @@ tasks:
         echo "{{.CHROME_SHA256}}  $dl/chs.zip" | sha256sum -c -
         unzip -q "$dl/chs.zip" -d "$out"
         rm -rf "$dl"
+
+  docs:pele:
+    desc: "Download the pinned Pele (a Mermaid renderer) for task docs:diagrams into dist/pele"
+    status:
+      - test -f "{{.PELE_DIR}}/{{.PELE_VERSION}}/package/dist/pele.js"
+    cmds:
+      - |
+        set -eu
+        dl="{{.PELE_DIR}}/dl-{{.PELE_VERSION}}"
+        out="{{.PELE_DIR}}/{{.PELE_VERSION}}"
+        rm -rf "$dl" "$out" && mkdir -p "$dl" "$out"
+        curl -fsSLo "$dl/pele.tgz" "https://registry.npmjs.org/pele/-/pele-{{.PELE_VERSION}}.tgz"
+        echo "{{.PELE_SHA256}}  $dl/pele.tgz" | sha256sum -c -
+        tar -xzf "$dl/pele.tgz" -C "$out"
+        rm -rf "$dl"
+
+  docs:diagrams:
+    desc: "Render every Mermaid diagram the docs target writes (checkout, spec/, the hostile fixture) with the pinned Pele under node 22+; fails on any parse or render error"
+    deps: [docs:pele]
+    env:
+      DOMAINFORGE_PELE: "{{.ROOT_DIR}}/{{.PELE_DIR}}/{{.PELE_VERSION}}/package/dist/pele.js"
+    cmds:
+      - go test -tags pele -run '^TestPele' -count=1 ./internal/gen/ {{.CLI_ARGS}}
 
   web:smoke:
     desc: "Playground browser tests: headless Chrome drives domainforge serve (projects, Domain, lifecycle, Schema, Generate, import, quick fixes, Log; CLI_ARGS go to go test)"

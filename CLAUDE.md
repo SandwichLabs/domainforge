@@ -31,6 +31,7 @@ task web:build    # the playground's wasm bundle and wasm_exec.js into dist/web 
 task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
 task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
 task check        # blobs, fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
+task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate pele)
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
 task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
 task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)

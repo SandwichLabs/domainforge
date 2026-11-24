@@ -1,6 +1,8 @@
 package gen
 
 import (
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"slices"
@@ -31,7 +33,6 @@ const (
 	docsMaxParticipants = 50
 	docsMaxMessages     = 400
 	docsMaxDiagram      = 40000
-	docsMaxPageName     = 200
 )
 
 func docsTarget() *Target {
@@ -71,13 +72,25 @@ type docsBacklink struct {
 	src          *Source
 }
 
-// docsPage is a page being written.
+// docsPage is a page being written. Past cap bytes (0: none) it writes
+// nothing more and is over: the run writes a stub instead.
 type docsPage struct {
 	e    *emitter
 	name string
+	cap  int
+	over bool
 }
 
-func (pg *docsPage) line(src *Source, text string) { pg.e.line(src, "", text) }
+func (pg *docsPage) line(src *Source, text string) {
+	if pg.over {
+		return
+	}
+	if pg.cap > 0 && pg.e.buf.Len()+len(text)+1 > pg.cap {
+		pg.over = true
+		return
+	}
+	pg.e.line(src, "", text)
+}
 
 func (pg *docsPage) blank(src *Source) { pg.e.line(src, "", "") }
 
@@ -98,23 +111,24 @@ func genDocs(g *generator, cfg *Config) []*File {
 	var out []*File
 	emit := func(name string, src *Source, title string, pg *docsPage) {
 		r := pg.e.done()
-		if len(r.data) > d.cap {
-			msg := fmt.Sprintf("the docs page %s would be %d bytes, over the %d MiB cap, so it is written as a stub", name, len(r.data), docsMaxPage>>20)
+		if pg.over {
+			msg := fmt.Sprintf("the docs page %s would pass the cap of %d bytes, so it is written as a stub", name, d.cap)
 			g.find(CodeDocsTooLarge, contract.SeverityWarning, src, msg)
 			stub := d.newPage(name)
-			stub.line(src, "# "+title)
+			stub.cap = 0
+			stub.line(src, "# "+mdText(clip(title)))
 			stub.blank(src)
 			stub.line(src, mdLink("Index", "README.md"))
 			stub.blank(src)
-			stub.line(src, mdText(fmt.Sprintf("This page would be %d bytes, over the %d MiB cap, so it is not written: see the model.", len(r.data), docsMaxPage>>20)))
+			stub.line(src, mdText(fmt.Sprintf("This page would pass the cap of %d bytes, so it is not written: see the model.", d.cap)))
 			r = stub.e.done()
 		}
 		out = append(out, g.file(cfg.Output+"/"+name, TargetDocs, r))
 	}
 	p := g.p
-	emit("README.md", g.src.project, mdText(p.Name), d.index())
+	emit("README.md", g.src.project, p.Name, d.index())
 	for _, c := range p.Contexts {
-		emit(d.pages[c], g.src.context(c), mdText(c.Name), d.contextPage(c))
+		emit(d.pages[c], g.src.context(c), c.Name, d.contextPage(c))
 	}
 	if len(p.Glossary) > 0 {
 		emit("glossary.md", g.src.project, "Glossary", d.glossaryPage())
@@ -126,7 +140,7 @@ func genDocs(g *generator, cfg *Config) []*File {
 }
 
 func (d *docs) newPage(name string) *docsPage {
-	pg := &docsPage{e: newEmitter(), name: name}
+	pg := &docsPage{e: newEmitter(), name: name, cap: d.cap}
 	pg.line(d.g.src.project, "<!-- "+mdComment(header(d.g.p, TargetDocs))+" -->")
 	pg.blank(d.g.src.project)
 	return pg
@@ -135,50 +149,94 @@ func (d *docs) newPage(name string) *docsPage {
 // plan names the pages and allocates every anchor, in model order.
 func (d *docs) plan() {
 	p := d.g.p
-	files := newDashNames("readme", "glossary", "requirements")
+	var pages []docsName
 	for _, c := range p.Contexts {
-		base := model.Kebab(c.Name)
-		if base == "" || len(base) > docsMaxPageName {
-			base = "context"
-		}
-		d.pages[c] = files.take(base) + ".md"
+		pages = append(pages, docsName{orName(slug(c.Name), "context"), c.Name})
+	}
+	for i, name := range resolveNames(pages, "readme", "glossary", "requirements") {
+		d.pages[p.Contexts[i]] = name + ".md"
 	}
 	for _, c := range p.Contexts {
 		d.planContext(c)
 	}
-	used := newDashNames()
+	var terms []docsName
 	for _, t := range p.Glossary {
-		d.terms[t] = used.take("term-" + orName(slug(t.Name), "x"))
+		terms = append(terms, docsName{"df-term-" + orName(slug(t.Name), "x"), t.Name})
 	}
-	used = newDashNames()
+	for i, a := range resolveNames(terms) {
+		d.terms[p.Glossary[i]] = a
+	}
+	var reqs []docsName
+	var ids []string
+	seen := map[string]bool{}
 	for _, q := range p.Requirements {
-		if _, ok := d.reqs[q.ID]; !ok {
-			d.reqs[q.ID] = used.take(orName(slug(q.ID), "req"))
+		if !seen[q.ID] {
+			seen[q.ID] = true
+			reqs = append(reqs, docsName{"df-" + orName(slug(q.ID), "req"), q.ID})
+			ids = append(ids, q.ID)
 		}
+	}
+	for i, a := range resolveNames(reqs) {
+		d.reqs[ids[i]] = a
 	}
 	d.backlinks()
 }
 
 // planContext allocates the anchors of a context's page.
 func (d *docs) planContext(c *model.Context) {
-	pg := d.pages[c]
-	used := newDashNames()
-	at := func(elem any, a string) {
-		d.anchor[elem] = used.take(a)
-		d.page[elem] = pg
+	var ns []docsName
+	var elems []any
+	add := func(elem any, base, full string) {
+		ns = append(ns, docsName{base, full})
+		elems = append(elems, elem)
 	}
 	for _, o := range c.Objects {
-		at(o, "object-"+orName(slug(o.Name), "x"))
+		add(o, "df-object-"+orName(slug(o.Name), "x"), o.Name)
 		for _, mc := range o.Machines {
-			at(mc, "machine-"+orName(slug(o.Name), "x")+"-"+orName(slug(mc.Name), "x"))
+			add(mc, "df-machine-"+orName(slug(o.Name), "x")+"-"+orName(slug(mc.Name), "x"), o.Name+"\x00"+mc.Name)
 		}
 		for _, r := range o.Rules {
-			at(r, "rule-"+orName(slug(r.ID), "x"))
+			add(r, "df-rule-"+orName(slug(r.ID), "x"), r.ID)
 		}
 	}
 	for _, f := range c.Flows {
-		at(f, "flow-"+orName(slug(f.Name), "x"))
+		add(f, "df-flow-"+orName(slug(f.Name), "x"), f.Name)
 	}
+	for i, a := range resolveNames(ns) {
+		d.anchor[elems[i]] = a
+		d.page[elems[i]] = d.pages[c]
+	}
+}
+
+// docsName is an element's wanted name (a slug) and its full name.
+type docsName struct {
+	base, full string
+}
+
+// resolveNames gives each element its base, or, when its base is taken by
+// another (or reserved), its base and a short hash of its full name: the
+// same whatever the order, so adding an element never moves another's
+// anchor to it. Bases compare ignoring case (file names on macOS).
+// Only elements with the same full name get a number, in model order.
+func resolveNames(ns []docsName, reserved ...string) []string {
+	count := map[string]int{}
+	for _, r := range reserved {
+		count[r]++
+	}
+	for _, n := range ns {
+		count[strings.ToLower(n.base)]++
+	}
+	out := make([]string, len(ns))
+	used := newDashNames(reserved...)
+	for i, n := range ns {
+		name := n.base
+		if count[strings.ToLower(n.base)] > 1 {
+			sum := sha256.Sum256([]byte(n.full))
+			name += "-" + hex.EncodeToString(sum[:4])
+		}
+		out[i] = used.take(name)
+	}
+	return out
 }
 
 // backlinks records what links each requirement, for its section.
@@ -187,17 +245,17 @@ func (d *docs) backlinks() {
 	for _, c := range p.Contexts {
 		for _, o := range c.Objects {
 			for _, id := range o.Requirements {
-				d.backlink(id, "object "+c.Name+"."+o.Name, o, d.g.src.object(c, o))
+				d.backlink(id, "object "+clip(c.Name+"."+o.Name), o, d.g.src.object(c, o))
 			}
 			for _, r := range o.Rules {
 				for _, id := range r.Requirements {
-					d.backlink(id, "rule "+r.ID+" ("+c.Name+"."+o.Name+")", r, d.g.src.rule(c, o, r))
+					d.backlink(id, "rule "+clip(r.ID)+" ("+clip(c.Name+"."+o.Name)+")", r, d.g.src.rule(c, o, r))
 				}
 			}
 		}
 		for _, f := range c.Flows {
 			for _, id := range f.Requirements {
-				d.backlink(id, "flow "+c.Name+"."+f.Name, f, d.g.src.flow(c, f))
+				d.backlink(id, "flow "+clip(c.Name+"."+f.Name), f, d.g.src.flow(c, f))
 			}
 		}
 	}
@@ -533,7 +591,7 @@ func (d *docs) object(pg *docsPage, c *model.Context, o *model.Object) {
 			rows = append(rows, []string{mdCode(f.Name), d.fieldType(name, o, f), req, constraints(f), schemaOrg(f.Schema), mdText(f.Description)})
 			fs := g.src.field(c, o, f)
 			srcs = append(srcs, fs)
-			names = append(names, mdCode(f.Name))
+			names = append(names, mdCode(clip(f.Name)))
 			fsrcs = append(fsrcs, f.Sources)
 		}
 		pg.table(src, []string{"Field", "Type", "Required", "Constraints", "schema.org", "Description"}, rows, srcs)
@@ -641,7 +699,7 @@ func (d *docs) machine(pg *docsPage, c *model.Context, o *model.Object, mc *mode
 				strings.Join(effects, ", "), strings.Join(actions, "; "), mdText(t.Description)})
 			ts := g.src.transition(c, o, mc, t)
 			srcs = append(srcs, ts)
-			names = append(names, mdText(t.From+" → "+t.To))
+			names = append(names, mdText(clip(t.From)+" → "+clip(t.To)))
 			tsrcs = append(tsrcs, t.Sources)
 		}
 		pg.table(src, []string{"From", "To", "Event", "Command", "Guard", "Effects", "Actions", "Description"}, rows, srcs)
@@ -681,6 +739,11 @@ func (d *docs) diagram(pg *docsPage, src *Source, ls []docsLine, why string) {
 
 func (d *docs) stateDiagram(pg *docsPage, c *model.Context, o *model.Object, mc *model.Machine, src *Source) {
 	if len(mc.States) == 0 && len(mc.Transitions) == 0 {
+		return
+	}
+	if n, e := len(mc.States), len(mc.Transitions); n > docsMaxStates || e > docsMaxEdges {
+		// Not built at all: past the caps it would only be dropped.
+		d.diagram(pg, src, nil, fmt.Sprintf("%d states and %d transitions are more than the %d states or %d edges Mermaid draws by default", n, e, docsMaxStates, docsMaxEdges))
 		return
 	}
 	g := d.g
@@ -782,7 +845,7 @@ func (d *docs) rules(pg *docsPage, c *model.Context, o *model.Object) {
 			mdText(r.Message), strings.Join(rs, ", "), cases(r)})
 		rsrc := g.src.rule(c, o, r)
 		srcs = append(srcs, rsrc)
-		names = append(names, mdText(r.ID))
+		names = append(names, mdText(clip(r.ID)))
 		rsrcs = append(rsrcs, r.Sources)
 	}
 	pg.table(src, []string{"Rule", "Severity", "Enforcement", "Expression", "Message", "Requirements", "Cases"}, rows, srcs)
@@ -826,14 +889,24 @@ func (d *docs) instances(pg *docsPage, f *model.Flow, src *Source) {
 	for _, in := range f.Instances {
 		with := ""
 		if len(in.With) > 0 {
-			if b, err := json.Marshal(in.With); err == nil {
-				with = mdCode(string(b))
-			}
+			with = withJSON(in.With)
 		}
 		rows = append(rows, []string{mdCode(in.Name), d.objLink(pg.name, d.g.r.FlowObject(f, in.Aggregate), mdText(in.Aggregate)),
 			mdText(in.Start), with, yes(in.Shared)})
 	}
 	pg.table(src, []string{"Instance", "Aggregate", "Start", "With", "Shared"}, rows, nil)
+}
+
+// withJSON is an instance's with: as compact JSON (keys sorted, <, > and
+// & as they are), or a note saying it is not JSON.
+func withJSON(v map[string]any) string {
+	var b strings.Builder
+	enc := json.NewEncoder(&b)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(v); err != nil {
+		return mdText("(not shown: " + err.Error() + ")")
+	}
+	return mdCode(strings.TrimSuffix(b.String(), "\n"))
 }
 
 func (d *docs) steps(pg *docsPage, c *model.Context, f *model.Flow, src *Source) {
@@ -854,7 +927,7 @@ func (d *docs) steps(pg *docsPage, c *model.Context, f *model.Flow, src *Source)
 		}
 		rows = append(rows, []string{mdCode(s.Command), mdText(s.Actor), by, d.objLink(name, g.r.FlowObject(f, s.Event), mdText(s.Event)), mdText(s.Policy)})
 		srcs = append(srcs, g.src.step(c, f, s))
-		names = append(names, mdCode(s.Command))
+		names = append(names, mdCode(clip(s.Command)))
 		ssrcs = append(ssrcs, s.Sources)
 	}
 	pg.table(src, []string{"Step", "Actor", "Handled by", "Event", "Policy"}, rows, srcs)
@@ -872,7 +945,7 @@ func (d *docs) steps(pg *docsPage, c *model.Context, f *model.Flow, src *Source)
 }
 
 func (d *docs) failureItem(from string, f *model.Flow, s *model.Step, fl *model.Failure) string {
-	item := "- " + mdCode(s.Command) + ": " + mdText(fl.When)
+	item := "- " + mdCode(clip(s.Command)) + ": " + mdText(fl.When)
 	if fl.Event != "" {
 		item += " — " + d.objLink(from, d.g.r.FlowObject(f, fl.Event), mdText(fl.Event))
 		if ts := fl.Targets(); len(ts) > 0 {
@@ -904,16 +977,23 @@ func (d *docs) interruptions(pg *docsPage, f *model.Flow, src *Source) {
 
 // seqDiagram is a flow's sequence diagram being built: participants by
 // key (actor, the flow, an instance, an aggregate), the lines, and how
-// many are messages.
+// many are messages. It stops as soon as either passes its cap (over):
+// nothing after that is built, so a flow whose failures or interruptions
+// reach every instance costs at most the caps, not their product.
 type seqDiagram struct {
 	ids      map[string]string
 	ls       []docsLine
 	messages int
+	over     bool
 }
 
 func (q *seqDiagram) part(key, label string, s *Source) string {
 	if id, ok := q.ids[key]; ok {
 		return id
+	}
+	if q.over || len(q.ids) >= docsMaxParticipants {
+		q.over = true
+		return "p1"
 	}
 	id := "p" + strconv.Itoa(len(q.ids)+1)
 	q.ids[key] = id
@@ -924,6 +1004,10 @@ func (q *seqDiagram) part(key, label string, s *Source) string {
 func (q *seqDiagram) instance(name string, s *Source) string { return q.part("inst\x00"+name, name, s) }
 
 func (q *seqDiagram) add(s *Source, text string) {
+	if q.over || q.messages >= docsMaxMessages {
+		q.over = true
+		return
+	}
 	q.ls = append(q.ls, docsLine{s, text})
 	q.messages++
 }
@@ -936,6 +1020,9 @@ func label(s string) string { return orName(mmdText(s), "?") }
 func (q *seqDiagram) targets(s *model.Step, ss *Source) []string {
 	var out []string
 	for _, n := range s.Targets() {
+		if q.over {
+			return out
+		}
 		out = append(out, q.instance(n, ss))
 	}
 	if len(out) == 0 && s.Aggregate != "" {
@@ -956,6 +1043,9 @@ func (q *seqDiagram) declare(g *generator, c *model.Context, f *model.Flow, src 
 		}
 	}
 	for _, in := range f.Instances {
+		if q.over {
+			return
+		}
 		q.part("inst\x00"+in.Name, in.Name+": "+in.Aggregate, src)
 	}
 	for _, s := range f.Steps {
@@ -963,12 +1053,18 @@ func (q *seqDiagram) declare(g *generator, c *model.Context, f *model.Flow, src 
 		q.targets(s, ss)
 		for _, fl := range s.Failures {
 			for _, n := range fl.Targets() {
+				if q.over {
+					return
+				}
 				q.instance(n, ss)
 			}
 		}
 	}
 	for _, it := range f.Interruptions {
 		for _, n := range it.Targets() {
+			if q.over {
+				return
+			}
 			q.instance(n, src)
 		}
 	}
@@ -980,6 +1076,9 @@ func (q *seqDiagram) step(s *model.Step, ss *Source, from string) {
 		q.add(ss, "  Note over "+from+": "+label(s.Command))
 	}
 	for _, t := range ts {
+		if q.over {
+			return
+		}
 		q.add(ss, "  "+from+"->>"+t+": "+label(s.Command))
 	}
 	switch {
@@ -990,46 +1089,64 @@ func (q *seqDiagram) step(s *model.Step, ss *Source, from string) {
 		q.add(ss, "  Note over "+ts[0]+","+ts[len(ts)-1]+": "+label(s.Event)+" #40;together#41;")
 	}
 	for _, fl := range s.Failures {
-		q.add(ss, "  opt Failure: "+label(fl.When))
-		fts := ts
-		if n := fl.Targets(); len(n) > 0 {
-			fts = nil
-			for _, x := range n {
-				fts = append(fts, q.instance(x, ss))
-			}
+		if q.over {
+			return
 		}
-		if fl.Event != "" {
-			for _, t := range fts {
-				q.add(ss, "  "+from+"--x"+t+": "+label(fl.Event))
-			}
-		}
-		at := from
-		if len(fts) > 0 {
-			at = fts[0]
-		}
-		q.add(ss, "  Note over "+at+": "+label(orName(fl.Compensation, "No compensation")))
-		q.add(ss, "  end")
+		q.failure(fl, ts, ss, from)
 	}
+}
+
+func (q *seqDiagram) failure(fl *model.Failure, ts []string, ss *Source, from string) {
+	q.add(ss, "  opt Failure: "+label(fl.When))
+	fts := ts
+	if n := fl.Targets(); len(n) > 0 {
+		fts = nil
+		for _, x := range n {
+			if q.over {
+				return
+			}
+			fts = append(fts, q.instance(x, ss))
+		}
+	}
+	if fl.Event != "" {
+		for _, t := range fts {
+			if q.over {
+				return
+			}
+			q.add(ss, "  "+from+"--x"+t+": "+label(fl.Event))
+		}
+	}
+	at := from
+	if len(fts) > 0 {
+		at = fts[0]
+	}
+	q.add(ss, "  Note over "+at+": "+label(orName(fl.Compensation, "No compensation")))
+	q.add(ss, "  end")
 }
 
 func (q *seqDiagram) interruption(f *model.Flow, it *model.Interruption, src *Source) {
 	q.add(src, "  opt Interruption #40;any step#41;: "+label(it.When))
-	var its []string
-	for _, n := range it.Targets() {
-		its = append(its, q.instance(n, src))
-	}
-	if len(its) == 0 {
-		for _, in := range f.Instances {
-			its = append(its, q.ids["inst\x00"+in.Name])
-		}
-	}
 	first := "p1"
-	if len(its) > 0 {
-		first = its[0]
-	}
-	if it.Event != "" {
-		for _, t := range its {
+	note := func(t string) bool {
+		if first == "p1" {
+			first = t
+		}
+		if it.Event != "" {
 			q.add(src, "  Note over "+t+": "+label(it.Event))
+		}
+		return !q.over
+	}
+	if ts := it.Targets(); len(ts) > 0 {
+		for _, n := range ts {
+			if !note(q.instance(n, src)) {
+				return
+			}
+		}
+	} else {
+		for _, in := range f.Instances {
+			if !note(q.ids["inst\x00"+in.Name]) {
+				return
+			}
 		}
 	}
 	q.add(src, "  Note over "+first+": "+label(orName(it.Compensation, "No compensation")))
@@ -1040,10 +1157,23 @@ func (d *docs) sequence(pg *docsPage, c *model.Context, f *model.Flow, src *Sour
 	if len(f.Steps) == 0 {
 		return
 	}
+	q := d.buildSequence(c, f, src)
+	why := ""
+	if q.over {
+		why = fmt.Sprintf("it has more than the %d participants or %d messages it draws", docsMaxParticipants, docsMaxMessages)
+	}
+	d.diagram(pg, src, q.ls, why)
+}
+
+// buildSequence builds a flow's diagram, stopping at the caps.
+func (d *docs) buildSequence(c *model.Context, f *model.Flow, src *Source) *seqDiagram {
 	g := d.g
 	q := &seqDiagram{ids: map[string]string{}, ls: []docsLine{{src, "sequenceDiagram"}}}
 	q.declare(g, c, f, src)
 	for _, s := range f.Steps {
+		if q.over {
+			break
+		}
 		from := q.ids["flow"]
 		if s.Actor != "" {
 			from = q.ids["actor\x00"+s.Actor]
@@ -1051,13 +1181,12 @@ func (d *docs) sequence(pg *docsPage, c *model.Context, f *model.Flow, src *Sour
 		q.step(s, g.src.step(c, f, s), from)
 	}
 	for _, it := range f.Interruptions {
+		if q.over {
+			break
+		}
 		q.interruption(f, it, src)
 	}
-	why := ""
-	if len(q.ids) > docsMaxParticipants || q.messages > docsMaxMessages {
-		why = fmt.Sprintf("%d participants and %d messages are more than the %d participants or %d messages it draws", len(q.ids), q.messages, docsMaxParticipants, docsMaxMessages)
-	}
-	d.diagram(pg, src, q.ls, why)
+	return q
 }
 
 func (d *docs) glossaryPage() *docsPage {

@@ -6,10 +6,10 @@ The requirements of [Checkout](<README.md>).
 
 | ID | Title | Status | External ID |
 |---|---|---|---|
-| [REQ-001](<#req-001>) | Place an order | accepted |  |
-| [REQ-002](<#req-002>) | Pay for an order | draft |  |
+| [REQ-001](<#df-req-001>) | Place an order | accepted |  |
+| [REQ-002](<#df-req-002>) | Pay for an order | draft |  |
 
-## <a id="req-001"></a>REQ-001 Place an order
+## <a id="df-req-001"></a>REQ-001 Place an order
 
 Status accepted
 
@@ -21,11 +21,11 @@ Acceptance:
 
 Linked from:
 
-- [object Ordering.Order](<ordering.md#object-order>)
-- [rule R-001 (Ordering.Order)](<ordering.md#rule-r-001>)
-- [flow Ordering.PlaceOrder](<ordering.md#flow-place-order>)
+- [object Ordering.Order](<ordering.md#df-object-order>)
+- [rule R-001 (Ordering.Order)](<ordering.md#df-rule-r-001>)
+- [flow Ordering.PlaceOrder](<ordering.md#df-flow-place-order>)
 
-## <a id="req-002"></a>REQ-002 Pay for an order
+## <a id="df-req-002"></a>REQ-002 Pay for an order
 
 Status draft
 
@@ -33,7 +33,7 @@ When an order is placed, the system shall request payment for its total.
 
 Linked from:
 
-- [object Ordering.OrderPlaced](<ordering.md#object-order-placed>)
-- [flow Ordering.PlaceOrder](<ordering.md#flow-place-order>)
-- [object Payments.Payment](<payments.md#object-payment>)
+- [object Ordering.OrderPlaced](<ordering.md#df-object-order-placed>)
+- [flow Ordering.PlaceOrder](<ordering.md#df-flow-place-order>)
+- [object Payments.Payment](<payments.md#df-object-payment>)
 

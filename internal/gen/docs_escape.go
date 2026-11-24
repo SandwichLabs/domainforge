@@ -6,7 +6,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/SandwichLabs/domainforge/internal/model"
+	"golang.org/x/text/unicode/norm"
+
 	"github.com/SandwichLabs/domainforge/internal/textsafe"
 )
 
@@ -21,18 +22,35 @@ func oneLineText(s string) string {
 	return textsafe.OneLine(s)
 }
 
+// mdBreak is an empty inline element: it splits a text node, so what
+// GFM (and GitHub) would turn into a link, a mention or an emoji across it
+// stays text.
+const mdBreak = "<span></span>"
+
 // mdText is s as Markdown inline text, in a heading, a table cell, a list
 // item or a line of prose: one line, no HTML, entity, link, emphasis,
-// math or cell break, and nothing at its start that opens a block.
+// math, template braces or cell break, nothing at its start that opens a
+// block, and no autolink (https://, www., an email), @mention or :emoji:
+// (mdBreak after the : or @ that would start one, and inside www.).
 func mdText(s string) string {
 	s = strings.TrimLeft(oneLineText(s), " ")
 	var b strings.Builder
 	for i := 0; i < len(s); i++ {
 		c := s[i]
-		if strings.IndexByte("\\`*_[]<>|#~&$!", c) >= 0 {
+		if strings.IndexByte("\\`*_[]<>|#~&$!{}", c) >= 0 {
 			b.WriteByte('\\')
 		}
 		b.WriteByte(c)
+		next := byte(0)
+		if i+1 < len(s) {
+			next = s[i+1]
+		}
+		switch {
+		case c == '@' && isAlnum(next), c == ':' && (next == '/' || emojiAt(s[i+1:])):
+			b.WriteString(mdBreak)
+		case (c == 'w' || c == 'W') && i+3 < len(s) && strings.EqualFold(s[i:i+4], "www.") && (i == 0 || !isAlnum(s[i-1])):
+			b.WriteString(mdBreak)
+		}
 	}
 	out := b.String()
 	if out == "" {
@@ -89,8 +107,14 @@ func mdURL(u string) string {
 	return "<" + strings.NewReplacer("<", "%3C", ">", "%3E", "\\", "%5C", " ", "%20", "|", "%7C", "`", "%60", "\n", "", "\r", "").Replace(u) + ">"
 }
 
-// mdLink is a link with text (mdText) to target (mdURL).
-func mdLink(text, target string) string { return "[" + text + "](" + mdURL(target) + ")" }
+// mdLink is a link with text (mdText) to target (mdURL); text that is
+// empty (all control characters) reads "link".
+func mdLink(text, target string) string {
+	if strings.TrimSpace(text) == "" {
+		text = "link"
+	}
+	return "[" + text + "](" + mdURL(target) + ")"
+}
 
 // mmdMaxLabel caps a Mermaid label, before escaping.
 const mmdMaxLabel = 160
@@ -124,26 +148,74 @@ func mmdText(s string) string {
 	return strings.TrimSpace(b.String())
 }
 
-// slug is s as part of an anchor: lowercase ASCII letters and digits
-// joined by -.
+// emojiAt reports whether s starts the rest of an :emoji: shortcode (the
+// first : read): a name of letters, digits, _, + and - and a closing :.
+func emojiAt(s string) bool {
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		switch {
+		case c == ':':
+			return i > 0
+		case !isAlnum(c) && c != '_' && c != '+' && c != '-':
+			return false
+		}
+	}
+	return false
+}
+
+func isAlnum(c byte) bool {
+	return c >= 'a' && c <= 'z' || c >= 'A' && c <= 'Z' || c >= '0' && c <= '9'
+}
+
+// maxSlug caps a slug's bytes.
+const maxSlug = 100
+
+// slug is s as part of an anchor or a page name: its letters and digits
+// (any script, NFC, lowercased) in words joined by -, a word breaking
+// where model.Kebab breaks one (OrderLine is order-line) and at anything
+// else; at most maxSlug bytes.
 func slug(s string) string {
+	rs := []rune(norm.NFC.String(s))
 	var b strings.Builder
 	dash := false
-	for _, w := range strings.Split(model.Kebab(s), "-") {
-		if w == "" {
+	for i, r := range rs {
+		if !unicode.IsLetter(r) && !unicode.IsDigit(r) {
+			dash = b.Len() > 0
 			continue
 		}
+		if unicode.IsUpper(r) && i > 0 {
+			prev := rs[i-1]
+			nextLower := i+1 < len(rs) && unicode.IsLower(rs[i+1])
+			if unicode.IsLower(prev) || unicode.IsDigit(prev) || (unicode.IsUpper(prev) && nextLower) {
+				dash = b.Len() > 0
+			}
+		}
+		w := string(unicode.ToLower(r))
 		if dash {
-			b.WriteByte('-')
+			w = "-" + w
+		}
+		if b.Len()+len(w) > maxSlug {
+			break
 		}
 		b.WriteString(w)
-		dash = true
+		dash = false
 	}
-	out := b.String()
-	if len(out) > 120 {
-		out = strings.TrimRight(out[:120], "-")
+	return norm.NFC.String(b.String())
+}
+
+// clip is a name as a label repeats it (a source's element, a backlink,
+// a stub's title): at most maxLabel bytes, then an ellipsis.
+const maxLabel = 80
+
+func clip(s string) string {
+	if len(s) <= maxLabel {
+		return s
 	}
-	return out
+	cut := maxLabel
+	for cut > 0 && !utf8.RuneStart(s[cut]) {
+		cut--
+	}
+	return s[:cut] + "…"
 }
 
 // mdComment is s inside an HTML comment: one line, with no -- in it.

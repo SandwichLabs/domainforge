@@ -16,18 +16,18 @@ Taking and tracking customer orders.
 
 | Object | Kind | Description |
 |---|---|---|
-| [Customer](<#object-customer>) | aggregate |  |
-| [Money](<#object-money>) | value\_object |  |
-| [OrderCancelled](<#object-order-cancelled>) | event |  |
-| [OrderDelivered](<#object-order-delivered>) | event |  |
-| [OrderLine](<#object-order-line>) | entity |  |
-| [OrderPlaced](<#object-order-placed>) | event |  |
-| [OrderRefunded](<#object-order-refunded>) | event |  |
-| [OrderShipped](<#object-order-shipped>) | event |  |
-| [Order](<#object-order>) | aggregate | A customer's purchase of one or more products. |
-| [PaymentReceived](<#object-payment-received>) | event |  |
+| [Customer](<#df-object-customer>) | aggregate |  |
+| [Money](<#df-object-money>) | value\_object |  |
+| [OrderCancelled](<#df-object-order-cancelled>) | event |  |
+| [OrderDelivered](<#df-object-order-delivered>) | event |  |
+| [OrderLine](<#df-object-order-line>) | entity |  |
+| [OrderPlaced](<#df-object-order-placed>) | event |  |
+| [OrderRefunded](<#df-object-order-refunded>) | event |  |
+| [OrderShipped](<#df-object-order-shipped>) | event |  |
+| [Order](<#df-object-order>) | aggregate | A customer's purchase of one or more products. |
+| [PaymentReceived](<#df-object-payment-received>) | event |  |
 
-### <a id="object-customer"></a>Customer
+### <a id="df-object-customer"></a>Customer
 
 aggregate · schema.org [schema:Person](<https://schema.org/Person>)
 
@@ -37,7 +37,7 @@ aggregate · schema.org [schema:Person](<https://schema.org/Person>)
 | <code>name</code> | <code>string</code> | yes |  | [schema:name](<https://schema.org/name>) |  |
 | <code>email</code> | <code>email</code> | yes |  | [schema:email](<https://schema.org/email>) |  |
 
-### <a id="object-money"></a>Money
+### <a id="df-object-money"></a>Money
 
 value\_object · schema.org [schema:MonetaryAmount](<https://schema.org/MonetaryAmount>)
 
@@ -46,58 +46,58 @@ value\_object · schema.org [schema:MonetaryAmount](<https://schema.org/Monetary
 | <code>amount</code> | <code>decimal</code> | yes |  | [schema:value](<https://schema.org/value>) |  |
 | <code>currency</code> | <code>string</code> | yes |  | [schema:currency](<https://schema.org/currency>) |  |
 
-### <a id="object-order-cancelled"></a>OrderCancelled
+### <a id="df-object-order-cancelled"></a>OrderCancelled
 
 event
 
-### <a id="object-order-delivered"></a>OrderDelivered
+### <a id="df-object-order-delivered"></a>OrderDelivered
 
 event
 
-### <a id="object-order-line"></a>OrderLine
+### <a id="df-object-order-line"></a>OrderLine
 
-entity of [Order](<#object-order>) · schema.org [schema:OrderItem](<https://schema.org/OrderItem>)
+entity of [Order](<#df-object-order>) · schema.org [schema:OrderItem](<https://schema.org/OrderItem>)
 
 | Field | Type | Required | Constraints | schema.org | Description |
 |---|---|---|---|---|---|
 | <code>id</code> | <code>uuid</code> | identity |  |  |  |
 | <code>sku</code> | <code>string</code> | yes |  |  |  |
 | <code>quantity</code> | <code>integer</code> | yes | min 1; max 99 | [schema:orderQuantity](<https://schema.org/orderQuantity>) |  |
-| <code>price</code> | [<code>Money</code>](<#object-money>) | yes |  |  |  |
+| <code>price</code> | [<code>Money</code>](<#df-object-money>) | yes |  |  |  |
 
-### <a id="object-order-placed"></a>OrderPlaced
+### <a id="df-object-order-placed"></a>OrderPlaced
 
-event · requirements [REQ-002](<requirements.md#req-002>)
+event · requirements [REQ-002](<requirements.md#df-req-002>)
 
 | Field | Type | Required | Constraints | schema.org | Description |
 |---|---|---|---|---|---|
-| <code>orderId</code> | [<code>ref Order</code>](<#object-order>) | yes |  |  |  |
-| <code>total</code> | [<code>Money</code>](<#object-money>) | yes |  |  |  |
+| <code>orderId</code> | [<code>ref Order</code>](<#df-object-order>) | yes |  |  |  |
+| <code>total</code> | [<code>Money</code>](<#df-object-money>) | yes |  |  |  |
 
-### <a id="object-order-refunded"></a>OrderRefunded
-
-event
-
-### <a id="object-order-shipped"></a>OrderShipped
+### <a id="df-object-order-refunded"></a>OrderRefunded
 
 event
 
-### <a id="object-order"></a>Order
+### <a id="df-object-order-shipped"></a>OrderShipped
 
-aggregate · schema.org [schema:Order](<https://schema.org/Order>) · requirements [REQ-001](<requirements.md#req-001>)
+event
+
+### <a id="df-object-order"></a>Order
+
+aggregate · schema.org [schema:Order](<https://schema.org/Order>) · requirements [REQ-001](<requirements.md#df-req-001>)
 
 A customer's purchase of one or more products.
 
 | Field | Type | Required | Constraints | schema.org | Description |
 |---|---|---|---|---|---|
 | <code>id</code> | <code>uuid</code> | identity |  |  |  |
-| <code>customer</code> | [<code>ref Customer</code>](<#object-customer>) | yes |  | [schema:customer](<https://schema.org/customer>) |  |
-| <code>lines</code> | [<code>list OrderLine</code>](<#object-order-line>) | yes |  | [schema:orderedItem](<https://schema.org/orderedItem>) |  |
-| <code>total</code> | [<code>Money</code>](<#object-money>) | yes |  |  |  |
+| <code>customer</code> | [<code>ref Customer</code>](<#df-object-customer>) | yes |  | [schema:customer](<https://schema.org/customer>) |  |
+| <code>lines</code> | [<code>list OrderLine</code>](<#df-object-order-line>) | yes |  | [schema:orderedItem](<https://schema.org/orderedItem>) |  |
+| <code>total</code> | [<code>Money</code>](<#df-object-money>) | yes |  |  |  |
 | <code>status</code> | <code>string</code> |  | one of <code>draft</code>, <code>placed</code>, <code>paid</code>, <code>shipped</code>, <code>delivered</code>, <code>cancelled</code>, <code>refunded</code> | [schema:orderStatus](<https://schema.org/orderStatus>) |  |
 | <code>placedAt</code> | <code>datetime</code> |  |  | [schema:orderDate](<https://schema.org/orderDate>) |  |
 
-#### <a id="machine-order-lifecycle"></a>Machine lifecycle
+#### <a id="df-machine-order-lifecycle"></a>Machine lifecycle
 
 Status field <code>status</code>.
 
@@ -138,43 +138,43 @@ stateDiagram-v2
 
 | From | To | Event | Command | Guard | Effects | Actions | Description |
 |---|---|---|---|---|---|---|---|
-| Draft | Placed | [OrderPlaced](<#object-order-placed>) | <code>place</code> | <code>size(lines) \> 0</code> |  | Request payment |  |
-| Placed | Paid | [PaymentReceived](<#object-payment-received>) | <code>pay</code> | <code>event.amount == total</code> |  |  |  |
-| Paid | Shipped | [OrderShipped](<#object-order-shipped>) | <code>ship</code> |  |  |  |  |
-| Shipped | Delivered | [OrderDelivered](<#object-order-delivered>) | <code>deliver</code> |  |  |  |  |
-| Draft | Cancelled | [OrderCancelled](<#object-order-cancelled>) | <code>cancel</code> |  |  |  |  |
-| Placed | Cancelled | [OrderCancelled](<#object-order-cancelled>) | <code>cancel</code> |  |  |  |  |
-| Paid | Refunded | [OrderRefunded](<#object-order-refunded>) | <code>refund</code> |  |  | Refund the payment |  |
-| Placed | Cancelled | [Payments.PaymentDeclined](<payments.md#object-payment-declined>) |  |  |  |  | A payment declined for it cancels the order. |
+| Draft | Placed | [OrderPlaced](<#df-object-order-placed>) | <code>place</code> | <code>size(lines) \> 0</code> |  | Request payment |  |
+| Placed | Paid | [PaymentReceived](<#df-object-payment-received>) | <code>pay</code> | <code>event.amount == total</code> |  |  |  |
+| Paid | Shipped | [OrderShipped](<#df-object-order-shipped>) | <code>ship</code> |  |  |  |  |
+| Shipped | Delivered | [OrderDelivered](<#df-object-order-delivered>) | <code>deliver</code> |  |  |  |  |
+| Draft | Cancelled | [OrderCancelled](<#df-object-order-cancelled>) | <code>cancel</code> |  |  |  |  |
+| Placed | Cancelled | [OrderCancelled](<#df-object-order-cancelled>) | <code>cancel</code> |  |  |  |  |
+| Paid | Refunded | [OrderRefunded](<#df-object-order-refunded>) | <code>refund</code> |  |  | Refund the payment |  |
+| Placed | Cancelled | [Payments.PaymentDeclined](<payments.md#df-object-payment-declined>) |  |  |  |  | A payment declined for it cancels the order. |
 
 #### Rules
 
 | Rule | Severity | Enforcement | Expression | Message | Requirements | Cases |
 |---|---|---|---|---|---|---|
-| <a id="rule-r-001"></a>R-001 | error | extension | <code>total.amount == lines.map(l, l.price.amount \* double(l.quantity)).sum()</code> | The order total equals the sum of its lines. | [REQ-001](<requirements.md#req-001>) | 2: 1 pass, 1 fail |
-| <a id="rule-r-002"></a>R-002 | warning | extension | <code>lines.all(l, l.price.currency == total.currency)</code> | Every line is priced in the order's currency. |  | 2: 1 pass, 1 fail |
+| <a id="df-rule-r-001"></a>R-001 | error | extension | <code>total.amount == lines.map(l, l.price.amount \* double(l.quantity)).sum()</code> | The order total equals the sum of its lines. | [REQ-001](<requirements.md#df-req-001>) | 2: 1 pass, 1 fail |
+| <a id="df-rule-r-002"></a>R-002 | warning | extension | <code>lines.all(l, l.price.currency == total.currency)</code> | Every line is priced in the order's currency. |  | 2: 1 pass, 1 fail |
 
-### <a id="object-payment-received"></a>PaymentReceived
+### <a id="df-object-payment-received"></a>PaymentReceived
 
 event
 
 | Field | Type | Required | Constraints | schema.org | Description |
 |---|---|---|---|---|---|
-| <code>orderId</code> | [<code>ref Order</code>](<#object-order>) | yes |  |  |  |
-| <code>amount</code> | [<code>Money</code>](<#object-money>) | yes |  |  |  |
+| <code>orderId</code> | [<code>ref Order</code>](<#df-object-order>) | yes |  |  |  |
+| <code>amount</code> | [<code>Money</code>](<#df-object-money>) | yes |  |  |  |
 
 ## Flows
 
-### <a id="flow-place-order"></a>Flow PlaceOrder
+### <a id="df-flow-place-order"></a>Flow PlaceOrder
 
-Requirements [REQ-001](<requirements.md#req-001>), [REQ-002](<requirements.md#req-002>)
+Requirements [REQ-001](<requirements.md#df-req-001>), [REQ-002](<requirements.md#df-req-002>)
 
 A customer checks out and pays for the order.
 
 | Instance | Aggregate | Start | With | Shared |
 |---|---|---|---|---|
-| <code>order</code> | [Order](<#object-order>) |  |  |  |
-| <code>payment</code> | [Payments.Payment](<payments.md#object-payment>) |  |  |  |
+| <code>order</code> | [Order](<#df-object-order>) |  |  |  |
+| <code>payment</code> | [Payments.Payment](<payments.md#df-object-payment>) |  |  |  |
 
 ```mermaid
 sequenceDiagram
@@ -199,11 +199,11 @@ sequenceDiagram
 
 | Step | Actor | Handled by | Event | Policy |
 |---|---|---|---|---|
-| <code>PlaceOrder</code> | Customer | <code>order</code> | [OrderPlaced](<#object-order-placed>) | When an order is placed, request payment for its total. |
-| <code>CapturePayment</code> | Payments | <code>payment</code>, <code>order</code> | [PaymentReceived](<#object-payment-received>) | One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment's amount and the order's total. |
+| <code>PlaceOrder</code> | Customer | <code>order</code> | [OrderPlaced](<#df-object-order-placed>) | When an order is placed, request payment for its total. |
+| <code>CapturePayment</code> | Payments | <code>payment</code>, <code>order</code> | [PaymentReceived](<#df-object-payment-received>) | One payment, seen by both: the payment is captured and the order paid together, when the amount received is the payment's amount and the order's total. |
 
 Failure paths:
 
 - <code>PlaceOrder</code>: The order has no lines; compensation: Keep the order in Draft
-- <code>CapturePayment</code>: The amount received is not the payment's amount or the order's total — [Payments.PaymentDeclined](<payments.md#object-payment-declined>) to <code>order</code>, <code>payment</code>; compensation: Decline the payment and cancel the order
+- <code>CapturePayment</code>: The amount received is not the payment's amount or the order's total — [Payments.PaymentDeclined](<payments.md#df-object-payment-declined>) to <code>order</code>, <code>payment</code>; compensation: Decline the payment and cancel the order
 

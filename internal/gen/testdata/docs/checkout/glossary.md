@@ -4,7 +4,7 @@
 
 The terms of [Checkout](<README.md>).
 
-## <a id="term-order"></a>Order
+## <a id="df-term-order"></a>Order
 
 A customer's request to buy one or more products.
 
@@ -12,11 +12,11 @@ Synonyms: Purchase
 
 Avoid: Basket
 
-## <a id="term-customer"></a>Customer
+## <a id="df-term-customer"></a>Customer
 
 A person or organization that places orders.
 
-## <a id="term-payment"></a>Payment
+## <a id="df-term-payment"></a>Payment
 
 Money moved from a customer to settle an order.
 
