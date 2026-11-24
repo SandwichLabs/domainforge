@@ -14,25 +14,29 @@
 <header class="top">
   <span class="logo" aria-hidden="true">D</span>
   <span class="product">DomainForge</span>
-  <span class="chip">Playground</span>
+  <span class="chip" id="playground-chip">Playground</span>
   <button type="button" id="project-button" class="btn plain mono" aria-haspopup="dialog">no project ▾</button>
   <span class="grow"></span>
   <span id="schema-info" class="mono muted small" hidden></span>
   <span id="lock-state" class="chip lock" hidden></span>
+  <div role="group" aria-label="Interface" id="layout-toggle" class="seg toggle" hidden><button type="button" class="btn" id="layout-simple" aria-pressed="false">Simplified</button><button type="button" class="btn" id="layout-advanced" aria-pressed="false">Advanced</button></div>
+  <button type="button" id="problems-button" class="btn count simple-only" aria-haspopup="dialog" aria-label="0 errors and 0 warnings: show the problems">✖ 0 ⚠ 0</button>
   <button type="button" id="warnings" class="btn count warn" aria-label="0 warnings: show the problems" title="Show the problems (validate)">⚠ 0</button>
   <button type="button" id="errors" class="btn count err" aria-label="0 errors: show the problems" title="Show the problems (validate)">✖ 0</button>
   <button type="button" id="import-button" class="btn" aria-haspopup="dialog" title="A zip or an apply document, into a new project">Import</button>
   <button type="button" id="export-button" class="btn primary" aria-haspopup="dialog" title="The open project as a zip that opens unchanged in the CLI">Export .zip</button>
+  <button type="button" id="cmd-open" class="btn cmd-open simple-only" aria-haspopup="dialog" aria-label="Open the command sheet"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M4 7l5 5-5 5M12 17h8"/></svg></button>
 </header>
 
 <nav class="tabs" aria-label="Workspaces">
-  <button type="button" id="ws-tab-projects" data-ws="projects">Projects <span class="key">g p</span></button>
-  <button type="button" id="ws-tab-domain" data-ws="domain">Domain <span class="key">g d</span></button>
-  <button type="button" id="ws-tab-schema" data-ws="schema">Schema <span class="key">g s</span></button>
-  <button type="button" id="ws-tab-flows" data-ws="flows">Flows <span class="key">g f</span></button>
-  <button type="button" id="ws-tab-rules" data-ws="rules">Rules <span class="key">g r</span></button>
-  <button type="button" id="ws-tab-generate" data-ws="generate">Generate <span class="key">g o</span></button>
-  <button type="button" id="ws-tab-command" data-ws="command">Log <span class="key">g l</span></button>
+  <button type="button" id="ws-tab-projects" data-ws="projects"><svg class="ico" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M3 6h7l2 2h9v11H3z"/></svg>Projects <span class="key">g p</span></button>
+  <button type="button" id="ws-tab-domain" data-ws="domain"><svg class="ico" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M12 3l8 4.5v9L12 21l-8-4.5v-9zM4 7.5l8 4.5 8-4.5M12 12v9"/></svg>Domain <span class="key">g d</span></button>
+  <button type="button" id="ws-tab-schema" data-ws="schema"><svg class="ico" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M10.5 4a6.5 6.5 0 1 1 0 13a6.5 6.5 0 0 1 0-13zM15.5 15.5L21 21"/></svg>Schema <span class="key">g s</span></button>
+  <button type="button" id="ws-tab-flows" data-ws="flows"><svg class="ico" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M4 5h7v5H4zM13 14h7v5h-7zM7.5 10v6.5H13"/></svg>Flows <span class="key">g f</span></button>
+  <button type="button" id="ws-tab-rules" data-ws="rules"><svg class="ico" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M4 6h16M4 12h10M4 18h7M15 16l2.5 2.5L22 14"/></svg>Rules <span class="key">g r</span></button>
+  <button type="button" id="ws-tab-generate" data-ws="generate"><svg class="ico" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M6 3h9l4 4v14H6zM14 3v5h5M9 14l2 2 4-4"/></svg>Generate <span class="key">g o</span></button>
+  <button type="button" id="ws-tab-command" data-ws="command"><svg class="ico" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M3 5h18v14H3zM7 9l3 3-3 3M12 15h5"/></svg>Log <span class="key">g l</span></button>
+  <button type="button" id="ws-tab-more" class="more-tab" aria-haspopup="dialog"><svg class="ico" aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="square" stroke-linejoin="miter"><path d="M4 11h3v3H4zM10.5 11h3v3h-3zM17 11h3v3h-3z"/></svg>More</button>
 </nav>
 
 <div class="banner" id="banner">This project is stored only in this browser. Export it to keep it or to open it in the CLI.</div>
@@ -321,6 +325,17 @@
     <div id="h-examples" class="muted">New from example (init --template): one click, under the name you give</div>
     <ul id="example-list" class="list examples"></ul>
     <div id="example-error" class="error-text" role="alert"></div>
+  </section>
+</dialog>
+
+<dialog id="cmd-sheet" class="cmd-sheet" aria-labelledby="cmd-sheet-title">
+  <div class="sheet-head"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M4 7l5 5-5 5M12 17h8"/></svg><h2 id="cmd-sheet-title" class="grow">Command</h2><button type="button" class="btn small" id="cmd-sheet-close" aria-label="Close the command sheet">✕</button></div>
+  <p id="cmd-sheet-ro" class="banner alert" hidden>Read-only: this project is open in another tab, so commands that write are refused here.</p>
+  <div id="cmd-sheet-msg" class="error-text" role="status"></div>
+  <div id="cmd-sheet-slot"></div>
+  <section id="cmd-recent-wrap" class="recent-wrap" aria-labelledby="cmd-recent-h" hidden>
+    <div id="cmd-recent-h" class="muted small">Recent (a tap puts it in the input)</div>
+    <ul id="cmd-recent" class="list"></ul>
   </section>
 </dialog>
 

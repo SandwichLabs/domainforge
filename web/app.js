@@ -19,6 +19,7 @@ import { createTransfer } from "./transfer.js";
 import { anyOpen } from "./forms.js";
 import { openPalette, BAR_KEY } from "./palette.js";
 import { h, $ } from "./dom.js";
+import { createShell } from "./shell.js";
 
 // ?dftest (the browser tests) turns on the worker's test pauses (worker.js).
 const bridge = new Bridge("worker.js" + (new URLSearchParams(location.search).has("dftest") ? "?dftest" : ""));
@@ -67,6 +68,14 @@ const store = {
 };
 
 const history = store.get("history", []);
+// shell is the Simplified layout (shell.js), made before start-up.
+let shell = null;
+// focusBar is ; and every "Focus the command bar": the docked bar, or in
+// Simplified the command sheet.
+function focusBar() {
+  if (shell) shell.focusBar();
+  else $("cmd").focus();
+}
 let cursor = history.length;
 let attached = {};
 let attachError = "";
@@ -142,6 +151,7 @@ function showStatus(s) {
   // project: the list reloads (coalesced).
   if (s.projects === "changed") projects.loadProjects();
   session.renderAll();
+  if (shell) shell.sync();
 }
 bridge.onstatus = showStatus;
 
@@ -176,6 +186,9 @@ function setCounts(warnings, errors) {
   $("errors").textContent = "✖ " + errors;
   $("warnings").setAttribute("aria-label", warnings + " warnings: show the problems");
   $("errors").setAttribute("aria-label", errors + " errors: show the problems");
+  $("problems-button").textContent = "✖ " + errors + " ⚠ " + warnings;
+  $("problems-button").setAttribute("aria-label", errors + " errors and " + warnings + " warnings: show the problems");
+  $("problems-button").classList.toggle("err", errors > 0);
 }
 
 // refreshCounts loads the Domain workspace's snapshot (export, validate
@@ -362,6 +375,7 @@ function switchTo(id, back = "") {
   if (w.view) session.activate(w.view);
   if (was !== w.id) wsOf(was).left();
   w.shown();
+  if (shell) shell.sync();
 }
 
 // go is a go-to: the workspace, and its focus.
@@ -391,7 +405,7 @@ const domain = createDomain({
   say,
   notice,
   switchTo,
-  focusBar: () => $("cmd").focus(),
+  focusBar,
   // The problems list's jump and the quick fixes of a rule finding: Rules
   // on the rule (esc comes back where the list was opened); mode "edit"
   // opens its editor, "test" runs its tests. false: no rule of it here.
@@ -449,7 +463,7 @@ const schema = createSchema({
   bridge,
   page,
   say,
-  focusBar: () => $("cmd").focus(),
+  focusBar,
   switchTo,
   openProblems,
   // c: Domain's new-object form, prefilled from the type; esc in Domain
@@ -473,7 +487,7 @@ const generate = createGenerate({
   store,
   switchTo,
   openProblems,
-  focusBar: () => $("cmd").focus(),
+  focusBar,
   // jump: Trace's source or Lint's finding in Domain; esc there comes back.
   jump: (p) => {
     if (!domain.locate(p)) return false;
@@ -491,7 +505,7 @@ const flowsWS = createFlows({
   switchTo,
   openProblems,
   logRead,
-  focusBar: () => $("cmd").focus(),
+  focusBar,
   // o: the machine, state or transition in Domain's Lifecycle tab; esc
   // there comes back.
   openLifecycle: (c, o, key) => {
@@ -508,7 +522,7 @@ const rulesWS = createRules({
   switchTo,
   openProblems,
   logRead,
-  focusBar: () => $("cmd").focus(),
+  focusBar,
   // o: the entry's object in Domain on the tab that edits it; esc there
   // comes back.
   openField: (c, o, f) => {
@@ -542,7 +556,7 @@ page.rules = rulesWS;
 session.activate(domain.view);
 
 const projects = createProjects({ bridge, page, store, session, notice, lockNotice, run, showStatus, refreshCounts, say, setLast, log, openExport: (name) => transfer.openExport(name) });
-const projectsWS = createProjectsWS({ bridge, page, say, switchTo, openProblems, focusBar: () => $("cmd").focus() }, session, projects);
+const projectsWS = createProjectsWS({ bridge, page, say, switchTo, openProblems, focusBar }, session, projects);
 page.projectsWS = projectsWS;
 const transfer = createTransfer({ bridge, page, session, notice, say, log, entry, switching: projects.switching, loadProjects: projects.loadProjects, refreshCounts, showStatus });
 
@@ -563,10 +577,12 @@ $("cmd-form").addEventListener("submit", async (ev) => {
     const text = "Busy: another project is opening; the command was not run (it is still in the bar)";
     notice(text);
     say(text);
+    shell.refused(text);
     return;
   }
   if (attachError) {
     $("attach-error").textContent = attachError + " Attach other files, or clear them, to run a command.";
+    shell.refused(attachError);
     $("attach").focus();
     return;
   }
@@ -575,6 +591,7 @@ $("cmd-form").addEventListener("submit", async (ev) => {
   store.set("history", history);
   cursor = history.length;
   input.value = "";
+  shell.sent(); // the command sheet closes onto the Log
   switchTo("command"); // the reply is the output
   const extra = {}; // attached files went to the worker when attached
   if (!$("stdin-row").hidden) extra.stdin = $("stdin").value;
@@ -707,7 +724,7 @@ function dispatch(ev) {
   // ; focuses the command bar in every workspace (BAR_KEY; bound nowhere
   // else, so it never shadows a workspace's key).
   if (ev.key === BAR_KEY) {
-    $("cmd").focus();
+    focusBar();
     return true;
   }
   if (ev.key === "g") {
@@ -741,7 +758,7 @@ function dispatch(ev) {
 function logPalette() {
   openPalette({
     entries: [
-      { group: "Commands", text: "Focus the command bar", key: BAR_KEY, cli: "", run: () => $("cmd").focus() },
+      { group: "Commands", text: "Focus the command bar", key: BAR_KEY, cli: "", run: focusBar },
       { group: "Commands", text: "Projects workspace", key: "g p", cli: "", run: () => go(registry.projects) },
       { group: "Commands", text: "Domain workspace", key: "g d", cli: "", run: () => go(registry.domain) },
       { group: "Commands", text: "Schema workspace", key: "g s", cli: "", run: () => go(registry.schema) },
@@ -765,17 +782,16 @@ $("clear").addEventListener("click", () => {
 });
 
 // The counts open the problems list, which jumps to an element: like !,
-// not while busy (ignored and counted).
-for (const id of ["warnings", "errors"]) {
-  $(id).addEventListener("click", () => {
-    if (session.busy()) {
-      session.ignoreOne();
-      if (page.workspace === "command") logToast(IGNORED + " (" + session.ignored + ")");
-      return;
-    }
-    openProblems();
-  });
+// not while busy (ignored and counted). Simplified's one button is the same.
+function countsClick() {
+  if (session.busy()) {
+    session.ignoreOne();
+    if (page.workspace === "command") logToast(IGNORED + " (" + session.ignored + ")");
+    return;
+  }
+  openProblems();
 }
+for (const id of ["warnings", "errors"]) $(id).addEventListener("click", countsClick);
 
 $("notice-reload").addEventListener("click", () => location.reload());
 
@@ -818,6 +834,9 @@ async function attach(ev) {
 if (!window.isSecureContext) {
   notice("This page is not a secure context (plain http on a non-local address), so the browser gives it no storage. Open it on http://127.0.0.1.");
 }
+
+shell = createShell({ store, page, history: () => history, countsClick });
+page.shell = shell;
 
 // Start-up: the workspace last shown, the project last open, and the
 // focus where the workspace's keys act (the bar when it takes none).

@@ -366,3 +366,11 @@ requirements:
       - 0.1 + 0.2 == 0.3 in rule test, simulate and TLA+; a payload or effect past a field's scale errs; the differential module and the time ticks differential agree with CEL row by row
       - The checkout rules module is exact and trustworthy (Money.amount scale 2); RelocationClaim checks each rule alone and reports its group unchecked (tla.group_unchecked)
       - number fields keep their double meaning; validate suggests decimal where a number meets ==
+  - id: REQ-051
+    title: Simplified mobile-first playground (slices 1–3)
+    status: accepted
+    body: 'The playground gets a Simplified, mobile-first presentation beside Advanced (docs/playground.md, Simplified layout): below 1024 px Simplified only; 1024–1199 px a Simplified/Advanced toggle, Simplified by default; from 1200 px the toggle in the header, Advanced by default; the choice persists per viewer. Slice 1 (the shell): the layout switch without reloading the worker or losing state, the toggle and its persistence, the bottom tab bar and More sheet below 1024 px and a side rail from 1024 px wired to the existing workspaces, the compact header with one problems button, the full-screen command sheet holding the command bar itself, dialogs as bottom sheets, 44 px targets. Slices 2–3 redo each workspace''s content for touch (Projects cards, the Domain drill-down and object edit sheet, Schema, Generate, Flows, Rules, Log) and add the command sheet''s completions and dry-run preview.'
+    acceptance:
+      - At 390x844, 834x1194 and 1194x834 the page is Simplified with no horizontal scroll and every workspace is reachable from the bottom bar and More, or the rail
+      - The toggle's choice persists across a reload and a dip below 1024 px, and falls back to the width's default when storage throws
+      - 'Desktop Advanced is unchanged: the existing browser suite passes untouched'
