@@ -116,6 +116,7 @@ func TestRead_HostileShards(t *testing.T) {
 		{"readme", "requirements/README.md", "not part of a DomainForge project"},
 		{"temporary", "glossary/.main.yaml.0123456789abcdef.tmp", "temporary"},
 		{"dot file", "glossary/.hidden.yaml", "not part of a DomainForge project"},
+		{"device name", "glossary/con.yaml", "not a shard name"},
 		{"too long", "glossary/" + strings.Repeat("a", 65) + ".yaml", "not a shard name"},
 	}
 	for _, c := range skipped {

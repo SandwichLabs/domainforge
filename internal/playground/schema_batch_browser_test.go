@@ -173,6 +173,29 @@ func TestBrowser_SchemaBatch(t *testing.T) {
 	assert.True(t, st.On, "B was ignored")
 	assert.Equal(t, runs, st.Runs, "R was ignored")
 
+	// Domain's s turns the view off: m then acts on the object Schema was
+	// opened for, never on a batch row.
+	ok(t, one.run("object add Ordering.Shelf --kind aggregate"))
+	one.domain()
+	one.click(`#l-contexts [data-name="Ordering"]`)
+	one.click(`#l-objects [data-name="Shelf"]`)
+	one.keys("s")
+	poll[bool](one, `dfPage.workspace === "schema"`, wait)
+	one.settled()
+	require.False(t, one.batch().On, "the batch view went")
+	assert.Equal(t, "Ordering.Shelf", one.sch().ForRef)
+	n = one.actions()
+	one.press("m")
+	one.settled()
+	if one.actions() > n {
+		assert.Contains(t, one.lastLine(), "schema map Ordering.Shelf ", "m maps the object, not a batch row")
+	}
+	for _, r := range one.batch().Rows {
+		if r.Target != a.Target && r.Target != b.Target {
+			assert.Empty(t, r.Mapped, "no batch row mapped: %s", r.Target)
+		}
+	}
+
 	// A read-only tab reads the batch; a map is refused at the gate.
 	two := s.tab(t, one.ctx)
 	poll[bool](two, `dfPage.project === "batch" && !dfPage.writable && dfPage.busy === 0`, wait)

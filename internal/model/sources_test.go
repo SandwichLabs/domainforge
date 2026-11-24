@@ -685,3 +685,15 @@ func FuzzSourceBaseExternalIDShardName(f *testing.F) {
 		}
 	})
 }
+
+// A Windows device name is no shard (bundle.ProjectName refuses the same
+// set): con.yaml cannot exist there.
+func TestIsShardName_WindowsDevices(t *testing.T) {
+	for _, s := range []string{"con", "nul", "aux", "prn", "com1", "com9", "lpt1", "lpt9", "CON", "Nul"} {
+		assert.False(t, IsShardName(s), s)
+		assert.False(t, IsModelPath(ShardFile(RequirementsDir, s)), s)
+	}
+	for _, s := range []string{"com", "com0", "com10", "lpt", "console", "nul-1", "con-ditions", "main"} {
+		assert.True(t, IsShardName(s), s)
+	}
+}

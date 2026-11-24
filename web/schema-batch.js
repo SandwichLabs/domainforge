@@ -30,7 +30,7 @@ export function batchOf(host) {
     on: false,
     scope: "", // "" every context, else a context's name
     read: null, // {id, key}: the run in flight
-    res: null, // {key, gen, rows, problems, error, mode}
+    res: null, // {key, rows, problems, error, mode}
     redo: false, // a write or a leave cancelled the run: run it again
     cur: 0,
     runs: 0,
@@ -91,7 +91,6 @@ export function batchOf(host) {
       return host.render();
     }
     const key = keyOf();
-    const gen = P.S.gen;
     const argv = argvOf(B.scope);
     const { id, done: settled } = bridge.start("run", { argv, files: {} });
     B.read = { id, key };
@@ -105,7 +104,7 @@ export function batchOf(host) {
       if (cancelled(e)) return;
       const rows = e && e.ok && e.data && Array.isArray(e.data.targets) ? e.data.targets.slice(0, MAX_ROWS) : [];
       for (const r of rows) r.cap = capture(r);
-      B.res = { key, gen, rows, mode: (e && e.data && e.data.mode) || "", problems: (e && e.problems) || [], error: e && e.ok ? "" : e ? problemText(e.problems) : res.error || (res.stderr || "").trim() || "schema suggest failed" };
+      B.res = { key, rows, mode: (e && e.data && e.data.mode) || "", problems: (e && e.problems) || [], error: e && e.ok ? "" : e ? problemText(e.problems) : res.error || (res.stderr || "").trim() || "schema suggest failed" };
       B.installs.push(key);
       if (B.installs.length > 50) B.installs.splice(0, B.installs.length - 50);
       B.cur = Math.min(B.cur, Math.max(rows.length - 1, 0));
@@ -163,7 +162,15 @@ export function batchOf(host) {
       setScope(sel.value);
     };
     const again = h("button", { type: "button", class: "btn small", id: "sb-run", title: cliOf(argvOf(B.scope).slice(1)) }, "Run again (R)");
-    again.onclick = () => run();
+    // As the scope select: while busy the click is put back and counted
+    // (the frame's click guard ignores it first; this is the same rule).
+    again.onclick = () => {
+      if (P.busy()) {
+        P.ignoreOne();
+        return host.toast(IGNORED + " (" + P.ignored + ")");
+      }
+      return run();
+    };
     out.push(h("div", { class: "batch-head" }, h("label", { for: "sb-scope", class: "strong" }, "Scope "), sel, again, h("span", { class: "muted mono small" }, cliOf(argvOf(B.scope).slice(1)))));
     if (!host.ready()) {
       out.push(h("p", { class: "muted" }, "No schema.org database on the playground server: nothing to suggest."));
@@ -231,6 +238,12 @@ export function batchOf(host) {
     get on() { return B.on; },
     // toggle is B: the view on (running the scope's batch when none is
     // shown) or off (back to the type).
+    // off: the view goes (Domain's s), its read in flight cancelled.
+    off() {
+      if (!B.on) return;
+      B.on = false;
+      if (cancel()) B.redo = true;
+    },
     toggle() {
       B.on = !B.on;
       if (B.on && !B.read && (!B.res || B.res.key !== keyOf() || B.redo)) run();

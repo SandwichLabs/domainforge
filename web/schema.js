@@ -1108,8 +1108,10 @@ export function createSchema(ctx, P) {
       // The batch view's keys (schema-batch.js): m maps the cursor row's
       // best candidate, R runs the batch again, and (in the main pane)
       // j/k move the rows; the type's verbs say so.
+      // m maps the batch row only in the view's pane (inBatch); from
+      // Search it says so (the type's mapping view is not on screen).
       switch (k) {
-        case "m": return { write: true, run: () => BA.map(BA.B.cur) };
+        case "m": return inBatch() ? { write: true, run: () => BA.map(BA.B.cur) } : { run: () => toast(BATCH_ONLY) };
         case "R": return { run: () => BA.run() };
         case "a": case "c": case " ": case "[": case "]": case "w": return { run: () => toast(BATCH_ONLY) };
       }
@@ -1323,6 +1325,9 @@ export function createSchema(ctx, P) {
     // openFor is Domain's s: Schema for the object, with the query
     // pre-filled from its name (types only).
     openFor({ c, o }) {
+      // Domain's s is about one object: the batch view goes, so m maps
+      // the object, never a batch row.
+      BA.off();
       SC.forT = P.objectOf(c, o);
       SC.want.clear();
       SC.query = "type: " + kebabWords(o.name);

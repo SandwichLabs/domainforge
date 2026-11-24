@@ -88,7 +88,9 @@ function sourceItem(s, i) {
     const href = linkOf(s.url);
     if (href) {
       const a = h("a", { href, target: "_blank", rel: "noopener noreferrer", referrerpolicy: "no-referrer", class: "source-url mono" }, oneLine(s.url, 200));
-      if (oneLine(s.url, 200) !== s.url) a.title = clean(s.url).slice(0, 2048);
+      // The title is the parsed URL: an internationalised host shows as
+      // its punycode, the host the browser really opens.
+      a.title = href;
       put(li, h("div", {}, a));
     } else {
       put(li, h("div", {}, cell(s.url, "source-url mono", 200), h("span", { class: "err-t" }, "  (not an http or https link: shown as text)")));
@@ -147,7 +149,10 @@ export function sourcesEditor(host) {
   }
 
   // fresh re-resolves a capture at submit: the element, under its current
-  // reference, with the list it was shown with; else why not.
+  // reference, with the list it was shown with; else why not. Once the
+  // list matches the snapshot of the moment, the guard is that snapshot's
+  // stamp: a change elsewhere that a reload has shown does not refuse a
+  // retry, while one no reload has shown yet still does (the bridge).
   function fresh(c) {
     const r = host.resolve(c.t);
     if (!r) {
@@ -158,6 +163,7 @@ export function sourcesEditor(host) {
       host.render();
       return { error: "The sources of " + oneLine(host.label(c.t)) + " changed since this was shown (another tab or the command bar): nothing was changed; look again" };
     }
+    c.stamp = (P.S.snap && P.S.snap.stamp) || "";
     return { ref: r.ref };
   }
 
@@ -169,7 +175,7 @@ export function sourcesEditor(host) {
   async function send(c, argv, guarded) {
     const size = ["--json", ...argv].reduce((n, x) => n + x.length, 0);
     if (size > MAX_ARG_BYTES) {
-      return { error: "These sources are over the page's " + (MAX_ARG_BYTES >> 10) + " KiB command (a source set sends the whole list): nothing was changed; edit them with the CLI, or the command bar's apply -f - with a document" };
+      return { error: "These sources are over the page's " + (MAX_ARG_BYTES >> 10) + " KiB command (a source set sends the whole list): nothing was changed; Clear all (one source clear) still works, or edit them with the CLI, or with the command bar's apply -f - and a document" };
     }
     const opts = guarded && c.stamp ? { guard: c.stamp, guardShown: true } : {};
     const r = await P.write(argv, opts);

@@ -321,6 +321,23 @@ func TestBrowser_SourcesStaleBusyReadOnly(t *testing.T) {
 	one.idle()
 	assert.Equal(t, []string{"first", "behind"}, refs(one.sourcesOf(false)), "nothing written")
 
+	// An unrelated change behind the open form: the first Save is refused
+	// by the shown stamp (the page reloads), the retry goes through, since
+	// the element's list is still the one shown.
+	one.keys("w")
+	one.click(`dialog[open] [data-action=edit-source][data-index="0"]`)
+	one.dialog("Edit source 1")
+	one.behind("context", "add", "Billing")
+	one.fill(map[string]string{"note": "retried"})
+	require.True(t, one.dialogOpen())
+	assert.Contains(t, one.formError(), "changed since this was shown")
+	one.idle()
+	one.submit()
+	one.closed()
+	got0 := one.sourcesOf(false)
+	assert.Equal(t, []string{"first", "behind"}, refs(got0))
+	assert.Equal(t, "retried", got0[0]["note"])
+
 	// The list: changed behind an open confirm, after a reload.
 	one.keys("w")
 	one.click(`dialog[open] [data-action=remove-source][data-index="0"]`)
@@ -503,6 +520,9 @@ func TestBrowser_ShardsForms(t *testing.T) {
 	n := one.actions()
 	one.fill(map[string]string{"name": "Shelf", "shard": "Ch 13", "def": "Where products wait."})
 	assert.Contains(t, one.formError(), "a shard's name is lower-case letters")
+	assert.Equal(t, n, one.actions(), "nothing sent")
+	one.fill(map[string]string{"shard": "con"})
+	assert.Contains(t, one.formError(), "Windows device name")
 	assert.Equal(t, n, one.actions(), "nothing sent")
 	one.fill(map[string]string{"shard": "ch-13-72"})
 	one.closed()

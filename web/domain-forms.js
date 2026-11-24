@@ -19,6 +19,9 @@ export const kindLabel = (kind) => KIND_LABEL.get(kind) || "Unknown kind";
 // A shard's name (model.ShardName): lower-case letters, digits and
 // hyphens, starting with a letter or digit, at most 64 bytes.
 const SHARD = /^[a-z0-9][a-z0-9-]{0,63}$/;
+// Windows' device names are no shard (model.IsShardName, as
+// bundle.ProjectName): con.yaml cannot exist there.
+const DEVICE = /^(con|prn|aux|nul|com[1-9]|lpt[1-9])$/i;
 const SHARD_DIR = new Map([["glossary", "glossary/"], ["requirements", "requirements/"]]);
 
 // shardsOf is the kind's shard names when domainforge.yaml declares its
@@ -45,6 +48,7 @@ function shardError(v, adding) {
   if (v === undefined) return "";
   const x = v.trim();
   if (!x) return adding ? "" : "it stays in a shard: name one";
+  if (DEVICE.test(x)) return "a shard may not be named " + oneLine(x, 80) + ": it is a Windows device name (con, prn, aux, nul, com1–9, lpt1–9)";
   return SHARD.test(x) ? "" : "a shard's name is lower-case letters, digits and hyphens, starting with a letter or digit, at most 64 (" + oneLine(x, 80) + ")";
 }
 
