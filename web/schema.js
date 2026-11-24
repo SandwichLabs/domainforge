@@ -28,6 +28,7 @@ import { confirm, problemText } from "./forms.js";
 import { frag, cmd, cliOf, plural, pick, windowStart, done, envOf, cancelled } from "./session.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { glyphOf } from "./domain.js";
+import { batchOf } from "./schema-batch.js";
 
 const LIMIT = 20; // results per search, as the TUI's
 const DEBOUNCE = 150; // ms
@@ -124,6 +125,13 @@ export function createSchema(ctx, P) {
     return x && x.id === SC.sel ? x : null;
   };
   const doc = () => P.doc();
+  // The batch suggest view (schema-batch.js): B shows it in the main pane.
+  const BA = batchOf({ bridge, page, P, ready: () => SC.status === "ready", visible: () => visible(), render: () => render(), toast: (t) => toast(t) });
+  const inBatch = () => BA.on && SC.focus === "main";
+  // While the batch view is on, the main pane shows no type: the verbs
+  // that act on one (m a c space and the Properties table) are the view's
+  // whatever the focus, so none writes against a table not on screen.
+  const BATCH_ONLY = "In the batch view: m maps the row's best candidate, its buttons map one; B goes back to the type";
 
   // The workspace frame (workspace.js): toast, toolbar, keys, busy rule,
   // help and palette; Schema's own parts are the hooks.
@@ -157,6 +165,7 @@ export function createSchema(ctx, P) {
     // A key that acts on a result waits for the results of the current
     // query and mode (checked before the write gate).
     wait(ev) {
+      if (BA.on) return "";
       const onResult = RESULT_KEYS.has(ev.key) || ((ev.key === "l" || ev.key === "ArrowRight") && SC.focus === "search");
       return onResult && stale() ? UPDATING : "";
     },
@@ -375,6 +384,7 @@ export function createSchema(ctx, P) {
     }
     for (const rid of SC.termReads.values()) bridge.send("cancel", { target: rid });
     SC.termReads.clear();
+    BA.writing();
     if (SC.suggRead) {
       bridge.send("cancel", { target: SC.suggRead.id });
       SC.suggRead = null;
@@ -696,6 +706,7 @@ export function createSchema(ctx, P) {
     info();
     // A write or a reload cancelled the search: run it again once idle.
     if (SC.redo && visible() && !P.S.writing && !P.loading) startSearch();
+    BA.idle();
     if (!visible()) return;
     renderSearch();
     renderMain();
@@ -849,6 +860,7 @@ export function createSchema(ctx, P) {
   }
 
   function renderMainBody(body, title, tabs) {
+    if (BA.on) return BA.render(body, title);
     if (SC.status !== "ready") {
       title.textContent = "Schema";
       fill(body, h("p", { class: "muted" }, SC.status === "checking" || SC.status === "unknown" ? "Checking the database…" : "No schema.org database on the playground server: nothing to search or show."));
@@ -1091,6 +1103,26 @@ export function createSchema(ctx, P) {
     const onButton = el instanceof HTMLButtonElement;
     // c opens a form that writes: refused up front while busy or read-only,
     // as Domain's n.
+    if (k === "B") return { run: () => { BA.toggle(); if (BA.on) focusPanel("main"); } };
+    if (BA.on) {
+      // The batch view's keys (schema-batch.js): m maps the cursor row's
+      // best candidate, R runs the batch again, and (in the main pane)
+      // j/k move the rows; the type's verbs say so.
+      switch (k) {
+        case "m": return { write: true, run: () => BA.map(BA.B.cur) };
+        case "R": return { run: () => BA.run() };
+        case "a": case "c": case " ": case "[": case "]": case "w": return { run: () => toast(BATCH_ONLY) };
+      }
+      if (inBatch()) {
+        switch (k) {
+          case "j": case "ArrowDown": return { run: () => BA.move(1) };
+          case "k": case "ArrowUp": return { run: () => BA.move(-1) };
+          case "<": return { run: () => BA.move(-1e9) };
+          case ">": return { run: () => BA.move(1e9) };
+          case "Enter": case "l": case "ArrowRight": return { run: () => {} };
+        }
+      }
+    }
     const writes = { m: mapKey, a: acceptAll, c: create, u: () => P.undoRedo(false), U: () => P.undoRedo(true) };
     if (Object.hasOwn(writes, k)) return { write: true, run: writes[k] };
     switch (k) {
@@ -1133,7 +1165,7 @@ export function createSchema(ctx, P) {
   // Properties row or box, a button of the workspace).
   function handledClick(el) {
     if (!el || !el.closest) return false;
-    if (el.closest("#l-results li.row, #sc-tabs [role=tab], #sc-props tr, #sc-props input")) return true;
+    if (el.closest("#l-results li.row, #sc-tabs [role=tab], #sc-props tr, #sc-props input, #sb-rows li.row")) return true;
     const b = el.closest("button");
     return !!b && wsEl.contains(b);
   }
@@ -1145,6 +1177,7 @@ export function createSchema(ctx, P) {
     ["enter space l", "open the result in the main pane"], ["esc h", "back to the results; esc there returns to Domain when it sent you"],
     ["[ ]", "previous, next tab"], ["m", "map: the object to the type, or (Properties) the checked rows"], ["space", "Properties: check or uncheck the row"],
     ["a", "accept all suggestions scoring 0.60 or more"], ["w", "why matched: keyword terms, ranks, the closest sentence"], ["c", "create an object from the type (in Domain)"],
+    ["B", "batch suggest: every unmapped object and field of the project or a context in one read (m maps a row's best, R runs it again, B back)"],
     ["u U", "undo, redo (one history with Domain)"], ["!", "problems (every workspace's: validate's and the dry run's gen findings)"], [":", "command palette"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["?", "this help"],
     ["query", "plain text is the mode's; type: prop: k: s: sub:Type p: narrow it"],
   ];
@@ -1160,9 +1193,10 @@ export function createSchema(ctx, P) {
     const type = x ? x.id : "schema:TYPE";
     const objMapped = !!(r && x && r.o.schema === x.id);
     return [
-      act({ id: "map", key: "m", write: true, toolbar: true, title: () => (objMapped ? "Map selected" : "Map to type"), cli: () => (objMapped ? cliOf(cmd(["schema", "map"], [ref + ".FIELD", "schema:property"])) : cliOf(cmd(["schema", "map"], [ref, type]))), enabled: () => (SC.forT ? (x ? "" : "Search for a type first") : "Open Schema from an object (Domain, s)"), run: () => (stale() ? toast(UPDATING) : mapKey()) }),
-      act({ id: "accept", key: "a", write: true, title: () => "Accept all suggestions", cli: () => cliOf(cmd(["schema", "suggest"], [ref], [["--type", type]])) + "; schema map … each", enabled: () => (SC.forT && x ? "" : "Open Schema from an object and pick a type"), run: () => (stale() ? toast(UPDATING) : acceptAll()) }),
-      act({ id: "create", key: "c", write: true, toolbar: true, title: () => "Create object", cli: () => cliOf(cmd(["object", "add"], ["CTX." + ((x && (x.label || short(x.id))) || "NAME")], [["--kind", "aggregate"], ["--schema", type]])), enabled: () => (x && isTypeKind(x.kind) ? "" : "Pick a type first"), run: () => (stale() ? toast(UPDATING) : create()) }),
+      act({ id: "map", key: "m", write: true, toolbar: true, title: () => (BA.on ? "Map the row" : objMapped ? "Map selected" : "Map to type"), cli: () => (BA.on ? cliOf(cmd(["schema", "map"], ["REF", "schema:TERM"])) : objMapped ? cliOf(cmd(["schema", "map"], [ref + ".FIELD", "schema:property"])) : cliOf(cmd(["schema", "map"], [ref, type]))), enabled: () => (BA.on ? "" : SC.forT ? (x ? "" : "Search for a type first") : "Open Schema from an object (Domain, s)"), run: () => (BA.on ? BA.map(BA.B.cur) : stale() ? toast(UPDATING) : mapKey()) }),
+      act({ id: "accept", key: "a", write: true, title: () => "Accept all suggestions", cli: () => cliOf(cmd(["schema", "suggest"], [ref], [["--type", type]])) + "; schema map … each", enabled: () => (BA.on ? BATCH_ONLY : SC.forT && x ? "" : "Open Schema from an object and pick a type"), run: () => (BA.on ? toast(BATCH_ONLY) : stale() ? toast(UPDATING) : acceptAll()) }),
+      act({ id: "create", key: "c", write: true, toolbar: true, title: () => "Create object", cli: () => cliOf(cmd(["object", "add"], ["CTX." + ((x && (x.label || short(x.id))) || "NAME")], [["--kind", "aggregate"], ["--schema", type]])), enabled: () => (BA.on ? BATCH_ONLY : x && isTypeKind(x.kind) ? "" : "Pick a type first"), run: () => (BA.on ? toast(BATCH_ONLY) : stale() ? toast(UPDATING) : create()) }),
+      act({ id: "batch", key: "B", toolbar: true, title: () => (BA.on ? "Back to the type" : "Batch suggest"), cli: () => cliOf(cmd(["schema", "suggest"], [], BA.B.scope ? [["--context", BA.B.scope]] : [["--all"]])), run: () => { BA.toggle(); if (BA.on) focusPanel("main"); } }),
       ...undoActions(P),
       ...MODES.map(([m, label]) => act({ id: "mode-" + m, key: "", title: () => "Search mode: " + label, cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"], m === "hybrid" ? [] : [["--mode", m]]), "QUERY"), run: () => setMode(m) })),
       act({ id: "query", key: "/", title: () => "Edit the query", cli: () => cliOf(cmd(["schema", "search"], [SC.query || "QUERY"]), "QUERY"), run: startQuery }),
@@ -1229,6 +1263,7 @@ export function createSchema(ctx, P) {
   // loaded: after a snapshot, the for: object follows its identity (a
   // rename or a move in Domain); a reload makes the suggestions stale.
   function loaded() {
+    BA.loaded();
     if (!SC.forT) return;
     const r = P.findObject(SC.forT);
     if (r) {
@@ -1237,6 +1272,7 @@ export function createSchema(ctx, P) {
   }
 
   function reset() {
+    BA.reset();
     SC.forT = null;
     SC.want.clear();
     SC.sugg = null;
@@ -1269,6 +1305,7 @@ export function createSchema(ctx, P) {
     // left: Schema is hidden: its search in flight is cancelled, to run
     // again on return.
     left() {
+      BA.left();
       if (SC.run || SC.deb) {
         cancelSearch();
         SC.resume = true;
@@ -1322,6 +1359,7 @@ export function createSchema(ctx, P) {
         lastArgv: [...SC.lastArgv], lastStdout: SC.lastStdout, rows, prow: SC.prow,
         suggFresh: !!(r && x && SC.sugg && SC.sugg.key === suggKey(r, x.id)),
         undo: stack.undo.length, redo: stack.redo.length, ignored: P.ignored, writing: P.S.writing, hold: P.S.hold, gen: P.S.gen,
+        batch: BA.state(), batchSettled: BA.settled(),
       };
     },
   };

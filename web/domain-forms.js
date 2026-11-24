@@ -16,6 +16,37 @@ export const KINDS = ["aggregate", "entity", "value_object", "event", "service"]
 export const KIND_LABEL = new Map([["aggregate", "Aggregate root"], ["entity", "Entity"], ["value_object", "Value object"], ["event", "Domain event"], ["service", "Domain service"]]);
 export const STATUSES = ["draft", "accepted", "done", "dropped"];
 export const kindLabel = (kind) => KIND_LABEL.get(kind) || "Unknown kind";
+// A shard's name (model.ShardName): lower-case letters, digits and
+// hyphens, starting with a letter or digit, at most 64 bytes.
+const SHARD = /^[a-z0-9][a-z0-9-]{0,63}$/;
+const SHARD_DIR = new Map([["glossary", "glossary/"], ["requirements", "requirements/"]]);
+
+// shardsOf is the kind's shard names when domainforge.yaml declares its
+// layout dir (the export lists them, empty ones too), else null: the file
+// layout has no shards and its forms no shard field.
+export function shardsOf(doc, kind) {
+  const sh = doc && doc.shards;
+  const xs = sh && typeof sh === "object" && !Array.isArray(sh) ? sh[kind] : null;
+  return Array.isArray(xs) ? xs.filter((x) => typeof x === "string") : null;
+}
+
+// shardField is the shard row of a term or requirement form (null in the
+// file layout): the shard's name, existing ones suggested, a new one made.
+function shardField(doc, kind, value, adding) {
+  const xs = shardsOf(doc, kind);
+  if (!xs) return null;
+  const known = xs.length ? " (" + xs.slice(0, 8).join(", ") + (xs.length > 8 ? ", …" : "") + ")" : "";
+  return { name: "shard", label: "Shard", value, suggest: xs,
+    hint: "a file of " + SHARD_DIR.get(kind) + known + "; a new name makes one" + (adding ? "; empty: the first by name" : "") };
+}
+
+// shardError checks a shard field before anything is sent.
+function shardError(v, adding) {
+  if (v === undefined) return "";
+  const x = v.trim();
+  if (!x) return adding ? "" : "it stays in a shard: name one";
+  return SHARD.test(x) ? "" : "a shard's name is lower-case letters, digits and hyphens, starting with a letter or digit, at most 64 (" + oneLine(x, 80) + ")";
+}
 
 export function formsOf(D) {
   const { S } = D;
@@ -62,9 +93,15 @@ export function formsOf(D) {
     if (p === "terms") return newTerm();
     if (p === "reqs") {
       return openForm({ title: "New requirement", submitLabel: "Add",
-        fields: [{ name: "title", label: "Title", required: true }, { name: "status", label: "Status", type: "select", value: "draft", options: STATUSES }, { name: "body", label: "Body", type: "textarea", hint: "When …, the system shall …" }],
+        fields: [{ name: "title", label: "Title", required: true }, { name: "external_id", label: "External ID", hint: "optional: the ID a tracker, statute or standard gives it (JIRA-1234, MCC-13-72-065-A)" },
+          { name: "status", label: "Status", type: "select", value: "draft", options: STATUSES }, shardField(doc(), "requirements", "", true),
+          { name: "body", label: "Body", type: "textarea", hint: "When …, the system shall …" }].filter(Boolean),
         onSubmit: (v) => {
+          const bad = shardError(v.shard, true);
+          if (bad) return { error: bad };
           const flags = [["--title", v.title], ["--status", v.status]];
+          if (v.external_id.trim()) flags.push(["--external-id", v.external_id.trim()]);
+          if (v.shard !== undefined && v.shard.trim()) flags.push(["--shard", v.shard.trim()]);
           if (v.body) flags.push(["--body", v.body]);
           return edit(cmd(["req", "add"], [], flags), (data) => selectAfter("reqs", String(data.element || "").replace(/^requirement /, ""))());
         } });
@@ -75,8 +112,14 @@ export function formsOf(D) {
   // newTerm is the new-term form; name prefills it (the missing-term
   // quick fix).
   function newTerm(name = "") {
-    return openForm({ title: "New term", submitLabel: "Add", fields: [{ name: "name", label: "Term", required: true, value: name }, { name: "def", label: "Definition", type: "textarea" }],
-      onSubmit: (v) => edit(cmd(["term", "add"], [v.name], v.def ? [["--definition", v.def]] : []), selectAfter("terms", v.name)) });
+    return openForm({ title: "New term", submitLabel: "Add", fields: [{ name: "name", label: "Term", required: true, value: name }, shardField(doc(), "glossary", "", true), { name: "def", label: "Definition", type: "textarea" }].filter(Boolean),
+      onSubmit: (v) => {
+        const bad = shardError(v.shard, true);
+        if (bad) return { error: bad };
+        const flags = v.def ? [["--definition", v.def]] : [];
+        if (v.shard !== undefined && v.shard.trim()) flags.push(["--shard", v.shard.trim()]);
+        return edit(cmd(["term", "add"], [v.name], flags), selectAfter("terms", v.name));
+      } });
   }
 
   function editItem() {
@@ -120,11 +163,17 @@ export function formsOf(D) {
       const x = r.t;
       const was = { def: x.definition || "", syn: (x.synonyms || []).join(", "), forb: (x.forbidden || []).join(", ") };
       return openForm({ title: "Edit term " + oneLine(r.ref),
-        fields: [{ name: "def", label: "Definition", type: "textarea", value: was.def }, { name: "syn", label: "Synonyms", value: was.syn, hint: "comma-separated" }, { name: "forb", label: "Forbidden", value: was.forb, hint: "comma-separated: words not to use for it" }],
+        fields: [{ name: "def", label: "Definition", type: "textarea", value: was.def }, { name: "syn", label: "Synonyms", value: was.syn, hint: "comma-separated" }, { name: "forb", label: "Forbidden", value: was.forb, hint: "comma-separated: words not to use for it" },
+          shardField(doc(), "glossary", x.shard || "", false)].filter(Boolean),
         onSubmit: (v, { initial: was }) => {
           const n = resolve(t);
           if (!n) return gone(t);
           const flags = [];
+          if (v.shard !== undefined && v.shard.trim() !== was.shard.trim()) {
+            const bad = shardError(v.shard, false);
+            if (bad) return { error: bad };
+            flags.push(["--shard", v.shard.trim()]);
+          }
           if (v.def.trim() !== was.def.trim()) flags.push(["--definition", v.def]);
           if (v.syn !== was.syn) for (const s of splitList(v.syn)) flags.push(["--synonym", s]);
           if (v.forb !== was.forb) for (const s of splitList(v.forb)) flags.push(["--forbidden", s]);
@@ -136,11 +185,19 @@ export function formsOf(D) {
       const q = r.q;
       const was = { title: q.title || "", status: q.status || "draft", body: q.body || "" };
       return openForm({ title: "Edit " + oneLine(q.id),
-        fields: [{ name: "title", label: "Title", value: was.title }, { name: "status", label: "Status", type: "select", value: was.status, options: STATUSES }, { name: "body", label: "Body", type: "textarea", value: was.body }],
+        fields: [{ name: "title", label: "Title", value: was.title }, { name: "external_id", label: "External ID", value: q.external_id || "", hint: "the ID another system gives it; empty: none" },
+          { name: "status", label: "Status", type: "select", value: was.status, options: STATUSES }, shardField(doc(), "requirements", q.shard || "", false),
+          { name: "body", label: "Body", type: "textarea", value: was.body }].filter(Boolean),
         onSubmit: (v, { initial: was }) => {
           const n = resolve(t);
           if (!n) return gone(t);
           const flags = [];
+          if (v.external_id.trim() !== was.external_id.trim()) flags.push(["--external-id", v.external_id.trim()]);
+          if (v.shard !== undefined && v.shard.trim() !== was.shard.trim()) {
+            const bad = shardError(v.shard, false);
+            if (bad) return { error: bad };
+            flags.push(["--shard", v.shard.trim()]);
+          }
           if (v.title.trim() !== was.title.trim()) flags.push(["--title", v.title]);
           if (v.status !== was.status) flags.push(["--status", v.status]);
           if (v.body.trim() !== was.body.trim()) flags.push(["--body", v.body]);

@@ -35,6 +35,7 @@ import { fieldsOf } from "./domain-fields.js";
 import { lifecycleOf } from "./domain-lifecycle.js";
 import { formsOf, kindLabel, KIND_LABEL } from "./domain-forms.js";
 import { problemsOf } from "./problems.js";
+import { sourcesEditor, sourcesBlock, carriesSources } from "./sources.js";
 
 const LISTS = ["contexts", "objects", "terms", "reqs"];
 const KIND_OF = { contexts: "context", objects: "object", terms: "term", reqs: "req" };
@@ -104,6 +105,24 @@ export function createDomain(ctx, P) {
   const { lcRows, lcRowNow, syncLc, lcTarget, lifecycle, lcNew, lcMark, lcGuard, lcEffects, lcRename, lcRemove, lcActions } = LT;
   const { newItem, editItem, renameItem, deleteItem, moveObject, linkReq, findSchema, newObjectFrom } = FM;
   const { problemList, locate, jumpTo, openProblems, fixOf, fixEntries, quickFix } = PR;
+  // Sources (sources.js, shared with Rules and Flows): w on what the
+  // cursor names (the Fields row, the Lifecycle row, else the selection).
+  const SR = sourcesEditor({
+    P, openForm, toast: (t) => toast(t), render: () => render(), label: (t) => label(t), gone: (t) => gone(t),
+    resolve: (t) => {
+      const r = resolve(t);
+      if (!r) return null;
+      const el = { context: r.c, object: r.o, field: r.f, term: r.t, req: r.q, machine: r.m, transition: r.tr }[t.kind];
+      return el ? { ref: r.ref, el } : null;
+    },
+    afterWrite: () => focusSelection(),
+  });
+  D.sourcesBlock = sourcesBlock;
+  const editSources = () => {
+    const t = target();
+    if (!t) return toast("Select something to edit its sources");
+    return SR.open(t);
+  };
 
   // The workspace frame (workspace.js): toast, toolbar, keys, busy rule,
   // help and palette; Domain's own parts are the hooks.
@@ -492,9 +511,9 @@ export function createDomain(ctx, P) {
       }
       case "reqs": {
         const st = x.status || "draft";
-        put(li, h("span", { class: "dim" }, oneLine(x.id)), cell(x.title || "", "grow"),
+        put(li, h("span", { class: "dim" }, oneLine(x.id)), x.external_id ? cell(x.external_id, "dim ext", 40) : null, cell(x.title || "", "grow"),
           h("span", { class: "status " + st, title: st }, statusGlyph(st)));
-        li.setAttribute("aria-label", oneLine(x.id) + " " + oneLine(x.title || "") + ", " + oneLine(st));
+        li.setAttribute("aria-label", oneLine(x.id) + (x.external_id ? " (" + oneLine(x.external_id) + ")" : "") + " " + oneLine(x.title || "") + ", " + oneLine(st));
         break;
       }
     }
@@ -620,6 +639,7 @@ export function createDomain(ctx, P) {
         return [para("Description", x.description),
           para("Objects", [...byKind].map(([kk, n]) => n + " " + kk.toLowerCase()).join(", ") || "none"),
           para("Flows", String((x.flows || []).length)),
+          sourcesBlock(x),
           h("h3", {}, "Problems"), problemList(problemsFor([frag(x.meta)]))];
       }
       const rels = x.relations || [];
@@ -631,13 +651,19 @@ export function createDomain(ctx, P) {
       const u = S.snap.usage.get(x.name) || { used_by: [], forbidden_uses: [] };
       if (tab === "Definition") {
         return [para("Definition", x.definition), para("Synonyms", (x.synonyms || []).join(", ")), para("Forbidden", (x.forbidden || []).join(", ")),
-          (u.forbidden_uses || []).length ? h("p", { class: "flag strong" }, "⚠ A forbidden synonym is in use: see Usage.") : null];
+          x.shard ? para("Shard", "glossary/" + x.shard + ".yaml") : null,
+          (u.forbidden_uses || []).length ? h("p", { class: "flag strong" }, "⚠ A forbidden synonym is in use: see Usage.") : null,
+          sourcesBlock(x)];
       }
       return [h("h3", {}, "Used by"), list(u.used_by || [], "Not used by any object or field."),
         h("h3", {}, "Forbidden synonyms in use"), list((u.forbidden_uses || []).map((f) => typeof f === "string" ? f : JSON.stringify(f)), "None.")];
     }
     if (k === "req") {
-      if (tab === "Body") return [para("Title", x.title), para("Status", x.status || "draft"), para("Body", x.body), h("h3", {}, "Acceptance criteria"), list(x.acceptance || [], "None.")];
+      if (tab === "Body") {
+        return [para("Title", x.title), x.external_id ? para("External ID", x.external_id) : null, para("Status", x.status || "draft"),
+          x.shard ? para("Shard", "requirements/" + x.shard + ".yaml") : null, para("Body", x.body),
+          h("h3", {}, "Acceptance criteria"), list(x.acceptance || [], "None."), sourcesBlock(x)];
+      }
       const linked = [];
       for (const c of d.contexts) for (const o of c.objects || []) if ((o.requirements || []).includes(x.id)) linked.push(c.name + "." + o.name);
       return [h("h3", {}, "Objects that realise it"), list(linked, "No object links it (L on an object links it).")];
@@ -653,6 +679,7 @@ export function createDomain(ctx, P) {
             return id + (q ? " " + (q.title || "") : " (missing)");
           }).join("\n")),
           para("Contents", plural((x.fields || []).length, "field") + ", " + plural((x.machines || []).length, "machine") + ", " + plural((x.rules || []).length, "rule")),
+          sourcesBlock(x),
           h("h3", {}, "Problems"), problemList(problemsFor([frag(x.meta), ...(x.fields || []).map((f) => frag(f.meta))]))];
       case "Fields":
         return fieldsTable(x);
@@ -698,7 +725,7 @@ export function createDomain(ctx, P) {
   const HELP = [
     ["1 2 3 4", "focus Contexts, Objects, Language, Requirements"], ["j k ↑ ↓", "move"], ["< >", "first, last"], ["enter l", "drill into the details"], ["esc h", "back to the list; esc clears a filter"],
     ["[ ]", "previous, next tab"], ["n", "new (in Fields: a field)"], ["e", "edit"], ["r", "rename (references follow)"], ["d", "delete (asks first)"],
-    ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["space", "Fields: toggle Req"], [".", "Fields: toggle Custom (deliberately unmapped); in the problems list: the quick fix"], ["J K", "Fields: move the field down, up"],
+    ["m", "move an object to another context"], ["L", "link an object and a requirement"], ["w", "sources: the citations, links and code locations of what the cursor names (add, edit, remove, clear)"], ["space", "Fields: toggle Req"], [".", "Fields: toggle Custom (deliberately unmapped); in the problems list: the quick fix"], ["J K", "Fields: move the field down, up"],
     ["Lifecycle: n", "add a state, a transition or a lifecycle (the row says which)"], ["Lifecycle: enter", "on a state: a transition from it"],
     ["Lifecycle: I T", "mark the state initial, terminal"], ["Lifecycle: c", "edit the transition's guard"], ["Lifecycle: e", "edit the transition's effects (the fields it sets)"], ["Lifecycle: r d", "rename a state or machine; remove a state, transition or machine"],
     ["s", "find a schema.org type (the Schema workspace)"], ["f", "the object's lifecycle in Flows (on the Lifecycle row's state or transition)"], ["u U", "undo, redo"], ["/", "filter the focused list"], [":", "command palette"], ["!", "problems"], [";", "focus the command bar"], ["g p  g d  g s  g f  g o  g l", "Projects, Domain, Schema, Flows, Generate, Log"], ["esc", "back to Schema, Flows or Generate, when it sent you here"], ["?", "this help"],
@@ -707,7 +734,7 @@ export function createDomain(ctx, P) {
 
   function actions() {
     if (inLc()) {
-      const keep = new Set(["undo", "redo", "schema", "problems", "help", "command", "bar"]);
+      const keep = new Set(["sources", "undo", "redo", "schema", "problems", "help", "command", "bar"]);
       return [...lcActions(), ...baseActions().filter((a) => keep.has(a.id))];
     }
     return baseActions();
@@ -730,6 +757,7 @@ export function createDomain(ctx, P) {
       act({ id: "delete", key: "d", write: true, toolbar: true, title: () => "Delete", cli: () => (k ? cliOf(cmd([...kindCmd, "rm"], [ref], [["--yes"]])) : ""), enabled: () => (t ? "" : "Select something to delete"), run: deleteItem }),
       act({ id: "move", key: "m", write: true, toolbar: () => selKind() === "object" && !inFields() && !inLc(), title: () => "Move object", cli: () => (k === "object" ? cliOf(cmd(["object", "mv"], [ref, "CONTEXT"])) : ""), enabled: () => (k === "object" ? "" : "Select an object"), run: moveObject }),
       act({ id: "link", key: "L", write: true, title: () => "Link requirement", cli: () => cliOf(cmd(["req", "link"], k === "req" ? [ref, "OBJECT"] : k === "object" ? ["REQ-nnn", ref] : ["REQ-nnn", "OBJECT"])), enabled: () => (k === "object" || k === "req" ? "" : "Select an object or a requirement"), run: linkReq }),
+      act({ id: "sources", key: "w", write: true, title: () => "Sources", cli: () => SR.cli(t), enabled: () => (t && carriesSources(t.kind) ? "" : t && t.kind === "state" ? "A state carries no sources" : "Select something that carries sources"), run: editSources }),
       act({ id: "required", key: "space", write: true, toolbar: () => inFields(), title: () => "Toggle Req", cli: () => cliOf(cmd(["object", "field", "edit"], [k === "field" ? ref : "FIELD"], [[fieldNow && fieldNow.required ? "--required=false" : "--required"]])), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleRequired }),
       act({ id: "custom", key: ".", write: true, toolbar: () => inFields(), title: () => "Toggle Custom", cli: () => (k === "field" ? cliOf(cmd(["object", "field", "edit"], [ref], [[fieldNow && fieldNow.custom ? "--custom=false" : "--custom"]])) : ""), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: toggleCustom }),
       act({ id: "up", key: "K", write: true, toolbar: () => inFields(), title: () => "Move field up", cli: () => cliOf(cmd(["object", "field", "mv"], [k === "field" ? ref : "FIELD"], [["--before", "FIELD"]])), enabled: () => (k === "field" ? "" : "Focus the Fields table"), run: () => moveField(-1) }),
@@ -839,7 +867,7 @@ export function createDomain(ctx, P) {
   // verbs that write (refused while blocked, never run by auto-repeat).
   function action(k, el) {
     const onButton = el instanceof HTMLButtonElement;
-    const writes = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, u: () => undoRedo(false), U: () => undoRedo(true) };
+    const writes = { n: newItem, e: editItem, r: renameItem, d: deleteItem, m: moveObject, L: linkReq, w: editSources, u: () => undoRedo(false), U: () => undoRedo(true) };
     if (inFields()) Object.assign(writes, { " ": toggleRequired, ".": toggleCustom, J: () => moveField(1), K: () => moveField(-1), Enter: editField });
     if (inLc()) {
       // The Lifecycle tab's verbs (the TUI's lifecycleTabKey): n adds what the

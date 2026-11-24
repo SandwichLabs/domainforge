@@ -68,6 +68,7 @@ func rulesTriggers() []trigger {
 		{name: "test", counted: true, input: func(one tab) { one.press("t", "T") }},
 		{name: "scaffold", counted: true, input: func(one tab) { one.press("S", "a") }},
 		{name: "link", counted: true, input: func(one tab) { one.press("L") }},
+		{name: "sources", counted: true, input: func(one tab) { one.press("w") }},
 		{name: "open", counted: true, input: func(one tab) { one.press("o") }},
 		{name: "fix", counted: true, input: func(one tab) { one.press(".") }},
 		{name: "nav", counted: true, input: func(one tab) { one.press("j", "k", "k", "3", "]") }},

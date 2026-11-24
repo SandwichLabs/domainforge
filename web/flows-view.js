@@ -8,6 +8,7 @@
 import { h, put, oneLine, clean, cell, windowStart, WIN } from "./dom.js";
 import { plural } from "./session.js";
 import { trKey, effectsCells } from "./lifecycle.js";
+import { sourcesBlock } from "./sources.js";
 
 const LINE = 20; // px per diagram row (style.css .diagram's line-height)
 const TAIL = "\u0000"; // a wide rune's tail cell (the bridge's)
@@ -225,7 +226,11 @@ export function viewsOf(host) {
         return h("li", { class: o.key === ftr ? "strong" : null }, t ? [cell(t.from, "strong"), " —", cell(t.event || "", "ev"), "→ ", cell(t.to, "strong"), t.guard ? " λ" : "", h("span", { class: "dim" }, "  (" + o.kind + ")")] : cell(o.key));
       })));
     }
-    out.push(h("p", { class: "muted small" }, "j k move the focused state · a adds a transition from it · enter on [2]'s transition highlights it · c guard · e effects · x simulate · o open in Domain"));
+    // Sources: the machine's, and the highlighted transition's (w on [1]
+    // or on the transition edits them; a state has none).
+    out.push(h("div", { class: "lane-sources" }, sourcesBlock(e.m, { head: "Sources of the machine", empty: "None. w in [1] adds one." })));
+    if (ht) out.push(h("div", { class: "lane-sources" }, sourcesBlock(ht, { head: "Sources of " + oneLine(trKey(ht), 120) })));
+    out.push(h("p", { class: "muted small" }, "j k move the focused state · a adds a transition from it · enter on [2]'s transition highlights it · c guard · e effects · x simulate · o open in Domain · w sources"));
     return out;
   }
 
@@ -468,6 +473,11 @@ export function viewsOf(host) {
     if (end < rows.length) out.push(h("p", { class: "dim small" }, "↓ " + (rows.length - end) + " rows more"));
     const ints = interruptionsBlock(fe);
     if (ints) out.push(...ints);
+    // Sources: the flow's, and the cursor's step's (a failure path's are
+    // its step's; it has none of its own).
+    out.push(h("div", { class: "lane-sources" }, sourcesBlock(fe.f, { head: "Sources of the flow" })));
+    const cur = rows[W.stepCur];
+    if (cur && cur.s) out.push(h("div", { class: "lane-sources" }, sourcesBlock(cur.s, { head: "Sources of step " + oneLine(cur.s.command, 80) })));
     out.push(...host.run.lines(fe));
     out.push(h("p", { class: "muted small" }, W.focus === "main" ? "n add step · enter edit (step or failure) · F add failure · r rename · d delete · x run · p payloads" : "enter shows the steps: n adds one, enter edits a step or failure, F adds a failure, d deletes · x runs the flow, p its payloads"));
     return out;

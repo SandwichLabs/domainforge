@@ -25,6 +25,7 @@ import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { viewsOf } from "./flows-view.js";
 import { simOf } from "./flows-sim.js";
 import { runOf } from "./flows-run.js";
+import { sourcesEditor } from "./sources.js";
 
 export const TABS = ["Diagram", "Table", "Swimlane", "Simulate", "Analysis", "Source"];
 const NONE = "(none)";
@@ -354,6 +355,25 @@ export function createFlows(ctx, P) {
     }
     if (!hits.length || !t.when) return null;
     return { ...base, fl: hits[0] };
+  }
+
+  // Sources (sources.js, shared with Domain and Rules): w on the target
+  // (a machine, a transition, a flow, a step; a failure path's are its
+  // step's, a state has none).
+  const SR = sourcesEditor({
+    P, openForm, toast: (x) => toast(x), render: () => render(), label: (x) => label(x), gone: (x) => gone(x),
+    resolve: (x) => {
+      const r = resolve(x);
+      if (!r) return null;
+      const el = { machine: r.m, transition: r.tr, flow: r.f, step: r.s }[x.kind];
+      return el ? { ref: r.ref, el } : null;
+    },
+  });
+  function editSources() {
+    let t = target();
+    if (t && t.kind === "failure") t = { kind: "step", flow: t.flow, el: t.step, row: "step" };
+    if (!t || t.kind === "+step" || t.kind === "+f") return toast("Select a machine, transition, flow or step to edit its sources");
+    return SR.open(t);
   }
 
   // failureArg names a resolved failure on the command line: its when, or
@@ -1095,6 +1115,7 @@ export function createFlows(ctx, P) {
       case "x": return onFlow() ? { run: () => RUN.start(), flowRun: true } : sim(() => SIM.start());
       case "p": return onFlow() ? { run: () => RUN.payloads(), flowRun: true } : null;
       case "o": return { run: toDomain };
+      case "w": return { write: true, run: editSources };
       case "u": return { write: true, run: () => P.undoRedo(false) };
       case "U": return { write: true, run: () => P.undoRedo(true) };
       case "!": return { run: () => ctx.openProblems() };
@@ -1210,7 +1231,7 @@ export function createFlows(ctx, P) {
     ["I T", "mark the state initial, terminal"], ["r", "rename a state, the machine ([1]) or a step"], ["d", "delete a state, transition, machine, flow, step or failure (after a confirm)"],
     ["enter", "Swimlane: edit the step, or the failure path (its when, event, the instances it goes to, compensation)"], ["F", "Swimlane: add a failure path to the step"],
     ["x", "simulate from the focused state; on a flow (Swimlane, [3]), run it end to end"], ["p", "on a flow: its run's payloads (instance objects, step events), then run it"], ["n enter", "Simulate: the next event (with its payload)"], ["backspace", "Simulate: take the last event back"], ["E", "Simulate: the object's payload"],
-    ["o", "open the machine, state or transition in Domain (esc comes back)"], ["u U", "undo, redo"],
+    ["o", "open the machine, state or transition in Domain (esc comes back)"], ["w", "sources of the machine, transition, flow or step (a failure path: its step's): add, edit, remove, clear"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g o g l", "the workspaces"], ["?", "this help"],
   ];
 
@@ -1254,6 +1275,7 @@ export function createFlows(ctx, P) {
       act({ id: "sim-next", key: "n", toolbar: () => simOn && SIM.active(), title: () => "Next event", cli: () => simEv, enabled: () => (SIM.active() ? "" : "x starts a simulation"), run: () => simOr(() => { W.focus = "main"; SIM.next(); }) }),
       act({ id: "sim-back", key: "backspace", toolbar: () => simOn && SIM.active(), title: () => "Step back", cli: () => "", enabled: () => (SIM.active() ? "" : "x starts a simulation"), run: () => simOr(() => SIM.back()) }),
       act({ id: "sim-object", key: "E", toolbar: () => simOn && SIM.active(), title: () => "Object payload", cli: () => "", enabled: () => (SIM.active() ? "" : "x starts a simulation"), run: () => simOr(() => SIM.objectPayload()) }),
+      act({ id: "sources", key: "w", write: true, title: () => "Sources", cli: () => SR.cli(t && t.kind === "failure" ? { kind: "step", flow: t.flow, el: t.step } : t), enabled: () => (t && ["machine", "transition", "flow", "step", "failure"].includes(t.kind) ? "" : "Select a machine, transition, flow or step"), run: editSources }),
       act({ id: "domain-open", key: "o", toolbar: () => !!(t && t.mach), title: () => "Open in Domain", cli: () => "", enabled: () => (t && t.mach ? "" : "Select a machine, state or transition"), run: toDomain }),
       ...undoActions(P),
       ...TABS.map((lbl, i) => act({ id: "tab-" + i, key: "", title: () => "Show " + lbl, run: () => { W.tab = i; focusPanel("main"); } })),

@@ -264,6 +264,7 @@ func flowsTriggers() []trigger {
 		{name: "remove", counted: true, input: func(one tab) { one.press("d") }},
 		{name: "simulate", counted: true, input: func(one tab) { one.press("x") }},
 		{name: "open", counted: true, input: func(one tab) { one.press("o") }},
+		{name: "sources", counted: true, input: func(one tab) { one.press("w") }},
 		{name: "nav", counted: true, input: func(one tab) { one.press("j", "k", "k", "3") }},
 		{name: "click", counted: true, input: func(one tab) { one.rawClick(`#l-fstates [data-key="s:Paid"]`) }},
 		{name: "toolbar", input: func(one tab) {

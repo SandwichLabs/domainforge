@@ -8,6 +8,7 @@
 import { h, put, oneLine, clean, cell, windowed } from "./dom.js";
 import { plural } from "./session.js";
 import { payloadText, offer } from "./rules-edit.js";
+import { sourcesBlock } from "./sources.js";
 export { offer };
 
 // ENF is each enforcement's glyph and sentence (the TUI's glyphs:
@@ -68,6 +69,7 @@ export function viewsOf(host) {
       out.push(h("ul", { class: "constraints mono" }, host.constraintParts(e.f).map((x) => h("li", {}, oneLine(x, 400)))));
       out.push(kv("Type", e.f.type || ""));
       out.push(h("p", { class: "dim" }, "Edit them in Domain › Fields: o opens the field there (esc comes back)."));
+      out.push(...sourcesBlock(e.f, { head: "Sources of the field" }));
       return out;
     }
     if (e.kind === "guard") {
@@ -75,6 +77,7 @@ export function viewsOf(host) {
       out.push(highlighted(e.tr.guard || ""), checkMark(e));
       out.push(kv("Event", (e.tr.event || "") + " (its payload is event)"), kv("Reads", "the fields, self and event"));
       out.push(h("p", { class: "dim" }, "e edits it (the guard editor Flows and the Lifecycle tab share); empty clears it."));
+      out.push(...sourcesBlock(e.tr, { head: "Sources of the transition" }));
       return out;
     }
     const r = e.r;
@@ -83,6 +86,7 @@ export function viewsOf(host) {
     else out.push(h("p", { class: "warn-t" }, "none: a rule in prose only — e adds a CEL expression"));
     out.push(kv("Message", r.message || "(none)"), kv("Severity", host.severity(e)), kv("Satisfies", (r.requirements || []).join(" ") || "(none: L links one)"), kv("Cases", plural((r.tests || []).length, "case")));
     out.push(h("p", { class: "dim" }, "e edits (the expression is checked as you type; ↑↓ completes a field)"));
+    out.push(...sourcesBlock(r));
     return out;
   }
 

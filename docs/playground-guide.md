@@ -56,7 +56,18 @@ type-check its guard editor, an effect's finding (a type error, a status,
 identity or unknown field) the transition's effects editor, a rule's type error its editor in the Rules
 workspace, and a rule's failing case its tests there (run at once). In the
 Fields table `.` marks a field custom
-(deliberately unmapped) or not. Every
+(deliberately unmapped) or not. `w` shows the sources of what the cursor
+names (a context, object, term or requirement, the Fields row's field,
+the Lifecycle row's machine or transition): where it comes from, as
+citations (`MCC § 13-72-065(A)`), links and places in the code. Add one,
+edit or remove one, or clear them; each is one `source add`, `source set`
+or `source clear`. They show in the Overview, Definition and Body tabs, a
+link opening in a new tab (only http and https; the page never fetches
+it). A project whose glossary or requirements are a directory of shards
+(`layout:` in `domainforge.yaml`) gets a Shard field in the term and
+requirement forms (an existing shard, or a new name that makes one), and
+the requirement forms an External ID (the ID a tracker or a statute gives
+it). Every
 edit is one CLI command, shown on the "Last:" line, so the page teaches the
 CLI as you click; the command bar still runs anything (`;` focuses it
 from any workspace; the Log workspace, `g l`, shows its output).
@@ -101,7 +112,13 @@ it (Used by). Opened from an object, `m` maps the object to the type and the
 Properties tab maps its fields: `space` checks a suggested row and `m` maps
 the checked ones, `a` accepts every suggestion scoring 0.60 or more; each is
 one `schema map` (or `unmap`) on the "Last:" line, undoable from either
-workspace. `c` creates an object from the type in Domain's form.
+workspace. `c` creates an object from the type in Domain's form. `B`
+(from the results) is batch suggest: every unmapped object and every
+unmapped field of a mapped object in the project, or in one context, in
+one read (`schema suggest --all`, `--context C`), each row with its best
+candidates; a candidate's button, or `m` on the row, maps it. A row
+mapped since it was read is refused; `R` reads it again, `B` goes back.
+A batch over its 30-second budget says how many rows it did not reach.
 
 ## Flows
 
@@ -230,7 +247,8 @@ Export .zip (header) downloads the open project as a zip that opens
 unchanged in the CLI: unzip it and `domainforge validate` passes and `gen
 all --dry-run` finds nothing new. The same project always zips to the same
 bytes; "Generated specs only" keeps just `gen/` and its manifest. Import
-takes such a zip (or a zipped project folder) or one apply document
+takes such a zip (or a zipped project folder, its shard files
+included) or one apply document
 (`.yaml`/`.json`, which is `init` then `apply -f`) into a new project; it
 checks the archive first (at most 10 000 entries, 16 MiB per entry, 256
 MiB in all, no links, no paths that climb out) and imports nothing when it
@@ -259,6 +277,8 @@ Keys work outside text fields and dialogs, never with ctrl, meta or alt.
 | `space`, `.`, `J`/`K` | in Fields: required, custom, reorder |
 | `f`, `s` | an object's lifecycle in Flows; its schema.org type in Schema (Domain) |
 | `a`, `c`, `I`/`T`, `x`, `F`, `o` | Flows: transition from the state, guard, initial/terminal, simulate (on a flow: run it end to end; `p` its payloads), failure path, open in Domain; `enter` in the Swimlane edits the step or the failure path |
+| `w` | sources: Domain (what the cursor names), Rules (the rule, guard or field), Flows (the machine, transition, flow or step) |
+| `B`, `R` | Schema: batch suggest; in it, run it again |
 | `c` | Domain's Lifecycle tab: a transition's guard |
 | `e` | a transition's effects (Domain's Lifecycle tab and Flows, the Swimlane too); on anything else "Select a transition" |
 | `n`, `e`, `c`, `d`, `t`/`T`, `S`/`a`, `L` | Rules: new rule, edit, new case, delete, test one/all, scaffold/accept, link |
