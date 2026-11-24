@@ -58,7 +58,9 @@ web/                  the playground page (package web embeds it): app.js (shell
                       cmdassist.js (the command sheet's completion and dry-run preview); domain.js with domain-fields.js,
                       domain-lifecycle.js, domain-forms.js, domain-simple.js (Simplified Domain), problems.js (!, every workspace);
                       projects-ws.js with projects-simple.js (Simplified Projects' cards); schema.js,
-                      generate.js, schema-batch.js; sources.js (every element's sources); dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js
+                      generate.js, schema-batch.js; sources.js (every element's sources); dom.js (windowed), forms.js, palette.js, undo.js, lifecycle.js, picker.js, expr.js;
+                      Simplified Schema, Generate, Flows, Rules and Log: schema-simple.js, generate-simple.js, flows-simple.js,
+                      rules-simple.js, log-simple.js
 internal/
   contract/           envelope, problems, exit codes: the wire contract (docs/contract.md)
   core/               the service layer and the operation table; plain Go, builds for js

@@ -5,7 +5,8 @@
 // works on Domain's state: D is Domain's host (domain.js), called late
 // (via); ctx is Domain's ctx from app.js (switchTo, genFindings, openLint,
 // rulesProblem, flowsProblem, swallow, runLine, notice).
-import { h, put, oneLine, cell, $ } from "./dom.js";
+import { h, put, fill, oneLine, cell, $ } from "./dom.js";
+import { simple } from "./domain-simple.js";
 import { panel, problemText } from "./forms.js";
 import { IGNORED, frag, uriFrag, cmd, cliOf, done } from "./session.js";
 import { trKey } from "./lifecycle.js";
@@ -146,7 +147,7 @@ export function problemsOf(D) {
       // busy it is ignored and counted like ., and the list stays. Messages
       // go into the list (#problems-note: the toast is behind the modal, or
       // in a hidden workspace when the list was opened from the Log).
-      const ul = problemList(ps, (p) => {
+      const go = (p) => {
         if (P.busy()) {
           P.ignoreOne();
           probNote.textContent = IGNORED + " (" + P.ignored + ")";
@@ -183,7 +184,16 @@ export function problemsOf(D) {
         toDomain();
         jumpTo(at);
         return null;
-      }, true);
+      };
+      // Simplified (board MobileProblems): an All/Errors/Warnings filter and
+      // cards, each with Go to and its quick fix, bound to the card's own
+      // problem (never an index into the filtered list).
+      if (simple()) {
+        put(body, problemCards(ps, go, close));
+        put(dlg, body);
+        return;
+      }
+      const ul = problemList(ps, go, true);
       // . on a row is its quick fix. Keys in a dialog never reach app.js,
       // so the busy rule, auto-repeat and an IME are minded here; the
       // character the key types is swallowed (it would land in the form
@@ -211,6 +221,67 @@ export function problemsOf(D) {
       put(dlg, body);
     }, "problems-dialog");
     return null;
+  }
+
+  // fixLabel is a card's fix button: what the fix does, in a word or two.
+  function fixLabel(fx) {
+    if (fx.kind === "rules") return fx.mode === "edit" ? "Edit rule" : "Run tests";
+    if (fx.kind === "guard") return "Edit guard";
+    if (fx.kind === "effects") return "Edit effects";
+    if (fx.kind === "form") return "Fix…";
+    return "Fix";
+  }
+
+  // problemCards is the Simplified problems sheet: the filter, then a card
+  // per problem (at most 200, as the list), each with Go to and, when it
+  // has one, its quick fix. A tap while busy is ignored and counted.
+  function problemCards(ps, go, close) {
+    const errs = ps.filter((p) => p.severity === "error").length;
+    const warns = ps.filter((p) => p.severity === "warning").length;
+    let show = "all";
+    const wrap = h("div", { class: "pcards-list" });
+    const seg = h("div", { class: "seg prob-filter", role: "group", "aria-label": "Show" });
+    const note = probNote;
+    const draw = () => {
+      for (const b of seg.children) b.setAttribute("aria-pressed", String(b.dataset.v === show));
+      const xs = ps.filter((p) => show === "all" || p.severity === show);
+      if (!xs.length) return fill(wrap, h("p", { class: "muted" }, "No problems" + (show === "all" ? "." : " of this kind.")));
+      const out = xs.slice(0, 200).map((p, i) => {
+        const glyph = p.severity === "error" ? "✖" : p.severity === "warning" ? "⚠" : "ℹ";
+        const fx = fixOf(p);
+        const sig = fixSig(fx);
+        const to = h("button", { type: "button", class: "btn", id: "pc-go-" + i }, "Go to");
+        to.onclick = () => go(p);
+        const btns = [to];
+        if (fx.kind !== "hint" && fx.kind !== "gone") {
+          const fb = h("button", { type: "button", class: "btn primary", id: "pc-fix-" + i, title: oneLine(fx.hint || "", 300) }, fixLabel(fx));
+          fb.onclick = () => {
+            if (P.busy()) {
+              P.ignoreOne();
+              note.textContent = IGNORED + " (" + P.ignored + ")";
+              return;
+            }
+            quickFix(p, close, sig);
+          };
+          btns.push(fb);
+        }
+        return h("li", { class: "pcard-p " + p.severity, "data-code": p.code || "" },
+          h("div", { class: "pp-head mono small" }, h("span", { class: "sev", "aria-label": p.severity }, glyph), h("strong", {}, oneLine(p.code || "", 80)),
+            h("span", { class: "grow muted pp-where" }, oneLine(p.location || "", 120))),
+          cell(p.message, "pp-msg", 400),
+          fx.hint ? h("span", { class: "muted small pp-hint" }, oneLine(fx.cli || fx.hint, 300)) : null,
+          h("div", { class: "actions pp-actions" }, btns));
+      });
+      if (xs.length > 200) out.push(h("li", { class: "dim" }, "and " + (xs.length - 200) + " more"));
+      fill(wrap, h("ul", { class: "cards prob-cards", "aria-label": "Problems" }, out));
+    };
+    for (const [v, label] of [["all", "All " + ps.length], ["error", "✖ Errors " + errs], ["warning", "⚠ Warn " + warns]]) {
+      const b = h("button", { type: "button", class: "btn", "data-v": v, id: "pf-" + v }, label);
+      b.onclick = () => { show = v; draw(); };
+      seg.append(b);
+    }
+    draw();
+    return [seg, wrap];
   }
 
   // ---- quick fixes (the TUI's quickFixFor, ruleQuickFix and quickFix) ----

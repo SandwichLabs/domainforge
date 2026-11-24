@@ -44,6 +44,7 @@
 <div class="banner" id="banner">This project is stored only in this browser. Export it to keep it or to open it in the CLI.</div>
 <div class="banner alert" id="notice" hidden><span id="notice-text" role="status"></span> <button type="button" id="notice-reload" class="btn plain" hidden>Reload the page</button></div>
 
+<div id="s-toast" class="s-toast mono" hidden></div>
 <main class="work projects" id="ws-projects" aria-label="Projects workspace" hidden>
   <section class="pcards" id="pc" aria-labelledby="pc-title">
     <h1 id="pc-title">Projects</h1>
@@ -150,6 +151,7 @@
       </div>
       <div id="sch-msg" class="sch-msg mono"></div>
     </div>
+    <div class="actions simple-row"><button type="button" class="btn" id="sc-batch-open">Batch suggest</button></div>
     <button type="button" class="btn plain more" id="u-results" hidden></button>
     <ul class="rows results" role="listbox" id="l-results" tabindex="0" aria-labelledby="h-search"></ul>
     <button type="button" class="btn plain more" id="m-results" hidden></button>
@@ -157,6 +159,7 @@
   </section>
   <section class="panel mainpane" id="sc-main" aria-labelledby="sc-title">
     <div class="d-head">
+      <button type="button" class="btn plain crumb simple-only" id="sc-back">‹ Back</button>
       <h1 id="sc-title">Schema</h1>
       <span id="sc-crumb" class="crumb mono muted"></span>
       <span id="sc-chips" class="chips"></span>
@@ -168,6 +171,7 @@
     <div role="tablist" id="sc-tabs" class="views" aria-label="Type views"></div>
     <div role="tabpanel" id="sc-body" class="d-body" tabindex="0"></div>
   </section>
+  <section class="tsheet" id="sc-sheet" role="dialog" aria-modal="false" aria-labelledby="sc-sheet-title" hidden></section>
 </main>
 
 <main class="work flows" id="ws-flows" aria-label="Flows workspace" hidden>
@@ -194,6 +198,7 @@
   </div>
   <section class="panel mainpane" id="f-main" aria-labelledby="f-title">
     <div class="d-head">
+      <button type="button" class="btn plain crumb simple-only" id="f-back">‹ Flows</button>
       <h1 id="f-title">Flows</h1>
       <span id="f-chips" class="chips"></span>
       <span class="grow"></span>
@@ -223,6 +228,7 @@
       <button type="button" class="btn plain more" id="u-rrules" hidden></button>
       <ul class="rows" role="listbox" id="l-rrules" tabindex="0" aria-labelledby="h-rrules"></ul>
       <button type="button" class="btn plain more" id="m-rrules" hidden></button>
+      <div class="actions simple-row pad"><button type="button" class="btn" id="rs-new">+ New rule</button></div>
     </section>
     <section class="panel list-panel" id="s-rprobs" aria-labelledby="h-rprobs">
       <div class="panel-head"><span class="grow" id="h-rprobs">3 · Problems</span><span id="n-rprobs"></span></div>
@@ -233,6 +239,7 @@
   </div>
   <section class="panel mainpane" id="r-main" aria-labelledby="r-title">
     <div class="d-head">
+      <button type="button" class="btn plain crumb simple-only" id="r-back">‹ Rules</button>
       <h1 id="r-title">Rules</h1>
       <span id="r-chips" class="chips"></span>
       <span class="grow"></span>
@@ -248,6 +255,11 @@
 </main>
 
 <main class="work generate" id="ws-generate" aria-label="Generate workspace" hidden>
+  <div class="simple-head" id="g-simple">
+    <h1>Generate</h1>
+    <span class="mono small muted" id="g-sum"></span>
+    <div role="group" aria-label="Targets" class="tgts" id="g-tgts"></div>
+  </div>
   <div class="stack">
     <section class="panel list-panel" id="s-targets" aria-labelledby="h-targets">
       <div class="panel-head"><span class="grow" id="h-targets">1 · Targets</span><span id="n-targets"></span></div>
@@ -278,9 +290,14 @@
     <div role="tablist" id="g-tabs" class="views" aria-label="File views"></div>
     <div role="tabpanel" id="g-body" class="d-body" tabindex="0"></div>
   </section>
+  <div class="sfoot" id="g-foot">
+    <button type="button" class="btn" id="g-export">Export .zip</button>
+    <button type="button" class="btn primary grow" id="g-write" aria-disabled="true">Write</button>
+  </div>
 </main>
 
 <main class="work" id="ws-command" aria-label="Log workspace">
+  <section class="log-simple" id="log-simple" aria-label="Log"></section>
   <section class="panel output-panel" aria-label="Output">
     <div class="panel-head"><span class="grow">Output</span><span id="engine">loading the engine…</span><button type="button" id="clear" class="btn plain">Clear</button></div>
     <div id="output" class="output" role="group" tabindex="0" aria-label="Log: command output"></div>

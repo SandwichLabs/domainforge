@@ -2113,7 +2113,7 @@ contexts:
 | `fmt` | `model_fmt` | Rewrite stale names, give elements without an identity one, and write every file in canonical form |
 | `rm <ref>` | `model_rm` | Remove any element; needs `--yes` ([Edit commands](#edit-commands)) |
 | `rename <ref> <new>` | `model_rename` | Rename any element, or move an object (`Context.Name`) |
-| `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type or a field to a property; unmap |
+| `schema map <target> <term>`, `schema unmap <target>` | `schema_map`, `schema_unmap` | Map an object to a type (`--field F=P`: and fields of it, one write) or a field to a property; unmap |
 | `schema suggest <object>`, `schema suggest --all \| --context C` | `schema_suggest` | Rank mappings for an object and its fields; a batch: every unmapped object and field |
 | `rule test [rule]` | `rule_test` | Run a rule's cases, or evaluate a rule, field constraint, guard or ad-hoc expression on a payload; with no rule, every rule's cases; exit 1 on a failing case |
 | `machine simulate [machine]` | `machine_simulate` | Step a lifecycle through events with sample payloads; with `--flow` and no machine, run the flow (as `flow simulate`) |
@@ -2287,8 +2287,12 @@ one of its synonyms (ignoring case, spaces and underscores) is that term
 `forbidden_uses`). So the plan's `term link` is not a command; renaming the
 object or the term is how the two are kept together.
 
-**Mappings.** `schema map` (and `--schema` on `object add|edit` and `object
-field add|edit`) checks the term against the installed database through
+**Mappings.** `schema map OBJ TYPE --field FIELD=PROPERTY …` maps the
+object and the named fields of it in one write, all or none (a field
+that is not there, `model.not_found`, exit 3, or a term that does not
+check writes nothing; a mapped field is no longer custom); the
+playground's Map N to Object is that one write. `schema map` (and
+`--schema` on `object add|edit` and `object field add|edit`) checks the term against the installed database through
 the same lookup as validation, which never downloads one:
 - an object maps to a type or enumeration, a field to a property
   (`schema.wrong_kind`, exit 2, otherwise);

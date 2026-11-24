@@ -21,6 +21,7 @@ import { openPalette, BAR_KEY } from "./palette.js";
 import { h, $ } from "./dom.js";
 import { createShell } from "./shell.js";
 import { createCmdAssist } from "./cmdassist.js";
+import { createLogCards } from "./log-simple.js";
 
 // ?dftest (the browser tests) turns on the worker's test pauses (worker.js).
 const bridge = new Bridge("worker.js" + (new URLSearchParams(location.search).has("dftest") ? "?dftest" : ""));
@@ -71,6 +72,17 @@ const store = {
 const history = store.get("history", []);
 // shell is the Simplified layout (shell.js), made before start-up.
 let shell = null;
+// The Log's cards in the Simplified layout (log-simple.js): Run again puts
+// the line in the command sheet (Run there sends it).
+const logCards = createLogCards({
+  page,
+  runAgain(line) {
+    $("cmd").value = line;
+    if (shell) shell.focusBar();
+    if (assist) assist.changed();
+  },
+});
+page.logCards = logCards;
 // focusBar is ; and every "Focus the command bar": the docked bar, or in
 // Simplified the command sheet.
 function focusBar() {
@@ -180,6 +192,7 @@ function entry(e) {
   const out = $("output");
   out.append(div);
   out.scrollTop = out.scrollHeight;
+  logCards.note("run", e, div);
 }
 
 function setCounts(warnings, errors) {
@@ -260,6 +273,7 @@ function log(e) {
   const out = $("output");
   out.append(div);
   out.scrollTop = out.scrollHeight;
+  logCards.note("action", e, div);
 }
 
 // logRead records a read a workspace logs once per run that grows (the
@@ -284,6 +298,7 @@ function logRead(key, e) {
   sum.textContent = (e.exit === 0 ? "✓ " : "✖ exit " + e.exit + ": ") + e.summary;
   div.replaceChildren(line, sum);
   out.scrollTop = out.scrollHeight;
+  logCards.note("read", e, div, key);
 }
 
 // The workspace registry: each entry's id is its page id (the Log's is
@@ -378,6 +393,7 @@ function switchTo(id, back = "") {
   if (w.view) session.activate(w.view);
   if (was !== w.id) wsOf(was).left();
   w.shown();
+  if (w.id === "command") logCards.render();
   if (shell) shell.sync();
 }
 
@@ -790,6 +806,7 @@ for (const w of WS) {
 
 $("clear").addEventListener("click", () => {
   $("output").replaceChildren();
+  logCards.clear();
   say("Output cleared");
 });
 
@@ -882,6 +899,11 @@ const layoutChanged = () => {
   const a = document.activeElement;
   domain.render();
   projectsWS.render();
+  schema.render();
+  generate.render();
+  flowsWS.render();
+  rulesWS.render();
+  logCards.render();
   if (a && a !== document.body && !a.isConnected && page.workspace === "domain") domain.focusSelection();
 };
 shell = createShell({ store, page, history: () => history, countsClick, cancelRun, opened: () => assist.opened(), lineSet: () => assist.changed(), changed: layoutChanged });

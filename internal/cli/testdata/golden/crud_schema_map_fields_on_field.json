@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "schema.map.bad_field",
+      "severity": "error",
+      "message": "fields to map with it need an object; field Ordering.Order.status is not one"
+    }
+  ],
+  "next": []
+}

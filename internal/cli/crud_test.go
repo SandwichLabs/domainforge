@@ -4,7 +4,9 @@ package cli
 
 import (
 	"bufio"
+	"context"
 	"encoding/json"
+	"fmt"
 	"io"
 	"os"
 	"path/filepath"
@@ -121,6 +123,11 @@ func TestCRUD_Golden(t *testing.T) {
 		{"schema_map.json", withDB(knownTerms{}), []string{"schema", "map", "Ordering.OrderPlaced", "schema:Order", "--json"}, contract.ExitOK},
 		{"schema_map_unchecked.json", example, []string{"schema", "map", "Ordering.OrderLine.price", "price", "--json"}, contract.ExitOK},
 		{"schema_map_not_found.json", withDB(fixtureSearcher{}), []string{"schema", "map", "Ordering.OrderPlaced", "schema:Nope", "--json"}, contract.ExitNotFound},
+		{"schema_map_fields.json", withDB(knownTerms{}), []string{"schema", "map", "Ordering.Order", "schema:Order", "--field", "id=schema:orderNumber", "--field", "total=schema:totalPaymentDue", "--json"}, contract.ExitOK},
+		{"schema_map_fields_missing.json", withDB(knownTerms{}), []string{"schema", "map", "Ordering.Order", "schema:Order", "--field", "status=schema:orderStatus", "--field", "nope=schema:orderDate", "--json"}, contract.ExitNotFound},
+		{"schema_map_fields_bad.json", example, []string{"schema", "map", "Ordering.Order", "schema:Order", "--field", "status", "--json"}, contract.ExitUsage},
+		{"schema_map_fields_twice.json", example, []string{"schema", "map", "Ordering.Order", "schema:Order", "--field", "status=a", "--field", "status=b", "--json"}, contract.ExitUsage},
+		{"schema_map_fields_on_field.json", example, []string{"schema", "map", "Ordering.Order.status", "orderStatus", "--field", "x=y", "--json"}, contract.ExitUsage},
 		{"schema_unmap.json", example, []string{"schema", "unmap", "Ordering.Order.status", "--custom", "--json"}, contract.ExitOK},
 		// any element
 		{"rm_ambiguous.json", example, []string{"rm", "Order", "--json"}, contract.ExitUsage},
@@ -378,4 +385,67 @@ func TestGroupsHaveSummaries(t *testing.T) {
 		}
 	}
 	walk(root)
+}
+
+// schema map with --field is one write, all or none: a field that is
+// missing writes nothing (the object's mapping neither), and a second run
+// of the same mapping changes nothing.
+func TestCRUD_SchemaMapFieldsAllOrNone(t *testing.T) {
+	p := example(t)
+	p.schema = knownTerms{}
+	before := readDir(t, p.dir)
+	r := p.run("schema", "map", "Ordering.Order", "schema:Thing", "--field", "id=schema:orderNumber", "--field", "nope=schema:x", "--json")
+	require.Equal(t, contract.ExitNotFound, r.code, r.stdout)
+	assert.Equal(t, before, readDir(t, p.dir), "nothing written")
+	args := []string{"schema", "map", "Ordering.Order", "schema:Order", "--field", "id=schema:orderNumber", "--field", "total=schema:totalPaymentDue", "--json"}
+	r = p.run(args...)
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	order, err := os.ReadFile(filepath.Join(p.dir, "contexts", "ordering", "objects", "order.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(order), "schema: schema:orderNumber")
+	assert.Contains(t, string(order), "schema: schema:totalPaymentDue")
+	assert.NotContains(t, string(order), "custom: true", "a mapped field is no longer custom")
+	again := readDir(t, p.dir)
+	r = p.run(args...)
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Contains(t, string(envelope(t, r).Data), `"action": "unchanged"`)
+	assert.Equal(t, again, readDir(t, p.dir))
+}
+
+// countingTerms is knownTerms that counts its Lookups.
+type countingTerms struct {
+	knownTerms
+	n *int
+}
+
+func (c countingTerms) Lookup(ctx context.Context, ids []string) (core.TermSet, error) {
+	*c.n++
+	return c.knownTerms.Lookup(ctx, ids)
+}
+
+// schema map --field checks every term with one Lookup, and more than
+// core.MaxMapFields pairs fail fast (schema.map.too_large) before the
+// project loads.
+func TestCRUD_SchemaMapFieldsOneLookupAndCap(t *testing.T) {
+	p := example(t)
+	n := 0
+	p.schema = countingTerms{n: &n}
+	r := p.run("schema", "map", "Ordering.Order", "schema:Order", "--dry-run", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	alone := n
+	n = 0
+	r = p.run("schema", "map", "Ordering.Order", "schema:Order", "--field", "id=schema:orderNumber", "--field", "total=schema:totalPaymentDue", "--dry-run", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, alone, n, "the fields' terms share the object's one Lookup (the rest are validation's)")
+	args := []string{"schema", "map", "Ordering.Order", "schema:Order"}
+	for i := 0; i <= core.MaxMapFields; i++ {
+		args = append(args, "--field", fmt.Sprintf("f%d=schema:x", i))
+	}
+	before := readDir(t, p.dir)
+	n = 0
+	r = p.run(append(args, "--json")...)
+	require.Equal(t, contract.ExitUsage, r.code, r.stdout)
+	assert.Equal(t, []string{"schema.map.too_large"}, problemCodes(envelope(t, r).Problems))
+	assert.Equal(t, 0, n, "refused before any Lookup")
+	assert.Equal(t, before, readDir(t, p.dir))
 }

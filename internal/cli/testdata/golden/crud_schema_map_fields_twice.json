@@ -1,0 +1,12 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "schema.map.bad_field",
+      "severity": "error",
+      "message": "the field status is named twice"
+    }
+  ],
+  "next": []
+}

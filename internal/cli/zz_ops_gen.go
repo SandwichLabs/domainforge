@@ -1162,6 +1162,7 @@ func addGeneratedCommands(a *app, root *cobra.Command) {
 				return runOp(cmd, a, core.SchemaMap(), in)
 			},
 		}
+		cmd.Flags().StringArrayVar(&in.Field, "field", nil, "also map a field of the object, in the same write (repeat the flag): FIELD=PROPERTY (lines=schema:orderedItem); only with an object target; all or none")
 		cmd.Flags().BoolVar(&in.DryRun, "dry-run", false, "show the changes without writing")
 		group(root, "schema").AddCommand(cmd)
 	}

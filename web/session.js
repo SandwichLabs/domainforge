@@ -422,7 +422,7 @@ export function createSession(ctx) {
       const problems = (env && env.problems) || (res.stderr ? [{ severity: "error", message: res.stderr.trim() }] : []);
       if (!opts.dryRun) {
         ctx.setLast(shown + (opts.label ? "  " + opts.label : ""));
-        ctx.log({ shown, exit: res.exit, summary: ok ? summary(env.data) : problemText(problems) });
+        ctx.log({ shown, exit: res.exit, summary: ok ? summary(env.data) : problemText(problems), problems, wrote: !!res.wrote });
         S.lastFailed = ok ? [] : problems;
       }
       if (ok && !opts.noUndo && !opts.dryRun && env.data && !env.data.dry_run && res.inproc) {

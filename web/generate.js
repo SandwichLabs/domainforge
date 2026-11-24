@@ -30,6 +30,7 @@ import { confirm, openForm, problemText } from "./forms.js";
 import { b64bytes } from "./undo.js";
 import { WIN, cmd, cliOf, plural, windowStart, done as doneText, envOf, cancelled } from "./session.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
+import { genSimpleOf, simple } from "./generate-simple.js";
 
 const TABS = ["Preview", "Diff", "Trace", "Lint", "Settings", "Check"];
 // SIDE_MIN is the workspace width side by side needs (the TUI's 140
@@ -95,6 +96,7 @@ export function createGenerate(ctx, P) {
     toast: "",
   };
 
+  let GS = null; // the Simplified layout's (generate-simple.js)
   const visible = () => page.workspace === "generate";
   const holding = () => P.S.writing || P.S.hold > 0 || P.S.chain > 0 || P.loading || page.switching > 0;
   // current: the run shown is the current snapshot's.
@@ -657,6 +659,7 @@ export function createGenerate(ctx, P) {
     renderTargets();
     renderOutputs();
     renderMain();
+    if (GS) GS.render();
     chrome();
   }
 
@@ -1059,6 +1062,11 @@ export function createGenerate(ctx, P) {
 
   function clickOutput(path) {
     if (!current()) return toast(UPDATING);
+    // Simplified: a tap shows the file's diff (a new file's preview).
+    if (simple()) {
+      const f = files().find((x) => x.path === path);
+      G.tab = TABS.indexOf(f && f.status === "new" ? "Preview" : "Diff");
+    }
     G.sel = path;
     G.row = 0;
     G.win = 0;
@@ -1317,6 +1325,8 @@ export function createGenerate(ctx, P) {
     G.rows.clear();
     G.srows.clear();
   }
+
+  GS = genSimpleOf({ G, P, page, files, current, errors, writes, targetRows, toggleTarget, write, toast });
 
   const view = P.view({
     loaded,

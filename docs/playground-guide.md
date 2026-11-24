@@ -336,8 +336,44 @@ the rest; Save is one edit (undo puts it back), and it is refused if the
 field changed since the sheet opened. Renaming a field is its own action
 (r, or the toolbar's Rename).
 
-Schema, Generate, Flows, Rules and the Log show their Advanced views fitted
-to the screen for now.
+**Schema** has the query, Hybrid / Keyword / Semantic and the results as
+cards (a score bar, K and S for a keyword and a semantic match). A tap opens
+the type's sheet over the results: where it sits in schema.org, why it
+matched and, when Schema was opened for an object (Find type, or `s`), a
+box per field with its mapping or best candidate (a good one starts
+checked). "Map N to Order" maps the object and the checked fields in one
+write (`schema map Ordering.Order schema:Order --field lines=schema:orderedItem
+…`, shown under the boxes); undo puts it all back, and if the project
+changed since the sheet showed it, nothing is written. All props is the
+Properties table; Batch suggest is the whole project's or a context's
+suggestions; ‹ Back returns to the results.
+
+**Generate** shows the dry run: a toggle per target (a tap is `gen enable`
+or `gen disable`), the outputs (+ new, ~ changed, = same; a tap shows the
+file's diff, a new file's preview), and at the bottom Export .zip and Write
+N files (`gen all`, refused if the files changed since the dry run). The
+Check tab runs `gen check` for TLA+.
+
+**Problems** (the ✖/⚠ button) is a sheet with All, Errors and Warnings, a
+card per problem, Go to and its quick fix (Fix, Edit rule, Run tests …).
+
+**Flows** lists the flows and the machines; a flow opens as a vertical
+lane: its instances on top (with where each ended after a run), a card per
+step with its run mark (✓ fired, · completed, ✖ failed, ⊘ stuck), a dashed
+card per failure path with Run this path (`flow simulate FLOW --failure
+STEP=WHEN`), + Add step, and Run flow and Inputs… at the bottom. A tap on a
+step edits it. A machine opens its Diagram and the other views.
+
+**Rules** lists the rule sets, then their rules (+ New rule below); a rule
+shows its other rules of the object as tabs, the expression and its type
+check, its test cases (✓/✖ after a run) and Run tests (`rule report --rule
+R-001`), + Add case, Edit rule and Suggest cases. From 744 px the lists sit
+beside the rule.
+
+**The Log** lists this session's commands newest first: the line, ✓ ⚠ or ✖,
+when, the problem counts; filter All, ✖, ⚠ or Writes; a tap shows the
+output, with Copy and Run again (the line in the command sheet: Run there
+sends it).
 
 ## Layout and themes
 

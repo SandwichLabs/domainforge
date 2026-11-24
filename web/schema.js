@@ -29,6 +29,7 @@ import { frag, cmd, cliOf, plural, pick, windowStart, done, envOf, cancelled } f
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { glyphOf } from "./domain.js";
 import { batchOf } from "./schema-batch.js";
+import { schemaSimpleOf, simple } from "./schema-simple.js";
 
 const LIMIT = 20; // results per search, as the TUI's
 const DEBOUNCE = 150; // ms
@@ -111,6 +112,7 @@ export function createSchema(ctx, P) {
     toast: "",
   };
 
+  let SSI = null; // the Simplified layout's (schema-simple.js)
   const visible = () => page.workspace === "schema";
   const keyOf = () => SC.query.trim() + "\u0000" + SC.mode;
   // stale: the results shown do not (yet) answer the current query and
@@ -149,7 +151,7 @@ export function createSchema(ctx, P) {
     focusButton: (b) => b.focus(),
     focusFallback: () => focusPanel(SC.focus, true),
     decorate(why) {
-      for (const b of wsEl.querySelectorAll("[data-write]")) b.disabled = !!why;
+      for (const b of wsEl.querySelectorAll("[data-write]")) b.disabled = !!why || b.dataset.off === "1";
       $("s-search").classList.toggle("on", SC.focus === "search");
       $("sc-main").classList.toggle("on", SC.focus === "main");
     },
@@ -707,6 +709,7 @@ export function createSchema(ctx, P) {
     // A write or a reload cancelled the search: run it again once idle.
     if (SC.redo && visible() && !P.S.writing && !P.loading) startSearch();
     BA.idle();
+    if (SSI) SSI.render();
     if (!visible()) return;
     renderSearch();
     renderMain();
@@ -798,8 +801,9 @@ export function createSchema(ctx, P) {
     SC.sel = SC.res[i] ? SC.res[i].id : "";
     SC.focus = "search";
     SC.prow = 0;
+    if (SSI && simple()) SSI.openType(SC.res[i]); // Simplified: the type's sheet
     render();
-    $("l-results").focus();
+    if (!(SSI && simple())) $("l-results").focus();
     return null;
   }
 
@@ -1274,12 +1278,15 @@ export function createSchema(ctx, P) {
   }
 
   function reset() {
+    if (SSI) SSI.reset();
     BA.reset();
     SC.forT = null;
     SC.want.clear();
     SC.sugg = null;
     SC.toast = "";
   }
+
+  SSI = schemaSimpleOf({ SC, P, page, BA, forObj, suggestions, term, propRows, isTypeKind, toast, render, focusPanel, goneFor, tabs: TYPE_TABS });
 
   const view = P.view({
     loaded,
@@ -1364,7 +1371,7 @@ export function createSchema(ctx, P) {
         lastArgv: [...SC.lastArgv], lastStdout: SC.lastStdout, rows, prow: SC.prow,
         suggFresh: !!(r && x && SC.sugg && SC.sugg.key === suggKey(r, x.id)),
         undo: stack.undo.length, redo: stack.redo.length, ignored: P.ignored, writing: P.S.writing, hold: P.S.hold, gen: P.S.gen,
-        batch: BA.state(), batchSettled: BA.settled(),
+        batch: BA.state(), batchSettled: BA.settled(), simple: SSI ? SSI.state() : null,
       };
     },
   };

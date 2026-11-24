@@ -99,6 +99,19 @@ export function runOf(host) {
     return go(forFlow(fe), fe, "");
   }
 
+  // runPath is a failure card's Run this path (Simplified): the run with
+  // that step's failure path chosen (--failure STEP=WHEN), the other inputs
+  // kept; by the failure's when, never its number.
+  function runPath(command, when) {
+    const fe = host.flow();
+    if (!fe) return host.toast("Select a flow first");
+    const s = (fe.f.steps || []).find((x) => x.command === command);
+    if (!s || !(s.failures || []).some((x) => x.when === when)) return host.toast("That failure path is gone (removed or changed since it was shown): nothing was run");
+    const r = forFlow(fe);
+    r.failures.set(command, when);
+    return go(r, fe, "");
+  }
+
   // payloads is p on a flow: the run's inputs in one form, then a run.
   function payloads() {
     const fe = host.flow();
@@ -319,6 +332,9 @@ export function runOf(host) {
     return cliOf(cmd(["flow", "simulate"], [fe.ref]));
   };
 
+  // shownRun is fe's run with a result (the Simplified lane's end line).
+  const result = (fe) => (shown(fe) ? { out: run.out, stale: run.gen !== P.S.gen } : null);
+
   function state() {
     if (!run) return null;
     const fe = host.flow();
@@ -332,5 +348,5 @@ export function runOf(host) {
       deliveries: run.out ? (run.out.steps || []).filter((s) => deliveries(s).length).map((s) => s.command + " " + deliveries(s).map((x) => x.instance + ":" + (x.machines || []).map((m) => m.to).join("/")).join(",")) : [] };
   }
 
-  return { start, payloads, busy, writing, reset, stepMark, failureMark, lines, cli, state };
+  return { start, runPath, result, payloads, busy, writing, reset, stepMark, failureMark, lines, cli, state };
 }

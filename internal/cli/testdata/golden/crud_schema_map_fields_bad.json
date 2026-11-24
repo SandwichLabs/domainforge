@@ -1,0 +1,13 @@
+{
+  "ok": false,
+  "data": null,
+  "problems": [
+    {
+      "code": "schema.map.bad_field",
+      "severity": "error",
+      "message": "\"status\" is not FIELD=PROPERTY",
+      "hint": "domainforge schema map Ordering.Order schema:Order --field lines=schema:orderedItem"
+    }
+  ],
+  "next": []
+}

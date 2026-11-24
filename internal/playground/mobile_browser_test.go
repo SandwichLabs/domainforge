@@ -352,8 +352,8 @@ func TestBrowser_SimplifiedSheets(t *testing.T) {
 	one.dialog("Problems")
 	assert.True(t, eval[bool](one, `(() => { const r = document.querySelector("dialog[open]").getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) < 2 && Math.abs(r.width - innerWidth) < 2 })()`), "a bottom sheet")
 	one.noHScroll("problems sheet")
-	one.fixRow("model.schema_unknown", "schema:notATerm")
-	one.keys(kb.Enter)
+	// (Slice 3: the sheet's rows are cards with Go to and the fix.)
+	one.cardButton("model.schema_unknown", "schema:notATerm", "Go to")
 	one.closed()
 	poll[bool](one, `dfPage.workspace === "domain"`, wait)
 	assert.Equal(t, "Shop.Order.total", one.state().Ref)
@@ -414,6 +414,19 @@ func TestBrowser_SimplifiedSheets(t *testing.T) {
 	dryRO := two.run("object edit Shop.Order --description x --dry-run --json")
 	assert.Equal(t, 5, dryRO.Exit)
 	assert.Equal(t, files, two.files())
+}
+
+// cardButton taps the problems sheet's card button (Go to, or the fix by
+// its label) of the card with code whose text contains sub.
+func (b tab) cardButton(code, sub, label string) {
+	b.t.Helper()
+	require.True(b.t, eval[bool](b, fmt.Sprintf(`(() => {
+		const li = [...document.querySelectorAll("dialog[open] li.pcard-p[data-code='%s']")].find((x) => x.textContent.includes(%q));
+		const btn = li && [...li.querySelectorAll("button")].find((x) => x.textContent === %q);
+		if (!btn) return false;
+		btn.click();
+		return true;
+	})()`, code, sub, label)), "card %s %s %s", code, sub, label)
 }
 
 // typed types text with real key events into whatever has the focus.

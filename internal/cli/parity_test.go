@@ -333,6 +333,8 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"rename taken", copyExample, nil, []string{"rename", "Payments", "Ordering"}, "", "model_rename", map[string]any{"ref": "Payments", "new_name": "Ordering"}},
 		{"schema map", copyExample, knownTerms{}, []string{"schema", "map", "Ordering.OrderPlaced", "schema:Order"}, "",
 			"schema_map", map[string]any{"target": "Ordering.OrderPlaced", "term": "schema:Order"}},
+		{"schema map fields", copyExample, knownTerms{}, []string{"schema", "map", "Ordering.Order", "schema:Order", "--field", "id=schema:orderNumber", "--field", "total=schema:totalPaymentDue", "--dry-run"}, "",
+			"schema_map", map[string]any{"target": "Ordering.Order", "term": "schema:Order", "field": []any{"id=schema:orderNumber", "total=schema:totalPaymentDue"}, "dry_run": true}},
 		{"schema map unchecked", copyExample, nil, []string{"schema", "map", "Ordering.OrderLine.price", "price"}, "",
 			"schema_map", map[string]any{"target": "Ordering.OrderLine.price", "term": "price"}},
 		{"search for", copyExample, fixtureSearcher{}, []string{"schema", "search", "order", "--for", "Ordering.Order", "-n", "1"}, "",

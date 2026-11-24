@@ -1,0 +1,36 @@
+{
+  "ok": true,
+  "data": {
+    "dry_run": false,
+    "action": "updated",
+    "element": "object Ordering.Order",
+    "uri": "df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3",
+    "element_ref": {
+      "kind": "object",
+      "label": "object Ordering.Order",
+      "uri": "df://com.example.checkout/ordering/Order#01M7N59SS6PXABNAHN5PTK0NJ3",
+      "paths": [
+        "contexts/ordering/objects/order.yaml"
+      ]
+    },
+    "also": [],
+    "also_refs": [],
+    "files": [
+      {
+        "op": "update",
+        "path": "contexts/ordering/objects/order.yaml",
+        "added": 2,
+        "removed": 1
+      }
+    ],
+    "totals": {
+      "errors": 0,
+      "warnings": 0,
+      "info": 0
+    }
+  },
+  "problems": [],
+  "next": [
+    "domainforge schema suggest Ordering.Order"
+  ]
+}

@@ -1403,6 +1403,7 @@ func argsSchemaMap(in core.SchemaMapIn) []string {
 	b := builder{path: []string{"schema", "map"}}
 	b.arg(in.Target)
 	b.arg(in.Term)
+	b.list("field", in.Field, false)
 	b.boolean("dry-run", in.DryRun)
 	return b.done()
 }
