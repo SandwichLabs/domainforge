@@ -589,3 +589,118 @@ a.source-url:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .more-sheet .seg .btn { flex: 1 1 0; }
 .more-sheet .actions { justify-content: stretch; }
 .more-sheet .actions .btn { flex: 1 1 0; }
+
+/* The command sheet's completion and dry-run preview (cmdassist.js): on
+   the bar, drawn only in Simplified. */
+.cmd-assist { display: none; }
+:root[data-layout="simple"] .cmd-assist { display: flex; flex-direction: column; gap: 12px; padding-top: 12px; }
+.cmd-assist #cmd-usage:empty { display: none; }
+.assist-box { background: var(--surface); border: 2px solid var(--ink); min-width: 0; }
+.assist-head { display: flex; gap: 8px; padding: 4px 12px; background: var(--accent); color: var(--on-accent); border-bottom: 2px solid var(--ink); font-family: var(--mono); font-weight: 700; font-size: 11px; letter-spacing: .06em; text-transform: uppercase; }
+.assist-head.dark { background: var(--bar-ground); color: #FFFFFF; }
+.assist-box .list li { padding: 0; border: 0; }
+.btn.completion { display: flex; width: 100%; min-height: 44px; gap: 10px; align-items: center; text-align: left; border: 0; border-bottom: 1px solid var(--rule); box-shadow: none; text-transform: none; letter-spacing: 0; }
+.btn.completion .c-name { flex: none; max-width: 50%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
+.btn.completion .c-usage { flex: 1 1 auto; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-size: 11px; }
+#cmd-items { max-height: 40vh; overflow-y: auto; }
+#cmd-preview-body { max-height: 40vh; overflow: auto; font-size: 12px; line-height: 20px; }
+.pv { white-space: pre; padding: 0 10px; }
+.pv.add { background: var(--add-bg); }
+.pv.del { background: var(--del-bg); }
+.pv.hunk { color: var(--muted); }
+.pv-file { padding: 4px 10px; font-weight: 700; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+#cmd-preview-foot { padding: 4px 10px; border-top: 1px solid var(--rule); }
+#cmd-preview-foot:empty { display: none; }
+
+/* Domain in the Simplified layout (domain-simple.js): a drill-down on a
+   phone (data-pane="drill"), the list beside the detail from 744 px
+   (split); #ws-domain's data-show names the list on screen, data-detail
+   whether the detail is. None of it is drawn in Advanced. */
+#d-crumbs, .d-entries, #d-new, .row-meta, .row-badge, .lc-strip { display: none; }
+:root[data-layout="simple"] .work.domain { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; padding: 12px 16px 96px; }
+:root[data-layout="simple"] #d-crumbs:not([hidden]) { display: flex; flex-wrap: wrap; align-items: center; gap: 4px; min-width: 0; }
+.crumb { min-height: 44px; font-family: var(--mono); font-size: 13px; font-weight: 700; padding: 0 8px 0 0; box-shadow: none; text-transform: none; letter-spacing: 0; }
+.crumb-here { font-family: var(--mono); font-size: 13px; min-width: 0; overflow-wrap: anywhere; }
+:root[data-layout="simple"] #ws-domain .stack { flex: none; gap: 12px; }
+:root[data-layout="simple"] #ws-domain .stack > .list-panel { display: none; }
+:root[data-layout="simple"] #ws-domain[data-show="contexts"] #s-contexts,
+:root[data-layout="simple"] #ws-domain[data-show="objects"] #s-objects,
+:root[data-layout="simple"] #ws-domain[data-show="terms"] #s-terms,
+:root[data-layout="simple"] #ws-domain[data-show="reqs"] #s-reqs { display: block; }
+:root[data-layout="simple"] #ws-domain .rows { max-height: none; }
+:root[data-layout="simple"] #ws-domain .rows .row { min-height: 56px; flex-wrap: wrap; row-gap: 0; padding: 6px 12px; }
+:root[data-layout="simple"] #ws-domain .rows .row .row-meta { display: block; order: 10; flex: 1 0 100%; padding-left: 28px; font-size: 11px; line-height: 16px; color: var(--muted); overflow-wrap: anywhere; }
+:root[data-layout="simple"] #ws-domain .rows .row.on .row-meta { color: var(--sel-dim); }
+:root[data-layout="simple"] #ws-domain .filter { display: block !important; min-height: 44px; }
+:root[data-layout="simple"] #ws-domain[data-show="contexts"] .d-entries,
+:root[data-layout="simple"] #ws-domain[data-show="objects"] .d-entries { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; }
+.d-entries .btn { min-height: 48px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-layout="simple"] #d-new:not([hidden]) { display: inline-flex; align-items: center; position: fixed; right: 16px; bottom: 84px; z-index: 6; min-height: 52px; box-shadow: 4px 4px 0 0 var(--ink); }
+:root[data-layout="simple"][data-nav="rail"] #d-new:not([hidden]) { bottom: 16px; }
+:root[data-layout="simple"][data-pane="drill"] #ws-domain[data-detail="1"] .stack { display: none; }
+:root[data-layout="simple"][data-pane="drill"] #ws-domain[data-detail="0"] #d-main { display: none; }
+:root[data-layout="simple"][data-pane="split"] .work.domain { display: grid; grid-template-columns: minmax(240px, 2fr) minmax(0, 3fr); align-items: start; }
+:root[data-layout="simple"][data-pane="split"] #d-crumbs { grid-column: 1 / -1; }
+:root[data-layout="simple"] #ws-domain .mainpane { min-width: 0; }
+:root[data-layout="simple"] #ws-domain .d-head { padding: 12px; }
+:root[data-layout="simple"] #ws-domain .d-head h1 { font-size: 28px; line-height: 32px; }
+:root[data-layout="simple"] #ws-domain .toolbar { padding: 0 12px 8px; }
+:root[data-layout="simple"] #d-tabs { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 2px solid var(--ink); margin: 0 12px; }
+:root[data-layout="simple"] #d-tabs button { min-width: 0; padding: 0 4px; border-right: 0; border-bottom: 2px solid var(--ink); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+:root[data-layout="simple"] #d-tabs button:nth-child(4n + 2), :root[data-layout="simple"] #d-tabs button:nth-child(4n + 3), :root[data-layout="simple"] #d-tabs button:nth-child(4n + 4) { border-left: 2px solid var(--ink); }
+:root[data-layout="simple"] #ws-domain .d-body { padding: 12px; overflow-wrap: anywhere; }
+.cards { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+:root[data-layout="simple"][data-pane="split"] .fcards { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.btn.card { display: flex; flex-direction: column; align-items: flex-start; gap: 2px; width: 100%; min-height: 56px; padding: 6px 12px; text-align: left; border: 2px solid var(--ink); box-shadow: none; text-transform: none; letter-spacing: 0; font-weight: 400; white-space: normal; min-width: 0; }
+.btn.card.sel { background: var(--paper); box-shadow: 4px 4px 0 0 var(--ink); }
+.card-name, .card-sub, .card-meta { max-width: 100%; overflow-wrap: anywhere; }
+.card-name { font-size: 14px; }
+.card-sub, .card-meta { font-size: 11px; }
+.badge { margin-left: 6px; padding: 0 4px; border: 2px solid var(--ink); font-weight: 700; }
+.badge.error { background: var(--error); color: #FFFFFF; }
+.badge.warning { background: var(--paper); }
+:root[data-layout="simple"][data-pane="split"] .lc-strip { display: block; margin-top: 12px; border: 2px solid var(--ink); background: var(--surface); }
+.lc-states { display: flex; flex-wrap: wrap; gap: 6px; padding: 8px; }
+.lc-state { padding: 2px 8px; border: 2px solid var(--ink); font-family: var(--mono); font-size: 12px; overflow-wrap: anywhere; }
+.lc-state.init { background: var(--ink); color: var(--surface); }
+.lc-state.end { background: var(--rule); }
+.map-warn { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; padding: 8px 10px; background: var(--paper); border: 2px solid var(--ink); }
+.map-warn .grow { flex: 1 1 200px; min-width: 0; }
+.runs { color: var(--muted); overflow-wrap: anywhere; }
+.card-seg { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); }
+:root[data-layout="simple"][data-pane="split"] .work.domain { align-content: start; }
+:root[data-layout="simple"] .toolbar .key,
+:root[data-layout="simple"] #tb-required, :root[data-layout="simple"] #tb-custom,
+:root[data-layout="simple"] #tb-up, :root[data-layout="simple"] #tb-down { display: none; }
+:root[data-layout="simple"] .d-entries .btn { white-space: normal; }
+
+/* Projects in the Simplified layout (projects-simple.js): cards, the
+   examples, and the selected project's details (beside them from 744 px,
+   behind ‹ Projects on a phone). */
+.pcards, #pc-back { display: none; }
+:root[data-layout="simple"] .work.projects { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 14px; padding: 16px 16px 96px; }
+:root[data-layout="simple"] .work.projects > .stack { display: none; }
+:root[data-layout="simple"] .pcards { display: flex; flex-direction: column; gap: 14px; min-width: 0; }
+.pcards h1 { margin: 0; font-size: 30px; line-height: 34px; letter-spacing: -0.02em; }
+.pcards > p { margin: 0; }
+.pc-actions { display: flex; gap: 10px; }
+.pc-actions .btn { min-height: 48px; }
+.pc-actions .btn.primary { flex: 1 1 auto; }
+.pcard { background: var(--surface); border: 2px solid var(--ink); box-shadow: 4px 4px 0 0 var(--ink); padding: 12px; display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pcard.open { background: var(--paper); }
+.pcard-head { display: flex; align-items: center; gap: 8px; min-width: 0; }
+.pcard-head h2 { margin: 0; flex: 1 1 auto; min-width: 0; font-size: 18px; line-height: 24px; overflow-wrap: anywhere; }
+.pcard-head .chip.open { background: var(--ink); color: var(--ground); }
+.pcard-meta { overflow-wrap: anywhere; }
+.pcard-foot { display: flex; align-items: center; gap: 10px; }
+.pcard-foot .grow { flex: 1 1 auto; min-width: 0; }
+.pcard-foot .btn { min-height: 44px; min-width: 44px; }
+#pc-examples .example-row { display: flex; width: 100%; align-items: center; gap: 10px; text-align: left; }
+#pc-examples .example-row .grow { min-width: 0; overflow-wrap: anywhere; }
+:root[data-layout="simple"][data-pane="drill"] #ws-projects[data-detail="1"] .pcards { display: none; }
+:root[data-layout="simple"][data-pane="drill"] #ws-projects[data-detail="0"] #p-main { display: none; }
+:root[data-layout="simple"][data-pane="drill"] #pc-back:not([hidden]) { display: inline-flex; align-self: flex-start; }
+:root[data-layout="simple"][data-pane="split"] .work.projects { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); align-items: start; align-content: start; }
+:root[data-layout="simple"] #ws-projects .mainpane { min-width: 0; }
+:root[data-layout="simple"] #p-tabs { margin: 0 12px; }
+:root[data-layout="simple"] .banner { overflow-wrap: anywhere; }

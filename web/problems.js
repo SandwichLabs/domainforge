@@ -105,9 +105,11 @@ export function problemsOf(D) {
       S.field = at.field;
       S.fieldObj = at.sel.id || at.ctx.name + "." + at.sel.name;
       S.tab.object = TABS.object.indexOf("Fields");
+      if (D.SM) S.stab = ""; // Simplified's own view gives way to Fields
       S.focus = "main";
     }
     restore();
+    if (D.SM) D.SM.jumped(); // Simplified: a jump lands on the detail
     render();
     if (S.focus === "main") focusMain();
     else quietFocus($("l-" + S.focus));

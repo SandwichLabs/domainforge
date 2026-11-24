@@ -275,6 +275,7 @@ type Bridge struct {
 	mu     sync.Mutex
 	cancel context.CancelFunc // the command in flight's; nil when idle
 	id     int                // the command in flight's Request.ID
+	cat    catalog            // the operations, for Complete
 }
 
 // Cancel cancels the command run with id, if it is the one in flight.

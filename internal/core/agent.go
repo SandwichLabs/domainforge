@@ -103,6 +103,18 @@ type generatedCatalog struct {
 	Schemas    map[string]any `json:"schemas"`
 }
 
+// CatalogOperations is the generated catalog's operations (no schemas),
+// in table order: the playground's command completion reads them.
+func CatalogOperations() ([]CatalogOp, error) {
+	var gen struct {
+		Operations []CatalogOp `json:"operations"`
+	}
+	if err := json.Unmarshal(catalogJSON, &gen); err != nil {
+		return nil, fmt.Errorf("decode the operation catalog: %w", err)
+	}
+	return gen.Operations, nil
+}
+
 // AgentDescribeIn is the input to agent describe.
 type AgentDescribeIn struct {
 	Op string `json:"op,omitempty" flag:"op" jsonschema:"describe only this operation: its dotted name (object.add), its command path (object add, with or without domainforge) or its MCP tool (model_apply)"`

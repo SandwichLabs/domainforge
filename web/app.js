@@ -20,6 +20,7 @@ import { anyOpen } from "./forms.js";
 import { openPalette, BAR_KEY } from "./palette.js";
 import { h, $ } from "./dom.js";
 import { createShell } from "./shell.js";
+import { createCmdAssist } from "./cmdassist.js";
 
 // ?dftest (the browser tests) turns on the worker's test pauses (worker.js).
 const bridge = new Bridge("worker.js" + (new URLSearchParams(location.search).has("dftest") ? "?dftest" : ""));
@@ -594,11 +595,16 @@ $("cmd-form").addEventListener("submit", async (ev) => {
   history.splice(0, Math.max(0, history.length - 200));
   store.set("history", history);
   cursor = history.length;
+  // Run on the line the sheet previewed carries the preview's stamp: a
+  // model changed since refuses (cmdassist.js).
+  const guard = assist.guardFor();
   input.value = "";
+  assist.sent();
   shell.sent(); // the command sheet closes onto the Log
   switchTo("command"); // the reply is the output
   const extra = {}; // attached files went to the worker when attached
   if (!$("stdin-row").hidden) extra.stdin = $("stdin").value;
+  if (guard) extra.guard = guard;
   await run(line, extra);
 });
 
@@ -607,10 +613,12 @@ $("cmd").addEventListener("keydown", (ev) => {
     cursor--;
     ev.target.value = history[cursor];
     ev.preventDefault();
+    assist.changed(); // no input event: the preview shown goes
   } else if (ev.key === "ArrowDown" && cursor < history.length) {
     cursor++;
     ev.target.value = history[cursor] ?? "";
     ev.preventDefault();
+    assist.changed();
   }
 });
 
@@ -799,6 +807,7 @@ for (const id of ["warnings", "errors"]) $(id).addEventListener("click", countsC
 
 $("notice-reload").addEventListener("click", () => location.reload());
 
+$("stdin-toggle").addEventListener("click", () => assist.changed()); // the preview ran with or without Input
 $("stdin-toggle").addEventListener("click", () => {
   const row = $("stdin-row");
   row.hidden = !row.hidden;
@@ -807,16 +816,40 @@ $("stdin-toggle").addEventListener("click", () => {
 
 // Attached files are checked against the bridge's limits when attached,
 // so a command never carries files the bridge would refuse.
+// The preview (cmdassist.js) is of the line, Input and these files:
+// page.attachKey names them (a new one per change: names, sizes, a hash);
+// while they are read (page.attaching) none runs, and the line's preview
+// is asked again once they are with the worker.
+let attachGen = 0;
+page.attachKey = "";
+page.attaching = 0;
 $("attach").addEventListener("change", async (ev) => {
   attached = {};
   attachError = "";
+  page.attaching++;
+  page.attachKey = "reading:" + ++attachGen;
+  assist.changed(); // the preview of the files before goes now
   $("run").disabled = true; // until the files are read and with the worker
   try {
     await attach(ev);
   } finally {
     $("run").disabled = false;
+    page.attaching--;
+    page.attachKey = attachKeyOf(++attachGen);
+    assist.changed();
   }
 });
+
+// attachKeyOf names the attached files' content (FNV-1a over each).
+function attachKeyOf(gen) {
+  const parts = [String(gen), attachError ? "error" : ""];
+  for (const [name, text] of Object.entries(attached)) {
+    let x = 0x811c9dc5;
+    for (let i = 0; i < text.length; i++) x = Math.imul(x ^ text.charCodeAt(i), 16777619) >>> 0;
+    parts.push(name + ":" + text.length + ":" + x.toString(16));
+  }
+  return parts.join("|");
+}
 
 async function attach(ev) {
   const files = [...ev.target.files];
@@ -839,7 +872,19 @@ if (!window.isSecureContext) {
   notice("This page is not a secure context (plain http on a non-local address), so the browser gives it no storage. Open it on http://127.0.0.1.");
 }
 
-shell = createShell({ store, page, history: () => history, countsClick, cancelRun });
+const assist = createCmdAssist({ bridge, page, simple: () => !!shell && shell.simple(), sheetOpen: () => $("cmd-sheet").open });
+page.assist = assist;
+// changed: the layout or the pane changed: the workspaces Simplified draws
+// differently (Domain's cards and drill-down, Projects' cards) render
+// again; the focus a render dropped goes back where the workspace says.
+const layoutChanged = () => {
+  assist.changed(); // a preview is the sheet's: a flip drops it (and Run's label)
+  const a = document.activeElement;
+  domain.render();
+  projectsWS.render();
+  if (a && a !== document.body && !a.isConnected && page.workspace === "domain") domain.focusSelection();
+};
+shell = createShell({ store, page, history: () => history, countsClick, cancelRun, opened: () => assist.opened(), lineSet: () => assist.changed(), changed: layoutChanged });
 page.shell = shell;
 
 // Start-up: the workspace last shown, the project last open, and the

@@ -297,8 +297,14 @@ Generate and More (Flows, Rules, the Log, the theme, Import and Export
 `;`) opens the command sheet: the command bar full screen, with its
 history, the Input panel and the last five commands under Recent (a tap
 puts one in the input); Run closes the sheet and the Log shows the output,
-with Cancel in the header while it runs.
-Add `--dry-run` to see what a command would change. Dialogs open as sheets
+with Cancel in the header while it runs. As you type, the sheet lists the
+commands, then the command's flags (a tap adds one), with the command's
+usage above them. A command that changes the model shows its dry run a
+moment after you stop typing (the files it would write and their diff;
+nothing is written) and Run says how many files it writes. Run on the line
+you previewed writes only if the model is still what the preview saw: if it
+changed since (another tab, an edit here), nothing is written and the Log
+says so; look again. Editing the line drops the preview. Dialogs open as sheets
 from the bottom, and every target is at least 44 px. The keys still work
 with a keyboard attached; there is no key-hint footer.
 
@@ -310,9 +316,28 @@ narrower than 1024 px it is Simplified and the choice is kept for when the
 window widens again. Switching keeps everything: the open project, the
 workspace, its selection and the Log.
 
-For now each workspace shows its Advanced view fitted to the screen; the
-touch-first Domain, Projects, Schema, Generate, Flows, Rules and Log
-screens come next.
+**Projects** are cards: each with its state (Open now, Read-only when
+another tab holds it, Incomplete), what it holds (the open project's
+contexts, objects and requirements; another's when you last opened it),
+the open project's problems, and Resume (its Domain) or Open. `···` has
+Details and settings, Duplicate, Rename, Export .zip and Delete; + New
+project, Import and Start from an example are above and below the cards.
+
+**Domain** on a phone is a drill-down: the contexts, then a context's
+objects (‹ Contexts goes back, About shows the context), then an object;
+Language and Requirements are below the lists, and the yellow + button adds
+to the list on screen. From 744 px wide the list sits beside the detail.
+Each object row shows its kind, its fields, ⇄ when it is mapped and ✖/⚠
+when it has problems; the filter is above the list. An object's views
+start with Fields, Lifecycle, Rules and Sources. Fields are cards; a tap
+opens a sheet for the field's type, cardinality and mapping, with "Find
+type" when it is unmapped, the command it will run, and All properties for
+the rest; Save is one edit (undo puts it back), and it is refused if the
+field changed since the sheet opened. Renaming a field is its own action
+(r, or the toolbar's Rename).
+
+Schema, Generate, Flows, Rules and the Log show their Advanced views fitted
+to the screen for now.
 
 ## Layout and themes
 

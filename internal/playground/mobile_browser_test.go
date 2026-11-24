@@ -138,7 +138,8 @@ func TestBrowser_SimplifiedLayout(t *testing.T) {
 	one.size(375, 800, "simple")
 	one.noHScroll("375")
 	// The keys still work in Simplified (a keyboard on a tablet).
-	one.do(chromedp.Focus(chromedp.ID("l-contexts")))
+	// (On a phone Domain shows one list at a time: the objects, here.)
+	one.do(chromedp.Focus(chromedp.ID("l-objects")))
 	one.keys("g", "o")
 	assert.Equal(t, "generate", eval[string](one, `dfPage.workspace`))
 	one.keys("g", "d")
@@ -318,6 +319,9 @@ func TestBrowser_SimplifiedSheets(t *testing.T) {
 	one.click("#cmd-open")
 	ok(t, one.run("object add Shop."+long+" --kind value_object"))
 	one.tapWS("#ws-tab-domain", "domain")
+	// Domain is on Order's detail: back to its objects, then the contexts.
+	one.click("#d-back")
+	one.click("#d-back")
 	one.click(`#l-contexts [data-name="Shop"]`)
 	one.click(`#l-objects [data-name="` + long + `"]`)
 	one.keys("e")

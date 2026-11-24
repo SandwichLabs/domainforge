@@ -18,6 +18,7 @@ import { h, fill, oneLine, cell, $, windowed, pageFrom } from "./dom.js";
 import { openForm, problemText } from "./forms.js";
 import { cmd, cliOf, plural, done as doneText, envOf, cancelled } from "./session.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
+import { projectsSimple } from "./projects-simple.js";
 
 const TABS = ["Overview", "Settings", "Files"];
 const SETTINGS = [
@@ -197,6 +198,7 @@ export function createProjectsWS(ctx, P, flows) {
     anchor();
     wants();
     if (!visible()) return;
+    if (document.documentElement.dataset.layout === "simple") PS.draw();
     renderProjects();
     renderExamples();
     renderMain();
@@ -658,6 +660,9 @@ export function createProjectsWS(ctx, P, flows) {
     W.infoRead = null;
     F.idle(); // the session's ignored count went with it
   }
+
+  // Simplified's cards (projects-simple.js): the same verbs.
+  const PS = projectsSimple({ W, P, page, flows, ctx, render, verb, focusPanel, names, isOpen, isIncomplete });
 
   const view = P.view({
     render,
