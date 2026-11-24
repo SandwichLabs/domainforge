@@ -1,26 +1,26 @@
  DomainForge · Checkout · main ●                                                                               ⚠ 0  ✖ 0 
    Projects   Domain   Schema   Flows   Rules   Generate                                                                
-╭─ [1] Targets ─────────────── 2 of 3 on ╮╭────────────────────────────────────────────────────────────────────────────╮
+╭─ [1] Targets ─────────────── 2 of 4 on ╮╭────────────────────────────────────────────────────────────────────────────╮
 │ [x] OpenAPI 3.1 · gen/open… up to date ││ Settings of openapi                                                        │
 │ [x] JSON Schema 2020-12 · … up to date ││  Diff   Preview   Trace   Lint   Settings                                  │
 │ [ ] TLA+ · gen/tla               never ││────────────────────────────────────────────────────────────────────────────│
-╰────────────────────────────────────────╯│ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
-╭─ [2] Outputs · dry run ────────── 1/14 ╮│                                                                            │
-│▸= gen/openapi.yaml                     ││   enabled           [✓] true                                               │
-│ = gen/schemas/Customer.json            ││   output            gen/openapi.yaml                               default │
-│ = gen/schemas/Money.json               ││   version           3.1.0                                          default │
-│ = gen/schemas/Order.json               ││   api_version       0.1.0                                          default │
-│ = gen/schemas/OrderCancelled.json      ││   server            https://checkout.example.com                   default │
-│ = gen/schemas/OrderDelivered.json      ││   path_style        kebab                                          default │
-│ = gen/schemas/OrderLine.json           ││   errors            problem                                        default │
-│ = gen/schemas/OrderPlaced.json         ││   pagination        cursor                                         default │
-│ = gen/schemas/OrderRefunded.json       ││ ▸ transitions       ‹ patch ›                                              │
-│ = gen/schemas/OrderShipped.json        ││                     actions · patch                                        │
-│ = gen/schemas/Payment.json             ││                     ↑↓ choose · enter set · esc cancel                     │
-│ = gen/schemas/PaymentDeclined.json     ││   strict_responses  [ ] false                                      default │
-│ = gen/schemas/PaymentReceived.json     ││   ids               model                                          default │
-│ = gen/.manifest                        ││   decimal           string                                         default │
-│                                        ││   source_keys       ref,url                                        default │
+│ [ ] Markdown docs · gen/docs     never ││ openapi  OpenAPI 3.1: schemas, and paths for every aggregate root          │
+╰────────────────────────────────────────╯│                                                                            │
+╭─ [2] Outputs · dry run ────────── 1/14 ╮│   enabled           [✓] true                                               │
+│▸= gen/openapi.yaml                     ││   output            gen/openapi.yaml                               default │
+│ = gen/schemas/Customer.json            ││   version           3.1.0                                          default │
+│ = gen/schemas/Money.json               ││   api_version       0.1.0                                          default │
+│ = gen/schemas/Order.json               ││   server            https://checkout.example.com                   default │
+│ = gen/schemas/OrderCancelled.json      ││   path_style        kebab                                          default │
+│ = gen/schemas/OrderDelivered.json      ││   errors            problem                                        default │
+│ = gen/schemas/OrderLine.json           ││   pagination        cursor                                         default │
+│ = gen/schemas/OrderPlaced.json         ││ ▸ transitions       ‹ patch ›                                              │
+│ = gen/schemas/OrderRefunded.json       ││                     actions · patch                                        │
+│ = gen/schemas/OrderShipped.json        ││                     ↑↓ choose · enter set · esc cancel                     │
+│ = gen/schemas/Payment.json             ││   strict_responses  [ ] false                                      default │
+│ = gen/schemas/PaymentDeclined.json     ││   ids               model                                          default │
+│ = gen/schemas/PaymentReceived.json     ││   decimal           string                                         default │
+│ = gen/.manifest                        ││   source_keys       ref,url                                        default │
 │                                        ││                                                                            │
 │                                        ││ transitions: how lifecycle transitions are exposed: actions (POST          │
 │                                        ││ /orders/{id}/<command>) or patch (PATCH the status field)                  │

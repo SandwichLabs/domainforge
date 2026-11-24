@@ -6,7 +6,7 @@
 #   scripts/gate.sh full                 the lead's, once, on the final tree:
 #                                        check, tla-g, tla-h, property,
 #                                        tui-smoke, web-smoke, wasm-smoke,
-#                                        checkout
+#                                        checkout, pele
 #   scripts/gate.sh fast|full --only GATE[,GATE]   only those gates, added
 #                                        to the tree's table (each fits a
 #                                        9-minute tool call)
@@ -40,6 +40,9 @@
 #   web-smoke     task web:smoke:gate (one run, the flake rule, run alone)
 #   wasm-smoke    task wasm:smoke
 #   checkout      scripts/checkout.sh dist/domainforge
+#   pele          task docs:diagrams: every Mermaid diagram the docs target
+#                 writes (checkout, spec/, the hostile fixture) through the
+#                 pinned Pele under node; skipped (a pass) without node 22+
 #
 # The binary is built once (task build) before the gates; the TLA+ and
 # checkout gates use it, never a task with build as a dependency. Without
@@ -52,7 +55,7 @@ ROOT=$(cd "$(dirname "$0")/.." && pwd)
 cd "$ROOT"
 
 FAST="check tla-g-go test-touched"
-FULL="check tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout"
+FULL="check tla-g tla-h property tui-smoke web-smoke wasm-smoke checkout pele"
 BASE=${GATE_BASE:-origin/main}
 
 usage() {
@@ -63,7 +66,7 @@ usage() {
 # limit GATE prints its time limit in seconds.
 limit() {
 	case $1 in
-	tla-g-go | wasm-smoke | checkout) echo 300 ;;
+	tla-g-go | wasm-smoke | checkout | pele) echo 300 ;;
 	tui-smoke) echo 360 ;;
 	*) echo 540 ;;
 	esac
@@ -153,6 +156,15 @@ run_gate() {
 		web-smoke) timeout -k 10 "$lim" task web:smoke:gate || rc=$? ;;
 		wasm-smoke) timeout -k 10 "$lim" task wasm:smoke || rc=$? ;;
 		checkout) timeout -k 10 "$lim" scripts/checkout.sh dist/domainforge || rc=$? ;;
+		pele)
+			major=$(node --version 2>/dev/null | sed -n 's/^v\([0-9][0-9]*\)\..*/\1/p')
+			if [[ -z $major || $major -lt 22 ]]; then
+				echo "skipped: node 22 or later is not installed (found: $(node --version 2>/dev/null || echo none))"
+				rc=skip
+			else
+				timeout -k 10 "$lim" task docs:diagrams || rc=$?
+			fi
+			;;
 		*)
 			echo "unknown gate $g"
 			rc=2
@@ -268,7 +280,7 @@ if [[ $cmd == fast ]]; then
 	step tla-g-go test-touched
 else
 	step check
-	step tla-g wasm-smoke checkout
+	step tla-g wasm-smoke checkout pele
 	step tla-h
 	step property
 	step tui-smoke

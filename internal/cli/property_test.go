@@ -312,6 +312,7 @@ var fixtures = map[string][]fixture{
 	"gen.openapi":    {{prep: modelChanged, in: map[string]any{}}},
 	"gen.jsonschema": {{prep: modelChanged, in: map[string]any{}}},
 	"gen.tla":        {{prep: modelChanged, in: map[string]any{}}},
+	"gen.docs":       {{prep: modelChanged, in: map[string]any{}}},
 	"gen.all":        {{prep: modelChanged, in: map[string]any{}}},
 	"gen.diff": {{prep: modelChanged, in: map[string]any{"dry_run": false}},
 		{label: "check stale", prep: modelChanged, in: map[string]any{"check": true}, fails: true}},

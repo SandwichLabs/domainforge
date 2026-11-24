@@ -250,12 +250,11 @@ func (m *Model) loadSettings() tea.Cmd {
 }
 
 // genOp is gen <target>.
+// Every target's op, by name (a new target needs no change here); an
+// unknown name is openapi's, as before.
 func genOp(target string) core.Op[core.GenTargetIn, core.GenOut] {
-	switch target {
-	case gen.TargetJSONSchema:
-		return core.GenJsonschema()
-	case gen.TargetTLA:
-		return core.GenTla()
+	if op := core.GenTargetOp(target); op != nil {
+		return *op
 	}
 	return core.GenOpenapi()
 }

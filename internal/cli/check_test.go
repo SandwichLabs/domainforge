@@ -274,6 +274,8 @@ func TestParity_Checks(t *testing.T) {
 		{"gen check fails", stale, []string{"gen", "diff", "--check"}, "", "generate", map[string]any{"check": true}},
 		{"gen check that writes", example, []string{"gen", "diff", "--check", "--dry-run=false"}, "", "generate", map[string]any{"check": true, "dry_run": false}},
 		{"gen dry run carries up_to_date", stale, []string{"gen", "diff", "--target", "openapi"}, "", "generate", map[string]any{"targets": []string{"openapi"}}},
+		{"gen docs dry run, off by default", example, []string{"gen", "diff", "--target", "docs"}, "", "generate", map[string]any{"targets": []string{"docs"}}},
+		{"gen docs check fails while never generated", example, []string{"gen", "diff", "--target", "docs", "--check"}, "", "generate", map[string]any{"targets": []string{"docs"}, "check": true}},
 		{"apply check passes", example, []string{"apply", "-f", "-", "--check-unchanged"}, "contexts:\n  - name: Payments\n",
 			"model_apply", map[string]any{"document": "contexts:\n  - name: Payments\n", "check_unchanged": true}},
 		{"apply check fails", example, []string{"apply", "-f", "-", "--check-unchanged"}, refundYAML,

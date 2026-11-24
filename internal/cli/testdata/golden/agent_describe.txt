@@ -103,8 +103,9 @@ rule unlink              -                 Remove a rule's link to a requirement
 gen openapi              -                 Generate OpenAPI 3.1: schemas, and paths for every aggregate root (default gen/openapi.yaml)
 gen jsonschema           -                 Generate JSON Schema 2020-12: one file per object (default gen/schemas)
 gen tla                  -                 Generate TLA+: a module and TLC config per machine and flow, and per object with rules (bounded model checking; off unless enabled) (default gen/tla)
-gen all                  -                 Generate every enabled target (openapi, jsonschema; tla when enabled) into gen/
-gen diff                 generate          Generate OpenAPI, JSON Schema and TLA+ from the model: a dry run with each file's diff unless dry_run is false
+gen docs                 -                 Generate Markdown docs: an index, a page per context, the glossary and the requirements, with Mermaid diagrams (off unless enabled) (default gen/docs)
+gen all                  -                 Generate every enabled target (openapi, jsonschema; tla and docs when enabled) into gen/
+gen diff                 generate          Generate OpenAPI, JSON Schema, TLA+ and docs from the model: a dry run with each file's diff unless dry_run is false
 gen trace                trace             Trace a line of a generated file back to the model element it comes from
 gen targets              -                 List the generators' targets: enabled, output, settings, and whether their files are up to date
 gen settings             -                 List each target's output and settings as domainforge.yaml sets them, with what is wrong; works when gen: does not resolve

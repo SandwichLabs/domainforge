@@ -2455,7 +2455,7 @@ and, for library callers, `model.missing_id` or `model.render_mismatch`
 ## Generation
 
 `gen` generates OpenAPI 3.1 and JSON Schema 2020-12 (and, when enabled,
-TLA+ for the TLC model checker) from the model into `gen/`, recording what it wrote in `gen/.manifest`; `gen trace` maps a
+TLA+ for the TLC model checker and Markdown + Mermaid documentation) from the model into `gen/`, recording what it wrote in `gen/.manifest`; `gen trace` maps a
 generated line back to its element. The commands, the `gen:` settings in
 `domainforge.yaml`, the mappings and the trace are specified in
 [generation.md](generation.md).

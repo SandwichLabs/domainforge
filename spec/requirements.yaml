@@ -348,3 +348,12 @@ requirements:
     body: The TUI and the playground show each element's sources (a url as a link, the rest as text) and edit them, and their term and requirement forms carry the shard and the external ID; the TUI's data view and the playground's zip import know shard files.
     acceptance:
       - Every element's sources are shown and editable in both front ends, with the commands' checks
+  - id: REQ-049
+    external_id: GH-47
+    title: 'gen docs (issue #47)'
+    status: done
+    body: 'A docs target (off unless enabled) writes the model as Markdown with Mermaid diagrams: an index, a page per context (objects with fields, constraints and schema.org mappings, machines as state diagrams, rules with their cases, flows as sequence diagrams), the glossary and the requirements with external IDs and sources (by source_keys). It carries what OpenAPI and JSON Schema do not (terms, requirements, external IDs, flows; issue #59).'
+    acceptance:
+      - gen enable docs, then gen all, writes gen/docs/ (README.md, a page per context, glossary.md, requirements.md) recorded in the manifest; a second run changes nothing; disabled, no project's outputs change
+      - Every model string reaches a page through one escaper per position; a hostile-text model yields pages whose tables, fences and Mermaid lines keep their structure
+      - Diagrams past Mermaid's default sizes are left out with a note and the tables kept; a page over 4 MiB is a stub; every line traces to its element

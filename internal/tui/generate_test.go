@@ -366,3 +366,12 @@ func TestGenerate_TLATarget(t *testing.T) {
 	}
 	assert.Contains(t, lines, "domainforge gen tla")
 }
+
+// Every target runs its own op from the Generate workspace (a new target
+// such as docs needs no case here): genOp names gen.<target>.
+func TestGenOp_EveryTarget(t *testing.T) {
+	for _, name := range gen.TargetNames() {
+		assert.Equal(t, "gen."+name, genOp(name).Meta.Name, name)
+	}
+	assert.Contains(t, gen.TargetNames(), gen.TargetDocs)
+}

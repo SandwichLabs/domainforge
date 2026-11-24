@@ -334,17 +334,17 @@ func TestTLA_Settings(t *testing.T) {
 		assert.Equal(t, CodeBadConfig, probs[0].Code)
 		assert.Contains(t, probs[0].Message, tc.want)
 	}
-	// Off by default: a project that does not enable it does not run it.
+	// Off by default (tla and docs): a project that does not enable it does not run it.
 	q := model.Clone(p)
 	q.Gen = nil
 	cfgs, err := Resolve(q, nil)
 	require.NoError(t, err)
 	for _, c := range cfgs {
-		assert.Equal(t, c.Target.Name != TargetTLA, c.Enabled, c.Target.Name)
+		assert.Equal(t, c.Target.Name != TargetTLA && c.Target.Name != TargetDocs, c.Enabled, c.Target.Name)
 	}
 	views, _ := Inspect(q)
 	for _, v := range views {
-		assert.Equal(t, v.Target.Name != TargetTLA, v.Enabled, v.Target.Name)
+		assert.Equal(t, v.Target.Name != TargetTLA && v.Target.Name != TargetDocs, v.Enabled, v.Target.Name)
 	}
 	q.Gen = []*model.GenTarget{{Name: TargetTLA, Settings: map[string]string{"int_min": "4"}}}
 	views, _ = Inspect(q)

@@ -311,13 +311,13 @@ func readManifest(fsys fs.FS) (*Manifest, []byte, error) {
 // (checkOutput), or for a target that writes a directory, a file with one
 // of its extensions directly in a directory that could be its output.
 func entryPathOK(t *Target, p string) bool {
-	if t.Name != TargetTLA {
+	if t.Name == TargetOpenAPI || t.Name == TargetJSONSchema {
 		// As before the tla target: an entry is any path an output file
 		// could be (manifests written then must still read).
 		return checkOutput(p, false) == ""
 	}
-	// A file the tla target writes in a directory gen set accepts as its
-	// output (checkOutput for a directory): whatever gen set takes
+	// A file the tla or docs target writes in a directory gen set accepts
+	// as its output (checkOutput for a directory): whatever gen set takes
 	// round-trips through the manifest.
 	dir, base := path.Dir(p), path.Base(p)
 	return dir != "." && checkOutput(dir, true) == "" && slices.Contains(t.Extensions(), path.Ext(base)) &&

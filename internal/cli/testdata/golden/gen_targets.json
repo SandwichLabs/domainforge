@@ -163,6 +163,25 @@
         "files": 0,
         "changes": 0,
         "hash": ""
+      },
+      {
+        "name": "docs",
+        "summary": "Markdown docs: an index, a page per context, the glossary and the requirements, with Mermaid diagrams (off unless enabled)",
+        "enabled": false,
+        "output": "gen/docs",
+        "output_source": "default",
+        "dir": true,
+        "settings": [
+          {
+            "key": "source_keys",
+            "value": "ref,url",
+            "source": "default"
+          }
+        ],
+        "state": "never",
+        "files": 0,
+        "changes": 0,
+        "hash": ""
       }
     ],
     "generated": [

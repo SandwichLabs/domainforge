@@ -31,6 +31,7 @@ task web:build    # the playground's wasm bundle and wasm_exec.js into dist/web 
 task web:serve    # build, then domainforge serve on http://127.0.0.1:8765
 task web:smoke    # the playground in headless Chrome (CI job web-smoke; task web:chrome fetches the pinned browser)
 task check        # blobs, fmt, tidy, gen:check (opgen's staleness test), vet (native + js), lint, build, wasm, test
+task docs:diagrams # the docs target's Mermaid diagrams through the pinned Pele (node 22+; gate pele)
 task lint:openapi # Redocly on examples/checkout/gen/openapi.yaml (network; CI job)
 task tla:check    # TLC (pinned tla2tools.jar) on the tla target's output (checkout, hostile, spec/) and docs/specs/*.tla, against scripts/tla-expect.txt, verdicts and distinct-state counts (java; CI job tla; TLA_CHECKER=tlc|go|both picks the checker)
 task tla:check:both # the same through TLC and the Go checker (tools/tlacheck, issue #50): any disagreement fails (CI job tla: G and H)
@@ -87,7 +88,7 @@ internal/
   diagram/            a state machine's text layout (the TUI's Flows Diagram and the playground's, via the bridge's diagram); plain Go
   textsafe/           OneLine/Clean: model text made safe for a cell (the TUI's oneLine, the diagram); plain Go
   bundle/             the playground's zip export and import (caps, path checks, deterministic zips), Fingerprint
-  gen/                OpenAPI 3.1, JSON Schema 2020-12 and TLA+ (tla, off unless enabled) generators, their trace, gen/.manifest; plain Go
+  gen/                OpenAPI 3.1, JSON Schema 2020-12, TLA+ and Markdown docs (tla and docs, off unless enabled) generators, their trace, gen/.manifest; plain Go
   tlacheck/           the Go TLA+ model checker (issue #50): parser, values, evaluator, a parallel level-synchronous BFS
                       over a compact exact store, liveness by SCC; plain Go, builds for js; behind gen check and tools/tlacheck
   tlacheck/           the Go model checker for the TLA+ the tla target emits (issue #50): lexer, parser, .cfg, values, actions,
