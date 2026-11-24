@@ -291,6 +291,8 @@ func (sc *scanned) pick(a *Archive, vouched map[string]string) ([]entry, error) 
 			// Directories come with their files; an empty one is reported below.
 		case IsTemp(p):
 			a.Skipped = append(a.Skipped, Skipped{Path: e.name, Why: "a temporary file an interrupted write left"})
+		case !InLayout(p) && vouched[p] == "" && badShard(p):
+			a.Skipped = append(a.Skipped, Skipped{Path: e.name, Why: "not a shard name (lower-case letters, digits and hyphens before .yaml, at most 64): validate reports it as " + model.CodeLayoutBadName + " and does not read it; rename it"})
 		case !InLayout(p) && vouched[p] == "":
 			a.Skipped = append(a.Skipped, Skipped{Path: e.name, Why: "not part of a DomainForge project (" + model.ProjectFile + ", " + model.GlossaryFile + ", " + model.RequirementsFile + ", contexts/, gen/, or a generated file " + gen.ManifestFile + " lists)"})
 		case strings.Count(p, "/") > MaxDepth:
@@ -325,6 +327,19 @@ func (sc *scanned) pick(a *Archive, vouched map[string]string) ([]entry, error) 
 		return nil, refuse(CodeTooLarge, fmt.Sprintf("the project would have %d files and directories, over %d", n, MaxEntries), "")
 	}
 	return keep, nil
+}
+
+// badShard reports a file directly in glossary/ or requirements/ that
+// ends in .yaml or .yml in any case but is not a shard's name (the files
+// validate reports as model.layout_bad_name); a name starting with . is
+// not one (model.layout_ignored).
+func badShard(p string) bool {
+	dir, file := path.Split(p)
+	if dir != model.GlossaryDir+"/" && dir != model.RequirementsDir+"/" || strings.HasPrefix(file, ".") {
+		return false
+	}
+	low := strings.ToLower(file)
+	return strings.HasSuffix(low, ".yaml") || strings.HasSuffix(low, ".yml")
 }
 
 // readEntry decompresses one entry through a LimitReader: never more than

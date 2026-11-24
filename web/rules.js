@@ -22,6 +22,7 @@ import { ruleEditor, ruleCap, caseRef } from "./rules-edit.js";
 import { cancelChecks } from "./expr.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { viewsOf, enfGlyph, ENF } from "./rules-view.js";
+import { sourcesEditor } from "./sources.js";
 
 export const TABS = ["Expression", "Tests", "Output", "Links"];
 const PANELS = ["sets", "rules", "probs"];
@@ -404,6 +405,21 @@ export function createRules(ctx, P) {
     removed: () => { render(); focusPanel(W.focus, true); },
   };
   const RE = ruleEditor(host);
+  // Sources (sources.js, shared with Domain and Flows): w on the entry
+  // under [2]'s cursor (a rule, a guard's transition, a field).
+  const SR = sourcesEditor({
+    P, openForm, toast: (x) => toast(x), render: () => render(), label: (x) => label(x), gone: (x) => gone(x),
+    resolve: (x) => {
+      const r = resolve(x);
+      if (!r) return null;
+      const el = x.kind === "rule" ? r.r : x.kind === "transition" ? r.tr : x.kind === "field" ? r.f : null;
+      return el ? { ref: r.ref, el } : null;
+    },
+  });
+  const editSources = () => {
+    const t = target();
+    return t ? SR.open(t) : toast("Select a rule, a guard or a field to edit its sources");
+  };
   // The shared lifecycle editor, for the guards.
   const LC = lifecycleEditor({
     bridge, page, doc, openForm, confirm, edit, write, toast, resolve, gone, label, removalLines, shared: P.shared,
@@ -903,6 +919,7 @@ export function createRules(ctx, P) {
       case "S": return { run: scaffold };
       case "a": return { write: true, run: accept, wait: scafWait };
       case "L": return { write: true, run: link };
+      case "w": return { write: true, run: editSources };
       case "/": return { run: startFilter };
       case "o": return { run: toDomain };
       case ".": return { run: quickFix };
@@ -1036,7 +1053,7 @@ export function createRules(ctx, P) {
     ["j k ↑ ↓  < >", "move (the main pane: cases, lines, links)"], ["[ ]", "tabs: Expression, Tests, Output, Links"],
     ["n", "new rule (object, expression with the live check, message, severity)"], ["e", "edit the rule, or the guard (enter on Expression too)"],
     ["c", "new test case (Tests: enter or e edits the case)"], ["d", "delete the rule ([2]), the case (Tests) or the link (Links), after a confirm"],
-    ["t T", "test the rule, every rule (rule report)"], ["S a", "scaffold samples, accept them as cases (one write)"], ["L", "link a requirement"],
+    ["t T", "test the rule, every rule (rule report)"], ["S a", "scaffold samples, accept them as cases (one write)"], ["L", "link a requirement"], ["w", "sources of the rule, the guard's transition or the field (add, edit, remove, clear)"],
     ["/", "filter [1] or [2]"], ["o", "open in Domain (Fields for a constraint, Lifecycle for a guard; esc comes back)"], [".", "the quick fix of the problem"], ["u U", "undo, redo"],
     ["!", "problems"], [":", "command palette"], [";", "focus the command bar"], ["g p g d g s g f g r g o g l", "the workspaces"], ["?", "this help"],
   ];
@@ -1064,6 +1081,7 @@ export function createRules(ctx, P) {
       act({ id: "scaffold", key: "S", toolbar: () => isRule, title: () => "Scaffold", cli: () => (isRule ? cliOf(cmd(["rule", "scaffold"], [id])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: scaffold }),
       act({ id: "accept", key: "a", write: true, toolbar: () => !!(sc && sc.out), title: () => "Accept cases", cli: () => (sc && sc.out ? cliOf(cmd(["rule", "case", "add"], [id], [["--case", "JSON"]])) : ""), enabled: () => (sc && sc.busy ? "The proposal is updating…" : sc && sc.out ? "" : "S proposes test cases first"), run: () => (W.scaf && W.scaf.busy ? toast("The proposal is updating… (ignored)") : accept()) }),
       act({ id: "link", key: "L", write: true, toolbar: () => isRule, title: () => "Link", cli: () => (isRule ? cliOf(cmd(["rule", "link"], [id, "REQ-NNN"])) : ""), enabled: () => (isRule ? "" : "Select a rule (R-nnn)"), run: link }),
+      act({ id: "sources", key: "w", write: true, title: () => "Sources", cli: () => SR.cli(t), enabled: () => (t ? "" : "Select a rule, a guard or a field"), run: editSources }),
       act({ id: "domain-open", key: "o", toolbar: () => !!t, title: () => "Open in Domain", run: toDomain, enabled: () => (t ? "" : "Select a rule") }),
       act({ id: "filter", key: "/", title: () => "Filter the list", run: startFilter }),
       act({ id: "fix", key: ".", title: () => "Quick fix", run: quickFix }),

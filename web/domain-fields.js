@@ -112,7 +112,9 @@ export function fieldsOf(D) {
       out.push(down);
     }
     if (!fs.length) out.push(h("p", { class: "muted" }, "No fields yet."));
-    out.push(h("p", { class: "muted small" }, "enter (in the table) or e edits the row · r renames · space toggles Req · J/K move it · d deletes"));
+    const cur = fs[S.fieldRow];
+    if (cur) out.push(h("div", { class: "field-sources" }, D.sourcesBlock(cur, { head: "Sources of " + oneLine(cur.name, 80), empty: "None. w (in the table) adds one." })));
+    out.push(h("p", { class: "muted small" }, "enter (in the table) or e edits the row · r renames · space toggles Req · J/K move it · d deletes · w sources"));
     return out;
   }
 

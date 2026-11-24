@@ -486,3 +486,16 @@ table.ftable td.d-focus { font-weight: 700; box-shadow: inset 0 0 0 2px var(--in
 .proposal .sample { padding: 6px 0; border-top: 1px solid var(--rule); }
 .proposal .sample .payload { display: block; overflow-wrap: anywhere; font-size: 12px; }
 .rows .row.on .good { color: var(--sel-fg); }
+
+/* Sources (sources.js): one item per source; a url is an ink link. */
+.sources { margin: 4px 0 12px; }
+.sources .source-item { padding: 6px 0; border-bottom: 1px solid var(--rule); overflow-wrap: anywhere; }
+.sources .source-item .actions.left { justify-content: flex-start; margin-top: 4px; }
+a.source-url { color: var(--ink); text-decoration: underline; text-underline-offset: 2px; }
+a.source-url:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px; }
+.field-sources, .lc-sources, .lane-sources { margin-top: 12px; }
+/* The batch suggest view (schema-batch.js): rows wrap their candidate buttons. */
+.batch-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; margin-bottom: 8px; }
+.batch-head select { min-height: 44px; border: 2px solid var(--ink); border-radius: 0; background: var(--surface); color: var(--ink); max-width: 100%; }
+.rows .row.batch-row { flex-wrap: wrap; padding: 4px 12px; }
+.rows .row.batch-row .btn { min-height: 44px; }

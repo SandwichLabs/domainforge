@@ -1320,7 +1320,9 @@ spec/
 
 - **What is a shard.** A file directly in the directory whose name is
   lower-case ASCII letters, digits and hyphens, starting with a letter or
-  digit, at most 64 bytes before `.yaml` (`condominiums.yaml`). Its name
+  digit, at most 64 bytes before `.yaml` (`condominiums.yaml`), and not a
+  Windows device name (`con`, `prn`, `aux`, `nul`, `com1`–`com9`,
+  `lpt1`–`lpt9`: such a file cannot exist on Windows). Its name
   is that base name (`condominiums`). How files are assigned is the
   project's choice (per context, per chapter, per team): DomainForge gives
   a shard no meaning beyond holding its elements. A file there that ends

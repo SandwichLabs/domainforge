@@ -55,6 +55,7 @@ func busyCauses() []cause {
 func busyTriggers() []trigger {
 	return []trigger{
 		{name: "verb", counted: true, input: func(one tab) { one.press("J") }},
+		{name: "sources", counted: true, input: func(one tab) { one.press("w") }},
 		{name: "nav", counted: true, input: func(one tab) { one.press("j", kb.ArrowLeft) }},
 		{name: "click", counted: true, input: func(one tab) { one.rawClick(`#l-objects [data-name="Money"]`) }},
 		{name: "toolbar", input: func(one tab) {

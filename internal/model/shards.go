@@ -53,10 +53,18 @@ func (p *Project) GlossaryInDir() bool { return p.Layout.Glossary == LayoutDir }
 // RequirementsInDir reports the dir layout for requirements.
 func (p *Project) RequirementsInDir() bool { return p.Layout.Requirements == LayoutDir }
 
+// windowsDevice are Windows' device names (as bundle.ProjectName refuses
+// them): a file con.yaml cannot be made or opened there, with any
+// extension and in any case, so no shard has one of these names.
+var windowsDevice = map[string]bool{"con": true, "prn": true, "aux": true, "nul": true,
+	"com1": true, "com2": true, "com3": true, "com4": true, "com5": true, "com6": true, "com7": true, "com8": true, "com9": true,
+	"lpt1": true, "lpt2": true, "lpt3": true, "lpt4": true, "lpt5": true, "lpt6": true, "lpt7": true, "lpt8": true, "lpt9": true}
+
 // IsShardName reports whether s names a shard: lower-case ASCII letters,
-// digits and hyphens, starting with a letter or digit, at most 64 bytes.
+// digits and hyphens, starting with a letter or digit, at most 64 bytes,
+// and not a Windows device name (con, nul, com1, ...).
 func IsShardName(s string) bool {
-	if s == "" || len(s) > MaxShardName {
+	if s == "" || len(s) > MaxShardName || windowsDevice[strings.ToLower(s)] {
 		return false
 	}
 	for i := range len(s) {

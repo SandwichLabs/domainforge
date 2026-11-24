@@ -513,6 +513,10 @@ func FuzzRead(f *testing.F) {
 	f.Add(e.Data)
 	f.Add(zipOf(f, entry{name: "x/domainforge.yaml", data: project}, entry{name: "x/../y", data: "z"}))
 	f.Add([]byte("PK\x05\x06" + strings.Repeat("\x00", 18)))
+	// Shards: a declared dir with a shard, a bad name, a nested file and a
+	// second spelling.
+	f.Add(zipOf(f, entry{name: "domainforge.yaml", data: project + "layout: {glossary: dir}\n"}, entry{name: "glossary/a.yaml", data: "terms: []\n"},
+		entry{name: "glossary/B.yml", data: "x"}, entry{name: "glossary/sub/c.yaml", data: "x"}, entry{name: "Glossary/a.yaml", data: "x"}))
 	for _, data := range crafted() {
 		f.Add(data)
 	}

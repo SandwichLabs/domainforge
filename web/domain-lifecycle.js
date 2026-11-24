@@ -171,8 +171,11 @@ export function lifecycleOf(D) {
     // The cursor transition's effects, one per line (the row shows them cut).
     if (r && r.kind === "transition" && effectsOf(r.tr).length) out.push(h("div", { class: "lc-effects" }, h("p", { class: "dim small" }, "Effects of " + oneLine(trKey(r.tr), 200) + " (e edits them)"), effectsList(r.tr, ps, "lc-effects")));
     if (ps.length) out.push(h("div", { class: "lc-problems" }, problemList(ps.slice(0, 3))));
+    // The cursor's machine or transition's sources (a state has none).
+    const src = r && (r.kind === "transition" ? r.tr : r.m && r.kind !== "state" ? r.m : null);
+    if (src) out.push(h("div", { class: "lc-sources" }, D.sourcesBlock(src, { head: "Sources of " + (r.kind === "transition" ? oneLine(trKey(r.tr), 120) : "machine " + oneLine(r.m.name, 80)), empty: "None. w adds one." })));
     out.push(h("p", { class: "muted small" }, focused
-      ? "n add · enter on a state: a transition from it · c guard · e effects · I/T initial/terminal · r rename · d remove · u undo"
+      ? "n add · enter on a state: a transition from it · c guard · e effects · I/T initial/terminal · r rename · d remove · w sources · u undo"
       : "enter focuses the lifecycle: n adds, I/T mark initial/terminal, c edits a guard, e its effects, d removes"));
     return out;
   }
