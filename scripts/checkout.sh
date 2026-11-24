@@ -71,7 +71,7 @@ df object field add Ordering.OrderLine sku string --required --custom
 df object field add Ordering.OrderLine quantity integer --required --schema schema:orderQuantity
 df object field add Ordering.OrderLine price Money --required
 df object add Ordering.Money --kind value_object --schema schema:MonetaryAmount
-df object field add Ordering.Money amount decimal --required --schema schema:value
+df object field add Ordering.Money amount decimal --required --schema schema:value --scale 2
 df object field add Ordering.Money currency string --required --schema schema:currency
 df object add Ordering.Customer --kind aggregate --schema schema:Person
 df object field add Ordering.Customer id uuid --identity

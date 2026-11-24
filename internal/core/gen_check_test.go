@@ -124,12 +124,10 @@ func TestGenCheck_CheckoutAgreesWithTLC(t *testing.T) {
 	assert.True(t, out.Stale, "gen/tla is not written in the copy")
 	assert.Equal(t, GenCheckTotals{Checks: 28, Holds: 11, Reached: 17}, out.Totals)
 	for _, m := range out.Modules {
-		wantTrust := "trustworthy"
-		if m.Module == "Ordering_Order_rules" {
-			wantTrust = "optimistic" // R-001's decimals: an unknown
-			assert.Equal(t, 1, m.Unknowns)
-		}
-		assert.Equal(t, wantTrust, m.Trust, m.Module)
+		// R-001 is exact (Money.amount has scale 2): no module has an
+		// unknown (issue #59 items 4-5).
+		assert.Equal(t, "trustworthy", m.Trust, m.Module)
+		assert.Zero(t, m.Unknowns, m.Module)
 		assert.NotEmpty(t, m.URI, m.Module)
 	}
 	assert.Equal(t, []string{CodeTLAStale}, codes(res.Problems))
@@ -671,4 +669,16 @@ func TestGenCheck_DerivedErrorIsNotCountedTwice(t *testing.T) {
 	p, ok := uncheckedSummary([]GenCheckModule{gm}, 30)
 	require.True(t, ok)
 	assert.Contains(t, p.Message, "1 check")
+}
+
+// A group verdict left unchecked (the over-cap fallback) is counted in
+// the totals as unchecked, so the summary says so beside its passes.
+func TestGenCheck_GroupUncheckedIsCounted(t *testing.T) {
+	ck := &checker{}
+	held := GenCheckRun{Name: "Satisfiable_R001", Expect: "violated", Verdict: "violated", Passed: true}
+	ck.tally(held)
+	gm := GenCheckModule{Checks: []GenCheckRun{held}}
+	ck.addDerived(&gm, []gen.TLADerived{{Name: "Satisfiable_Group_R001", Unchecked: "past the record cap"},
+		{Name: "Satisfiable_All", Unchecked: "past the record cap"}})
+	assert.Equal(t, GenCheckTotals{Checks: 3, Reached: 1, Unchecked: 2}, ck.totals)
 }

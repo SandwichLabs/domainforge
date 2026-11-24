@@ -65,8 +65,8 @@ Would generate: 0 new, 3 changed, 11 unchanged, 0 removed.
      {
        "path": "gen/openapi.yaml",
        "target": "openapi",
--      "sha256": "bf4122a7be3be566000b3f92194edd93f1ce4254dd23c7d1c3330346531dfe04"
-+      "sha256": "185e4135fcff2e576813a17c3dc767d9dcf75a3c9c1a92324bcc72f6b645d823"
+-      "sha256": "447efeeec6cb759deca7670863a50acb7a471a3a5621926baa7e8248ec0542a2"
++      "sha256": "c84df6ad6f86d44e8972dcf6597b711ae3efc694625f54b052f24e9d39a2ef15"
      },
      {
        "path": "gen/schemas/Customer.json",

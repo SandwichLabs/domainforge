@@ -5,7 +5,7 @@
     {
       "path": "gen/openapi.yaml",
       "target": "openapi",
-      "sha256": "bf4122a7be3be566000b3f92194edd93f1ce4254dd23c7d1c3330346531dfe04"
+      "sha256": "447efeeec6cb759deca7670863a50acb7a471a3a5621926baa7e8248ec0542a2"
     },
     {
       "path": "gen/schemas/Customer.json",
@@ -15,7 +15,7 @@
     {
       "path": "gen/schemas/Money.json",
       "target": "jsonschema",
-      "sha256": "fa29c75233a089c2545ec13b5ba91b28e846a67d6770fb9643690332a992a2c5"
+      "sha256": "0f92748e65bc0a5248ab7d8b8761f4d1b251eb1fff6dd978bbfe3e56110dd541"
     },
     {
       "path": "gen/schemas/Order.json",

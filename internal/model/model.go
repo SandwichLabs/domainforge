@@ -169,8 +169,11 @@ type Field struct {
 	// Field constraints (docs/project-format.md, Rules): bounds for numbers,
 	// lengths for strings and lists, a pattern and a format for strings.
 	// Nil means unset; zero is a bound.
-	Min       *float64 `json:"min,omitempty"`
-	Max       *float64 `json:"max,omitempty"`
+	Min *float64 `json:"min,omitempty"`
+	Max *float64 `json:"max,omitempty"`
+	// Scale is a decimal field's places (0 to 18): a value with more is
+	// refused, never rounded (project-format.md, Exact decimals).
+	Scale     *int     `json:"scale,omitempty"`
 	MinLength *int     `json:"min_length,omitempty"`
 	MaxLength *int     `json:"max_length,omitempty"`
 	Pattern   string   `json:"pattern,omitempty"`

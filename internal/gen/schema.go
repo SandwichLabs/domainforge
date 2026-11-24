@@ -299,6 +299,9 @@ func (g *generator) valueSchema(n *Node, c *model.Context, o *model.Object, f *m
 		g.identity(n, c, o, opt)
 	} else {
 		g.primitive(n, t.Primitive, opt)
+		if t.Primitive == "decimal" && f.Scale != nil {
+			scaleSchema(n, *f.Scale, opt)
+		}
 	}
 	if f.Format != "" {
 		n.replace("format", str(f.Format))
@@ -384,6 +387,26 @@ func (g *generator) primitive(n *Node, prim string, opt schemaOpts) {
 		n.set("pattern", str(DecimalPattern))
 		n.set("x-domainforge-decimal", boolean(true))
 	}
+}
+
+// DecimalScalePattern is the pattern of a decimal with at most places
+// digits after the point, written as a string.
+func DecimalScalePattern(places int) string {
+	if places == 0 {
+		return `^-?(0|[1-9][0-9]*)$`
+	}
+	return fmt.Sprintf(`^-?(0|[1-9][0-9]*)(\.[0-9]{1,%d})?$`, places)
+}
+
+// scaleSchema writes a decimal field's scale: its places in the string's
+// pattern (decimal: string), or multipleOf (decimal: number).
+func scaleSchema(n *Node, places int, opt schemaOpts) {
+	if opt.decimal == "number" {
+		f, _ := strconv.ParseFloat("1e-"+strconv.Itoa(places), 64)
+		n.set("multipleOf", number(f))
+		return
+	}
+	n.replace("pattern", str(DecimalScalePattern(places)))
 }
 
 // identity fills n with the schema of o's identity: its identity field's

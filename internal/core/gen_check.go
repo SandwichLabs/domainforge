@@ -34,6 +34,10 @@ const (
 	CodeTLAClamped   = "tla.clamped"    // info: an option was over the platform's cap, so the cap was used
 	CodeTLANoModule  = "tla.no_module"  // --module names no module the target generates (exit 3)
 	CodeTLACheckFail = "tla.check_fail" // a check that could not be completed: the checker's own code is in the message (exit 1)
+	// CodeTLAGroupUnchecked is a warning: a group of rules past the record
+	// cap was checked rule by rule, so its verdict (and every rule at
+	// once's) is unchecked, never a silent pass.
+	CodeTLAGroupUnchecked = "tla.group_unchecked"
 )
 
 // CheckCaps are the most a gen check may take per check, whatever its
@@ -93,6 +97,7 @@ type GenCheckTotals struct {
 	Reached   int `json:"reached" jsonschema:"witnesses violated, as they should be: the state is reachable"`
 	Unreached int `json:"unreached" jsonschema:"witnesses that hold: the state is never reached within the bounds"`
 	Errors    int `json:"errors" jsonschema:"checks the checker could not finish (a cap, an evaluation error) or that were not run"`
+	Unchecked int `json:"unchecked" jsonschema:"derived verdicts left unchecked (a group of rules past the record cap, checked rule by rule): not a pass"`
 }
 
 // GenCheckLimits are the caps a run used.
@@ -501,8 +506,12 @@ func (ck *checker) module(m checkedModule) GenCheckModule {
 func (ck *checker) addDerived(gm *GenCheckModule, ds []gen.TLADerived) {
 	for _, dv := range ds {
 		run := derive(dv, gm.Checks)
-		if run.Passed {
+		switch {
+		case run.Passed:
 			ck.tally(run)
+		case run.Verdict == "unchecked" && run.Problem == CodeTLAGroupUnchecked:
+			ck.totals.Checks++
+			ck.totals.Unchecked++
 		}
 		gm.Checks = append(gm.Checks, run)
 	}
@@ -520,6 +529,10 @@ func derive(dv gen.TLADerived, runs []GenCheckRun) GenCheckRun {
 	by := map[string]GenCheckRun{}
 	for _, r := range runs {
 		by[r.Name] = r
+	}
+	if dv.Unchecked != "" {
+		run.Verdict, run.Problem, run.Message = "unchecked", CodeTLAGroupUnchecked, dv.Unchecked
+		return run
 	}
 	run.Verdict = "violated"
 	for _, name := range dv.Of {
@@ -761,6 +774,9 @@ func (ck *checker) findings(m GenCheckModule) []contract.Problem {
 	for _, r := range m.Checks {
 		at := r.Config
 		switch {
+		case r.Derived && r.Problem == CodeTLAGroupUnchecked:
+			out = append(out, contract.Problem{Code: CodeTLAGroupUnchecked, Severity: contract.SeverityWarning, Location: at, URI: r.URI,
+				Message: fmt.Sprintf("%s of %s: %s", r.Name, m.Module, r.Message)})
 		case r.Derived:
 			// what it says, the checks it is derived from said
 		case r.Verdict == "violated" && r.Expect == "holds":

@@ -6,6 +6,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/SandwichLabs/domainforge/internal/decimal"
 )
 
 // Scope is the model's side of expression checking: an engine's scope
@@ -92,6 +94,13 @@ func (s *Scope) Compile(vars []ExprVar, src string) (*Check, []ExprIssue) {
 		types[v.Name] = v.Type
 	}
 	return &Check{e: e, types: types, sc: s}, nil
+}
+
+// DoubleEquality reports whether the expression compares doubles with ==
+// or != (an engine that does not say is taken to not).
+func (c *Check) DoubleEquality() bool {
+	d, ok := c.e.(interface{ DoubleEquality() bool })
+	return ok && d.DoubleEquality()
 }
 
 // Fields and Deep describe what the expression reads (Expression).
@@ -263,7 +272,60 @@ func (s *Scope) coerce(t ExprType, v any, path string, depth int) (any, error) {
 		}
 		return out, nil
 	}
-	return coerceScalar(t.Kind, v, path)
+	if t.Kind == ExprDecimal {
+		return coerceDecimal(t, v, path)
+	}
+	cv, err := coerceScalar(t.Kind, v, path)
+	if err == nil && t.Date {
+		err = checkDate(cv, path)
+	}
+	if err != nil {
+		return nil, err
+	}
+	return cv, nil
+}
+
+// coerceDecimal converts a payload value to an exact decimal: an integer,
+// a number read from its text (a payload's fractional numbers are
+// decimal.Decimal already), a double by its shortest text, or a string of
+// decimal text (the wire format). A value with more places than the
+// field's scale is an error: it is never rounded.
+func coerceDecimal(t ExprType, v any, path string) (any, error) {
+	var d decimal.Decimal
+	switch x := v.(type) {
+	case decimal.Decimal:
+		d = x
+	case int64:
+		d = decimal.FromInt(x)
+	case int:
+		d = decimal.FromInt(int64(x))
+	case float64:
+		var err error
+		if d, err = decimal.FromFloat(x); err != nil {
+			return nil, fmt.Errorf("%s: %w", path, err)
+		}
+	case string:
+		var err error
+		if d, err = decimal.Parse(x); err != nil {
+			return nil, fmt.Errorf("%s: the payload gives %s, where a decimal is declared", path, describeValue(v))
+		}
+	default:
+		return nil, mismatch(path, v, "a decimal")
+	}
+	if t.Scale != nil && d.Places() > *t.Scale {
+		return nil, fmt.Errorf("%s: %s has %d decimal places; the field's scale is %d (round it: decimals.round(x, %d))", path, d, d.Places(), *t.Scale, *t.Scale)
+	}
+	return d, nil
+}
+
+// checkDate refuses a date field's value that is not a UTC midnight
+// (2024-02-29): a date is a day, never a time of day; an effect that sets
+// one errs.
+func checkDate(v any, path string) error {
+	if ts, ok := v.(time.Time); ok && !ts.Equal(ts.UTC().Truncate(24*time.Hour)) {
+		return fmt.Errorf("%s: %s is not a date (a UTC midnight, such as %s)", path, ts.UTC().Format(time.RFC3339), ts.UTC().Format(time.DateOnly))
+	}
+	return nil
 }
 
 func mismatch(path string, v any, want string) error {
@@ -277,7 +339,7 @@ func describeValue(v any) string {
 			x = x[:40] + "…"
 		}
 		return fmt.Sprintf("the string %q", x)
-	case int64, int, float64:
+	case int64, int, float64, decimal.Decimal:
 		return fmt.Sprintf("the number %v", x)
 	case []any:
 		return "a list"
@@ -304,12 +366,23 @@ func coerceScalar(kind string, v any, path string) (any, error) {
 			return float64(x), nil
 		case int:
 			return float64(x), nil
+		case decimal.Decimal:
+			return x.Float64(), nil
 		case float64:
 		default:
 			return nil, mismatch(path, v, "a number")
 		}
 	case ExprInt:
 		switch x := v.(type) {
+		case decimal.Decimal:
+			if !x.IsInt() {
+				return nil, fmt.Errorf("%s: %v is not a whole number", path, x)
+			}
+			n, err := x.Int64()
+			if err != nil {
+				return nil, fmt.Errorf("%s: %w", path, err)
+			}
+			return n, nil
 		case float64:
 			if x != float64(int64(x)) {
 				return nil, fmt.Errorf("%s: %v is not a whole number", path, x)

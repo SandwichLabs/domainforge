@@ -13,6 +13,7 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/decimal"
 )
 
 // Effects (docs/project-format.md, Effects): a transition sets fields of
@@ -205,7 +206,7 @@ func CompileEffect(sc *Scope, r *Resolution, c *Context, o *Object, t *Transitio
 	if !ok {
 		return nil, []ExprIssue{{Message: "this expression checker cannot check effects"}}
 	}
-	want := FieldExprType(r, o, f.Type)
+	want := FieldExpr(r, o, f)
 	vars := GuardVars(r, c, o, t)
 	e, issues := vc.CompileValue(vars, src, want)
 	if len(issues) > 0 {
@@ -290,7 +291,7 @@ func (v *validator) checkWith(c *Context, f *Flow, in *Instance, o *Object, at s
 		default:
 			msg := WithValueProblem(sc, v.r, o, fld, in.With[k])
 			if msg == "" {
-				if unknown := sc.UnknownKeys(FieldExprType(v.r, o, fld.Type), in.With[k], k); len(unknown) > 0 {
+				if unknown := sc.UnknownKeys(FieldExpr(v.r, o, fld), in.With[k], k); len(unknown) > 0 {
 					v.add(CodeUnknownPayloadKey, contract.SeverityWarning, floc, "",
 						"flow %s: the instance %s starts with %s, which the model does not declare (a typo?)", f.Name, in.Name, strings.Join(unknown, ", "))
 					v.probs[len(v.probs)-1].Field = at + "/with/" + k
@@ -309,7 +310,7 @@ func WithValueProblem(sc *Scope, r *Resolution, o *Object, f *Field, x any) stri
 	if x == nil {
 		return "null is no value; leave the field out"
 	}
-	cv, err := sc.Coerce(FieldExprType(r, o, f.Type), x, f.Name)
+	cv, err := sc.Coerce(FieldExpr(r, o, f), x, f.Name)
 	if err != nil {
 		return err.Error()
 	}
@@ -324,6 +325,8 @@ func WithValueProblem(sc *Scope, r *Resolution, o *Object, f *Field, x any) stri
 			return float64(n), true
 		case float64:
 			return n, true
+		case decimal.Decimal:
+			return n.Float64(), true
 		}
 		return 0, false
 	}
@@ -362,6 +365,8 @@ func enumText(v any) string {
 		return strconv.FormatInt(x, 10)
 	case float64:
 		return formatFloat(x)
+	case decimal.Decimal:
+		return x.String()
 	case bool:
 		return strconv.FormatBool(x)
 	}
@@ -376,6 +381,10 @@ func PayloadValue(v any) any {
 	case time.Time:
 		return x.UTC().Format(time.RFC3339Nano)
 	case time.Duration:
+		return x.String()
+	case decimal.Decimal:
+		// A decimal result is written as its exact text: a JSON number
+		// loses digits in JavaScript (project-format.md, Exact decimals).
 		return x.String()
 	case []any:
 		out := make([]any, len(x))

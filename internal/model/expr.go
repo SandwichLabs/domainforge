@@ -16,6 +16,12 @@ type ExprType struct {
 	Kind   string    `json:"kind"`             // see the ExprKind constants
 	Elem   *ExprType `json:"elem,omitempty"`   // list: the element type
 	Object string    `json:"object,omitempty"` // object: the qualified name, Context.Object
+	// Scale is a decimal field's declared places (its scale: key), nil when
+	// it declares none: a payload or an effect value with more places is
+	// an error, never rounded.
+	Scale *int `json:"scale,omitempty"`
+	// Date marks a date field's timestamp: a UTC midnight only.
+	Date bool `json:"date,omitempty"`
 }
 
 // Expression value kinds.
@@ -23,6 +29,7 @@ const (
 	ExprString    = "string"
 	ExprInt       = "int"
 	ExprDouble    = "double"
+	ExprDecimal   = "decimal" // exact (internal/decimal)
 	ExprBool      = "bool"
 	ExprTimestamp = "timestamp"
 	ExprDuration  = "duration"
@@ -77,8 +84,8 @@ type ValueCompiler interface {
 // ValueExpression is a compiled expression of any type.
 type ValueExpression interface {
 	// EvalValue evaluates it, like Expression.Eval, and returns the value
-	// as plain Go: string, int64, float64, bool, nil, time.Time,
-	// time.Duration, []any and map[string]any (string keys only).
+	// as plain Go: string, int64, float64, decimal.Decimal, bool, nil,
+	// time.Time, time.Duration, []any and map[string]any (string keys only).
 	EvalValue(ctx context.Context, vars map[string]any) (any, error)
 	Fields() []string
 	Deep() bool
@@ -91,7 +98,7 @@ type ValueExpression interface {
 type Expression interface {
 	// Eval evaluates the expression. Each variable's value has already
 	// been bounded and converted to its declared type by the model
-	// (Check.Bind): strings, int64, float64, bool, nil, time.Time,
+	// (Check.Bind): strings, int64, float64, decimal.Decimal, bool, nil, time.Time,
 	// time.Duration, []any and map[string]any. An unbound variable, a
 	// missing key or a cost overrun is an error.
 	Eval(ctx context.Context, vars map[string]any) (bool, error)
@@ -111,7 +118,7 @@ func ExprObjects(p *Project, r *Resolution) map[string][]ExprField {
 		for _, o := range c.Objects {
 			fields := make([]ExprField, 0, len(o.Fields))
 			for _, f := range o.Fields {
-				fields = append(fields, ExprField{Name: f.Name, Type: FieldExprType(r, o, f.Type)})
+				fields = append(fields, ExprField{Name: f.Name, Type: FieldExpr(r, o, f)})
 			}
 			out[c.Name+"."+o.Name] = fields
 		}
@@ -120,8 +127,8 @@ func ExprObjects(p *Project, r *Resolution) map[string][]ExprField {
 }
 
 // FieldExprType is the expression type of a field type written in o:
-// text-like primitives are strings, integer is int, number and decimal are
-// doubles, date and datetime are timestamps, refs are strings (the
+// text-like primitives are strings, integer is int, number is a double,
+// decimal is exact (ExprDecimal), date and datetime are timestamps, refs are strings (the
 // identity), an embedded object is that object's type, list T is a list.
 // A type that does not parse or resolve is dyn.
 func FieldExprType(r *Resolution, o *Object, typ string) ExprType {
@@ -148,16 +155,40 @@ func FieldExprType(r *Resolution, o *Object, typ string) ExprType {
 	return elem
 }
 
+// MaxScale is the most places a decimal field's scale gives.
+const MaxScale = 18
+
+// FieldExpr is the expression type of field f of o: FieldExprType of its
+// type, with a decimal field's scale (also on a list of decimals).
+func FieldExpr(r *Resolution, o *Object, f *Field) ExprType {
+	t := FieldExprType(r, o, f.Type)
+	if f.Scale != nil {
+		switch {
+		case t.Kind == ExprDecimal:
+			t.Scale = f.Scale
+		case t.Kind == ExprList && t.Elem != nil && t.Elem.Kind == ExprDecimal:
+			e := *t.Elem
+			e.Scale = f.Scale
+			t.Elem = &e
+		}
+	}
+	return t
+}
+
 // PrimitiveExprType is the expression type of a primitive field type.
 func PrimitiveExprType(prim string) ExprType {
 	switch prim {
 	case "integer":
 		return ExprType{Kind: ExprInt}
-	case "number", "decimal":
+	case "number":
 		return ExprType{Kind: ExprDouble}
+	case "decimal":
+		return ExprType{Kind: ExprDecimal}
 	case "boolean":
 		return ExprType{Kind: ExprBool}
-	case "date", "datetime":
+	case "date":
+		return ExprType{Kind: ExprTimestamp, Date: true}
+	case "datetime":
 		return ExprType{Kind: ExprTimestamp}
 	case "duration":
 		return ExprType{Kind: ExprDuration}
@@ -176,7 +207,7 @@ const (
 func RuleVars(r *Resolution, c *Context, o *Object) []ExprVar {
 	vars := make([]ExprVar, 0, len(o.Fields)+1)
 	for _, f := range o.Fields {
-		vars = append(vars, ExprVar{Name: f.Name, Type: FieldExprType(r, o, f.Type)})
+		vars = append(vars, ExprVar{Name: f.Name, Type: FieldExpr(r, o, f)})
 	}
 	return addVar(vars, VarSelf, ExprType{Kind: ExprObject, Object: c.Name + "." + o.Name})
 }

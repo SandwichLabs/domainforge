@@ -10,11 +10,14 @@ import (
 	"go.yaml.in/yaml/v3"
 
 	"github.com/SandwichLabs/domainforge/internal/contract"
+	"github.com/SandwichLabs/domainforge/internal/decimal"
 )
 
 // Payloads are sample data: a rule test's payload, an event's payload in a
-// simulation. They are plain values: string, int64, float64, bool, nil,
-// []any and map[string]any. Mapping keys are written sorted, and a whole
+// simulation. They are plain values: string, int64, decimal.Decimal (a
+// number with a fraction, kept exactly as written, or a whole number past
+// int64), float64 (from Go callers only), bool, nil, []any and
+// map[string]any. Mapping keys are written sorted, and a whole
 // number is an int64 however it was written (25.0 is 25), so a payload
 // written by hand in another order or another notation reads the same and
 // its file is normalised on the next write.
@@ -57,33 +60,61 @@ func (d decoder) payloadAt(n *yaml.Node, what string, depth int) any {
 		}
 		return out
 	case yaml.ScalarNode:
-		switch n.Tag {
-		case "!!null":
-			return nil
-		case "!!bool":
-			var b bool
-			if err := n.Decode(&b); err != nil {
-				d.fail(n, "%s: %v", what, err)
-			}
-			return b
-		case "!!int":
-			v, err := strconv.ParseInt(strings.ReplaceAll(n.Value, "_", ""), 0, 64)
-			if err != nil {
-				d.fail(n, "%s: %q is not a whole number DomainForge can keep (it is too large)", what, n.Value)
-				return nil
-			}
-			return v
-		case "!!float":
-			var f float64
-			if err := n.Decode(&f); err != nil || math.IsInf(f, 0) || math.IsNaN(f) {
-				d.fail(n, "%s: %q is not a finite number", what, n.Value)
-				return nil
-			}
-			return wholeNumber(f)
-		}
-		return n.Value
+		return d.payloadScalar(n, what)
 	}
 	d.fail(n, "%s must be a value, a list or a mapping", what)
+	return nil
+}
+
+// payloadScalar reads a scalar payload value: numbers exactly from their
+// text (a fraction, or a whole number past int64, as a decimal).
+func (d decoder) payloadScalar(n *yaml.Node, what string) any {
+	switch n.Tag {
+	case "!!null":
+		return nil
+	case "!!bool":
+		var b bool
+		if err := n.Decode(&b); err != nil {
+			d.fail(n, "%s: %v", what, err)
+		}
+		return b
+	case "!!int":
+		return d.payloadInt(n, what)
+	case "!!float":
+		return d.payloadFloat(n, what)
+	}
+	return n.Value
+}
+
+func (d decoder) payloadInt(n *yaml.Node, what string) any {
+	text := strings.ReplaceAll(n.Value, "_", "")
+	v, err := strconv.ParseInt(text, 0, 64)
+	if err == nil {
+		return v
+	}
+	// Past int64: kept exactly as a decimal, for a decimal field.
+	if big, derr := decimal.Parse(text); derr == nil {
+		return big
+	}
+	d.fail(n, "%s: %q is not a whole number DomainForge can keep (it is too large)", what, n.Value)
+	return nil
+}
+
+func (d decoder) payloadFloat(n *yaml.Node, what string) any {
+	// Read from its text, exactly: 0.1 is 0.1, never the double
+	// 0.1000000000000000055 (project-format.md, Exact decimals).
+	// A number the decimal type cannot hold (past 38 digits or places:
+	// 1e-400, 45 places) is refused, never rounded to what a double holds.
+	text := strings.ReplaceAll(n.Value, "_", "")
+	if x, err := decimal.Parse(text); err == nil {
+		return wholeDecimal(x)
+	}
+	var f float64
+	if derr := n.Decode(&f); derr != nil || math.IsInf(f, 0) || math.IsNaN(f) {
+		d.fail(n, "%s: %q is not a finite number", what, n.Value)
+		return nil
+	}
+	d.fail(n, "%s: %s cannot be kept exactly: a number has at most %d significant digits and %d places", what, short(n.Value), decimal.MaxDigits, decimal.MaxPlaces)
 	return nil
 }
 
@@ -119,6 +150,14 @@ func payloadNode(v any) *yaml.Node {
 			return payloadNode(w)
 		}
 		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: formatFloat(x)}
+	case decimal.Decimal:
+		if w, ok := wholeDecimal(x).(int64); ok {
+			return payloadNode(w)
+		}
+		if x.IsInt() {
+			return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!int", Value: x.String()}
+		}
+		return &yaml.Node{Kind: yaml.ScalarNode, Tag: "!!float", Value: x.String()}
 	case string:
 		return strNode(x)
 	case []any:
@@ -181,6 +220,17 @@ func wholeNumber(f float64) any {
 		return int64(f)
 	}
 	return f
+}
+
+// wholeDecimal is d as an int64 when it is a whole number that fits (25.0
+// is 25), like wholeNumber; any other value stays an exact decimal.
+func wholeDecimal(d decimal.Decimal) any {
+	if d.IsInt() {
+		if n, err := d.Int64(); err == nil {
+			return n
+		}
+	}
+	return d
 }
 
 // formatFloat writes a float so YAML reads it back as the same float.
@@ -264,3 +314,11 @@ func ParsePayload(text, what string) (any, error) {
 // CodePayload is a sample payload given on the command line or over MCP
 // that does not read (exit 2).
 const CodePayload = "model.bad_payload"
+
+// short is a value's text for a message, cut at 40 characters.
+func short(s string) string {
+	if len(s) > 40 {
+		return strconv.Quote(s[:40]) + "…"
+	}
+	return strconv.Quote(s)
+}

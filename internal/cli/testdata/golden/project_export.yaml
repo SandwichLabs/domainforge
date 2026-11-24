@@ -70,6 +70,7 @@ contexts:
             type: decimal
             required: true
             schema: schema:value
+            scale: 2
             meta:
               uri: df://com.example.checkout/ordering/Money/amount#01M7N59SS63XMTFZ1M19BWAD3F
           - name: currency

@@ -454,6 +454,7 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 			Enum:        d.strs(v["enum"], "enum"),
 			Min:         d.number(v["min"], "min"),
 			Max:         d.number(v["max"], "max"),
+			Scale:       d.count(v["scale"], "scale"),
 			MinLength:   d.count(v["min_length"], "min_length"),
 			MaxLength:   d.count(v["max_length"], "max_length"),
 			Pattern:     d.str(v["pattern"], "pattern"),
@@ -496,7 +497,7 @@ func decodeObject(d decoder, root *yaml.Node) *Object {
 // fieldKeys are a field's keys, in the order they are written.
 func fieldKeys() []string {
 	return []string{"name", "type", "required", "identity", "description", "schema", "custom", "enum",
-		"min", "max", "min_length", "max_length", "pattern", "format", "sources"}
+		"min", "max", "scale", "min_length", "max_length", "pattern", "format", "sources"}
 }
 
 func decodeMachine(d decoder, n *yaml.Node) *Machine {

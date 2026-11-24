@@ -209,8 +209,8 @@ contexts:
           - {id: R-042, expression: "fine > 0.0", message: an enum value off the scale grid is an unknown}
           - {id: R-043, expression: "!flag", message: a boolean enum is the domain}
           - {id: R-044, expression: "other != code && other != 's2'", message: the symbolic strings are never model values}
-          - {id: R-045, expression: "double(level) == d", message: integer enum values join Ints at the scale}
-          - {id: R-046, expression: "double(level) == d2", message: an enum declared after the field it meets}
+          - {id: R-045, expression: "decimal(level) == d", message: integer enum values join Ints at the scale}
+          - {id: R-046, expression: "decimal(level) == d2", message: an enum declared after the field it meets}
           - {id: R-047, expression: "(s == 'l1' || s == 'l2' || s == 'l3' || s == 'l4' || s == 'l5' || s == 'l6' || s == 'l7' || s == 'l8' || s == 'l9' || s == 'l10' || s == 'l11' || s == 'l12' || s == 'l13' || s == 'l14' || s == 'l15' || s == 'l16' || s == 'l17' || s == 'l18' || s == 'l19' || s == 'l20' || s == 'l21' || s == 'l22' || s == 'l23' || s == 'l24' || s == 'l25' || s == 'l26' || s == 'l27' || s == 'l28' || s == 'l29' || s == 'l30' || s == 'l31') && k == 'e33'", message: an enum value is never a literal past the cap}
       - name: Shared
         kind: aggregate

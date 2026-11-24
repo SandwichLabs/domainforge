@@ -119,7 +119,8 @@ gen:
 | tla | `int_min`, `int_max` | `-2`, `3`; whole numbers from -1000 to 1000, `int_min` ≤ `int_max` ≤ `int_min` + 64 | the integers a check tries |
 | tla | `string_values` | `2`; 1 to 8 | how many symbolic strings (`"s1"`, `"s2"`…) a check tries, beside the string literals the expressions use |
 | tla | `list_max` | `2`; 0 to 4 | the longest list a check tries |
-| tla | `decimal_scale` | `off`; 0 to 6 | `decimal` and `number` values as integers in units of 10^-N; `off`: they are not modelled, and expressions on them are unknown booleans |
+| tla | `decimal_scale` | `off`; 0 to 6 | `number` and undeclared `decimal` values as integers in units of 10^-N, and the least module scale (a declared `scale:` can raise it; *Exact decimals and time ticks in TLA+*); `off`: undeclared decimals and numbers are not modelled, and expressions on them are unknown booleans |
+| tla | `time_ticks` | `off`, `day`, `hour`, `minute`, `second` | timestamps and durations as integer ticks of the unit since 2000-01-01T00:00:00Z (*Exact decimals and time ticks in TLA+*); `off`: not translated |
 | tla | `flows` | `true`, `false` | a module per flow |
 | tla | `witnesses` | `true`, `false` | a `.witness.cfg` per module (below) |
 | tla | `liveness` | `true`, `false` | `AlwaysTerminates` in a machine's `.cfg` |
@@ -249,7 +250,7 @@ twice). A name two contexts share is qualified with its context
 | `string`, `text` | `type: string` |
 | `integer` | `type: integer` |
 | `number` | `type: number` |
-| `decimal` | `type: string`, `x-domainforge-decimal: true`, `pattern` `^-?(0\|[1-9][0-9]*)(\.[0-9]+)?$` (setting `decimal: number`: `type: number, format: decimal`) |
+| `decimal` | `type: string`, `x-domainforge-decimal: true`, `pattern` `^-?(0\|[1-9][0-9]*)(\.[0-9]+)?$`, with `scale: N` `(\.[0-9]{1,N})?` (N = 0: no fraction) (setting `decimal: number`: `type: number, format: decimal`, with `scale: N` `multipleOf: 10^-N`) |
 | `boolean` | `type: boolean` |
 | `date`, `datetime`, `duration` | `type: string`, `format: date`, `date-time`, `duration` (ISO 8601 on the wire: `PT1H30M`) |
 | `uuid`, `uri`, `email` | `type: string`, `format: uuid`, `uri`, `email` |
@@ -1336,18 +1337,21 @@ Everything is fully parenthesised.
 | `l.map(v, e)`, `l.map(v, p, e)`, `l.filter(v, p)` | `[i \in DOMAIN l \|-> LET v == l[i] IN e]`, the same over `SelectSeq(l, LAMBDA v : p)`, `SelectSeq(l, LAMBDA v : p)` |
 | `l.sum()` (integers) | `SumSeq(l)` |
 | `has(x.f)` of a required field, through required links only | `TRUE` (`has(a.b.f)` through an optional `b` is an unknown) |
-| with `decimal_scale: N`: double literals exact at the scale, comparisons, `-d`, `int(d)`, `double(i)` | integers in units of 10^-N (`1.5` is `150` at N = 2), the same, `(-d)`, `TDiv(d, Scale)`, `(i * Scale)` |
-| with `decimal_scale: N`: `+`, `-`, `*` of two whole numbers (`double(i)`, `2.0`) | exact: `((i * 2) * Scale)` |
+| at the module scale S (*Exact decimals and time ticks in TLA+*): decimal and double literals, comparisons, `-d`, `int(d)`, `double(i)`, `decimal(i)` | integers in units of 10^-S (`1.5` is `150` at S = 2), the same, `(-d)`, `TDiv(d, Scale)`, `(i * Scale)`, `i` |
+| decimals with a declared `scale:`: `+`, `-`, `*`, `sum()`, `?:`, `in`, `decimals.round`, `decimals.divide` | exact integer arithmetic in units of 10^-kS (`RoundHalfUp`, `RoundHalfEven`) |
+| doubles (and loose decimals): `+`, `-`, `*` of two whole numbers (`double(i)`, `2.0`) | exact: `((i * 2) * Scale)` |
+| with `time_ticks`: timestamps, durations, `t ± d`, `t - t`, the UTC getters | integers of ticks (*Time ticks*) |
 
-Anything else is **not translated**: doubles and decimals with
-`decimal_scale: off`; with it, a literal finer than the scale (decided on
-its decimal text: `0.001` at scale 2) and any sum, difference, product or
-`sum()` that is not of whole numbers, since CEL's doubles are binary
-floating point (`0.1 + 0.2 == 0.3` and `3.0 * 0.1 == 0.3` are false in
-CEL), which is `gen.tla_rounding` (warning); a read of, or `has()` on, a
+Anything else is **not translated**: doubles and undeclared decimals with
+`decimal_scale: off`; doubles' sums, differences, products and `sum()`s
+that are not of whole numbers (CEL's doubles are binary floating point:
+`3.0 * x == 0.3` may be false for `x` 0.1), and arithmetic on, or a finer
+value beside, a decimal with no declared `scale:` (explored only on the
+grid), which is `gen.tla_rounding` (warning); a timestamp or duration
+literal finer than `time_ticks`, `gen.tla_coarse_ticks` (warning); a read of, or `has()` on, a
 field that is not required, `gen.tla_optional_field` (warning); string
 functions and string ordering (`size(s)`, `startsWith`, `matches`, `+` on
-strings, `<` on strings), timestamps and durations, `dyn`, maps, `null`,
+strings, `<` on strings), timestamps and durations with `time_ticks: off`, `dyn`, maps, `null`,
 list indexing (`l[0]`: an index out of range is an error TLC would stop
 on), unsigned subtraction (an error below zero; uint sums and products
 cannot overflow within the bounds), division by anything but a non-zero integer literal, string literals
@@ -1368,6 +1372,203 @@ string(v).startsWith("1"))` would keep all or none), so there the whole
 comprehension is the unknown. An expression with more than 12 unknowns,
 or one that does not type-check, is one unknown. Integers are unbounded
 in TLA+, so CEL's int64 overflow errors are not modelled.
+
+### Exact decimals and time ticks in TLA+
+
+Issue #59, items 4 and 5, on CEL's exact `decimal`
+([project-format.md, Exact decimals](project-format.md#exact-decimals)).
+The soundness rule (over-approximate, never under; a "holds" is
+trustworthy only in a module with no unknowns) needs nothing new.
+
+**Exact decimals in TLA+** (`internal/gen/tla_decimal.go`).
+
+- **One scale per module**: `Scale` is 10^S, S the largest of
+  `decimal_scale` and every declared decimal `scale:` of the model (at
+  most 6; a larger declared scale is treated as none). Every decimal and
+  number field is an integer in units of 10^-S; a field whose declared
+  scale is smaller ranges over the multiples it can hold, IntMin..IntMax of
+  its own units within its bounds with the literals that are multiples (`{x \in
+  (Ints \cup {x * 10 : x \in IntMin..IntMax}) : x % 10 = 0}` for scale 1 at
+  S = 2:
+  tenths from -0.2 to 0.3 for Ints -2..3, not only 0). With `decimal_scale: off`, declared
+  fields are still modelled exactly; undeclared decimals and numbers are
+  not (their reads are unknowns, as before).
+- **Units of an expression**: a multiple k of S, fixed by its text: a field
+  and a literal on the grid are 1, an int 0, a literal with more places the
+  least k that holds them (`0.05` at S = 1 is k = 2: `5`), `+`, `-`, `?:`,
+  `in` and list elements the largest (the others rescaled by a literal
+  factor, `(o.d * Scale)`), `*` the sum, `sum()` its elements', and
+  `decimals.round`/`divide` the least k whose places hold n. Comparisons
+  rescale to the larger k. All of it is integer arithmetic, exact:
+  checkout's R-001 is `((o.total.amount * Scale) = SumSeq([… |->
+  (l.price.amount * (l.quantity * Scale))]))`.
+- **Declared or loose.** A decimal with a declared `scale:` holds only its
+  grid's values (payloads refuse more places), so every exact translation
+  of it is the truth for every value. A decimal without one, and a
+  `number`, is **loose**: CEL can hold `0.025` where the module explores
+  0.1's grid. So arithmetic on a loose field (`u * 2.0 > 0.5`), and a
+  comparison of a loose field with anything finer than its grid (`u ==
+  0.25` at S = 1), are unknowns (`gen.tla_rounding`), never a trusted
+  verdict; a loose field compared with a value on its grid (`u > 0.5`) is
+  exact within the bounds, as an integer past `int_max` is a bound. A
+  double operand of decimal arithmetic is exact only when it is a whole
+  number (`double(i)`, `2.0`).
+  Looseness follows the values: a list of loose decimals is loose, and
+  so are a comprehension's variable over it, a map's or filter's result
+  over it (`ps.map(l, l.p)`), and `in` or `==` with it: `0.25 in us`,
+  `us.exists(a, a == 0.25)` and `us == [0.25]` are unknowns.
+- **Lists of decimals** have units too: a list literal's items are
+  rescaled to the finest of them (`[d, 0.25]` is `<<(o.d * Scale), 25>>`),
+  a map's are its body's, a filter's its range's, and a comprehension's
+  variable has its range's; `in`, `==`, `+` and `?:` with lists rescale
+  the coarser side element by element (`0.25 in ds` is `InSeq(25, (LET rs
+  == o.ds IN [i \in DOMAIN rs |-> (rs[i] * Scale)]))`).
+- **Rounding**, by two prelude operators over integers (written only in a
+  module that uses them; `internal/decimal.RoundDiv` in Go):
+
+  ```
+  RoundHalfUp(a, b) == IF 2 * Abs(TMod(a, b)) >= Abs(b) THEN TDiv(a, b) + (IF (a < 0) = (b < 0) THEN 1 ELSE -1) ELSE TDiv(a, b)
+  RoundHalfEven(a, b) == IF 2 * Abs(TMod(a, b)) > Abs(b) \/ (2 * Abs(TMod(a, b)) = Abs(b) /\ TMod(TDiv(a, b), 2) /= 0) THEN … ELSE TDiv(a, b)
+  ```
+
+  `decimals.round(d, n)` with d at k is `RoundX(D, 10^(kS-n))` when kS >
+  n (else d itself), rescaled to its units. `decimals.divide(a, b, n)` is
+  `RoundX(A * 10^e, B)` (or `RoundX(A, B * 10^-e)`), e = n + kb·S - ka·S.
+  Ties: `half_up` 2.5 → 3, -2.5 → -3; `half_even` 2.5 → 2, 3.5 → 4, -2.5 →
+  -2. A divisor that is not a non-zero literal may be zero, where CEL errs:
+  the part is `(IF (B /= 0) THEN <exact> ELSE u)` at its nearest spine
+  position outside every binder (as a presence flag is; inside a
+  comprehension the comprehension is the unknown), and in a flow module the
+  guard's error boolean is `B = 0`. An effect that divides by such a value
+  is not exact.
+- **Limits.** CEL's 38-digit overflow is not modelled (as int64 overflow
+  is not). An expression past 9 places (k·S > 9) is not translated. Every
+  exact decimal expression's largest value within the bounds (Ints with
+  its literals, products of them, a list's sum `ListMax` times) is checked
+  once the module's Ints is known, as is every value rescaled to a finer
+  unit (a comparison's, an `in`'s, a list's or a `?:`'s operand: `d -
+  30000.0 < 0.0000001`) and a duration's seconds under coarser ticks
+  (`ttl.getSeconds()`): one past ±2^31−1 refuses the module
+  (`gen.tla_out_of_range`, error), never a TLC overflow.
+- **Effects.** An effect at k ≤ 1 is exact (rescaled up); k > 1 (`d * 1.5`
+  into a field at S) is not translated: CEL errs past a declared scale,
+  and the grid cannot hold the value otherwise. A value off a declared
+  field's multiples is outside its domain, so `InBounds` catches it. A
+  `with:` decimal past the field's places or the grid starts as any value.
+- **Domains** are the integers' (`Ints` in units of 10^-S); a literal that
+  meets a field on the grid joins `Lits` with its neighbours; a finer one
+  (k > 1) is rescaled, not a value of the domain.
+- **Narrowing**: one unit per module means fields of different declared
+  scales meet unscaled, so their class stays narrowable; arithmetic,
+  `SumSeq`, the rounding operators and rescaling for a finer literal make
+  a class wide, as before. *Backlog* (not built): narrowing for linear
+  arithmetic (the reviewer's preference for RelocationClaim): a class wide
+  only for `*` of two fields.
+- **What stays `gen.tla_rounding`**: binary doubles (`number` arithmetic
+  that is not of whole numbers), loose decimals in arithmetic or beside a
+  finer value, `decimal(x)` of a computed double, `double(d)` finer than
+  the grid. Decimal arithmetic on declared fields never is.
+- **`decimal_scale`** is the grid of `number` fields and undeclared
+  decimals, and the least S (default `off`, 0 to 6).
+- **The differential module** has the rows: `+ - *` across places and with
+  ints, comparisons with finer literals of both signs (`d * 2.0 == 0.05`,
+  `>`, `>=`), `0.1 + 0.2 == 0.3`, `d * d`, `int(d * 10)`, `-d * 2`,
+  `decimals.round` and `decimals.divide` at ties of both signs in both
+  modes, a divisor that may be zero (`decimals.divide(1, d, 0)`, `\E u`),
+  `in`, `?:`, a map's `sum()`, and a loose `u` (unknowns); effects `d +
+  0.1`, `d * 2`, `-d`, `decimals.round(d * 1.5, 1)` (exact), `d * 1.5` and
+  `decimals.divide(d, n, 1)` (any value). The fuzzer draws decimals with
+  `scale: 1` (`decs`) in sums, products, finer literals, rounding and
+  division, and a seed of them.
+
+**The over-cap fallback** (`internal/gen/tla_fallback.go`). A group whose
+records the generator estimates past the checker's set cap (10,000,000:
+the product of its fields' set sizes, a narrowed integer counting its
+constants and k values per gap) is checked **rule by rule**: each of its
+rules is a part of its own (`Part_R008_Alone`), over only the fields that
+rule reads, so each `Satisfiable_Rnnn` is still checked exactly; there is
+no group witness, and `gen check` reports the group (`Satisfiable_Group_*`,
+derived) and `Satisfiable_All` as **unchecked** with `tla.group_unchecked`
+(warning), never a pass; the generator says so with
+`gen.tla_group_fallback` (warning) and a header line. The pilot's
+`RelocationClaim` (8.2 × 10^10 records as one group) now checks its three
+rules alone: `TypeOK` holds and each `Satisfiable_R00n` is reached; the
+three rules at once are unchecked.
+
+**Time ticks** (`gen set tla time_ticks day|hour|minute|second`, default
+`off`: timestamps and durations untranslated, as before;
+`internal/gen/tla_time.go`). CEL is unchanged (nanosecond timestamps,
+UTC getters, payloads RFC 3339, `2006-01-02`, `1h30m`; OpenAPI and JSON
+Schema keep `format: date`, `date-time`, `duration`). With a unit:
+
+- **Values.** A timestamp is an integer of ticks since the epoch
+  2000-01-01T00:00:00Z (UTC; fixed, so a second's ticks reach 1932 to 2068
+  within TLC's integers; a literal past that refuses the module,
+  `gen.tla_out_of_range`), a duration an integer of ticks. A `date`
+  field's values are whole days (a UTC midnight: payloads refuse a time of
+  day), `{x \in Ints : x % TicksPerDay = 0}` when a tick is finer than a
+  day. Time zones and DST do not arise: CEL timestamps are instants, and a
+  getter with a zone is not translated.
+- **The grid is a bound.** Values finer than a tick are not explored. A
+  literal that is not a whole number of ticks is an unknown,
+  `gen.tla_coarse_ticks` (warning: choose a finer unit).
+- **Exact**: comparisons of two timestamps or two durations (a `date`
+  beside a `datetime` too), `t + d`, `d + t`, `t - d`, `t - t`, `d ± d`,
+  `timestamp("…")` and `duration("…")` of string literals; the UTC getters
+  of a timestamp, **0 based where CEL's are**: `getFullYear()`,
+  `getMonth()` (0 is January), `getDate()` (1 based), `getDayOfMonth()` (0
+  based), `getDayOfWeek()` (0 is Sunday), `getHours()`, `getMinutes()`,
+  `getSeconds()` (0 on the grid when the unit is coarser: exact for every
+  explored value), through prelude operators from civil days (H. Hinnant's
+  `civil_from_days`, `\div` and `%` floored, written only when used); a
+  duration's `getHours()`, `getMinutes()`, `getSeconds()` (CEL's: the
+  whole units, truncated), the ticks multiplied by the unit's seconds.
+- **CEL's errors**: a literal that does not parse (`duration('2d')`: CEL
+  has no `d` unit) or a timestamp past year 9999 errs in CEL, so it is an
+  unknown at the nearest spine position (an error boolean in a flow);
+  `t - t` past CEL's duration range and years past 9999 cannot arise
+  within TLC's integers.
+- **Not translated**: getters with a zone, `getMilliseconds()`,
+  `getDayOfYear()`, `int(t)`, `string(t)`, `timestamp(…)` and
+  `duration(…)` of anything but a string literal.
+- **Domains**: timestamp and duration fields over `Ints` (in ticks),
+  each literal with its neighbours (a midnight literal also a day either
+  side); in a rules module they join the integer classes (REQ-045):
+  compared only with each other and with literals, a class is narrowed
+  (a `date` only when a tick is a day: a narrowed gap might keep no
+  midnight otherwise); `t + d` and the getters are arithmetic, so their
+  class is wide. `InBounds`, `gen.tla_bounds`, presence and `with:` values
+  (RFC 3339, `2006-01-02`, `1h30m`, on the grid) work as for integers.
+- **Proven** by `TestTLA_TimeTicksDifferential`: each form above, CEL's
+  results as ASSUMEs, under `hour`, `second` and `day`, checked by the Go
+  checker (a leap day, the turn of a year and of a century, dates before
+  the epoch and before 1970).
+
+**What changed in the fixtures** (`scripts/tla-expect.txt`; TLC and the Go
+checker agreeing):
+
+- **checkout** (`Money.amount` has `scale: 2`): R-001 is exact, so
+  `Money.amount` is back in the rules module's record, R-001 joins R-002's
+  group, `Part_None` is gone and the module has no unknowns: `TypeOK`
+  holds over 15,996 states (from 15), `Satisfiable_R001`, `_R002` and the
+  module's own `Satisfiable_All` are reached at depth 1, trustworthy (`gen
+  check`: 28 checks, 17 reached, as before). The machine and flow modules
+  are unchanged. With `decimal_scale` off, every checkout guard and rule
+  translates now (no `gen.tla_untranslated`).
+- **hostile**: R-045 and R-046 read `decimal(level) == d` (equality across
+  types no longer type-checks), verdicts and counts unchanged; its
+  decimals are undeclared, so the rest is as before (loose).
+- **differential**: the new rows above.
+- **plain pins**: checkout's plain rules module re-pinned (the
+  translation changed); Oracle 2 still compares verdicts.
+- **condo, effects, spec/**: unchanged (integers; no decimals; `number`
+  fields only). **condo-relocation**: the over-cap fallback (above).
+
+**Rejected, for the record**: per-field places (each field at its own
+units) would make every comparison between fields of different scales a
+rescaling, hence wide for narrowing; one module scale keeps them
+narrowable at the cost of a finer grid for the coarser fields, which their
+multiples restore.
 
 **Checking the TLA+: `gen check`.** `domainforge gen check` (CLI only,
 below) runs the built-in checker (`internal/tlacheck`) on every check of
@@ -1415,7 +1616,9 @@ check a project; TLC still works on the same files (*Running TLC*).
   whatever it found (`passed` says it), as `rule report` is to `rule test`:
   the way to read the traces as JSON.
 - **The result.** `passed`, `stale`, `totals` (checks, holds, violated,
-  reached and unreached witnesses, errors), `limits`, and per module its
+  reached and unreached witnesses, errors, and the group verdicts left
+  `unchecked` by the over-cap fallback: the text summary ends "…, 2
+  unchecked." then, never a bare pass), `limits`, and per module its
   file, element (`source`, `uri`), `trust`, `unknowns`, `inexact`,
   `bounded` and header `notes`, then per check: `name`, `kind`, `config`,
   `expect` (`holds` or `violated`), `verdict` (`holds`, `violated`, `error`

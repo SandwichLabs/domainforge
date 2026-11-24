@@ -372,6 +372,7 @@ func casesToAdd(in RuleCaseAddIn) ([]*model.RuleTest, error) {
 		var c caseSpec
 		dec := json.NewDecoder(strings.NewReader(text))
 		dec.DisallowUnknownFields()
+		dec.UseNumber() // a decimal keeps its digits
 		if err := dec.Decode(&c); err != nil {
 			return nil, usage(CodeBadValue, what+" is not a JSON object with name, expect and payload: "+err.Error(), "")
 		}

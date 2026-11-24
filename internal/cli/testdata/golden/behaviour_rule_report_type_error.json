@@ -13,7 +13,7 @@
         "unchecked": 0,
         "issues": [
           {
-            "message": "found no matching overload for '_>=_' applied to '(double, string)'",
+            "message": "found no matching overload for '_>=_' applied to '(decimal, string)'",
             "line": 1,
             "column": 8
           }
@@ -29,7 +29,7 @@
     {
       "code": "rule.type_error",
       "severity": "error",
-      "message": "R-003: found no matching overload for '_>=_' applied to '(double, string)' (line 1, column 8)",
+      "message": "R-003: found no matching overload for '_>=_' applied to '(decimal, string)' (line 1, column 8)",
       "uri": "df://com.example.checkout/ordering/Money/rule:R-003#01M3250V001S1D9JQ8GS4GHR5R"
     }
   ],

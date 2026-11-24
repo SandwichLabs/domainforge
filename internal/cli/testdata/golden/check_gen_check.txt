@@ -11,10 +11,10 @@ Ordering_Order_lifecycle    Reachable_Shipped            violated  violated  541
 Ordering_Order_lifecycle    Reachable_Delivered          violated  violated  757     5      trustworthy
 Ordering_Order_lifecycle    Reachable_Cancelled          violated  violated  163     2      trustworthy
 Ordering_Order_lifecycle    Reachable_Refunded           violated  violated  542     4      trustworthy
-Ordering_Order_rules        TypeOK                       holds     holds     15      -      optimistic
-Ordering_Order_rules        Satisfiable_R001             violated  violated  1       1      optimistic
-Ordering_Order_rules        Satisfiable_R002             violated  violated  2       1      optimistic
-Ordering_Order_rules        Satisfiable_All (derived)    violated  violated  3       2      optimistic
+Ordering_Order_rules        TypeOK                       holds     holds     15996   -      trustworthy
+Ordering_Order_rules        Satisfiable_R001             violated  violated  5       1      trustworthy
+Ordering_Order_rules        Satisfiable_R002             violated  violated  1       1      trustworthy
+Ordering_Order_rules        Satisfiable_All              violated  violated  5       1      trustworthy
 Ordering_PlaceOrder         TypeOK                       holds     holds     41616   -      trustworthy
 Ordering_PlaceOrder         NeverStuck                   holds     holds     41616   -      trustworthy
 Ordering_PlaceOrder         StepDelivers_PlaceOrder      violated  violated  20737   2      trustworthy

@@ -262,7 +262,7 @@ func TestFlowSimulate_EffectsAndInstances(t *testing.T) {
 	res, err = FlowSimulate().Run(ctx, d, in)
 	require.NoError(t, err)
 	assert.Equal(t, "stuck@4", runEnd(res.Data), "--object's total wins over with:'s")
-	assert.Equal(t, map[string]any{"total": map[string]any{"amount": float64(6), "currency": "EUR"}, "status": "placed"}, res.Data.Final[0].Object)
+	assert.Equal(t, map[string]any{"total": map[string]any{"amount": "6", "currency": "EUR"}, "status": "placed"}, res.Data.Final[0].Object)
 
 	// The implicit order by its qualified name; an unknown instance.
 	in.Object[0] = strings.Replace(runOrder10, "Order=", "Ordering.Order=", 1)

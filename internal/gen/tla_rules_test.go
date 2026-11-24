@@ -12,6 +12,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/contract"
 	"github.com/SandwichLabs/domainforge/internal/model"
 	"github.com/SandwichLabs/domainforge/internal/tlacheck"
 )
@@ -63,6 +64,16 @@ func TestTLA_PlainRulesModulesArePinned(t *testing.T) {
 	for name, p := range rulesFixtures(t) {
 		dir := filepath.Join("testdata", "tla", "plain", name)
 		got := rulesFiles(t, p, rulesOpts{plain: true})
+		if *update {
+			// Re-pinned when the translation itself changes (exact
+			// decimals, issue #59 items 4-5); Oracle 2 still compares the
+			// plain module's verdicts with the factored one's.
+			require.NoError(t, os.RemoveAll(dir))
+			require.NoError(t, os.MkdirAll(dir, 0o755))
+			for file, data := range got {
+				require.NoError(t, os.WriteFile(filepath.Join(dir, file), data, 0o644))
+			}
+		}
 		entries, err := os.ReadDir(dir)
 		require.NoError(t, err)
 		assert.Len(t, entries, len(got), name)
@@ -87,8 +98,8 @@ func runCheck(t *testing.T, files map[string][]byte, module, cfgName, check stri
 // The pilot's wide aggregates (issue #59): CondominiumProject, past the
 // checker's set cap as one product, checks in three parts with three
 // fields narrowed, trustworthy; RelocationClaim's money fields meet in
-// arithmetic, so its one group stays past the cap, refused by the
-// checker (tla.too_large), as before.
+// arithmetic, so its one group stays past the cap: the over-cap fallback
+// checks each rule alone, and the group's verdict is unchecked.
 func TestTLA_CondoPilot(t *testing.T) {
 	fx := rulesFixtures(t)
 	condo := rulesFiles(t, fx["condo"], rulesOpts{})
@@ -113,12 +124,56 @@ func TestTLA_CondoPilot(t *testing.T) {
 
 	reloc := rulesFiles(t, fx["condo-relocation"], rulesOpts{})
 	rtla := string(reloc["Condo_RelocationClaim_rules.tla"])
-	assert.NotContains(t, rtla, "Part_", "one group")
 	assert.Contains(t, rtla, "Narrow(Ints, {0, 20000}, 1)", "damageDeductionDollars, compared only with 0")
 	assert.Contains(t, rtla, "Narrow(Ints, {0, 7, 60}, 1)", "daysAfterVacationPaid")
 	assert.Contains(t, rtla, "grossFeeDollars : Within(0, 2500)", "wide: R-010 subtracts from it")
-	_, err = runCheck(t, reloc, "Condo_RelocationClaim_rules", "Condo_RelocationClaim_rules.cfg", "TypeOK")
-	assert.Equal(t, "tla.too_large", tlacheck.CodeOf(err), "still past the set cap: 8.2e10 records")
+	// The over-cap fallback: the one group (8.2e10 records as one part)
+	// is checked rule by rule, each over the fields it reads; the group's
+	// verdict is unchecked (gen check: tla.group_unchecked).
+	for _, want := range []string{
+		"Part_R008_Alone == [isQualifiedTenant : BOOLEAN, householdIncomeDollars : Within(0, 500000), pmsaMedianIncomeDollars : Within(1, 500000)]",
+		`Satisfiable_R008 == ~(part = "Part_R008_Alone" /\ R008(self))`,
+		`Satisfiable_R010 == ~(part = "Part_R010_Alone" /\ R010(self))`,
+	} {
+		assert.Contains(t, rtla, want)
+	}
+	assert.NotContains(t, rtla, "Satisfiable_Group_R008 ==", "no group witness: it is unchecked")
+	res, err = runCheck(t, reloc, "Condo_RelocationClaim_rules", "Condo_RelocationClaim_rules.cfg", "TypeOK")
+	require.NoError(t, err, "the parts are under the cap")
+	assert.Equal(t, tlacheck.Holds, res.Verdict)
+	for _, w := range []string{"Satisfiable_R008", "Satisfiable_R009", "Satisfiable_R010"} {
+		res, err := runCheck(t, reloc, "Condo_RelocationClaim_rules", "Condo_RelocationClaim_rules.witness.cfg", w)
+		require.NoError(t, err, w)
+		assert.Equal(t, tlacheck.Violated, res.Verdict, "%s: each rule is satisfiable on its own", w)
+	}
+	out := generate(t, fx["condo-relocation"], nil)
+	var group, all *TLADerived
+	for _, f := range out.Files {
+		if f.TLA == nil {
+			continue
+		}
+		for i := range f.TLA.Derived {
+			switch f.TLA.Derived[i].Name {
+			case "Satisfiable_Group_R008":
+				group = &f.TLA.Derived[i]
+			case "Satisfiable_All":
+				all = &f.TLA.Derived[i]
+			}
+		}
+	}
+	require.NotNil(t, group, "the group is a derived check with no verdict")
+	assert.Contains(t, group.Unchecked, "past the checker's cap")
+	require.NotNil(t, all)
+	assert.Equal(t, []string{"Satisfiable_Group_R008"}, all.Of, "every rule at once is the group's: unchecked too")
+	assert.Contains(t, codesOf(out.Findings), CodeTLAGroupFallback)
+}
+
+func codesOf(ps []contract.Problem) []string {
+	var out []string
+	for _, p := range ps {
+		out = append(out, p.Code)
+	}
+	return out
 }
 
 // Narrowing never costs more than a bounded constant: a class whose

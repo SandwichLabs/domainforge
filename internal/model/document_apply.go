@@ -841,6 +841,9 @@ func (a *applier) fields(c *Context, o *Object, do *DocObject) {
 		if df.Max != nil {
 			f.Max = clonePtr(df.Max)
 		}
+		if df.Scale != nil {
+			f.Scale = clonePtr(df.Scale)
+		}
 		if df.MinLength != nil {
 			f.MinLength = clonePtr(df.MinLength)
 		}

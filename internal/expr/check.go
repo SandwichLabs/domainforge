@@ -42,13 +42,9 @@ func (c *Checker) Check(vars []model.ExprVar, src string) (*ast.AST, []model.Exp
 	if err != nil {
 		return nil, []model.ExprIssue{{Message: err.Error()}}
 	}
-	checked, iss := env.Compile(src)
-	if iss != nil && iss.Err() != nil {
-		var out []model.ExprIssue
-		for _, e := range iss.Errors() {
-			out = append(out, model.ExprIssue{Message: e.Message, Line: e.Location.Line(), Column: e.Location.Column() + 1})
-		}
-		return nil, out
+	checked, issues := compileSrc(env, src, nil)
+	if issues != nil {
+		return nil, issues
 	}
 	return checked.NativeRep(), nil
 }

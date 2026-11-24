@@ -136,7 +136,7 @@ func TestWith_Ops(t *testing.T) {
 		Event: []string{`PaymentReceived={"amount": {"amount": 5, "currency": "EUR"}}`}})
 	require.NoError(t, err)
 	assert.Equal(t, "Paid", sim.Data.Final, "the guard read the with: total")
-	assert.Equal(t, map[string]any{"total": map[string]any{"amount": float64(5), "currency": "EUR"}, "status": "paid"}, sim.Data.Object)
+	assert.Equal(t, map[string]any{"total": map[string]any{"amount": "5", "currency": "EUR"}, "status": "paid"}, sim.Data.Object, "a decimal result is its exact text")
 	sim, err = MachineSimulate().Run(ctx, d, MachineSimulateIn{Machine: "Ordering.Order#lifecycle", Flow: "PlaceOrder", Instance: "second",
 		Object: `{"total": {"amount": 7, "currency": "EUR"}}`, Event: []string{`PaymentReceived={"amount": {"amount": 5, "currency": "EUR"}}`}})
 	require.NoError(t, err)

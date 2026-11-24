@@ -82,9 +82,13 @@ func renderGenCheck(w io.Writer, d core.GenCheckOut) error {
 	if !d.Passed {
 		verdict = "Failed"
 	}
-	fmt.Fprintf(&b, "%s: %d %s in %d %s: %d %s, %d %s reached, %d violated, %d unreached, %d not finished.\n",
+	unchecked := ""
+	if t.Unchecked > 0 {
+		unchecked = fmt.Sprintf(", %d unchecked", t.Unchecked)
+	}
+	fmt.Fprintf(&b, "%s: %d %s in %d %s: %d %s, %d %s reached, %d violated, %d unreached, %d not finished%s.\n",
 		verdict, t.Checks, plural(t.Checks, "check", "checks"), len(d.Modules), plural(len(d.Modules), "module", "modules"),
-		t.Holds, plural(t.Holds, "holds", "hold"), t.Reached, plural(t.Reached, "witness", "witnesses"), t.Violated, t.Unreached, t.Errors)
+		t.Holds, plural(t.Holds, "holds", "hold"), t.Reached, plural(t.Reached, "witness", "witnesses"), t.Violated, t.Unreached, t.Errors, unchecked)
 	if d.Stale {
 		b.WriteString("(gen/tla on disk is not what the model generates now: what it generates was checked.)\n")
 	}

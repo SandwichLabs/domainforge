@@ -105,6 +105,7 @@ type DocField struct {
 	Enum        []string `json:"enum,omitempty"`
 	Min         *float64 `json:"min,omitempty"`
 	Max         *float64 `json:"max,omitempty"`
+	Scale       *int     `json:"scale,omitempty"`
 	MinLength   *int     `json:"min_length,omitempty"`
 	MaxLength   *int     `json:"max_length,omitempty"`
 	Pattern     *string  `json:"pattern,omitempty"`
@@ -196,7 +197,7 @@ func Export(p *Project) *Document {
 				do.Fields = append(do.Fields, &DocField{
 					Name: f.Name, Type: opt(f.Type), Required: optTrue(f.Required), Identity: optTrue(f.Identity),
 					Description: opt(f.Description), Schema: opt(f.Schema), Custom: optTrue(f.Custom),
-					Enum: optList(f.Enum), Min: optCopy(f.Min), Max: optCopy(f.Max), MinLength: optCopy(f.MinLength),
+					Enum: optList(f.Enum), Min: optCopy(f.Min), Max: optCopy(f.Max), Scale: optCopy(f.Scale), MinLength: optCopy(f.MinLength),
 					MaxLength: optCopy(f.MaxLength), Pattern: opt(f.Pattern), Format: opt(f.Format),
 					Sources: optSources(f.Sources), Meta: docMeta(f.ID, FieldURI(p, c, o, f)),
 				})

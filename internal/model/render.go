@@ -486,6 +486,7 @@ func renderField(f *Field) *yaml.Node {
 	putStrs(m, "enum", f.Enum, true)
 	putNumber(m, "min", f.Min)
 	putNumber(m, "max", f.Max)
+	putCount(m, "scale", f.Scale)
 	putCount(m, "min_length", f.MinLength)
 	putCount(m, "max_length", f.MaxLength)
 	putStr(m, "pattern", f.Pattern)

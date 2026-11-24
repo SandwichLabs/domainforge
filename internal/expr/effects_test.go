@@ -11,6 +11,7 @@ import (
 	"github.com/stretchr/testify/assert"
 	"github.com/stretchr/testify/require"
 
+	"github.com/SandwichLabs/domainforge/internal/decimal"
 	"github.com/SandwichLabs/domainforge/internal/model"
 )
 
@@ -65,7 +66,7 @@ func TestEvalValue_Native(t *testing.T) {
 	dyn := model.ExprType{Kind: model.ExprDyn}
 	ts := time.Date(2026, 1, 2, 3, 4, 5, 0, time.UTC)
 	for src, want := range map[string]any{
-		"[1, 2.5, 'x', true, null]":         []any{int64(1), 2.5, "x", true, nil},
+		"[1, 2.5, 'x', true, null]":         []any{int64(1), decimal.MustParse("2.5"), "x", true, nil},
 		"{'a': [1], 'b': {'c': 'd'}}":       map[string]any{"a": []any{int64(1)}, "b": map[string]any{"c": "d"}},
 		"timestamp('2026-01-02T03:04:05Z')": ts,
 		"duration('90m')":                   90 * time.Minute,

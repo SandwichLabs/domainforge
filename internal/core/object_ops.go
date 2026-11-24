@@ -20,6 +20,7 @@ type FieldView struct {
 	Enum        []string `json:"enum" jsonschema:"allowed values, if any"`
 	Min         *float64 `json:"min,omitempty" jsonschema:"numbers: the smallest value allowed"`
 	Max         *float64 `json:"max,omitempty" jsonschema:"numbers: the largest value allowed"`
+	Scale       *int     `json:"scale,omitempty" jsonschema:"decimals: the most digits after the point"`
 	MinLength   *int     `json:"min_length,omitempty" jsonschema:"text and lists: the fewest characters or items"`
 	MaxLength   *int     `json:"max_length,omitempty" jsonschema:"text and lists: the most characters or items"`
 	Pattern     string   `json:"pattern,omitempty" jsonschema:"text: a regular expression it must match"`
@@ -237,7 +238,7 @@ func ObjectShow() Op[ObjectShowIn, ObjectShowOut] {
 func fieldView(p *model.Project, c *model.Context, o *model.Object, f *model.Field) FieldView {
 	return FieldView{
 		Name: f.Name, Type: f.Type, Required: f.Required, Identity: f.Identity, Description: f.Description,
-		Schema: f.Schema, Custom: f.Custom, Enum: nonNilStrings(f.Enum), Min: f.Min, Max: f.Max,
+		Schema: f.Schema, Custom: f.Custom, Enum: nonNilStrings(f.Enum), Min: f.Min, Max: f.Max, Scale: f.Scale,
 		MinLength: f.MinLength, MaxLength: f.MaxLength, Pattern: f.Pattern, Format: f.Format, URI: model.FieldURI(p, c, o, f),
 	}
 }

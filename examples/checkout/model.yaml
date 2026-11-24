@@ -117,7 +117,7 @@ contexts:
         kind: value_object
         schema: schema:MonetaryAmount
         fields:
-          - {name: amount, type: decimal, required: true, schema: schema:value}
+          - {name: amount, type: decimal, required: true, schema: schema:value, scale: 2}
           - {name: currency, type: string, required: true, schema: schema:currency}
       - name: Customer
         kind: aggregate

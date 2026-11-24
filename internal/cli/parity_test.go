@@ -147,6 +147,11 @@ func discard() *slog.Logger { return slog.New(slog.NewTextHandler(io.Discard, ni
 func TestParity_ProjectOperations(t *testing.T) {
 	modelYAML, err := os.ReadFile(filepath.Join(exampleDir, "model.yaml"))
 	require.NoError(t, err)
+	const exactPayload = `{"total": {"amount": 0.3, "currency": "EUR"}, "lines": [{"quantity": 2, "price": {"amount": 0.1, "currency": "EUR"}}, {"quantity": 1, "price": {"amount": 0.1, "currency": "EUR"}}]}`
+	const finePayload = `{"total": {"amount": 0.305, "currency": "EUR"}, "lines": []}`
+	// Past the decimal type (45 places; 1e-400): refused, never rounded.
+	const longPayload = `{"total": {"amount": 0.250000000000000000000000000000000000000000001, "currency": "EUR"}, "lines": []}`
+	const tinyPayload = `{"total": {"amount": 1e-400, "currency": "EUR"}, "lines": []}`
 	const refund = "contexts:\n  - name: Payments\n    objects:\n      - {name: Refund, kind: value_object}\n"
 	const lifecycle = "contexts:\n  - name: Ordering\n    objects:\n      - name: Order\n        machines:\n          - name: lifecycle\n            transitions:\n"
 	const newEvent = lifecycle + "              - {from: Paid, to: Refunded, event: RefundIssued}\n"
@@ -309,6 +314,16 @@ func TestParity_ProjectOperations(t *testing.T) {
 		{"apply with: values", copyExample, nil, []string{"apply", "-f", "-"}, withDoc, "model_apply", map[string]any{"document": withDoc}},
 		{"rename a field effects and with: name", withEffects, nil, []string{"rename", "Ordering.Order.total", "due"}, "",
 			"model_rename", map[string]any{"ref": "Ordering.Order.total", "new_name": "due"}},
+		// Exact decimals (issue #59): a sum of cents equals its total, and a
+		// payload with more places than Money.amount's scale is refused.
+		{"rule test exact decimals", copyExample, nil, []string{"rule", "test", "R-001", "--payload", exactPayload, "--expect", "pass"}, "",
+			"rule_test", map[string]any{"rule": "R-001", "payload": exactPayload, "expect": "pass"}},
+		{"rule test past the scale", copyExample, nil, []string{"rule", "test", "R-001", "--payload", finePayload}, "",
+			"rule_test", map[string]any{"rule": "R-001", "payload": finePayload}},
+		{"rule test past the decimal type", copyExample, nil, []string{"rule", "test", "R-001", "--payload", longPayload}, "",
+			"rule_test", map[string]any{"rule": "R-001", "payload": longPayload}},
+		{"rule test below the decimal type", copyExample, nil, []string{"rule", "test", "R-001", "--payload", tinyPayload}, "",
+			"rule_test", map[string]any{"rule": "R-001", "payload": tinyPayload}},
 		{"rm ambiguous", copyExample, nil, []string{"rm", "Order"}, "", "model_rm", map[string]any{"ref": "Order"}},
 		{"rm by uri", copyExample, nil, []string{"rm", "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "--yes"}, "",
 			"model_rm", map[string]any{"ref": "df://com.example.checkout/glossary/Payment#01M7N59SS6W50447GKZ9A93FEV", "yes": true}},
@@ -352,5 +367,29 @@ func TestParity_ProjectOperations(t *testing.T) {
 			require.NoError(t, json.Unmarshal(got, &env))
 			assert.Equal(t, !env.OK, res.IsError, "IsError must be set exactly when ok is false")
 		})
+	}
+}
+
+// A payload number past the decimal type (45 places, 1e-400) is refused
+// where it is read, model.bad_payload and exit 2, on the command line and
+// over MCP alike: never rounded to 0.25 or 0.
+func TestPayload_PastTheDecimalTypeIsRefused(t *testing.T) {
+	for _, payload := range []string{
+		`{"total": {"amount": 0.250000000000000000000000000000000000000000001, "currency": "EUR"}, "lines": []}`,
+		`{"total": {"amount": 1e-400, "currency": "EUR"}, "lines": []}`,
+	} {
+		p := newProject(t, copyExample(t))
+		r := p.run("rule", "test", "R-001", "--payload", payload, "--json")
+		assert.Equal(t, 2, r.code, r.stdout)
+		env := envelope(t, r)
+		assert.Equal(t, []string{"model.bad_payload"}, problemCodes(env.Problems), r.stdout)
+		dir := copyExample(t)
+		res := callTool(t, core.Deps{Build: testBuild, Log: discard(), Files: func() (core.Files, error) { return store.Open(dir) }},
+			"rule_test", map[string]any{"rule": "R-001", "payload": payload})
+		assert.True(t, res.IsError)
+		got, err := json.Marshal(res.StructuredContent)
+		require.NoError(t, err)
+		assert.Contains(t, string(got), `"code":"model.bad_payload"`)
+		assert.Contains(t, string(got), "cannot be kept exactly")
 	}
 }

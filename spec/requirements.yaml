@@ -357,3 +357,12 @@ requirements:
       - gen enable docs, then gen all, writes gen/docs/ (README.md, a page per context, glossary.md, requirements.md) recorded in the manifest; a second run changes nothing; disabled, no project's outputs change
       - Every model string reaches a page through one escaper per position; a hostile-text model yields pages whose tables, fences and Mermaid lines keep their structure
       - Diagrams past Mermaid's default sizes are left out with a note and the tables kept; a page over 4 MiB is a stub; every line traces to its element
+  - id: REQ-050
+    external_id: GH-59-4-5
+    title: 'Exact decimals and time ticks (issue #59 items 4–5)'
+    status: done
+    body: 'Decimals are exact everywhere: CEL has a decimal type (exact + - *, decimals.round and decimals.divide with half_up or half_even, no implicit rounding), a decimal field may declare scale: (more places is refused, never rounded), fractional literals are decimals unless they meet a double, and payloads keep their digits; rule test, simulate and TLA+ agree. The tla target translates declared decimals exactly at one module scale, falls back rule by rule for a group past the record cap, and with time_ticks models timestamps and durations as integer ticks.'
+    acceptance:
+      - 0.1 + 0.2 == 0.3 in rule test, simulate and TLA+; a payload or effect past a field's scale errs; the differential module and the time ticks differential agree with CEL row by row
+      - The checkout rules module is exact and trustworthy (Money.amount scale 2); RelocationClaim checks each rule alone and reports its group unchecked (tla.group_unchecked)
+      - number fields keep their double meaning; validate suggests decimal where a number meets ==
