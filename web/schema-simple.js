@@ -79,6 +79,9 @@ export function schemaSimpleOf(host) {
     if (p.why === "gone") return host.goneFor();
     if (p.why === "loading") return host.toast("The mapping suggestions are updating: try again when they land");
     if (!p.argv) return host.toast("Nothing to map: check a field, or the object is mapped to " + oneLine(x.id) + " already");
+    // Never unguarded: rows drawn from no snapshot stamp cannot say what
+    // they showed.
+    if (shown && !shown.stamp) return host.toast("The page has no stamp of the snapshot it showed: nothing was changed; try again once it reloads");
     if (!shown || cliOf(p.argv) !== shown.cli) {
       render();
       return host.toast("The project changed since the sheet showed this: nothing was changed; look again");
@@ -91,7 +94,7 @@ export function schemaSimpleOf(host) {
       if (SS.open !== x || !now || now.cli !== shown.cli || now.stamp !== shown.stamp) return host.toast("The project changed while asking: nothing was changed; look again");
     }
     SS.maps++;
-    const res = await P.write(p.argv, shown.stamp ? { guard: shown.stamp, guardShown: true } : {});
+    const res = await P.write(p.argv, { guard: shown.stamp, guardShown: true });
     if (res.refused) return null;
     if (res.problems && res.problems.some((q) => q.code === "page.changed_since_shown")) {
       P.reload("foreign");
@@ -180,7 +183,9 @@ export function schemaSimpleOf(host) {
   // the main pane behind ‹ Back).
   function render() {
     const on = simple();
-    wsEl.dataset.detail = on && detail() ? "1" : "0";
+    // Kept in Advanced too (the CSS reads it only in Simplified), so a flip
+    // to Simplified draws the focused pane at once, never hides it first.
+    wsEl.dataset.detail = detail() ? "1" : "0";
     if (!on || !SS.open || detail() || page.workspace !== "schema") {
       sheet.hidden = true;
       return;

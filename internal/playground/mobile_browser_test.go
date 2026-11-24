@@ -420,13 +420,14 @@ func TestBrowser_SimplifiedSheets(t *testing.T) {
 // its label) of the card with code whose text contains sub.
 func (b tab) cardButton(code, sub, label string) {
 	b.t.Helper()
-	require.True(b.t, eval[bool](b, fmt.Sprintf(`(() => {
+	id := eval[string](b, fmt.Sprintf(`(() => {
 		const li = [...document.querySelectorAll("dialog[open] li.pcard-p[data-code='%s']")].find((x) => x.textContent.includes(%q));
 		const btn = li && [...li.querySelectorAll("button")].find((x) => x.textContent === %q);
-		if (!btn) return false;
-		btn.click();
-		return true;
-	})()`, code, sub, label)), "card %s %s %s", code, sub, label)
+		return btn ? btn.id : "";
+	})()`, code, sub, label))
+	require.NotEmpty(b.t, id, "card %s %s %s", code, sub, label)
+	// A real, hit-tested click (mouse events at the button's centre).
+	b.rawClick("#" + id)
 }
 
 // typed types text with real key events into whatever has the focus.

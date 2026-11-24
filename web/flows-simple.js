@@ -8,7 +8,7 @@
 // (enter's), on a failure card's Edit its edit; the verbs, their gates and
 // their reads are Flows' own. Nothing here runs in Advanced.
 import { h, oneLine, cell, clean } from "./dom.js";
-import { plural } from "./session.js";
+import { plural, frag } from "./session.js";
 
 export const simple = () => document.documentElement.dataset.layout === "simple";
 const MAX_LANES = 4; // lanes drawn side by side; more is one column
@@ -64,7 +64,7 @@ export function flowsSimpleOf(host) {
   // Placed → Paid" (the machines' from → to).
   function moves(fe, s) {
     const res = host.run.result(fe);
-    const st = res && (res.out.steps || []).find((x) => x.command === s.command);
+    const st = res && host.run.stepOut(fe, res.out, s);
     if (!st) return [];
     const xs = (st.instances || []).length > 1 ? st.instances : [{ instance: st.instance, machines: st.machines }];
     return xs.filter((x) => x.instance).slice(0, 8).map((x) => oneLine(x.instance, 40) + " · " + ((x.machines || []).map((m) => m.outcome === "fired" ? m.from + " → " + m.to : m.from + " (" + m.outcome + ")").join(", ") || "—"));
@@ -98,11 +98,12 @@ export function flowsSimpleOf(host) {
   function failureCard(fe, r, i, n, lanes) {
     const fl = r.fl;
     const fm = host.run.failureMark(fe, r.s, r.i);
-    const run = h("button", { type: "button", class: "btn small", id: "fs-path-" + i, "data-step": r.s.command, "data-when": fl.when }, "Run this path");
+    const run = h("button", { type: "button", class: "btn small", id: "fs-path-" + i, "data-step": String(n), "data-when": fl.when }, "Run this path");
+    const stepId = frag(r.s.meta);
     run.onclick = () => {
       if (host.run.busy()) return host.toast("The flow is running… (ignored)");
       host.selectStep(i);
-      return host.run.runPath(r.s.command, fl.when);
+      return host.run.runPath(n, stepId, fl.when);
     };
     const edit = h("button", { type: "button", class: "btn plain small", id: "fs-fedit-" + i }, "Edit");
     edit.onclick = () => {
@@ -152,7 +153,6 @@ export function flowsSimpleOf(host) {
       host.selectStep(rows.length - 1); // the add row
       host.verb("newItem");
     };
-    out.push(h("div", { class: "actions" }, add));
     // The end of the last run, and Run flow.
     const res = host.run.result(fe);
     const end = res ? res.out : null;
@@ -166,7 +166,7 @@ export function flowsSimpleOf(host) {
       end ? h("div", { class: "mono small run-end", id: "fs-end" }, h("strong", { class: end.end === "done" ? "good" : "err-t" }, glyph + " " + oneLine(end.end, 20)),
         " " + ((end.steps || []).filter((x) => x.outcome === "fired" || x.outcome === "completed").length) + " of " + plural(nSteps, "step") + (end.at ? " · at step " + end.at : "") + (res.stale ? " · the model changed since" : "")) : null,
       ...lines,
-      h("div", { class: "actions" }, pay, runB)));
+      h("div", { class: "actions" }, add, pay, runB)));
     out.push(h("div", { class: "mono small runs", id: "fs-runs" }, "Runs: " + host.run.cli(fe)));
     return out;
   }

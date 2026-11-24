@@ -52,7 +52,12 @@ export function createLogCards(ctx) {
       items.push(it);
       if (items.length > MAX) items.splice(0, items.length - MAX);
     }
-    Object.assign(it, { kind, shown: String(e.shown || ""), line: kind === "run" ? String(e.line || "") : String(e.shown || "").replace(/^domainforge /, ""), exit: e.exit, wrote: !!e.wrote, errors, warnings, summary: String(e.summary || ""), el, at: hhmm() });
+    // Run again is for the bar's own commands only: a real command line
+    // (domainforge …), typed, with no Input (stdin) it would lose; never a
+    // workspace's write, an undo's project restore, an import's runs or an
+    // action shown in parentheses ((export …), (rename …), (delete …)).
+    const again = kind === "run" && /^domainforge /.test(String(e.shown || "")) && !e.stdin && !e.noAgain && !!String(e.line || "").trim();
+    Object.assign(it, { again, kind, shown: String(e.shown || ""), line: kind === "run" ? String(e.line || "") : String(e.shown || "").replace(/^domainforge /, ""), exit: e.exit, wrote: !!e.wrote, errors, warnings, summary: String(e.summary || ""), el, at: hhmm() });
     render();
   }
   function clear() {
@@ -94,7 +99,7 @@ export function createLogCards(ctx) {
       again.title = "Puts the line in the command sheet: Run there sends it";
       again.onclick = () => ctx.runAgain(it.line);
       li.append(h("div", { class: "log-detail" }, h("pre", { class: "mono small" }, text ? text.slice(0, 1 << 16) : "(no output)"),
-        h("div", { class: "actions" }, copy, it.line && it.kind !== "read" ? again : null)));
+        h("div", { class: "actions" }, copy, it.again ? again : null)));
     }
     return li;
   }
@@ -124,5 +129,5 @@ export function createLogCards(ctx) {
     if (keep && $(keep)) $(keep).focus({ preventScroll: true });
   }
 
-  return { note, clear, render, state: () => ({ items: items.map((it) => ({ shown: it.shown, exit: it.exit, wrote: it.wrote, errors: it.errors, warnings: it.warnings, kind: it.kind })), filter, open: [...open] }) };
+  return { note, clear, render, state: () => ({ items: items.map((it) => ({ again: it.again, shown: it.shown, exit: it.exit, wrote: it.wrote, errors: it.errors, warnings: it.warnings, kind: it.kind })), filter, open: [...open] }) };
 }

@@ -93,12 +93,29 @@ func checkTerm(set TermSet, p *model.Project, id string, forField bool) (mapping
 // uncheckedWarning is the model.schema_unchecked warning a mapping made
 // without a database carries, unless validation already reported one.
 func uncheckedWarning(m mapping, probs []contract.Problem) []contract.Problem {
-	if !m.unchecked || slices.ContainsFunc(probs, func(p contract.Problem) bool { return p.Code == model.CodeSchemaUnchecked }) {
+	return uncheckedWarnings([]mapping{m}, probs)
+}
+
+// uncheckedWarnings is one model.schema_unchecked warning naming every
+// term of ms that was not checked (schema map --field: the object's and
+// the fields'), unless validation already reported one.
+func uncheckedWarnings(ms []mapping, probs []contract.Problem) []contract.Problem {
+	var ids []string
+	for _, m := range ms {
+		if m.unchecked && !slices.Contains(ids, m.id) {
+			ids = append(ids, m.id)
+		}
+	}
+	if len(ids) == 0 || slices.ContainsFunc(probs, func(p contract.Problem) bool { return p.Code == model.CodeSchemaUnchecked }) {
 		return probs
+	}
+	verb := " was"
+	if len(ids) > 1 {
+		verb = " were"
 	}
 	return append(probs, contract.Problem{
 		Code: model.CodeSchemaUnchecked, Severity: contract.SeverityWarning,
-		Message: m.id + " was not checked: no schema.org database is installed",
+		Message: strings.Join(ids, ", ") + verb + " not checked: no schema.org database is installed",
 		Hint:    "domainforge db pull",
 	})
 }
@@ -189,9 +206,7 @@ func SchemaMap() Op[SchemaMapIn, EditOut] {
 			}
 			next := []string{"domainforge schema suggest " + quote(objRef(el.ctx, el.obj))}
 			res := e.result(in.DryRun, ActionUpdated, el.ref(e.p), nil, next)
-			for _, m := range ms {
-				res.Problems = uncheckedWarning(m, res.Problems)
-			}
+			res.Problems = uncheckedWarnings(ms, res.Problems)
 			return res, nil
 		},
 	}

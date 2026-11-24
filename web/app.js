@@ -237,6 +237,7 @@ async function run(line, extra = {}) {
       stdout: res.stdout ?? "",
       stderr: failed ? "error: " + res.error + "\n" : res.stderr ?? "",
       wrote: !!res.wrote,
+      stdin: extra.stdin !== undefined, // Run again would not have it: none offered
     };
     page.entries.push(e);
     entry(e);

@@ -2290,7 +2290,7 @@ object or the term is how the two are kept together.
 **Mappings.** `schema map OBJ TYPE --field FIELD=PROPERTY …` maps the
 object and the named fields of it in one write, all or none (a field
 that is not there, `model.not_found`, exit 3, or a term that does not
-check writes nothing; a mapped field is no longer custom); the
+check writes nothing; a mapped field is no longer custom; with no database one `model.schema_unchecked` warning names every term not checked); the
 playground's Map N to Object is that one write. `schema map` (and
 `--schema` on `object add|edit` and `object field add|edit`) checks the term against the installed database through
 the same lookup as validation, which never downloads one:

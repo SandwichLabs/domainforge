@@ -841,3 +841,4 @@ a.source-url:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 .lane-cards.lanes-3, .lane-cards.lanes-4 { background-image: none; }
 .moves { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
 .move { padding: 2px 6px; background: var(--paper); border: 2px solid var(--ink); font-size: 11px; overflow-wrap: anywhere; min-width: 0; }
+.lane-foot .actions { flex-wrap: wrap; }

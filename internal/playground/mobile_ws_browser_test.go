@@ -405,7 +405,7 @@ func TestBrowser_SimplifiedFlows(t *testing.T) {
 	require.NotNil(t, run)
 	assert.Contains(t, run.Argv, "--failure")
 	assert.Contains(t, run.Argv, step+"="+when)
-	assert.Contains(t, eval[string](one, `document.getElementById("fs-runs").textContent`), "--failure")
+	assert.NotContains(t, eval[string](one, `document.getElementById("fs-runs").textContent`), "--failure", "Runs: is Run flow's own line")
 	nat, code := native(t, s.bin, s.env, nativeCheckout(t, s, "mflows-path"), append(append([]string{}, run.Argv...), "--json")...)
 	require.Equal(t, 0, code, nat)
 	var env struct {
@@ -449,11 +449,11 @@ func TestBrowser_SimplifiedFlows(t *testing.T) {
 	assert.True(t, eval[bool](one, `document.getElementById("fw-lane").classList.contains("lanes")`), "the instances are lanes")
 	// A tap on a step card edits the step; + Add step adds one.
 	one.click("#fs-step-0")
-	one.dialog("")
+	poll[bool](one, `(document.querySelector("dialog[open]") || {}).textContent?.includes("Edit step") || false`, wait)
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
 	one.click("#fs-add-step")
-	one.dialog("")
+	poll[bool](one, `!!document.querySelector("dialog[open]")`, wait)
 	one.do(chromedp.KeyEvent(kb.Escape))
 	one.closed()
 	assert.True(t, eval[bool](one, `(() => { const r = document.getElementById("fs-foot").getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight })()`), "Run flow is on screen")
@@ -563,6 +563,18 @@ func TestBrowser_SimplifiedLog(t *testing.T) {
 	one.click("#lc-again-" + strings.TrimPrefix(id, "lc-"))
 	poll[bool](one, `document.getElementById("cmd-sheet").open`, wait)
 	assert.Equal(t, "validate --json", eval[string](one, `document.getElementById("cmd").value`), "the newest card's line")
+	// Run again only for the bar's real commands: none for a workspace's
+	// write, an undo (project restore -f -) or a run with Input.
+	eval[bool](one, `(() => { document.getElementById("cmd-sheet").close(); return true })()`)
+	one.swrite("object", "edit", "Shop.Order", "--description", "B")
+	one.undo()
+	items := eval[[]bool](one, `dfPage.logCards.state().items.map((x) => x.again)`)
+	kinds := eval[[]string](one, `dfPage.logCards.state().items.map((x) => x.kind + " " + x.shown)`)
+	for i, k := range kinds {
+		want := strings.HasPrefix(k, "run domainforge ") && !strings.Contains(k, " -f -") // an Input (stdin) run has none
+		assert.Equal(t, want, items[i], k)
+	}
+	assert.True(t, eval[bool](one, `dfPage.logCards.state().items.some((x) => x.shown.includes("project restore"))`), "undo is logged")
 	assert.Equal(t, n, eval[int](one, `dfPage.entries.length`), "Run again sends nothing by itself")
 }
 
@@ -624,4 +636,149 @@ func TestBrowser_SimplifiedSizes(t *testing.T) {
 	for _, id := range []string{"g-foot", "g-simple", "log-simple", "f-back", "r-back", "rs-new"} {
 		assert.False(t, one.visible(id), "Advanced draws no %s", id)
 	}
+}
+
+// twiceFlow is a hand-written flow whose two steps share a command: Run
+// this path must name the step it shows by its number.
+const twiceFlow = `name: Twice
+steps:
+  - command: PlaceOrder
+    aggregate: Order
+    event: OrderPlaced
+    failures:
+      - when: The first one fails
+  - command: PlaceOrder
+    aggregate: Order
+    event: OrderPlaced
+    failures:
+      - when: The second one fails
+`
+
+func TestBrowser_SimplifiedFlowPathByNumber(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.checkout("mtwice")
+	one.plant("mtwice", "contexts/ordering/flows/twice.yaml", []byte(twiceFlow))
+	eval[bool](one, `(() => { dfPage.session.reload("foreign"); return true })()`)
+	one.idle()
+	one.flows()
+	one.blur()
+	one.size(390, 844, "simple")
+	one.click(`#l-fflows [data-ref="Ordering.Twice"]`)
+	poll[bool](one, `!!document.getElementById("fs-run") && document.querySelectorAll("#fw-lane [id^=fs-path-]").length === 2`, wait)
+	// The second step's path: --failure 2=WHEN, never the first step's.
+	eval[bool](one, `(() => { [...document.querySelectorAll("#fw-lane [id^=fs-path-]")][1].click(); return true })()`)
+	poll[bool](one, `!!dfPage.flows.state.run && !dfPage.flows.state.run.busy && !!dfPage.flows.state.run.end`, wait)
+	run := one.fw().Run
+	require.NotNil(t, run)
+	assert.Contains(t, run.Argv, "2=The second one fails")
+	native1 := t.TempDir()
+	writeFiles(t, native1, one.files())
+	nat, code := native(t, s.bin, s.env, native1, append(append([]string{}, run.Argv...), "--json")...)
+	require.Contains(t, []int{0, 1}, code, nat)
+	var env struct {
+		Data struct {
+			End   string `json:"end"`
+			Steps []struct {
+				Command string `json:"command"`
+				Outcome string `json:"outcome"`
+			} `json:"steps"`
+		} `json:"data"`
+	}
+	require.NoError(t, json.Unmarshal([]byte(nat), &env))
+	assert.Equal(t, env.Data.End, run.End)
+	var outs []string
+	for _, x := range env.Data.Steps {
+		outs = append(outs, x.Command+" "+x.Outcome)
+	}
+	assert.Equal(t, outs, run.Outcomes)
+	// The choice was that run's only: Run flow is the plain one.
+	one.click("#fs-run")
+	poll[bool](one, `!dfPage.flows.state.run.busy`, wait)
+	for _, a := range one.fw().Run.Argv {
+		assert.NotEqual(t, "--failure", a, "a later Run flow carries no chosen path")
+	}
+	assert.NotContains(t, eval[string](one, `document.getElementById("fs-runs").textContent`), "--failure")
+}
+
+// Every new tap handler under the busy rule: while a write is held, each
+// tap is ignored and counted (a write button is disabled instead), and
+// nothing opens or is sent.
+func TestBrowser_SimplifiedBusyTaps(t *testing.T) {
+	t.Parallel()
+	s := newSession(t, "DOMAINFORGE_EMBED_URL="+fakeEmbeddings(t))
+	one := s.tab(t, nil)
+	one.newPurchase("mbusy")
+	one.blur()
+	one.size(390, 844, "simple")
+	one.query("type: order")
+	one.click(`#l-results [data-id="schema:Order"]`)
+	one.sheetReady("schema:Order")
+	held := func(what string, tap func()) {
+		t.Helper()
+		ignored := eval[int](one, `dfPage.session.ignored`)
+		acts := one.actions()
+		one.hold()
+		eval[bool](one, `(() => { dfPage.session.write(["object", "edit", "Ordering.Order", "--description", "held"]); return true })()`)
+		poll[bool](one, `dfPage.session.S.writing`, wait)
+		tap()
+		assert.Equal(t, ignored+1, eval[int](one, `dfPage.session.ignored`), "%s: ignored and counted", what)
+		assert.False(t, one.dialogOpen(), "%s: nothing opens", what)
+		one.release()
+		one.idle()
+		assert.Equal(t, acts+1, one.actions(), "%s: only the held write", what)
+	}
+	box := `#sc-sheet input[data-field="` + eval[string](one, `document.querySelector("#sc-sheet .ts-rows input:not(:disabled)").dataset.field`) + `"]`
+	was := eval[bool](one, `document.querySelector('`+box+`').checked`)
+	held("a sheet box", func() { one.rawClick(box) })
+	assert.Equal(t, was, eval[bool](one, `document.querySelector('`+box+`').checked`), "the box is put back")
+	held("the sheet's All props", func() { one.rawClick("#ts-all") })
+	held("Batch suggest", func() { one.rawClick("#sc-batch-open") })
+	one.tapWS("#ws-tab-generate", "generate")
+	one.genSettled()
+	held("a target toggle", func() { one.rawClick("#g-tgts button") })
+	one.click("#ws-tab-more")
+	one.dialog("More")
+	one.tapWS("#more-flows", "flows")
+	one.closed()
+	one.click(`#l-fflows [data-ref="Ordering.PlaceOrder"]`)
+	poll[bool](one, `!!document.getElementById("fs-run")`, wait)
+	held("a step card", func() { one.rawClick("#fs-step-0") })
+	held("Run this path", func() { one.rawClick("#fw-lane [id^=fs-path-]") })
+	held("Run flow", func() { one.rawClick("#fs-run") })
+	held("‹ Flows", func() { one.rawClick("#f-back") })
+	one.click("#ws-tab-more")
+	one.dialog("More")
+	one.tapWS("#more-rules", "rules")
+	one.closed()
+	one.click(`#l-rsets [data-ref="Ordering.Order"]`)
+	one.click(`#l-rrules [data-ref="R-001"]`)
+	poll[bool](one, `!!document.getElementById("rs-test")`, wait)
+	held("Run tests", func() { one.rawClick("#rs-test") })
+	held("Edit rule", func() { one.rawClick("#rs-edit") })
+	held("Suggest cases", func() { one.rawClick("#rs-suggest") })
+	one.click("#problems-button")
+	one.dialog("Problems")
+	go1 := eval[string](one, `document.querySelector("dialog[open] [id^=pc-go-]").id`)
+	ignored := eval[int](one, `dfPage.session.ignored`)
+	one.hold()
+	eval[bool](one, `(() => { dfPage.session.write(["object", "edit", "Ordering.Order", "--description", "held2"]); return true })()`)
+	poll[bool](one, `dfPage.session.S.writing`, wait)
+	one.rawClick("#" + go1)
+	assert.True(t, one.dialogOpen(), "Go to while busy: the sheet stays")
+	assert.Equal(t, ignored+1, eval[int](one, `dfPage.session.ignored`))
+	one.release()
+	one.idle()
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+
+	// #s-toast is the workspace's that showed it: another's empty toast
+	// leaves it.
+	eval[bool](one, `(() => { dfPage.rules.toast(""); dfPage.flows.toast("from flows"); return true })()`)
+	assert.Equal(t, "from flows", eval[string](one, `document.getElementById("s-toast").textContent`))
+	eval[bool](one, `(() => { dfPage.schema.toast(""); return true })()`)
+	assert.True(t, one.visible("s-toast"), "another workspace's empty toast keeps it")
+	eval[bool](one, `(() => { dfPage.flows.toast(""); return true })()`)
+	assert.False(t, one.visible("s-toast"), "its own clears it")
 }

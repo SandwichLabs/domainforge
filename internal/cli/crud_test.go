@@ -449,3 +449,52 @@ func TestCRUD_SchemaMapFieldsOneLookupAndCap(t *testing.T) {
 	assert.Equal(t, 0, n, "refused before any Lookup")
 	assert.Equal(t, before, readDir(t, p.dir))
 }
+
+// With no database, schema map --field warns once, naming every term it
+// could not check (the object's and each field's).
+func TestCRUD_SchemaMapFieldsUnchecked(t *testing.T) {
+	p := example(t)
+	r := p.run("schema", "map", "Ordering.Order", "schema:Order", "--field", "id=schema:orderNumber", "--field", "total=schema:totalPaymentDue", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	var msgs []string
+	for _, pr := range envelope(t, r).Problems {
+		if pr.Code == "model.schema_unchecked" {
+			msgs = append(msgs, pr.Message)
+		}
+	}
+	require.Len(t, msgs, 1, r.stdout)
+	for _, id := range []string{"schema:Order", "schema:orderNumber", "schema:totalPaymentDue"} {
+		assert.Contains(t, msgs[0], id)
+	}
+}
+
+// A field mapped by schema map --field is an ordinary mapping: a rename
+// keeps it, export then apply changes nothing, and rm removes the field
+// with its mapping.
+func TestCRUD_SchemaMapFieldsFollowEdits(t *testing.T) {
+	p := example(t)
+	p.schema = knownTerms{}
+	r := p.run("schema", "map", "Ordering.Order", "schema:Order", "--field", "total=schema:totalPaymentDue", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	r = p.run("object", "field", "rename", "Ordering.Order.total", "grandTotal", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	order, err := os.ReadFile(filepath.Join(p.dir, "contexts", "ordering", "objects", "order.yaml"))
+	require.NoError(t, err)
+	assert.Contains(t, string(order), "- name: grandTotal\n    type: Money\n    required: true\n    schema: schema:totalPaymentDue")
+	// Round trip: the export applied again changes nothing.
+	ex := p.run("export")
+	require.Equal(t, contract.ExitOK, ex.code, ex.stderr)
+	before := readDir(t, p.dir)
+	p.stdin = ex.stdout
+	r = p.run("apply", "-f", "-", "--check-unchanged", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	assert.Equal(t, before, readDir(t, p.dir))
+	// rm: the field goes, and its mapping with it; the model validates.
+	p.stdin = ""
+	r = p.run("rm", "Ordering.Order.grandTotal", "--yes", "--json")
+	require.Equal(t, contract.ExitOK, r.code, r.stdout)
+	order, err = os.ReadFile(filepath.Join(p.dir, "contexts", "ordering", "objects", "order.yaml"))
+	require.NoError(t, err)
+	assert.NotContains(t, string(order), "grandTotal")
+	assert.NotContains(t, string(order), "schema:totalPaymentDue")
+}

@@ -133,7 +133,7 @@ export function createTransfer(ctx) {
       }
       page.lastImport = res;
       for (const r of res.runs || []) {
-        const e = { line: r.line, shown: r.line, argv: r.argv, exit: r.exit, stdout: r.stdout, stderr: r.stderr, wrote: true };
+        const e = { line: r.line, shown: r.line, argv: r.argv, exit: r.exit, stdout: r.stdout, stderr: r.stderr, wrote: true, noAgain: true };
         page.entries.push(e);
         entry(e);
       }
