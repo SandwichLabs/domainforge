@@ -296,7 +296,8 @@ Generate and More (Flows, Rules, the Log, the theme, Import and Export
 .zip). Wider screens get a side rail with all seven workspaces. `>_` (or
 `;`) opens the command sheet: the command bar full screen, with its
 history, the Input panel and the last five commands under Recent (a tap
-puts one in the input); Run closes the sheet and the Log shows the output.
+puts one in the input); Run closes the sheet and the Log shows the output,
+with Cancel in the header while it runs.
 Add `--dry-run` to see what a command would change. Dialogs open as sheets
 from the bottom, and every target is at least 44 px. The keys still work
 with a keyboard attached; there is no key-hint footer.

@@ -2,7 +2,8 @@
 <html lang="en">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="viewport" content="width=device-width, initial-scale=1, interactive-widget=resizes-content">
+<script src="boot.js"></script>
 <title>DomainForge Playground</title>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;600;700&amp;family=Space+Grotesk:wght@400;500;700&amp;display=swap">
 <link rel="stylesheet" href="style.css">
@@ -25,6 +26,7 @@
   <button type="button" id="errors" class="btn count err" aria-label="0 errors: show the problems" title="Show the problems (validate)">✖ 0</button>
   <button type="button" id="import-button" class="btn" aria-haspopup="dialog" title="A zip or an apply document, into a new project">Import</button>
   <button type="button" id="export-button" class="btn primary" aria-haspopup="dialog" title="The open project as a zip that opens unchanged in the CLI">Export .zip</button>
+  <button type="button" id="run-cancel" class="btn danger simple-only" hidden title="Stop the command in flight">Cancel</button>
   <button type="button" id="cmd-open" class="btn cmd-open simple-only" aria-haspopup="dialog" aria-label="Open the command sheet"><svg aria-hidden="true" width="22" height="22" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="square"><path d="M4 7l5 5-5 5M12 17h8"/></svg></button>
 </header>
 

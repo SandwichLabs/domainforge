@@ -211,6 +211,7 @@ async function run(line, extra = {}) {
   const { id, done } = bridge.start("run", { line, ...extra });
   page.running = id;
   $("cancel").hidden = false;
+  $("run-cancel").hidden = false; // Simplified's, outside the command sheet
   try {
     const res = await done;
     const failed = res.ok === false; // the engine is gone
@@ -233,6 +234,7 @@ async function run(line, extra = {}) {
     if (page.running === id) {
       page.running = 0;
       $("cancel").hidden = true;
+      $("run-cancel").hidden = true;
     }
     page.busy--;
   }
@@ -562,9 +564,11 @@ const transfer = createTransfer({ bridge, page, session, notice, say, log, entry
 
 // Cancel stops the command in flight (or drops it if it has not started):
 // it ends run.cancelled, exit 4.
-$("cancel").addEventListener("click", () => {
+// Simplified's header Cancel (#run-cancel) is the same handler.
+function cancelRun() {
   if (page.running) bridge.send("cancel", { target: page.running });
-});
+}
+$("cancel").addEventListener("click", cancelRun);
 
 $("cmd-form").addEventListener("submit", async (ev) => {
   ev.preventDefault();
@@ -835,7 +839,7 @@ if (!window.isSecureContext) {
   notice("This page is not a secure context (plain http on a non-local address), so the browser gives it no storage. Open it on http://127.0.0.1.");
 }
 
-shell = createShell({ store, page, history: () => history, countsClick });
+shell = createShell({ store, page, history: () => history, countsClick, cancelRun });
 page.shell = shell;
 
 // Start-up: the workspace last shown, the project last open, and the
@@ -845,5 +849,6 @@ page.shell = shell;
   await projects.loadProjects();
   const last = store.get("project", "");
   if (last && page.projects.includes(last)) await projects.openProject(last);
-  if (!wsOf(page.workspace).focus(true)) $("cmd").focus();
+  // In Simplified the bar is in the closed command sheet: no focus there.
+  if (!wsOf(page.workspace).focus(true) && !shell.simple()) $("cmd").focus();
 })();

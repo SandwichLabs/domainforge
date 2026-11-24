@@ -57,6 +57,13 @@ func (b tab) small(sel string) []string {
 	return eval[[]string](b, `[...document.querySelectorAll(`+fmt.Sprintf("%q", sel)+`)].filter(e => e.offsetParent && (e.getBoundingClientRect().height < 44 || e.getBoundingClientRect().width < 44)).map(e => e.id || e.textContent)`)
 }
 
+// saveVisible: the open form's submit button is inside the viewport and
+// is what a tap at its centre hits (never scrolled into view first).
+func (b tab) saveVisible() bool {
+	b.t.Helper()
+	return eval[bool](b, `(() => { const s = document.querySelector("dialog[open] button[type=submit]"); const r = s.getBoundingClientRect(); return r.top >= 0 && r.bottom <= innerHeight && document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === s })()`)
+}
+
 // tap clicks a visible control and waits for the workspace.
 func (b tab) tapWS(css, ws string) {
 	b.t.Helper()
@@ -154,6 +161,24 @@ func TestBrowser_SimplifiedLayout(t *testing.T) {
 	one.tapWS("#ws-tab-domain", "domain")
 	one.load(s.url)
 	poll[bool](one, `dfPage.layout.mode === "simple"`, wait)
+	assert.NotEqual(t, "cmd", eval[string](one, `document.activeElement.id`), "start-up never focuses the bar in the closed sheet")
+	assert.Equal(t, "simple", eval[string](one, `document.documentElement.dataset.layout`))
+	// Another tab follows the choice and the theme (storage events).
+	octx, ocancel := chromedp.NewContext(one.ctx)
+	defer ocancel()
+	other := tab{t, octx}
+	other.do(chromedp.EmulateViewport(1360, 900))
+	other.load(s.url)
+	assert.Equal(t, "simple", other.layout().Mode)
+	one.click("#layout-advanced")
+	poll[bool](other, `dfPage.layout.mode === "advanced"`, wait)
+	one.click("#layout-simple")
+	poll[bool](other, `dfPage.layout.mode === "simple"`, wait)
+	eval[bool](one, `(() => { localStorage.setItem("domainforge.theme", JSON.stringify("dark")); return true })()`)
+	poll[bool](other, `document.documentElement.dataset.theme === "dark"`, wait)
+	eval[bool](one, `(() => { localStorage.setItem("domainforge.theme", JSON.stringify("system")); return true })()`)
+	poll[bool](other, `!document.documentElement.dataset.theme`, wait)
+	ocancel()
 	one.size(390, 844, "simple")
 	one.size(1360, 900, "simple")
 	one.click("#layout-advanced")
@@ -218,7 +243,12 @@ func TestBrowser_SimplifiedSheets(t *testing.T) {
 	one.keys("e")
 	one.dialog("Edit Shop.Order")
 	assert.True(t, eval[bool](one, `(() => { const d = document.querySelector("dialog[open]"); const r = d.getBoundingClientRect(); return Math.abs(r.bottom - innerHeight) < 2 })()`), "a bottom sheet")
-	assert.True(t, eval[bool](one, `(() => { const b = document.querySelector("dialog[open] button[type=submit]"); b.scrollIntoView({block: "nearest"}); const r = b.getBoundingClientRect(); return document.elementFromPoint(r.left + r.width / 2, r.top + r.height / 2) === b })()`), "Save is hit-testable")
+	assert.True(t, one.saveVisible(), "Save is in view and hit-testable, no scrolling")
+	// The on-screen keyboard (resizes-content): a short viewport keeps
+	// Save in view above it; the fields scroll instead.
+	one.size(390, 360, "simple")
+	assert.True(t, one.saveVisible(), "Save above the keyboard")
+	one.size(390, 844, "simple")
 	for range 20 {
 		one.do(chromedp.KeyEvent(kb.Tab))
 	}
@@ -282,6 +312,34 @@ func TestBrowser_SimplifiedSheets(t *testing.T) {
 	one.keys("g", "s")
 	poll[bool](one, `dfPage.workspace === "schema"`, wait)
 	one.size(390, 844, "simple")
+
+	// A long unbroken name wraps in a sheet's title; no sideways scroll.
+	long := "Very" + strings.Repeat("Long", 20) + "Name"
+	one.click("#cmd-open")
+	ok(t, one.run("object add Shop."+long+" --kind value_object"))
+	one.tapWS("#ws-tab-domain", "domain")
+	one.click(`#l-contexts [data-name="Shop"]`)
+	one.click(`#l-objects [data-name="` + long + `"]`)
+	one.keys("e")
+	one.dialog(long)
+	one.noHScroll("long title")
+	assert.True(t, eval[bool](one, `(() => { const d = document.querySelector("dialog[open]"); const t = d.querySelector(".panel-head > .grow"); return d.getBoundingClientRect().right <= innerWidth + 1 && t.scrollWidth <= t.clientWidth + 1 })()`), "the title wraps")
+	one.do(chromedp.KeyEvent(kb.Escape))
+	one.closed()
+	// The sheet's close button has a visible focus ring in both themes.
+	for _, theme := range []string{"light", "dark"} {
+		eval[bool](one, fmt.Sprintf(`(() => { document.documentElement.dataset.theme = %q; return true })()`, theme))
+		one.click("#cmd-open")
+		for i := 0; i < 20 && eval[string](one, `document.activeElement.id`) != "cmd-sheet-close"; i++ {
+			one.do(chromedp.KeyEvent(kb.Tab))
+		}
+		require.Equal(t, "cmd-sheet-close", eval[string](one, `document.activeElement.id`))
+		assert.Equal(t, "solid rgb(255, 215, 0)", eval[string](one, `(() => { const c = getComputedStyle(document.activeElement); return c.outlineStyle + " " + c.outlineColor })()`), theme)
+		one.do(chromedp.KeyEvent(kb.Escape))
+		poll[bool](one, `!document.getElementById("cmd-sheet").open`, wait)
+	}
+	unset := `(() => { delete document.documentElement.dataset.theme; return true })()`
+	eval[bool](one, unset)
 
 	// The problems button: the list as a bottom sheet; a row jumps.
 	one.tapWS("#ws-tab-schema", "schema")
@@ -352,4 +410,131 @@ func TestBrowser_SimplifiedSheets(t *testing.T) {
 	dryRO := two.run("object edit Shop.Order --description x --dry-run --json")
 	assert.Equal(t, 5, dryRO.Exit)
 	assert.Equal(t, files, two.files())
+}
+
+// typed types text with real key events into whatever has the focus.
+func (b tab) typed(text string) {
+	b.t.Helper()
+	for _, r := range text {
+		b.do(chromedp.KeyEvent(string(r)))
+	}
+}
+
+func (b tab) focusIs(id, value string, what string) {
+	b.t.Helper()
+	poll[bool](b, fmt.Sprintf(`document.activeElement && document.activeElement.id === %q`, id), wait)
+	assert.Equal(b.t, value, eval[string](b, `document.getElementById("cmd").value`), what)
+}
+
+// A layout change keeps the bar's focus, caret and text: Advanced to
+// Simplified opens the sheet around it, Simplified to Advanced docks it;
+// keys typed after land in it, with a command held, through an IME
+// composition (the move waits for it) and through a storm of flips.
+func TestBrowser_SimplifiedFocusFlip(t *testing.T) {
+	t.Parallel()
+	s := newSession(t)
+	one := s.tab(t, nil)
+	one.create("flip")
+	eval[bool](one, `(() => { window.__worker = dfPage.bridge.worker; return true })()`)
+	one.size(1360, 900, "advanced")
+
+	// Advanced → Simplified below 1200 (no stored choice).
+	one.do(chromedp.Focus(chromedp.ID("cmd")))
+	one.typed("vrsion")
+	eval[bool](one, `(() => { document.getElementById("cmd").setSelectionRange(1, 1); return true })()`)
+	one.size(1194, 834, "simple")
+	assert.True(t, eval[bool](one, `document.getElementById("cmd-sheet").open`), "the sheet opens around the bar")
+	one.focusIs("cmd", "vrsion", "the text stays")
+	assert.Equal(t, 1, eval[int](one, `document.getElementById("cmd").selectionStart`), "and the caret")
+	one.typed("e")
+	assert.Equal(t, "version", eval[string](one, `document.getElementById("cmd").value`), "keys land in the bar")
+
+	// Simplified with the sheet open → 1200 and wider: docked, focused.
+	one.size(1360, 900, "advanced")
+	assert.False(t, one.dialogOpen())
+	one.focusIs("cmd", "version", "docked, the text kept")
+	assert.Equal(t, 2, eval[int](one, `document.getElementById("cmd").selectionStart`), "the caret kept")
+	one.do(chromedp.KeyEvent(kb.End))
+	one.typed(" --json")
+	assert.Equal(t, "version --json", eval[string](one, `document.getElementById("cmd").value`))
+
+	// A flip while a command is held: the run lands; the next line is kept.
+	one.hold()
+	n := eval[int](one, `dfPage.entries.length`)
+	one.rawClick("#run")
+	poll[bool](one, `!!dfPage.running`, wait)
+	one.do(chromedp.Focus(chromedp.ID("cmd")))
+	one.typed("obj")
+	one.size(390, 844, "simple")
+	one.focusIs("cmd", "obj", "held: the sheet opens around the bar")
+	one.typed("ect")
+	one.release()
+	poll[bool](one, fmt.Sprintf(`dfPage.entries.length > %d && dfPage.busy === 0`, n), wait)
+	assert.Equal(t, 0, eval[int](one, fmt.Sprintf(`dfPage.entries[%d].exit`, n)))
+	one.focusIs("cmd", "object", "the line typed while held")
+
+	// An IME composition: the move waits for compositionend.
+	one.size(1360, 900, "advanced")
+	one.focusIs("cmd", "object", "docked")
+	deferred := eval[int](one, `dfPage.layout.deferred`)
+	eval[bool](one, `(() => { document.getElementById("cmd").dispatchEvent(new CompositionEvent("compositionstart", {bubbles: true, data: ""})); return true })()`)
+	one.do(chromedp.EmulateViewport(390, 844))
+	poll[bool](one, fmt.Sprintf(`innerWidth === 390 && dfPage.layout.deferred > %d`, deferred), wait)
+	assert.Equal(t, "advanced", one.layout().Mode, "not while composing")
+	assert.True(t, eval[bool](one, `document.querySelector(".bar").parentElement.classList.contains("shell")`))
+	eval[bool](one, `(() => { document.getElementById("cmd").dispatchEvent(new CompositionEvent("compositionend", {bubbles: true, data: ""})); return true })()`)
+	poll[bool](one, `dfPage.layout.mode === "simple" && document.getElementById("cmd-sheet").open`, wait)
+	one.focusIs("cmd", "object", "after the composition")
+
+	// A storm of flips: one sheet at most, the focus and the text intact,
+	// the same worker; Simplified ends in the sheet, Advanced docked.
+	for i := range 24 {
+		w := int64(390)
+		if i%2 == 0 {
+			w = 1360
+		}
+		one.do(chromedp.EmulateViewport(w, 900))
+	}
+	one.size(390, 900, "simple")
+	assert.LessOrEqual(t, eval[int](one, `document.querySelectorAll("dialog[open]").length`), 1)
+	assert.True(t, eval[bool](one, `document.getElementById("cmd-sheet").open`))
+	one.focusIs("cmd", "object", "after the storm (Simplified)")
+	for i := range 23 {
+		w := int64(1360)
+		if i%2 == 0 {
+			w = 1194
+		}
+		one.do(chromedp.EmulateViewport(w, 900))
+	}
+	one.size(1360, 900, "advanced")
+	assert.False(t, one.dialogOpen())
+	one.focusIs("cmd", "object", "after the storm (Advanced)")
+	assert.True(t, eval[bool](one, `window.__worker === dfPage.bridge.worker && dfPage.project === "flip" && dfPage.writable`))
+	assert.Empty(t, eval[string](one, `dfPage.error`))
+}
+
+// While a command runs in Simplified, Cancel is in the header (the sheet
+// closed onto the Log): it stops the run (run.cancelled, exit 4).
+func TestBrowser_SimplifiedCancel(t *testing.T) {
+	t.Parallel()
+	s := newSession(t, "DOMAINFORGE_EMBED_URL="+hung(t))
+	one := s.tab(t, nil)
+	// (Start-up focused the docked bar; with the focus there a flip would
+	// open the sheet around it.)
+	eval[bool](one, `(() => { document.activeElement && document.activeElement.blur(); return true })()`)
+	one.size(390, 844, "simple")
+	assert.False(t, eval[bool](one, `!!document.getElementById("run-cancel").offsetParent`), "hidden while idle")
+	one.click("#cmd-open")
+	n := eval[int](one, `dfPage.entries.length`)
+	one.do(chromedp.SetValue(chromedp.ID("cmd"), "schema search order"))
+	one.rawClick("#run")
+	poll[bool](one, `!document.getElementById("cmd-sheet").open && !!document.getElementById("run-cancel").offsetParent`, wait)
+	assert.Empty(t, one.small("#run-cancel"))
+	one.rawClick("#run-cancel")
+	poll[bool](one, fmt.Sprintf(`dfPage.entries.length > %d && dfPage.busy === 0`, n), wait)
+	e := entry{}
+	require.NoError(t, json.Unmarshal([]byte(eval[string](one, `JSON.stringify(dfPage.entries.at(-1))`)), &e))
+	assert.Equal(t, 4, e.Exit, e.Stdout+e.Stderr)
+	assert.Contains(t, e.Stderr, "cancelled")
+	assert.False(t, eval[bool](one, `!!document.getElementById("run-cancel").offsetParent`), "hidden again")
 }

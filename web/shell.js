@@ -1,38 +1,30 @@
-// The Simplified layout (docs/playground.md, Simplified layout): a second
-// presentation of the same page, never a second UI. It sets data-layout
+// The Simplified layout (docs/playground.md, Simplified layout): one page
+// in two presentations, never a second UI. boot.js sets data-layout
 // (simple or advanced) and data-nav (bar below 1024 px, rail from 1024 px)
-// on <html> from the viewport's width and the viewer's choice; the CSS
-// keys on them. The workspace tabs are the bottom bar and the rail; the
-// command bar itself moves into the command sheet and back; More is a
-// panel; dialogs become bottom sheets in CSS alone. Nothing reloads and no
-// workspace state changes when the layout does.
+// on <html> before first paint; this keeps them following the viewport's
+// width, the viewer's choice and other tabs' changes, and the CSS keys on
+// them. The workspace tabs are the bottom bar and the rail; the command
+// bar itself moves into the command sheet and back, keeping the focus; More
+// is a panel; dialogs become bottom sheets in CSS alone. Nothing reloads
+// and no workspace state changes when the layout does.
 import { h, $ } from "./dom.js";
 import { panel } from "./forms.js";
 
-const WIDE = 1024; // from here the toggle is offered
-const DESK = 1200; // from here Advanced is the default
 const RECENT = 5;
-
-// mode is the layout for a width and a stored choice: Simplified only
-// below WIDE; else the choice, else the width's default.
-export function mode(width, choice) {
-  if (width < WIDE) return "simple";
-  if (choice === "simple" || choice === "advanced") return choice;
-  return width < DESK ? "simple" : "advanced";
-}
+const { mode, width } = window.dfLayout;
 
 // createShell wires the layout. ctx: store (app.js's: try/catch inside),
 // page, history() (the bar's lines), countsClick (the counts' busy-gated
-// handler), switchTo.
+// handler), cancelRun (Cancel's handler).
 export function createShell(ctx) {
   const root = document.documentElement;
-  const wideQ = matchMedia("(min-width: " + WIDE + "px)");
-  const deskQ = matchMedia("(min-width: " + DESK + "px)");
+  const wideQ = matchMedia("(min-width: " + window.dfLayout.WIDE + "px)");
+  const deskQ = matchMedia("(min-width: " + window.dfLayout.DESK + "px)");
   // The choice: what the store held at start-up, then what the toggle set
   // (kept here too, so a store that throws keeps it for the page's life).
   let choice = ctx.store.get("layout", null);
   if (choice !== "simple" && choice !== "advanced") choice = null;
-  const state = { mode: "", nav: "", choice, wide: false };
+  const state = { mode: "", nav: "", choice, wide: false, deferred: 0 };
   ctx.page.layout = state;
 
   const bar = document.querySelector(".bar");
@@ -40,14 +32,39 @@ export function createShell(ctx) {
   bar.before(home);
   const sheet = $("cmd-sheet");
   const slot = $("cmd-sheet-slot");
+  // An IME composition in the bar: a move would end it, so the layout
+  // waits for compositionend (pending).
+  let composing = false;
+  let pending = false;
+  bar.addEventListener("compositionstart", () => { composing = true; }, true);
+  bar.addEventListener("compositionend", () => {
+    composing = false;
+    if (pending) {
+      pending = false;
+      apply();
+    }
+  }, true);
+  // flipCloses counts the sheet's closes a layout change made: their close
+  // events must not move the focus to >_ (a later flip may be Simplified).
+  let flipCloses = 0;
 
-  function width() {
-    return wideQ.matches ? (deskQ.matches ? DESK : WIDE) : 0;
+  // held is the bar's element that has the focus (with its caret), or null.
+  function held() {
+    const a = document.activeElement;
+    if (!a || a === document.body || !(bar.contains(a) || sheet.contains(a))) return null;
+    const el = bar.contains(a) ? a : $("cmd");
+    const caret = typeof el.selectionStart === "number" ? [el.selectionStart, el.selectionEnd, el.selectionDirection] : null;
+    return { el, caret };
   }
 
   function apply() {
-    const wide = wideQ.matches;
     const m = mode(width(), state.choice);
+    if (m !== state.mode && composing && bar.contains(document.activeElement)) {
+      pending = true;
+      state.deferred++;
+      return;
+    }
+    const wide = wideQ.matches;
     const nav = wide ? "rail" : "bar";
     state.wide = wide;
     $("layout-toggle").hidden = !wide;
@@ -56,14 +73,29 @@ export function createShell(ctx) {
     root.dataset.nav = nav;
     state.nav = nav;
     if (m !== state.mode) {
+      const had = state.mode ? held() : null;
       if (m === "advanced") {
-        if (sheet.open) sheet.close();
+        if (sheet.open) {
+          flipCloses++;
+          sheet.close();
+        }
         home.after(bar);
       } else {
         slot.append(bar);
       }
       root.dataset.layout = m;
       state.mode = m;
+      // The focus stays where it was typing: the docked bar, or the sheet
+      // opened around it; the caret and the text with it.
+      if (had) {
+        if (m === "simple") openCommand();
+        had.el.focus({ preventScroll: true });
+        if (had.caret) {
+          try {
+            had.el.setSelectionRange(...had.caret);
+          } catch { /* not a text control */ }
+        }
+      }
     }
     sync();
   }
@@ -131,6 +163,10 @@ export function createShell(ctx) {
   $("cmd-open").addEventListener("click", openCommand);
   $("cmd-sheet-close").addEventListener("click", () => sheet.close());
   sheet.addEventListener("close", () => {
+    if (flipCloses > 0) {
+      flipCloses--;
+      return;
+    }
     if (state.mode === "simple") $("cmd-open").focus({ preventScroll: true });
   });
 
@@ -185,6 +221,18 @@ export function createShell(ctx) {
   }
   $("ws-tab-more").addEventListener("click", openMore);
   $("problems-button").addEventListener("click", ctx.countsClick);
+  $("run-cancel").addEventListener("click", ctx.cancelRun);
+
+  // Another tab changed the choice or the theme: this one follows.
+  addEventListener("storage", (ev) => {
+    if (ev.key === "domainforge.layout") {
+      const v = window.dfLayout.read("layout");
+      state.choice = v === "simple" || v === "advanced" ? v : null;
+      apply();
+    } else if (ev.key === "domainforge.theme") {
+      theme(window.dfLayout.read("theme"));
+    }
+  });
 
   apply();
   return {
