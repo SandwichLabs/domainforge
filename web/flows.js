@@ -26,6 +26,7 @@ import { viewsOf } from "./flows-view.js";
 import { simOf } from "./flows-sim.js";
 import { runOf } from "./flows-run.js";
 import { sourcesEditor } from "./sources.js";
+import { flowsSimpleOf, simple } from "./flows-simple.js";
 
 export const TABS = ["Diagram", "Table", "Swimlane", "Simulate", "Analysis", "Source"];
 const NONE = "(none)";
@@ -884,6 +885,21 @@ export function createFlows(ctx, P) {
   const RUN = runOf(host);
   host.run = RUN;
   const V = viewsOf(host);
+  // verb runs one of the Simplified cards' verbs, by name: the verb
+  // itself (never the key map, whose meaning depends on the focus and the
+  // tab) under the write gate, or the flow run's "running" wait.
+  host.verb = (name) => {
+    const writes = { editStep, newItem };
+    if (writes[name]) {
+      const why = P.blocked();
+      if (why) return toast(why);
+      return writes[name]();
+    }
+    if (RUN.busy()) return toast("The flow is running… (ignored)");
+    return name === "payloads" ? RUN.payloads() : RUN.start();
+  };
+  const FS = flowsSimpleOf(host);
+  $("f-back").addEventListener("click", () => focusPanel(W.last === "states" ? "machines" : W.last));
 
   // selectState puts the diagram's cursor on a state (a click on its box).
   function selectState(name) {
@@ -932,6 +948,7 @@ export function createFlows(ctx, P) {
     }
     anchor();
     wants();
+    wsEl.dataset.detail = W.focus === "main" ? "1" : "0";
     if (!visible()) return;
     renderMachines();
     renderStates();
@@ -1066,7 +1083,7 @@ export function createFlows(ctx, P) {
     if (tabFocus) $(tabFocus)?.focus({ preventScroll: true });
     const body = $("f-body");
     const keep = document.activeElement && body.contains(document.activeElement) ? document.activeElement.id : "";
-    fill(body, ...V.body());
+    fill(body, ...(simple() && lane ? FS.lane() : V.body()));
     if (keep && $(keep)) $(keep).focus({ preventScroll: true });
     V.after();
   }
@@ -1211,6 +1228,16 @@ export function createFlows(ctx, P) {
     if (p === "machines") { W.mCur = i; selMachine(); }
     if (p === "states") { W.sCur = i; W.sKey = (stateRows()[i] || {}).key || ""; }
     if (p === "flows") { W.fCur = i; selFlow(); if (flow()) W.tab = TABS.indexOf("Swimlane"); }
+    // Simplified: a tap on a machine or a flow opens it (the add row: n's form).
+    if (simple() && (p === "machines" || p === "flows")) {
+      if (p === "flows" && !flow()) {
+        render();
+        const why = P.blocked();
+        return why ? toast(why) : newItem();
+      }
+      if (p === "machines" && W.tab === TABS.indexOf("Swimlane")) W.tab = 0;
+      return focusPanel("main");
+    }
     render();
     $(p === "machines" ? "l-fmachines" : p === "states" ? "l-fstates" : "l-fflows").focus();
   }

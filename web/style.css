@@ -704,3 +704,141 @@ a.source-url:focus-visible { outline: 3px solid var(--ink); outline-offset: 2px;
 :root[data-layout="simple"] #ws-projects .mainpane { min-width: 0; }
 :root[data-layout="simple"] #p-tabs { margin: 0 12px; }
 :root[data-layout="simple"] .banner { overflow-wrap: anywhere; }
+
+/* Schema, Generate, Flows, Rules, the problems sheet and the Log in the
+   Simplified layout (schema-simple.js, generate-simple.js, flows-simple.js,
+   rules-simple.js, log-simple.js, problems.js's cards; the boards
+   MobileSchema, MobileGenerate, MobileFlows, MobileRules, MobileLog,
+   MobileProblems, TabletLandscape). Nothing of it is drawn in Advanced. */
+.simple-head, .sfoot, .simple-row, .log-simple, .tsheet { display: none; }
+.simple-head h1 { margin: 0; font-size: 30px; line-height: 34px; letter-spacing: -0.02em; }
+:root[data-layout="simple"] .simple-head { display: flex; flex-direction: column; gap: 6px; min-width: 0; }
+:root[data-layout="simple"] .simple-row { display: flex; }
+:root[data-layout="simple"] .sfoot { display: flex; flex-wrap: wrap; gap: 10px; align-items: center; position: sticky; bottom: 72px; z-index: 4; padding: 10px 12px; background: var(--surface); border: 2px solid var(--ink); }
+:root[data-layout="simple"][data-nav="rail"] .sfoot { bottom: 0; }
+:root[data-layout="simple"] .sfoot .btn { min-height: 48px; }
+:root[data-layout="simple"] .sfoot .grow { flex: 1 1 auto; }
+:root[data-layout="simple"] .work.schema,
+:root[data-layout="simple"] .work.generate,
+:root[data-layout="simple"] .work.flows,
+:root[data-layout="simple"] .work.rules { flex-direction: column; flex-wrap: nowrap; align-items: stretch; gap: 12px; padding: 12px 16px 96px; min-width: 0; }
+:root[data-layout="simple"] .work .mainpane, :root[data-layout="simple"] .work .stack, :root[data-layout="simple"] .search-panel { min-width: 0; flex: none; }
+:root[data-layout="simple"] .work .d-body { overflow-wrap: anywhere; }
+:root[data-layout="simple"] .work .rows .row { min-height: 48px; }
+
+/* Schema: the results, then the type's sheet over them; the main pane
+   (All props, Batch suggest) behind ‹ Back. */
+:root[data-layout="simple"] #ws-schema[data-detail="1"] #s-search,
+:root[data-layout="simple"] #ws-schema[data-detail="0"] #sc-main { display: none; }
+:root[data-layout="simple"] #ws-schema[data-detail="0"] { padding-bottom: 52vh; }
+:root[data-layout="simple"] .results { max-height: none; }
+:root[data-layout="simple"] .results .row.hit { flex-wrap: wrap; min-height: 60px; row-gap: 6px; padding: 8px 12px; }
+:root[data-layout="simple"] .results .row.hit .name { flex: 1 1 auto; white-space: normal; overflow-wrap: anywhere; font-size: 16px; }
+:root[data-layout="simple"] .results .row.hit .parent { display: inline; flex: 0 1 auto; font-size: 11px; }
+:root[data-layout="simple"] .results .row.hit .bar { order: 10; flex: 1 0 100%; height: 8px; }
+:root[data-layout="simple"] .modes { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+:root[data-layout="simple"] .modes .btn { min-height: 44px; }
+:root[data-layout="simple"] #q { min-height: 48px; }
+:root[data-layout="simple"] .tsheet:not([hidden]) { display: flex; flex-direction: column; gap: 8px; position: fixed; left: 0; right: 0; bottom: 68px; z-index: 7; max-height: 50vh; max-height: 50dvh; overflow-y: auto; padding: 8px 16px 12px; background: var(--surface); border-top: 4px solid var(--ink); box-shadow: 0 -4px 0 0 var(--accent); }
+:root[data-layout="simple"][data-nav="rail"] .tsheet:not([hidden]) { left: 104px; bottom: 0; }
+.ts-grip { display: flex; align-items: center; }
+.ts-grip .grip { flex: 1 1 auto; display: block; height: 6px; max-width: 48px; margin: 0 auto; background: var(--ink); }
+.ts-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
+.ts-head h2 { margin: 0; flex: 1 1 auto; font-size: 22px; line-height: 28px; overflow-wrap: anywhere; min-width: 0; }
+.ts-why { margin: 0; overflow-wrap: anywhere; }
+.ts-rows, .ts-props { list-style: none; margin: 0; padding: 0; font-family: var(--mono); font-size: 13px; }
+.ts-row { display: flex; align-items: center; gap: 10px; min-height: 44px; border-bottom: 1px solid var(--rule); min-width: 0; overflow-wrap: anywhere; }
+.ts-row input { width: 20px; height: 20px; margin: 0; flex: none; accent-color: var(--ink); }
+.ts-row .grow { flex: 1 1 auto; min-width: 0; }
+.ts-actions .btn { min-height: 48px; }
+
+/* Generate: the summary and the target toggles, the outputs, the file's
+   diff, and the footer (Export .zip, Write N files). */
+:root[data-layout="simple"] #ws-generate #s-targets,
+:root[data-layout="simple"] #ws-generate #s-history,
+:root[data-layout="simple"] #ws-generate .legend { display: none; }
+:root[data-layout="simple"] #ws-generate .stack { gap: 12px; }
+.tgts { display: flex; flex-wrap: wrap; gap: 8px; }
+.btn.tgt { flex: 1 1 0; min-width: 96px; min-height: 44px; gap: 6px; background: var(--paper); box-shadow: none; text-transform: none; }
+.btn.tgt[aria-pressed="false"] { background: var(--surface); color: var(--muted); }
+.tgt-box { font-size: 16px; }
+:root[data-layout="simple"] #ws-generate .outputs { max-height: none; }
+:root[data-layout="simple"] #g-write[aria-disabled="true"] { opacity: .6; }
+
+/* Flows and Rules: the lists, then the element (drill-down on a phone,
+   beside each other from 744 px). */
+:root[data-layout="simple"] #ws-flows #s-fstates { display: none; }
+:root[data-layout="simple"][data-pane="drill"] #ws-flows[data-detail="1"] .stack,
+:root[data-layout="simple"][data-pane="drill"] #ws-flows[data-detail="0"] #f-main,
+:root[data-layout="simple"][data-pane="drill"] #ws-rules[data-detail="1"] .stack,
+:root[data-layout="simple"][data-pane="drill"] #ws-rules[data-detail="0"] #r-main { display: none; }
+:root[data-layout="simple"][data-pane="drill"] #ws-rules .stack > .list-panel { display: none; }
+:root[data-layout="simple"][data-pane="drill"] #ws-rules[data-show="sets"] #s-rsets,
+:root[data-layout="simple"][data-pane="drill"] #ws-rules[data-show="rules"] #s-rrules,
+:root[data-layout="simple"][data-pane="drill"] #ws-rules[data-show="probs"] #s-rprobs { display: block; }
+:root[data-layout="simple"][data-pane="drill"] #ws-rules[data-show="sets"] #s-rprobs { display: block; }
+:root[data-layout="simple"][data-pane="split"] #ws-flows,
+:root[data-layout="simple"][data-pane="split"] #ws-rules { display: grid; grid-template-columns: minmax(240px, 2fr) minmax(0, 3fr); align-items: start; align-content: start; }
+:root[data-layout="simple"][data-pane="split"] #f-back, :root[data-layout="simple"][data-pane="split"] #r-back { display: none; }
+:root[data-layout="simple"] #ws-flows .rows, :root[data-layout="simple"] #ws-rules .rows { max-height: none; }
+:root[data-layout="simple"] .work .d-head { flex-wrap: wrap; padding: 12px; }
+:root[data-layout="simple"] .work .d-head h1 { font-size: 26px; line-height: 30px; overflow-wrap: anywhere; min-width: 0; }
+.lane-cards { gap: 10px; }
+.step-card.sel, .fail-card.sel { box-shadow: 4px 4px 0 0 var(--ink); }
+.fail-card { display: flex; flex-direction: column; gap: 4px; padding: 8px 10px; background: var(--surface); border: 2px dashed var(--error); min-width: 0; overflow-wrap: anywhere; }
+.fail-when { font-size: 13px; line-height: 18px; }
+.fail-foot { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.fail-foot .grow { flex: 1 1 160px; min-width: 0; }
+.fail-foot .btn { min-height: 44px; min-width: 44px; }
+.inst-boxes { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 8px; }
+.inst-box { display: flex; flex-direction: column; padding: 6px 10px; background: var(--bar-ground); color: #FFFFFF; min-width: 0; overflow-wrap: anywhere; }
+.inst-box .accent-t { color: var(--accent); }
+.lane-foot { flex-direction: column; align-items: stretch; }
+.lane-foot .actions { display: flex; gap: 10px; }
+.run-end { overflow-wrap: anywhere; }
+.rule-seg { flex-wrap: wrap; margin-bottom: 8px; }
+.rule-seg .btn { flex: 1 1 0; min-width: 88px; }
+.caps { text-transform: uppercase; letter-spacing: .06em; margin: 12px 0 4px; }
+.pad { padding: 8px 12px; }
+
+/* The problems sheet: the filter and the cards. */
+.prob-filter { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); }
+.prob-filter .btn { min-width: 0; padding: 0 4px; }
+.prob-cards { gap: 10px; }
+.pcard-p { border: 2px solid var(--ink); background: var(--paper); box-shadow: 3px 3px 0 0 var(--ink); padding: 10px 12px; display: flex; flex-direction: column; gap: 6px; min-width: 0; overflow-wrap: anywhere; }
+.pcard-p.error { border-color: var(--error); background: var(--surface); }
+.pp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 8px; min-width: 0; }
+.pp-where { text-align: right; min-width: 0; }
+.pp-msg { font-size: 14px; line-height: 20px; }
+.pp-actions { display: flex; flex-wrap: wrap; gap: 8px; }
+.pp-actions .btn { min-height: 44px; }
+
+/* The Log: chips and cards (the output pane stays Advanced's). */
+:root[data-layout="simple"] .log-simple { display: flex; flex-direction: column; gap: 10px; min-width: 0; }
+:root[data-layout="simple"] #ws-command { flex-direction: column; gap: 12px; padding: 4px 16px 96px; }
+:root[data-layout="simple"] #ws-command #output { display: none; }
+.log-chips { display: flex; flex-wrap: wrap; gap: 6px; }
+.btn.chip-f { min-height: 44px; padding: 0 10px; box-shadow: none; text-transform: none; }
+.log-cards { list-style: none; margin: 0; padding: 0; background: var(--surface); border: 2px solid var(--ink); box-shadow: 4px 4px 0 0 var(--ink); }
+.btn.log-card { display: flex; width: 100%; align-items: flex-start; gap: 8px; min-height: 52px; padding: 8px 10px; text-align: left; border: 0; border-bottom: 1px solid var(--rule); box-shadow: none; text-transform: none; letter-spacing: 0; font-weight: 400; white-space: normal; }
+.btn.log-card.open { background: var(--bar-ground); color: #FFFFFF; }
+.log-glyph { flex: none; width: 12px; font-weight: 700; }
+.log-text { flex: 1 1 auto; min-width: 0; display: flex; flex-direction: column; }
+.log-line { font-weight: 700; overflow-wrap: anywhere; }
+.log-meta { font-size: 11px; overflow-wrap: anywhere; }
+.btn.log-card.open .log-meta { color: var(--rule); }
+.log-count { flex: none; font-size: 12px; font-weight: 700; }
+.log-detail { padding: 8px 10px; background: var(--paper); border-bottom: 2px solid var(--ink); }
+.log-detail pre { margin: 0; white-space: pre-wrap; overflow-wrap: anywhere; max-height: 40vh; overflow: auto; }
+.log-detail .actions { display: flex; gap: 8px; padding-top: 6px; }
+.log-detail .btn { min-height: 44px; }
+:root[data-layout="simple"] .work .d-head .chips { display: flex; flex-wrap: wrap; min-width: 0; max-width: 100%; }
+:root[data-layout="simple"] .work .d-head .chip { white-space: normal; overflow-wrap: anywhere; max-width: 100%; }
+.s-toast { display: none; }
+:root[data-layout="simple"] .s-toast:not([hidden]) { display: block; pointer-events: none; position: fixed; top: 72px; left: 12px; right: 12px; z-index: 9; padding: 8px 12px; background: var(--paper); border: 2px solid var(--ink); box-shadow: 4px 4px 0 0 var(--ink); font-size: 12px; overflow-wrap: anywhere; }
+.inst-boxes.lanes, .lane-cards.lanes { display: grid; gap: 8px; }
+.lane-cards.lanes { background-image: linear-gradient(90deg, transparent calc(50% - 1px), var(--rule) calc(50% - 1px), var(--rule) calc(50% + 1px), transparent calc(50% + 1px)); }
+.lane-cards.lanes-3, .lane-cards.lanes-4 { background-image: none; }
+.moves { display: flex; flex-wrap: wrap; gap: 6px; max-width: 100%; }
+.move { padding: 2px 6px; background: var(--paper); border: 2px solid var(--ink); font-size: 11px; overflow-wrap: anywhere; min-width: 0; }
+.lane-foot .actions { flex-wrap: wrap; }

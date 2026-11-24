@@ -23,6 +23,7 @@ import { cancelChecks } from "./expr.js";
 import { createFrame, act, undoActions, navActions } from "./workspace.js";
 import { viewsOf, enfGlyph, ENF } from "./rules-view.js";
 import { sourcesEditor } from "./sources.js";
+import { rulesSimpleOf, simple } from "./rules-simple.js";
 
 export const TABS = ["Expression", "Tests", "Output", "Links"];
 const PANELS = ["sets", "rules", "probs"];
@@ -719,6 +720,23 @@ export function createRules(ctx, P) {
     clickLink: (i) => { W.linkCur = i; W.linkKey = ((entry() || {}).r?.requirements || [])[i] || ""; W.focus = "main"; render(); V.focusEl()?.focus({ preventScroll: true }); },
   });
 
+  // verb runs one of the Simplified buttons' verbs, by name, under the
+  // write gate when it writes (the tests and the proposal are reads).
+  const VERBS = new Map([["newCase", [newCase, true]], ["editEntry", [editEntry, true]], ["newRule", [newRule, true]], ["scaffold", [scaffold, false]], ["test", [test, false]]]);
+  const verb = (name) => {
+    const [fn, writes] = VERBS.get(name);
+    if (writes) {
+      const why = P.blocked();
+      if (why) return toast(why);
+    }
+    return fn();
+  };
+  const RS = rulesSimpleOf({
+    W, entry, entries, verb, worst, shows, tabs: TABS, V,
+    focusPanel: (p) => focusPanel(p),
+    pickRule: (i) => { W.ruleCur = i; selRule(); W.focus = "main"; render(); },
+  });
+
   function render() {
     if (!P.S.snap) {
       if (visible()) {
@@ -735,6 +753,7 @@ export function createRules(ctx, P) {
     }
     anchor();
     wants();
+    RS.sync();
     if (!visible()) return;
     renderSets();
     renderRules();
@@ -863,7 +882,7 @@ export function createRules(ctx, P) {
     if (tabFocus) $(tabFocus)?.focus({ preventScroll: true });
     const body = $("r-body");
     const keep = document.activeElement && body.contains(document.activeElement) ? document.activeElement.id : "";
-    fill(body, ...V.body(e));
+    fill(body, ...((simple() && RS.body(e)) || V.body(e)));
     if (keep && $(keep)) $(keep).focus({ preventScroll: true });
     else if (W.focus === "main" && body.contains(document.activeElement) === false && document.activeElement === document.body) V.focusEl()?.focus({ preventScroll: true });
     fill($("r-strip"), ps.length ? h("ul", { class: "problems" }, ps.slice(0, 3).map((p) => h("li", { class: p.severity }, sevMark(p.severity === "error" ? "error" : "warning"), " ", cell(p.message, "", 300)))) : null);
@@ -1022,6 +1041,8 @@ export function createRules(ctx, P) {
     if (p === "sets") { W.setCur = i; selSet(); }
     if (p === "rules") { W.ruleCur = i; selRule(); }
     if (p === "probs") { W.probCur = i; selProb(); }
+    // Simplified: a set opens its entries, an entry or a problem its rule.
+    if (simple()) return focusPanel(p === "sets" ? "rules" : "main");
     render();
     $(LIST[p]).focus();
   }

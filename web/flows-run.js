@@ -79,12 +79,16 @@ export function runOf(host) {
   }
 
   // argv is the run as a command line.
-  function argv(r, fe) {
+  function argv(r, fe, path = null) {
     const f = fe.f;
     const flags = [];
     for (const k of keys(fe)) if (given(r.objects.get(k))) flags.push(["--object", k + "=" + r.objects.get(k).trim()]);
     for (const s of f.steps || []) if (s.event && given(r.payloads.get(s.command))) flags.push(["--payload", s.command + "=" + r.payloads.get(s.command).trim()]);
     for (const s of f.steps || []) {
+      if (path && s === path.step) {
+        flags.push(["--failure", path.ref + "=" + path.when]);
+        continue;
+      }
       const w = r.failures.get(s.command);
       if (w !== undefined && (s.failures || []).some((x) => x.when === w)) flags.push(["--failure", s.command + "=" + w]);
     }
@@ -97,6 +101,39 @@ export function runOf(host) {
     const fe = host.flow();
     if (!fe) return host.toast("Select a flow ([3]): x runs it end to end");
     return go(forFlow(fe), fe, "");
+  }
+
+  // runPath is a failure card's Run this path (Simplified): one run with
+  // that failure path chosen for the step shown, named by its number
+  // (--failure N=WHEN: a flow may have two steps with one command), the
+  // failure by its when; the step is checked by identity (its fragment at
+  // that number). The choice is this run's only: a later Run flow is the
+  // plain one.
+  function runPath(stepNo, stepId, when) {
+    const fe = host.flow();
+    if (!fe) return host.toast("Select a flow first");
+    const steps = fe.f.steps || [];
+    const s = steps[stepNo - 1];
+    if (!s || frag(s.meta) !== stepId || !(s.failures || []).some((x) => x.when === when)) return host.toast("That failure path is gone (removed or changed since it was shown): nothing was run");
+    // A number core would read as a command (a step named "2") names the
+    // step by its command instead, when that is unique.
+    let ref = String(stepNo);
+    if (steps.some((x) => x.command === ref)) {
+      if (steps.filter((x) => x.command === s.command).length !== 1) return host.toast("This flow's steps cannot be told apart on the command line (a step is named like a number): run it from the command bar");
+      ref = s.command;
+    }
+    return go(forFlow(fe), fe, "", { step: s, id: stepId, ref, when });
+  }
+
+  // repath is a path run's choice after a snapshot: the same step by its
+  // fragment (its number may have moved), else none (the run goes plain
+  // and its marks say what happened).
+  function repath(path, fe) {
+    const steps = fe.f.steps || [];
+    const i = steps.findIndex((x) => frag(x.meta) === path.id && (x.failures || []).some((y) => y.when === path.when));
+    if (i < 0) return null;
+    const ref = steps.some((x) => x.command === String(i + 1)) ? steps[i].command : String(i + 1);
+    return { ...path, step: steps[i], ref };
   }
 
   // payloads is p on a flow: the run's inputs in one form, then a run.
@@ -144,11 +181,12 @@ export function runOf(host) {
   }
 
   // go runs r; only the latest run's reply installs (seq).
-  function go(r, fe, toast) {
+  function go(r, fe, toast, path = null) {
     seq++;
     r.seq = seq;
     const my = seq;
-    const words = argv(r, fe);
+    const words = argv(r, fe, path);
+    r.sent = words; // what this run sends (state's argv)
     if (bytes(words.join(" ")) > MAX_ARGV) {
       r.err = [{ severity: "error", message: "The run is too long to send here: its command line is over 64 KiB (the payloads). Shorten them (p)." }];
       host.render();
@@ -175,7 +213,7 @@ export function runOf(host) {
         const again = () => {
           if (P.loading || P.S.writing || P.S.hold > 0) return void setTimeout(again, 25);
           const now = host.flow();
-          if (run === r && r.seq === my && mine(now)) go(r, now, toast);
+          if (run === r && r.seq === my && mine(now)) go(r, now, toast, path ? repath(path, now) : null);
           else { r.busy = false; host.render(); }
         };
         setTimeout(again, 0);
@@ -222,12 +260,19 @@ export function runOf(host) {
   // shown is fe's run with a result, or null.
   const shown = (fe) => (mine(fe) && run.out ? run : null);
 
+  // stepOut is the run's result for step s: by its number (two steps may
+  // share a command), its command checked.
+  function stepOut(fe, d, s) {
+    const n = (fe.f.steps || []).indexOf(s) + 1;
+    return (d.steps || []).find((x) => x.step === n && x.command === s.command) || null;
+  }
+
   // stepMark is a step row's mark in the run column, or null with no run.
   function stepMark(fe, s) {
     const r = shown(fe);
     if (!r) return null;
     const d = r.out;
-    const step = (d.steps || []).find((x) => x.command === s.command);
+    const step = stepOut(fe, d, s);
     let g = " ", cls = "dim", what = "not reached";
     if (step) {
       if (step.outcome === "fired") [g, cls, what] = ["✓", "good", "fired"];
@@ -244,7 +289,7 @@ export function runOf(host) {
   function failureMark(fe, s, i) {
     const r = shown(fe);
     if (!r) return null;
-    const step = (r.out.steps || []).find((x) => x.command === s.command);
+    const step = stepOut(fe, r.out, s);
     // By the failure's when, never its number (a failure added or removed
     // since the run moves the numbers).
     const taken = !!(step && step.failure && (s.failures || [])[i] && step.failure.when === s.failures[i].when);
@@ -319,6 +364,9 @@ export function runOf(host) {
     return cliOf(cmd(["flow", "simulate"], [fe.ref]));
   };
 
+  // shownRun is fe's run with a result (the Simplified lane's end line).
+  const result = (fe) => (shown(fe) ? { out: run.out, stale: run.gen !== P.S.gen } : null);
+
   function state() {
     if (!run) return null;
     const fe = host.flow();
@@ -327,10 +375,10 @@ export function runOf(host) {
       outcomes: run.out ? (run.out.steps || []).map((s) => s.command + " " + s.outcome) : [],
       final: run.out ? (run.out.final || []).map((fo) => fo.instance + " " + (fo.machines || []).map((m) => m.state).join(",")) : [],
       marks: f ? (f.steps || []).map((s) => { const m = stepMark(fe, s); return m ? m.node.textContent : ""; }) : [],
-      err: run.err.map((p) => p.message), argv: f ? argv(run, fe) : [], stale: !!run.out && run.gen !== P.S.gen,
+      err: run.err.map((p) => p.message), argv: f ? run.sent || argv(run, fe) : [], next: f ? argv(run, fe) : [], stale: !!run.out && run.gen !== P.S.gen,
       together: run.out ? (run.out.steps || []).filter((s) => together(s).length).map((s) => s.command + " " + together(s).map((x) => x.instance + ":" + outcomeOf(x)).join(",")) : [],
       deliveries: run.out ? (run.out.steps || []).filter((s) => deliveries(s).length).map((s) => s.command + " " + deliveries(s).map((x) => x.instance + ":" + (x.machines || []).map((m) => m.to).join("/")).join(",")) : [] };
   }
 
-  return { start, payloads, busy, writing, reset, stepMark, failureMark, lines, cli, state };
+  return { start, runPath, result, stepOut, payloads, busy, writing, reset, stepMark, failureMark, lines, cli, state };
 }

@@ -128,7 +128,12 @@ func TestBrowser_SchemaHostileAndA11y(t *testing.T) {
 
 	// Results, the type pane and its tabs.
 	one.query("customer order")
+	// The keys are the workspace's, not the query box's (query leaves the
+	// focus in #q, where "2" and "]" would be typed into the query).
+	one.do(chromedp.Focus(chromedp.ID("l-results")))
 	one.skeys("2")
+	require.Equal(t, "customer order", one.sch().Query)
+	require.Equal(t, "main", one.sch().Focus)
 	for i := 0; i < 4; i++ {
 		one.skeys("]")
 	}
@@ -150,10 +155,20 @@ func TestBrowser_SchemaHostileAndA11y(t *testing.T) {
 	})()`)
 	assert.GreaterOrEqual(t, ratio, 4.5)
 	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), eval[int](one, `window.innerWidth`), "no horizontal page scroll")
+	// A phone is Simplified (slice 3): wait for the flip (matchMedia's
+	// change is async), then its contract: the focused type pane is on
+	// screen behind ‹ Back and the search is not; Back shows the search.
 	one.do(chromedp.EmulateViewport(375, 800))
+	poll[bool](one, `innerWidth === 375 && document.documentElement.dataset.layout === "simple"`, wait)
 	one.settled()
 	assert.LessOrEqual(t, eval[int](one, `document.documentElement.scrollWidth`), 375, "a phone: no horizontal page scroll")
-	assert.Greater(t, eval[int](one, `document.getElementById("sc-main").getBoundingClientRect().top`), eval[int](one, `document.getElementById("s-search").getBoundingClientRect().top`), "the type pane is below the search")
+	assert.Equal(t, "1", eval[string](one, `document.getElementById("ws-schema").dataset.detail`))
+	assert.True(t, one.visible("sc-main") && one.visible("sc-back"), "the type pane, behind ‹ Back")
+	assert.False(t, one.visible("s-search"), "one screen at a time")
+	one.click("#sc-back")
+	poll[bool](one, `document.getElementById("ws-schema").dataset.detail === "0"`, wait)
+	assert.True(t, one.visible("s-search"))
+	assert.False(t, one.visible("sc-main"))
 }
 
 // While the mapping suggestions are not the current snapshot's (a reload

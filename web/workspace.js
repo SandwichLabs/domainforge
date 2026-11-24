@@ -82,6 +82,24 @@ export function navActions(ctx, { help, domain = true, projects = true, flows = 
 //   before(ev): a key's preparation (Schema: the focused box's row);
 //   wait(ev, a): why the key must wait for results ("" when it need not),
 //     checked before the write gate with waitFirst, else after it.
+// simpleToast: in the Simplified layout a workspace's toast may sit in a
+// pane not on screen (a phone's list screen, Schema's type sheet): the
+// text also shows in #s-toast, under the header, for a few seconds.
+// The box remembers whose text it shows: one workspace's empty toast (its
+// busy count clearing) never clears another's message.
+let sToastTimer = 0;
+function simpleToast(text, el, owner) {
+  const box = document.getElementById("s-toast");
+  if (!box) return;
+  const show = !!text && document.documentElement.dataset.layout === "simple" && !(el && el.offsetParent);
+  if (!show && box.dataset.owner !== owner) return;
+  clearTimeout(sToastTimer);
+  box.textContent = show ? text : "";
+  box.dataset.owner = show ? owner : "";
+  box.hidden = !show;
+  if (show) sToastTimer = setTimeout(() => { box.hidden = true; }, 6000);
+}
+
 export function createFrame(P, o) {
   const st = o.state;
 
@@ -92,6 +110,7 @@ export function createFrame(P, o) {
     st.toast = text;
     const el = $(o.ids.toast);
     if (el) el.textContent = text;
+    simpleToast(text, el, o.ids.toast);
     o.say(text);
     return null;
   }
